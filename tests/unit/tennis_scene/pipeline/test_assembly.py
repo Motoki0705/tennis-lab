@@ -14,12 +14,14 @@ from src.tasks.base.generate_dataset import (
     build_court_view_record,
     resolve_court_keypoint_contract,
 )
-from src.tennis_scene.pipeline.assembly import assemble_automatic_scene
-from src.tennis_scene.pipeline.components.ball_reconstruction import (
+from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     BallReconstructionResult,
 )
-from src.tennis_scene.pipeline.components.camera_geometry import CameraGeometryResult
-from src.tennis_scene.pipeline.components.court_kp import CourtKPResult
+from src.tennis_scene.pipeline.components.court.camera_geometry import (
+    CameraGeometryResult,
+)
+from src.tennis_scene.pipeline.components.court.court_kp import CourtKPResult
+from src.tennis_scene.pipeline.components.scene.assembly import assemble_automatic_scene
 from src.tennis_scene.pipeline.observation_types import GroupedObservations
 from src.utils.geometry.triangulation import PinholeCamera, TriangulatedPoints
 from src.utils.video import VideoInfo

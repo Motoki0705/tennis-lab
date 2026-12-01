@@ -24,6 +24,12 @@ from typing import Any
 
 import pytest
 
+from tests.support.agents_ops.runtime_dev import (
+    dev_command,
+    unmanaged_launch,
+    use_repository,
+)
+
 ROOT = Path(__file__).resolve().parents[3]
 CLEANUP_DIR = ROOT / ".agents/ops/cleanup"
 CLEANUP = CLEANUP_DIR / "cleanup.py"
@@ -204,7 +210,7 @@ class Lab:
         self, *args: str, cwd: Path | None = None
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [sys.executable, str(CLEANUP), *self.argv(*args)],
+            dev_command("cleanup", *self.argv(*args)),
             cwd=cwd or self.repo,
             env=self.env,
             text=True,
@@ -293,16 +299,33 @@ def wt_id(path: Path) -> str:
 
 def _import_cleanup(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> Any:
     """Import cleanup.py in-process (same env/cwd as ``lab.run``) so tests can hook it."""
-    monkeypatch.syspath_prepend(str(CLEANUP_DIR))
-    for name in ("cleanup", "inventory", "classify"):
-        monkeypatch.delitem(sys.modules, name, raising=False)
-    import cleanup  # type: ignore[import-not-found]
+    monkeypatch.syspath_prepend(str(CLEANUP_DIR.parent))
+    cleanup = importlib.import_module("cleanup.cleanup")
+    inventory = importlib.import_module("cleanup.inventory")
 
+    assert cleanup.__file__ is not None
     assert Path(cleanup.__file__).resolve() == CLEANUP.resolve()
+    assert cleanup.build_inventory is inventory.build_inventory
     for key, value in lab.env.items():
         monkeypatch.setenv(key, value)
-    monkeypatch.chdir(lab.repo)
+    use_repository(monkeypatch, lab.repo)
     return cleanup
+
+
+def test_direct_cleanup_is_refused_before_inventory(lab: Lab) -> None:
+    command, env = unmanaged_launch("cleanup.cleanup", *lab.argv("scan"), env=lab.env)
+    result = subprocess.run(
+        command,
+        cwd=lab.repo,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode == 78, result.stdout + result.stderr
+    assert json.loads(result.stderr)["error"] == "runtime_launch_refused"
+    assert not Path(lab.env["FAKE_GH_ARGS"]).exists()
 
 
 def _git_status(lab: Lab, *args: str, cwd: Path) -> int:
@@ -1236,7 +1259,7 @@ def test_shell_words_decodes_bash_printf_q(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, locale: str
 ) -> None:
     _import_cleanup(lab, monkeypatch)
-    inventory = sys.modules["inventory"]
+    inventory = importlib.import_module("cleanup.inventory")
     samples = [
         "/a b/c",
         "it's",

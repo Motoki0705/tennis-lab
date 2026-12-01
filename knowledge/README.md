@@ -1,241 +1,82 @@
 # Knowledge Control — 研究ライブラリ
 
-実験の結果・考察・関連研究をgitで共有する。**1 run = 1ノード**。実験群はgroupで束ね、前提・比較・反証の関係はIDで繋ぐ。
-現在の判断は [summary.md](summary.md)、閲覧は [Web UI](webui/README.md)、登録・更新・検索の手順は [knowledge-control skill](../.agents/skills/knowledge-control/SKILL.md) を起点にする。このREADMEが保存形式の正本。
+実験の結果・考察・関連研究を Git で共有する。run ごとに結果を記録し、実験群は group にまとめる。
+タスクごとの現在の判断から、根拠となる実験や論文を辿れる。
 
-実RGB SLCSの教師・学習結果・採否の総括は [結果レポート](reports/slcs-real-rgb.md) を参照。
+## 閲覧・検索
 
-## 保存構造
-
-```text
-knowledge/
-  README.md
-  summary.md                         # タスクごとの現在の判断。詳細の正本は各ノード
-  history/summary-2026-11-05.md      # 2026-11-05までのsummary本文の凍結アーカイブ（追記しない）
-  registry/                          # タスク・関係の語彙と、標準pipelineのcheckpoint対応表
-    tasks.yaml
-    relations.yaml
-    deployments.yaml
-  nodes/
-    plcs/.sequence                  # 過去に予約した最大番号（削除後も保持）
-    plcs/000001-run-<slug>.md
-    blcs/000001-run-<slug>.md
-    synthetic_data_generation/...
-    <task>/000002-group-<slug>.md
-  Papers/
-    paper-2024-gvhmr/
-      paper.md                       # 書誌情報・読解・プロジェクトとの関係
-      paper.pdf                      # 出典の版を固定したPDF（再配布条件を確認した場合だけ）
-  reports/                           # 複数ノードにまたがる結果レポート
-  runs/<run-id>/                     # 小さな再現性bundle・指標・図・削除記録
-  run-storage-exceptions.json        # 既存bundleの固定例外（自動追加しない）
-  webui/
-```
-
-タスクは小文字snake_caseの**拡張可能なトピック**。`plcs` / `blcs` / `court_detection` / `ball_detection` に限定しない。合成データ生成、統合、独立した研究クラスタも追加できる。新しいトピックは[タスク登録簿](#レジストリ)に1件追加してから最初のノードを登録する。ノードは主目的となる1タスクに置き、タスク横断の関係はparents / relations / membersで表す。同じノード・論文を複製しない。issueは分類階層ではなく検索用メタデータ。
-
-### ID・連番・ファイル名
-
-- 不変ID: runは `run-<slug>`、groupは `group-<slug>`。slugは小文字英数字をハイフンで繋ぐ。新規は `run-i<issue>-<短い施策名>-s<seed>` など、差分がわかる名前にする。issueやseedが無い場合は省略し、架空の値を付けない。
-- ファイル名: **`<6桁連番>-<id>.md`**。タスク内でrun/group共通の連番を1から付ける。IDと連番は別物で、関係参照は連番やファイル名ではなくIDを使う。
-- `sequence` は登録順。新規登録は `.sequence` に記録された予約済み最大値+1、既存の番号は変更・再利用しない。`--force`も番号とタスクを維持する。削除や登録中断で欠番が生じても詰めない。`.sequence` はノード削除後・タスク廃止後もgitに残し、削除・縮小しない。欠落や現存ノードより小さい値は検証エラーにする。
-- `date` は実験日（判明している場合のみ）、`recorded_at` は登録日。過去実験の後日登録は末尾に追加し、UIの時系列表示は `date` 優先で並べる。
-- 既存200ノードの初回移行では実験日→ID順で採番。日付不明のノードはGit追加日を使用し `date_source: git_added` を記録した。判明しているものは `experiment_date`。同日内の実際の実行順は復元できないためIDで決定した。初回の `recorded_at` はこの移行時のソート基準日。
-- 同じcheckout内の同時登録はディレクトリロックで直列化する。独立したworktree/branchはそれぞれ採番するため、マージ時の重複番号はvalidatorがエラーにする。**未マージ側の新規ノードだけ**をマージ先の最大値以降に採番し直し、`.sequence` は両branchの予約済み最大値と新規番号以上に合わせ、リンクとsummaryを更新する。ロックが別branchまで一意性を保証するとは扱わない。
-
-## ノードのfrontmatter
-
-```yaml
----
-id: run-i900-geometry-s42
-type: run
-task: plcs
-sequence: 103
-recorded_at: '2026-09-20'
-title: 幾何特徴を用いた位置推定
-issue: 900                         # 整数または整数配列
-provider: codex                    # claude / codex / gemini / human / other
-date: '2026-09-20'                 # 実験日が不明なら省略
-status: done                      # done / failed / running / planned
-summary_impact: none               # updated / none（追加・status変更したノードで必須）
-config: {model: multiview_axial_base, run.seed: 42}
-metrics: {position_error_m: 0.38}   # 実測値のみ。split・単位を本文に記す
-repro: {commit: '<sha>', command: '<exact command>'}
-artifacts:
-  run_dir: knowledge/runs/run-i900-geometry-s42
-parents: []                        # baseline / 前提 → このノード
-relations: []                      # [{to: run-..., rel: compares, note: 任意の補足}]
-papers: [paper-2024-gvhmr]         # 論文ID。本文で関係を説明
-tags: []
----
-```
-
-`id` / `type` / `task` / `sequence` / `recorded_at` / `title` が必須。titleは空白だけでない文字列。
-`session`、`repro.branch` / `remote`、`artifacts.predictions` / `curves` / `log` / `output_dir` / `tb_logdir` は利用可能な根拠を記す。
-`parents`, `members`, `tags`, `papers` は空でない文字列の配列（重複不可、配列自体は空でも可）。`relations` は空でない文字列の `to` と `rel`、任意の `note` だけを持つmappingの配列。これらは未使用なら省略できる。
-
-`config`, `metrics`, `repro`, `artifacts` はmapping。文字列キー、JSON互換の値（数値・真偽・文字列・null・配列・入れ子mapping）を使う。NaN/InfinityやYAML固有オブジェクトは不可。未測定は省略・空mapping・null値とし、理由を本文に記す。任意の `issue` は正の整数またはその非空配列。`status` / `provider` は上記の値を使い、未確認なら省略またはnull。`date` / `recorded_at` は実在する `YYYY-MM-DD`（引用推奨）。`date_source` は移行由来の `experiment_date` / `git_added` のみで、前者には `date` が必要。
-
-frontmatterはYAML mappingとして記述し、重複キー・alias/mergeを使わない。設定のコピーが必要なら値を明示する。登録スクリプトの出力は雛形であり、見出しとコメントだけの本文はCIエラーになる。考察の具体的な見出し・順序は強制しない。
-
-- **group**: `type: group`、`id: group-...` とし、`members` に既存run/groupのIDを列挙する。本文は群の結論を書く。
-- **parents**: baseline / 前提から子への有向関係。循環不可。groupの `members` 入れ子も循環不可。すべての関係で自己参照は禁止。
-- **relations**: 非階層の有向関係。`rel` は[関係の語彙](registry/relations.yaml)から選び、補足は `note` に書く（`related` はnote必須）。
-- **papers**: 関連研究の出典。引用だけで再現・実証したとはみなさない。背景、実装採用、比較対象、仮説のどれかを本文に説明する。
-
-- **summary_impact**: summary.mdとの照合結果。`updated` はこの変更でsummaryの判断を書き換えたこと、`none` は判断を変えないことを示し、理由は本文に書く。ブランチで追加したノードと `status` を変えたノードに必須（[summaryと履歴](#summaryと履歴)）。
-
-runに `members` は指定しない。groupには1件以上のmemberが必要。関係の種類を増やすときは `registry/relations.yaml` を改訂する。比較関係同士の循環は許可する。
-
-`artifacts.run_dir` を記録した場合は、そのノード自身の `knowledge/runs/<id>/` ディレクトリが必須。通常はrepo相対パスを使う。
-ローカルの場所はcheckout相対（メインcheckoutの `.training_queue/` や `.claude/worktrees/` も含む）、それ以外のホーム配下は `~/` で記録し、Drive上の場所はDrive root相対の `drive_record`（Colabの運用記録）・`drive_outputs`（出力ディレクトリ）で記録する。新規ノードのartifactsにホームディレクトリの絶対パスを書くとエラーにする。登録スクリプトはこの形へ変換する。`KNOWLEDGE_DIR` で隔離したライブラリを使う場合はそのライブラリの `runs/<id>` を指す。`log` / `output_dir` / checkpoint等のローカルパスはCIでの存在を要求しない。
-`runs/` の再現コマンド・`repro.sh`・`run.json`・patchは歴史的証拠なので、保存基準の変更やノード移動に伴って書き換えない。
-
-## レジストリ
-
-`registry/` の3ファイルは、ノード以外の語彙と対応表の正本。どれも必須で、欠落・不正はエラーにする。ファイル内のパスはライブラリの親ディレクトリ（repo root）からの相対パス。
-
-| ファイル | 内容 | 検査 |
-|---|---|---|
-| `tasks.yaml` | トピックごとの `status`（`active` / `retired`）、`module`、`note`、`successor`、`since` | `nodes/` の全ディレクトリと論文の `tasks` が登録済みで、`module` が実在する。moduleの無いトピックと廃止したトピックは `note` 必須。廃止したトピックには新しいノードを登録できない |
-| `relations.yaml` | `relations[].rel` の語彙と説明。`note_required: true` の関係はnote必須 | 未知の `rel`、`to` / `rel` / `note` 以外のキー |
-| `deployments.yaml` | `configs` に挙げたconfigが選ぶcheckpointごとの採用根拠。学習したモデルは `evidence`（ノードID）、外部の公開重みは `source`（重みの出典を記した文書）、任意で `papers` / `since` / `note` | configの `checkpoint` / `*_checkpoint` キーと登録簿が1対1で、値も一致する。根拠ノード・論文・出典文書が実在し、出典文書がファイル名に言及する |
-
-標準pipelineのcheckpointを変えるPRは、`deployments.yaml`・根拠ノード・summary.mdを同時に更新する。CIは追跡するconfigと `LICENSES.md` の変更でも動く。
-
-## run成果物の保存基準
-
-この節の容量・種別の制約は **`runs/` に適用する**。`Papers/` の論文PDF、reports、Web UIには一律に適用しない。
-Gitに残すものは、研究の考察・指標・設定・正確なコマンド・環境情報・再現スクリプト・小さな図。
-通常ファイルは **256 KiB以下**、図（PNG・SVG・PDF）は **512 KiB以下**、run合計（削除記録を含む）は **2 MiB以下**。KiB=1,024 bytes、MiB=1,048,576 bytes。境界値ちょうどは許可する。
-
-- 予測配列（NPZ・NPY）、モデル重み、TensorBoard event、圧縮ファイル・ログ、動画・GIF・JPEG、プロファイルはサイズにかかわらず置かない。
-- 許可するテキスト系の拡張子は `.py .sh .yaml .yml .json .csv .jsonl .txt .log .md .patch .cjs .state .job .ps1 .toml .js .mjs .html .css .ts`。上記の図以外の種別とsymlinkはエラー。新たな種別を扱うときは基準と検査器を明示的に改訂する。
-- `kg_register.py` は再現bundleと小さな指標JSONだけをコピーする。予測配列はコピーせず元に残し、その旨を表示する。上限を超えるbundleはコピー前に拒否する。再現用patchも新規登録では通常上限に従う。
-- 既存の大型パッチ34件と、初回整理後も合計上限を超える13 bundleは [固定例外](run-storage-exceptions.json) にパス・SHA-256・理由を記録した。ファイル例外は内容、run例外は全相対パスと内容の集合を固定する。runのhashは、相対パス順に並べた `<ファイルSHA-256>  <run相対パス>\n` のUTF-8バイト列のSHA-256。追加・変更・不要になった例外は検査エラーで、登録処理が例外を広げることはない。
-- 初回整理前からある別用途の `artifact-manifest.json` 1件（比較bundleの内容目録）は、同じ一覧の `legacy_manifests` でパスとhashを固定して原文を維持する。削除記録と混同せず、未登録の形式を自動的に許可しない。
-
-### 削除した成果物の記録
-
-2026-10-19の初回整理は、承認された基準で該当成果物を**保存先を作らず削除**した。記録は内容を復元するための保存先ではない。履歴からの除去後は現物を再取得できない。
-各runの `artifact-manifest.json` が削除記録の正本。全ファイルが対象のrunも、この記録によりディレクトリを残す。
-
-```json
-{
-  "schema_version": 1,
-  "run_id": "run-example",
-  "files": [
-    {
-      "path": "predictions/pred_test.npz",
-      "size_bytes": 1234,
-      "sha256": "<元ファイルのSHA-256、64桁小文字hex>",
-      "reason": "raw-data-events-archives",
-      "removed_from_commit": "<削除直前のHEAD、40桁commit SHA>"
-    }
-  ]
-}
-```
-
-`path` はrunディレクトリからの元の相対パス。`removed_from_commit` は削除時に観測した**変更前のHEAD**を指す（記録を含むcommit自身は自己参照しない）。保存先のフィールドは作らない。
-削除理由は `raw-data-events-archives` / `figure-over-512KiB` / `table-or-log-over-256KiB` / `file-over-256KiB` / `unsupported-file-type` / `run-over-2MiB`。
-形式はversion 1だけを受け付け、未知の版・フィールド・重複パス・不正なhash・種別/容量と矛盾する理由・現物が残る記録を拒否する。
-`files` の順序と既存項目は変更しない。後の削除は末尾に追記し、JSON Pointerを維持する。
-
-削除したartifactは、元の参照を次のmappingに置き換える。本文リンクは `[元の説明（削除済み）](../../runs/run-example/artifact-manifest.json#/files/0)` とする。画像も削除記録への通常リンクに変える。研究内容・指標・過去の再現コマンドは変更しない。
-
-```yaml
-artifacts:
-  run_dir: knowledge/runs/run-example
-  predictions:
-    status: deleted
-    record: knowledge/runs/run-example/artifact-manifest.json#/files/0
-```
-
-全内容を削除したディレクトリへの参照は、`status: deleted` とmanifest全体の `record` に、元のrun相対ディレクトリを示す `path_prefix: predictions/` を加える。対応する削除記録が1件以上あり、そのディレクトリが残っていないことを検査する。
-
-検査器はrun配下へのartifact・本文リンク・本文の `knowledge/runs/...` 参照と、記録のJSON Pointerを検査する。ローカルの `output_dir`・checkpoint・ログ等は従来通りCIでの存在を要求しない。歴史的bundle内部の入出力参照は変更せず、実行scriptの可用性は `kg_repro_paths.py` が検査する。
-`--base-ref` では、新しい削除と記録の1対1対応、削除前のGit blobと記録のサイズ・SHA-256、変更前commitにそのblobがあること、既存記録の不変性も検査する。履歴書き換え後も、既存記録の検査に旧commitの取得を要求しない。
-
-履歴から除くためのHEAD削除パス一覧は、検証した記録から機械的に取り出せる（標準出力はソート済みのrepo相対パスだけ）。
-
-```bash
-mkdir -p tmp
-.venv/bin/python .agents/skills/knowledge-control/scripts/kg_artifacts.py --removed-paths > tmp/knowledge-removed-paths.txt
-```
-
-この一覧は記録済みのHEAD削除分だけを表す。過去の履歴にだけ存在した対象パスは、履歴整理の実施時に別途調査する。履歴書き換えとforce pushはHEAD整理とは別工程で行う。
-
-### 履歴書き換え後のcommit参照
-
-`kg_remap_commits.py` はfilter-repoの `commit-map` から、追跡中のテキストにある完全SHAと文脈を確認できる7桁以上の短縮SHAの更新案を作る。新SHAはbranch・tag・remote-tracking branchから到達可能なものに限る。新しいcheckoutで実行し、差分を通常のcommit/PRとして適用する。履歴自体や外部サービスは変更しない。
-
-短縮SHAの文脈にはcommit/revision等の項目、引用・Markdown強調で囲んだ英字を含むhex文字列、`Recorded from …`、このrepoのcommit/tree/blob/compareへのリンク（表示部分を含む）を使う。日本語に隣接したSHAも検出する。commitの文脈がない数字だけの引用や浮動小数点数、ファイル名・実行IDに埋め込まれた短縮形は自動更新せず、監査時に実際のcommit参照か確認する。
-
-```bash
-.venv/bin/python .agents/skills/knowledge-control/scripts/kg_remap_commits.py \
-  --repo "$PWD" --commit-map /path/to/commit-map --report /path/outside/checkout/remap.json \
-  --refresh-run-exceptions
-```
-
-既定はdry-run。追跡ファイルに既存変更があるcheckoutへの `--write` は拒否する。未解決があると終了値2を返し、`--write` でも書き込まない。短縮形が複数の旧commitに一致する場合・消滅したcommitは自動適用しない。mapにない参照や公開refから到達不能な新commitを報告し、そのまま残すことを確認した場合だけ `--allow-unresolved --write` を使う。SHAだけから別実装への対応を推測しない。第三者repoのURL、パッチ（保存済みの `range-diff.txt` を含む）、削除manifestと内容hashは保持する。
-
-`--refresh-run-exceptions` は既存runの固定hashを先に照合し、参照変更を受けたrunのhashだけを再計算する。例外パスやファイルの集合は増やさず、パッチと削除記録も変更しない。更新後はノード・summaryの差分を確認してskillの完了手順と `kg_repro_paths.py` を実行する。`--text-dir /path/to/exported-markdown` ではissue本文やmodel cardのローカルコピーに同じ更新案を作れる。外部への投稿は別工程で行う。
-
-公開した対応表と旧SHAの説明を保つため、`docs/history-rewrite/` は再実行時の置換対象から除外する。
-
-## Papersの仕様
-
-論文はタスクをまたぐため、`Papers/` に一元化する。UIは `tasks` によりタスク別に絞り込む。
-ディレクトリIDは `paper-<発表年4桁>-<短いkebab-case名>`（年は1000〜9999）。同名論文は著者名などで区別し、版を追加する場合は別IDに `-v2` などを付ける。ファイル名は `paper.md` と `paper.pdf` に統一し、論文ディレクトリ内はこの2つの通常ファイルだけにする（symlink不可）。PDFは再配布条件を確認できた場合だけ保存し、それ以外は `paper.md` だけのmetadata登録にする。直下のREADME以外の孤立PDF・未認識ディレクトリもエラー。
-
-`paper.md` の必須frontmatter:
-
-| キー | 内容 |
+| 見たいもの | 入口 |
 |---|---|
-| `id` / `type` | ディレクトリID / `paper` |
-| `title` / `year` / `authors` | 正式題名 / 発表年 / 著者名の配列 |
-| `tasks` | 関係するタスクの配列（未実験のタスクも可） |
-| `source` | 参照した版の一次資料URL（arXivのabsページなど） |
-| `license` | 利用条件を確認できるURL。PDFを保存する場合は必須 |
-| `pdf` | PDFを保存する場合だけ `paper.pdf` |
-| `sha256` | 保存PDFのSHA-256。PDFを保存する場合だけ。登録スクリプトで計算 |
+| タスクの現状・採用中の構成・次の実験 | [研究サマリー](summary.md) |
+| 実験一覧・知識グラフ・論文と保存済み引用探索 | [Web UI の起動と操作](webui/README.md) |
+| 人間が採録した論文の書誌・要約・採録理由 | [Papers](Papers/README.md) |
+| 複数の実験をまとめた結果 | [レポート一覧](reports/)。実 RGB SLCS の教師・学習結果・採否は [結果レポート](reports/slcs-real-rgb.md) |
+| 以前の判断の経緯 | [凍結した summary](history/summary-2026-11-05.md) |
 
-本文には研究の要点、プロジェクトとの関係、検証仮説と適用限界を記す。参照元実験の一覧はノードの `papers` からUIが生成するので手で二重管理しない。
-`authors` / `tasks` は非空・重複なしの文字列配列。title・著者名は空白のみ不可。`tasks` は[タスク登録簿](#レジストリ)のトピック、`source` / `license` はHTTP(S) URL。yearはIDの発表年と一致する整数。PDFを保存した論文はPDF signatureとhashを検証し、保存しない論文に `paper.pdf` や `sha256` があればエラーにする。内容の読解や転載条件の適合性は人間・agentが確認する。
-公開PRにPDFを含める際は転載条件を確認し、著者・原論文・ライセンス・改変の有無を併記する。PDF固有のライセンスはrepo本体のMITとは別に維持する。
+CLI で実験を探すときは、`kg_query.py` の `find` で候補を絞り、`show` で根拠を読み、`metrics` で指標を並べる。
+タスクや標準 pipeline の採用構成も照会できる。コマンド例は [検索・実験計画の手順](../.agents/skills/knowledge-control/SKILL.md#plan-an-experiment)。
 
-## summaryと履歴
+## 記録・更新
 
-`summary.md` は自動生成したノード一覧ではなく、タスクごとの**現在の判断**（採用中の構成と根拠、未解決課題、次の実験）だけを書く入口で、20,000文字以内に保つ。判断が変わったら該当節を書き換え、日付つきの記録を追記しない。確定した経緯はgroupノードにまとめる。2026-11-05までの日付順の本文は `history/summary-2026-11-05.md` に凍結した（追記しない）。更新手順はSKILLに集約する。
+| 作業 | 手順 |
+|---|---|
+| queue、Colab、過去ログ、手動実験の記録と修正 | [実験の記録・修正](../.agents/skills/knowledge-control/SKILL.md#record-or-correct-evidence) |
+| 採録する論文の登録 | [論文の登録](../.agents/skills/knowledge-control/references/record.md#related-paper) |
+| 引用探索の実行・再開 | [引用探索の手順](../.agents/skills/knowledge-control/references/record.md#citation-exploration) |
+| 現在の判断や標準 pipeline の checkpoint の更新 | [変更の完了手順](../.agents/skills/knowledge-control/SKILL.md#complete-a-knowledge-change) |
+| run 成果物の保管・承認済みの削除 | [保存基準と削除記録](docs/artifacts-and-maintenance.md) |
 
-`--check-summary` は、本文の有無と文字数、summary・README・reportsの相対リンク、historyからライブラリ内へのリンクを検査する。`--base-ref` と併用すると、追加したノードと `status` を変えたノードに `summary_impact` を要求し、`updated` を宣言したのにsummary.mdが変わっていない場合と、`deployments.yaml` が変わったのにsummary.mdが変わっていない場合をエラーにする。この検査は照合したという宣言を求めるだけで、判断の正しさは保証しない。
+タスク、関係の語彙、標準 pipeline の checkpoint と採用根拠は、次の登録簿で確認できる。
 
-## 移行・検証
+- [タスク登録簿](registry/tasks.yaml)
+- [関係の語彙](registry/relations.yaml)
+- [標準 pipeline の checkpoint 登録簿](registry/deployments.yaml)（`deployments.yaml`）
 
-既存のflat形式は `kg_migrate.py`（dry-run、適用は `--write`）で移行した。不明な分類は `--task-map <JSON>` で明示する。混在状態はエラー、移行済みの再実行は無変更。保守対象Markdownの相対リンクを移動先に合わせて更新する。初回移行後もID、metrics、config、graph関係、再現bundleの内容を保持する。
+## 検証
 
-```bash
-.venv/bin/python .agents/skills/knowledge-control/scripts/kg_validate.py --check-summary
-```
+- ライブラリ全体の構造と summary の検査、PR の比較元を指定した検証は [検証コマンド](docs/artifacts-and-maintenance.md#検証)。
+- run bundle の実行スクリプトは [再現スクリプトの参照](docs/artifacts-and-maintenance.md#再現スクリプトの参照)。
+- Web UI の lint・テスト・ビルドは [Web UI の検証](webui/README.md#検証コードの入口)。
 
-`--base-ref` を付けない検証は、ブランチの変更に対する検査（番号・identity、削除記録、追加ノード、summary照合）を実行せず、その旨を表示する。
+## 保存仕様
 
-run bundleの`repro.sh`は、checkoutするcommitで追跡されたファイル、bundleに保存したファイル（`$SCRIPT_DIR/...`）、
-保存した`uncommitted.patch`が追加するファイルだけをscriptとして参照する（`*.py`/`*.sh`/`*.yaml`、`-m` module、`PYTHONPATH`）。
-検査器が認識する外部CLI moduleは、そのcheckout commitの`uv.lock`に固定されている場合に限り利用できる。
-CLIへ渡すtest等のscript参照は、引き続き上記の保存先で検証する。
-`/tmp`や`outputs/`のscript、repo外でbuildした拡張は、bundleへ保存するかrepro.sh内でbuildする。
+以前の README の見出し URL は、以下の一覧の該当項目に移動する。
 
-```bash
-.venv/bin/python .agents/skills/knowledge-control/scripts/kg_repro_paths.py
-```
+### [ノード・レジストリ・summary](docs/format.md)
 
-PRの番号衝突・既存identityの変更は、マージ先commitを比較元として追加検証する。既存IDのtask / sequence / recorded_at変更、counterの削除・縮小、新規IDによる予約済み番号の再利用をエラーにする。追加したノードについては、廃止したトピックへの登録とartifactsのホームディレクトリ絶対パスをエラー、issue未記録のrunをWARNにする。比較元は、ライブラリを含むGit checkoutの履歴から読む。比較元が初回移行前のflat形式なら番号履歴の比較は適用しない。参照先はローカルにfetchしておく。
+- <a name="保存構造"></a>[保存構造](docs/format.md#保存構造)
+  に、ノード・論文・成果物・レジストリの配置を示す。
+- <a name="id連番ファイル名"></a>[ID・連番・ファイル名](docs/format.md#id連番ファイル名)
+  で、ID とタスク内の採番・衝突時の扱いを確認する。
+- <a name="ノードのfrontmatter"></a>[ノードの frontmatter](docs/format.md#ノードのfrontmatter)
+  に、run / group のフィールド・関係・成果物参照の形式を示す。
+- <a name="レジストリ"></a>[レジストリ](docs/format.md#レジストリ)
+  で、各登録簿のフィールドと検査条件を確認する。
+- <a name="summaryと履歴"></a>[summary と履歴](docs/format.md#summaryと履歴)
+  に、現在の判断の記録範囲と更新時の契約を示す。
 
-```bash
-.venv/bin/python .agents/skills/knowledge-control/scripts/kg_validate.py --check-summary --base-ref origin/main
-```
+### [Papers と引用探索](docs/papers-and-citations.md)
 
-CI `Knowledge library` は関連ファイル（標準pipelineのconfigと `LICENSES.md` を含む）のPR・main push・手動実行で動く。上記検証、CPUのみのstorage/登録/曲線テスト、SKILLの例を実行して成果物を検証するテスト、Web UIのlint/test/build/E2Eを行う。PRはbase commit、main pushは直前commitと比較する。手動実行は現在の構造を検証する。
+- <a name="papersの仕様"></a>[Papers の仕様](docs/papers-and-citations.md#papersの仕様)
+  で、採録された論文文書の命名・書誌・採録理由の形式を確認する。
+- <a name="引用探索文書の仕様"></a>[引用探索文書の仕様](docs/papers-and-citations.md#引用探索文書の仕様)
+  に、探索で保存する論文文書と探索文書の構成を示す。
+- <a name="入力値の境界条件"></a>[入力値の境界条件](docs/papers-and-citations.md#入力値の境界条件)
+  で、日時と URL の受理条件を確認する。
+- <a name="外部id同一視結合"></a>[外部 ID・同一視・結合](docs/papers-and-citations.md#外部id同一視結合)
+  に、ID の正規化と同一文献への結合の規則を示す。
+- <a name="論文文書-type-citation_paper-schema_version-1"></a>[論文文書](docs/papers-and-citations.md#論文文書-type-citation_paper-schema_version-1)
+  で、書誌・本文取得状態・参考文献行の形式を確認する。
+- <a name="探索文書-type-citation_search-schema_version-1"></a>[探索文書](docs/papers-and-citations.md#探索文書-type-citation_search-schema_version-1)
+  で、探索の世代・中断・問題箇所・採録範囲を確認する。
 
-ERRORは修正必須。WARNは追加したrunのissue未記録だけで、任意の追跡情報の不足としてCI失敗にしない。科学的な妥当性・実験間の公平性・本文と数値の意味的一致・PDF転載条件は機械検証の範囲外。
+### [run 成果物と保守](docs/artifacts-and-maintenance.md)
+
+- <a name="run成果物の保存基準"></a>[run 成果物の保存基準](docs/artifacts-and-maintenance.md#run成果物の保存基準)
+  で、保存する再現資料と容量・種別の制約を確認する。
+- <a name="削除した成果物の記録"></a>[削除した成果物の記録](docs/artifacts-and-maintenance.md#削除した成果物の記録)
+  に、削除記録の形式と既存参照の置き換え方を示す。
+- <a name="履歴書き換え後のcommit参照"></a>[履歴書き換え後の commit 参照](docs/artifacts-and-maintenance.md#履歴書き換え後のcommit参照)
+  に、Git 履歴整理後の参照更新手順を示す。
+- <a name="移行検証"></a>[移行・検証](docs/artifacts-and-maintenance.md#移行検証)
+  で、旧形式の移行と CI の検証範囲を確認する。

@@ -12,6 +12,10 @@ tasks:
 - person_tracking
 - player_association
 source: https://arxiv.org/abs/2004.06239v4
+summary: 複数視点の2Dヒートマップを3Dボクセル空間へ統合し、人物の3D位置を検出してから各人物の3D関節を推定する研究。
+reason: '#1739（人物対応・姿勢復元・追跡を3D主体で行う新経路）の設計に向けた先行研究調査（PR #1737）で、視点間対応を明示的に解かず3D空間で人物と関節を推定する方式の参考として比較したため。'
+external_ids:
+  arxiv: '2004.06239'
 ---
 
 # VoxelPose: Towards Multi-Camera 3D Human Pose Estimation in Wild Environment

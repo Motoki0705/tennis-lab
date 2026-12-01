@@ -5,24 +5,26 @@ from typing import Any
 
 import pytest
 
-from src.tennis_scene.pipeline.feature_flags import validate_requested_features
-from src.tennis_scene.pipeline.source import build_clip_source
+from src.tennis_scene.pipeline.orchestration.feature_flags import (
+    validate_requested_features,
+)
+from src.tennis_scene.pipeline.orchestration.source import build_clip_source
 from src.utils.video import VideoInfo
 
 
 def flags() -> dict[str, bool]:
-    from src.tennis_scene.pipeline.feature_flags import OPTIONAL_FEATURES
+    from src.tennis_scene.pipeline.orchestration.feature_flags import OPTIONAL_FEATURES
     return dict.fromkeys(OPTIONAL_FEATURES, True)
 
 
 def _runtime_with_assets(tmp_path: Path) -> Any:
-    from src.tennis_scene.pipeline.definition import enabled_model_assets
+    from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
     from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
         materialize_assets,
         runtime,
     )
     cfg = runtime(tmp_path)
-    materialize_assets(enabled_model_assets(cfg).values(), tmp_path)
+    materialize_assets(enabled_model_assets(cfg).values(), tmp_path, court=cfg.court_kp)
     return cfg
 
 
@@ -32,8 +34,13 @@ def _source(tmp_path: Path) -> Any:
 
 
 def test_runtime_dependencies_come_from_component_declarations(tmp_path: Path) -> None:
-    from src.tennis_scene.pipeline.definition import standard_definition
-    from src.tennis_scene.pipeline.runner import ComponentRunner
+    from src.tennis_scene.pipeline.input_assembly.reconstruction import (
+        BallTriangulationInputAssembler,
+        CameraAlignmentInputAssembler,
+        CourtSideInputAssembler,
+    )
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
+    from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
     source = _source(tmp_path)
     runner = ComponentRunner(standard_definition(_runtime_with_assets(tmp_path), source, code_identity="test"), ClipStore(tmp_path / "store", {"clip": "clip"}))
@@ -50,16 +57,44 @@ def test_runtime_dependencies_come_from_component_declarations(tmp_path: Path) -
     for consumer in ("court_side", "camera_alignment", "ball_triangulation"):
         assert nodes[consumer].bindings["ball_cam0"] == "ball_points/cam0"
         assert nodes[consumer].io.inputs["ball_cam0"].schema == "ball_points"
-        assert nodes[consumer].io.inputs["ball_cam0"].version == 4
-        assert nodes[consumer].assembler.ball_threshold == 0
+        assert nodes[consumer].io.inputs["ball_cam0"].version == 5
+        assembler = nodes[consumer].assembler
+        assert isinstance(assembler, (CourtSideInputAssembler, CameraAlignmentInputAssembler, BallTriangulationInputAssembler))
+        assert assembler.ball_threshold == 0
     assert order.index("court_side") < order.index("camera_alignment")
-    assert order.index("body_view_selection") < order.index("gvhmr") < order.index("body_placement")
+    assert nodes["gvhmr"].bindings == {"selection": "body_view_selection", "features": "hmr2_features"}
+    assert nodes["gvhmr"].io.version == 2
+    assert nodes["body_placement"].io.inputs["recovered"].version == 2
+    assert order.index("body_view_selection") < order.index("hmr2_features") < order.index("gvhmr") < order.index("body_placement")
+    assert order[-2:] == ("scene_assembly", "event_detection")
+    assert nodes["event_detection"].bindings == {"scene": "scene_assembly"}
+    assert (nodes["event_detection"].io.inputs["scene"].version, nodes["event_detection"].io.version) == (2, 3)
+
+
+def test_stage_only_runtime_stops_at_assembly_and_cannot_publish_a_scene(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    from src.tennis_scene.pipeline.orchestration.orchestrator import (
+        TennisSceneOrchestrator,
+    )
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
+    from src.utils.configuration import PathRole
+
+    cfg = replace(_runtime_with_assets(tmp_path), event_detection=None)
+    nodes = standard_definition(cfg, _source(tmp_path), code_identity="test")
+    assert nodes[-1].name == "scene_assembly" and all(node.name != "event_detection" for node in nodes)
+    app = TennisSceneOrchestrator(cfg)
+    with pytest.raises(ValueError, match=r"event_detection\.method"):
+        app.run((), video_role=PathRole.DATA, camera_ids=(), store_root=tmp_path / "store")
+    with pytest.raises(ValueError, match=r"event_detection\.method"):
+        app.publication_identity()
+    assert not (tmp_path / "store").exists()
 
 
 def test_missing_enabled_asset_stops_the_definition(tmp_path: Path) -> None:
     from dataclasses import replace
 
-    from src.tennis_scene.pipeline.definition import standard_definition
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
     cfg = _runtime_with_assets(tmp_path)
     cfg.people.vitpose_checkpoint.unlink()
     with pytest.raises(FileNotFoundError, match="vitpose"):
@@ -70,7 +105,7 @@ def test_missing_enabled_asset_stops_the_definition(tmp_path: Path) -> None:
 
 
 def test_missing_coco_checkpoint_does_not_select_available_player_weights(tmp_path: Path) -> None:
-    from src.tennis_scene.pipeline.definition import standard_definition
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
 
     cfg = _runtime_with_assets(tmp_path)
     legacy = cfg.roots.checkpoint_root / "player_detection/chat-player-v1-e8-best-pr937.pth"
@@ -84,7 +119,7 @@ def test_missing_coco_checkpoint_does_not_select_available_player_weights(tmp_pa
 def test_the_association_records_its_encoder_weights_and_needs_them_only_with_people(tmp_path: Path) -> None:
     from dataclasses import replace
 
-    from src.tennis_scene.pipeline.definition import standard_definition
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
     source = _source(tmp_path)
     cfg = _runtime_with_assets(tmp_path)
     assert cfg.association_encoder_weights is not None and cfg.association_encoder_weights.is_relative_to(tmp_path)
@@ -106,7 +141,7 @@ def test_the_association_records_its_encoder_weights_and_needs_them_only_with_pe
 def test_a_side_without_ball_detection_fails_when_the_definition_is_built(tmp_path: Path) -> None:
     from dataclasses import replace
 
-    from src.tennis_scene.pipeline.definition import standard_definition
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
     source = _source(tmp_path)
     cfg = _runtime_with_assets(tmp_path)
     # The side is decided from the ball alone: without a ball detector it can only be loaded.
@@ -131,18 +166,33 @@ def test_ball_only_features_and_strict_missing_dependencies() -> None:
 
 def test_every_standard_component_has_one_execution_mode_and_node(tmp_path: Path) -> None:
     from src.tennis_scene.pipeline.contracts import STANDARD_COMPONENTS
-    from src.tennis_scene.pipeline.definition import standard_definition
+    from src.tennis_scene.pipeline.recipes.standard import standard_definition
     cfg = _runtime_with_assets(tmp_path)
     assert tuple(cfg.component_sources) == STANDARD_COMPONENTS
     nodes = standard_definition(cfg, _source(tmp_path), code_identity="test")
     assert {node.name.split("/")[0] for node in nodes} == set(STANDARD_COMPONENTS)
 
 
+@pytest.mark.parametrize("asset", ["backbone", "dinov3_source/hubconf.py"])
+def test_completed_clip_identity_includes_external_court_assets(tmp_path: Path, asset: str) -> None:
+    from src.tennis_scene.pipeline.components.court.court_kp import CourtKPModule
+    from src.tennis_scene.pipeline.orchestration.orchestrator import (
+        TennisSceneOrchestrator,
+    )
+
+    cfg = _runtime_with_assets(tmp_path)
+    pipeline = TennisSceneOrchestrator(cfg)
+    original = pipeline.publication_identity()
+    path = CourtKPModule(cfg.court_kp).model_specs()["court"].weights[asset]
+    path.write_bytes(b"changed external Court input")
+    assert pipeline.publication_identity() != original
+
+
 @pytest.mark.parametrize("different", [VideoInfo(25., 1920, 1080, 20), VideoInfo(30., 1280, 720, 20), VideoInfo(30., 1920, 1080, 19)])
 def test_unsynchronized_sources_fail_before_inference(monkeypatch: pytest.MonkeyPatch, different: VideoInfo) -> None:
     def probe(path: Path) -> VideoInfo:
         return VideoInfo(30., 1920, 1080, 20) if path.name == "a.mp4" else different
-    monkeypatch.setattr("src.tennis_scene.pipeline.source.probe_video_info", probe)
-    monkeypatch.setattr("src.tennis_scene.pipeline.source.dual_sha256", lambda _: "source_hash")
+    monkeypatch.setattr("src.tennis_scene.pipeline.orchestration.source.probe_video_info", probe)
+    monkeypatch.setattr("src.tennis_scene.pipeline.orchestration.source.dual_sha256", lambda _: "source_hash")
     with pytest.raises(ValueError, match="FPS|frame count"):
         build_clip_source([Path("a.mp4"), Path("b.mp4"), Path("c.mp4")], ["a", "b", "c"])

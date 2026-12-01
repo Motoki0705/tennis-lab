@@ -7,8 +7,8 @@ preview campaignでは取得→プレー窓選別→clip準備→ball/player予�
 保存済み予測の定性確認には、以下の `prediction_preview` を使う。
 production campaignでは、現在 **ball / framesのみ**、レビュー→全clipの採用確認→
 累積snapshot公開→追加学習・固定評価・モデル採用まで接続している。
-player bbox/poseを含むproduction planは明示的に拒否する。レビューは保存済みの予測receiptを
-初期値にするため、予測を使わない評価用の正解づくり（動画からの直接注釈）は対象外である。
+player bbox/poseを含むproduction planは明示的に拒否する。CLIのレビューは保存済みの予測receiptを
+初期値にする。sceneが指定した動画の白紙入力は、以下の[サービスAPI](#ローカル動画の白紙入力登録)で登録する。
 実装の経緯と未完了の受入条件は[親Issue](https://github.com/Motoki0705/tennis-lab/issues/1088)に残っている。
 
 ```mermaid
@@ -43,6 +43,171 @@ session失敗は明示的な工程再試行を必要とし、勝手に次のsess
 新attemptの進行を妨げない。注釈編集のrevision照合・実画像確認・採用条件は維持する。
 通常のrun/statusでは、同じcontrollerが照合済みの終了stageをメモリ内で再利用する。
 `status --details` は全履歴とログhashを再照合し、再起動時にもcacheを持ち越さない。
+
+## ローカル動画の白紙入力登録
+
+`configure_local_videos(layout, LocalVideoConfiguration)` は、sceneが選んだ元動画を保持し、
+camera別の画像manifest・白紙context・`WorkRequest`を共有台帳へ登録するサービスAPI。
+checkpoint、予測receipt、YouTube取得・プレー窓選別・推論・GPU queue設定は不要である。
+worker起動、注釈編集・採用、dataset writerはこの登録APIでは実行しない。
+scene CLIの一連実行は[白紙注釈composition](../../tennis_scene/pipeline/direct_annotation/README.ja.md)が所有する。
+統合CLIの`schema --type scene_annotation`で固定request、`blank_condition`と`blank_comparison`で
+探索方針の比較入力schemaを取得できる。
+
+```python
+from src.tasks.annotation.configuration import (
+    LocalVideoConfiguration,
+    configure_local_videos,
+)
+from src.tasks.annotation.contracts import LocalVideoInput
+from src.tasks.annotation.local_videos import LocalVideoConfigurationReceipt
+from src.tasks.annotation.reviews import read_local_context
+from src.tasks.base.annotation.artifacts import read_document
+from src.tasks.base.annotation.workers.contracts import WorkRequest
+
+# layout: 共通AnnotationLayout
+# campaign_settings: ExecutionPlan（code版・worker条件・明示した資源予算）
+# worker_settings: WorkerRuntimeSettings（Codex保存先・review/renderのcost）
+# budget_selection: ExistingBudget または明示した NewBudget
+# expected_input: sceneが固定した既存のVideoAnnotationInput。cameraごとに作る。
+# exploration_policy: ID・版・探索指示を持つAnnotationPolicy。
+configuration = LocalVideoConfiguration(
+    campaign=campaign_settings,
+    videos=(
+        LocalVideoInput(path=str(video_path.resolve()), annotation=expected_input),
+    ),
+    publish_dataset=publish_dataset,
+    budget=budget_selection,
+    runtime=worker_settings,
+)
+reference = configure_local_videos(layout, configuration, annotation_policy=exploration_policy)
+receipt = read_document(layout, reference, LocalVideoConfigurationReceipt)
+for entry in receipt.registrations:
+    request = read_document(layout, entry.request, WorkRequest)
+    camera_input = read_local_context(layout, entry.context, receipt.plan)
+```
+
+`LocalVideoInput.annotation`は[v3のVideoAnnotationInput](../ball_detection/annotation/video/README.md)
+そのものを使う。元収録groupは`source.recording_id`、cameraは`source.camera_id`で指定し、
+同一収録の全camera・関連clipでrecording_idを共有する。対象区間は元動画のframe indexによる
+半開区間、各行のPTSは元動画の整数tickを指定する。登録時に元bytes・全動画metadata・
+対象全frameの実PTSを復号して照合する。FPSからPTSを補わない。
+同じ元動画/camera内の重複・重なる対象区間は1要求へ混在させない。
+同じ収録group/cameraに複数の切出し済み動画がある場合も、元動画identityごとに
+file-relativeなframe/PTSとworkを分ける。groupを元動画identityの代わりに使わない。
+
+元動画は呼出元pathを削除せず、`media/sources/blobs/`にも元bytesを保持する。
+指定範囲の全native frameをQ90 JPEGへ直接保存し、画像manifestから元frame/PTSを辿れる。
+task入力の`frame_index`は元動画番号、画像manifestの`frame_index`はclip内の0始まりであり、
+`source_frame_index`で対応付ける。
+画像path・clip/worker identityはcamera別になり、数frameの短clipにも間引き・paddingを行わない。
+`BlankAnnotationContext`はtask入力・画像manifest・元動画を参照し、`ReviewContext`の
+必須predictionとは別型である。baseはボール状態を解釈せず、v3入力の照合はtask境界で行う。
+
+保存されるplanは`LocalAnnotationPlan`、runtimeは`LocalAnnotationRuntime`。
+共通の`ExecutionPlan`にはselection/preparation/model/inferenceを持たせず、
+新規worker条件とcode版は通常planと同じ検証を行う。`review`はCodex、`render`はCPUの
+明示した枠・costが必要で、予算scopeのbaseline・累計・停止状態を再送で初期化しない。
+`publish_dataset`は常に明示してplanへ固定する。後続の公開処理はこの選択とrecording_idを受け取る。
+`annotation_policy`を省略した登録だけが既定方針を選び、指定時も省略時も登録receiptの
+`annotation_policy`参照へ不変保存する。再送では同じ方針を渡す。
+controller・worker・CLIの`status`/`tick`/`run`を含む復旧は、この固定参照からだけ方針を読み、
+scene request、benchmark condition、派生mirrorと照合する。記録の欠損・破損・不一致を
+既定値で置き換えず停止する。controller初期化前の中断でmirrorがなくても登録値を再利用する。
+
+同じconfigurationの再送は同じ参照と台帳行を返す。画像・要求の公開後や台帳commit後に
+中断しても、再送で保存済み入力を検証して登録を補完する。異なるplan・元動画版・
+camera/frame/PTS・公開選択で既存登録を上書きしない。登録結果にはcamera単位の入力だけを
+`WorkRequest.inputs`として列挙し、全cameraを列挙するplan manifestは親サービスの照合用とする。
+workerの実効的な画像隔離・編集・途中保存・完成は [白紙worker](../ball_detection/annotation/video/agent/README.md) が所有する。
+[自動継続controller](#白紙注釈の自動継続)が時間切れを処理する。
+
+検証は`tests/unit/tasks/annotation/test_configuration.py`、`test_local_videos.py`と
+`tests/integration/tasks/annotation/test_local_videos.py`。integrationは2cameraの短いVFR動画で、
+元画像を独立に復号してJPEG画像とのframe対応、元動画保持、groupと公開選択を確認する。
+
+## 白紙注釈の自動継続
+
+`LocalAnnotationController(layout, saved_runtime)` は上記APIで登録した全cameraを実行し、
+保存したv3注釈の完成までを管理する。`LocalAnnotationRuntime` と登録完了receiptを照合し、
+cameraの欠落や異なるruntimeでの起動を拒否する。通常の予測レビューにはこのpolicyを適用しない。
+
+```python
+from src.tasks.annotation.contracts import LocalAnnotationRuntime
+from src.tasks.annotation.local_controller import LocalAnnotationController
+from src.tasks.ball_detection.annotation.video.agent.contracts import VideoCompletion
+from src.tasks.base.annotation.contracts import ArtifactRef
+
+runtime = read_document(layout, receipt.runtime, LocalAnnotationRuntime)
+controller = LocalAnnotationController(layout, runtime)
+progress = controller.cycle()  # 呼出元のschedulerが、終了までcycleを進める
+for camera in progress["reviews"]:
+    if camera["state"] == "complete":
+        completion = read_document(
+            layout, ArtifactRef.model_validate(camera["completion"]), VideoCompletion
+        )
+        # completion.annotation がscene/datasetへ渡す保存済みv3注釈
+```
+
+各cameraの新規・継続attemptは **5400秒**。本番登録とcontrollerは異なるreview timeoutを
+拒否する。`workflow/continuation-policy.json` にplan・runtime・資源scopeと事前許可を固定し、
+監督プロセスが期限を判定して実worker・子孫を停止した後、終了receiptを回収してから判断する。
+期限判定の時点ですでに終了したworkerは、正常終了の検証を先に行う。
+
+時間切れで未処理が残り、当該attemptの開始revisionから新しい処理済みframeが増えた場合は、
+`workflow/continuations/<work-id>/<attempt>.json` に理由・開始/終了件数・残数・head revisionを
+保存して `authorize_retry` で `ready` に戻す。そのtickでは次workerを起動しない。
+次tickの通常の資源受付で同じplan/scope/WorkRequestを起動し、開始revisionに保存済みheadを渡す。
+許可保存前後や起動後のcontroller再起動、二重tickでも同じattemptを二重起動しない。
+自動許可の確定は同じattemptの現在状態が `timed_out` の場合だけに限定し、共通lock内の
+条件付き更新で照合する。保存した判断と許可の間に取消が確定した場合や、その判断を再読込した
+場合も、`cancelled` と取消理由を保持する。保存済み判断は変更せず、明示retryまで起動しない。
+継続ごとに未処理数の減少を要求するため、通常の継続回数も入力frame数で有限になる。
+処理済みframeを未処理へ戻した保存は異常として扱う。
+
+全frameが処理済みなら、最終unknownが残っていても完成である。timeout直前に全frameを保存し、
+最終応答だけを失った場合も、taskの正式storeで完成receiptを回収し、追加workerを起動しない。
+元のworker終了履歴は `timed_out` のまま保持し、cameraの `state=complete` と
+`completion` で完成を表す。`worker_state` と完成判断を混同しない。
+dataset公開はこのcontrollerの完了条件に含めず、planの `publish_dataset` を後続へ渡す。
+`run`・`tick`・`status`・`recover`・`resume-budget`・`report`は保存済み`LocalAnnotationRuntime`も受け付ける。
+sceneの公開だけの再開は上記compositionの`direct_annotation.resume=publication`を使う。
+`blank-register`で作った比較conditionのruntimeも同じCLIで実行でき、benchmark namespaceを検証して
+専用サービスstageを使う。通常のdataset公開へ進めず、計測は`blank-compare`で保存する。
+
+| 状態・原因 | 保存する判断と次の対応 |
+|---|---|
+| 正常な時間切れ・有効な増分・未処理あり | 自動継続。手動のcontinue操作は不要 |
+| 時間切れ・増分なし | `timed_out` で保留。workerと原因を確認し、明示的にretry |
+| 保存欠損・hash/入力不一致・壊れたrevision | `invalid_saved_progress`。既存成果物とhold判断を保持し、保存物を復元・修正して下記の手順で復旧。別revisionへの自動fallbackやunknownへの置換はしない |
+| quota・rate limit | `quota`。campaign全体の新規受付を停止し、未起動予約を取消。利用枠を回復して `ResumeWorkers` と `RetryWorker` を明示 |
+| 外部サービス・workerの失敗 | `failed`。exit/eventsを確認して原因解消後に明示的にretry。期限前のerrorを通常timeoutで隠さない |
+| 取消 | `cancelled`。保存済み編集を保持し、明示的なretryまで起動しない |
+| 結果検証失敗・worker保留 | `validation_failed` / `deferred`。理由を確認して明示的に復旧 |
+| 資源の一時的な枠不足 | `waiting`。同じpending要求を通常受付で再確認し、attempt・予約を重複作成しない |
+
+時間切れで `invalid_saved_progress` になったcameraは、保存物の修復後、同じruntimeで `tick` を実行する。
+全target frameの処理済み保存と入力・revision・attemptの検証が通れば、追加workerを起動せず完成receiptを確定する。
+元の `workflow/continuations/<work-id>/<attempt>.json` のhold（理由・attempt）は変更せず、
+再判定を `workflow/continuations/<work-id>/<attempt>/completion.json` に保存してから完成を確定する。
+判断保存後に中断しても、次のtickで同じ判断を回収する。修復前や検証失敗時は完成させない。
+修復後も未処理frameがある場合や、取消・quota等で止まった場合は、明示復旧を必要とする。
+
+完成回収以外の明示復旧は `recover(controller, RecoveryInput(...))` に理由を渡す既存APIを使う。
+`RetryWorker(request, after_attempt)` は現在のattemptを照合する。完成済みcameraのretryは拒否する。
+`blocked` でも `live=true` の間は他camera・サービス工程の処理と終了回収を続ける。
+完成時も、稼働中の資源stageが終了するまでcampaign全体を完了と報告しない。
+
+代表のCPU integrationは `test_automatic_continuation.py`。controllerを独立したCPU processで動かし、
+他テストが読み込んだモデル等の常駐メモリをfixtureの資源予算へ混在させない。
+3camera×12frameの合成動画と正式な
+画像/編集サービス、実controller・資源stage・store・supervisorを使い、cam0のframe 0〜3保存通知後に
+監督側のtest clockを5399.999→5400秒へ進め、停止・回収・controller再起動・frame 4〜11完了を確認する。
+cam1/cam2の完成結果とcam0の既存編集・最終unknownを保持する。
+`test_clock` のsocketはtest layoutだけで許し、workerへ継承しない。本番poolとsupervisorは拒否する。
+待機はファイル通知・pidfd/socketで行い、実時間90分や長いsleepは使わない。
+短い実時間で実process/子孫を止める既存の `test_timeout_and_owned_stop_terminate_descendants` も実行する。
+異常分類・保存途中・許可保存前後の中断と終了競合はunitに置く。実GPTの認識品質はこの検証に含めない。
 
 ## 固定入力と起動
 

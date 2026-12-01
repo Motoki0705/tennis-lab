@@ -226,11 +226,13 @@ def main() -> None:
     connection = json.loads(Path(os.environ["FAKE_AUDIT_MCP_CONFIG"]).read_text())[
         "ops_report"
     ]
-    sys.path.insert(0, connection["env"]["PYTHONPATH"])
+    args = connection["args"]
+    # The server is ``tl --dev <source_root> ops-report-mcp ...``; replay it
+    # in-process from the same source tree.
+    assert args[0] == "--dev" and args[2] == "ops-report-mcp", args
+    sys.path.insert(0, str(Path(args[1]) / ".agents/ops"))
     AuditTools = importlib.import_module("opsreport.audit_tools").AuditTools
     Retrieval = importlib.import_module("opsreport.retrieval").Retrieval
-
-    args = connection["args"]
 
     def option(name: str) -> str:
         return str(args[args.index(name) + 1])
@@ -258,7 +260,7 @@ def main() -> None:
         max_threads=int(option("--max-threads")),
     )
 
-    mcp = importlib.import_module("opsreport.mcp_server")
+    mcp = importlib.import_module("opsreport.mcp_server_impl")
 
     def response(name: str, arguments: dict[str, Any]) -> Any:
         result = mcp.dispatch(

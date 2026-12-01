@@ -7,6 +7,8 @@
 ## Modules
 
 ### Top-level
+- **[`inference_benchmark.py`](inference_benchmark.md)**: 固定入力のPT32/PT16/TRT16比較。CUDA eventと同期済みwall time、batch掃引、VRAM、出力parityを条件ごとに記録する。
+- **[`inference_recording.py`](inference_recording.md)**: opt-inな推論実行provenance。モデルload/unload、段階別span、実batch、RAM/VRAM・一時diskをJSONへ記録し、成果物とcache identityから分離する。
 - **`paths.py`**: `PROJECT_ROOT` と `resolve_project_path()`。repo ルート基準のパス解決が必要なときに見る。
 - **`device.py`**: strictな `resolve_device()` と `select_accelerator()`。availabilityに応じた選択は`"auto"`だけが行い、明示CUDA/GPU要求を満たせない場合は`DeviceSelectionError`でmodel/Trainer構築前に失敗する。
 - **`seeding.py`**: `seed_everything()` と `make_sample_rng()`。軽量な RNG 初期化や dataloader worker-aware なサンプル単位 RNG を扱う。
@@ -23,14 +25,16 @@
 ### `configuration/`
 - **`cli.py`**: 明示されたselectorで操作を選ぶ。literalな委譲先mapを`discovery.py`が再帰的に追跡し、全ての終端のschema/path validatorをcatalogと監査へ結び付ける。未知・動的・循環する経路は検証済みとして扱わない。
 - **`paths.py` / `schema.py` / `contracts.py`**: `PathRole`・`PathResolver`・`RuntimePathRoots`、strict schema、typed adapter inspection の正本。設定値や path role の暗黙補完は行わない。
+- **`local_storage.py`**: E:だけにある入力の取得案内と、明示された未管理DATA参照の検証。[配置・参照・dry-run契約](../../.agents/ops/storage_tier/README.md)の設定を読み、参照名を二重管理しない。
 - **`discovery.py`**: runtime boundary を source-only に列挙する下位 discovery の唯一の実装。`catalog.py` と `audit.py` はこの module を一方向に参照する。
 - **`catalog.py`**: source declaration と runtime boundary を結び付けた inspectable contract catalog の唯一の import path。
 - **`audit.py` / `inventory.py`**: 現在の repository-owned source から configuration/path の禁止パターンを直接検査し、明示的な runtime boundary 契約と照合する library API。行番号依存の migration/exemption snapshot は保持しない。運用 entrypoint は root の `scripts/audit_configuration.py` のみ。
 
-Blender同梱Pythonで実行しrepoをimportしないshotは、`inventory.EXTERNAL_RUNTIME_MODULES` に
-完全なmodule名と理由を登録し、repoのruntime boundary列挙（discovery・catalog）から外します。
-directory名や`bpy`のimportだけでは除外しません。未登録のshotとrepo側exporterは通常どおり
-設定境界を検査し、登録済みshotにも設定値・パスの禁止パターンのsource監査は適用します。
+repoをimportできない外部runtime（Blender同梱Pythonのshot、隔離workerのstdlib client）は、
+`inventory.EXTERNAL_RUNTIME_MODULES` に完全なmodule名と理由を登録し、repoのruntime boundary列挙
+（discovery・catalog）から外します。directory名や`bpy`のimportだけでは除外しません。
+未登録の隣接moduleとrepo側exporterは通常どおり
+設定境界を検査し、登録済みの外部runtimeにも設定値・パスの禁止パターンのsource監査は適用します。
 
 ### `data/`
 - **`file_ranges.py`**: 検証済みfileの範囲を`preadv`で1つのbufferへ直接読む。descriptor数を制限し、fork/spawn・短いread・path差替え・読込中の変更を扱う。
@@ -53,6 +57,7 @@ directory名や`bpy`のimportだけでは除外しません。未登録のshot�
 - **`bbox.py`**: bbox の最大辺比率 `bbox_max_side_ratio()`。bbox の縦横スケール比較が必要なときに見る。
 - **`image_size.py`**: `resize_short_side_aligned()`。short side 指定 + 8 の倍数 align の画像サイズ計算。
 - **`triangulation.py`**: CPUのconfidence重み付きDLTと画素再投影誤差最小化。対応済み2D観測と同じ座標系のカメラ行列から3D点・valid maskを返す。
+- **`pair_triangulation.py`**: 校正済み2視点の対応候補を一括でDLTにかけ、視線角や深度の条件を満たす3D仮説を返す。
 - **`temporal_smoothing.py`**: FPSと画像対角長に合わせた局所運動consensus、confidence重み付きの頑健な2次LOESS。実観測・除外・短い内側補間・平滑化のmaskを分離し、長い欠損と両端を埋めない。幾何には`accepted`の実観測だけを使う。
 - **[`probabilistic_triangulation/`](geometry/probabilistic_triangulation/README.md)**: source画素のGMMとamodal存在確率から、camera集合の周辺化とLaplace近似で3D混合分布を返すCPU API。空間prior・列挙予算を必須とする。
 

@@ -2,31 +2,30 @@
 
 [English](README.md) / [日本語](README.ja.md) / [简体中文](README.zh-CN.md)
 
-Generate SceneResult v2 from synchronized videos recorded by 3–5 fixed cameras.
-This is the canonical guide for environment setup, asset placement and running the published sample.
-For input constraints and the storage format, see [tennis_scene](../../src/tennis_scene/README.md);
-for terms of use and attribution, see [LICENSES.md](../../LICENSES.md#code-license-scope).
-Obtain each asset under its upstream terms before running the commands below.
+This guide covers development and the published standard scene pipeline for synchronized videos from 3–5 fixed cameras.
+See [tennis_scene](../../src/tennis_scene/README.md) for input constraints and archives and [LICENSES.md](../../LICENSES.md#code-license-scope) for terms.
 
 <a id="requirements"></a>
 
 ## Requirements
 
-- Linux x86-64, or WSL2 with access to an NVIDIA GPU. Python 3.11 is pinned in `.python-version` and synced with uv.
+Linux x86-64 or WSL2 with Git, Bash, [uv](https://docs.astral.sh/uv/getting-started/installation/) and standard Linux tools. On Ubuntu install `git`, `coreutils` and `util-linux`. uv uses the Python pin in `.python-version`.
+
+The requirements and measurements below apply to `scene`. The `dev-gpu` profile needs a compatible NVIDIA driver, and `dev-cpu` only needs the common tools above.
+
 - An NVIDIA GPU. The tested configuration uses an **RTX 5060 Ti / 16 GB VRAM**. During the published sample run
   in an independent clone with a fresh venv, `nvidia-smi` measurements taken about every 5 seconds reached
   a **device-wide maximum of 4,928 MiB**. This includes the initial 1,215 MiB used by other processes;
   the first approximately 22 seconds and brief peaks between samples were not measured.
   The minimum VRAM needed on smaller GPUs has not been verified. The existing WSL2 host had a 24 GB host RAM limit;
   peak RAM usage was not measured. Run without sharing the GPU with other workloads.
-- **CUDA toolkit 13.x `nvcc`** and a compatible driver. The lock uses `torch 2.14.1+cu130`.
-  The tested configuration uses toolkit **13.0.88** and driver **610.88**. CUDA 13.x requires at least
+- A compatible NVIDIA driver and **CUDA toolkit 13.x `nvcc`**. The historical sample run used
+  Torch **2.14.1+cu130**, toolkit **13.0.88** and driver **610.88**. CUDA 13.x requires at least
   driver series 580; CUDA 13.0 GA requires Linux driver 580.65.06 or later
   ([NVIDIA's versioned release notes](https://docs.nvidia.com/cuda/archive/13.0.0/cuda-toolkit-release-notes/index.html#cuda-driver)).
   The “CUDA Version” shown by `nvidia-smi` does not confirm that the toolkit is installed. Also check `nvcc --version`.
-  The extension build stops if the CUDA major versions of torch and the toolkit differ. Using 13.0 matches the locked cu130 build.
-- Git, [uv](https://docs.astral.sh/uv/getting-started/installation/), a C++ compiler, a CUDA-compatible host compiler,
-  `ffmpeg` (for MP4 output) and Ninja. On Ubuntu, install `build-essential`, `ninja-build` and `ffmpeg` at the OS level.
+  The extension build stops if the CUDA major versions of torch and the toolkit differ. Check the current Torch CUDA build with `spin doctor`.
+- For the scene profile, install a CUDA-compatible host C++ compiler, Ninja and ffmpeg. On Ubuntu install `build-essential`, `ninja-build` and `ffmpeg`.
 - The workspace used **about 20.87 GB (19.43 GiB)** of disk space, including the independent clone, venv,
   isolated uv/HF caches, weights, sample, CUDA build, component cache, scene and full-length visualization
   (about 19.94 GB when preparation finished). This excludes the CUDA toolkit, OS packages and the workspace
@@ -34,73 +33,53 @@ Obtain each asset under its upstream terms before running the commands below.
   allow room for those and additional outputs. See the [installation verification record](../../knowledge/nodes/tennis_scene/000030-run-clean-standard-install-20261021.md)
   for the measurement scope.
 
-CPU pipeline execution is outside the scope of this guide. Asset checks, extension import/dispatch validation
-and visualization run on the CPU.
+Asset checks, extension import and dispatch validation, and visualization run on the CPU. The standard pipeline runs on an NVIDIA GPU.
 
 <a id="clone-and-sync"></a>
 
-## Clone and sync
+## Clone and choose a profile
 
 ```bash
 git clone https://github.com/Motoki0705/tennis-lab.git
 cd tennis-lab
-uv sync --locked
-git submodule update --init third_party/DINO third_party/dinov3
 ```
 
-`uv sync --locked` creates a fresh `.venv` including the dev and gpu groups.
-`third_party/GVHMR` and `third_party/nht` are not needed for the standard pipeline.
-Use the submodule versions pinned by this checkout's gitlinks; do not add `--remote`.
-Run all subsequent commands from the repository root.
+Choose one profile from the repository root. `dev-cpu` installs CPU PyTorch and the development tools. `dev-gpu` installs CUDA PyTorch and checks the driver. `scene` also initializes the pinned DINO and dinov3 submodules, builds the CUDA extensions, prepares the assets and runs preflight.
+
+```bash
+bash .spin/bootstrap.sh --profile dev-cpu
+```
+
+```bash
+bash .spin/bootstrap.sh --profile dev-gpu
+```
+
+```bash
+bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acquired/ckpt
+```
+
+For `scene`, follow the [third-party acquisition steps](#third-party-acquisition). Place staged files under their `ckpt/`-relative paths below the directory passed to `--assets-from`. The [command reference](../../.spin/README.md) covers updates, diagnostics, NHT and operational units.
+
+After setup use `.venv/bin/python -m spin …`. Running `uv run` without explicit groups can resynchronize a CPU environment with the default GPU groups.
 
 <a id="dino-cuda-extension"></a>
 
 ## DINO CUDA extension
 
-Check your GPU's compute capability in [NVIDIA's list](https://developer.nvidia.com/cuda-gpus)
-and set `TORCH_CUDA_ARCH_LIST` explicitly. **12.0 below is an example for the RTX 5060 Ti**.
-For another GPU, replace it with a value supported by that GPU and CUDA 13.
+Scene setup checks the driver with `nvidia-smi` and the toolkit with `nvcc`. It reports the selected toolkit, compute capability and how they were determined. When multiple toolkits or GPU capabilities are detected, specify both as needed. `--cuda-home` and `--cuda-arch` take precedence over `CUDA_HOME` and `TORCH_CUDA_ARCH_LIST`. The following values are an example for the RTX 5060 Ti. Check your GPU in [NVIDIA's compute capability list](https://developer.nvidia.com/cuda-gpus).
+
+Select targets that cover every GPU reported by `nvidia-smi`. Compiled SASS runs on the same compute capability major and the same or a higher minor. Generic `+PTX` also covers newer capabilities through JIT. Both GPU profiles also require Torch to see at least one device. If `CUDA_VISIBLE_DEVICES` is empty, unset it or specify the intended device IDs.
+
+Setup initializes DINO and dinov3 at their pinned commits. If either is already checked out at another commit or has local changes, save that work and follow the checkout command printed by setup.
 
 ```bash
-export CUDA_HOME=/usr/local/cuda-13.0
-export TORCH_CUDA_ARCH_LIST=12.0
-export MAX_JOBS=2
-"$CUDA_HOME/bin/nvcc" --version
-nvidia-smi
-bash scripts/build_dino_extension.sh "$PWD" "$PWD/outputs/dino_extension"
-export PYTHONPATH="$PWD/outputs/dino_extension/lib"
-export TENNIS_LAB_DINO_EXTENSION="$PWD/outputs/dino_extension/lib/MultiScaleDeformableAttention.so"
-CUDA_VISIBLE_DEVICES='' .venv/bin/python -c \
-  'from src.submodules.models import validate_dino_extension; print(validate_dino_extension())'
+bash .spin/bootstrap.sh --profile scene --assets-from /absolute/path/to/user-acquired/ckpt \
+  --cuda-home /usr/local/cuda-13.0 --cuda-arch 12.0
 ```
 
-Adjust `CUDA_HOME` for your environment, for example to `/usr/local/cuda`. Set both variables for
-preflight and pipeline execution, including in a new shell. `TENNIS_LAB_DINO_EXTENSION` is the absolute
-path to the exact DINO binary; `PYTHONPATH` makes the shared CUDA extension importable. A missing selection
-or an unverified already-imported DINO binary fails explicitly. If the selected file changes after loading,
-start a fresh process and validate the new binary. Start DINO in a fresh Python process and let this loader
-import the extension first; an earlier native import removed from the module registry cannot be detected.
+Setup uses `scripts/build_dino_extension.sh`. A matching, verified build is reused. Changed build inputs use a new directory under `outputs/dino_extension/`. Validation imports both extensions and exercises DINO dispatch with CPU tensors.
 
-The script creates `TENNIS_LAB_DINO_OPS_BUILD_CONFIG` under the canonical path contract and builds
-DINO and the shared CUDA extension through the root `setup.py`. It writes to
-`outputs/dino_extension/{lib,temp,cache}` and `build.json`, without changing sources in submodules
-or the shared venv. It refuses an existing DINO binary in the output directory; choose a new output
-directory for each build. Compatibility fixes apply only to the generated DINO sources.
-The build sets `CUDA_VISIBLE_DEVICES=''` and does not use the GPU. `validate_dino_extension()` also
-checks forward/backward dispatch with CPU tensors; it does not numerically validate CUDA kernels.
-If you sync to a different torch version, rebuild into a new output directory and explicitly use its `lib`.
-
-The shared compressed time-local CUDA extension is also built at the top level of
-`outputs/dino_extension/lib`. Check that its import path points to this build:
-
-```bash
-CUDA_VISIBLE_DEVICES='' .venv/bin/python -c \
-  'from src.utils.models.components.ops import require_compressed_time_local_cuda_extension; print(require_compressed_time_local_cuda_extension().__file__)'
-```
-
-After updating from a version that stored the shared binary under `lib/src/`,
-build into a new output directory and set `PYTHONPATH` to its `lib`.
-This check imports the extension without running a CUDA kernel.
+In a new shell, load `.spin/scene.env` before preflight or pipeline execution. It sets `PYTHONPATH` to the extension directory and `TENNIS_LAB_DINO_EXTENSION` to the exact DINO binary.
 
 <a id="required-assets"></a>
 
@@ -139,14 +118,7 @@ The basis and constraints are in the [StrongSORT NOTICE](../../src/tasks/person_
 
 ### Project weights and the published sample
 
-Use the [weight acquisition CLI](../../src/utils/README.md#published-detector-weights) and
-[sample acquisition CLI](../../src/utils/README.md#published-multiview-sample).
-Existing files are checked; mismatches are not overwritten.
-
-```bash
-.venv/bin/python -m src.utils.model_weights --checkpoint-root "$PWD/ckpt"
-.venv/bin/python -m src.utils.sample_dataset --data-root "$PWD/data"
-```
+Scene setup fetches the public detector weights and sample through the [weight acquisition CLI](../../src/utils/README.md#published-detector-weights) and [sample acquisition CLI](../../src/utils/README.md#published-multiview-sample). It verifies existing files in place.
 
 The sample is `video_000/clip_000` from `Motoki098/tennis-lab-multiview-sample`:
 1920×1080, 59.94006 fps, 1,010 frames and 3 cameras. It includes upscaling and letterboxing of cam0.
@@ -163,7 +135,11 @@ The videos, manifest and LICENSE are placed as follows.
 | `data/samples/LICENSE` | [Published dataset](https://huggingface.co/datasets/Motoki098/tennis-lab-multiview-sample) / CC BY-NC-ND 4.0 |
 <!-- sample-assets:end -->
 
+<a id="third-party-acquisition"></a>
+
 ### Third-party weights and body models
+
+Before running staging commands that use `.venv/bin/python`, set up a development profile or start scene setup to create the environment. Scene setup verifies the third-party files against the catalog and copies them from the directory passed to `--assets-from`. Files already placed in `ckpt/` must match the same pins.
 
 - **DINO**: Download `checkpoint0029_4scale_swin.pth` from the 4-scale Swin-L Drive link in the
   [official model zoo](https://github.com/IDEA-Research/DINO/tree/d84a491d41898b3befd8294d1cf2614661fc0953#model-zoo).
@@ -197,14 +173,92 @@ The videos, manifest and LICENSE are placed as follows.
 For Google Drive folders, download only the relevant files and place them under the names in the table.
 Models requiring registration or an application are not redistributed by this repository or supplied from other mirrors.
 
+<a id="drive-quota"></a>
+
+### GVHMR Drive download quota: diagnose and recover
+
+Start with the official ViTPose-H and HMR2 files, keeping downloads outside `ckpt/` until verified:
+
+```bash
+export GVHMR_WEIGHTS="$PWD/outputs/gvhmr-weights"
+mkdir -p "$GVHMR_WEIGHTS/vitpose" "$GVHMR_WEIGHTS/hmr2"
+.venv/bin/python -m gdown 1sR8xZD9wrZczdDVo6zKscNLwvarIRhP5 -O "$GVHMR_WEIGHTS/vitpose/vitpose-h-multi-coco.pth"
+.venv/bin/python -m gdown 1X5hvVqvqI9tvjUCb2oAlZxtgIKD9kvsc -O "$GVHMR_WEIGHTS/hmr2/epoch=10-step=25000.ckpt"
+```
+
+During a fresh installation on **2026-11-02 UTC**, both commands failed with
+`Too many users have viewed or downloaded this file recently`. Direct downloads returned
+HTTP 200 with an HTML page titled `Google Drive - Quota exceeded`, rather than checkpoint bytes.
+This identifies an upstream download quota for those files; it does not establish a permanent broken link
+or a pipeline model failure. HTTP 200 alone is not evidence of a successful download.
+The following probe reads at most 8 KiB from each response without installing anything:
+
+```bash
+.venv/bin/python - <<'PY'
+from urllib.error import HTTPError
+from urllib.request import urlopen
+
+for name, file_id in (
+    ("vitpose", "1sR8xZD9wrZczdDVo6zKscNLwvarIRhP5"),
+    ("hmr2", "1X5hvVqvqI9tvjUCb2oAlZxtgIKD9kvsc"),
+):
+    url = f"https://drive.usercontent.google.com/download?id={file_id}&export=download&confirm=t"
+    try:
+        response = urlopen(url, timeout=30)
+    except HTTPError as error:
+        response = error
+    with response:
+        prefix = response.read(8192).decode("utf-8", errors="replace")
+        print(name, response.status, response.headers.get("Content-Type"))
+        print("quota_exceeded:", "Google Drive - Quota exceeded" in prefix)
+PY
+```
+
+If `quota_exceeded: True` appears, keep that diagnostic and stop repeating the same download.
+Retry the official source after its temporary restriction clears, or use an identical copy you already
+obtained under the upstream terms. Set `GVHMR_WEIGHTS` to that copy's root, preserving the
+`vitpose/` and `hmr2/` paths from the table, then follow [verification and placement](#verify-gvhmr-weights).
+For example: `export GVHMR_WEIGHTS=/absolute/path/to/user-acquired/ckpt`.
+
+An optional, **user-selected** source is [camenduru/GVHMR](https://huggingface.co/camenduru/GVHMR/tree/main).
+On **2026-11-14 UTC**, its two Git LFS objects' SHA-256 values matched the existing pins in
+[installation_assets.py](../../src/tennis_scene/installation_assets.py); their sizes also matched
+verified local copies and are pinned there. This metadata check does not replace checking downloaded bytes.
+The mirror has no model card or license declaration, and permission from the rights holders to redistribute
+these checkpoints has not been established. The upstream ViTPose code is Apache-2.0 and HMR2 code is MIT;
+these code licenses do not settle all rights to weights, training data or SMPL content. Consult the
+[upstream terms and attribution](../../LICENSES.md#third-party-weights) and use the mirror only if you
+independently determine that your acquisition and use are permitted. Otherwise, keep to your already
+lawfully acquired files or the official source. No authorized long-term alternative has been established;
+the mirror's presence does not confirm the official Drive's stability or the mirror's future availability.
+If you choose this source, download only these two files to the staging root, then verify them below:
+
+```bash
+.venv/bin/python - <<'PY'
+import os
+from huggingface_hub import hf_hub_download
+from src.tennis_scene.installation_assets import INSTALLATION_ASSETS
+
+for asset in INSTALLATION_ASSETS:
+    if asset.name in {"vitpose", "hmr2"}:
+        hf_hub_download("camenduru/GVHMR", asset.filename, revision="main",
+                        local_dir=os.environ["GVHMR_WEIGHTS"])
+PY
+```
+
+<a id="verify-gvhmr-weights"></a>
+
+### Verify and place acquired ViTPose-H and HMR2 files
+
+Put both files under the table's relative paths in the staging directory. Include the remaining required assets there or in `ckpt/`. Run [scene setup](#clone-and-sync) with that staging directory. It checks both sizes and SHA-256 digests and preserves existing matching files. Require [preflight](#preflight) to pass.
+
 <a id="preflight"></a>
 
 ## Preflight
 
 ```bash
-export PYTHONPATH="$PWD/outputs/dino_extension/lib"
-export TENNIS_LAB_DINO_EXTENSION="$PWD/outputs/dino_extension/lib/MultiScaleDeformableAttention.so"
-CUDA_VISIBLE_DEVICES='' .venv/bin/python -m src.tennis_scene.scripts.preflight
+source .spin/scene.env
+CUDA_VISIBLE_DEVICES='' .venv/bin/python -B -m src.tennis_scene.scripts.preflight event_detection.method=rule hydra.run.dir=. hydra/job_logging=disabled hydra/hydra_logging=disabled
 ```
 
 Require `status: ok` and exit code 0. Missing files, content mismatches, read failures and extension incompatibilities
@@ -224,12 +278,11 @@ Resolve every failure before starting the pipeline.
 ## Run the sample
 
 ```bash
-PYTHONPATH="$PWD/outputs/dino_extension/lib" \
-  TENNIS_LAB_DINO_EXTENSION="$PWD/outputs/dino_extension/lib/MultiScaleDeformableAttention.so" \
-  OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
+source .spin/scene.env
+OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
   .venv/bin/python -m src.tennis_scene.scripts.run_pipeline \
   output_directory=tennis_scene/generate/clean_install output_name=scene \
-  cache.directory=tennis_scene/cache/clean_install
+  cache.directory=tennis_scene/cache/clean_install event_detection.method=rule
 ```
 
 On this repository's shared GPU, run through the [training queue](../../.agents/skills/training-queue/SKILL.md).
@@ -239,7 +292,7 @@ This is a reference measurement for one clip of the published sample. It exclude
 asset acquisition, building and visualization.
 
 The run saves `outputs/tennis_scene/generate/clean_install/scene.npz` and `scene.metadata.json`.
-Check that the metadata has `scene_schema_version=2` and `status=ok`.
+For this rule-based run, check that the metadata has `scene_schema_version=3` and `status=ok`.
 Also use the canonical reader to check masks, reason codes and coordinate systems.
 
 ```bash
@@ -247,7 +300,7 @@ CUDA_VISIBLE_DEVICES='' .venv/bin/python - <<'PY'
 from pathlib import Path
 from src.tennis_scene.archive import load_scene_result
 scene = load_scene_result(Path('outputs/tennis_scene/generate/clean_install/scene.npz'))
-assert scene.metadata['scene_schema_version'] == 2 and scene.metadata['status'] == 'ok'
+assert scene.metadata['scene_schema_version'] == 3 and scene.metadata['status'] == 'ok'
 assert scene.num_frames == 1010
 print(scene.num_frames, scene.fps, scene.metadata['camera_ids'])
 PY
@@ -284,12 +337,7 @@ for comparison with each component's inputs.
 
 ## Rehearse a clean install
 
-[scripts/prepare_clean_install.py](../../scripts/prepare_clean_install.py) runs this sequence in an independent
-clone and venv, recording each step's time, logs, copy sources, verification results and disk usage in `preparation.json`.
-**For this local verification only**, third-party assets acquired by the user through registration, applications
-or Drive are checked and copied from an explicitly specified checkpoint root, then checked again after copying.
-Project weights and the sample are fetched from the Hub. The script does not link an existing venv, data or ckpt,
-and does not copy weights without checking them. For your own installation, obtain assets from the official sources above.
+[scripts/prepare_clean_install.py](../../scripts/prepare_clean_install.py) calls the same scene bootstrap in an independent clone with its own venv and caches. It records the steps, logs, verified copy receipts, preflight and disk usage in `preparation.json`.
 
 ```bash
 python3 scripts/prepare_clean_install.py \
@@ -302,7 +350,7 @@ python3 scripts/prepare_clean_install.py \
 To test an unpublished branch, specify `--repository /absolute/path/to/worktree` and its commit.
 The script uses `git clone --no-local`, so even git objects are not shared with the source checkout.
 An existing workspace is rejected. When CPU preparation succeeds, the status becomes `ready_for_gpu`
-and the script **stops before GPU execution**. The parent submits the generated `run_pipeline.sh` to the training queue
+and the script **stops before inference**. The parent submits the generated `run_pipeline.sh` to the training queue
 and runs `visualize.sh` after it finishes. Add GPU elapsed time, peak VRAM, scene checks and video review
 results to the subsequent execution record.
 

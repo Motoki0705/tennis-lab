@@ -1,0 +1,123 @@
+{
+  "interpretation": "Unlabelled review candidates, not false-flip counts or heading accuracy.",
+  "thresholds": {
+    "acute_step_deg": 45.0,
+    "local_pose_step_deg": 50.0,
+    "quiet_deg": 18.0,
+    "max_boundary_gap_frames": 12,
+    "near_pi_deg": 175.0,
+    "turn_steps": 12,
+    "sustained_torso_sweep_deg": 35.0,
+    "renderer_tolerance_rad": 0.0001
+  },
+  "candidate_rows_by_stage": {
+    "representation_wrap": 1567,
+    "segment_boundary": 7,
+    "placement": 12,
+    "indeterminate": 9,
+    "gvhmr_root": 85,
+    "triangulation_labels_or_tracking": 5
+  },
+  "candidate_rows_with_acute_fit": 95,
+  "profiles": {
+    "source_near_pi": 0,
+    "fit_near_pi": 0,
+    "final_near_pi": 0,
+    "geometry_reference_rows": 169259
+  },
+  "gvhmr_jump_suppressed_rows": 4,
+  "gvhmr_jump_inherited_quiet_measured_rows": 21,
+  "fit_step_on_candidate_rows_deg": {
+    "count": 1676,
+    "median": 1.1227472616502205,
+    "p95": 50.87414827512761,
+    "max": 116.23955196672914
+  },
+  "windows": {
+    "abrupt_candidate": {
+      "clip_id": "video_000/clip_008",
+      "player_id": 4,
+      "frame": 524,
+      "stage": "gvhmr_root",
+      "saved_mesh_valid": true,
+      "root_reason": 0,
+      "tracking_ambiguous": false,
+      "measured_conflict": false,
+      "rendered_disagreement": false,
+      "source_jump_cancelled_below_threshold": false,
+      "source_jump_inherited_with_quiet_measured_torso": true,
+      "source_deg": 80.36704074820199,
+      "fit_deg": 93.15845880463489,
+      "final_deg": 93.15845880463489,
+      "export_deg": 93.15845722851222,
+      "local_max_deg": 9.719498217550592,
+      "source_z_deg": 74.5339682826644,
+      "source_horizontal_deg": 30.059088653216598,
+      "observed_pelvis_deg": 1.047842325572401,
+      "observed_chest_deg": 1.1739132780185555,
+      "geometry_heading_deg": 1.1108778017954797,
+      "source_mesh_chest_deg": 72.42049266672689,
+      "fitted_mesh_chest_deg": 86.08790287788266,
+      "initial_yaw_deg": -44.329232984554395,
+      "fitted_yaw_deg": 13.667410211155756,
+      "source_yaw_repr_deg": 78.590473682126,
+      "published_yaw_repr_deg": -267.7420959472656,
+      "gap_frames": 0,
+      "boundary_delta_deg": null
+    },
+    "sustained_turn_candidate": {
+      "clip_id": "video_000/clip_065",
+      "player_id": 0,
+      "frame": 220,
+      "torso_heading_sweep_deg": 98.12338406560363
+    },
+    "possible_swing": {
+      "clip_id": "video_000/clip_050",
+      "player_id": 2,
+      "frame": 726,
+      "wrist_relative_speed_mps": 12.804862976074219
+    },
+    "sampled_normal": {
+      "clip_id": "video_000/clip_021",
+      "player_id": 4,
+      "frame": 208
+    },
+    "missingness_boundary": {
+      "clip_id": "video_000/clip_016",
+      "player_id": null,
+      "frame": 1007
+    }
+  },
+  "sampled_normal_controls": [
+    {
+      "clip_id": "video_000/clip_021",
+      "player_id": 4,
+      "frame": 208
+    },
+    {
+      "clip_id": "video_000/clip_042",
+      "player_id": 5,
+      "frame": 268
+    },
+    {
+      "clip_id": "video_000/clip_049",
+      "player_id": 38,
+      "frame": 308
+    },
+    {
+      "clip_id": "video_000/clip_049",
+      "player_id": 4,
+      "frame": 731
+    },
+    {
+      "clip_id": "video_000/clip_021",
+      "player_id": 2,
+      "frame": 263
+    },
+    {
+      "clip_id": "video_000/clip_036",
+      "player_id": 1,
+      "frame": 182
+    }
+  ]
+}

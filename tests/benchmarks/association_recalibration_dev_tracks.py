@@ -24,9 +24,9 @@ from src.tasks.person_tracking.archive import load_features
 from src.tasks.person_tracking.features import FeatureConfig
 from src.tasks.person_tracking.sequence import TrackingConfig, track_sequence
 from src.tasks.person_tracking.strongsort_offline import AFLink
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
-from src.tennis_scene.pipeline.definition import file_identity
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
 
 _CHANGED = {'video_000/clip_000/cam1': 1, 'video_001/clip_001/cam0': 8}
 _FIELDS = ('rows', 'boxes', 'scores', 'poses', 'embeddings', 'appearance_valid')

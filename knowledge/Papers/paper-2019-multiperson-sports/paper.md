@@ -13,6 +13,9 @@ tasks:
 - person_tracking
 - player_association
 source: https://cvssp-data.eps.surrey.ac.uk/projects/4d/multi_person_3d_pose_sports/
+summary: スポーツの複数カメラ映像で、2D姿勢の視点間対応・三角測量・時間追跡を段階的に行い、複数選手の3D姿勢を推定・追跡する研究。
+reason: '#1739（人物対応・姿勢復元・追跡を3D主体で行う新経路）の設計に向けた先行研究調査（PR #1737）で、スポーツ映像での幾何による対応と3D骨格追跡の先行例として比較したため。'
+external_ids: {}
 ---
 
 # Multi-Person 3D Pose Estimation and Tracking in Sports

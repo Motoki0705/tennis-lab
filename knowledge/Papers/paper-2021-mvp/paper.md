@@ -14,6 +14,10 @@ tasks:
 - person_tracking
 - player_association
 source: https://arxiv.org/abs/2111.04076v2
+summary: 人物・関節のqueryを持つTransformerで、複数視点画像から複数人物の3D姿勢を直接回帰する研究。
+reason: '#1739（人物対応・姿勢復元・追跡を3D主体で行う新経路）の設計に向けた先行研究調査（PR #1737）で、人物・関節queryによる同時回帰方式の参考として比較したため。'
+external_ids:
+  arxiv: '2111.04076'
 ---
 
 # Direct Multi-view Multi-person 3D Pose Estimation

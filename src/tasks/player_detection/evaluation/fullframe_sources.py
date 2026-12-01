@@ -15,8 +15,8 @@ from src.tasks.player_detection.evaluation.person_sources import (
     source_counts,
     write_csv,
 )
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
 from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
 
 FT_THRESHOLDS = (.01, .02, .05)
 COCO_THRESHOLDS = (.05, .10, .30)

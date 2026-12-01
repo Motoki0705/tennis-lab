@@ -17,9 +17,45 @@ from typing import Any
 
 import pytest
 
+from tests.support.agents_ops.runtime_dev import activate, configured_home, dev_command
+from tests.support.agents_ops.runtime_dev import (
+    runtime_dev_home as runtime_dev_home,
+)
+from tests.support.agents_ops.runtime_dev import (
+    runtime_dev_launch as runtime_dev_launch,
+)
+from tests.support.d_capacity import fake_d_drive as fake_d_drive
+
+# Ops modules resolve their code root at import, during collection.
+activate()
+
 ROOT = Path(__file__).resolve().parents[3]
-OPS_REPORT = ROOT / ".agents/ops/ops-report/ops_report.py"
 NOW = "2026-10-12T08:00:00+09:00"  # Monday of ISO week 2026-W42
+
+
+@pytest.fixture(autouse=True)
+def _isolate_agent_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_d_drive: Path
+) -> None:
+    """No ops test may inherit the live parent's journal or capture namespace."""
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg-state"))
+    for key in (
+        "DECISION_LOG_CAPTURE",
+        "DECISION_LOG_RETRIEVAL",
+        "AGENT_RUNTIME_RUN_DIR",
+        "AGENT_RUNTIME_TASK_ID",
+        "AGENT_AUTO_MERGE",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_herdr_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only explicit fake Herdr environments may reach an ops subprocess."""
+    for key in tuple(os.environ):
+        if key.startswith("HERDR_"):
+            monkeypatch.delenv(key)
+
 
 FAKE_GH = r"""
 import json, os, re, subprocess, sys, time
@@ -87,6 +123,7 @@ elif args[0] == "api" and "--method" in args:
         sys.exit(0 if code < 300 else 1)
     def api_issue(row):
         return {**gh_issue(row), "id": row["number"] + 10000, "state": row["state"].lower(),
+                "user": row.get("author", {"login": "bot"}),
                 "created_at": row["createdAt"],
                 "state_reason": row.get("state_reason"), "assignees": row.get("assignees", []),
                 "repository_url": "https://api.github.com/repos/o/r"}
@@ -113,7 +150,9 @@ elif args[0] == "api" and "--method" in args:
         sys.exit(1)
     if api_path == "user":
         api_emit({"login": "bot"})
-    if api_path == "repos/o/r/actions/variables/ISSUE_REWRITE_ENABLED_SINCE":
+    if api_path == "repos/o/r/labels/parent-evidence":
+        api_emit({"name": "parent-evidence"})
+    if api_path == "repos/o/r/actions/variables/ISSUE_SUPPLEMENT_ENABLED_SINCE":
         api_emit({"message": "Not Found"}, 404)
     if api_path == "repos/o/r/pulls":
         api_emit(page([api_pr(r) for r in state["prs"]]))
@@ -132,8 +171,12 @@ elif args[0] == "api" and "--method" in args:
     if n is None:
         if method == "GET":
             api_emit(page([api_issue(i) for i in state["issues"]]))
-        number = state["next_number"]
-        state["next_number"] += 1
+        if payload.get("labels") == ["parent-evidence"]:
+            number = state.get("next_evidence", 9000)
+            state["next_evidence"] = number + 1
+        else:
+            number = state["next_number"]
+            state["next_number"] += 1
         row = {"number": number, **payload, "state": "OPEN", "state_reason": None,
                "createdAt": "2026-10-12T00:00:00Z", "updatedAt": "2026-10-12T00:00:00Z",
                "url": f"https://github.com/o/r/issues/{number}"}
@@ -510,7 +553,7 @@ class OpsEnv:
 
     def publish_proposal_fixture(self) -> None:
         """Feed triage's published-proposal contract independently of audit routing."""
-        sys.path.insert(0, str(ROOT / ".agents/ops/ops-report"))
+        sys.path.insert(0, str(ROOT / ".agents/ops"))
         proposals = importlib.import_module("opsreport.proposals")
         payload = json.loads(Path(self.env["FAKE_AGENT_OUTPUT"]).read_text())
         props = [
@@ -572,7 +615,7 @@ class OpsEnv:
         self.write_state(state)
 
     def _cmd(self, args: tuple[str, ...]) -> list[str]:
-        cmd = [sys.executable, str(OPS_REPORT), *args]
+        cmd = dev_command("ops-report", *args)
         cmd += ["--repo-root", str(self.repo)]
         if "--log-dir" not in args:
             cmd += ["--log-dir", str(self.tmp / "logs")]
@@ -620,7 +663,11 @@ def agent_output() -> dict[str, Any]:
 
 
 @pytest.fixture
-def ops_env(tmp_path: Path) -> Iterator[OpsEnv]:
+def ops_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[OpsEnv]:
+    repo = make_repo(tmp_path / "repo")
+    # The audit agent starts the MCP server without the launcher variables, as
+    # the installed tl does from its config.
+    configured_home(monkeypatch, tmp_path / "tl-runtime", repo)
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     _install(bin_dir / "gh", f"#!{sys.executable}\n{FAKE_GH}")
@@ -657,7 +704,7 @@ def ops_env(tmp_path: Path) -> Iterator[OpsEnv]:
     )
     ops = OpsEnv(
         tmp=tmp_path,
-        repo=make_repo(tmp_path / "repo"),
+        repo=repo,
         env=env,
         state_file=tmp_path / "gh_state.json",
         calls_file=tmp_path / "gh_calls.jsonl",
@@ -674,3 +721,45 @@ def ops_env(tmp_path: Path) -> Iterator[OpsEnv]:
     )
     assert init.returncode == 0, init.stderr
     yield ops
+
+
+@pytest.fixture(autouse=True)
+def _github_http_bridge(
+    monkeypatch: pytest.MonkeyPatch, runtime_dev_launch: Path
+) -> Iterator[None]:
+    """Route reader/parent HTTP to existing fake executable scenarios."""
+    import importlib.util
+
+    support = ROOT / "tests/support/agents_ops"
+    monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
+    spec = importlib.util.spec_from_file_location(
+        "github_http", support / "github_http.py"
+    )
+    assert spec is not None and spec.loader is not None
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    transport = importlib.import_module("issues.transport")
+    monkeypatch.setattr(transport, "_API_URL", transport._API_URL)
+    monkeypatch.setattr(transport, "_logins", {})
+    monkeypatch.setattr(transport, "_token", transport._token)
+    monkeypatch.setattr(transport.HTTPClient, "request", transport.HTTPClient.request)
+    monkeypatch.setattr(
+        transport.HTTPClient, "request_response", transport.HTTPClient.request_response
+    )
+    monkeypatch.setenv("NO_PROXY", os.environ.get("NO_PROXY", ""))
+    bridge = helper.install(transport)
+    original = subprocess.Popen.__init__
+
+    def launch(self: Any, *args: Any, **kwargs: Any) -> None:
+        env = dict(kwargs.get("env") or os.environ)
+        env["AGENTS_TEST_GITHUB_HTTP"] = "1"
+        paths = [str(support / "http_bootstrap")]
+        env["PYTHONPATH"] = os.pathsep.join([*paths, env.get("PYTHONPATH", "")])
+        kwargs["env"] = env
+        original(self, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess.Popen, "__init__", launch)
+    try:
+        yield
+    finally:
+        bridge.close()

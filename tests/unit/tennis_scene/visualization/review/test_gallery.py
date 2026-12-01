@@ -68,6 +68,33 @@ def test_gallery_is_written_outside_the_store(tmp_path: Path, monkeypatch: pytes
         Review(tmp_path / "store/scene.json", tmp_path / "store/gallery")
 
 
+def test_ball_points_movie_marks_reacquisition(monkeypatch: pytest.MonkeyPatch) -> None:
+    review = Review.__new__(Review)
+    labels: list[tuple[int, str]] = []
+    frame = 0
+
+    def capture_label(image: np.ndarray, label: str, position: tuple[int, int]) -> None:
+        labels.append((frame, label))
+
+    def render_movie(node: str, camera: str, draw: Callable[[np.ndarray, int], None]) -> None:
+        nonlocal frame
+        for frame in range(4):
+            draw(np.zeros((32, 32, 3), np.uint8), frame)
+
+    monkeypatch.setattr(review, "sheet", lambda *args: "ball_points.png")
+    monkeypatch.setattr(review, "movie", render_movie)
+    monkeypatch.setattr("src.tennis_scene.visualization.review.gallery._text", capture_label)
+    _, details = review.render_ball_points("ball_points/cam0", "cam0", {
+        "uv_px": np.array([[2., 3.], [4., 5.], [0., 0.], [8., 9.]]),
+        "observed": np.array([True, True, False, True]),
+        "confidence": np.array([.8, .9, 0., .7]),
+        "selection": {"method": "wasb", "reselected": np.zeros(4, bool),
+                      "track_start": np.array([True, False, False, True])},
+    })
+    assert [index for index, label in labels if label == "track reacquired"] == [3]
+    assert dict(details)["reacquired frames"] == "1"
+
+
 def test_gallery_renderers_keep_gaps_on_the_source_frame_axis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     review = Review.__new__(Review)
     review.output, review.frame_count = tmp_path, 5
@@ -90,6 +117,19 @@ def test_gallery_renderers_keep_gaps_on_the_source_frame_axis(tmp_path: Path, mo
         "root_valid": valid[None], "heading_valid": valid[None], "smpl_valid": np.zeros((1, 5), bool), "vertices_local": None}})
     review.render_scene_assembly("scene_assembly", "", {"player_position": position[None], "player_valid": valid[None],
         "ball_3d": position, "ball_3d_valid": valid, "metadata": {"status": "partial"}})
+    features: np.ndarray = np.zeros((4, 1024), np.float32)
+    features[:, 0] = [3, 4, 6, 8]
+    _, details = review.render_hmr2_features("hmr2_features", "", {"clip_id": "clip-a", "bodies": [
+        {"person_id": 9, "camera_id": "cam1", "segments": [
+            {"segment_index": 0, "source_frames": np.array([1, 4]), "features": features[:2]},
+            {"segment_index": 1, "source_frames": np.array([9, 12]), "features": features[2:]},
+        ]},
+    ]})
+    assert dict(details) == {"clip": "clip-a", "player 9": "cam1; 2 segments; 4 feature frames"}
+    norms = captured["hmr2_feature_norms.png"]
+    assert len(norms) == 2  # No line joins the two independent temporal segments.
+    np.testing.assert_array_equal(norms[0], [[1, 3], [4, 4]])
+    np.testing.assert_array_equal(norms[1], [[9, 6], [12, 8]])
     height = captured["ball_triangulation_height.png"][0]
     assert height[:, 0].tolist() == list(range(5))
     assert np.isnan(height[~valid, 1]).all()

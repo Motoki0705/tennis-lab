@@ -18,7 +18,7 @@ from person_tracking_matrix_video import (  # type: ignore[import-not-found]
 )
 
 from src.tasks.player_detection.evaluation.person_sources import write_csv
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
+from src.utils.io import write_json_atomic
 
 
 def short(name: str) -> str:

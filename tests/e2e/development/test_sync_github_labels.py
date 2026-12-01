@@ -44,12 +44,18 @@ def test_repository_manifest_is_valid_and_keeps_existing_names() -> None:
         "bug",
         "enhancement",
         "research",
+        "ablation",
+        "light",
+        "heavy",
+        "super_heavy",
         "documentation",
         "followup",
         "ai-proposed",
         "ops-report",
+        "parent-evidence",
         "agent:claude",
         "agent:codex",
+        "agent:agy",
         "python",
         "knowledge",
         "needs-human",
@@ -67,14 +73,25 @@ def test_repository_manifest_is_valid_and_keeps_existing_names() -> None:
         "module: tennis-scene",
         "issue:parent",
         "issue:child",
-        "rewrite:done",
-        "rewrite:failed",
-        "rewrite:skipped",
+        "issue:standalone",
+        "issue:proposal",
+        "supplement:done",
+        "supplement:failed",
+        "supplement:skipped",
     } == names
     assert all(
-        spec.axis == "status" for spec in specs if spec.name.startswith("rewrite:")
+        spec.axis == "status" for spec in specs if spec.name.startswith("supplement:")
     )
-    for name, color in (("issue:parent", "F97316"), ("issue:child", "FED7AA")):
+    assert {spec.name for spec in specs if spec.axis == "gpu-load"} == {
+        "light",
+        "heavy",
+        "super_heavy",
+    }
+    for name, color in (
+        ("issue:parent", "F97316"),
+        ("issue:child", "FED7AA"),
+        ("issue:standalone", "7DD3FC"),
+    ):
         assert next(s.color for s in specs if s.name == name) == color
         assert sum(s.color.upper() == color for s in specs) == 1
     followup = next(s for s in specs if s.name == "followup")
@@ -506,6 +523,24 @@ def test_strip_apply_preserves_a_label_reapplied_by_human_since_plan(
     assert "skip #1 keep 'ci': last labeled by human" in result.stdout
     assert all("/issues/1/labels/" not in call[-1] for call in gh_env.writes())
     assert len(gh_env.writes()) == 2
+
+
+def test_strip_excludes_evidence_during_listing_and_rechecks_before_write(
+    gh_env: GHEnv,
+) -> None:
+    routes = strip_routes()
+    listing = f"repos/{REPO}/issues?state=open&per_page=100"
+    routes[listing][0].append(issue(9, "ci", "parent-evidence"))
+    routes[f"repos/{REPO}/issues/1"] = {
+        **routes[f"repos/{REPO}/issues/1"],
+        "body": "<!-- parent-evidence:v1 {} -->",
+    }
+    gh_env.routes(routes)
+    result = gh_env.run("strip-auto-labels", "--repo", REPO, "--apply")
+    assert result.returncode == 0, result.stderr
+    assert "skip #1: evidence container" in result.stdout
+    assert not any("/issues/9/events" in " ".join(call) for call in gh_env.calls())
+    assert not any("/issues/1/labels/" in " ".join(call) for call in gh_env.writes())
 
 
 def test_strip_apply_skips_an_issue_closed_since_plan(gh_env: GHEnv) -> None:

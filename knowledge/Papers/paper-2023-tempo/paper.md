@@ -12,6 +12,10 @@ tasks:
 - person_tracking
 - player_association
 source: https://arxiv.org/abs/2309.07910v1
+summary: 複数視点の特徴を上面図の人物領域にまとめ、再帰的な時間姿勢特徴で3D姿勢推定・Re-IDを使わない追跡・将来姿勢予測を行う研究。
+reason: '#1739（人物対応・姿勢復元・追跡を3D主体で行う新経路）の設計に向けた先行研究調査（PR #1737）で、学習方式の比較候補として比較したため。'
+external_ids:
+  arxiv: '2309.07910'
 ---
 
 # TEMPO: Efficient Multi-View Pose Estimation, Tracking, and Forecasting

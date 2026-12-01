@@ -17,16 +17,16 @@ import numpy as np
 from hydra import compose, initialize_config_dir
 from omegaconf import OmegaConf
 
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
-from src.tennis_scene.pipeline.components.ball_detection import BallDetectionOutput
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionOutput
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.definition import standard_definition
-from src.tennis_scene.pipeline.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.runner import ComponentRunner
-from src.tennis_scene.pipeline.source import build_clip_source
+from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
+from src.tennis_scene.pipeline.orchestration.source import build_clip_source
+from src.tennis_scene.pipeline.recipes.standard import standard_definition
+from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+from src.utils.io import json_value, write_json_atomic
 
 
 def qualify(
@@ -111,7 +111,7 @@ def main() -> None:
     with initialize_config_dir(version_base="1.3", config_dir=str(project / "src/tennis_scene/configs")):
         config = compose(config_name="pipeline", overrides=overrides)
     (report / "qualification.pipeline_config.yaml").write_text(OmegaConf.to_yaml(config, resolve=True))
-    runtime = PipelineRuntimeConfig.from_config(config, bind_inputs=False)
+    runtime = PipelineRuntimeConfig.from_config(config, bind_inputs=False, bind_event_detection=False)
     manifest = ClipManifest.load(args.clip.resolve())
     source = build_clip_source(tuple(manifest.media_path(camera) for camera in manifest.camera_ids),
                                tuple(manifest.camera_ids), clip_id=manifest.clip_id)

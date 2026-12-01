@@ -7,6 +7,13 @@ from pathlib import Path
 from typing import Any
 
 TEMPLATE = Path(__file__).with_name("worker_prompt.md")
+# Codex turn/start rejects a longer input as input_too_large after the runner
+# has started, so a launch entry must refuse it before reserving the turn.
+CODEX_INPUT_LIMIT = 1_048_576
+
+
+class InstructionTooLarge(ValueError):
+    pass
 
 
 @dataclass(frozen=True)
@@ -23,6 +30,8 @@ def prepare_instruction(
     issue_body: str,
     parent_instruction: str,
     turn: dict[str, Any] | None = None,
+    *,
+    worker: str = "primary",
 ) -> PreparedInstruction:
     """Return the standard worker prompt followed by this delegation's specifics.
 
@@ -45,6 +54,11 @@ def prepare_instruction(
         standard.decode("utf-8")
         + phase
         + (
+            f"\n補助ワーカー {worker}。調査結果・検証結果またはcommitを統合担当に返す。Issueを閉じるPRとmergeは統合担当に任せる。\n"
+            if worker != "primary"
+            else ""
+        )
+        + (
             f"\n\n親issue: #{parent}\n担当issue: #{child}\n"
             f"worktree: {worktree.resolve()}\nbranch: {branch}\n"
             "pytestは共有lockなしで他の親・子と並列実行できる。\n\n"
@@ -52,6 +66,11 @@ def prepare_instruction(
             f"## 親の具体的な指示\n\n{parent_instruction}\n"
         )
     )
+    if len(text) > CODEX_INPUT_LIMIT:
+        raise InstructionTooLarge(
+            f"worker instruction has {len(text)} characters; "
+            f"Codex accepts at most {CODEX_INPUT_LIMIT}"
+        )
     return PreparedInstruction(text, standard)
 
 

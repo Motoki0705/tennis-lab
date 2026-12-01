@@ -14,6 +14,10 @@ tasks:
 - person_tracking
 - player_association
 source: https://arxiv.org/abs/2108.02452v1
+summary: 複数視点を3Dボクセルに統合して3D姿勢を推定し、Re-ID特徴を併用して人物を時間方向に追跡する研究。
+reason: '#1739（人物対応・姿勢復元・追跡を3D主体で行う新経路）の設計に向けた先行研究調査（PR #1737）で、外観Re-IDに依存する3D追跡の対照方式として比較したため。'
+external_ids:
+  arxiv: '2108.02452'
 ---
 
 # VoxelTrack: Multi-Person 3D Human Pose Estimation and Tracking in the Wild

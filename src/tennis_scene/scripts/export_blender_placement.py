@@ -29,7 +29,7 @@ from typing import Any, cast
 
 from omegaconf import DictConfig, OmegaConf
 
-from src.tennis_scene.configuration import (
+from src.tennis_scene.configuration.blender import (
     blender_placement_mode,
     validate_blender_placement_boundary,
 )
@@ -55,7 +55,7 @@ def main(cfg: DictConfig) -> int:
     """Run the mode selected by the composed placement configuration."""
     mode = blender_placement_mode(cfg)
     if mode == "rank":
-        from src.tennis_scene.configuration import (
+        from src.tennis_scene.configuration.blender import (
             parse_blender_placement_rank_config,
         )
         from src.tennis_scene.visualization.blender.export.placement_ranking import (
@@ -75,7 +75,7 @@ def main(cfg: DictConfig) -> int:
         LOGGER.info(f"Wrote Blender placement ranking {ranking}")
         return 0
 
-    from src.tennis_scene.configuration import parse_blender_placement_config
+    from src.tennis_scene.configuration.blender import parse_blender_placement_config
     from src.tennis_scene.visualization.blender.export.placement import (
         export_blender_placement_bundle,
     )

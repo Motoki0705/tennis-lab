@@ -3,7 +3,7 @@ Launch the local browser clip studio for one canonical raw dataset video.
 
 Usage:
     python -m src.tennis_scene.scripts.clip_studio \
-      source_directory=tennis_multivew/raw/example/video_000
+      source_directory=tennis_multiview/raw/example/video_000
 
 Notes:
     - The source directory is DATA-role relative and discovers cam<index>.mp4.
@@ -16,7 +16,7 @@ import logging
 
 from omegaconf import DictConfig
 
-from src.tennis_scene.configuration import validate_clip_studio_boundary
+from src.tennis_scene.configuration.clip_studio import validate_clip_studio_boundary
 from src.utils.hydra import hydra_main, register_boundary_validator
 
 LOGGER = logging.getLogger(__name__)
@@ -36,7 +36,7 @@ def main(cfg: DictConfig) -> int:
 
     from src.tennis_scene.clip_studio.initialization import load_or_create_project
     from src.tennis_scene.clip_studio.web.app import create_app
-    from src.tennis_scene.configuration import parse_clip_studio_config
+    from src.tennis_scene.configuration.clip_studio import parse_clip_studio_config
 
     runtime = parse_clip_studio_config(cfg)
     project, notice = load_or_create_project(runtime)

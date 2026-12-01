@@ -10,6 +10,7 @@ from .github import FetchError, GitHub, positive_int, required, sha
 from .store import Store
 
 SUCCESS = ("success", "skipped", "neutral")
+FAILED = ("failure", "timed_out", "startup_failure", "action_required")
 EVENTS = ("push", "workflow_dispatch", "schedule")
 
 
@@ -67,11 +68,21 @@ def validate_status(row: dict[str, Any]) -> None:
         raise ValueError("completed result has no conclusion")
 
 
+def job_log(api: GitHub, identifier: int) -> tuple[str, dict[str, str]]:
+    if cached := api.store.job_log(identifier):
+        return api.store.object(cached["object"]), cached
+    log, source = api.get(f"{api.prefix}/actions/jobs/{identifier}/logs")
+    api.store.remember_log(identifier, source)
+    return log, source
+
+
 def collect_job(
     api: GitHub,
     workflow: str,
     row: dict[str, Any],
     job_source: dict[str, str],
+    *,
+    failure_logs: bool = True,
 ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     required(row, "id", "name", "status", "conclusion", "html_url", "steps")
     identifier = positive_int(row["id"])
@@ -97,24 +108,142 @@ def collect_job(
         "failures": [],
     }
     errors = []
-    if row["status"] == "completed" and row["conclusion"] not in SUCCESS:
+    if (
+        failure_logs
+        and row["status"] == "completed"
+        and row["conclusion"] not in SUCCESS
+    ):
         log = None
-        source = {"endpoint": f"{api.prefix}/actions/jobs/{identifier}/logs"}
+        source = job_source
         try:
-            cached = api.store.job_log(identifier)
-            if cached:
-                source = cached
-                log = api.store.object(source["object"])
-            else:
-                log, source = api.get(source["endpoint"])
-                api.store.remember_log(identifier, source)
+            log, source = job_log(api, identifier)
             job["log"] = source
         except FetchError as exc:
             errors.append(exc.record())
-        job["failures"] = classify.signatures(
-            workflow, job, log, source if log is not None else job_source
-        )
+        job["failures"] = classify.signatures(workflow, job, log, source)
     return job, errors
+
+
+def collect_attempt(
+    api: GitHub,
+    commit_sha: str,
+    result: dict[str, Any],
+    row: dict[str, Any],
+    attempt: int,
+    *,
+    completed_only: bool = False,
+) -> None:
+    workflow = result["workflow"]
+    run_id = positive_int(row["id"])
+    endpoint = f"{api.prefix}/actions/runs/{run_id}/attempts/{attempt}"
+    metadata, source = api.json(endpoint)
+    required(
+        metadata,
+        "id",
+        "run_attempt",
+        "head_sha",
+        "head_branch",
+        "event",
+        "path",
+        "status",
+        "conclusion",
+        "html_url",
+    )
+    if (
+        metadata["id"],
+        metadata["run_attempt"],
+        metadata["head_sha"],
+        metadata["head_branch"],
+        metadata["event"],
+        metadata["path"],
+    ) != (
+        run_id,
+        attempt,
+        commit_sha,
+        "main",
+        row["event"],
+        row["path"],
+    ):
+        raise ValueError("run attempt identity mismatch")
+    validate_status(metadata)
+    run: dict[str, Any] = {
+        "run_id": run_id,
+        "attempt": attempt,
+        "event": metadata["event"],
+        "status": metadata["status"],
+        "conclusion": metadata["conclusion"],
+        "url": metadata["html_url"],
+        "source": source,
+        "jobs": [],
+        "job_sources": [],
+    }
+    if completed_only:
+        if run["status"] != "completed":
+            raise FetchError(endpoint, "a terminal attempt was not available")
+        run["updated_at"] = metadata["updated_at"]
+    result["runs"].append(run)
+    jobs, refs = api.pages(f"actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs")
+    run["job_sources"] = refs
+    job_sources = {j["id"]: refs[index // 100] for index, j in enumerate(jobs)}
+    job_names: set[str] = set()
+    for job_row in sorted(jobs, key=lambda j: j["id"]):
+        if (
+            job_row.get("run_id") != run_id
+            or job_row.get("head_sha") != commit_sha
+            or job_row.get("run_attempt") != attempt
+        ):
+            raise ValueError("job belongs to a different run/SHA")
+        job, job_errors = collect_job(
+            api,
+            workflow,
+            job_row,
+            job_sources[job_row["id"]],
+            failure_logs=not completed_only
+            or (metadata["conclusion"] in FAILED and job_row["conclusion"] in FAILED),
+        )
+        if job["name"] in job_names:
+            raise ValueError(
+                "duplicate job name; cannot match retry jobs unambiguously"
+            )
+        job_names.add(job["name"])
+        run["jobs"].append(job)
+        result["errors"].extend(job_errors)
+    if completed_only and any(job["status"] != "completed" for job in run["jobs"]):
+        raise ValueError("terminal attempt has unfinished jobs")
+    if metadata["conclusion"] == "success" and any(
+        j["conclusion"] not in SUCCESS and j["status"] == "completed"
+        for j in run["jobs"]
+    ):
+        raise ValueError("run reports success but a completed job failed")
+    if (
+        not jobs
+        and metadata["status"] == "completed"
+        and metadata["conclusion"] == "success"
+    ):
+        raise ValueError("successful run returned no jobs")
+    if (
+        metadata["status"] == "completed"
+        and metadata["conclusion"] not in SUCCESS
+        and (not completed_only or metadata["conclusion"] in FAILED)
+        and not any(j["failures"] for j in run["jobs"])
+    ):
+        placeholder = {
+            "name": "<workflow>",
+            "conclusion": metadata["conclusion"],
+            "steps": [],
+        }
+        for failure in classify.signatures(workflow, placeholder, None, source):
+            result["failures"].append(
+                {
+                    **failure,
+                    "sha": commit_sha,
+                    "run_id": run_id,
+                    "attempt": attempt,
+                    "job_id": None,
+                    "job_url": metadata["html_url"],
+                    "job_conclusion": metadata["conclusion"],
+                }
+            )
 
 
 def collect_workflow(api: GitHub, commit_sha: str, workflow: str) -> dict[str, Any]:
@@ -152,111 +281,7 @@ def collect_workflow(api: GitHub, commit_sha: str, workflow: str) -> dict[str, A
             for attempt in range(1, latest_attempt + 1):
                 endpoint = f"{api.prefix}/actions/runs/{run_id}/attempts/{attempt}"
                 try:
-                    metadata, source = api.json(endpoint)
-                    required(
-                        metadata,
-                        "id",
-                        "run_attempt",
-                        "head_sha",
-                        "head_branch",
-                        "event",
-                        "path",
-                        "status",
-                        "conclusion",
-                        "html_url",
-                    )
-                    if (
-                        metadata["id"],
-                        metadata["run_attempt"],
-                        metadata["head_sha"],
-                        metadata["head_branch"],
-                        metadata["event"],
-                        metadata["path"],
-                    ) != (
-                        run_id,
-                        attempt,
-                        commit_sha,
-                        "main",
-                        row["event"],
-                        row["path"],
-                    ):
-                        raise ValueError("run attempt identity mismatch")
-                    validate_status(metadata)
-                    run: dict[str, Any] = {
-                        "run_id": run_id,
-                        "attempt": attempt,
-                        "event": metadata["event"],
-                        "status": metadata["status"],
-                        "conclusion": metadata["conclusion"],
-                        "url": metadata["html_url"],
-                        "source": source,
-                        "jobs": [],
-                        "job_sources": [],
-                    }
-                    result["runs"].append(run)
-                    endpoint += "/jobs"
-                    jobs, refs = api.pages(
-                        f"actions/runs/{run_id}/attempts/{attempt}/jobs", "jobs"
-                    )
-                    run["job_sources"] = refs
-                    job_sources = {
-                        j["id"]: refs[index // 100] for index, j in enumerate(jobs)
-                    }
-                    job_names: set[str] = set()
-                    for job_row in sorted(jobs, key=lambda j: j["id"]):
-                        if (
-                            job_row.get("run_id") != run_id
-                            or job_row.get("head_sha") != commit_sha
-                            or job_row.get("run_attempt") != attempt
-                        ):
-                            raise ValueError("job belongs to a different run/SHA")
-                        job, errors = collect_job(
-                            api, workflow, job_row, job_sources[job_row["id"]]
-                        )
-                        if job["name"] in job_names:
-                            raise ValueError(
-                                "duplicate job name; cannot match retry jobs unambiguously"
-                            )
-                        job_names.add(job["name"])
-                        run["jobs"].append(job)
-                        result["errors"].extend(errors)
-                    if metadata["conclusion"] == "success" and any(
-                        j["conclusion"] not in SUCCESS and j["status"] == "completed"
-                        for j in run["jobs"]
-                    ):
-                        raise ValueError(
-                            "run reports success but a completed job failed"
-                        )
-                    if (
-                        not jobs
-                        and metadata["status"] == "completed"
-                        and metadata["conclusion"] == "success"
-                    ):
-                        raise ValueError("successful run returned no jobs")
-                    if (
-                        metadata["status"] == "completed"
-                        and metadata["conclusion"] not in SUCCESS
-                        and not any(j["failures"] for j in run["jobs"])
-                    ):
-                        placeholder = {
-                            "name": "<workflow>",
-                            "conclusion": metadata["conclusion"],
-                            "steps": [],
-                        }
-                        for failure in classify.signatures(
-                            workflow, placeholder, None, source
-                        ):
-                            result["failures"].append(
-                                {
-                                    **failure,
-                                    "sha": commit_sha,
-                                    "run_id": run_id,
-                                    "attempt": attempt,
-                                    "job_id": None,
-                                    "job_url": metadata["html_url"],
-                                    "job_conclusion": metadata["conclusion"],
-                                }
-                            )
+                    collect_attempt(api, commit_sha, result, row, attempt)
                 except FetchError as exc:
                     result["errors"].append(exc.record())
                 except (ValueError, TypeError, KeyError) as exc:

@@ -6,9 +6,11 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from issues import Issue
+from issues import Issue, work_status
+from issues.format import WORK_STATUS_HEADING
 
 from .policy import closing_issues, dependencies, nonempty, progress, raw_section
+from .worker_slots import workers
 
 DEFAULT_LAUNCH_POLICY = {
     "schema_version": 1,
@@ -36,6 +38,23 @@ def reason(code: str, message: str) -> dict[str, str]:
     return {"code": code, "message": message}
 
 
+def active_reservations(tasks: Mapping[str, Any]) -> list[int]:
+    reserved = []
+    for child, _, reservation in workers(tasks):
+        if "worker_ended" in reservation:
+            ended = reservation["worker_ended"]
+            if (
+                not isinstance(ended, dict)
+                or set(ended) != {"delegation_id", "evidence"}
+                or ended["delegation_id"] != reservation.get("delegation_id", "legacy")
+            ):
+                raise ValueError("malformed or stale worker-end evidence")
+            nonempty(ended["evidence"], "worker-end evidence")
+        elif reservation.get("delegated"):
+            reserved.append(child)
+    return sorted(reserved)
+
+
 def plan_launches(
     children: Mapping[int, Issue],
     tasks: Mapping[str, Any],
@@ -51,20 +70,7 @@ def plan_launches(
         n: [p for p in prs if n in closing_issues(p.get("body") or "", repo)]
         for n in children
     }
-    reserved = []
-    for task_key, reservation in tasks.items():
-        if "worker_ended" in reservation:
-            ended = reservation["worker_ended"]
-            if (
-                not isinstance(ended, dict)
-                or set(ended) != {"delegation_id", "evidence"}
-                or ended["delegation_id"] != reservation.get("delegation_id", "legacy")
-            ):
-                raise ValueError("malformed or stale worker-end evidence")
-            nonempty(ended["evidence"], "worker-end evidence")
-        elif reservation.get("delegated"):
-            reserved.append(int(task_key))
-    reserved.sort()
+    reserved = active_reservations(tasks)
     limit = policy["max_parallel_children"]
     available = None if limit is None else max(0, limit - len(reserved))
 
@@ -87,10 +93,13 @@ def plan_launches(
                 )
             )
         elif states[n] == "stopped":
-            notes = re.findall(
-                r"(?m)^reason: (.+)$", raw_section(child.body, "作業状況・停止事項")
-            )
-            summary = notes[-1].strip() if notes else "停止中"
+            section = raw_section(child.body, WORK_STATUS_HEADING)
+            latest = work_status.last_record(section)
+            if latest is not None:
+                summary = latest.detail["reason"].splitlines()[0].strip()
+            else:
+                notes = re.findall(r"(?m)^reason: (.+)$", section)
+                summary = notes[-1].strip() if notes else "停止中"
             reasons.append(
                 reason(
                     "stopped",

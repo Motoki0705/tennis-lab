@@ -28,16 +28,16 @@ from src.tasks.person_tracking.features import (
     UnpromptedEncoder,
 )
 from src.tasks.player_association.appearance.encoders import build_encoder
-from src.tennis_scene.configuration import PipelineRuntimeConfig
+from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
-from src.tennis_scene.pipeline.artifacts import json_value, write_json_atomic
-from src.tennis_scene.pipeline.components.person_detection import (
+from src.tennis_scene.pipeline.components.people.person_detection import (
     PersonDetectionInput,
     PersonDetectionModule,
 )
 from src.tennis_scene.pipeline.contracts import SourceVideo
-from src.tennis_scene.pipeline.definition import file_identity
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.utils.checksum import dual_sha256
+from src.utils.io import json_value, write_json_atomic
 from src.utils.video import OpenCVVideoFrameReader
 
 CODE = Path(__file__).resolve().parents[2]
@@ -110,14 +110,16 @@ def restrict_appearance(frames: list[DetectionFeatures], before: FeatureConfig, 
 
 
 def runtime(repo: Path, report: Path, first_clip: Path, device: str) -> PipelineRuntimeConfig:
-    return PipelineRuntimeConfig.from_config(compose_config(repo, report, first_clip, device), bind_inputs=False)
+    return PipelineRuntimeConfig.from_config(
+        compose_config(repo, report, first_clip, device), bind_inputs=False, bind_event_detection=False,
+    )
 
 
 def plan(repo: Path, report: Path) -> None:
     target = report / 'plan.json'
     if target.exists():
         raise FileExistsError(target)
-    dataset = repo / 'data/tennis_multivew/processed/meiji_3cam/dataset'
+    dataset = repo / 'data/tennis_multiview/processed/meiji_3cam/dataset'
     previous = repo / 'outputs/player_association/evaluate/meiji_clips/i933-observe-v1-20260927'
     observed = previous / 'observe.json'
     reservation = dataset / 'annotations/player_association/unseen_protocol.json'

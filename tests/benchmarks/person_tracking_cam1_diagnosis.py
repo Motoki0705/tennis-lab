@@ -34,8 +34,8 @@ from src.tasks.person_tracking.feature_tracks import scatter_tracks
 from src.tasks.person_tracking.pose_distance import local_pose, pose_distance
 from src.tasks.player_association.evaluation.labels import ClipLabels
 from src.tasks.player_detection.evaluation.person_sources import DEV_CLIPS
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
 from src.utils.geometry.bbox import pairwise_iou
+from src.utils.io import write_json_atomic
 
 
 def diagnose(args: argparse.Namespace) -> None:

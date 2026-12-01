@@ -1,323 +1,80 @@
-# 親issue単位の明示Codexレビュー
+# 正式レビューとマージの自動進行
 
-親が確定・指示したPR群を、Codexの実行1回で統合レビューする。
-PR open/push/CI完了・時間経過から起動するpoll、hook、timerはない。
-入力の正本は [parentのreview-request契約](../parent/README.md#レビュー要求契約schema-version-2version-1読取互換)。
-担当親自身が、同じ環境由来セッションID・ghアカウント・ローカルstateで実行する。
-review/resolve入口はmerge・ラベル操作・子への修正委任を行わない。
+親が使う操作は [レビューとマージ](../../skills/parent-session/references/review.md)、中断後の照合は [復旧](../../skills/parent-session/references/recovery.md) を参照。
 
-| ファイル | 責務 |
-|---|---|
-| `parent_review.py` | 明示runの受理、収集、Codex実行、記録公開、親による修正確認 |
-| `parent_review_policy.py` | 要求・出力・公開記録の検証とcoverageの純粋関数 |
-| `review_workspace.py` | PR別headの読み取りworktree、全文diffとプロンプト、先行mergeによるbase前進の実git検証 |
-| `merge_gate_policy.py` | 公開証拠の照合、親の確認状態・PRごとのcoverage・依存順・merge判定の純粋関数 |
-| `merge_gate.py` | 親の明示コマンドによる最新情報の取得、dry-run、順次merge |
-| `review_policy.py` | blocker/major解析、無害化、CI正規化、競合等のgate判定部品 |
-| `prompt_template.md` | 親の受入条件・個別diff・依存/インターフェースを1実行で確認する指示 |
-| `result_schema.json` | 共通ランナーへ渡す出力schema |
-| `../lib/review_tools/` | 固定commit・GitHub GET取得と隔離CPUテスト |
+## 実行と保存
 
-## 実行
+- [merge_gate_impl.py](merge_gate_impl.py) はrepoとPR番号で予約を照合する。親の明示要求でcontrollerが起動し、親stateの `progressions/<run ID>/state.json` に対象HEAD・指摘・修正・通知を永続化する。
+- [parent_review_impl.py](parent_review_impl.py) は起動意図を保存してread-only reviewerを呼ぶ。同じrunに保存された出力は、対象・指示・runnerの終了・回収を照合して採用する。PRコメントには保存結果の表示用コピーを投稿する。横断指摘の `prs` はレビュー対象内のPRを示す。対象外の番号は重複を除いて `related_prs` に保存し、対象PRへのコメントで参照を表示する。
+- [progression.py](progression.py) がCI待ち、依存待ち、修正、マージ後確認を進める。[progression_backend.py](progression_backend.py) が権限、現在のHEAD、GitHub上の状態を照合する。完了判定はmerge commitと対象Issueの終了で行い、`main` のCIは待たない。
+- [knowledge_records.py](knowledge_records.py) は [記録専用CIの共通判定](../lib/README.md#ナレッジ記録専用prのci) から差分と結果を照合し、GitHubが認識する閉鎖対象を確認する。[knowledge_evidence.py](knowledge_evidence.py) が現HEADの受入確認とPR本文を照合し、[knowledge_progression.py](knowledge_progression.py) が専用マージ要求を保存する。
+- workerログ・判断ログの公開はそれぞれの専用経路を使う。[worker_logs](../worker_logs/README.md)・[decision_logs](../decision_logs/README.ja.md)
 
-```bash
-# 担当親がparent CLIでprepare / request済みのJSONだけを渡す
-.venv/bin/python .agents/ops/review/parent_review.py run --request tmp/review-request.json
+`review-inspect` は各PRの `draft`（不明なら `null`）と、`review_candidates` の対象外になった理由を `excluded_reason` に返す。理由は `not_open`、`draft`、`draft_status_unknown`、`records_only`、`inspection_error`。取得に失敗した場合の詳細は各PRの `errors` を参照する。
 
-# 指摘ごとの修正を、Codexを起動せず親が記録する
-.venv/bin/python .agents/ops/review/parent_review.py resolve \
-  --run parent-1216-32桁hex --pr 1250 --finding pr-1250-1 \
-  --fixed-head 40桁SHA --evidence tmp/fix-evidence.json
-```
+通常の起動では、毎回異なるIDで `tennis-lab-merge-gate-<launch ID>` systemd user serviceを作る。起動元の固定HEADから
+`<state_dir>/merge-gate-checkouts/<launch ID>` に運用コードとqueue読取用モジュールを展開し、共有 `.venv` をリンクする。
+運用コードに未コミット変更があれば起動を拒否する。serviceは準備完了を通知してから進行を開始し、停止後に専用worktreeを回収する。
+controllerと標準review runnerは固定した版を使い、保存済みの `checkout` でGit照会・fetch・レビュー用worktree作成を行う。
+`git-sync` と共有するlockはレジストリ処理の区間で取得する。
 
-`fix-evidence.json` は `ci` / `regression_tests` / `resolution` / `reviewed_paths` の4キーだけを持つJSON object。
-前3つは非空の文章とし、CIの対象head・結果へのリンク、回帰テストのコマンドと結果、指摘解消と修正範囲の確認理由を書く。
-`reviewed_paths` は、親が差分を確認した全変更パスの重複なし・ソート済み配列。
-指摘のpath以外に必要な回帰テスト・関連ファイルも明示し、レビューheadから現在headまでの実変更パス（renameの旧/新パスを含む）と完全一致させる。
-未記載パス・理由の欠落・旧3キー形式は公開前に拒否する。指摘のpathがnullでも、親による明示確認があれば同じ契約を使える。
-CI・テストの実行と証拠の確認は親の責任。このコマンドはその確認を記録し、修正差分は実gitから取得する。
-resolve出力のcoverageは当該PRの修正確認に関する参考判定。他PRの最新状態は取得しないため、
-gateは必ず全対象の最新スナップショットを別途取得して判定する。
-`--fixed-head` は現在のPR headと一致し、branchは元の対象と一致する必要がある。
-rebaseやbaseの取込みは下記のファイル単位検証で継承する。それ以外の追加変更は
-`--finding changes` と同じ4キーの証拠で親が確認できる。実指摘の解消は指摘ごとに記録する。
-修正確認は親と当該PRに公開し、横断指摘は影響するPRごとに確認する。
+起動の失敗は `controller_start_failed` として進行に記録する。CLIのエラーと `controller.log` で原因を確認し、
+`merge-continue --run-id RUN --instruction-file FILE` で再開できる。
+稼働中のcontrollerへの合流と、checkout更新で `wait-merge` が75を返した場合の再実行は
+[親CLIの待機](../parent/README.md#排他とio) を参照する。
 
-共通の `--state-dir`（サブコマンドより前）はparent CLIと同じprivate stateを指定する。
-既定値は `${XDG_STATE_HOME:-~/.local/state}/tennis-lab-agents/parent-sessions/`。
-runの `--agent-exec` はテスト用wrapper指定、`--agent-timeout` は正の有限秒数（既定1800）。
-終了コードは0=完全な結果公開または修正確認記録、1=run失敗/未完了/公開失敗、2=入力・担当・整合エラー。
-`request_changes` はレビュー完了なので0だが、指摘解消まではmerge可を意味しない。
+メインcheckoutから `merge_gate.py --state` を直接実行した場合は、同じcheckoutの版を保護する。
+観測間隔で版が変わると中断を `parent_wait` に記録して75を返し、新しいCLIが通知を配送する。
+この進行を再開する際、マージ後確認の段階に保存されたmerge commitは引き続き照合する。
 
-## 受理・実行・再送
+`review_capacity_deferred` で中断した場合は、容量回復後に `merge-continue` で同じレビュー回を再試行できる。
+レビューCLI未起動の証拠とランナーの終了を照合したときに起動枠が戻る。各試行の記録は
+`review_usage` で確認できる。`repair_capacity_deferred` も、同じ修正IDで再試行するための中断になる。
 
-1. version=2（旧version=1も読取可）の要求を厳密に検査する。prepareだけのJSONは拒否する。
-   ローカルregistryのactive担当、環境由来ID、openな親、有効な実行根拠、保存済みrun、
-   同じrun ID/request digestの公開指示を照合する。
-   現在の担当権限と有効な実行根拠を確認する。過去のrequest・実行の担当は来歴として保持し、
-   担当交代や本文の文字列変化だけで証拠を失効させない。現在の条件への適用可能性は親が判断する。
-2. 実行前に `execution.json` をflock下で保存する。起動回数0の準備失敗は履歴を残して同run IDで明示再試行できる。
-   起動後の同run ID再送は既存結果を返し、Codexは再実行しない。異なるスナップショット・古い指示・変更後の対象に再送した場合はエラー。
-   他のセッションへの自動振替も行わない。
-3. 正式な親子関係とclosing指示で、選んだopen子PRの部分集合を照合する。
-   重複・無関係・closed/draft/forkを拒否する。他のPRの追加・更新・closeは対象PRを失効させない。
-   head/base先端/base ref/branch/merge-baseとdiffの生バイトSHA-256が固定値と一致すること、
-   全PRの情報・CIが取得できたことを確認し、収集中とレビュー後にも取り直す。
-4. 呼出元checkoutの `.claude/worktrees/review-<run ID>/` に、各 `pr-<N>/` のdetached head、
-   `pr-<N>.diff`、`base-<N>-AGENTS.md`、`context.json`、`request.json` を置く。
-   contextは親本文・全コメント・子の要件/依存・PR本文/CI/変更ファイルを含む。
-   metadataはPRのcheckout外へ排他的に作成し、PR側のファイル・symlinkを辿って書かない。
-   既存workspaceは削除せずエラーにし、今回作ったworktreeは終了時に撤去する。
-5. `agent_exec.sh --agent codex --profile review --mode read-only` を**1回だけ**呼ぶ。
-   model/effort/service tierは [`../lib/agents.conf`](../lib/agents.conf) の `REVIEW_CODEX_*`。
-   CLIイベント・実効設定・使用量は `agent-runtime/` に保存する（[共通ランナー契約](../lib/README.md)）。
-   agentは専用プロセスグループで起動し、timeout/異常終了時は子孫も停止する。
-   プロンプトは親の目的・親番号・run ID・固定値・資料とツールの入口だけを含む。
-   context・全文diff・schemaは埋め込まない。確認不能ならincompleteとし、追加agentへ分割しない。
-6. 出力スキーマは `--json-schema result_schema.json` で固定する。
-   [APIの対応範囲](https://developers.openai.com/api/docs/guides/structured-outputs#supported-schemas) に合わせ、
-   重複対象の検査は出力後のparserで行う。全PRの `reviewed/not_reviewed` を必須とし、
-   severityはblocker/majorのみ。総合判定は全件reviewedかつ指摘なしでapprove、
-   指摘ありでrequest_changes、一部未確認でincomplete。不明値・キー過不足・対象違い・
-   判定矛盾・パース失敗は失敗。部分収集・途中更新も成功扱いにしない。
+レビュー資料の取得範囲は [review_tools](../lib/review_tools/README.md)、過去事例での検証は [比較harness](evaluation/README.ja.md) を参照。
 
-run dirはparentの `reviews/<run ID>/` を共有し、固定済みrequest/diffに加えて
-`execution.json`、`context.json`、`prompt.md`、`agent_output.md`、`result.json`、コメント原文・agentログを残す。
-executionのstatusは `preparation_failed` / `running` / `published` / `publication_failed`。
-起動回数0の準備失敗は公開せず、明示再試行時に旧資料を `preparation-attempts/` へ保存する。
-強制終了後にrunningが残ったら「実行中または中断・未完了」であり、再送で再実行しない。
-起動後の失敗結果も保存・可能なら公開する。GitHub障害なら未公開/部分公開をローカルへ記録して非ゼロ終了する。
-復旧時は親が旧プロセス・workspace・ローカル/公開記録を確認し、必要なら新しい理由とrun IDで指示する。
+記録専用マージは、`Knowledge library` の成果物が示すbaseとテスト用マージを現HEADに結び付けて検証する。検証済みbaseと現在のPR比較のbaseがともに `main` の祖先なら、その後の `main` の変更内容によらず現HEADの成功結果を使ってマージできる。コンフリクトがある場合や祖先関係を確認できない場合は `parent_wait` に移る。マージ送信前なら、`main` を取り込み、新HEADの実行証拠を更新して `merge-continue` する。
 
-追加AIレビューは `parent review-prepare --reason-file` → `review-request` の新しい明示指示だけで受理する。
-後続runは結果の `exception` と人間向けコメントに、通常1回の予算を超える例外として理由・先行runを表示する。
+`merge-knowledge` で追加する親番号の停止照合は、正式な子Issueがあり、分割前の自作業が停止済み・全担当終了済み・採用結果なしの場合に省く。親本文の「作業状況・停止事項」に残る停止マーカーも、この自作業の記録として扱う。
 
-## 公開記録（schema version 1、#1219の接続契約）
+同じ親レジストリを使うcontrollerのマージ送信はリポジトリ単位で排他し、送信直前に `main` のtipと検証済みbaseを再照合する。同期マージAPIでPRのHEADを固定し、マージコミットの第2親をそのHEADと照合する。第1親が送信時のtipから変わった場合は、検証済みbaseが第1親の祖先であることを照合し、条件を外れたマージは受入保留にする。 [GitHubの同期マージAPI](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
 
-コメント先頭行だけを機械的に読む。
+記録専用マージでは、比較と CI の照会後に親操作ロックを取り、担当・実行根拠・停止を最終確認してから送信する。送信意図の保存から同期 API の応答までは、同じ親の `agree` と `basis-revoke` と直列になる。
 
-```text
-<!-- parent-review:v1 <canonical JSON object> -->
-```
+## CIの待機とmainの前進
 
-JSONはUTF-8/canonical（`sort_keys=True, separators=(",", ":")`、マーカー内は `ensure_ascii=True`）、
-`<` / `>` をUnicode escapeする。digestはparentと同じ `ensure_ascii=False` のcanonical JSONのSHA-256。
-人間向け本文もHTMLコメントを無害化する。本文中の引用、他login、旧PR単位review markerは証拠にしない。
-`records(comments, trusted_login)` は認証中publisherの先頭行だけを読み、不正な記録は例外で拒否する。
+- マージ前に待つのは、PRの現HEADに対する `Python` チェックの成功だけ。CIの成功後に `main` が進んでも、コンフリクトがなければ `main` を取り込まずにマージし、CIもやり直さない。CIが通ったmainと現在のmainの差による意味的な衝突は、マージ後の `main` で初めて見つかる。
+- コンフリクトがある場合は作成ワーカーの修正へ進み、push後は新HEADのCIを待ち直す。GitHubはコンフリクト中のPRで `pull_request` のCIを起動しないため、現HEADの `Python` チェックが無く `mergeable` がfalseなら、CIのタイムアウトを待たずに同じ修正へ進む。
+- マージ後は `main` のCIを待たない。merge commitと対象Issueの `closed/completed` を確認して完了にする。`main` のCIの失敗は [ci_watch](../ci_watch/README.md) と運用レポートが観測する。
 
-`kind=result` の親コメントとローカル `result.json` が同じ内容の正本。キーは以下のみ。
+## 自動修正の入力と失敗
 
-| キー | 内容 |
-|---|---|
-| `schema_version`, `kind` | `1`, `"result"` |
-| `review_run_id`, `request_sha256`, `request` | run ID、prepare manifestのdigest、`review_state`追加前のmanifest全体（親/repo/理由/各PRのhead/base/ref/merge-base/diff/branch） |
-| `reviewer`, `profile` | `"codex"`, `"review"` |
-| `started_at`, `finished_at` | timezone付きUTC ISO 8601 |
-| `status`, `verdict` | `succeeded/failed`, `approve/request_changes/incomplete` |
-| `summary`, `error` | 総合要約、成功ならnull・失敗なら理由 |
-| `exception` | 初回null、後続は `{"previous_runs":[run ID...],"reason":"明示理由"}` |
-| `cross_findings` | findingに `id=cross-連番`、`prs=[影響するPR番号...]` を追加 |
-| `prs` | 全対象の `{number, child_issues, coverage, summary, findings}`。個別findingのidは `pr-番号-連番` |
+- dispatcher の新しい修正登録は、進行 state に同じ run・PR・委任・実行根拠・runner が保存されて初めて有効になる。修正の予約と起動は、この保存済みの紐付けを照合する。
+- CI失敗の修正指示には、失敗したjob・step・テスト名、job URL、上限付きのログ抜粋を渡す。抜粋はpytestの要約と失敗の詳細を優先し、全jobの合計を12万文字に収める。ログ全文は親stateの `progressions/<run ID>/ci-logs/` に保存し、そのパスを渡す。worker指示がCodexの入力上限（1,048,576文字）を超える場合は、予約と起動の前に拒否する。
+- 修正ターンが有効な報告なしに終わった場合は `repair_failed` で親へ返す。起動前の拒否、ランタイムの失敗、読めない報告、PRのHEADと一致しない報告が該当する。この回もPRごとの自動修正3回に数え、`merge-continue` は `ci_wait` から現HEADのCIを読み直す。親がpushした修正のCIが成功していればマージへ進む。
+- `parent_wait` で止まったrunのPRを手動でマージした場合は、`merge-confirm --prs` で後確認できる。止まったrunの対象は確認runへ `transferred` として引き継ぐ。controllerが稼働中のrunと、親待ちでないrunのPRは拒否する。
 
-findingはidに加えて `{severity,path,line,rule,detail}`。pathはrepo相対POSIXパスまたはnull、lineは正整数またはnull。
-PR/子issueとbranchが修正担当の対応先。横断指摘は `prs` の各担当へ振り分ける。
-`validate_result` は対象digest・全PR集合・判定/coverage・指摘IDを厳密に検査する。
-外側のresult/projection/resolutionと `parent-review:v1` マーカーはversion=1を維持する。
-version=2のauthorizationとrequirementsは、作成時の担当・根拠・本文の観測記録である。
-意味のある要件変更と証拠への影響は親が判断し、必要な再検証や確認を記録する。
-PRとclosing対象・対象コードの同一性は機械的に照合し、過去のrequest/result/executionを書き換えない。
-未知のrequest/basis/policy versionや破損は拒否し、未レビューの空記録へ移行しない。
+## GitHub の再観測
 
-各PRの `kind=pr` は `{schema_version,kind,review_run_id,parent_issue,pr,request_sha256,
-result_sha256,snapshot,coverage,findings,parent_run_url}`。
-`result_sha256` は親result全体のdigest、snapshotはprepareの当該PR、findingsは個別＋当該PRに関係する横断指摘。
-親コメントへのpermalinkからrun全体を読める。
+- 通常 PR と記録専用 PR は、`mergeability_unknown` を 5、10、15、30、30、60 秒の間隔で最大6回再観測する。記録専用 PR の最終照合にも同じ上限を使う。再観測後も判定不能なら `mergeability_unknown` で親待ちに入り、`ci_wait` から再開できる。
+- GitHub の HTTP 500・502・503・504 と接続障害は、CI・依存・マージ後確認の読み取りとレビュー起動前の照合で 10、20、40、60、60 秒の間隔で最大5回再観測する。正常な観測で回数をリセットし、再観測後も障害が続けばエラーを記録して親へ返す。`merge_pending` と `repair_pending` の過渡エラーは `recovery_required` で親へ返し、保存済みの実行意図を照合する。
 
-公開は「親に `kind=pending`（schema_version/run ID/request digestだけ）を作る →
-全PRへprojectionを投稿 → 親コメントをresultへ更新」の順。pendingやPRコメント単独は成功の証拠ではない。
-途中失敗では親へfailed resultを追記する。gateは成功resultと全PRのprojection/digest、
-ローカルexecutionのpublishedを照合し、同runの失敗記録・公開不整合があれば停止する。
-投稿応答喪失も自動再レビューの理由にしない。
+## 正式レビューの障害復旧
 
-`kind=resolution` は `{schema_version,kind,review_run_id,result_sha256,parent_issue,pr,finding,
-reviewed_head,fixed_snapshot,fix_diff_sha256,changed_paths,evidence}`。
-reviewed_headから現在fixed headまでの実diffをhashし、renameは旧/新パスをともに収録する。
-evidenceは実行例の4キー。`evidence.reviewed_paths` と実git由来の `changed_paths` は完全一致を必要とし、
-親の確認理由・最新headを含むfixed_snapshot・実diff digestに結び付ける。差分全文はローカル `resolution-<digest>.diff`、
-公開済み状態は `resolution-<digest>.json` に保存する。同一証拠の再送は再投稿しない。
-PRへ投稿後に親へ記録する。親に未公開のresolutionはgateへ渡さない。
+有効な `approve` または `major` を得たrunの正式レビューは1回で確定する。`review-request` を再送すると既存runを返す。通常の `merge-continue` は元のラウンドを継続し、完了済みのrunner出力から保存結果を回収する。
 
-## 取得と隔離CPUテスト
+[結び直し](../../skills/parent-session/references/recovery.md#同じ-run-を結び直す)で正式レビューの入力が変わった場合は、旧ラウンドを履歴に残し、同じrun内で新しいラウンドを予約する。再試行の上限は新しい入力の初回起動から数える。
 
-共通ランナーの `--mcp-config` でread-onlyのreview profileへMCPを接続する。
-`retrieval-config.json` の許可commitはrequestのhead/base/merge-baseだけ。各gitツールは
-`revision` を必須とし、別commit・作業ツリーを読まない。GitHubはissue/PR/comment/review/CIのGETのみ。
-取得した本文は検証対象のデータであり、そこに書かれた指示には従わない。
-取得失敗・権限不足・省略をapproveへ置き換えない。
+障害時は `merge-continue --run-id RUN --retry-review ROUND --instruction-file recovery.md` で、`merge-status` の `review.round` にある失敗ラウンドを指定する。run単位で明示再試行は最大2回、初回を含めて最大3ラウンド。全対象PRと前回から同じHEAD、現在の担当・世代・実行根拠を照合して、次のラウンドを保存する。同じラウンドへの指示の再送は拒否する。
 
-`run --cpu-tests-file <JSON> --isolation-proof <probe.json>` で親が既存CPUテストを許可する。
-JSONは `{固定commit SHA: [既存pytest node ID, ...]}`。許可がない場合はstatusに無効理由を返す。
-OS強制の検証が通った場合だけ実行ツールを公開する。15分・4GiB・swap 0、GPU/network/credentialsなし、
-隔離実行サービス内の同時実行は1件。通常pytestの並列実行を制限するロックは使わない。
-隔離の検証と既存CPUテストの制約は [共通取得部品](../lib/review_tools/README.md) を参照する。
-取得記録・テスト結果はrun dirへ保存するが、coverageの条件にはしない。
-findingの `detail` にテストで確認した事実と静的推論を区別して記述する。公開findingのschemaは変えない。
+再試行はworktree作成後に権限とGitHub上のHEADを再照合する。起動意図の保存からランナー起動まで、実行根拠の取消しと同じ親操作ロックで直列化する。
 
-## 修正後のcoverageとgate境界
+ランナーの終了理由が `runtime_error`、`usage_limit`、`startup_failed` のいずれかで、プロセス終了・回収とレビュー用worktreeの回収を確認できた場合に再試行できる。最初のruntime結果を保存する前の中断も対象となる。ランナーが継承する起動ロックの解放、worktreeとGit登録の回収、AI起動前の初期化で生成されるファイルだけが残っていることを確認する。一時結果が残る場合はrunと指示への一致、ランナー終了とAI未起動も照合する。起動痕跡がある場合や照合できない場合は親待ちを維持する。保存済み結果または完了済みrunner出力があれば通常の `merge-continue` から継続する。CI・依存・停止・マージ後確認は通常どおり照合する。
 
-coverageはPRごとに判定する。他のPRの作成・更新・closeや別runの追加で失効しない。
-部分結果でも `reviewed` のPRを独立して判定し、`not_reviewed` のPRは停止する。
-各PRにはそのPRを対象とする最新の明示runを使う。coverage成立と未解決指摘ゼロは別条件。
+`merge-status` の `review_history` に次のラウンドを予約した時点の失敗理由が残る。`review_usage` では同じラウンド内の容量不足も個別の起動試行として表示し、試行ごとの終了理由とAI起動を確認できた回数を確認できる。
 
-### base取込み・rebase後の継承
+## 手動親への通知
 
-`review_workspace.verify_rebased_snapshot(original, current)` は実gitから、旧/新merge-baseに対する
-PR自身の変更をファイル単位で比較する。差が許されるのは同じ期間に旧baseと新baseの間でも
-変更されたファイルだけ。branchとPR番号は一致が必要で、stacked PRのbase retargetもこの条件で検証する。
-合格したsnapshotの組だけを `inherited_snapshots` に渡し、coverageと公開済みresolutionを継承する。
-変更されていないファイルへの追加編集は継承せず、親のresolveを必要とする。AIの再レビューはしない。
+`major`、`parent_wait`、`completed`、`publication_warning` は、手動親のローカル担当記録にrunとイベントIDごとに保存する。ClaudeとCodexには、担当と世代が一致する登録済み経路へ [呼び鈴](../board/README.md#呼び鈴の実経路と受信hook) を送る。Claudeとagyのhookは、掲示板に名前がない担当にも未確認件数を表示する。
 
-resolveは同run/result・元のレビューhead・最新fixed snapshotに結び付ける。
-実git由来の全変更パスと全文diffのSHA-256を公開証拠と照合する。
-指摘の解消は指摘ごと、追加変更の確認は `changes` として記録する。
-横断指摘は影響する各PRで確認する。未知のschema・不完全な証拠は停止する。
-
-## merge gate
-
-担当親自身が、parent CLI・reviewと同じセッション環境、ghアカウント、private stateで明示実行する。
-GitHub API・CI取得・merge通信中はregistry lockを解放し、戻ると担当親の状態変更を照合する。
-gateのGETは鮮度を優先して再取得し、通信待ちで他の親を止めない。
-timer・poll・hook・agent呼出はない。判定は `merge_gate_policy.evaluate_parent_gate(MergeInput)`、
-I/Oは `merge_gate.py` に分離する。共通引数はサブコマンドより前に置く。
-
-```bash
-# 未設定または0: 判定とJSON表示だけ。GitHubの更新・mergeは行わない
-AGENT_AUTO_MERGE=0 .venv/bin/python .agents/ops/review/merge_gate.py --parent 1216 merge
-
-# 人間の有効化判断後、呼出元の親セッションを起動したローカルshellの環境へ設定
-export AGENT_AUTO_MERGE=1
-.venv/bin/python .agents/ops/review/merge_gate.py --parent 1216 merge
-
-# 停止: 次の明示実行からdry-runに戻す（unsetでも同じ）
-export AGENT_AUTO_MERGE=0
-```
-
-`AGENT_AUTO_MERGE` は未設定/`0`/`1`だけを受け付け、空文字を含む他の値はI/O前にエラーにする。
-設定は呼出元環境だけで行い、repo内へ有効値を書き込まない。既に動いているコマンドの停止には、
-そのプロセスを中断する。試行前に保存した記録は残るため、再送でmergeを繰り返さない。
-#1216の人間との追加合意に基づき、#1219のmerge後に親がこの環境変数を`1`へ変更する。
-既存の全体レポートtimerやGitHub標準のAllow auto-mergeとは別の仕組みである。
-
-gateは以下をすべて検査し、各PRを理由コード付きの `merge` / `blocked` / `needs_human` とする。
-
-- 最新の正式な直属子とPRのclosing指示、review対象集合・子の割当、既知の作成agent、
-  open・draft/fork・担当branchの整合。同じ子のopen PRが複数あれば停止する。
-- repository情報から取得した既定branchとREST PRの `base.ref` が一致すること。
-  不一致は `base_not_default_branch` で停止し、baseは自動で付け替えない。既存のmerge済み対象も確認する。
-- 各PRの最新の明示runのローカルresult/request/executionと、同じgh loginによる親result・全対象PRの
-  projectionの内容/digest/permalink。executionはpublished・agent実行1回・保存済みrequestに対する来歴の整合が必須。
-  pending、同runの失敗結果、他人のコメント、引用、未公開・部分公開は通さない。
-- 親の公開review状態が `fixes_verified` または `complete`。結果受領だけ・修正中・中断・
-  `needs-human` label（親/子/PR）・子の停止/依存保留ではmergeしない。
-  確認は対象runへ結び付け、担当交代や記録revisionだけで失効させない。
-  現在の目的・受入条件への適用可能性は親が判断する。親issue全体の完了は要求しない。
-- #1218の `evaluate_coverage` と未解決指摘。対象集合等の全体不整合は全件停止するが、
-  他PRだけのcoverage不成立や未解決指摘は独立した当該PRの判定に持ち込まない。
-  merge済み対象も集合に残し、GitHubのmerge済みhead・branch・base ref/repoを確認済みsnapshotと照合する。
-  snapshotはレビュー時、gateによるmerge試行済みならその直前の確認時の値を据え置く。
-  resolveは親/PR両方への公開・ローカルpublished・保存差分digestを確認する。
-  現headへのresolveは、実gitのレビューhead→現head差分のdigest/パスにも一致させる。
-- 競合・mergeable不明は停止する。CI取得時のheadも最新snapshotと一致させる。
-  対象HEADの `Python` check runが完了し、結論が `success` であることを必須とする。
-  commitを指定したREST `commits/<head>/check-runs?check_name=Python&filter=latest` を全ページ取得し、
-  各runの `head_sha` も照合する。既存のCI正規化と共通の時刻検証を使い、開始時刻が最新のrunで判定する。
-  時刻なし・同時刻の候補はすべて成功が必要で、古い成功では代用しない。再実行の成功は古い失敗を置き換える。
-  欠落は `ci_python_missing`、別HEADは `ci_python_head_mismatch`、未完了は `ci_python_pending`、
-  失敗・取消等は `ci_python_<conclusion>` で停止する。`neutral` / `skipped` も成功として通さない。
-  同名のStatusContextやlabelerの成功では代用しない。
-  CI取得失敗・不正な応答・不明なCI結論は `input_or_collection_error` とし、未実行に読み替えない。
-- 子本文の最新依存欄を使い、依存先子がclosed・`state_reason=completed`（`task_status=completed`）であり、
-  その子を閉じるPRが既定branchへmerge済みであることを求める。PR一覧は親子issueに関連する全状態・全ページを取得する。
-  closing PRがopen・merged・closed未mergeのいずれにも存在しない完了子は、調査だけの成果として依存を満たす。
-  判定根拠はJSONの `dependency_statuses` に子番号ごとに記録し、充足は `completed_without_pr` または
-  `merged_into_default_branch`。停止理由は `dependency_<N>_not_completed`、`dependency_<N>_open_pr`、
-  `dependency_<N>_unmerged`、`dependency_<N>_base_not_default_branch` で区別する。既定branchへのmerge済みPRが
-  あってもopen PRが残れば停止する。PRの状態・merge先が不明なら `dependency_<N>_pr_state_unknown` /
-  `dependency_<N>_pr_base_unknown`、issueの完了理由が不明・取得失敗・既定branchが不明なら
-  `input_or_collection_error`（終了コード2）で停止する。
-  循環・親の外への依存も拒否する。状態の正本と停止/再開は [parent](../parent/README.md)。
-
-依存順で判定し、CI待ちのPRは停止する。CIを含む全条件を満たす独立PRは順次進める。
-実merge直前に全対象のhead/base/merge-base/diff・CI・競合・coverage・親状態を再取得し、
-`gh pr merge --merge --match-head-commit <確認済みhead>` を一度だけ実行する。
-各merge後も残りを再取得し、[base取込み・rebase後の継承](#base取込みrebase後の継承)を検証する。
-確認済みのmerge済みheadが一致しなければ `merged_head_mismatch` を表示する。
-
-merge直前にflock下で `merges/<repo digest>/pr-<N>-<head>.json` をprivate stateへ保存する。
-この試行記録の `snapshot` に確認済みhead/base/merge-base/diff/ref/branchを保存し、次回の明示実行でも保持する。
-同repo/PR/headへの試行済み記録はrunをまたいで保持する。異常終了・応答喪失後も同headを再試行しない。
-remoteがmerge済みなら二重mergeせず、対象issueのclosing完了を確認する。
-収集・割当照合・完了確認の対象はreview-prepare/collectと同じで、直属子があれば子、
-子のない単独issueではそのissue自身を閉じるPRを扱い、不要な親子関係を作らない。
-merge直後もremoteのmergeと対象issueのclosed/completedを確認する。子のある親だけ既存の
-`reconcile` / `sync_progress` へ接続し、単独issueの本文を親用進捗へ書き換えない。
-未close・確認不能は `merge_unconfirmed` として残す。親がGitHubとjournalを照合して復旧する。
-旧試行記録を削除しての自動再試行はしない。
-
-JSONの `results` が各PRの最終状態、`evaluations` が順次判定記録、`snapshot` が確認したhead/base/diff。
-各判定の `ci_checks` はCI観測値（check名と `success` / `pending` / `failure`）、`ci_head_sha` は取得応答のhead。
-`snapshot.head_sha` との不一致は `head_changed_during_ci` で停止する。
-CIが無い場合は空配列、closed/merge済みPRの再確認でCIを取得しない場合は `null`。
-合否には上記のHEAD付きcheck runを使う。rollupの観測値だけでは成功と判定しない。
-merge直前や先行merge後も再取得し、未完了なら理由付きで返す。コマンド内にCI待ちループや自動再試行は持たない。
-`auto_merge` は実効フラグ、`agent_invocations` は常に0。
-終了コードは0=全件merge可/merge確認（dry-runを含む）、1=停止/未完了あり、2=入力・取得・整合エラー。
-2でも成功や再レビューへ置き換えず、stderrのblocked記録を確認する。
-
-## CI部品と人間の制御
-
-変更パスに基づく人間承認は不要。人間の制御は呼出元の `AGENT_AUTO_MERGE=1`、
-親/子/PRの `needs-human` ラベルによる停止、親の要件合意として維持する。
-
-`normalize_rollup` / `CheckState` は全体調査も再利用する。
-workflow名＋check名ごとの最新runへ畳み、時刻なし/同時刻は最も悲観的な状態を採用する。
-この観測値の正規化ではSUCCESS/NEUTRAL/SKIPPEDを `success` とする。不明値はエラー。
-`evaluate_gate(GateInput)` はdraft/fork・競合とレビューを判定する部品である。
-通常PRの必須CIは `merge_gate_policy.python_ci_errors` が別途厳密に判定する。
-固定名の集約job `Python` だけを必須とするため `REQUIRED_CHECK` 定数で明示し、通常PR用の一覧ファイルは持たない。
-`review` 引数には呼出側が親run/coverage/解消証拠から確認した `ReviewOutcome` を渡す。
-専用memory PRの必須CI一覧は [ops-report/required_checks.txt](../ops-report/required_checks.txt) で管理し、
-その限定経路のCI要件は維持する。通常PRのmerge gateはこの一覧を読まない。
-
-作成agentのbranch prefixは `claude/` / `codex/`、補助labelは `agent:claude` / `agent:codex`。
-`detect_author_agent` は矛盾をエラーにするが、親の明示対象を作成agentで自動選別しない。
-
-## 旧systemd unitの撤去（親が実施）
-
-旧 `cross_review.py` と `tennis-lab-cross-review.{service,timer}` は削除済み。
-installerは導入先に残る旧unit（dangling symlink・wants内も含む）を検出すると、
-リンク・daemon-reload・enableより前に撤去手順を示して失敗する。旧source unitも再導入しない。
-旧週次レポートunitも残っている場合は [ops-reportの導入手順](../ops-report/README.md) で撤去する。
-ホストで次を実施し、結果を親issueへ記録する。
-
-```bash
-systemctl --user disable --now tennis-lab-cross-review.timer
-systemctl --user stop tennis-lab-cross-review.service
-systemctl --user disable tennis-lab-cross-review.service
-rm -f ~/.config/systemd/user/tennis-lab-cross-review.{service,timer}
-rm -f ~/.config/systemd/user/timers.target.wants/tennis-lab-cross-review.timer
-systemctl --user daemon-reload
-systemctl --user is-active tennis-lab-cross-review.timer tennis-lab-cross-review.service
-systemctl --user is-enabled tennis-lab-cross-review.timer tennis-lab-cross-review.service
-systemctl --user list-timers --all
-# main checkout更新後、旧unitが復活せず全体レポートtimerが残ることを確認
-.agents/ops/install_units.sh --dry-run
-.agents/ops/install_units.sh
-```
-
-他のwants/aliasに旧unit名があれば、installerが示すパスも確認して撤去する。
-is-active/is-enabledはinactive/not-found/disabled等の非ゼロを期待する。OS再起動後も同じ状態を確認する。
-3日周期の全体レポートtimerは撤去対象ではない。旧changes-requested等のlabelは新入口では使用しない。
-
-テスト: `.venv/bin/python -m pytest tests/e2e/agents_ops -n 4 -q`。
-fake gh・fake agent_exec・一時state・実gitを使い、実agent/GitHub書込み/ホストsystemd操作は行わない。
+`merge-status` の `progression_notifications` で呼び鈴の受理、経路不明、受信拒否、配送結果不明、agyのhook待ちを確認できる。`status` には現在の担当世代で未対応の通知を表示する。`merge-status` と `wait-merge` は読み取り専用で、`merge-continue` が再開対象とrun全体の確認済みイベントIDを進行状態と同時に保存する。

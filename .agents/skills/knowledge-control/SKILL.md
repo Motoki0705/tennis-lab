@@ -5,8 +5,10 @@ description: Record experiment results (training queue, Colab, logs, manual runs
 
 # Knowledge Control
 
-Use the relevant route below. Storage, naming, required fields, registries, and CI
-error/warning rules have one source: [knowledge/README.md](../../../knowledge/README.md).
+Use the relevant route below. Consult the storage references for
+[nodes, names, registries and summary](../../../knowledge/docs/format.md),
+[Papers and citation documents](../../../knowledge/docs/papers-and-citations.md), and
+[run artifacts, deletions and validation](../../../knowledge/docs/artifacts-and-maintenance.md).
 Run the commands from the active checkout root with these variables:
 
 <!-- example:setup -->
@@ -39,20 +41,19 @@ before its first node; retired topics take no new nodes.
 
 For queue runs, Colab jobs, historical logs, manual runs/groups, and papers, use
 [record.md](references/record.md). It contains the commands and evidence guidance.
-Generated documents are drafts: fill findings/research notes before validation.
+Run/group documents are drafts: fill findings before validation. Papers require
+a primary source URL, summary and human adoption reason at registration and
+contain no attached full text. Citation exploration stays separate until explicit
+adoption; the shared contract/API and commands are linked from record.md.
 One run belongs to one task; link other nodes and papers by ID, with relation
 types from the [relation registry](../../../knowledge/registry/relations.yaml).
 Edit an existing node directly for corrections; `--force` replaces its content.
 Commit the allocator `.sequence` with new nodes and retain it after deletion.
 
-Apply the [run storage policy](../../../knowledge/README.md#run成果物の保存基準)
-before promoting evidence: keep reproducibility files, small metric summaries and
-figures within the documented limits. Registration never copies prediction arrays
-or checkpoints; it reports where they remain. An oversized bundle fails before
-copying. Never expand the pinned legacy exceptions automatically. For approved
-deletions, preserve each file's path, size, SHA-256, reason and pre-deletion HEAD in
-the run's versioned `artifact-manifest.json`; update artifact/body references to its
-deletion records. Keep historical commands, run metadata and patches intact.
+Apply the [run storage policy](../../../knowledge/docs/artifacts-and-maintenance.md#run成果物の保存基準)
+before promoting evidence. For approved deletions, write the versioned manifest
+and update artifact and body links as described in the
+[deletion record specification](../../../knowledge/docs/artifacts-and-maintenance.md#削除した成果物の記録).
 
 Write Japanese findings that separate observations from hypotheses, explain the
 comparison and its limits, and motivate the next experiment. Unknown evidence may
@@ -85,10 +86,7 @@ Then validate against the merge target, usually `origin/main` after `git fetch`:
 $PY "$SKILL/kg_validate.py" --check-summary --base-ref "$BASE_REF"
 ```
 
-Fix all ERRORs. WARNs flag optional metadata missing from new runs (an issue
-number). Without `--base-ref` the identity, deletion-record, added-node and
-summary-review checks do not run; the validator prints that they were skipped.
-The base-ref check also catches numbering collisions before merge, requires
-records for removed run files, verifies their bytes against the base Git blobs and
-preserves existing deletion records. Do not approve a deletion with a structure-only
-check.
+Fix all ERRORs. Use the branch comparison for the
+[validation rules](../../../knowledge/docs/artifacts-and-maintenance.md#検証)
+that depend on the base, including verifying deletion records against Git blobs
+before approving a deletion.

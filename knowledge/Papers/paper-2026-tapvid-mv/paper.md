@@ -21,6 +21,10 @@ tasks:
 - person_tracking
 - player_association
 source: https://arxiv.org/abs/2609.01899v2
+summary: 複数視点にわたる任意点の3D追跡を評価するベンチマーク。
+reason: '#1739（人物対応・姿勢復元・追跡を3D主体で行う新経路）の設計に向けた先行研究調査（PR #1737）で、幾何復元と対応の評価を分離する根拠として参照したため。'
+external_ids:
+  arxiv: '2609.01899'
 ---
 
 # TAPVid-MV: A Benchmark for Tracking Any Point in 3D Across Multiple Views

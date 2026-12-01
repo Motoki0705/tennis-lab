@@ -1,0 +1,5 @@
+採用候補を **S1（上限800）＋B0（現行の向き時間項）** に固定しました。S1は65本の選定で1位となり、validationの①–④を通過しました。参照headingのp95はS0と同じ16.974°でした。R1×S1は従来のvalidation基準を通過しましたが、65本でmeshの新規欠測が690 player-frame、非収束が1区間あり、追加の必須条件を外れました。R2×S1も必須条件を外れました。[④の全条件表とD0感度分析](https://github.com/Motoki0705/tennis-lab/blob/7765cb00dc787baeb30ac1fc88aae81844de9644/knowledge/runs/run-meiji-body-placement-sbr-comparison/README.md%23%E5%9B%BA%E5%AE%9Avalidation%E3%81%AE%E5%8F%82%E7%85%A7heading%E6%8E%A1%E7%82%B9%E3%81%A8%E6%8E%A1%E5%90%A6)
+
+採否をコミット `00b6e5df244677226c485a9756a5cc72dab638b1` に固定した後、4本×8条件のtest評価と、clip_016のroot回復1,006フレームおよびその中の連続mesh回復845フレームの4視点動画を投入しました。実行HEADは `7765cb00dc787baeb30ac1fc88aae81844de9644` です。既存テスト48件と固定test外の4条件の通し確認が通過しました。記録PRは両ジョブの出力を照合してから作成します。
+
+PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"local","job_ids":["20261130T111817Z_603939a49da3_placement-sbr-fixed-test","20261130T111817Z_844008ced102_placement-sbr-recovery-review"]}}

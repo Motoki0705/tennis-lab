@@ -74,19 +74,18 @@ def test_concurrent_registration_allocates_unique_numbers(tmp_path: Path) -> Non
     assert sorted(numbers) == list(range(1, 9))
 
 
-def test_paper_references_and_checksum(tmp_path: Path) -> None:
+def test_document_only_paper_registration_and_experiment_references(tmp_path: Path) -> None:
     seed_registry(tmp_path, "new_topic")
-    pdf = tmp_path / "input.pdf"
-    pdf.write_bytes(b"%PDF-1.4\nfixture\n%%EOF")
-    command(tmp_path, "kg_papers.py", "--id", "paper-2024-fixture", "--title", "Paper", "--authors", "Author", "--tasks", "new_topic", "--source", "https://example.org/paper/v1", "--license", "https://creativecommons.org/licenses/by/4.0/", "--pdf", str(pdf))
+    command(tmp_path, "kg_papers.py", "--id", "paper-2024-fixture", "--title", "Paper", "--authors", "Author", "--tasks", "new_topic", "--source", "https://example.org/paper/v1", "--summary", "Research contribution", "--reason", "Does this method address our research question?", "--external-id", "doi=10.5555/FIXTURE")
     note = tmp_path / "Papers/paper-2024-fixture/paper.md"
-    note.write_text(note.read_text() + "\n検証用のPDF fixture。実在研究の主張は含まない。\n")
+    data = meta(note)
+    assert data["source"] == "https://example.org/paper/v1"
+    assert data["summary"] == "Research contribution"
+    assert data["reason"] == "Does this method address our research question?"
+    assert data["external_ids"] == {"doi": "10.5555/fixture"}
+    assert {p.name for p in note.parent.iterdir()} == {"paper.md"}
     create(tmp_path, "run-one", "new_topic", "--papers", "paper-2024-fixture")
     command(tmp_path, "kg_validate.py")
-    paper = tmp_path / "Papers/paper-2024-fixture/paper.pdf"
-    paper.write_bytes(b"%PDF-modified")
-    result = command(tmp_path, "kg_validate.py", check=False)
-    assert result.returncode == 1 and "sha256 mismatch" in result.stdout
     node = next((tmp_path / "nodes").rglob("*.md"))
     node.write_text(node.read_text().replace("paper-2024-fixture", "paper-2024-missing"))
     assert "unknown paper" in command(tmp_path, "kg_validate.py", check=False).stdout
@@ -259,11 +258,16 @@ def test_unfinished_scaffold_and_narrative_documents(tmp_path: Path) -> None:
     summary.write_text('# Summary\n')
     assert 'substantive narrative' in command(tmp_path, 'kg_validate.py', '--check-summary', check=False).stdout
     summary.write_text('# Summary\n実行失敗のためbaselineは維持する。[根拠](nodes/new_topic/000001-run-draft.md)\n')
+    policy = tmp_path / 'docs/format.md'
+    policy.parent.mkdir()
+    policy.write_text('# 保存形式\n[現在の判断](../summary.md)\n')
     command(tmp_path, 'kg_validate.py', '--check-summary')
     command(tmp_path, 'kg_summary.py')
     summary.write_text(summary.read_text() + '[移動した節](reports/missing.md) と `[コード中](nowhere.md)`\n')
+    policy.write_text(policy.read_text() + '[削除記録](missing.md#削除記録)\n')
     result = command(tmp_path, 'kg_validate.py', '--check-summary', check=False)
     assert result.returncode == 1 and 'broken link reports/missing.md' in result.stdout and 'nowhere' not in result.stdout
+    assert 'docs/format.md: broken link missing.md#削除記録' in result.stdout
     summary.write_text('# Summary\n' + '判断。' * 7000)
     assert 'budget' in command(tmp_path, 'kg_validate.py', '--check-summary', check=False).stdout
 
@@ -276,6 +280,7 @@ def test_missing_library_or_orphan_papers_are_not_silently_ignored(tmp_path: Pat
     orphan.mkdir(parents=True)
     (orphan / 'paper.pdf').write_bytes(b'%PDF-fixture')
     assert 'missing paper.md' in command(tmp_path, 'kg_validate.py', check=False).stdout
+    (orphan / 'paper.pdf').unlink()
     (orphan / 'paper.md').write_text('---\nid: [bad\n---\nNote\n')
     result = command(tmp_path, 'kg_validate.py', check=False)
     assert result.returncode == 1 and 'invalid YAML' in result.stdout

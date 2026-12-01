@@ -1,1 +1,1 @@
-"""Temporary imports of confirmed data into load-only component nodes (see README.md)."""
+"""Saved annotations and fixed geometry as declared scene inputs (see README.md)."""

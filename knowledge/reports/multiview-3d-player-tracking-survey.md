@@ -88,7 +88,7 @@ E(A, X) = 頑健な再投影誤差
 
 ## 4. tennis-labへの接続と既存経路の維持
 
-現在の構成は[pipeline README](../../src/tennis_scene/pipeline/README.md)と[definition.py](../../src/tennis_scene/pipeline/definition.py)で確認した。旧経路を新経路の前処理として必須にすると、その2D追跡の誤りとRe-ID依存を引き継ぐため、分岐は人物対応の直前より上流に置く必要がある。
+現在の構成は[pipeline README](../../src/tennis_scene/pipeline/README.md)と[標準recipe](../../src/tennis_scene/pipeline/recipes/standard.py)（調査時点の `definition.py`）で確認した。旧経路を新経路の前処理として必須にすると、その2D追跡の誤りとRe-ID依存を引き継ぐため、分岐は人物対応の直前より上流に置く必要がある。
 
 ```mermaid
 flowchart TD
@@ -109,9 +109,9 @@ flowchart TD
 
 | 接続点 | 現在の事実 | 新経路で必要な扱い |
 |---|---|---|
-| 2D pose | [pose_estimation.py](../../src/tennis_scene/pipeline/components/pose_estimation.py)は選別済みtrackを入力にする。標準経路では追跡前に計算したpose証拠を並べ替えて使う | 検出row単位でposeを取得し、2Dの永続IDなしで入力できる新しいportが必要 |
+| 2D pose | [pose_estimation.py](../../src/tennis_scene/pipeline/components/people/pose_estimation.py)は選別済みtrackを入力にする。標準経路では追跡前に計算したpose証拠を並べ替えて使う | 検出row単位でposeを取得し、2Dの永続IDなしで入力できる新しいportが必要 |
 | 外観特徴 | [人物追跡](../../src/tasks/person_tracking/README.md)と選手断片の連結にもCLIPを使う | 新経路はそれらの成果物を必須にしない。DINO・ViTPoseの推論部品を再利用する場合もCLIP実行を必須にしない |
-| camera | [camera_alignment.py](../../src/tennis_scene/pipeline/components/camera_alignment.py)は対応済み人物を使って幾何品質を再検証する | 初期カメラをコート校正＋決定済みsideから構成し、新経路の人物で後から検証する。人物対応とcamera入力の循環を作らない |
+| camera | [camera_alignment.py](../../src/tennis_scene/pipeline/components/court/camera_alignment.py)は対応済み人物を使って幾何品質を再検証する | 初期カメラをコート校正＋決定済みsideから構成し、新経路の人物で後から検証する。人物対応とcamera入力の循環を作らない |
 | 校正とside | [現在の仕様](../../src/tennis_scene/README.md)は単一平面pinhole・無歪み近似。side決定はballを使う | 初期版で共有するなら、sideの停止条件とballへの依存も残る。Re-IDの撤去だけでside問題が解決したことにしない |
 | 人物選別 | 現在はcamera内trackをコート滞在で選別する | 3D軌跡から選手を選別する。隣コートの人物や審判の候補を早期に選手人数へ押し込めない |
 | 身体復元 | GVHMRとbody view選択は人物ごとの画像系列を使う | 新3D IDへの観測割当からcamera別のcrop系列を作り、対応を再度2D Re-IDで解かない |

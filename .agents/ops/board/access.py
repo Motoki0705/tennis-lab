@@ -1,4 +1,4 @@
-"""Fence board operations with the existing parent registry writer lock."""
+"""Short registry validation and the common owner-change/send fence."""
 
 from __future__ import annotations
 
@@ -18,38 +18,59 @@ from .storage import Store, directory
 
 
 @contextmanager
-def parent_state(env: Mapping[str, str]) -> Iterator[dict[str, Any]]:
-    # Never save the registry here. Parent actions release this lock before
-    # board synchronization, so the lock order is parent -> board everywhere.
-    with ParentStore(directory(env).parent / "parent-sessions").locked() as owners:
-        yield owners.parents
+def ownership_fence(env: Mapping[str, str]) -> Iterator[None]:
+    with ParentStore(directory(env).parent / "parent-sessions").ownership():
+        yield
+
+
+@contextmanager
+def parent_registry(env: Mapping[str, str]) -> Iterator[ParentStore]:
+    # Keep the authorization view stable through the SQLite transaction.
+    # Parent writers release their registry lock before board synchronization.
+    store = ParentStore(directory(env).parent / "parent-sessions")
+    with store.consistent_snapshot(hold_lock=True) as owners:
+        yield owners
+
+
+@contextmanager
+def parent_state(env: Mapping[str, str]) -> Iterator[Mapping[str, Any]]:
+    with parent_registry(env) as registry:
+        yield registry.parents
 
 
 @contextmanager
 def as_parent(
     env: Mapping[str, str], *, write: bool = False
-) -> Iterator[tuple[sqlite3.Connection, Assignment, dict[str, Any]]]:
+) -> Iterator[tuple[sqlite3.Connection, Assignment, Mapping[str, Any]]]:
     identity = session_identity(env)  # Reject nested/missing identity before IO.
-    with parent_state(env) as parents:
+    with _as_registered_parent(env, identity, write=write) as context:
+        yield context
+
+
+@contextmanager
+def _as_registered_parent(
+    env: Mapping[str, str], identity: str, *, write: bool = False
+) -> Iterator[tuple[sqlite3.Connection, Assignment, Mapping[str, Any]]]:
+    with parent_registry(env) as registry:
         owned = [
             key
-            for key, row in parents.items()
+            for key, row in registry.ownership_index().items()
             if row["session"] == identity and row["status"] == "active"
         ]
-        if len(owned) != 1:
+        if len(owned) != 1 or registry.parents[owned[0]]["status"] != "active":
             raise BoardError(
                 "only the registered active parent session may use board messages"
             )
         repo, number = _reference(owned[0])
         store = Store(directory(env))
         with store.transaction() if write else store.read() as connection:
-            yield connection, _assigned(connection, repo, number), parents
+            yield connection, _assigned(connection, repo, number), registry.parents
 
 
 @contextmanager
 def as_participant(
     env: Mapping[str, str], *, human: bool = False, write: bool = False
-) -> Iterator[tuple[sqlite3.Connection, Participant, dict[str, Any]]]:
+) -> Iterator[tuple[sqlite3.Connection, Participant, Mapping[str, Any]]]:
     if not human:
         with as_parent(env, write=write) as context:
             yield context

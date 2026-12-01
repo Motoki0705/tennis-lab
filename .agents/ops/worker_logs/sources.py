@@ -8,15 +8,19 @@ import os
 import re
 import subprocess
 import uuid
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from lib.agent_events import runtime_errors_failed
+from lib.git_environment import git_environment
+from runtime.context import current
 
 from . import journal, schema
 from .journal import PublicationError, require
 from .safety import Guard
 
-TEMPLATE = Path(__file__).resolve().parents[1] / "parent/worker_prompt.md"
 IDENTITIES = (
     "CLAUDE_CODE_SESSION_ID",
     "CLAUDE_CODE_PARENT_SESSION_ID",
@@ -75,24 +79,27 @@ def location(
 
 
 def standard_reference(raw: bytes) -> dict[str, str]:
-    root = TEMPLATE.parents[3]
+    context = current()
+    # A generation is an archive of its source SHA in the configured repository;
+    # a development launch reads the standard from its own Git tree.
+    root = context.repo_root if context.generation else context.code_root
     name = ".agents/ops/parent/worker_prompt.md"
 
     def git(*args: str) -> bytes:
         result = subprocess.run(
-            ["git", *args], cwd=root, capture_output=True, check=False, timeout=30
+            ["git", *args], cwd=root, env=git_environment(), capture_output=True, check=False, timeout=30
         )
         require(result.returncode == 0, "standard_unverifiable")
         return result.stdout
 
-    commit = git("rev-parse", "HEAD").decode().strip()
+    commit = context.source_sha or git("rev-parse", "HEAD").decode().strip()
     require(git("show", f"{commit}:{name}") == raw, "standard_unverifiable")
     blob = git("rev-parse", f"{commit}:{name}").decode().strip()
     return {"commit": commit, "path": name, "blob": blob}
 
 
 def freeze(session: Any, child: int, prompt: str, standard: bytes) -> Path:
-    task = session.row["tasks"][str(child)]
+    task = session.worker_task(child)
     phase = task["preflight"]
     key = public_key(phase)
     turn = phase["turns"][-1]
@@ -163,8 +170,21 @@ def freeze(session: Any, child: int, prompt: str, standard: bytes) -> Path:
         "run_directory": turn["source"],
         "task_id": task["delegation_id"],
     }
+    if "repair" in turn:
+        from lib.repair_turn import validate_request
+
+        validate_request(turn["repair"])
+        source["repair"] = dict(turn["repair"])
+        repair_id = turn["repair"]["repair_id"]
+        if re.fullmatch(
+            r"[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}",
+            repair_id,
+            re.IGNORECASE,
+        ):
+            source["private"].append(repair_id)
     result = subprocess.run(
         ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        env=git_environment(),
         cwd=task["worktree"],
         capture_output=True,
         check=False,
@@ -186,6 +206,7 @@ def freeze(session: Any, child: int, prompt: str, standard: bytes) -> Path:
             "version": 1,
             "source": source,
             "state": "captured",
+            "publication_mode": "delegation_batch",
             "stage": "awaiting_final",
             "error": None,
         }
@@ -260,6 +281,7 @@ def receive(path: Path, proof: dict[str, Any]) -> dict[str, Any]:
             if (
                 record.get("result") != "completed"
                 or record.get("turn_end_reason") != "completed"
+                or runtime_errors_failed(record)
             ):
                 journal.fail(path, row, "worker_failed", state="worker_failed")
                 return journal.view(row)
@@ -294,6 +316,7 @@ def receive(path: Path, proof: dict[str, Any]) -> dict[str, Any]:
             }
             head = subprocess.run(
                 ["git", "rev-parse", "HEAD"],
+                env=git_environment(),
                 cwd=source["worktree"],
                 capture_output=True,
                 check=False,
@@ -339,16 +362,22 @@ def render(source: dict[str, Any], receipt: dict[str, Any]) -> dict[str, bytes]:
     )
     record = receipt["record"]
     guard = guard_for(source, record)
-    instruction, ni = guard.sanitize(source["instruction"])
-    final, nf = guard_for(source, record, receipt.get("head_at_finish")).sanitize(
+    instruction = guard.sanitize(source["instruction"])
+    final = guard_for(source, record, receipt.get("head_at_finish")).sanitize(
         receipt["final"]
     )
     additional = [guard.sanitize(s) for s in source["additional"]]
     settings = record["contract"]["settings"]
+    repair = source.get("repair")
+    if repair is not None:
+        from lib.repair_turn import validate_contract
+
+        validate_contract(record["contract"])
+    require(record["contract"].get("repair") == repair, "runner_settings_changed")
     require(
         settings["agent"] == "codex"
         and settings.get("profile") is None
-        and settings["selected"]["effort"] == "max",
+        and settings["selected"]["effort"] == ("high" if repair is not None else "max"),
         "runner_settings_changed",
     )
     selected = {k: settings["selected"][k] for k in ("model", "effort")}
@@ -371,23 +400,36 @@ def render(source: dict[str, Any], receipt: dict[str, Any]) -> dict[str, bytes]:
         {
             int(n)
             for n in re.findall(
-                re.escape(f"https://github.com/{repo}/pull/") + r"([1-9]\d*)\b", final
+                re.escape(f"https://github.com/{repo}/pull/") + r"([1-9]\d*)\b",
+                final.text,
             )
         }
     )
     commits = {
         s
         for s in re.findall(
-            re.escape(f"https://github.com/{repo}/commit/") + r"([a-f0-9]{40})\b", final
+            re.escape(f"https://github.com/{repo}/commit/") + r"([a-f0-9]{40})\b",
+            final.text,
         )
     }
     commits.add(source["head_at_start"])
     if receipt.get("head_at_finish"):
         commits.add(receipt["head_at_finish"])
     files = {
-        "instruction.md": instruction.encode("utf-8"),
-        "final.md": final.encode("utf-8"),
+        "instruction.md": instruction.text.encode("utf-8"),
+        "final.md": final.text.encode("utf-8"),
     }
+    sanitization: dict[str, Any] = {
+        "version": 1,
+        "instruction": instruction.replacements,
+        "final": final.replacements,
+        "additional": sum(s.replacements for s in additional),
+    }
+    local_paths: Counter[str] = Counter()
+    for result in (instruction, final, *additional):
+        local_paths.update(result.local_paths)
+    if local_paths:
+        sanitization.update(version=2, local_paths=dict(sorted(local_paths.items())))
     meta = {
         "schema_version": 1,
         "repo": repo,
@@ -399,6 +441,7 @@ def render(source: dict[str, Any], receipt: dict[str, Any]) -> dict[str, bytes]:
             "kind": source["kind"],
             "phase": source["phase"],
             "previous_sequence": source["sequence"] - 1 or None,
+            **({"repair": {"pr": repair["pr"]}} if repair is not None else {}),
         },
         "decision": source["decision"],
         "sources": {
@@ -410,18 +453,13 @@ def render(source: dict[str, Any], receipt: dict[str, Any]) -> dict[str, bytes]:
         },
         "instruction": {
             "kind": source["instruction_kind"],
-            "additional_instructions": [s for s, _ in additional],
+            "additional_instructions": [s.text for s in additional],
         },
         "worker": {"agent": "codex", "selected": selected, "effective": effective},
         "runtime": {"result": "completed", "turn_end_reason": "completed"},
         "artifacts": {"prs": prs, "commits": sorted(commits)},
         "files": {k: schema.sha(v) for k, v in files.items()},
-        "sanitization": {
-            "version": 1,
-            "instruction": ni,
-            "final": nf,
-            "additional": sum(n for _, n in additional),
-        },
+        "sanitization": sanitization,
         "started_at": timestamp(record.get("started_at")),
         "finished_at": timestamp(record.get("finished_at")),
         "captured_at": source["captured_at"],

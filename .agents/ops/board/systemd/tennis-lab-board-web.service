@@ -5,10 +5,10 @@ Documentation=file://%h/projects/tennis-lab/.agents/ops/board/README.md
 [Service]
 Type=simple
 WorkingDirectory=%h/projects/tennis-lab
-Environment=PYTHONPATH=%h/projects/tennis-lab/.agents/ops
 Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=%h/projects/tennis-lab/.venv/bin/python -m board web --port 8790
-Restart=on-failure
+ExecStart=%h/.local/bin/tl board web --port 8790
+# A runtime handover exits 0 after draining in-flight requests.
+Restart=always
 RestartSec=5
 UMask=0077
 NoNewPrivileges=true

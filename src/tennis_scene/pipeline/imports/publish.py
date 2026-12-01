@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from src.tennis_scene.pipeline.runner import ComponentNode
+from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 
@@ -36,6 +36,7 @@ def bind_import(nodes: Sequence[ComponentNode], name: str, store: ClipStore) -> 
     if name not in by_name:
         raise ValueError(f"Unknown import target: {name}")
     node = by_name[name]
+    node.require_importable()
     if node.source != "load":
         raise ValueError(f"{name} must be declared load-only (execution.{name.split('/')[0]}=load) to receive an import")
     references: dict[str, ArtifactRef] = {}
@@ -62,8 +63,11 @@ def publish_import(bound: BoundImport, store: ClipStore, value: Any, *, importer
     reserved = {"importer", "importer_version", "source_sha256"} & (set(identity) | set(provenance))
     if reserved or "origin" in provenance:
         raise ValueError(f"Importer documents cannot override reserved fields: {sorted(reserved | ({'origin'} & set(provenance)))}")
+    import_identity = {"importer": importer, "importer_version": version, "source_sha256": store.source_key, **identity}
+    node.validate_import_identity(import_identity,
+                                  {"origin": IMPORT_ORIGIN, **provenance})
+    node.validate_output(value)
     return store.publish(node.name, value, ArtifactCodec(node.io.output_type), schema=node.io.output_schema,
-        version=node.io.version, identity={"importer": importer, "importer_version": version,
-                                           "source_sha256": store.source_key, **identity},
+        version=node.io.version, identity=import_identity,
         dependencies=bound.references,
         provenance={"origin": IMPORT_ORIGIN, "importer": importer, "importer_version": version, **provenance})

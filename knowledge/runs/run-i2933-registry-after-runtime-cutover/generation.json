@@ -1,0 +1,19 @@
+{
+  "source_sha": "72e0e6a51371c74237679cd3a86aa76cb7551641",
+  "generation": "000001-72e0e6a51371",
+  "verification": "passed",
+  "preparation": 1,
+  "bytecode_files": 374,
+  "native_sha256": "9b9f7c9896e7201a7b16fb55fc064733b201591cc4465c2683d1ccaa9aacfa5c",
+  "state_migrate": {
+    "exit_code": 0,
+    "version": 2,
+    "parents": 1,
+    "backup_verified": true
+  },
+  "missing_native": {
+    "exit_code": 2,
+    "reason": "native_binary_unavailable",
+    "state_preserved": true
+  }
+}

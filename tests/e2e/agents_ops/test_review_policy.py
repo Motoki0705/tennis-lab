@@ -2,31 +2,18 @@
 
 from __future__ import annotations
 
-import importlib.util
+import importlib
 import json
 import sys
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
-REVIEW_DIR = ROOT / ".agents/ops/review"
-
-
-def _load_policy() -> ModuleType:
-    spec = importlib.util.spec_from_file_location(
-        "review_policy", REVIEW_DIR / "review_policy.py"
-    )
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["review_policy"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-P = _load_policy()
+sys.path.insert(0, str(ROOT / ".agents/ops"))
+P = importlib.import_module("lib.ops_review.review_policy")
 SHA = "a" * 40
 
 
@@ -40,6 +27,9 @@ SHA = "a" * 40
         ("claude/i1058-cross-review", [], "claude"),
         ("claude/x", ["agent:claude", "tests"], "claude"),
         ("fix/issue-1", ["agent:codex"], "codex"),
+        ("agy/feature", [], "agy"),
+        ("fix/issue-2", ["agent:agy"], "agy"),
+        ("agy/feature", ["agent:agy"], "agy"),
         ("refactor/followup", ["documentation"], None),
         ("codexfoo/x", [], None),
         ("Claude/x", [], None),
@@ -56,6 +46,9 @@ def test_detect_author_agent(
     [
         ("codex/x", ["agent:claude"]),
         ("fix/x", ["agent:claude", "agent:codex"]),
+        ("agy/x", ["agent:codex"]),
+        ("codex/x", ["agent:agy"]),
+        ("fix/x", ["agent:agy", "agent:claude"]),
     ],
 )
 def test_contradicting_author_signals_raise(head_ref: str, labels: list[str]) -> None:
@@ -67,6 +60,12 @@ def test_reviewer_is_codex_for_every_author() -> None:
     # #1178: authorship selects which PRs are reviewed, never who reviews them.
     assert P.REVIEWER == "codex"
     assert not hasattr(P, "reviewer_for")
+
+
+def test_review_authors_have_manifest_labels() -> None:
+    manifest = yaml.safe_load((ROOT / ".github/labels.yml").read_text())
+    registered = {label["name"] for label in manifest["origin"]}
+    assert {"agent:agy", "agent:claude", "agent:codex"} <= registered
 
 
 # --------------------------------------------------------------------------- shared paths

@@ -1,0 +1,4868 @@
+{
+  "auto_scope": {
+    "dataset": "meiji_4cam",
+    "identity_links_sha256": "960d652cb89fb554460bf7c252a47a4f9ba894b6d0a2b00e9e66b52b3d1ab5c8",
+    "manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "match_settings_sha256": "278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79",
+    "score_reconstruction": {
+      "anchor_policy": "P0",
+      "estimator_version": "analytics.auto_score.v1",
+      "first_server": "A",
+      "rules": {
+        "match_games": 9,
+        "type": "soft_tennis"
+      },
+      "source": "auto_score"
+    },
+    "video": "video_000"
+  },
+  "by_split": {
+    "test": {
+      "before_with_stop_candidate": {
+        "accuracy_all": 0.0,
+        "accuracy_decided": null,
+        "correct": 0,
+        "coverage": 0.0,
+        "decided": 0,
+        "false_decision_rate": null,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 11,
+        "wrong": 0
+      },
+      "clips": 11,
+      "components": {
+        "end_change": {
+          "accuracy_all": 0.7272727272727273,
+          "accuracy_decided": 1.0,
+          "correct": 8,
+          "coverage": 0.7272727272727273,
+          "decided": 8,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 11,
+          "wrong": 0
+        },
+        "game_ended": {
+          "accuracy_all": 0.0,
+          "accuracy_decided": null,
+          "correct": 0,
+          "coverage": 0.0,
+          "decided": 0,
+          "false_decision_rate": null,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 11,
+          "wrong": 0
+        },
+        "server_side": {
+          "accuracy_all": 0.9090909090909091,
+          "accuracy_decided": 1.0,
+          "correct": 10,
+          "coverage": 0.9090909090909091,
+          "decided": 10,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 11,
+          "wrong": 0
+        },
+        "server_team": {
+          "accuracy_all": 0.8181818181818182,
+          "accuracy_decided": 1.0,
+          "correct": 9,
+          "coverage": 0.8181818181818182,
+          "decided": 9,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 11,
+          "wrong": 0
+        },
+        "winner_side": {
+          "accuracy_all": 0.18181818181818182,
+          "accuracy_decided": 1.0,
+          "correct": 2,
+          "coverage": 0.18181818181818182,
+          "decided": 2,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 11,
+          "wrong": 0
+        },
+        "winner_team": {
+          "accuracy_all": 0.18181818181818182,
+          "accuracy_decided": 1.0,
+          "correct": 2,
+          "coverage": 0.18181818181818182,
+          "decided": 2,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 11,
+          "wrong": 0
+        }
+      },
+      "count_accuracy": {
+        "after": {
+          "full": {
+            "accuracy_all": 0.0,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": 0.0,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 11,
+            "wrong": 0
+          },
+          "games": {
+            "accuracy_all": 0.0,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": 0.0,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 11,
+            "wrong": 0
+          },
+          "points": {
+            "accuracy_all": 0.0,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": 0.0,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 11,
+            "wrong": 0
+          },
+          "sets": {
+            "accuracy_all": null,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": null,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": null,
+            "reference_count": 0,
+            "wrong": 0
+          }
+        },
+        "before": {
+          "full": {
+            "accuracy_all": 0.0,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": 0.0,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 11,
+            "wrong": 0
+          },
+          "games": {
+            "accuracy_all": 0.0,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": 0.0,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 11,
+            "wrong": 0
+          },
+          "points": {
+            "accuracy_all": 0.0,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": 0.0,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 11,
+            "wrong": 0
+          },
+          "sets": {
+            "accuracy_all": null,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": null,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": null,
+            "reference_count": 0,
+            "wrong": 0
+          }
+        }
+      },
+      "divergence_counts": {
+        "score_chain_interrupted": 11
+      },
+      "holds": {
+        "score_chain_interrupted": 11
+      },
+      "stop_count": 0,
+      "stops": []
+    },
+    "train": {
+      "before_with_stop_candidate": {
+        "accuracy_all": 0.0425531914893617,
+        "accuracy_decided": 1.0,
+        "correct": 2,
+        "coverage": 0.0425531914893617,
+        "decided": 2,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 47,
+        "wrong": 0
+      },
+      "clips": 47,
+      "components": {
+        "end_change": {
+          "accuracy_all": 0.8478260869565217,
+          "accuracy_decided": 1.0,
+          "correct": 39,
+          "coverage": 0.8478260869565217,
+          "decided": 39,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 46,
+          "wrong": 0
+        },
+        "game_ended": {
+          "accuracy_all": 0.02127659574468085,
+          "accuracy_decided": 1.0,
+          "correct": 1,
+          "coverage": 0.02127659574468085,
+          "decided": 1,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 47,
+          "wrong": 0
+        },
+        "server_side": {
+          "accuracy_all": 0.9787234042553191,
+          "accuracy_decided": 1.0,
+          "correct": 46,
+          "coverage": 0.9787234042553191,
+          "decided": 46,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 47,
+          "wrong": 0
+        },
+        "server_team": {
+          "accuracy_all": 0.9361702127659575,
+          "accuracy_decided": 1.0,
+          "correct": 44,
+          "coverage": 0.9361702127659575,
+          "decided": 44,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 47,
+          "wrong": 0
+        },
+        "winner_side": {
+          "accuracy_all": 0.5106382978723404,
+          "accuracy_decided": 1.0,
+          "correct": 24,
+          "coverage": 0.5106382978723404,
+          "decided": 24,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 47,
+          "wrong": 0
+        },
+        "winner_team": {
+          "accuracy_all": 0.46808510638297873,
+          "accuracy_decided": 1.0,
+          "correct": 22,
+          "coverage": 0.46808510638297873,
+          "decided": 22,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 47,
+          "wrong": 0
+        }
+      },
+      "count_accuracy": {
+        "after": {
+          "full": {
+            "accuracy_all": 0.02127659574468085,
+            "accuracy_decided": 1.0,
+            "correct": 1,
+            "coverage": 0.02127659574468085,
+            "decided": 1,
+            "false_decision_rate": 0.0,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 47,
+            "wrong": 0
+          },
+          "games": {
+            "accuracy_all": 0.02127659574468085,
+            "accuracy_decided": 1.0,
+            "correct": 1,
+            "coverage": 0.02127659574468085,
+            "decided": 1,
+            "false_decision_rate": 0.0,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 47,
+            "wrong": 0
+          },
+          "points": {
+            "accuracy_all": 0.02127659574468085,
+            "accuracy_decided": 1.0,
+            "correct": 1,
+            "coverage": 0.02127659574468085,
+            "decided": 1,
+            "false_decision_rate": 0.0,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 47,
+            "wrong": 0
+          },
+          "sets": {
+            "accuracy_all": null,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": null,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": null,
+            "reference_count": 0,
+            "wrong": 0
+          }
+        },
+        "before": {
+          "full": {
+            "accuracy_all": 0.02127659574468085,
+            "accuracy_decided": 1.0,
+            "correct": 1,
+            "coverage": 0.02127659574468085,
+            "decided": 1,
+            "false_decision_rate": 0.0,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 47,
+            "wrong": 0
+          },
+          "games": {
+            "accuracy_all": 0.02127659574468085,
+            "accuracy_decided": 1.0,
+            "correct": 1,
+            "coverage": 0.02127659574468085,
+            "decided": 1,
+            "false_decision_rate": 0.0,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 47,
+            "wrong": 0
+          },
+          "points": {
+            "accuracy_all": 0.02127659574468085,
+            "accuracy_decided": 1.0,
+            "correct": 1,
+            "coverage": 0.02127659574468085,
+            "decided": 1,
+            "false_decision_rate": 0.0,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 47,
+            "wrong": 0
+          },
+          "sets": {
+            "accuracy_all": null,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": null,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": null,
+            "reference_count": 0,
+            "wrong": 0
+          }
+        }
+      },
+      "divergence_counts": {
+        "score_chain_interrupted": 45,
+        "winner": 1
+      },
+      "holds": {
+        "score_chain_interrupted": 45,
+        "winner_side_unresolved": 1
+      },
+      "stop_count": 1,
+      "stops": [
+        {
+          "clip_id": "video_000/clip_001",
+          "component": "winner",
+          "point_inference_hold": "no_decisive_contact",
+          "point_key": "point",
+          "reason": "winner_side_unresolved"
+        }
+      ]
+    },
+    "val": {
+      "before_with_stop_candidate": {
+        "accuracy_all": 0.0,
+        "accuracy_decided": null,
+        "correct": 0,
+        "coverage": 0.0,
+        "decided": 0,
+        "false_decision_rate": null,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 11,
+        "wrong": 0
+      },
+      "clips": 11,
+      "components": {
+        "end_change": {
+          "accuracy_all": 0.8181818181818182,
+          "accuracy_decided": 1.0,
+          "correct": 9,
+          "coverage": 0.8181818181818182,
+          "decided": 9,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 11,
+          "wrong": 0
+        },
+        "game_ended": {
+          "accuracy_all": 0.0,
+          "accuracy_decided": null,
+          "correct": 0,
+          "coverage": 0.0,
+          "decided": 0,
+          "false_decision_rate": null,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 11,
+          "wrong": 0
+        },
+        "server_side": {
+          "accuracy_all": 0.9090909090909091,
+          "accuracy_decided": 1.0,
+          "correct": 10,
+          "coverage": 0.9090909090909091,
+          "decided": 10,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 11,
+          "wrong": 0
+        },
+        "server_team": {
+          "accuracy_all": 0.9090909090909091,
+          "accuracy_decided": 1.0,
+          "correct": 10,
+          "coverage": 0.9090909090909091,
+          "decided": 10,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 11,
+          "wrong": 0
+        },
+        "winner_side": {
+          "accuracy_all": 0.5454545454545454,
+          "accuracy_decided": 1.0,
+          "correct": 6,
+          "coverage": 0.5454545454545454,
+          "decided": 6,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 11,
+          "wrong": 0
+        },
+        "winner_team": {
+          "accuracy_all": 0.45454545454545453,
+          "accuracy_decided": 1.0,
+          "correct": 5,
+          "coverage": 0.45454545454545453,
+          "decided": 5,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 11,
+          "wrong": 0
+        }
+      },
+      "count_accuracy": {
+        "after": {
+          "full": {
+            "accuracy_all": 0.0,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": 0.0,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 11,
+            "wrong": 0
+          },
+          "games": {
+            "accuracy_all": 0.0,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": 0.0,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 11,
+            "wrong": 0
+          },
+          "points": {
+            "accuracy_all": 0.0,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": 0.0,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 11,
+            "wrong": 0
+          },
+          "sets": {
+            "accuracy_all": null,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": null,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": null,
+            "reference_count": 0,
+            "wrong": 0
+          }
+        },
+        "before": {
+          "full": {
+            "accuracy_all": 0.0,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": 0.0,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 11,
+            "wrong": 0
+          },
+          "games": {
+            "accuracy_all": 0.0,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": 0.0,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 11,
+            "wrong": 0
+          },
+          "points": {
+            "accuracy_all": 0.0,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": 0.0,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": 0.0,
+            "reference_count": 11,
+            "wrong": 0
+          },
+          "sets": {
+            "accuracy_all": null,
+            "accuracy_decided": null,
+            "correct": 0,
+            "coverage": null,
+            "decided": 0,
+            "false_decision_rate": null,
+            "false_decision_rate_all": null,
+            "reference_count": 0,
+            "wrong": 0
+          }
+        }
+      },
+      "divergence_counts": {
+        "score_chain_interrupted": 11
+      },
+      "holds": {
+        "score_chain_interrupted": 11
+      },
+      "stop_count": 0,
+      "stops": []
+    }
+  },
+  "cells": {
+    "baseline_report_sha256": "a6eb565808c3f140ad01839f0eeef399e4234abbb0de46795d0751365a24777c",
+    "c3": {
+      "cells": 1686,
+      "estimate_kind": {
+        "reference": 110,
+        "unavailable": 1576
+      },
+      "played_count": {
+        "A": 69.0,
+        "B": 69.0
+      },
+      "status": {
+        "complete": 2,
+        "partial": 108,
+        "unavailable": 1576
+      }
+    },
+    "c3_to_c4": {
+      "changed_shared_by_metric": {},
+      "estimate_transitions": {
+        "reference->reference": 110,
+        "unavailable->unavailable": 1576
+      },
+      "only_after": 0,
+      "only_before": 0,
+      "shared": 1686,
+      "status_transitions": {
+        "complete->complete": 2,
+        "partial->partial": 108,
+        "unavailable->unavailable": 1576
+      }
+    },
+    "c4": {
+      "cells": 1686,
+      "estimate_kind": {
+        "reference": 110,
+        "unavailable": 1576
+      },
+      "played_count": {
+        "A": 69.0,
+        "B": 69.0
+      },
+      "status": {
+        "complete": 2,
+        "partial": 108,
+        "unavailable": 1576
+      }
+    },
+    "versions": [
+      "analytics_statistics.v8",
+      "analytics_statistics.v9"
+    ]
+  },
+  "code_commit": "eda332d56fcd0e3b2084e4afb8bea7613283b014",
+  "oracle_clip_boundaries": true,
+  "overall": {
+    "before_with_stop_candidate": {
+      "accuracy_all": 0.028985507246376812,
+      "accuracy_decided": 1.0,
+      "correct": 2,
+      "coverage": 0.028985507246376812,
+      "decided": 2,
+      "false_decision_rate": 0.0,
+      "false_decision_rate_all": 0.0,
+      "reference_count": 69,
+      "wrong": 0
+    },
+    "clips": 69,
+    "components": {
+      "end_change": {
+        "accuracy_all": 0.8235294117647058,
+        "accuracy_decided": 1.0,
+        "correct": 56,
+        "coverage": 0.8235294117647058,
+        "decided": 56,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 68,
+        "wrong": 0
+      },
+      "game_ended": {
+        "accuracy_all": 0.014492753623188406,
+        "accuracy_decided": 1.0,
+        "correct": 1,
+        "coverage": 0.014492753623188406,
+        "decided": 1,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 69,
+        "wrong": 0
+      },
+      "server_side": {
+        "accuracy_all": 0.9565217391304348,
+        "accuracy_decided": 1.0,
+        "correct": 66,
+        "coverage": 0.9565217391304348,
+        "decided": 66,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 69,
+        "wrong": 0
+      },
+      "server_team": {
+        "accuracy_all": 0.9130434782608695,
+        "accuracy_decided": 1.0,
+        "correct": 63,
+        "coverage": 0.9130434782608695,
+        "decided": 63,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 69,
+        "wrong": 0
+      },
+      "winner_side": {
+        "accuracy_all": 0.463768115942029,
+        "accuracy_decided": 1.0,
+        "correct": 32,
+        "coverage": 0.463768115942029,
+        "decided": 32,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 69,
+        "wrong": 0
+      },
+      "winner_team": {
+        "accuracy_all": 0.42028985507246375,
+        "accuracy_decided": 1.0,
+        "correct": 29,
+        "coverage": 0.42028985507246375,
+        "decided": 29,
+        "false_decision_rate": 0.0,
+        "false_decision_rate_all": 0.0,
+        "reference_count": 69,
+        "wrong": 0
+      }
+    },
+    "count_accuracy": {
+      "after": {
+        "full": {
+          "accuracy_all": 0.014492753623188406,
+          "accuracy_decided": 1.0,
+          "correct": 1,
+          "coverage": 0.014492753623188406,
+          "decided": 1,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 69,
+          "wrong": 0
+        },
+        "games": {
+          "accuracy_all": 0.014492753623188406,
+          "accuracy_decided": 1.0,
+          "correct": 1,
+          "coverage": 0.014492753623188406,
+          "decided": 1,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 69,
+          "wrong": 0
+        },
+        "points": {
+          "accuracy_all": 0.014492753623188406,
+          "accuracy_decided": 1.0,
+          "correct": 1,
+          "coverage": 0.014492753623188406,
+          "decided": 1,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 69,
+          "wrong": 0
+        },
+        "sets": {
+          "accuracy_all": null,
+          "accuracy_decided": null,
+          "correct": 0,
+          "coverage": null,
+          "decided": 0,
+          "false_decision_rate": null,
+          "false_decision_rate_all": null,
+          "reference_count": 0,
+          "wrong": 0
+        }
+      },
+      "before": {
+        "full": {
+          "accuracy_all": 0.014492753623188406,
+          "accuracy_decided": 1.0,
+          "correct": 1,
+          "coverage": 0.014492753623188406,
+          "decided": 1,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 69,
+          "wrong": 0
+        },
+        "games": {
+          "accuracy_all": 0.014492753623188406,
+          "accuracy_decided": 1.0,
+          "correct": 1,
+          "coverage": 0.014492753623188406,
+          "decided": 1,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 69,
+          "wrong": 0
+        },
+        "points": {
+          "accuracy_all": 0.014492753623188406,
+          "accuracy_decided": 1.0,
+          "correct": 1,
+          "coverage": 0.014492753623188406,
+          "decided": 1,
+          "false_decision_rate": 0.0,
+          "false_decision_rate_all": 0.0,
+          "reference_count": 69,
+          "wrong": 0
+        },
+        "sets": {
+          "accuracy_all": null,
+          "accuracy_decided": null,
+          "correct": 0,
+          "coverage": null,
+          "decided": 0,
+          "false_decision_rate": null,
+          "false_decision_rate_all": null,
+          "reference_count": 0,
+          "wrong": 0
+        }
+      }
+    },
+    "divergence_counts": {
+      "score_chain_interrupted": 67,
+      "winner": 1
+    },
+    "holds": {
+      "score_chain_interrupted": 67,
+      "winner_side_unresolved": 1
+    },
+    "stop_count": 1,
+    "stops": [
+      {
+        "clip_id": "video_000/clip_001",
+        "component": "winner",
+        "point_inference_hold": "no_decisive_contact",
+        "point_key": "point",
+        "reason": "winner_side_unresolved"
+      }
+    ]
+  },
+  "reference": {
+    "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+    "v4_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
+  },
+  "rows": [
+    {
+      "clip_id": "video_000/clip_000",
+      "components_with_decided_error": [],
+      "divergence": null,
+      "predicted": {
+        "after": {
+          "games": [
+            0,
+            0
+          ],
+          "points": [
+            1,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            0,
+            0
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "candidate_before": null,
+        "end_change": null,
+        "expected_server_team": "A",
+        "game_ended": false,
+        "hold_reason": null,
+        "inference_hold": null,
+        "match_ended": false,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": "auto_score",
+        "server_side": 1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            0,
+            0
+          ],
+          "points": [
+            1,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            0,
+            0
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "end_change": null,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "A",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 154.417302
+    },
+    {
+      "clip_id": "video_000/clip_001",
+      "components_with_decided_error": [],
+      "divergence": "winner",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": {
+          "games": [
+            0,
+            0
+          ],
+          "points": [
+            1,
+            0
+          ]
+        },
+        "end_change": false,
+        "expected_server_team": "A",
+        "game_ended": null,
+        "hold_reason": "winner_side_unresolved",
+        "inference_hold": "no_decisive_contact",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": 1,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            0,
+            0
+          ],
+          "points": [
+            1,
+            1
+          ]
+        },
+        "before": {
+          "games": [
+            0,
+            0
+          ],
+          "points": [
+            1,
+            0
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "A",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 173.419483
+    },
+    {
+      "clip_id": "video_000/clip_002",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            0,
+            0
+          ],
+          "points": [
+            1,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            0,
+            0
+          ],
+          "points": [
+            1,
+            1
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "A",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "val",
+      "start_s": 196.53901
+    },
+    {
+      "clip_id": "video_000/clip_003",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            0,
+            0
+          ],
+          "points": [
+            1,
+            3
+          ]
+        },
+        "before": {
+          "games": [
+            0,
+            0
+          ],
+          "points": [
+            1,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "A",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 236.487796
+    },
+    {
+      "clip_id": "video_000/clip_004",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": null,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "contact_side_unknown",
+        "match_ended": null,
+        "observed_team_a_court_side": null,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": null,
+        "server_team": null,
+        "server_team_missing_reason": "court_side_undecided",
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            0,
+            0
+          ],
+          "points": [
+            1,
+            3
+          ]
+        },
+        "end_change": false,
+        "game_ended": true,
+        "server_side": 1,
+        "server_team": "A",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "test",
+      "start_s": 252.130632
+    },
+    {
+      "clip_id": "video_000/clip_005",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": null,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": 1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            0,
+            1
+          ]
+        },
+        "before": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "end_change": true,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 286.693507
+    },
+    {
+      "clip_id": "video_000/clip_006",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "no_decisive_contact",
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            0,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            0,
+            1
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 300.955613
+    },
+    {
+      "clip_id": "video_000/clip_007",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "A",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            1,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            0,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 329.221558
+    },
+    {
+      "clip_id": "video_000/clip_008",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "contact_side_unknown",
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            2,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            1,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 345.374526
+    },
+    {
+      "clip_id": "video_000/clip_009",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "same_side_or_unresolved_consecutive_contacts",
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            2,
+            3
+          ]
+        },
+        "before": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            2,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 368.941499
+    },
+    {
+      "clip_id": "video_000/clip_010",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "A",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            3,
+            3
+          ]
+        },
+        "before": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            2,
+            3
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 399.158157
+    },
+    {
+      "clip_id": "video_000/clip_011",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "A",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            4,
+            3
+          ]
+        },
+        "before": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            3,
+            3
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 419.824168
+    },
+    {
+      "clip_id": "video_000/clip_012",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "terminal_landing_followed_by_contact",
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            1
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            0,
+            1
+          ],
+          "points": [
+            4,
+            3
+          ]
+        },
+        "end_change": false,
+        "game_ended": true,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "val",
+      "start_s": 456.96531
+    },
+    {
+      "clip_id": "video_000/clip_013",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "contact_side_unknown",
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            1
+          ],
+          "points": [
+            0,
+            1
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            1
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "A",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 487.518113
+    },
+    {
+      "clip_id": "video_000/clip_014",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": 1,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_pair_unresolved"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            1
+          ],
+          "points": [
+            0,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            1
+          ],
+          "points": [
+            0,
+            1
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "A",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 503.10862899999995
+    },
+    {
+      "clip_id": "video_000/clip_015",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "intercepted_before_bounce",
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            1
+          ],
+          "points": [
+            1,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            1
+          ],
+          "points": [
+            0,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "A",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 529.87706
+    },
+    {
+      "clip_id": "video_000/clip_016",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": null,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "contact_side_unknown",
+        "match_ended": null,
+        "observed_team_a_court_side": null,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": null,
+        "server_team_missing_reason": "court_pair_unresolved",
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            1
+          ],
+          "points": [
+            2,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            1
+          ],
+          "points": [
+            1,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "A",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 554.782993
+    },
+    {
+      "clip_id": "video_000/clip_017",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": null,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": 1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            1
+          ],
+          "points": [
+            2,
+            3
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            1
+          ],
+          "points": [
+            2,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "A",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 586.426799
+    },
+    {
+      "clip_id": "video_000/clip_018",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": 1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            1
+          ],
+          "points": [
+            2,
+            3
+          ]
+        },
+        "end_change": false,
+        "game_ended": true,
+        "server_side": -1,
+        "server_team": "A",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 600.093739
+    },
+    {
+      "clip_id": "video_000/clip_019",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": true,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "contact_side_unknown",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            1,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "end_change": true,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "test",
+      "start_s": 647.878711
+    },
+    {
+      "clip_id": "video_000/clip_020",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "same_side_or_unresolved_consecutive_contacts",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            1,
+            1
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            1,
+            0
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 665.719009
+    },
+    {
+      "clip_id": "video_000/clip_021",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "contact_side_unknown",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            1,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            1,
+            1
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 687.947169
+    },
+    {
+      "clip_id": "video_000/clip_022",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": null,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "contact_side_unknown",
+        "match_ended": null,
+        "observed_team_a_court_side": null,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": null,
+        "server_team": null,
+        "server_team_missing_reason": "court_side_undecided",
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            2,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            1,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "val",
+      "start_s": 711.143276
+    },
+    {
+      "clip_id": "video_000/clip_023",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": null,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "intercepted_before_bounce",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            2,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "val",
+      "start_s": 740.114742
+    },
+    {
+      "clip_id": "video_000/clip_024",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "contact_side_unknown",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            3
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "val",
+      "start_s": 783.516657
+    },
+    {
+      "clip_id": "video_000/clip_025",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            4
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            3
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 803.02312
+    },
+    {
+      "clip_id": "video_000/clip_026",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "intercepted_before_bounce",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            3
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            4
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 821.971684
+    },
+    {
+      "clip_id": "video_000/clip_027",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            4
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            3
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "test",
+      "start_s": 863.160406
+    },
+    {
+      "clip_id": "video_000/clip_028",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "terminal_landing_followed_by_contact",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            3
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            4
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "test",
+      "start_s": 879.00856
+    },
+    {
+      "clip_id": "video_000/clip_029",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_pair_unresolved"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            4
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            3
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "val",
+      "start_s": 914.938442
+    },
+    {
+      "clip_id": "video_000/clip_030",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "contact_side_unknown",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            3
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            4
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 943.902696
+    },
+    {
+      "clip_id": "video_000/clip_031",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            4
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            3
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 960.980606
+    },
+    {
+      "clip_id": "video_000/clip_032",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": 1,
+        "winner_team": "A",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            3
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            4
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "val",
+      "start_s": 973.669602
+    },
+    {
+      "clip_id": "video_000/clip_033",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "same_side_or_unresolved_consecutive_contacts",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            4,
+            3
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            3,
+            3
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "val",
+      "start_s": 994.848901
+    },
+    {
+      "clip_id": "video_000/clip_034",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": 1,
+        "winner_team": "A",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            2
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            1,
+            2
+          ],
+          "points": [
+            4,
+            3
+          ]
+        },
+        "end_change": false,
+        "game_ended": true,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 1015.7575429999999
+    },
+    {
+      "clip_id": "video_000/clip_035",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "multiple_points_or_server_conflict",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            2
+          ],
+          "points": [
+            0,
+            1
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            2
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "A",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 1047.785237
+    },
+    {
+      "clip_id": "video_000/clip_036",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            2
+          ],
+          "points": [
+            0,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            2
+          ],
+          "points": [
+            0,
+            1
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "A",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 1092.331213
+    },
+    {
+      "clip_id": "video_000/clip_037",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            2
+          ],
+          "points": [
+            0,
+            3
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            2
+          ],
+          "points": [
+            0,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "A",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "test",
+      "start_s": 1111.30508
+    },
+    {
+      "clip_id": "video_000/clip_038",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            3
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            2
+          ],
+          "points": [
+            0,
+            3
+          ]
+        },
+        "end_change": false,
+        "game_ended": true,
+        "server_side": 1,
+        "server_team": "A",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 1130.808091
+    },
+    {
+      "clip_id": "video_000/clip_039",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": null,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "serve_not_observed",
+        "match_ended": null,
+        "observed_team_a_court_side": null,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": null,
+        "server_team": null,
+        "server_team_missing_reason": "court_side_undecided",
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            3
+          ],
+          "points": [
+            0,
+            1
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            3
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "end_change": true,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 1157.54062
+    },
+    {
+      "clip_id": "video_000/clip_040",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": null,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "contact_side_unknown",
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            3
+          ],
+          "points": [
+            1,
+            1
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            3
+          ],
+          "points": [
+            0,
+            1
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "test",
+      "start_s": 1184.239947
+    },
+    {
+      "clip_id": "video_000/clip_041",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "no_decisive_contact",
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            3
+          ],
+          "points": [
+            2,
+            1
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            3
+          ],
+          "points": [
+            1,
+            1
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 1204.634319
+    },
+    {
+      "clip_id": "video_000/clip_042",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": 1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            3
+          ],
+          "points": [
+            2,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            3
+          ],
+          "points": [
+            2,
+            1
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 1226.73396
+    },
+    {
+      "clip_id": "video_000/clip_043",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "intercepted_before_bounce",
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            3
+          ],
+          "points": [
+            2,
+            3
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            3
+          ],
+          "points": [
+            2,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "test",
+      "start_s": 1255.024322
+    },
+    {
+      "clip_id": "video_000/clip_044",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "terminal_landing_followed_by_contact",
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            4
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            3
+          ],
+          "points": [
+            2,
+            3
+          ]
+        },
+        "end_change": false,
+        "game_ended": true,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 1275.976415
+    },
+    {
+      "clip_id": "video_000/clip_045",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "A",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            4
+          ],
+          "points": [
+            1,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            4
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "A",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "val",
+      "start_s": 1314.013297
+    },
+    {
+      "clip_id": "video_000/clip_046",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "A",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            4
+          ],
+          "points": [
+            2,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            4
+          ],
+          "points": [
+            1,
+            0
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "A",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 1332.586549
+    },
+    {
+      "clip_id": "video_000/clip_047",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "A",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            4
+          ],
+          "points": [
+            3,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            4
+          ],
+          "points": [
+            2,
+            0
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "A",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "val",
+      "start_s": 1354.801825
+    },
+    {
+      "clip_id": "video_000/clip_048",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "intercepted_before_bounce",
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            4
+          ],
+          "points": [
+            3,
+            1
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            4
+          ],
+          "points": [
+            3,
+            0
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "A",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "test",
+      "start_s": 1384.313614
+    },
+    {
+      "clip_id": "video_000/clip_049",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": null,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "serve_restart_tracking_gap",
+        "match_ended": null,
+        "observed_team_a_court_side": null,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": null,
+        "server_team_missing_reason": "court_pair_unresolved",
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            2,
+            4
+          ],
+          "points": [
+            3,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            4
+          ],
+          "points": [
+            3,
+            1
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "A",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 1410.506507520109
+    },
+    {
+      "clip_id": "video_000/clip_050",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": null,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "A",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            3,
+            4
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            2,
+            4
+          ],
+          "points": [
+            3,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": true,
+        "server_side": -1,
+        "server_team": "A",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 1446.4641215201088
+    },
+    {
+      "clip_id": "video_000/clip_051",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": true,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "contact_side_unknown",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            3,
+            4
+          ],
+          "points": [
+            1,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            3,
+            4
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "end_change": true,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 1483.744046520109
+    },
+    {
+      "clip_id": "video_000/clip_052",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "self_court_bounce",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            3,
+            4
+          ],
+          "points": [
+            2,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            3,
+            4
+          ],
+          "points": [
+            1,
+            0
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 1497.132315520109
+    },
+    {
+      "clip_id": "video_000/clip_053",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "no_decisive_contact",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            3,
+            4
+          ],
+          "points": [
+            2,
+            1
+          ]
+        },
+        "before": {
+          "games": [
+            3,
+            4
+          ],
+          "points": [
+            2,
+            0
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "test",
+      "start_s": 1515.9033065201088
+    },
+    {
+      "clip_id": "video_000/clip_054",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "contact_side_unknown",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            3,
+            4
+          ],
+          "points": [
+            2,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            3,
+            4
+          ],
+          "points": [
+            2,
+            1
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 1539.2736715201088
+    },
+    {
+      "clip_id": "video_000/clip_055",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "intercepted_before_bounce",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            3,
+            4
+          ],
+          "points": [
+            3,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            3,
+            4
+          ],
+          "points": [
+            2,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 1568.469303520109
+    },
+    {
+      "clip_id": "video_000/clip_056",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": null,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "intercepted_before_bounce",
+        "match_ended": null,
+        "observed_team_a_court_side": null,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": null,
+        "server_team_missing_reason": "court_pair_unresolved",
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            3,
+            4
+          ],
+          "points": [
+            3,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": true,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "test",
+      "start_s": 1594.753603520109
+    },
+    {
+      "clip_id": "video_000/clip_057",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": null,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": 1,
+        "winner_team": "A",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            1,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "A",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 1621.3315205201088
+    },
+    {
+      "clip_id": "video_000/clip_058",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": 1,
+        "winner_team": "A",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            2,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            1,
+            0
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "A",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 1636.2992415201088
+    },
+    {
+      "clip_id": "video_000/clip_059",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": true,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "terminal_landing_followed_by_contact",
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            2,
+            1
+          ]
+        },
+        "before": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            2,
+            0
+          ]
+        },
+        "end_change": true,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 1668.815497520109
+    },
+    {
+      "clip_id": "video_000/clip_060",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": 1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            2,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            2,
+            1
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 1697.2543285201089
+    },
+    {
+      "clip_id": "video_000/clip_061",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "A",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            3,
+            2
+          ]
+        },
+        "before": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            2,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "A",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 1720.427435520109
+    },
+    {
+      "clip_id": "video_000/clip_062",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": 1,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_pair_unresolved"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            3,
+            3
+          ]
+        },
+        "before": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            3,
+            2
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "A",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 1738.523337520109
+    },
+    {
+      "clip_id": "video_000/clip_063",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": true,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            3,
+            4
+          ]
+        },
+        "before": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            3,
+            3
+          ]
+        },
+        "end_change": true,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "val",
+      "start_s": 1780.375800520109
+    },
+    {
+      "clip_id": "video_000/clip_064",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "contact_side_unknown",
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": -1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            3,
+            5
+          ]
+        },
+        "before": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            3,
+            4
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": -1,
+        "server_team": "B",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "test",
+      "start_s": 1800.3063065201088
+    },
+    {
+      "clip_id": "video_000/clip_065",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": -1,
+        "winner_team": "B",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            3,
+            6
+          ]
+        },
+        "before": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            3,
+            5
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "A",
+        "team_a_court_side": 1,
+        "winner_side": -1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 1841.510637520109
+    },
+    {
+      "clip_id": "video_000/clip_066",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": null,
+        "match_ended": null,
+        "observed_team_a_court_side": 1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "A",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": 1,
+        "winner_team": "A",
+        "winner_team_missing_reason": null
+      },
+      "reference": {
+        "after": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            4,
+            6
+          ]
+        },
+        "before": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            3,
+            6
+          ]
+        },
+        "end_change": false,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "A",
+        "team_a_court_side": 1,
+        "winner_side": 1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 1864.7815695201089
+    },
+    {
+      "clip_id": "video_000/clip_067",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": true,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "service_fault_followed_by_return",
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            5,
+            6
+          ]
+        },
+        "before": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            4,
+            6
+          ]
+        },
+        "end_change": true,
+        "game_ended": false,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": -1,
+        "winner_team": "A"
+      },
+      "split": "train",
+      "start_s": 1898.9019305201089
+    },
+    {
+      "clip_id": "video_000/clip_068",
+      "components_with_decided_error": [],
+      "divergence": "score_chain_interrupted",
+      "predicted": {
+        "after": null,
+        "before": null,
+        "candidate_before": null,
+        "end_change": false,
+        "expected_server_team": null,
+        "game_ended": null,
+        "hold_reason": "score_chain_interrupted",
+        "inference_hold": "contact_side_unknown",
+        "match_ended": null,
+        "observed_team_a_court_side": -1,
+        "point_count": 1,
+        "point_key": "point",
+        "score_source": null,
+        "server_side": 1,
+        "server_team": "B",
+        "server_team_missing_reason": null,
+        "team_a_court_side": null,
+        "winner_side": null,
+        "winner_team": null,
+        "winner_team_missing_reason": "court_side_undecided"
+      },
+      "reference": {
+        "after": {
+          "games": [
+            4,
+            5
+          ],
+          "points": [
+            0,
+            0
+          ]
+        },
+        "before": {
+          "games": [
+            4,
+            4
+          ],
+          "points": [
+            5,
+            6
+          ]
+        },
+        "end_change": false,
+        "game_ended": true,
+        "server_side": 1,
+        "server_team": "B",
+        "team_a_court_side": -1,
+        "winner_side": 1,
+        "winner_team": "B"
+      },
+      "split": "train",
+      "start_s": 1917.619098
+    }
+  ]
+}

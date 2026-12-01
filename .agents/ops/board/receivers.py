@@ -8,8 +8,9 @@ import shutil
 import stat
 import uuid
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from herdr_labels.coordination import Guard, locked, owner_token
 from herdr_labels.service import registry, target
@@ -17,14 +18,32 @@ from lib import codex_queue
 from lib.identity import session_identity
 from parent.state import Store as ParentStore
 
-from .access import parent_state
+from .access import ownership_fence, parent_registry
 from .errors import BoardError
-from .names import for_parent
+from .names import Assignment, for_parent
 from .storage import Store, directory
+
+if TYPE_CHECKING:
+    from .delivery import Notification
+
+
+@dataclass(frozen=True)
+class ReceiverBell:
+    """A bell for a bound receiver without a board post."""
+
+    repo: str
+    parent: int
+    assignment_id: int
+    engine: str
+    owner_session: str
+    owner_generation: int
+    idempotency_key: str
+    bell: str
+    source: str = "tennis-merge-progression"
 
 
 def root(env: Mapping[str, str]) -> Path:
-    path = directory(env) / "receivers"
+    path: Path = directory(env) / "receivers"
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     directory(env).chmod(0o700)
     path.chmod(0o700)
@@ -94,33 +113,43 @@ def hook_process(env: Mapping[str, str]) -> dict[str, Any]:
     return process(ancestors[0])
 
 
+def active_assignment(
+    env: Mapping[str, str], repo: str, parent: int
+) -> Assignment | None:
+    store = Store(directory(env))
+    if not store.path.exists():
+        return None
+    with store.read() as connection:
+        assignment = for_parent(connection, repo, parent)
+    return (
+        assignment if assignment is not None and assignment.retired_at is None else None
+    )
+
+
 def _binding(
-    env: Mapping[str, str], identity: str, parents: Mapping[str, Any]
+    env: Mapping[str, str], identity: str, registry: ParentStore
 ) -> dict[str, Any] | None:
     owned = [
-        (key, row)
-        for key, row in parents.items()
+        key
+        for key, row in registry.ownership_index().items()
         if row["session"] == identity and row["status"] == "active"
     ]
     if len(owned) > 1:
         raise BoardError("ambiguous board receiver assignment")
     if not owned:
         return None
-    key, row = owned[0]
+    key = owned[0]
+    row = registry.parents[key]
     repo, _, number = key.rpartition("#")
-    store = Store(directory(env))
-    if not store.path.exists():
+    assignment = active_assignment(env, repo, int(number))
+    if assignment is None:
         return None
-    with store.read() as connection:
-        assignment = for_parent(connection, repo, int(number))
-        if assignment is None or assignment.retired_at is not None:
-            return None
-        return {
-            "repo": repo,
-            "parent": int(number),
-            "assignment_id": assignment.id,
-            "generation": row["generation"],
-        }
+    return {
+        "repo": repo,
+        "parent": int(number),
+        "assignment_id": assignment.id,
+        "generation": row["generation"],
+    }
 
 
 def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) -> None:
@@ -152,13 +181,17 @@ def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) 
         "accepting": accepting,
         "source": source,
     }
-    with parent_state(env) as parents, locked(root(env) / "routes.lock"):
+    with (
+        ownership_fence(env),
+        parent_registry(env) as registry,
+        locked(root(env) / "routes.lock"),
+    ):
         if process(native["pid"]) != native:
             raise BoardError("Claude receiver process changed")
         # Even /clear with an unchanged session ID/socket must require a fresh
         # explicit parent registration, like the display lifecycle contract.
         record["binding"] = (
-            None if source == "clear" else _binding(env, identity, parents)
+            None if source == "clear" else _binding(env, identity, registry)
         )
         slot = owner_token(json.dumps(native, sort_keys=True))
         record["slot"] = slot
@@ -202,25 +235,51 @@ def _codex(env: Mapping[str, str], identity: str) -> dict[str, Any] | None:
 
 def bind_receiver(env: Mapping[str, str]) -> dict[str, str]:
     """Run after parent register/accept, with its registry writer lock released."""
+    env = dict(env)
     identity = session_identity(env)
     engine = identity.partition(":")[0]
-    with parent_state(env) as parents, locked(root(env) / "routes.lock"):
-        binding = _binding(env, identity, parents)
+    with (
+        ownership_fence(env),
+        parent_registry(env) as registry,
+        locked(root(env) / "routes.lock"),
+    ):
+        binding = _binding(env, identity, registry)
         if binding is None:
             raise BoardError("receiver has no active board assignment")
+        if engine == "agy":
+            return {"status": "awaiting_hook"}
         path = root(env) / f"{owner_token(identity)}.json"
         if engine == "codex":
             # Registration that discovers a broken/ambiguous runtime must not
             # leave an older same-generation route usable by later posts.
-            write(path, {"version": 1, "identity": identity, "binding": None})
-            record = _codex(env, identity)
+            pending = {
+                "version": 1,
+                "identity": identity,
+                "binding": None,
+                "epoch": uuid.uuid4().hex,
+            }
+            write(path, pending)
         else:
             record = read(path)
+            if record is None:
+                return {"status": "not_configured", "reason": "route_unavailable"}
+            _check_claude(env, record)
+            record["binding"] = binding
+            write(path, record)
+            return {"status": "bound"}
+    # Directory discovery and rollout validation can be arbitrarily expensive.
+    # Keep both registry and routes locks free, then reject superseded results.
+    record = _codex(env, identity)
+    with (
+        ownership_fence(env),
+        parent_registry(env) as registry,
+        locked(root(env) / "routes.lock"),
+    ):
+        if _binding(env, identity, registry) != binding or read(path) != pending:
+            raise BoardError("receiver assignment or discovery epoch changed")
         if record is None:
             return {"status": "not_configured", "reason": "route_unavailable"}
-        if engine == "claude":
-            _check_claude(env, record)
-        record["binding"] = binding
+        record.update(binding=binding, epoch=pending["epoch"])
         write(path, record)
     return {"status": "bound"}
 
@@ -239,12 +298,24 @@ def _check_claude(env: Mapping[str, str], record: dict[str, Any]) -> None:
         raise BoardError("Claude receiver conversation was replaced")
 
 
-def resolve(env: Mapping[str, str], notification: Any) -> dict[str, Any]:
-    """Caller holds routes.lock and the dispatcher already fences the registry."""
+def resolve(
+    env: Mapping[str, str], notification: Notification | ReceiverBell
+) -> dict[str, Any]:
+    """Caller holds routes.lock; dispatch holds the common ownership fence.
+
+    Read the atomic ownership index without acquiring registry.lock under
+    routes.lock. The fence keeps it stable; normal task updates may proceed.
+    Never substitute a different live owner for the pinned notification.
+    """
     row = registry(env).get(f"{notification.repo}#{notification.parent}")
     if not row or row["status"] != "active":
         raise BoardError("receiver assignment is unavailable")
     identity = row["session"]
+    if (
+        identity != notification.owner_session
+        or row["generation"] != notification.owner_generation
+    ):
+        raise BoardError("notification owner changed")
     if identity.partition(":")[0] != notification.engine:
         raise BoardError("receiver engine changed")
     record = read(root(env) / f"{owner_token(identity)}.json")

@@ -10,7 +10,7 @@ import logging
 
 from omegaconf import DictConfig
 
-from src.tennis_scene.configuration import validate_pipeline_boundary
+from src.tennis_scene.configuration.pipeline import validate_pipeline_boundary
 from src.tennis_scene.schema import SceneResult
 from src.utils.configuration import PathRole
 from src.utils.hydra import hydra_main, register_boundary_validator
@@ -43,8 +43,10 @@ def log_pipeline_summary(result: SceneResult) -> None:
 def main(cfg: DictConfig) -> int:
     """Run the tennis scene reconstruction pipeline."""
     from src.tennis_scene.archive import save_scene_result
-    from src.tennis_scene.configuration import PipelineRuntimeConfig
-    from src.tennis_scene.pipeline import TennisSceneOrchestrator
+    from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+    from src.tennis_scene.pipeline.orchestration.orchestrator import (
+        TennisSceneOrchestrator,
+    )
 
     runtime = PipelineRuntimeConfig.from_config(cfg)
     missing_paths = [path for path in runtime.video_paths if not path.is_file()]

@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
+
 import argparse
 import json
 import math
@@ -11,26 +20,48 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from parent.execution import POLICY_VERSION, execution_input, record_autonomous, sha256
-from parent.github import GitHub
-from parent.policy import digest, nonempty, number, object_value
-from parent.session import ParentSession
-from parent.state import Store, state_directory
+if __name__ == "__main__":  # Refuse a launch outside tl before any ops import.
+    from runtime.entry import require
 
-from .agent import RUNNER, judge
-from .agent_input import write_agent_input
-from .collect import (
+    require()
+
+from lib.state_files import StateFileError, create_state_directory  # noqa: E402
+from parent.execution import (  # noqa: E402
+    POLICY_VERSION,
+    execution_input,
+    record_autonomous,
+    sha256,
+)
+from parent.github import GitHub  # noqa: E402
+from parent.policy import digest, nonempty, number, object_value  # noqa: E402
+from parent.record_writer import write_record  # noqa: E402
+from parent.session import ParentSession  # noqa: E402
+from parent.state import RegistryStateError, Store, state_directory  # noqa: E402
+from runtime.context import repo_root  # noqa: E402
+
+from .agent import StopRequest, judge, standard_runner  # noqa: E402
+from .agent_input import write_agent_input  # noqa: E402
+from .collect import (  # noqa: E402
     InputsChanged,
     SnapshotGitHub,
     assert_fresh,
     assert_material_fresh,
     collect,
+    history_owner,
     is_container,
     material,
     source_references,
 )
-from .records import DETAIL_KEYS, comment_body, owned_comment
-from .schema import REQUIREMENTS, execution_context, source_url, strings, validate
+from .diagnostics import report_failure  # noqa: E402
+from .records import DETAIL_KEYS, comment_body, owned_comment, read_json  # noqa: E402
+from .schema import (  # noqa: E402
+    REQUIREMENTS,
+    execution_context,
+    source_url,
+    strings,
+    validate,
+)
+from .state import client_for, repository_scope, require_client  # noqa: E402
 
 RESULT_VERSION = 2
 CANDIDATE_KEYS = {
@@ -54,10 +85,11 @@ CANDIDATE_KEYS = {
 def inputs_for(
     snapshot: dict[str, Any], store: Store, n: int, sources: Sequence[str] = ()
 ) -> dict[str, Any]:
-    session = ParentSession(SnapshotGitHub(snapshot), store, n, None)
-    inputs: dict[str, Any] = execution_input(
-        session, context=execution_context(snapshot, n, sources)
-    )
+    with repository_scope(store):
+        session = ParentSession(SnapshotGitHub(snapshot), store, n, None)
+        inputs: dict[str, Any] = execution_input(
+            session, context=execution_context(snapshot, n, sources)
+        )
     return inputs
 
 
@@ -66,26 +98,25 @@ def publish_decision(
 ) -> str:
     detail = {k: decision[k] for k in DETAIL_KEYS}
     detail["sources"] = [source_url(snapshot, s) for s in decision["sources"]]
-    body = comment_body(session.gh.repo, session.parent, detail)
-    session.public(body)
     existing = [
         c
-        for c in session.gh.comments(session.parent)
+        for c in session.gh.parent_comments(session.parent, session.login)
         if owned_comment(c, session.login, session.gh.repo, session.parent)
     ]
-    if len(existing) > 1:
-        raise ValueError("multiple owned judgement comments; reconcile them explicitly")
-    if existing and existing[0]["body"] == body:
-        return "unchanged"
-    if existing:
-        session.gh.write(
-            "PATCH",
-            f"repos/{session.gh.repo}/issues/comments/{number(existing[0]['id'])}",
-            {"body": body},
+    payloads = [
+        object_value(
+            read_json(
+                c["body"].splitlines()[0][len("<!-- issue-start-judgement:v1 ") : -4]
+            )
         )
-        return "updated"
-    session.gh.write("POST", session.endpoint + "/comments", {"body": body})
-    return "created"
+        for c in existing
+    ]
+    if payloads and payloads[-1]["detail"] == detail:
+        return "unchanged"
+    revision = 1 + max((p.get("revision", 0) for p in payloads), default=0)
+    body = comment_body(session.gh.repo, session.parent, detail, revision=revision)
+    write_record(session, body)
+    return "updated" if existing else "created"
 
 
 def assert_candidate_fresh(
@@ -193,7 +224,10 @@ def retain_fresh_decisions(
         return
     seeds = {d["issue"] for d in decisions}
     for decision in decisions:
-        seeds.update(source_references(snapshot["repo"], decision["sources"])[0])
+        seeds.update(
+            history_owner(snapshot, n)
+            for n in source_references(snapshot["repo"], decision["sources"])[0]
+        )
     current = collect(gh, store, root, seeds)
     for decision in decisions:
         n = decision["issue"]
@@ -215,7 +249,7 @@ def record_decision(
     """Caller holds Store.locked(); surround each publication with target checks."""
     n = decision["issue"]
     sources = decision["sources"]
-    session = ParentSession(gh, store, n, None)
+    session = ParentSession(client_for(gh, store), store, n, None)
     assert_fresh(gh, store, root, snapshot, n, sources)
     action = publish_decision(session, decision, snapshot)
     result["publications"].append({"issue": n, "action": action})
@@ -274,12 +308,14 @@ def run(
     *,
     apply: bool = False,
     timeout: float = 1800,
-    runner: Path = RUNNER,
+    runner: Path | None = None,
+    stop: StopRequest | None = None,
 ) -> dict[str, Any]:
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("timeout must be a finite positive number")
-    root, run_dir = root.resolve(), run_dir.resolve()
-    run_dir.mkdir(parents=True, mode=0o700, exist_ok=False)
+    require_client(gh, store)
+    root, run_dir = root.resolve(), run_dir.absolute()
+    create_state_directory(run_dir, target=run_dir.parent, parents=True)
     result: dict[str, Any] = {
         "schema_version": RESULT_VERSION,
         "result": "failed",
@@ -291,6 +327,8 @@ def run(
         "diagnostics": [],
     }
     try:
+        if stop is not None:
+            stop.check()
         with store.locked():
             snapshot = collect(gh, store, root)
             snapshot["input_sha256"] = digest(material(snapshot))
@@ -300,10 +338,18 @@ def run(
                 for n in snapshot["subjects"]
                 if not is_container(snapshot["issues"][str(n)])
             }
+        if stop is not None:
+            stop.check()
         Store.write_json(run_dir / "input.json", snapshot)
         write_agent_input(snapshot, run_dir / "agent-input")
         # Always one fresh turn, even if material equals a previous scheduled run.
-        raw = judge(root, run_dir, timeout, runner)
+        raw = (
+            judge(root, run_dir, timeout, runner)
+            if stop is None
+            else judge(root, run_dir, timeout, runner, stop=stop)
+        )
+        if stop is not None:
+            stop.check()
         Store.write_json(run_dir / "agent-output.json", raw)
         decisions, diagnostics = validate(raw, snapshot)
         result["decisions"] = decisions
@@ -311,13 +357,17 @@ def run(
         with store.locked():
             # Check public payloads before the first irreversible publication.
             for decision in decisions:
-                ParentSession(gh, store, decision["issue"], None).public(decision)
+                ParentSession(
+                    client_for(gh, store), store, decision["issue"], None
+                ).public(decision)
             retain_fresh_decisions(gh, store, root, snapshot, result, "preflight")
         if not apply:
             result["result"] = "preview"
         else:
             candidates = []
             for decision in result["decisions"]:
+                if stop is not None:
+                    stop.check()
                 n = decision["issue"]
                 if is_container(snapshot["issues"][str(n)]):
                     continue
@@ -341,6 +391,8 @@ def run(
             )
         if result["deferred"] and not result["decisions"]:
             result["result"] = "deferred"
+        if stop is not None:
+            stop.check()
     except (
         ValueError,
         OSError,
@@ -348,6 +400,8 @@ def run(
         KeyError,
         TypeError,
     ) as exc:
+        if isinstance(exc, (StateFileError, RegistryStateError)):
+            report_failure(exc)
         result["result"] = "failed"
         result["candidates"] = []
         result["diagnostics"].append(f"{type(exc).__name__}: {exc}")
@@ -359,7 +413,7 @@ def run(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", help="owner/repo; default: gh repo view")
-    parser.add_argument("--cwd", type=Path, default=Path.cwd())
+    parser.add_argument("--cwd", type=Path, default=repo_root())
     parser.add_argument(
         "--run-dir", type=Path, required=True, help="new private artifact directory"
     )
@@ -372,20 +426,23 @@ def main(argv: list[str] | None = None) -> int:
         help="publish judgments/bases; never assign or launch parents",
     )
     parser.add_argument("--timeout", type=float, default=1800)
-    parser.add_argument("--agent-exec", type=Path, default=RUNNER)
+    parser.add_argument("--agent-exec", type=Path)
     args = parser.parse_args(argv)
     os.umask(0o077)
     try:
+        store = Store(args.parent_state_dir or state_directory())
         result = run(
-            GitHub(args.repo),
-            Store(args.parent_state_dir or state_directory()),
+            GitHub(args.repo, store=store),
+            store,
             args.cwd,
             args.run_dir,
             apply=args.apply,
             timeout=args.timeout,
-            runner=args.agent_exec.resolve(),
+            runner=(args.agent_exec or standard_runner()).resolve(),
         )
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
+        if isinstance(exc, (StateFileError, RegistryStateError)):
+            report_failure(exc)
         result = {
             "schema_version": RESULT_VERSION,
             "result": "failed",

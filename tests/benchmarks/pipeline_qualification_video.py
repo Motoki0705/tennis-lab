@@ -9,7 +9,7 @@ import cv2
 import numpy as np
 
 from src.tennis_scene.pipeline.contracts import ClipSource
-from src.tennis_scene.pipeline.definition import file_identity
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
 
 

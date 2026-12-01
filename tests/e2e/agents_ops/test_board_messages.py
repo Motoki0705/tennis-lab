@@ -21,6 +21,7 @@ from tests.e2e.agents_ops.test_board import NOW, private_output_absent, run_boar
 from tests.e2e.agents_ops.test_board import board as board
 from tests.e2e.agents_ops.test_herdr_labels import Labels
 from tests.e2e.agents_ops.test_herdr_labels import labels as labels
+from tests.support.agents_ops.locks import available
 
 
 @pytest.mark.parametrize(
@@ -37,7 +38,7 @@ from tests.e2e.agents_ops.test_herdr_labels import labels as labels
 def test_reserved_human_rows_preserve_identity_uniqueness_and_delivery_contract(
     message_world: World, statement: str
 ) -> None:
-    message_world.post(to=["human"])
+    message_world.question_for_human()
     before = message_world.message_rows()
     with (
         pytest.raises(message_world.board.errors.BoardError),
@@ -152,6 +153,12 @@ class World:
             )["post"],
         )
 
+    def question_for_human(self, **values: Any) -> dict[str, Any]:
+        details = importlib.import_module("board.questions").Details(
+            "比較を追加するか", "A 現行（推奨）・B 追加", "合意済みのテストを進める"
+        )
+        return self.post(**({"to": ["human"], "question_details": details} | values))
+
     def own_state(self, post_id: str, parent: int = 1) -> dict[str, Any]:
         return next(
             row
@@ -251,7 +258,7 @@ def test_post_reply_thread_inbox_and_recipient_response(world: World) -> None:
     bell = w.fake.calls[0]
     assert bell.engine == "codex"
     assert root["body"] not in bell.bell
-    assert root["id"] in bell.bell and "board read" in bell.bell
+    assert root["id"] in bell.bell and "parent board read" in bell.bell
     previews = w.board.messages.inbox(w.env(2), unread=True)["posts"]
     assert [item["id"] for item in previews] == [root["id"]]
     assert "body" not in previews[0]
@@ -292,6 +299,66 @@ def test_post_reply_thread_inbox_and_recipient_response(world: World) -> None:
         [root["id"], response["id"], nested["id"]]
     )
     private_output_absent(json.dumps(conversation), w.env())
+
+
+def test_only_asking_parent_can_record_conversation_answer(
+    message_world: World, tmp_path: Path
+) -> None:
+    w = message_world
+    root = w.question_for_human(to=["human", w.assignments[2].name])
+    source = "会話 2026-12-01 14:10 JST"
+    answer_file = tmp_path / "answer.md"
+    answer = f"選択肢Aを承認します。@{w.assignments[3].name} は別件です。"
+    answer_file.write_text(answer, encoding="utf-8")
+    args = (
+        "resolve",
+        "--post",
+        root["id"],
+        "--source",
+        source,
+        "--body-file",
+        str(answer_file),
+    )
+    before = w.message_rows()
+    wrong_parent = run_board(w.env(2), *args)
+    assert wrong_parent.returncode == 2 and "asking parent" in wrong_parent.stderr
+    assert w.message_rows() == before
+
+    result = run_board(w.env(1), *args)
+    assert result.returncode == 0, result.stderr
+    saved = json.loads(result.stdout)["post"]
+    assert saved["resolves"] == root["id"]
+    assert saved["sender"]["name"] == w.assignments[1].name
+    assert [row["name"] for row in saved["recipients"]] == ["human"]
+    assert source in saved["body"] and answer in saved["body"]
+    recipients = w.own_state(root["id"])["recipients"]
+    assert recipients[0]["response_state"] == "answered"
+    assert recipients[1]["response_state"] is None
+    assert json.loads(run_board(w.labels.env, "questions").stdout) == {"questions": []}
+    before = w.message_rows()
+    duplicate = run_board(w.env(1), *args)
+    assert duplicate.returncode == 2 and "already answered" in duplicate.stderr
+    assert w.message_rows() == before
+
+
+@pytest.mark.parametrize("separator", ["/", "／"])
+def test_reply_subject_keeps_a_safe_prefix_at_the_character_limit(
+    message_world: World, separator: str
+) -> None:
+    w = message_world
+    prefix = "件" * 188
+    subject = f"{prefix} `foo`{separator}`bar`"
+    assert len(subject) == 200
+    root = w.post(subject=subject)
+    assert root["subject"] == subject
+
+    reply = w.board.messages.reply(
+        w.env(2), post_id=root["id"], body="Confirmed.", notifiers=w.routes, now=NOW
+    )["post"]
+
+    assert reply["subject"] == f"Re: {prefix}"
+    thread = w.board.messages.thread(w.env(1), reply["id"])
+    assert [post["subject"] for post in thread["posts"]] == [subject, reply["subject"]]
 
 
 def test_renamed_parents_keep_message_identity_state_and_reply_routes(
@@ -634,6 +701,72 @@ def test_all_freezes_only_active_others_and_response_waiting(
     assert w.board.messages.inbox(w.env(4)) == {"posts": []}
 
 
+@pytest.mark.parametrize(
+    ("version", "updates", "accepted"),
+    [
+        pytest.param(
+            1,
+            {2: {"display_summary": "更新後の要約"}, 4: {"generation": 2}},
+            True,
+            id="metadata-v1",
+        ),
+        pytest.param(
+            2,
+            {2: {"display_summary": "更新後の要約"}, 4: {"generation": 2}},
+            True,
+            id="metadata-v2",
+        ),
+        pytest.param(1, {2: {"session": "codex:replacement-owner"}}, False, id="owner"),
+        pytest.param(1, {2: {"generation": 2}}, False, id="generation"),
+        pytest.param(1, {2: {"status": "released"}}, False, id="release"),
+        pytest.param(1, {4: {"status": "active"}}, False, id="activation"),
+    ],
+)
+def test_broadcast_rechecks_active_owners_after_herdr_lookup(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    version: int,
+    updates: dict[int, dict[str, Any]],
+    accepted: bool,
+) -> None:
+    w = world
+    store = importlib.import_module("parent.state").Store(w.labels.registry.parent)
+    if version == 2:
+        with store.locked() as owners:
+            owners.migrate()
+    before = w.message_rows()
+    runtime_states = w.board.messages._runtime_states
+
+    def update_registry() -> None:
+        with store.locked() as owners:
+            for parent, values in updates.items():
+                owners.parents[f"o/r#{parent}"].update(values)
+            owners.save()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+
+        def lookup(env: dict[str, str], identities: list[str]) -> dict[str, str]:
+            states = cast(dict[str, str], runtime_states(env, identities))
+            # Finish the concurrent write after capturing Herdr state, before
+            # the posting transaction starts. The writer takes the real lock.
+            pool.submit(update_registry).result(timeout=5)
+            return states
+
+        monkeypatch.setattr(w.board.messages, "_runtime_states", lookup)
+        if accepted:
+            post = w.post(to=["all"])
+            assert post["broadcast"] is True
+            w.assert_delivered(post, [2, 3])
+        else:
+            with pytest.raises(
+                w.board.errors.BoardError,
+                match="parent registry changed during recipient lookup; retry",
+            ):
+                w.post(to=["all"])
+            assert w.message_rows() == before
+            assert w.fake.calls == []
+
+
 def test_all_rejects_unassigned_active_parent_atomically(world: World) -> None:
     w = world
     data = json.loads(w.labels.registry.read_text())["parents"]
@@ -761,7 +894,7 @@ def test_sender_dispatch_retries_only_failed_recipients_with_the_same_key(
 def test_sender_dispatch_never_rings_the_human_recipient(message_world: World) -> None:
     w = message_world
     w.fake.fail_once_for.add(w.assignments[3].id)
-    root = w.post(to=["human", w.assignments[3].name])
+    root = w.question_for_human(to=["human", w.assignments[3].name])
     calls = len(w.fake.calls)
     result = w.board.redelivery.dispatch_post(w.env(), w.routes, post_id=root["id"])
     assert result["status"] == "notified"
@@ -787,7 +920,7 @@ def test_dispatch_to_human_leaves_retryable_parent_deliveries_unchanged(
 ) -> None:
     w = message_world
     w.fake.fail_once_for.add(w.assignments[3].id)
-    root = w.post(to=["human", w.assignments[3].name])
+    root = w.question_for_human(to=["human", w.assignments[3].name])
     parent = next(row for row in root["recipients"] if row["parent"] == 3)
     assert parent["delivery_state"] == "delivery_failed" and parent["retryable"]
     before = w.message_rows()
@@ -1858,10 +1991,17 @@ def test_notifier_observes_committed_post_without_sqlite_writer_lock(
 ) -> None:
     w = message_world
     seen = []
+    probes = []
 
     def route(notification: Any) -> Any:
         # A callback may read the board and briefly acquire a SQLite writer;
         # dispatch must have committed both the post and its uncertainty marker.
+        probes.append(
+            (
+                available(w.labels.registry.with_name("registry.lock")),
+                available(w.labels.registry.with_name("ownership.lock")),
+            )
+        )
         with w.store.transaction() as connection:
             assert connection.execute(
                 "SELECT body FROM posts WHERE id=?", (notification.post_id,)
@@ -1875,6 +2015,7 @@ def test_notifier_observes_committed_post_without_sqlite_writer_lock(
         return w.board.delivery.NotificationResult(True)
 
     root = w.post(notifiers={"codex": route})
+    assert probes == [(True, False)], "registry must be free and ownership fenced"
     assert len(seen) == 1
     assert root["recipients"][0]["state"] == "notified"
 
@@ -1914,7 +2055,8 @@ def test_v1_migration_preserves_name_lifetimes_and_nullable_identifier(
         before = connection.execute("SELECT * FROM name_assignments").fetchall()
     with pytest.raises(board.errors.BoardError, match="migration"), store.read():
         pass
-    with store.transaction() as connection:
+    store.migrate_existing()
+    with store.read() as connection:
         assert (
             connection.execute("PRAGMA user_version").fetchone()[0]
             == board.storage.SCHEMA_VERSION
@@ -1955,11 +2097,8 @@ def test_v2_schema_without_broadcast_is_rejected(message_world: World) -> None:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
     with pytest.raises(w.board.errors.BoardError, match="migration"), w.store.read():
         pass
-    with (
-        pytest.raises(w.board.errors.BoardError, match="inconsistent"),
-        w.store.transaction(),
-    ):
-        pass
+    with pytest.raises(w.board.errors.BoardError, match="inconsistent"):
+        w.store.migrate_existing()
     with sqlite3.connect(w.store.path) as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
         assert (

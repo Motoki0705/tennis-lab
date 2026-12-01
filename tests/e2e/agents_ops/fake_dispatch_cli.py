@@ -39,6 +39,11 @@ def main() -> None:
             {"type": "system", "subtype": "init", "session_id": session, "model": model}
         )
     else:
+        effort = next(
+            json.loads(arg.removeprefix("model_reasoning_effort="))
+            for arg in args
+            if arg.startswith("model_reasoning_effort=")
+        )
         emit({"type": "thread.started", "thread_id": session})
         transcript = Path(os.environ["CODEX_HOME"]) / "sessions" / (session + ".jsonl")
         transcript.parent.mkdir(parents=True, exist_ok=True)
@@ -54,7 +59,7 @@ def main() -> None:
                             "turn_id": str(uuid.uuid4()),
                             "cwd": str(Path.cwd()),
                             "model": model,
-                            "effort": "max",
+                            "effort": effort,
                         },
                     }
                 )
@@ -70,7 +75,12 @@ def main() -> None:
                 + "\n"
             )
         emit({"type": "turn.started"})
-    if os.environ.get("FAKE_DISPATCH_HOLD"):
+    if os.environ.get("FAKE_DISPATCH_BLOCK_FIFO"):
+        with Path(os.environ["FAKE_DISPATCH_READY_FIFO"]).open("w") as ready:
+            ready.write(str(directory) + "\n")
+        with Path(os.environ["FAKE_DISPATCH_BLOCK_FIFO"]).open("r") as block:
+            block.read()
+    elif os.environ.get("FAKE_DISPATCH_HOLD"):
         while not (directory.parent / "release").exists():
             time.sleep(0.02)
     if agent == "claude":

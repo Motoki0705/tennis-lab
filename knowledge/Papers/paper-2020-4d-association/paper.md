@@ -1,8 +1,7 @@
 ---
 id: paper-2020-4d-association
 type: paper
-title: 4D Association Graph for Realtime Multi-person Motion Capture Using Multiple
-  Video Cameras
+title: 4D Association Graph for Realtime Multi-person Motion Capture Using Multiple Video Cameras
 year: 2020
 authors:
 - Yuxiang Zhang
@@ -16,6 +15,10 @@ tasks:
 - person_tracking
 - player_association
 source: https://arxiv.org/abs/2002.12625v1
+summary: 視点間の2D関節候補・PAFと過去フレームの3D骨格を一つの4D対応グラフで同時に解き、複数人物の3D骨格をリアルタイムに推定・追跡する研究。
+reason: '#1739（人物対応・姿勢復元・追跡を3D主体で行う新経路）の設計に向けた先行研究調査（PR #1737）で、幾何方式の参考とする中心候補として比較したため。'
+external_ids:
+  arxiv: '2002.12625'
 ---
 
 # 4D Association Graph for Realtime Multi-person Motion Capture Using Multiple Video Cameras

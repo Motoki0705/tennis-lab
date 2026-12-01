@@ -5,6 +5,8 @@ description: Use this skill to enqueue training or experiment commands in a file
 
 # Training Queue
 
+Local D:/E: placement, hydration and retention follow [storage-tier](../../ops/storage_tier/README.md).
+
 ## When to use
 
 Use this when training runs (or other long GPU commands) must share one GPU.
@@ -63,6 +65,12 @@ bash "$Q" clear       # drop pending (not-yet-started) jobs
 `--resource` accepts exactly `half` or `all`; an unknown value or missing value
 is an error. Omission defaults to `all`, as do legacy job files without a
 resource header. A blocked FIFO head is never bypassed by later local jobs.
+
+After GPU admission, the worker checks [physical D: capacity](../../ops/d_capacity/README.md)
+before starting the command. A refusal leaves the FIFO head in `jobs/`, shows
+`wait=d-capacity` in `list` and records the reason in the worker log. The worker
+rechecks capacity without holding the GPU locks for that job. The CI queue uses
+the watchdog's published verdict.
 
 ## Typical flow (first run native, rest queued)
 

@@ -1,0 +1,294 @@
+{
+  "renderer_commit": "183fe8706b08d996cce55dfdf117184c81cd5317",
+  "renderer_sha256": "fc70ba4533d4297c48b064392cc122188072029ad3901cd8da8df1912335a7fe",
+  "videos": [
+    {
+      "window": {
+        "id": "jump_clip_008",
+        "clip": "clip_008",
+        "player": 4,
+        "start": 523,
+        "stop": 525
+      },
+      "cases": [
+        "B0",
+        "R1"
+      ],
+      "solver": "S1",
+      "first_frame": 487,
+      "last_frame": 560,
+      "frames": 74,
+      "fps": 29.97002997002997,
+      "source_media": {
+        "cam0": {
+          "sha256": "7ccea5d553c5de8de2e86c6e27071d437b600d152fe8b46cab10b40cec5d3528",
+          "time_base": "1/60000",
+          "first_pts": 487487,
+          "last_pts": 560560
+        },
+        "cam1": {
+          "sha256": "d736065aa689a5fce320a052416ca7d33c64604ffef6069bc08317900f2d589b",
+          "time_base": "1/60000",
+          "first_pts": 487487,
+          "last_pts": 560560
+        },
+        "cam2": {
+          "sha256": "55dc5be8498248ab19a388a9ba92c542f6b63a9ef5151c1a1658e7e18e3a8d9b",
+          "time_base": "1/60000",
+          "first_pts": 487487,
+          "last_pts": 560560
+        },
+        "cam3": {
+          "sha256": "2464b2597d79a53f7f605b236598cc55f16f302984bc088343244e9fa8ddd4af",
+          "time_base": "1/60000",
+          "first_pts": 487487,
+          "last_pts": 560560
+        }
+      },
+      "file": "jump_clip_008.mp4",
+      "sha256": "67b2aa13eea5ce6f4fc57f57c8741a701b08e6b21bfda376314258437e29abb0",
+      "bytes": 485003,
+      "relative_to_run_output": "preview-s1/jump_clip_008/jump_clip_008.mp4"
+    },
+    {
+      "window": {
+        "id": "jump_clip_064",
+        "clip": "clip_064",
+        "player": 4,
+        "start": 1018,
+        "stop": 1020
+      },
+      "cases": [
+        "B0",
+        "R1"
+      ],
+      "solver": "S1",
+      "first_frame": 982,
+      "last_frame": 1055,
+      "frames": 74,
+      "fps": 29.97002997002997,
+      "source_media": {
+        "cam0": {
+          "sha256": "969ef4af9796f449c3db62d06dcb786d3091a099267f9874b40f1dc91e13ce3f",
+          "time_base": "1/60000",
+          "first_pts": 982982,
+          "last_pts": 1056055
+        },
+        "cam1": {
+          "sha256": "243734f5cce1aebbeb019e38dc851583a5a5393dda6b5c981d4129ab08b614ec",
+          "time_base": "1/60000",
+          "first_pts": 982982,
+          "last_pts": 1056055
+        },
+        "cam2": {
+          "sha256": "0f11ddb600ebe5d1d14580bd58e333af1d090efda95ce6c37b515d1a31ea385e",
+          "time_base": "1/60000",
+          "first_pts": 982982,
+          "last_pts": 1056055
+        },
+        "cam3": {
+          "sha256": "f904f4e2e2ba3afd35ae1e8af2623feb1be5125f11d012852d3e43f0f5e343f8",
+          "time_base": "1/60000",
+          "first_pts": 982982,
+          "last_pts": 1056055
+        }
+      },
+      "file": "jump_clip_064.mp4",
+      "sha256": "96fd1fca8c3328d7b7fb4c86f899ca4f49cf068832b21a69fe4e575c1db41382",
+      "bytes": 549449,
+      "relative_to_run_output": "preview-s1/jump_clip_064/jump_clip_064.mp4"
+    },
+    {
+      "window": {
+        "id": "turn_clip_065",
+        "clip": "clip_065",
+        "player": 0,
+        "start": 213,
+        "stop": 226
+      },
+      "cases": [
+        "B0",
+        "R1"
+      ],
+      "solver": "S1",
+      "first_frame": 177,
+      "last_frame": 261,
+      "frames": 85,
+      "fps": 29.97002997002997,
+      "source_media": {
+        "cam0": {
+          "sha256": "a8baaf3db18751be77c00ba56f097e150193a52a11bf18d28d3d452feaf46f0d",
+          "time_base": "1/60000",
+          "first_pts": 177177,
+          "last_pts": 261261
+        },
+        "cam1": {
+          "sha256": "9700f25ea22496d1605d9f7ea3d49df414830c006919a38225d03a77e0cc7a87",
+          "time_base": "1/60000",
+          "first_pts": 177177,
+          "last_pts": 261261
+        },
+        "cam2": {
+          "sha256": "ee61e14ebd36debf34b261ab763202c930e2e9ef552f1da5a305c9498852dd11",
+          "time_base": "1/60000",
+          "first_pts": 177177,
+          "last_pts": 261261
+        },
+        "cam3": {
+          "sha256": "96cd2eac2fe5ef2defad167b4211070b9ec66f02b8934e38cd40b02d4998d9a0",
+          "time_base": "1/60000",
+          "first_pts": 177177,
+          "last_pts": 261261
+        }
+      },
+      "file": "turn_clip_065.mp4",
+      "sha256": "195ab613ee5bfaff6a71821be587e778a79abc9983b98a2eeb89e1d5b0da5adc",
+      "bytes": 602718,
+      "relative_to_run_output": "preview-s1/turn_clip_065/turn_clip_065.mp4"
+    },
+    {
+      "window": {
+        "id": "turn_clip_001",
+        "clip": "clip_001",
+        "player": 0,
+        "start": 353,
+        "stop": 366
+      },
+      "cases": [
+        "B0",
+        "R1"
+      ],
+      "solver": "S1",
+      "first_frame": 317,
+      "last_frame": 401,
+      "frames": 85,
+      "fps": 29.97002997002997,
+      "source_media": {
+        "cam0": {
+          "sha256": "200921df6f780821098d514eea70a2f12d7da9ffcd650cc68441cced6b8ec29b",
+          "time_base": "1/60000",
+          "first_pts": 317317,
+          "last_pts": 401401
+        },
+        "cam1": {
+          "sha256": "2d0f829f4311d0f586d0e7f35adc821eadabbd8f908c4062a544b8a6b061beb2",
+          "time_base": "1/60000",
+          "first_pts": 317317,
+          "last_pts": 401401
+        },
+        "cam2": {
+          "sha256": "4349b4daa2e89bf2f53de95d1642bfb2c593c09323b513402602cb7b443af5e4",
+          "time_base": "1/60000",
+          "first_pts": 317317,
+          "last_pts": 401401
+        },
+        "cam3": {
+          "sha256": "c36459423e3ab66bb8d8170221943a94a65b929bb191410922485362c22a307c",
+          "time_base": "1/60000",
+          "first_pts": 317317,
+          "last_pts": 401401
+        }
+      },
+      "file": "turn_clip_001.mp4",
+      "sha256": "1fd6503173f60c92d866b9f6459fbc580a6f0f2ceac62aaf5a527426447cceaf",
+      "bytes": 654527,
+      "relative_to_run_output": "preview-s1/turn_clip_001/turn_clip_001.mp4"
+    },
+    {
+      "window": {
+        "id": "swing_clip_050",
+        "clip": "clip_050",
+        "player": 2,
+        "start": 726,
+        "stop": 733
+      },
+      "cases": [
+        "B0",
+        "R1"
+      ],
+      "solver": "S1",
+      "first_frame": 690,
+      "last_frame": 768,
+      "frames": 79,
+      "fps": 29.97002997002997,
+      "source_media": {
+        "cam0": {
+          "sha256": "f8cd9f7817b88f2129336d87671a87c6fe1825b9e5eca875e89203acc972269d",
+          "time_base": "1/60000",
+          "first_pts": 690690,
+          "last_pts": 768768
+        },
+        "cam1": {
+          "sha256": "6cd341e19976c331487014a1a06de1c7a530e516ec8ec94e61a164e7ed987f30",
+          "time_base": "1/60000",
+          "first_pts": 690690,
+          "last_pts": 768768
+        },
+        "cam2": {
+          "sha256": "823a84e73a1b2f46a47e809ae230de61e29dc64952d9685e997213f13f0ad8a2",
+          "time_base": "1/60000",
+          "first_pts": 690690,
+          "last_pts": 768768
+        },
+        "cam3": {
+          "sha256": "d85e2235a077b9c9b07b4928098ebaf5d7c74269b010d8362245c4e786518bb4",
+          "time_base": "1/60000",
+          "first_pts": 690690,
+          "last_pts": 768768
+        }
+      },
+      "file": "swing_clip_050.mp4",
+      "sha256": "7a0dd317b094abb85bf2378ddeb01fe68208994fbbf7fd619f7e7fb0edbf6226",
+      "bytes": 442532,
+      "relative_to_run_output": "preview-s1/swing_clip_050/swing_clip_050.mp4"
+    },
+    {
+      "window": {
+        "id": "swing_clip_000",
+        "clip": "clip_000",
+        "player": 6,
+        "start": 140,
+        "stop": 147
+      },
+      "cases": [
+        "B0",
+        "R1"
+      ],
+      "solver": "S1",
+      "first_frame": 104,
+      "last_frame": 182,
+      "frames": 79,
+      "fps": 29.97002997002997,
+      "source_media": {
+        "cam0": {
+          "sha256": "33823be69af8a6940e85f10876781f616d8054d95e4ba3cea35f20700d37a759",
+          "time_base": "1/60000",
+          "first_pts": 104104,
+          "last_pts": 182182
+        },
+        "cam1": {
+          "sha256": "49f70bef419efe8e75ed3275458fd86aa0a5832d19df04c3941e298b9eae148e",
+          "time_base": "1/60000",
+          "first_pts": 104104,
+          "last_pts": 182182
+        },
+        "cam2": {
+          "sha256": "0fdd6844265b1c796e066bffbbde76af2d87ee667ec7687bbf64cacc97de32e0",
+          "time_base": "1/60000",
+          "first_pts": 104104,
+          "last_pts": 182182
+        },
+        "cam3": {
+          "sha256": "1f2150db8799a2b33e089e40a9537b68e344e436512436308fbf0e9b16697c18",
+          "time_base": "1/60000",
+          "first_pts": 104104,
+          "last_pts": 182182
+        }
+      },
+      "file": "swing_clip_000.mp4",
+      "sha256": "8e9c31c1fc5fd4bc50ebb90bccad88f8004ce8397f44cad998eb7fcd9a9527d6",
+      "bytes": 595513,
+      "relative_to_run_output": "preview-s1/swing_clip_000/swing_clip_000.mp4"
+    }
+  ]
+}

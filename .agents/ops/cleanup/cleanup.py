@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Classify local branches and git worktrees and delete the safe ones (issue #1060).
 
 Subcommands (see README.md for the policy and the report schema):
@@ -8,8 +7,9 @@ Subcommands (see README.md for the policy and the report schema):
     cleanup.py delete ID [ID ...]                             # delete approved entries
 
 ``apply-auto`` only deletes branch refs that have no worktree; it never removes a
-worktree. A worktree is removed only by ``delete worktree:<path>[@<sha>]`` and
-only when it is completely clean (see README.md).
+worktree. This legacy command's worktree deletion requires explicit ``delete``
+and a completely clean tree. Creation-based forced expiry is handled separately
+by ``spin worktrees cleanup`` (see ../worktree_cleanup/README.md).
 
 Common options: --repo DIR (default: main checkout of the cwd's repository),
 --config FILE (default: config.toml next to this script), --state-dir DIR
@@ -20,6 +20,15 @@ Exit status: 0 on success, 1 when a probe or a deletion failed or was refused,
 """
 
 from __future__ import annotations
+
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
+
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
 
 import argparse
 import fcntl
@@ -35,8 +44,15 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from classify import BranchFacts, WorktreeFacts
-from inventory import (
+if __name__ == "__main__":
+    from runtime.entry import require
+
+    require()
+
+from runtime.context import repo_root  # noqa: E402
+
+from cleanup.classify import BranchFacts, WorktreeFacts
+from cleanup.inventory import (
     DISPOSABLE_SYMLINK,
     CleanupError,
     Config,
@@ -514,7 +530,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         cfg = load_config(args.config)
-        repo = (args.repo or main_checkout(Path.cwd())).resolve()
+        repo = (args.repo or main_checkout(repo_root())).resolve()
         if main_checkout(repo).resolve() != repo:
             raise CleanupError(f"--repo must be the main checkout, got {repo}")
         handler = {

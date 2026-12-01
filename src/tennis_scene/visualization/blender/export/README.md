@@ -1,6 +1,6 @@
 # Blender export・撮影
 
-保存済みSceneResult v2と元動画から、Blenderで「入力映像 → グリッド → コート → 選手・ボール」へ
+有効性maskを持つ保存済みSceneResultと元動画から、Blenderで「入力映像 → グリッド → コート → 選手・ボール」へ
 切り替わり、最後にカメラが移動するアニメーションを生成します。
 
 ![Meiji cam1の再構成プレビュー](../../../../../assets/tennis_scene/blender_reveal_meiji_cam1.gif)
@@ -38,8 +38,10 @@ bundle削除は呼出側の責務です。既存のreveal exporterは全区間�
 ## 入力と書き出し
 
 `input`はARTIFACT root相対のscene archive、component storeのdirectory、または`scene.json`です。
-標準のarchive readerで検証したv2 sceneの`player_smpl_valid`・`ball_3d_valid`を使います。
+標準のarchive readerで検証したsceneの`player_smpl_valid`・`ball_3d_valid`を使います。
 有効性maskを持たない旧sceneを推測で補完しません。
+Pythonからは [`bundle.export_blender_bundle`](bundle.py) を呼び出します。保存済みカメラの射影は
+[`camera.PinholeCamera`](camera.py) を使います。
 
 ```bash
 .venv/bin/python -m src.tennis_scene.scripts.export_blender \
@@ -93,7 +95,10 @@ GVHMRパラメータからCPUでSMPL meshを復元し、本番と同じ`trace_pl
 
 `StoreReader`で`camera_alignment`・`player_triangulation`・`gvhmr`・`body_placement`・
 `person_poses`・`person_identities`（v3のみ）を読み取り専用で読み、checksum・schema/version・
-依存の整合を検査します。camera順と時間軸を本番の`input_assembly`に合わせるため、
+依存の整合を検査します。
+`gvhmr`の`body_parameters`は履歴のv1と保存HMR2特徴に依存するv2を明示的に受け付け、
+元の版と依存をprovenanceに保持します。配置bundleと候補rankingは同じ読込を使います。
+camera順と時間軸を本番の`input_assembly`に合わせるため、
 `player_triangulation`の依存である`court_calibration`も読み取り専用で参照します。SMPL資産は`body_placement`の`identity.settings.assets`のpathと
 SHA-256を検証して束縛し、自動探索しません。配置configも保存済みの
 `identity.settings.config`を使い、source pixel scaleを本番と同じく適用します。

@@ -1,44 +1,15 @@
-"""Read-only inspection for PM and parent sessions; writes only via parent CLI."""
+"""Validate the tl launch before loading the CLI implementation."""
 
-from __future__ import annotations
+if __spec__ is None:  # Run by file path, not by tl (-m): refuse before any import.
+    import sys
 
-import argparse
-import json
-import subprocess
-import sys
+    sys.stderr.write(
+        '{"error": "runtime_launch_refused", "code": "runtime_launcher_required", '
+        '"detail": "started by file path; start with tl <entry>"}\n'
+    )
+    raise SystemExit(78)
 
-from parent.github import GitHub
-from parent.policy import issue_number
+from runtime.entry import run
 
-from .github import Projects
-from .operations import inspection, observe
-from .schema import OWNER, PROJECT_NUMBER
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("inspect",))
-    parser.add_argument("--repo")
-    parser.add_argument("--parent", required=True)
-    parser.add_argument("--owner", default=OWNER)
-    parser.add_argument("--project", type=int, default=PROJECT_NUMBER)
-    args = parser.parse_args(argv)
-    try:
-        gh = GitHub(args.repo)
-        result = inspection(
-            observe(
-                gh,
-                Projects(),
-                issue_number(args.parent, gh.repo),
-                args.owner,
-                args.project,
-            )
-        )
-        print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
-        return 0
-    except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
-        print(f"project-progress: {exc}", file=sys.stderr)
-        return 2
-
-
-raise SystemExit(main())
+if __name__ == "__main__":
+    run("project_progress.cli_impl")

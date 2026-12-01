@@ -5,18 +5,18 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Any, TypedDict
 
-from issues.rewrite_state import rewrite_state
+from issues.supplement_state import supplement_state
+from parent.history import comment_url, from_projection
 from parent.policy import (
     child_stopped,
     digest,
-    events,
     nonempty,
     number,
     object_value,
     phase,
 )
 
-from .collect import is_container, route
+from .collect import history_owner, is_container, require_current_snapshot, route
 from .records import owned_comment
 
 DISPOSITIONS = {
@@ -72,13 +72,14 @@ def source_url(snapshot: dict[str, Any], source: str) -> str:
         parts = source.split(":")
         if len(parts) == 3:
             n, cid = number(int(parts[1])), number(int(parts[2]))
-            for c in snapshot["issues"].get(str(n), {}).get("comments", []):
+            owner = history_owner(snapshot, n)
+            for c in snapshot["issues"].get(str(owner), {}).get("comments", []):
                 if source == f"comment:{n}:{cid}" and c["id"] == cid:
-                    if owned_comment(c, snapshot["publisher"], snapshot["repo"], n):
+                    if owned_comment(c, snapshot["publisher"], snapshot["repo"], owner):
                         raise ValueError(
                             "controller display cannot serve as independent judgment evidence"
                         )
-                    return f"{base}/issues/{n}#issuecomment-{cid}"
+                    return comment_url(snapshot["repo"], owner, c)
     elif source.startswith("pr:"):
         n = number(int(source.removeprefix("pr:")))
         if source == f"pr:{n}" and any(p["number"] == n for p in snapshot["pulls"]):
@@ -98,6 +99,7 @@ def source_url(snapshot: dict[str, Any], source: str) -> str:
 
 def guard(snapshot: dict[str, Any], n: int) -> MechanicalGuard | None:
     """Mechanical vetoes supplement, rather than replace, semantic agent judgment."""
+    require_current_snapshot(snapshot)
     issues = snapshot["issues"]
     raw = issues[str(n)]
     target = route(issues, n)
@@ -120,15 +122,59 @@ def guard(snapshot: dict[str, Any], n: int) -> MechanicalGuard | None:
             "disposition": "human_hold",
             "facts": [f"#{n} はissue:childラベルがあるが正式な親関係がない。"],
         }
-    history = events(raw["comments"], snapshot["publisher"], n)
+    history = from_projection(
+        snapshot["repo"], n, snapshot["publisher"], raw["comments"]
+    ).session_events()
     facts = []
+    from issues.improvement import approved, parse_source, read_candidates
+    from parent.improvement_receipts import bound_extraction
+
+    extraction = bound_extraction(raw["body"], n, snapshot["improvement_extractions"])
+    improvement = extraction or parse_source(raw["body"])
+    if improvement is not None:
+        source = issues.get(str(improvement.parent))
+        if source is None:
+            raise ValueError(
+                "improvement source missing from dispatcher snapshot; recollect"
+            )
+        candidates = read_candidates(
+            source["comments"], improvement.parent, snapshot["publisher"]
+        )
+        from issues.improvement import ImprovementSource
+
+        keys = improvement.keys if hasattr(improvement, "keys") else (improvement.key,)
+        for k in keys:
+            candidate = candidates.get(k)
+            if candidate is None:
+                raise ValueError("improvement source candidate is unavailable")
+            try:
+                if hasattr(improvement, "keys"):
+                    data = candidate["extraction"]
+                    if (
+                        data is None
+                        or data["data"]["proposal"] != improvement.proposal
+                        or set(data["data"]["decision_ids"]) != set(keys)
+                        or data["data"]["decision_ids"]
+                        != snapshot["improvement_extractions"][str(n)]["decision_ids"]
+                    ):
+                        raise ValueError("extraction approval records are incomplete")
+                approved(
+                    candidate, ImprovementSource(improvement.parent, k), n, raw["body"]
+                )
+            except ValueError as exc:
+                facts.append(str(exc))
     if (
-        rewrite_state(labels, raw["created_at"], snapshot["rewrite_enabled_since"])
+        supplement_state(
+            labels,
+            raw["created_at"],
+            snapshot["supplement_enabled_since"],
+            body=raw["body"],
+        )
         == "pending"
     ):
         facts.append(
-            f"#{n} のissue rewriteはpending。parent --parent {n} wait-rewriteで確定を待つ。"
-            "人間がrewrite:skippedを付けても進められる。"
+            f"#{n} のissue supplementはpending。parent --parent {n} wait-supplementで確定を待つ。"
+            "人間がsupplement:skippedを付けても進められる。"
         )
     if "needs-human" in labels:
         facts.append(f"#{n} にneeds-humanラベルがある。")
@@ -179,6 +225,7 @@ def guard(snapshot: dict[str, Any], n: int) -> MechanicalGuard | None:
 def validate(
     value: Any, snapshot: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], list[str]]:
+    require_current_snapshot(snapshot)
     data = object_value(value)
     if (
         set(data) != {"schema_version", "input_sha256", "decisions"}

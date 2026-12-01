@@ -37,10 +37,10 @@ issue担当の指定は既存のGitHub運用で行う。このツールはissue�
 既定は上記ユーザーProject。認証中のghにProject読取・更新権限が必要。
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1204 project-setup --dry-run
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1204 project-setup --apply
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1204 project-sync --event initial --spec tmp/project-initial.json --dry-run
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1204 project-sync --event initial --spec tmp/project-initial.json --apply
+tl parent --parent 1204 project-setup --dry-run
+tl parent --parent 1204 project-setup --apply
+tl parent --parent 1204 project-sync --event initial --spec tmp/project-initial.json --dry-run
+tl parent --parent 1204 project-sync --event initial --spec tmp/project-initial.json --apply
 ```
 
 両コマンドとも省略時はdry-run。`--apply`だけがGitHubに書き込む。
@@ -64,7 +64,7 @@ syncは `{ "schema_version": 1, "items": [...] }` を受け取る。初期登録
 ```
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m parent --parent 1204 project-sync --event start --spec tmp/project-start.json --apply
+tl parent --parent 1204 project-sync --event start --spec tmp/project-start.json --apply
 ```
 
 | event | 更新責任者とタイミング・検査 |
@@ -130,7 +130,7 @@ Item closedやPR mergedを新しい段階・親受入へ一律に接続しない
 ## 読み取り専用PMと失敗時
 
 ```bash
-PYTHONPATH=.agents/ops .venv/bin/python -m project_progress inspect --repo Motoki0705/tennis-lab --parent 1204
+tl project-progress inspect --repo Motoki0705/tennis-lab --parent 1204
 ```
 
 inspectは認証中のghでProject設定・登録状況・正式関係・PR・集計を読み、JSONで返す。
@@ -141,11 +141,18 @@ Project更新・担当予約・agent起動・レビュー・merge・timerの変�
 権限不足を失敗にする。項目不足を既存Statusで補わない。cross-repositoryの子は明示調査を求める。
 archived itemは勝手に再追加せず、UIで明示的にunarchiveしてから再実行する。
 
-同一ホストの書込みを直列化する。取得中のregistryロック解放・再検査と操作ロックの順序は
-[parent registry](../parent/README.md#責務と状態の正本)を参照する。syncは最初の書込み直前にissue/PR/Projectを再取得し、
-変化していたら拒否する。GitHub全体をatomicには更新できないため、途中失敗・応答喪失後は同じspec/eventで再実行する。
+同一ホストの書込みは、親の操作ロックと同じowner/Project番号の共通操作ロックで直列化する。
+両操作ロックは通信中も保持し、query・mutation・REST POSTではregistryロックを解放する。
+transactionに結んだclientは通信前後で担当を再検査し、担当・generation等の変更を終了値2で拒否する。
+操作ロックの順序は[parent registry](../parent/README.md#責務と状態の正本)を参照する。
+setupは書込前後のProjectと親issue、syncは観測ごとにfreshなissue/PR/Projectを取得する。
+書込前の変化と、書込後の予定した差分以外の変化を拒否し、field/item/viewのIDの取り替えも検出する。
+GitHub全体をatomicには更新できないため、担当変更を検出した時も適用済みの書込は取り消さない。
+途中失敗・応答喪失後は同じspec/eventで再実行する。
 フィールド・ビュー名とcontent IDを照合して不足分だけを更新し、最終再取得で収束を確認する。
 既存同名項目の型・選択肢が違う場合は上書きせず止め、UIで内容を照合する。
 
 fake gh・一時registryによる試験は `tests/e2e/agents_ops/test_project_progress.py`。
 この実装の試験は実GitHubへの書込みや本物のagentを必要としない。
+
+改善提案は[作業対象外の役割](../issues/README.md#役割とテンプレートの選択)として、階層取得・投影と各viewのfilterから除外する。

@@ -8,7 +8,8 @@ from dataclasses import asdict
 from omegaconf import DictConfig
 from yaml import YAMLError
 
-from src.tennis_scene.configuration import (
+from src.submodules.models.rfdetr.person_detector import require_rf_detr_version
+from src.tennis_scene.configuration.pipeline import (
     PipelineRuntimeConfig,
     pipeline_asset_configuration,
 )
@@ -46,14 +47,17 @@ def main(cfg: DictConfig) -> int:
     except (OSError, RuntimeError, TypeError, ValueError) as error:
         return _report((AssetCheck("pipeline_configuration", "configuration", "error",
                                   f"Asset inventory unavailable: {error}"),))
-    checks = check_assets(requirements)
+    checks = check_assets(requirements, check_dino_extension=any(item.name == "dino_ops" for item in requirements))
     if any(requirement.path_error is not None for requirement in requirements):
         checks += (AssetCheck("pipeline_configuration", "configuration", "error",
                               "Full runtime validation unavailable until invalid asset paths or configuration inputs are repaired"),)
     else:
         try:
-            PipelineRuntimeConfig.from_config(cfg)
-        except (OSError, RuntimeError, TypeError, ValueError, YAMLError) as error:
+            runtime = PipelineRuntimeConfig.from_config(cfg)
+            if (runtime.enabled["person_observations"] and runtime.people.detector == "rfdetr-l"
+                and not runtime.people.detector_runtime.engines):
+                require_rf_detr_version()
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError, YAMLError) as error:
             checks += (AssetCheck("pipeline_configuration", "configuration", "error", str(error)),)
     # Hydra discards the task function's return value when invoked as a CLI.
     # Raise inside the task so missing assets cannot produce a successful shell exit.

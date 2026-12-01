@@ -12,8 +12,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from src.tennis_scene.pipeline.artifacts import write_json_atomic
 from src.utils.checksum import dual_sha256
+from src.utils.io import write_json_atomic
 
 
 def select_clips(manifests: list[dict[str, Any]], excluded: set[str]) -> tuple[list[str], list[dict[str, Any]]]:
@@ -39,7 +39,7 @@ def select_clips(manifests: list[dict[str, Any]], excluded: set[str]) -> tuple[l
 
 
 def reserve(repo: Path, report: Path) -> None:
-    dataset = repo / 'data/tennis_multivew/processed/meiji_3cam/dataset'
+    dataset = repo / 'data/tennis_multiview/processed/meiji_3cam/dataset'
     protocol_path = dataset / 'annotations/player_association/unseen_protocol.json'
     previous = json.loads(protocol_path.read_text())
     if previous['evaluation_attempts'] != 0 or previous['tuning_complete'] or previous['status'] != 'reserved_not_labelled':

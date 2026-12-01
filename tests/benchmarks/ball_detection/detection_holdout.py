@@ -33,10 +33,11 @@ from src.tasks.ball_detection.evaluation.holdout_metrics import (
 )
 from src.tasks.ball_detection.inference.predictor import BallDetectionPredictor
 from src.tasks.ball_detection.model_io.contracts import BallCandidateConfig
-from src.tennis_scene.pipeline.artifacts import document_digest, write_json_atomic
 from src.tennis_scene.pipeline.observation_types import ObjectObservations
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
+from src.utils.io import write_json_atomic
 
 
 def sha256(path: Path) -> str:
@@ -74,7 +75,7 @@ def pose_reference(
     record["scene_index_sha256"] = sha256(index)
     if artifact is None:
         return reference, dict(record, status="missing_pose", known_distance_frames=0)
-    if (artifact["schema"], artifact["version"]) != ("person_poses", 1):
+    if artifact["schema"] != "person_poses" or artifact["version"] not in (1, 2):
         raise ValueError("Unsupported pose artifact schema")
     descriptor = read_component_descriptor(
         root, artifact, node=node, source_sha256=document["source_sha256"],

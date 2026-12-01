@@ -1,0 +1,296 @@
+{
+  "auto": {
+    "availability": {
+      "points.terminal_cause": {
+        "available": 0,
+        "clips_available": 0,
+        "total": 0
+      },
+      "points.winner_team": {
+        "available": 0,
+        "clips_available": 0,
+        "total": 0
+      },
+      "serve_attempts.result": {
+        "available": 0,
+        "clips_available": 0,
+        "total": 0
+      },
+      "shots.pair": {
+        "available": 338,
+        "clips_available": 69,
+        "total": 425
+      },
+      "shots.player": {
+        "available": 361,
+        "clips_available": 69,
+        "total": 425
+      },
+      "shots.team": {
+        "available": 338,
+        "clips_available": 69,
+        "total": 425
+      }
+    },
+    "cell_status_counts": {
+      "partial": 8,
+      "unavailable": 1540
+    },
+    "clip_count": 69,
+    "clips_by_split": {
+      "test": 11,
+      "train": 47,
+      "val": 11
+    },
+    "estimate_kind_counts": {
+      "reference": 8,
+      "unavailable": 1540
+    },
+    "input_policy": {
+      "mode": "auto",
+      "oracle_clip_boundaries": true,
+      "outcome_gt": null,
+      "sources": {
+        "events": [
+          "rule"
+        ],
+        "hitter": [
+          "model",
+          "rule"
+        ],
+        "line_call": [
+          "geometry"
+        ],
+        "player_id": [
+          "auto_link"
+        ],
+        "score": [],
+        "serve_attempt": [],
+        "terminal_cause": []
+      }
+    },
+    "manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "net_crossing_status_counts": {
+      "crossed": 338,
+      "no_crossing_confirmed": 390,
+      "not_applicable": 72,
+      "unknown_gap": 99
+    },
+    "predicted_shot_coverage": {
+      "clips_by_status": {
+        "partial": 69
+      },
+      "covered_frames": 45814,
+      "population": "covered_clip_local_predicted_contacts_with_attribution",
+      "source": "rule",
+      "total_frames": 46228
+    },
+    "shot_attribution_by_team": {
+      "A": 157,
+      "B": 181,
+      "unresolved": 87
+    }
+  },
+  "auto_link": {
+    "anchor_clip_id": "video_000/clip_002",
+    "counts_by_status": {
+      "accepted": 276
+    },
+    "links_sha256": "960d652cb89fb554460bf7c252a47a4f9ba894b6d0a2b00e9e66b52b3d1ab5c8",
+    "method": "player_identity_linking/clip_reid_cached/clip_hungarian",
+    "tracking_inputs_sha256": "261144f0d576b0e22b6dcaa8f86996b5b9cbcba1a984bcf8819a431bd08e5576"
+  },
+  "gt": {
+    "adopted_annotations_in_coverage_gaps": {
+      "certain": 3,
+      "uncertain": 1
+    },
+    "availability": {
+      "points.terminal_cause": {
+        "available": 58,
+        "clips_available": 58,
+        "total": 69
+      },
+      "points.winner_team": {
+        "available": 69,
+        "clips_available": 69,
+        "total": 69
+      },
+      "serve_attempts.result": {
+        "available": 70,
+        "clips_available": 62,
+        "total": 94
+      },
+      "shots.pair": {
+        "available": 302,
+        "clips_available": 69,
+        "total": 330
+      },
+      "shots.player": {
+        "available": 321,
+        "clips_available": 69,
+        "total": 330
+      },
+      "shots.team": {
+        "available": 302,
+        "clips_available": 69,
+        "total": 330
+      }
+    },
+    "cell_status_counts": {
+      "complete": 87,
+      "partial": 637,
+      "unavailable": 922
+    },
+    "clip_count": 69,
+    "clips_by_split": {
+      "test": 11,
+      "train": 47,
+      "val": 11
+    },
+    "estimate_kind_counts": {
+      "bounds": 505,
+      "exact": 428,
+      "reference": 284,
+      "unavailable": 429
+    },
+    "input_policy": {
+      "mode": "gt",
+      "oracle_clip_boundaries": true,
+      "outcome_gt": {
+        "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+        "min_confidence": "high",
+        "sources": [
+          "ai_draft",
+          "human_reviewed",
+          "human_corrected"
+        ]
+      },
+      "sources": {
+        "events": [
+          "annotation"
+        ],
+        "hitter": [
+          "rule"
+        ],
+        "line_call": [
+          "ai_draft",
+          "derived_v4_score",
+          "geometry",
+          "human_corrected",
+          "human_reviewed",
+          "manual_confirmed"
+        ],
+        "player_id": [
+          "annotation"
+        ],
+        "score": [
+          "projects_json"
+        ],
+        "serve_attempt": [
+          "ai_draft",
+          "derived_v4_score",
+          "human_corrected",
+          "human_reviewed",
+          "manual_confirmed"
+        ],
+        "terminal_cause": [
+          "ai_draft",
+          "derived_v4_score",
+          "human_corrected",
+          "human_reviewed",
+          "manual_confirmed"
+        ]
+      }
+    },
+    "manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "net_crossing_status_counts": {
+      "crossed": 274,
+      "no_crossing_confirmed": 211,
+      "not_applicable": 397,
+      "unknown_gap": 100
+    },
+    "shot_attribution_by_team": {
+      "A": 141,
+      "B": 161,
+      "unresolved": 28
+    }
+  },
+  "gt_without_outcome_gt": {
+    "cell_status_counts": {
+      "complete": 43,
+      "partial": 597,
+      "unavailable": 1006
+    },
+    "estimate_kind_counts": {
+      "bounds": 454,
+      "exact": 356,
+      "reference": 284,
+      "unavailable": 552
+    },
+    "input_policy": {
+      "mode": "gt",
+      "oracle_clip_boundaries": true,
+      "outcome_gt": null,
+      "sources": {
+        "events": [
+          "annotation"
+        ],
+        "hitter": [
+          "rule"
+        ],
+        "line_call": [
+          "derived_v4_score",
+          "geometry",
+          "manual_confirmed"
+        ],
+        "player_id": [
+          "annotation"
+        ],
+        "score": [
+          "projects_json"
+        ],
+        "serve_attempt": [
+          "derived_v4_score",
+          "manual_confirmed"
+        ],
+        "terminal_cause": [
+          "derived_v4_score",
+          "manual_confirmed"
+        ]
+      }
+    }
+  },
+  "opening_serve": {
+    "ball_y_m": 11.313,
+    "clip_id": "video_000/clip_000",
+    "first_server": "A",
+    "frame": 131,
+    "match_settings_sha256": "278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79",
+    "team_a_court_side": 1
+  },
+  "outcome_gt": {
+    "confidence": {
+      "high": 58,
+      "low": 11
+    },
+    "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+    "label_source_kinds": {
+      "ai_draft": 68,
+      "human_corrected": 1
+    },
+    "points": 69,
+    "serve_attempts": 94,
+    "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+    "terminal_causes_used_by_source": {
+      "ai_draft": 57,
+      "human_corrected": 1
+    }
+  },
+  "team_mapping_comparison": {
+    "agreement": 84680,
+    "clips": 69,
+    "compared": 84680,
+    "unit": "clip_frame_court_side_with_both_labels"
+  }
+}

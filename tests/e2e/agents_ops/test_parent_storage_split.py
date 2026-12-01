@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
+import shutil
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -47,6 +50,92 @@ def test_migration_preserves_records_and_only_changes_selected_file(
     with module.Store(directory).locked() as store:
         assert store.parents["o/r#1"]["tasks"]["10"]["evidence"] == "updated"
         store.migrate()  # Idempotent; no loss of newer evidence.
+
+
+@pytest.mark.parametrize("replaced", ["registry", "parents"])
+def test_directory_replacement_refuses_save_under_an_old_lock(
+    parent_env: ParentEnv, replaced: str
+) -> None:
+    module = importlib.import_module("parent.state")
+    directory = parent_env.root / "state"
+    store = module.Store(directory)
+    with store.locked():
+        store.parents["o/r#1"] = record("claude:original")
+        store.save()
+        store.migrate()
+    original = directory if replaced == "registry" else directory / "parents"
+    previous = parent_env.root / "previous"
+    replacement = parent_env.root / "replacement"
+    row_name = module.digest("o/r#1") + ".json"
+    row_relative = (
+        Path("parents") / row_name if replaced == "registry" else Path(row_name)
+    )
+    shutil.copytree(original, replacement)
+    data = (original / row_relative).read_bytes()
+
+    with store.locked():
+        original.rename(previous)
+        replacement.rename(original)
+        store.parents["o/r#1"]["tasks"]["10"]["evidence"] = "must not be saved"
+        with pytest.raises(
+            (OSError, ValueError), match="directory.*changed|directory_changed"
+        ):
+            store.save()
+
+    assert (original / row_relative).read_bytes() == data
+    assert (previous / row_relative).read_bytes() == data
+
+
+@pytest.mark.parametrize("fault", ["symlink", "replace", "interrupted"])
+def test_v2_index_failure_preserves_split_registry_for_retry(
+    parent_env: ParentEnv, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    module = importlib.import_module("parent.state")
+    directory = parent_env.root / "split"
+    store = module.Store(directory)
+    with store.locked():
+        store.parents["o/r#1"] = record("claude:previous")
+        store.save()
+        store.migrate()
+    index = directory / "registry.json"
+    row = directory / "parents" / (module.digest("o/r#1") + ".json")
+    before = (index.read_bytes(), row.read_bytes())
+    state = store.read_data()
+    link = directory / "registry.json.tmp"
+    target = parent_env.root / "private-target"
+    target.write_text("preserve target")
+    native = importlib.import_module("parent.registry_native").NativeRegistry
+    request = native.request
+
+    def fail_index(client: object, op: str, **fields: object) -> object:
+        if op == "publish":
+            if fault == "interrupted":
+                raise KeyboardInterrupt
+            next(directory.glob(".registry.json.*.tmp")).unlink()
+        return request(client, op, **fields)
+
+    with monkeypatch.context() as patch:
+        if fault == "symlink":
+            link.symlink_to(target)
+        else:
+            patch.setattr(native, "request", fail_index)
+        expected = KeyboardInterrupt if fault == "interrupted" else OSError
+        with pytest.raises(expected), store.locked():
+            store.parents["o/r#1"]["status"] = "released"
+            store.parents["o/r#2"] = record("claude:new")
+            store.save()
+
+    assert target.read_text() == "preserve target"
+    assert (index.read_bytes(), row.read_bytes()) == before
+    assert set(row.parent.iterdir()) == {row}
+    assert module.Store(directory).read_data() == state
+    link.unlink(missing_ok=True)
+    with module.Store(directory).locked() as retry:
+        retry.parents["o/r#1"]["status"] = "released"
+        retry.save()
+    assert (
+        module.Store(directory).read_data()["parents"]["o/r#1"]["status"] == "released"
+    )
 
 
 @pytest.mark.parametrize("migrate", [False, True])
@@ -156,6 +245,60 @@ def test_metrics_are_private_and_requests_are_reused(parent_env: ParentEnv) -> N
     assert result.returncode == 0
 
 
+def test_metrics_v2_breaks_a_write_down_from_launch_without_names(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    log = p.root / "metrics.jsonl"
+    p.cli(
+        "register",
+        # The test passes its development launch environment on without tl,
+        # so T0 comes from /proc/self/stat; tl's TL_RUNTIME_LAUNCH_NS is
+        # covered by test_parent_metrics_entry and the metrics unit tests.
+        extra={"PARENT_METRICS_FILE": str(log)},
+    )
+    text = log.read_text()
+    row = json.loads(text)
+    assert row["schema_version"] == 2 and row["entry"] is True
+    # T0-T3: launcher to entry, the launch check, imports, parse, command.
+    assert row["launch_source"] == "proc_stat" and row["launch_seconds"] >= 0
+    # The metrics module itself is imported only after the launch check.
+    assert set(row["phases"]) == {
+        "entry_import",
+        "runtime_validate",
+        "metrics_import",
+        "implementation_import",
+        "parser_build",
+        "argument_parse",
+    }
+    assert row["process_elapsed_seconds"] > row["python_elapsed_seconds"]
+    assert row["startup_cpu_seconds"] > 0
+    # T4/T5/T8: registry work, its exclusive lock and the files it read.
+    assert {"import", "registry.read", "registry.save"} <= set(row["components"])
+    assert row["locks"]["registry:ex"]["acquisitions"] >= 1
+    assert row["locks"]["registry:ex"]["held_at_exit"] == 0
+    assert row["files"]["registry_index"]["count"] >= 1
+    # T6/T7: requests by fixed route and children by fixed program category;
+    # every request and child of this command has a category of its own.
+    routes = importlib.import_module("parent.metrics")._GITHUB_ROUTES
+    assert row["github_endpoints"]
+    for name in row["github_endpoints"]:
+        verb, _, route = name.partition(" ")
+        assert verb in {"GET", "POST", "PATCH", "PUT", "DELETE"} and route in routes
+    assert row["subprocesses"]
+    for name in row["subprocesses"]:
+        assert re.fullmatch(r"(git|tl) [a-z-]+|python -m [a-z_.]+|[a-z-]+", name)
+        assert "other" not in name
+    assert (
+        sum(e["requests"] for e in row["github_endpoints"].values())
+        == (row["github_requests"])
+    )
+    # T9: resources of this process.
+    assert row["resources"]["peak_rss_kib"] > 0
+    for private in (p.env["CLAUDE_CODE_SESSION_ID"], str(p.root), "o/r", "#1"):
+        assert private not in text
+
+
 def test_parent_does_not_enumerate_repository_pulls(parent_env: ParentEnv) -> None:
     p = parent_env
     p.agreed()
@@ -223,3 +366,188 @@ def test_new_transaction_never_reuses_old_github_facts(
         assert gh.get("user") == {"revision": 1}
     with store.locked():
         assert gh.get("user") == {"revision": 2}
+
+
+@pytest.mark.parametrize("read_only_command", [False, True])
+def test_unbound_reader_observes_changes_unless_a_single_cli_opts_into_caching(
+    parent_env: ParentEnv, monkeypatch: pytest.MonkeyPatch, read_only_command: bool
+) -> None:
+    module = importlib.import_module("parent.github")
+    gh = module.GitHub("o/r")
+    gh.parent = 1
+    gh._read_only_cache = read_only_command
+    remote = {"revision": 1}
+
+    def fetch(self: object, endpoint: str, **kwargs: object) -> object:
+        return dict(remote)
+
+    monkeypatch.setattr(module.IssueGitHub, "get", fetch)
+    assert gh.get("repos/o/r/issues/1") == {"revision": 1}
+    remote["revision"] = 2
+    assert gh.get("repos/o/r/issues/1") == {"revision": 1 if read_only_command else 2}
+    with gh.fresh_reads():
+        assert gh.get("repos/o/r/issues/1") == {"revision": 2}
+    detached = gh.detached()
+    assert detached.get("repos/o/r/issues/1") == {"revision": 2}
+    remote["revision"] = 3
+    assert detached.get("repos/o/r/issues/1") == {"revision": 3}
+
+
+def test_transaction_client_rejects_cache_hits_and_writes_outside_lock(
+    parent_env: ParentEnv,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = importlib.import_module("parent.github")
+    store = importlib.import_module("parent.state").Store(
+        parent_env.root / "client-scope"
+    )
+    gh = module.GitHub("o/r", store=store)
+    gh.parent = 1
+    calls: list[str] = []
+
+    def fetch(self: object, endpoint: str, **kwargs: object) -> object:
+        calls.append(endpoint)
+        return {"revision": len(calls)}
+
+    monkeypatch.setattr(module.IssueGitHub, "get", fetch)
+    external = gh.detached()
+    with store.locked():
+        assert gh.get("user") == {"revision": 1}
+        with pytest.raises(ValueError, match="lock to be released"):
+            external.get("user")
+        with gh.io_scope():
+            with pytest.raises(ValueError, match="active registry transaction"):
+                gh.get("user")
+            with pytest.raises(ValueError, match="active registry transaction"):
+                gh.evidence_rows()
+            with pytest.raises(ValueError, match="active registry transaction"):
+                store.save()
+            assert external.get("user") == {"revision": 2}
+    for method in (
+        lambda: gh.get("user"),
+        lambda: gh.evidence_rows(),
+        lambda: gh.write("POST", "endpoint", {}),
+        lambda: gh.graphql("query {}", {}),
+    ):
+        with pytest.raises(ValueError, match="active registry transaction"):
+            method()
+    assert calls == ["user", "user"]
+    assert external.get("user") == {"revision": 3}
+    assert external.get("user") == {"revision": 4}
+
+
+def test_each_observation_and_fresh_read_retrieves_new_facts(
+    parent_env: ParentEnv,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = importlib.import_module("parent.github")
+    store = importlib.import_module("parent.state").Store(
+        parent_env.root / "observations"
+    )
+    gh = module.GitHub("o/r", store=store)
+    gh.parent = 1
+    revision = [1]
+    calls: list[int] = []
+
+    def fetch(self: object, endpoint: str, **kwargs: object) -> object:
+        calls.append(revision[0])
+        return {"revision": revision[0]}
+
+    monkeypatch.setattr(module.IssueGitHub, "get", fetch)
+    with store.locked():
+        with gh.history_read_scope():
+            assert gh.get("user") == {"revision": 1}
+            revision[0] = 2
+            assert gh.get("user") == {"revision": 1}
+        with gh.history_read_scope():
+            assert gh.get("user") == {"revision": 2}
+        revision[0] = 3
+        with gh.fresh_reads():
+            assert gh.get("user") == {"revision": 3}
+            revision[0] = 4
+            assert gh.get("user") == {"revision": 4}
+    assert calls == [1, 2, 3, 4]
+
+
+def test_external_collection_reuses_discovery_only_within_one_observation(
+    parent_env: ParentEnv,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = importlib.import_module("parent.github")
+    gh = module.GitHub("o/r")
+    revision = [1]
+    calls: list[int] = []
+
+    def fetch(self: object, endpoint: str, **kwargs: object) -> object:
+        calls.append(revision[0])
+        return [{"id": revision[0], "number": revision[0]}]
+
+    monkeypatch.setattr(module.IssueGitHub, "get", fetch)
+    with gh.history_read_scope():
+        assert gh.evidence_rows() == [{"id": 1, "number": 1}]
+        revision[0] = 2
+        assert gh.evidence_rows() == [{"id": 1, "number": 1}]
+    assert gh.evidence_rows() == [{"id": 2, "number": 2}]
+    with gh.history_read_scope():
+        assert gh.evidence_rows() == [{"id": 2, "number": 2}]
+        revision[0] = 3
+        with gh.fresh_reads():
+            assert gh.evidence_rows() == [{"id": 3, "number": 3}]
+            revision[0] = 4
+            assert gh.evidence_rows() == [{"id": 3, "number": 3}]
+        with gh.fresh_reads():
+            assert gh.evidence_rows() == [{"id": 4, "number": 4}]
+    assert calls == [1, 2, 2, 3, 4]
+
+
+@pytest.mark.parametrize(
+    "field", ["session", "status", "generation", "tasks", "reviews"]
+)
+def test_checkpoint_rejects_changes_across_transactions(
+    parent_env: ParentEnv, field: str
+) -> None:
+    state = importlib.import_module("parent.state")
+    store = state.Store(parent_env.root / "checkpoint")
+    with store.locked():
+        store.focus("o/r#1")
+        store.parents["o/r#1"] = record("claude:one")
+        store.save()
+        checkpoint = store.checkpoint()
+    with state.Store(store.directory).locked() as peer:
+        row = peer.parents["o/r#1"]
+        row[field] = {
+            "session": "claude:two",
+            "status": "released",
+            "generation": 2,
+            "tasks": {},
+            "reviews": [],
+        }[field]
+        peer.save()
+    with store.locked():
+        with pytest.raises(state.RegistryConflict):
+            store.revalidate(checkpoint)
+        with pytest.raises(state.RegistryConflict):
+            store.save()
+
+
+def test_checkpoint_accepts_own_save_and_preserves_peer_updates(
+    parent_env: ParentEnv,
+) -> None:
+    state = importlib.import_module("parent.state")
+    store = state.Store(parent_env.root / "checkpoint-peers")
+    with store.locked():
+        store.focus("o/r#1")
+        store.parents["o/r#1"] = record("claude:one")
+        store.save()
+        checkpoint = store.checkpoint()
+    with state.Store(store.directory).locked() as peer:
+        peer.parents["o/r#2"] = record("claude:two")
+        peer.save()
+    with store.locked():
+        store.revalidate(checkpoint)
+        store.parents["o/r#1"]["tasks"]["10"]["evidence"] = "own change"
+        store.save()
+        checkpoint = store.checkpoint()
+    with store.locked():
+        store.revalidate(checkpoint)
+        assert store.parents["o/r#2"] == record("claude:two")

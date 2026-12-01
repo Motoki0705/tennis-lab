@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["verdict", "differences"],
+  "properties": {
+    "verdict": {"enum": ["pass", "fail"]},
+    "differences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "original", "supplemented", "explanation"],
+        "properties": {
+          "kind": {"enum": ["addition", "deletion", "change"]},
+          "original": {"type": "string"},
+          "supplemented": {"type": "string"},
+          "explanation": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  }
+}

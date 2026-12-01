@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
 from collections.abc import Callable
@@ -15,6 +16,7 @@ from src.tennis_scene import installation_assets
 from src.tennis_scene.installation_assets import (
     INSTALLATION_ASSETS,
     PUBLIC_DOCUMENT_LANGUAGES,
+    InstallationAsset,
     PublicDocumentLanguage,
     asset_table,
     public_document_language_from_filename,
@@ -275,7 +277,7 @@ def test_installation_translations_preserve_sections_commands_and_references(
     language = public_document_language_from_filename(filename)
     required = {
         "requirements", "clone-and-sync", "dino-cuda-extension", "required-assets",
-        "preflight", "run-the-sample", "visualize", "rehearse-clean-install",
+        "third-party-acquisition", "drive-quota", "verify-gvhmr-weights", "preflight", "run-the-sample", "visualize", "rehearse-clean-install",
     }
     for text in (english, translated):
         assert_sections(text, required, context=filename)
@@ -464,3 +466,54 @@ def test_markdown_check_requires_tracked_consumers_with_both_tables(
         )
     with pytest.raises(AssertionError, match=re.escape(filename)):
         _assert_markdown_asset_tables(markdown_repo, (filename,))
+
+
+def _asset(filename: str, payload: bytes, *, local: bool = True) -> InstallationAsset:
+    return InstallationAsset(filename, filename, hashlib.sha256(payload).hexdigest(),
+                             "https://upstream.example/weights", "terms", "terms", "terms", local_acquisition=local)
+
+
+def test_local_assets_report_the_whole_selection_and_never_replace_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source, target = tmp_path / "staged", tmp_path / "checkpoints"
+    source.mkdir()
+    (source / "good.pth").write_bytes(b"good")
+    (source / "corrupt.pth").write_bytes(b"incorrect")
+    catalog = (_asset("good.pth", b"good"), _asset("corrupt.pth", b"correct"), _asset("missing.pth", b"new"),
+               _asset("public.pth", b"public", local=False))
+    monkeypatch.setattr(installation_assets, "INSTALLATION_ASSETS", catalog)
+
+    with pytest.raises(ValueError, match="SHA-256 mismatch") as failure:
+        installation_assets.install_local_assets(target, source)
+    assert "missing.pth →" in str(failure.value) and "https://upstream.example/weights" in str(failure.value)
+    assert "#third-party-acquisition" in str(failure.value) and "public.pth" not in str(failure.value)
+    assert not target.exists()
+
+    (source / "corrupt.pth").write_bytes(b"correct")
+    (source / "missing.pth").write_bytes(b"new")
+    copied = installation_assets.install_local_assets(target, source)
+    assert len(copied) == 3 and copied[0]["sha256"] == hashlib.sha256(b"good").hexdigest()
+    inode = (target / "good.pth").stat().st_ino
+    assert inode != (source / "good.pth").stat().st_ino
+    assert installation_assets.install_local_assets(target, None) == []
+    assert (target / "good.pth").stat().st_ino == inode
+
+    (target / "good.pth").write_bytes(b"wrong")
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        installation_assets.install_local_assets(target, source)
+    assert (target / "good.pth").read_bytes() == b"wrong"
+
+
+def test_local_assets_reject_escaping_destination_and_catalog_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source, target = tmp_path / "source", tmp_path / "target"
+    (source / "weights").mkdir(parents=True)
+    target.mkdir()
+    (source / "weights/model.pth").write_bytes(b"model")
+    (target / "weights").symlink_to(source / "weights", target_is_directory=True)
+    monkeypatch.setattr(installation_assets, "INSTALLATION_ASSETS", (_asset("weights/model.pth", b"model"),))
+    with pytest.raises(ValueError, match="escaping destination"):
+        installation_assets.install_local_assets(target, source)
+    monkeypatch.setattr(installation_assets, "INSTALLATION_ASSETS", (_asset("../model.pth", b"model"),))
+    with pytest.raises(ValueError, match="checkpoint-root relative"):
+        installation_assets.install_local_assets(target, source)

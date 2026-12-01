@@ -6,6 +6,13 @@ hierarchy:
   - name: "issue:child"
     color: "FED7AA"
     description: "正式なsub-issueとして直属の親を持つ子issue（.agents/ops/issues/README.md）"
+  - name: "issue:standalone"
+    color: "7DD3FC"
+    description: "親にも子にも属さず、単独の作業単位として扱うIssue（.agents/ops/issues/README.md）"
+
+  - name: "issue:proposal"
+    color: "C4B5FD"
+    description: "未判断を含む改善候補を元親ごとに列挙する改善提案Issue。作業対象ではない（.agents/skills/parent-session/references/finish.md）"
 
 work-type:
   - name: bug
@@ -17,12 +24,26 @@ work-type:
   - name: research
     color: "0E8A16"
     description: "Research task"
+  - name: ablation
+    color: "BFD4F2"
+    description: "Ablation studies that isolate the effects of individual changes"
   - name: documentation
     color: "0075CA"
     description: "Improvements or additions to documentation"
   - name: followup
     color: "C2C7CC"
     description: "既存作業への追補（[追補]）"
+
+gpu-load:
+  - name: light
+    color: "BBF7D0"
+    description: "Issue全体のGPU占有見込みが30分未満。GPU不要な作業を含む"
+  - name: heavy
+    color: "FDBA74"
+    description: "Issue全体のGPU占有見込みが30分以上12時間未満。典型は2〜3時間"
+  - name: super_heavy
+    color: "F87171"
+    description: "Issue全体のGPU占有見込みが12時間以上。一晩から1日規模"
 
 origin:
   - name: ai-proposed
@@ -34,6 +55,9 @@ origin:
   - name: "agent:codex"
     color: "0E8A16"
     description: "Codex が作成"
+  - name: "agent:agy"
+    color: "1D76DB"
+    description: "Antigravity CLI が作成"
 
 area:
   - name: "module: base"
@@ -80,15 +104,18 @@ area:
     description: ""
 
 status:
-  - name: "rewrite:done"
+  - name: parent-evidence
+    color: "EDEDED"
+    description: "親ごとの機械証拠専用容器。作業対象から除外（.agents/ops/parent/README.md）"
+  - name: "supplement:done"
     color: "0E8A16"
-    description: "親issue本文の書き直しが完了"
-  - name: "rewrite:failed"
+    description: "親issue本文の補足追加が完了"
+  - name: "supplement:failed"
     color: "D73A4A"
-    description: "親issue本文の書き直しが失敗し原文で確定"
-  - name: "rewrite:skipped"
+    description: "親issue本文の補足追加が失敗し原文で確定"
+  - name: "supplement:skipped"
     color: "B6B6B6"
-    description: "人間の判断で親issue本文の書き直しを省略"
+    description: "人間の判断で親issue本文の補足追加を省略"
   - name: needs-human
     color: "D93F0B"
     description: "人間の承認が必要"

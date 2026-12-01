@@ -28,6 +28,11 @@ tasks:
   court_side:
     status: active
     module: src/tasks/court_side
+  parent_cli:
+    status: active
+    module: .agents/ops/parent
+    note: >-
+      親セッションCLIの所要時間とCPU時間の計測、Rust化などの高速化の判断材料（#2903）。
   person_tracking:
     status: active
     module: src/tasks/person_tracking
@@ -44,6 +49,11 @@ tasks:
   plcs:
     status: active
     module: src/tasks/plcs
+  review_evaluation:
+    status: active
+    module: .agents/ops/review/evaluation
+    note: >-
+      正式レビューの固定snapshot比較と再利用・復旧の実測。指摘の一致と採否は親が判定する。
   slcs:
     status: active
     module: src/tasks/slcs

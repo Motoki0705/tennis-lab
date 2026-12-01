@@ -1,0 +1,869 @@
+{
+  "code_commit": "94e6429ddac230a2446b9f9bc56b5c012e245604",
+  "clips": 69,
+  "conditions_by_clip_count": {
+    "B1": 10,
+    "B2": 10,
+    "R1": 10,
+    "R2": 10,
+    "S0": 69,
+    "S1": 69,
+    "S2": 69,
+    "S3": 69,
+    "whole_budget_s2": 69,
+    "whole_budget_s3": 69
+  },
+  "s0_saved_placement_mask_and_reason_differences": {
+    "root_valid_differences": 0,
+    "heading_valid_differences": 0,
+    "mesh_valid_differences": 2,
+    "root_reason_differences": 0
+  },
+  "controls_within_measured_clip_budget": {
+    "whole_budget_s2": 69,
+    "whole_budget_s3": 69
+  },
+  "videos_verified": 7,
+  "peak_worker_rss_kib": 3680500,
+  "solver_rotation_steps_within_one_degree_of_pi": {
+    "S0": {
+      "initial_near_pi": 1,
+      "final_near_pi": 0
+    },
+    "S1": {
+      "initial_near_pi": 1,
+      "final_near_pi": 0
+    },
+    "S2": {
+      "initial_near_pi": 1,
+      "final_near_pi": 0
+    },
+    "S3": {
+      "initial_near_pi": 1,
+      "final_near_pi": 0
+    },
+    "whole_budget_s2": {
+      "initial_near_pi": 1,
+      "final_near_pi": 0
+    },
+    "whole_budget_s3": {
+      "initial_near_pi": 1,
+      "final_near_pi": 0
+    }
+  },
+  "orientation_failed_intervals": [
+    {
+      "cohort": "diagnostic",
+      "clip": "clip_064",
+      "condition": "R1",
+      "player": 4,
+      "start_frame": 0,
+      "end_frame": 1252,
+      "body_segment": 0,
+      "status": "rejected",
+      "reason": "SOLVER_FAILED",
+      "message": "Temporal placement failed: The maximum number of function evaluations is exceeded.",
+      "solver": {
+        "method": "whole",
+        "orientation_mode": "final_rotation",
+        "frame_count": 1252,
+        "variable_count": 5008,
+        "joint_support_histogram": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          6,
+          5,
+          13,
+          29,
+          32,
+          71,
+          168,
+          926
+        ],
+        "initial_cost": 22.810330288842316,
+        "final_cost": 2.675184523357624,
+        "nonfinite": false,
+        "solver_settings": {
+          "method": "trf",
+          "tr_solver": "lsmr",
+          "x_scale": "jac",
+          "ftol": 1e-07,
+          "xtol": 1e-07,
+          "gtol": 1e-07
+        },
+        "normalization": {
+          "weight_sum": 9196.008952792125,
+          "triplets": 1250,
+          "position_denominator": 3750,
+          "orientation_denominator": 1250,
+          "position_residual_factor": 1.8553195118363752,
+          "orientation_residual_factor": 1.6067538293872445,
+          "data_sigma_m": 0.1,
+          "position_weight": 0.05,
+          "orientation_weight": 0.05,
+          "root_acceleration_sigma": 10.0,
+          "yaw_acceleration_sigma": 20.0,
+          "fps": 59.94005994005994
+        },
+        "near_pi_threshold_rad": 0.017453292519943295,
+        "initial_rotation": {
+          "near_pi_steps": 0,
+          "step_count": 1251,
+          "z_acceleration_rms_rad_s2": 389.54635734481263,
+          "horizontal_acceleration_rms_rad_s2": 131.64146242369338
+        },
+        "attempts": [
+          {
+            "method": "whole",
+            "windows": [],
+            "final_solve": {
+              "success": false,
+              "status": 0,
+              "message": "The maximum number of function evaluations is exceeded.",
+              "initial_cost": 22.810330288842316,
+              "final_cost": 2.675184523357624,
+              "optimality": 0.0007957662668041099,
+              "nonfinite": false,
+              "nfev": 200,
+              "njev": 200,
+              "max_nfev": 200,
+              "residual_count": 69315,
+              "variable_count": 5008,
+              "frame_count": 1252,
+              "residual_calls": 201,
+              "residual_values": 13932315,
+              "wall_seconds": 32.08788689300127
+            },
+            "final_rotation": {
+              "near_pi_steps": 0,
+              "step_count": 1251,
+              "z_acceleration_rms_rad_s2": 39.925262078369904,
+              "horizontal_acceleration_rms_rad_s2": 130.15268647564918
+            }
+          }
+        ],
+        "work": {
+          "nfev": 200,
+          "njev": 200,
+          "frame_evaluations": 250400,
+          "solve_residual_values": 13932315,
+          "diagnostic_residual_values": 0,
+          "residual_values": 13932315,
+          "wall_seconds": 32.092539906996535
+        }
+      },
+      "validity": {
+        "solver_valid_frames": 0,
+        "root_valid_frames": 0,
+        "heading_valid_frames": 0,
+        "mesh_valid_frames": 0,
+        "speed_rejected_frames": 0
+      }
+    },
+    {
+      "cohort": "diagnostic",
+      "clip": "clip_064",
+      "condition": "R2",
+      "player": 4,
+      "start_frame": 0,
+      "end_frame": 1252,
+      "body_segment": 0,
+      "status": "rejected",
+      "reason": "SOLVER_FAILED",
+      "message": "Temporal placement failed: The maximum number of function evaluations is exceeded.",
+      "solver": {
+        "method": "whole",
+        "orientation_mode": "final_rotation",
+        "frame_count": 1252,
+        "variable_count": 5008,
+        "joint_support_histogram": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          6,
+          5,
+          13,
+          29,
+          32,
+          71,
+          168,
+          926
+        ],
+        "initial_cost": 86.21376996996524,
+        "final_cost": 9.541686043744036,
+        "nonfinite": false,
+        "solver_settings": {
+          "method": "trf",
+          "tr_solver": "lsmr",
+          "x_scale": "jac",
+          "ftol": 1e-07,
+          "xtol": 1e-07,
+          "gtol": 1e-07
+        },
+        "normalization": {
+          "weight_sum": 9196.008952792125,
+          "triplets": 1250,
+          "position_denominator": 3750,
+          "orientation_denominator": 1250,
+          "position_residual_factor": 1.8553195118363752,
+          "orientation_residual_factor": 3.213507658774489,
+          "data_sigma_m": 0.1,
+          "position_weight": 0.05,
+          "orientation_weight": 0.2,
+          "root_acceleration_sigma": 10.0,
+          "yaw_acceleration_sigma": 20.0,
+          "fps": 59.94005994005994
+        },
+        "near_pi_threshold_rad": 0.017453292519943295,
+        "initial_rotation": {
+          "near_pi_steps": 0,
+          "step_count": 1251,
+          "z_acceleration_rms_rad_s2": 389.54635734481263,
+          "horizontal_acceleration_rms_rad_s2": 131.64146242369338
+        },
+        "attempts": [
+          {
+            "method": "whole",
+            "windows": [],
+            "final_solve": {
+              "success": false,
+              "status": 0,
+              "message": "The maximum number of function evaluations is exceeded.",
+              "initial_cost": 86.21376996996524,
+              "final_cost": 9.541686043744036,
+              "optimality": 0.0036973491104702605,
+              "nonfinite": false,
+              "nfev": 200,
+              "njev": 200,
+              "max_nfev": 200,
+              "residual_count": 69315,
+              "variable_count": 5008,
+              "frame_count": 1252,
+              "residual_calls": 201,
+              "residual_values": 13932315,
+              "wall_seconds": 34.17161173999193
+            },
+            "final_rotation": {
+              "near_pi_steps": 0,
+              "step_count": 1251,
+              "z_acceleration_rms_rad_s2": 35.82999254732877,
+              "horizontal_acceleration_rms_rad_s2": 130.11529338754062
+            }
+          }
+        ],
+        "work": {
+          "nfev": 200,
+          "njev": 200,
+          "frame_evaluations": 250400,
+          "solve_residual_values": 13932315,
+          "diagnostic_residual_values": 0,
+          "residual_values": 13932315,
+          "wall_seconds": 34.174861211009556
+        }
+      },
+      "validity": {
+        "solver_valid_frames": 0,
+        "root_valid_frames": 0,
+        "heading_valid_frames": 0,
+        "mesh_valid_frames": 0,
+        "speed_rejected_frames": 0
+      }
+    },
+    {
+      "cohort": "validation",
+      "clip": "clip_012",
+      "condition": "B1",
+      "player": 1,
+      "start_frame": 0,
+      "end_frame": 1016,
+      "body_segment": 0,
+      "status": "rejected",
+      "reason": "SOLVER_FAILED",
+      "message": "Temporal placement failed: The maximum number of function evaluations is exceeded.",
+      "solver": {
+        "method": "whole",
+        "orientation_mode": "off",
+        "frame_count": 1016,
+        "variable_count": 4064,
+        "joint_support_histogram": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          9,
+          22,
+          22,
+          45,
+          57,
+          64,
+          76,
+          166,
+          162,
+          103,
+          289
+        ],
+        "initial_cost": 4.238264431424596,
+        "final_cost": 0.27747175164784244,
+        "nonfinite": false,
+        "solver_settings": {
+          "method": "trf",
+          "tr_solver": "lsmr",
+          "x_scale": "jac",
+          "ftol": 1e-07,
+          "xtol": 1e-07,
+          "gtol": 1e-07
+        },
+        "normalization": {
+          "weight_sum": 4389.005422879818,
+          "triplets": 1014,
+          "position_denominator": 3042,
+          "orientation_denominator": 0,
+          "position_residual_factor": 2.0599408069067238,
+          "orientation_residual_factor": 0.0,
+          "data_sigma_m": 0.1,
+          "position_weight": 0.05,
+          "orientation_weight": 0.0,
+          "root_acceleration_sigma": 10.0,
+          "yaw_acceleration_sigma": 20.0,
+          "fps": 59.94005994005994
+        },
+        "near_pi_threshold_rad": 0.017453292519943295,
+        "initial_rotation": {
+          "near_pi_steps": 0,
+          "step_count": 1015,
+          "z_acceleration_rms_rad_s2": 1867.9557500640435,
+          "horizontal_acceleration_rms_rad_s2": 10.195073750435862
+        },
+        "attempts": [
+          {
+            "method": "whole",
+            "windows": [],
+            "final_solve": {
+              "success": false,
+              "status": 0,
+              "message": "The maximum number of function evaluations is exceeded.",
+              "initial_cost": 4.238264431424596,
+              "final_cost": 0.27747175164784244,
+              "optimality": 6.381752989833905e-05,
+              "nonfinite": false,
+              "nfev": 200,
+              "njev": 200,
+              "max_nfev": 200,
+              "residual_count": 46815,
+              "variable_count": 4064,
+              "frame_count": 1016,
+              "residual_calls": 201,
+              "residual_values": 9409815,
+              "wall_seconds": 9.137463413004298
+            },
+            "final_rotation": {
+              "near_pi_steps": 0,
+              "step_count": 1015,
+              "z_acceleration_rms_rad_s2": 1567.7561118711185,
+              "horizontal_acceleration_rms_rad_s2": 9.95513345130895
+            }
+          }
+        ],
+        "work": {
+          "nfev": 200,
+          "njev": 200,
+          "frame_evaluations": 203200,
+          "solve_residual_values": 9409815,
+          "diagnostic_residual_values": 0,
+          "residual_values": 9409815,
+          "wall_seconds": 9.142979568001465
+        }
+      },
+      "validity": {
+        "solver_valid_frames": 0,
+        "root_valid_frames": 0,
+        "heading_valid_frames": 0,
+        "mesh_valid_frames": 0,
+        "speed_rejected_frames": 0
+      }
+    },
+    {
+      "cohort": "validation",
+      "clip": "clip_012",
+      "condition": "R1",
+      "player": 3,
+      "start_frame": 779,
+      "end_frame": 825,
+      "body_segment": 1,
+      "status": "rejected",
+      "reason": "SOLVER_FAILED",
+      "message": "Temporal placement failed: The maximum number of function evaluations is exceeded.",
+      "solver": {
+        "method": "whole",
+        "orientation_mode": "final_rotation",
+        "frame_count": 46,
+        "variable_count": 184,
+        "joint_support_histogram": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          2,
+          4,
+          1,
+          3,
+          2,
+          3,
+          2,
+          4,
+          6,
+          7,
+          5,
+          5,
+          2
+        ],
+        "initial_cost": 1365.6131022656436,
+        "final_cost": 17.948090298167603,
+        "nonfinite": false,
+        "solver_settings": {
+          "method": "trf",
+          "tr_solver": "lsmr",
+          "x_scale": "jac",
+          "ftol": 1e-07,
+          "xtol": 1e-07,
+          "gtol": 1e-07
+        },
+        "normalization": {
+          "weight_sum": 147.57478311111413,
+          "triplets": 44,
+          "position_denominator": 132,
+          "orientation_denominator": 44,
+          "position_residual_factor": 9.888886224801416,
+          "orientation_residual_factor": 8.56402668581202,
+          "data_sigma_m": 0.1,
+          "position_weight": 0.05,
+          "orientation_weight": 0.05,
+          "root_acceleration_sigma": 10.0,
+          "yaw_acceleration_sigma": 20.0,
+          "fps": 59.94005994005994
+        },
+        "near_pi_threshold_rad": 0.017453292519943295,
+        "initial_rotation": {
+          "near_pi_steps": 0,
+          "step_count": 45,
+          "z_acceleration_rms_rad_s2": 3207.8874446329532,
+          "horizontal_acceleration_rms_rad_s2": 510.0331444436801
+        },
+        "attempts": [
+          {
+            "method": "whole",
+            "windows": [],
+            "final_solve": {
+              "success": false,
+              "status": 0,
+              "message": "The maximum number of function evaluations is exceeded.",
+              "initial_cost": 1365.6131022656436,
+              "final_cost": 17.948090298167603,
+              "optimality": 0.005505498104211526,
+              "nonfinite": false,
+              "nfev": 200,
+              "njev": 200,
+              "max_nfev": 200,
+              "residual_count": 1908,
+              "variable_count": 184,
+              "frame_count": 46,
+              "residual_calls": 201,
+              "residual_values": 383508,
+              "wall_seconds": 1.5676790930010611
+            },
+            "final_rotation": {
+              "near_pi_steps": 0,
+              "step_count": 45,
+              "z_acceleration_rms_rad_s2": 64.17052298694003,
+              "horizontal_acceleration_rms_rad_s2": 361.75813004417074
+            }
+          }
+        ],
+        "work": {
+          "nfev": 200,
+          "njev": 200,
+          "frame_evaluations": 9200,
+          "solve_residual_values": 383508,
+          "diagnostic_residual_values": 0,
+          "residual_values": 383508,
+          "wall_seconds": 1.5688509269966744
+        }
+      },
+      "validity": {
+        "solver_valid_frames": 0,
+        "root_valid_frames": 0,
+        "heading_valid_frames": 0,
+        "mesh_valid_frames": 0,
+        "speed_rejected_frames": 0
+      }
+    },
+    {
+      "cohort": "validation",
+      "clip": "clip_023",
+      "condition": "R2",
+      "player": 4,
+      "start_frame": 82,
+      "end_frame": 1735,
+      "body_segment": 1,
+      "status": "rejected",
+      "reason": "SOLVER_FAILED",
+      "message": "Temporal placement failed: The maximum number of function evaluations is exceeded.",
+      "solver": {
+        "method": "whole",
+        "orientation_mode": "final_rotation",
+        "frame_count": 1653,
+        "variable_count": 6612,
+        "joint_support_histogram": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          2,
+          5,
+          16,
+          17,
+          67,
+          141,
+          249,
+          1156
+        ],
+        "initial_cost": 169.62532970850845,
+        "final_cost": 7.222798926188955,
+        "nonfinite": false,
+        "solver_settings": {
+          "method": "trf",
+          "tr_solver": "lsmr",
+          "x_scale": "jac",
+          "ftol": 1e-07,
+          "xtol": 1e-07,
+          "gtol": 1e-07
+        },
+        "normalization": {
+          "weight_sum": 11831.955571867262,
+          "triplets": 1651,
+          "position_denominator": 4953,
+          "orientation_denominator": 1651,
+          "position_residual_factor": 1.6143592326779754,
+          "orientation_residual_factor": 2.7961522126661604,
+          "data_sigma_m": 0.1,
+          "position_weight": 0.05,
+          "orientation_weight": 0.2,
+          "root_acceleration_sigma": 10.0,
+          "yaw_acceleration_sigma": 20.0,
+          "fps": 59.94005994005994
+        },
+        "near_pi_threshold_rad": 0.017453292519943295,
+        "initial_rotation": {
+          "near_pi_steps": 0,
+          "step_count": 1652,
+          "z_acceleration_rms_rad_s2": 564.6574671525359,
+          "horizontal_acceleration_rms_rad_s2": 126.03867880495602
+        },
+        "attempts": [
+          {
+            "method": "whole",
+            "windows": [],
+            "final_solve": {
+              "success": false,
+              "status": 0,
+              "message": "The maximum number of function evaluations is exceeded.",
+              "initial_cost": 169.62532970850845,
+              "final_cost": 7.222798926188955,
+              "optimality": 0.0007547178226212092,
+              "nonfinite": false,
+              "nfev": 200,
+              "njev": 200,
+              "max_nfev": 200,
+              "residual_count": 91437,
+              "variable_count": 6612,
+              "frame_count": 1653,
+              "residual_calls": 201,
+              "residual_values": 18378837,
+              "wall_seconds": 25.996339185003308
+            },
+            "final_rotation": {
+              "near_pi_steps": 0,
+              "step_count": 1652,
+              "z_acceleration_rms_rad_s2": 16.06269119062692,
+              "horizontal_acceleration_rms_rad_s2": 116.54700194368799
+            }
+          }
+        ],
+        "work": {
+          "nfev": 200,
+          "njev": 200,
+          "frame_evaluations": 330600,
+          "solve_residual_values": 18378837,
+          "diagnostic_residual_values": 0,
+          "residual_values": 18378837,
+          "wall_seconds": 25.999879146009334
+        }
+      },
+      "validity": {
+        "solver_valid_frames": 0,
+        "root_valid_frames": 0,
+        "heading_valid_frames": 0,
+        "mesh_valid_frames": 0,
+        "speed_rejected_frames": 0
+      }
+    },
+    {
+      "cohort": "diagnostic",
+      "clip": "clip_008",
+      "condition": "R1",
+      "player": 4,
+      "start_frame": 0,
+      "end_frame": 626,
+      "body_segment": 0,
+      "status": "rejected",
+      "reason": "SOLVER_FAILED",
+      "message": "Temporal placement failed: The maximum number of function evaluations is exceeded.",
+      "solver": {
+        "method": "whole",
+        "orientation_mode": "final_rotation",
+        "frame_count": 626,
+        "variable_count": 2504,
+        "joint_support_histogram": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1,
+          0,
+          10,
+          11,
+          40,
+          66,
+          74,
+          423
+        ],
+        "initial_cost": 158.311607541634,
+        "final_cost": 2.418321156108697,
+        "nonfinite": false,
+        "solver_settings": {
+          "method": "trf",
+          "tr_solver": "lsmr",
+          "x_scale": "jac",
+          "ftol": 1e-07,
+          "xtol": 1e-07,
+          "gtol": 1e-07
+        },
+        "normalization": {
+          "weight_sum": 3858.2699399359635,
+          "triplets": 624,
+          "position_denominator": 1872,
+          "orientation_denominator": 624,
+          "position_residual_factor": 2.6259195928158627,
+          "orientation_residual_factor": 2.2741130756738266,
+          "data_sigma_m": 0.1,
+          "position_weight": 0.05,
+          "orientation_weight": 0.05,
+          "root_acceleration_sigma": 10.0,
+          "yaw_acceleration_sigma": 20.0,
+          "fps": 59.94005994005994
+        },
+        "near_pi_threshold_rad": 0.017453292519943295,
+        "initial_rotation": {
+          "near_pi_steps": 0,
+          "step_count": 625,
+          "z_acceleration_rms_rad_s2": 1093.290755618783,
+          "horizontal_acceleration_rms_rad_s2": 202.13283607547035
+        },
+        "attempts": [
+          {
+            "method": "whole",
+            "windows": [],
+            "final_solve": {
+              "success": false,
+              "status": 0,
+              "message": "The maximum number of function evaluations is exceeded.",
+              "initial_cost": 158.311607541634,
+              "final_cost": 2.418321156108697,
+              "optimality": 0.006333169645200087,
+              "nonfinite": false,
+              "nfev": 200,
+              "njev": 200,
+              "max_nfev": 200,
+              "residual_count": 34365,
+              "variable_count": 2504,
+              "frame_count": 626,
+              "residual_calls": 201,
+              "residual_values": 6907365,
+              "wall_seconds": 10.370970070987823
+            },
+            "final_rotation": {
+              "near_pi_steps": 0,
+              "step_count": 625,
+              "z_acceleration_rms_rad_s2": 41.66532789421838,
+              "horizontal_acceleration_rms_rad_s2": 120.25424431683324
+            }
+          }
+        ],
+        "work": {
+          "nfev": 200,
+          "njev": 200,
+          "frame_evaluations": 125200,
+          "solve_residual_values": 6907365,
+          "diagnostic_residual_values": 0,
+          "residual_values": 6907365,
+          "wall_seconds": 10.373324871005025
+        }
+      },
+      "validity": {
+        "solver_valid_frames": 0,
+        "root_valid_frames": 0,
+        "heading_valid_frames": 0,
+        "mesh_valid_frames": 0,
+        "speed_rejected_frames": 0
+      }
+    },
+    {
+      "cohort": "diagnostic",
+      "clip": "clip_008",
+      "condition": "R2",
+      "player": 4,
+      "start_frame": 0,
+      "end_frame": 626,
+      "body_segment": 0,
+      "status": "rejected",
+      "reason": "SOLVER_FAILED",
+      "message": "Temporal placement failed: The maximum number of function evaluations is exceeded.",
+      "solver": {
+        "method": "whole",
+        "orientation_mode": "final_rotation",
+        "frame_count": 626,
+        "variable_count": 2504,
+        "joint_support_histogram": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1,
+          0,
+          10,
+          11,
+          40,
+          66,
+          74,
+          423
+        ],
+        "initial_cost": 621.8649924446598,
+        "final_cost": 7.577570277417497,
+        "nonfinite": false,
+        "solver_settings": {
+          "method": "trf",
+          "tr_solver": "lsmr",
+          "x_scale": "jac",
+          "ftol": 1e-07,
+          "xtol": 1e-07,
+          "gtol": 1e-07
+        },
+        "normalization": {
+          "weight_sum": 3858.2699399359635,
+          "triplets": 624,
+          "position_denominator": 1872,
+          "orientation_denominator": 624,
+          "position_residual_factor": 2.6259195928158627,
+          "orientation_residual_factor": 4.548226151347653,
+          "data_sigma_m": 0.1,
+          "position_weight": 0.05,
+          "orientation_weight": 0.2,
+          "root_acceleration_sigma": 10.0,
+          "yaw_acceleration_sigma": 20.0,
+          "fps": 59.94005994005994
+        },
+        "near_pi_threshold_rad": 0.017453292519943295,
+        "initial_rotation": {
+          "near_pi_steps": 0,
+          "step_count": 625,
+          "z_acceleration_rms_rad_s2": 1093.290755618783,
+          "horizontal_acceleration_rms_rad_s2": 202.13283607547035
+        },
+        "attempts": [
+          {
+            "method": "whole",
+            "windows": [],
+            "final_solve": {
+              "success": false,
+              "status": 0,
+              "message": "The maximum number of function evaluations is exceeded.",
+              "initial_cost": 621.8649924446598,
+              "final_cost": 7.577570277417497,
+              "optimality": 0.0017111453097293783,
+              "nonfinite": false,
+              "nfev": 200,
+              "njev": 200,
+              "max_nfev": 200,
+              "residual_count": 34365,
+              "variable_count": 2504,
+              "frame_count": 626,
+              "residual_calls": 201,
+              "residual_values": 6907365,
+              "wall_seconds": 15.472573387000011
+            },
+            "final_rotation": {
+              "near_pi_steps": 0,
+              "step_count": 625,
+              "z_acceleration_rms_rad_s2": 41.552675129609945,
+              "horizontal_acceleration_rms_rad_s2": 110.44050972106892
+            }
+          }
+        ],
+        "work": {
+          "nfev": 200,
+          "njev": 200,
+          "frame_evaluations": 125200,
+          "solve_residual_values": 6907365,
+          "diagnostic_residual_values": 0,
+          "residual_values": 6907365,
+          "wall_seconds": 15.475407263991656
+        }
+      },
+      "validity": {
+        "solver_valid_frames": 0,
+        "root_valid_frames": 0,
+        "heading_valid_frames": 0,
+        "mesh_valid_frames": 0,
+        "speed_rejected_frames": 0
+      }
+    }
+  ],
+  "stage_replay_receipt_sha256": "9baa208e4cb90cf65d537dc207442ed1e966dd50a9c4adb198f86e8940ef6ed4"
+}

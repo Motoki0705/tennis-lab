@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
+import os
 import re
+import selectors
+import shlex
+import shutil
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
 import yaml
 
 from src.utils.training_queue import RETENTION_NS
@@ -74,8 +81,15 @@ def test_cuda_workflow_runs_serial_marker_tests_under_shared_lock() -> None:
     assert "-p scripts.ci_metrics.require_execution" in text
     assert "export TENNIS_RUN_B00_RENDERED_ALIGNMENT_GPU_TEST=1" in text
     assert "export PLAYER_DETECTION_GPU_TEST=1" in text
-    assert workflow[True]["workflow_dispatch"]["inputs"]["target"]["options"] == ["cuda", "local-data"]
-    local = next(step for step in workflow["jobs"]["cuda-tests"]["steps"] if step["name"] == "Run explicit local-data CPU acceptance")
+    assert workflow[True]["workflow_dispatch"]["inputs"]["target"]["options"] == [
+        "cuda",
+        "local-data",
+    ]
+    local = next(
+        step
+        for step in workflow["jobs"]["cuda-tests"]["steps"]
+        if step["name"] == "Run explicit local-data CPU acceptance"
+    )
     assert local["if"] == "inputs.target == 'local-data'"
     assert local["env"]["CUDA_VISIBLE_DEVICES"] == ""
     assert "local_data and not cuda" in local["run"]
@@ -106,6 +120,7 @@ def test_runner_scripts_parse_and_install_security_boundaries() -> None:
         SCRIPTS / "install_self_hosted_runner.sh",
         SCRIPTS / "install_queue_bundle.sh",
         SCRIPTS / "wsl_keepalive.sh",
+        SCRIPTS / "mount_assets.sh",
     ]
     for script in bash_scripts:
         subprocess.run(["bash", "-n", str(script)], check=True)
@@ -117,7 +132,11 @@ def test_runner_scripts_parse_and_install_security_boundaries() -> None:
     assert "InaccessiblePaths=$inaccessible_paths" in installer
     assert "InaccessiblePaths=/mnt\n" not in installer
     assert 'mountpoint --quiet "$asset_dir"' in installer
-    assert "mount --options remount,bind,ro" in installer
+    assets = (SCRIPTS / "mount_assets.sh").read_text()
+    assert "mount --options remount,bind,ro" in assets
+    assert '"$SCRIPT_DIR/asset_sources.py"' in installer
+    assert '"$TOOL_ROOT/bin/asset_paths.conf"' in installer
+    assert "Requires=tennis-data-mount.service" in installer
     assert "TRAINING_QUEUE_LOCK_FILE=" in installer
     for suffix in (".gate", ".slot-0", ".slot-1"):
         assert f'"${{GPU_LOCK_FILE}}{suffix}"' in installer
@@ -134,6 +153,11 @@ def test_runner_scripts_parse_and_install_security_boundaries() -> None:
     assert "TimeoutStopSec=infinity" in installer
     assert "sha256sum --check --status" in installer
     assert 'bash "$SCRIPT_DIR/install_queue_bundle.sh" "$TOOL_ROOT/bin"' in installer
+    assert 'readonly CAPACITY_STATE_DIR="/run/tennis-lab-d-capacity"' in installer
+    assert "d $CAPACITY_STATE_DIR 0755 $watchdog_uid root -" in installer
+    assert 'systemd-tmpfiles --create "$CAPACITY_TMPFILES"' in installer
+    assert "Environment=TRAINING_QUEUE_CAPACITY_STATUS_FILE=$CAPACITY_STATE_DIR/status.json" in installer
+    assert "ReadOnlyPaths=$STATE_ROOT/assets -$CAPACITY_STATE_DIR" in installer
 
     enqueue = (SCRIPTS / "enqueue_training.sh").read_text(encoding="utf-8")
     assert 'TRAINING_QUEUE_DIR="$STATE_ROOT/training-queue"' in enqueue
@@ -145,6 +169,93 @@ def test_runner_scripts_parse_and_install_security_boundaries() -> None:
     assert 'queue_args+=(--issue "$TRAINING_ISSUE")' in enqueue
     assert '--resource "$TRAINING_RESOURCE"' in enqueue
     assert "- Logical GPU resource: \`$TRAINING_RESOURCE\`" in enqueue
+
+
+def test_runner_asset_sources_stay_on_configured_mirror_after_d_switch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
+    Config = importlib.import_module("storage_tier.layout").Config
+
+    from scripts.github_actions.asset_sources import asset_sources
+
+    repo, mount = tmp_path / "D/repo", tmp_path / "configured E"
+    repo.mkdir(parents=True)
+    config_file = tmp_path / "storage.toml"
+    config_file.write_text(
+        f"mirror_mount = {json.dumps(str(mount))}\ndataset_containers=[]\ndataset_units=[]\n"
+    )
+    mount.mkdir()
+    config = Config.load(repo, config_file)
+    for name in ("data", "ckpt"):
+        (config.mirror / name).mkdir(parents=True)
+        (repo / name).symlink_to(config.mirror / name, target_is_directory=True)
+    before = asset_sources(config)
+    for name in ("data", "ckpt"):
+        (repo / name).unlink()
+        (repo / name).mkdir()
+    (repo / "data/d-only").write_bytes(b"not yet mirrored")
+    after = asset_sources(config)
+    assert before == after
+    assert after["SOURCE_DATA"] == str(config.mirror / "data")
+    assert after["SOURCE_CKPT"] == str(config.mirror / "ckpt")
+    assert not (Path(after["SOURCE_DATA"]) / "d-only").exists()
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [None, "root", "device", "writable", "renumbered", "source-root", "unmounted"],
+)
+def test_assets_runtime_checks_filesystem_root_instead_of_source_path(
+    tmp_path: Path,
+    invalid: str | None,
+) -> None:
+    runtime = tmp_path / "mount_assets.sh"
+    shutil.copyfile(SCRIPTS / "mount_assets.sh", runtime)
+    values = {
+        "TARGET_ROOT": str(tmp_path / "assets"),
+        "MIRROR_MOUNT": "/mnt/authoritative",
+    }
+    for name in ("DATA", "CKPT"):
+        values.update(
+            {
+                f"SOURCE_{name}": f"/mnt/authoritative/repo/{name.lower()}",
+            }
+        )
+    (tmp_path / "asset_paths.conf").write_text(
+        "".join(f"{k}={shlex.quote(v)}\n" for k, v in values.items())
+    )
+    binary = tmp_path / "bin"
+    binary.mkdir()
+    (binary / "mountpoint").write_text(
+        "#!/bin/sh\n"
+        + (
+            '[ "$2" != "/mnt/authoritative" ]\n'
+            if invalid == "unmounted"
+            else "exit 0\n"
+        )
+    )
+    (binary / "mountpoint").chmod(0o755)
+    finder = binary / "findmnt"
+    finder.write_text(
+        "#!/usr/bin/env python3\nimport json,sys\nname=sys.argv[-1].rsplit('/',1)[-1]\n"
+        + f"invalid={invalid!r}\n"
+        + "source=sys.argv[-1].startswith('/mnt/authoritative/')\n"
+        + "root='/volume' if invalid=='source-root' else ''\ndevice='8:99' if invalid=='renumbered' else '8:48'\n"
+        + "value={'fsroot':root or '/','target':'/mnt/authoritative','maj:min':device} if source else {'fsroot':'/wrong' if invalid=='root' else root+'/repo/'+name,'maj:min':'8:64' if invalid=='device' else device,'options':'rw' if invalid=='writable' else 'ro,noatime'}\n"
+        + "print(json.dumps({'filesystems':[value]}))\n"
+    )
+    finder.chmod(0o755)
+    result = subprocess.run(
+        ["bash", str(runtime), "start"],
+        env={**os.environ, "PATH": f"{binary}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == (
+        1 if invalid in {"root", "device", "writable", "unmounted"} else 0
+    ), result.stderr
 
 
 def test_installed_queue_runs_outside_repository_with_system_python_only(
@@ -266,3 +377,94 @@ def test_installed_queue_runs_outside_repository_with_system_python_only(
                 if path.is_dir():
                     path.chmod(0o755)
             binary_directory.chmod(0o755)
+
+
+def test_installed_ci_queue_holds_job_until_fresh_watchdog_verdict(
+    tmp_path: Path,
+) -> None:
+    bin_dir = tmp_path / "installed"
+    subprocess.run(
+        ["bash", str(SCRIPTS / "install_queue_bundle.sh"), str(bin_dir)], check=True
+    )
+    queue = tmp_path / "queue"
+    status = tmp_path / "watchdog-status.json"
+    done = tmp_path / "payload"
+    environment = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(tmp_path),
+        "TRAINING_QUEUE_DIR": str(queue),
+        "TRAINING_QUEUE_LOCK_FILE": str(tmp_path / "gpu.lock"),
+        "TRAINING_QUEUE_CAPACITY_STATUS_FILE": str(status),
+        "GIT_CEILING_DIRECTORIES": str(tmp_path.parent),
+    }
+    command = ["bash", str(bin_dir / "training_queue.sh")]
+    result = subprocess.run(
+        [*command, "add", f"touch {shlex.quote(str(done))}"],
+        cwd=tmp_path,
+        env=environment,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    job = result.stdout.strip().removeprefix("queued: ")
+    worker = subprocess.Popen(
+        [*command, "serve", "--idle-timeout", "0"],
+        cwd=tmp_path,
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert worker.stderr is not None
+        with selectors.DefaultSelector() as selector:
+            selector.register(worker.stderr, selectors.EVENT_READ)
+            assert selector.select(timeout=5)
+            assert "D: watchdog status is missing" in worker.stderr.readline()
+        assert (queue / "jobs" / job).is_file()
+        assert not done.exists()
+
+        def publish(available: int, age_seconds: int, decision: str) -> None:
+            temporary = status.with_suffix(".tmp")
+            temporary.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 2,
+                        "measured_at_ns": time.time_ns() - age_seconds * 10**9,
+                        "boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+                        "boottime_ns": time.clock_gettime_ns(time.CLOCK_BOOTTIME)
+                        - age_seconds * 10**9,
+                        "available_bytes": available,
+                        "threshold_bytes": 21_474_836_480,
+                        "decision": decision,
+                        "error": None,
+                    }
+                )
+            )
+            temporary.replace(status)
+
+        for available, age, decision, diagnostic in [
+            (21_474_836_480, 91, "allow", "older than 90 seconds"),
+            (21_474_836_479, 0, "blocked", "below the"),
+        ]:
+            publish(available, age, decision)
+            verdict = subprocess.run(
+                ["python3", "-I", "-S", str(bin_dir / "d_capacity.py"), "--state-file", str(status)],
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=5,
+            )
+            assert verdict.returncode == 75
+            assert diagnostic in verdict.stderr
+            assert (queue / "jobs" / job).is_file()
+            assert not done.exists()
+        publish(21_474_836_480, 0, "allow")
+        stdout, stderr = worker.communicate(timeout=8)
+    finally:
+        if worker.poll() is None:
+            worker.terminate()
+            worker.communicate(timeout=8)
+    assert worker.returncode == 0, (stdout, stderr)
+    assert done.is_file() and (queue / "done" / job).is_file()

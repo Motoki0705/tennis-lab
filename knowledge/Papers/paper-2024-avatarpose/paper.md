@@ -1,8 +1,7 @@
 ---
 id: paper-2024-avatarpose
 type: paper
-title: 'AvatarPose: Avatar-guided 3D Pose Estimation of Close Human Interaction from
-  Sparse Multi-view Videos'
+title: 'AvatarPose: Avatar-guided 3D Pose Estimation of Close Human Interaction from Sparse Multi-view Videos'
 year: 2024
 authors:
 - Feichi Lu
@@ -14,6 +13,9 @@ tasks:
 - person_tracking
 - player_association
 source: https://eth-ait.github.io/AvatarPose/assets/paper.pdf
+summary: 人物ごとに再構成したアバターを使い、疎な複数視点動画から近接する複数人物の3D姿勢を改善する研究。
+reason: '#1739（人物対応・姿勢復元・追跡を3D主体で行う新経路）の設計に向けた先行研究調査（PR #1737）で、人物別モデルによる姿勢改善の参考として比較したため。'
+external_ids: {}
 ---
 
 # AvatarPose: Avatar-guided 3D Pose Estimation of Close Human Interaction from Sparse Multi-view Videos

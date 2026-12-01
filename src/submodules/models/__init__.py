@@ -8,7 +8,12 @@ Each model exposes ``load()`` / ``unload()`` / ``predict(request) -> result``:
 - :class:`GvhmrMeshRecovery` — keypoints + boxes + features -> SMPL-X params
 """
 
+from src.submodules.models._base.crops import iter_frame_person_crops
 from src.submodules.models._base.inference_model import BaseInferenceModel
+from src.submodules.models.dino.architecture import (
+    dino_batch_item_requirements,
+    dino_source_assets,
+)
 from src.submodules.models.dino.extension import validate_dino_extension
 from src.submodules.models.dino.person_detector import (
     DinoPersonDetector,
@@ -26,6 +31,12 @@ from src.submodules.models.hmr2.feature_extractor import (
     Hmr2FeatureExtractor,
     ImageFeatureRequest,
     ImageFeatureResult,
+)
+from src.submodules.models.rfdetr.person_detector import RFDetrPersonDetector
+from src.submodules.models.rtmpose.pose2d import (
+    RTMPoseBoxSequenceRequest,
+    RTMPoseXPose2D,
+    iter_rtmpose_crops,
 )
 from src.submodules.models.tracker.common import (
     TrackRequest,
@@ -53,14 +64,20 @@ __all__ = [
     "PersonDetectionResult",
     "Pose2DFrameSequenceRequest",
     "Pose2DRequest",
-    "Pose2DFrameSequenceRequest",
     "Pose2DResult",
+    "RFDetrPersonDetector",
+    "RTMPoseBoxSequenceRequest",
+    "RTMPoseXPose2D",
     "SmplCoco17Reconstructor",
     "SmplVertexReconstructor",
     "TrackRequest",
     "TrackResult",
     "ViTPosePose2D",
+    "dino_batch_item_requirements",
+    "dino_source_assets",
     "filter_detections_by_footpoint",
+    "iter_frame_person_crops",
+    "iter_rtmpose_crops",
     "select_and_complete_tracks",
     "validate_dino_extension",
 ]

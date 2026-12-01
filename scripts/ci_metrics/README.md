@@ -20,7 +20,7 @@ paths), `paths` (repository-relative shell patterns for dependencies), `reason`
 and `owner` (nonempty strings). Overlapping files, missing files, unknown fields,
 missing owners/reasons and invalid patterns fail planning. Files follow the
 pytest discovery patterns in `pyproject.toml`. Unregistered files always run;
-an exception covers every collected case in that file, including new cases.
+an exception covers ordinary cases in that file, including new cases. The `system_deps` runtime overrides deferral only for marked cases (see below).
 For a suite with nonempty `paths`, changing its own test file also requests it.
 An empty `paths` array explicitly defers the suite on ordinary path-selected PRs,
 including changes to its own test file. This is used for the user-approved whole-repository
@@ -58,6 +58,28 @@ do not establish suite success. Missing/expired/incompatible evidence and API
 errors remain **unknown**, with a reason. Coverage artifacts are kept for 90 days;
 no success index is committed to the repository.
 
+## Pre-push convention tests
+
+After committing, run the convention tests for your changes from the worktree root.
+
+```bash
+.venv/bin/python -m scripts.ci_metrics.prepush
+.venv/bin/python -m scripts.ci_metrics.prepush --list src/tennis_scene/installation.py docs/installation/README.ja.md
+```
+
+The default input is the committed `origin/main...HEAD` diff. Use `--base REF` for
+another comparison base, or pass repository-relative paths directly. Renames are
+checked at both paths. The selector uses registered convention test dependencies
+and [local rules](prepush.py) for architecture, configuration, setup documentation,
+and reproduction checks. It prints the HEAD, comparison base or input paths,
+the reason for each suite's selection, and the pytest exit code and duration.
+Use `--list` to preview the selection. Pytest uses the
+[shared local job resource budget](../../.agents/ops/parent/README.md#ローカルjobの資源枠).
+
+If a convention test omitted from the selection fails in PR CI, record it as a
+selection rule defect in the PR. Include the failed node ID, CI run and attempt
+URL, and selection output for that HEAD.
+
 ## Optional test runtimes
 
 The `player-publication` lane initializes pinned `third_party/DINO` and runs
@@ -76,6 +98,52 @@ typed configuration contracts use the normal CPU selection.
 
 Manual GPU and `local_data and not cuda` acceptance are documented in the
 [local runner instructions](../github_actions/README.md#使い方).
+
+## Pinned system runtimes
+
+Tests that execute real ffmpeg/rclone carry `system_deps`. A run of the ordinary
+CPU suite requires one dedicated **System dependency tests** job in addition to
+the ordinary CPU shards. [Knowledge records-only PRs](../../.agents/ops/lib/README.md#ナレッジ記録専用prのci)
+use the Knowledge library checks before merge. These marked cases run with the CPU suite, including in files
+whose ordinary cases are path-deferred. Only marked cases move to that job;
+unmarked neighbours keep the file registry policy. Two Drive configuration-refusal
+cases use a local configuration fixture and need no rclone. The runtime job is
+included in the required `Python` aggregate. Runtime preparation failure, missing
+or duplicate observations, unexpected routing, skip and xfail fail acceptance.
+The complete partition and artifact contract is in [sharding](sharding.md#evidence-and-failure-semantics).
+
+Ordinary shards never invoke the system installer or apt. Browser-enabled requests
+use `npm ci` and `playwright install chromium --only-shell` without `--with-deps`;
+they use the hosted runner's existing shared libraries. Download or browser launch
+failure is explicit (`CI_REQUIRE_BROWSER=1`), with no package-manager fallback.
+Ubuntu archive unavailability therefore does not gate preparation; GitHub/PyPI/npm
+and the Playwright CDN remain external dependencies. The dedicated job needs none
+of the browser/DINO preparation.
+
+[`system-deps.json`](system-deps.json) is the only version/URL/SHA-256 registry.
+The installer always uses its pins, even when the host has another version:
+
+- ffmpeg: the [FFmpeg-Builds monthly GPL static Linux x86-64 release](https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-10-31-12-59), n8.1.3, including libx264. This is the project formerly under BtbN, now redirected to FFmpeg-Builds. Monthly assets are retained for two years; refresh before October 2028.
+- rclone: [official v1.76.0](https://downloads.rclone.org/v1.76.0/), with the signed SHA256SUMS and release public key stored alongside the manifest. Each preparation verifies that signature in an isolated GPG keyring against the pinned fingerprint, then matches the archive pin against the signed entry. No keyserver or runtime checksum discovery is used; see [upstream signing](https://rclone.org/release_signing/).
+
+Each download has a 15-second connection limit, a 180-second total curl limit and
+no retry. SHA-256 is checked before extracting or executing a binary, including
+archives already present in `.ci-system-deps-cache`. The CI job starts with a cold
+archive directory; local reuse is optional. Bad cached bytes fail rather than
+triggering a different download. Only the named binary member is extracted;
+versions and the libx264 encoder are checked before publishing `bin` to `GITHUB_PATH`.
+There is no sudo/apt, alternate supplier or host-binary fallback. The Actions
+preparation step has an eight-minute limit.
+
+Owner: `Motoki0705`. Updating pins requires checking the upstream release/digest,
+verifying the rclone signature/fingerprint, replacing its signed sums if needed,
+and rerunning all real-binary cases plus installer/routing fault tests and CI.
+Do not update a checksum automatically after a mismatch. For local preparation:
+
+```bash
+bash scripts/ci_metrics/install_system_deps.sh
+export PATH="$PWD/.ci-system-deps/bin:$PATH"
+```
 
 ## Test growth and cost warnings
 
@@ -111,6 +179,15 @@ contained in case setup and is never added to test phase totals. Missing call
 phases on setup skips remain unmeasured, with status shown. Profile comparison
 uses the exact scheduling profile fingerprint; missing or mismatched profiles
 show a reason, and new files are labelled unmeasured in the profile.
+
+The same report shows the scheduling profile's source run, commit, case count
+and split file count. It compares the request with the measured file and split
+case inventories, and gives the case count change on full requests. The
+ordinary shard table pairs the recorded estimates with summed setup, call and
+teardown seconds and reports min, max, mean and max/mean for both. The system
+runtime job is outside this balance calculation. Rising unmeasured rates or
+persistent measured imbalance are reasons to review a candidate using the
+[profile refresh command](sharding.md#regenerate-measured-weights).
 
 The `cpu-test-coverage-<run>-<attempt>` artifact also keeps `growth.json`
 (schema 1, complete requested inventory/details/results/fixture costs and run
@@ -272,4 +349,7 @@ The implementation uses [pytest hooks](https://docs.pytest.org/en/stable/referen
 [Actions attempt APIs](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run-attempt),
 and [`setup-uv` cache outputs](https://github.com/astral-sh/setup-uv#outputs).
 
-Regenerate scheduling weights from a run's latest complete shard artifacts with the [`profile` command](sharding.md#regenerate-measured-weights). Valid mixed attempts retain their provenance; failed cases remain visible and incomplete observations are rejected.
+Refresh scheduling weights from audited successful main CI with the
+[`update-profile` command](sharding.md#regenerate-measured-weights). The same
+guide describes the diagnostic `profile` command and the matched Actions
+comparison.

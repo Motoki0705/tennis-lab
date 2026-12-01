@@ -14,6 +14,9 @@ tasks:
 - person_tracking
 - player_association
 source: https://www.cs.cmu.edu/~ILIM/projects/IM/TesseTrack/
+summary: 空間と時間の人物記述子を学習し、複数人物の3D関節姿勢の推定と時間方向の追跡を一体で学習する研究。
+reason: '#1739（人物対応・姿勢復元・追跡を3D主体で行う新経路）の設計に向けた先行研究調査（PR #1737）で、姿勢推定と追跡を共同学習する方式の参考として比較したため。'
+external_ids: {}
 ---
 
 # TesseTrack: End-to-End Learnable Multi-Person Articulated 3D Pose Tracking

@@ -1,0 +1,125 @@
+"""Verify board references when writing a parent agreement or notification."""
+
+from __future__ import annotations
+
+import os
+import re
+import sqlite3
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from board.storage import Store
+
+    from .session import ParentSession
+
+BOARD_REF = re.compile(r"board:([0-9a-f]{32})")
+BOARD_SOURCE_LINE = re.compile(r"^\s*(?:出典[\s:：]+)?board:", re.MULTILINE)
+
+
+def board_question_ref(value: str) -> bool:
+    return BOARD_REF.fullmatch(value) is not None
+
+
+def _store(session: ParentSession) -> Store:
+    from board.parent_bells import shared_registry
+    from board.storage import Store, directory
+
+    if not shared_registry(os.environ, session.store):
+        raise ValueError("board references require the shared parent registry")
+    return Store(directory(os.environ))
+
+
+def _human_post(
+    connection: sqlite3.Connection, target: tuple[str, int], source: str, quote: str
+) -> str | None:
+    from board.records import human_question, post_row
+
+    post = post_row(connection, source.removeprefix("board:"))
+    if post["sender_assignment_id"] is not None or post["sender_name"] != "human":
+        raise ValueError("board confirmation requires a post sent by human")
+    if post["body"] != quote:
+        raise ValueError("board confirmation quote differs from the saved post")
+    if (
+        connection.execute(
+            "SELECT 1 FROM recipients WHERE post_id=? AND repo=? AND parent=?",
+            (post["id"], *target),
+        ).fetchone()
+        is None
+    ):
+        raise ValueError("board confirmation was not addressed to this parent")
+    root = post["thread_id"]
+    question = human_question(connection, root)
+    if question is None:
+        return None
+    if (question.repo, question.parent) != target or question.answer_id != post["id"]:
+        raise ValueError("board confirmation does not answer this parent's question")
+    return root
+
+
+def verify_confirmation(session: ParentSession, confirmation: str) -> bool:
+    """Return whether the original string contains a verified board citation."""
+    quote, _, source = confirmation.rpartition("\n出典 ")
+    if not board_question_ref(source) or not quote:
+        if BOARD_SOURCE_LINE.search(confirmation) or BOARD_REF.search(confirmation):
+            raise ValueError(
+                "board confirmation requires the original quote and a final '出典 board:POST_ID' line"
+            )
+        return False
+    with _store(session).read() as connection:
+        _human_post(
+            connection, (session.gh.repo.casefold(), session.parent), source, quote
+        )
+    return True
+
+
+def verify_notification(session: ParentSession, spec: dict[str, Any]) -> None:
+    questions = {
+        ref.removeprefix("board:")
+        for ref in spec["resolves"]
+        if board_question_ref(ref)
+    }
+    answers = []
+    for answer in spec["details"].get("answers", []):
+        source = answer["source"]
+        if board_question_ref(source):
+            answers.append(answer)
+        elif source.strip().startswith("board:") or BOARD_REF.search(source):
+            raise ValueError("board answer source must use board:POST_ID")
+    if not questions and not answers:
+        return
+    from board.records import human_question, post_row
+
+    target = (session.gh.repo.casefold(), session.parent)
+    with _store(session).read() as connection:
+        answered_by_human = set()
+        for post_id in questions:
+            question = human_question(connection, post_id)
+            if (
+                question is None
+                or (question.repo, question.parent) != target
+                or question.answer_id is None
+            ):
+                raise ValueError(
+                    "resolves requires an answered board question from this parent"
+                )
+            answer_post = post_row(connection, question.answer_id)
+            if answer_post["sender_assignment_id"] is None:
+                answered_by_human.add(post_id)
+        cited = {
+            root
+            for answer in answers
+            if (
+                root := _human_post(
+                    connection, target, answer["source"], answer["quote"]
+                )
+            )
+            is not None
+        }
+        if questions and cited - questions:
+            raise ValueError(
+                "board confirmation does not match a target question in resolves"
+            )
+        if spec["kind"] == "agreement" and answered_by_human - cited:
+            raise ValueError(
+                "resolves requires the saved human answer and quote for each board question"
+            )

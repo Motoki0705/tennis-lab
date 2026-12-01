@@ -19,6 +19,10 @@ tasks:
 - person_tracking
 - player_association
 source: https://arxiv.org/abs/2508.21060
+summary: 複数視点の映像と深度から任意の点の3D軌跡を視点をまたいで追跡する、データ駆動の手法。
+reason: '#1739（人物対応・姿勢復元・追跡を3D主体で行う新経路）の設計に向けた先行研究調査（PR #1737）で、任意点の3D時間対応の参考として比較したため。'
+external_ids:
+  arxiv: '2508.21060'
 ---
 
 # Multi-View 3D Point Tracking

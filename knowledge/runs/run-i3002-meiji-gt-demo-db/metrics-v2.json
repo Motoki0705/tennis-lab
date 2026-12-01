@@ -1,0 +1,828 @@
+{
+  "all_cells": {
+    "high": {
+      "bounds": 505,
+      "exact": 428,
+      "reference": 284,
+      "unavailable": 429
+    },
+    "v1": {
+      "bounds": 507,
+      "exact": 321,
+      "reference": 395,
+      "unavailable": 423
+    },
+    "v2": {
+      "bounds": 349,
+      "exact": 321,
+      "reference": 553,
+      "unavailable": 423
+    }
+  },
+  "by_metric": {
+    "conditional.landing_geometry_out_rate": {
+      "high": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 284,
+        "unavailable": 4
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 284,
+        "unavailable": 4
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 284,
+        "unavailable": 4
+      }
+    },
+    "conditional.landing_out_rate": {
+      "high": {
+        "bounds": 284,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "v1": {
+        "bounds": 284,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "v2": {
+        "bounds": 176,
+        "exact": 0,
+        "reference": 108,
+        "unavailable": 4
+      }
+    },
+    "conditional.landing_point_win_rate": {
+      "high": {
+        "bounds": 0,
+        "exact": 71,
+        "reference": 0,
+        "unavailable": 1
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 62,
+        "reference": 9,
+        "unavailable": 1
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 62,
+        "reference": 9,
+        "unavailable": 1
+      }
+    },
+    "conditional.point_win_rate": {
+      "high": {
+        "bounds": 0,
+        "exact": 121,
+        "reference": 0,
+        "unavailable": 23
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 110,
+        "reference": 11,
+        "unavailable": 23
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 110,
+        "reference": 11,
+        "unavailable": 23
+      }
+    },
+    "conditional.shot_error_rate": {
+      "high": {
+        "bounds": 181,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 299
+      },
+      "v1": {
+        "bounds": 183,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 297
+      },
+      "v2": {
+        "bounds": 135,
+        "exact": 0,
+        "reference": 48,
+        "unavailable": 297
+      }
+    },
+    "game.return_win_rate": {
+      "high": {
+        "bounds": 0,
+        "exact": 3,
+        "reference": 0,
+        "unavailable": 1
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 3,
+        "reference": 0,
+        "unavailable": 1
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 3,
+        "reference": 0,
+        "unavailable": 1
+      }
+    },
+    "game.service_win_rate": {
+      "high": {
+        "bounds": 0,
+        "exact": 3,
+        "reference": 0,
+        "unavailable": 1
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 3,
+        "reference": 0,
+        "unavailable": 1
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 3,
+        "reference": 0,
+        "unavailable": 1
+      }
+    },
+    "point.forced_error_count": {
+      "high": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      }
+    },
+    "point.played_count": {
+      "high": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "point.terminal_cause_count": {
+      "high": {
+        "bounds": 0,
+        "exact": 28,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 28,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 28,
+        "unavailable": 0
+      }
+    },
+    "point.unforced_error_count": {
+      "high": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      }
+    },
+    "point.win_rate": {
+      "high": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "rally.completed_shot_count": {
+      "high": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 0,
+        "unavailable": 37
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 2,
+        "unavailable": 35
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 2,
+        "unavailable": 35
+      }
+    },
+    "rally.contact_count": {
+      "high": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 0,
+        "unavailable": 37
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 2,
+        "unavailable": 35
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 2,
+        "unavailable": 35
+      }
+    },
+    "return.in_play_rate": {
+      "high": {
+        "bounds": 4,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "v1": {
+        "bounds": 4,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "v2": {
+        "bounds": 4,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 4
+      }
+    },
+    "return.point_win_rate": {
+      "high": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 4
+      }
+    },
+    "score.break_point_conversion_rate": {
+      "high": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "score.break_point_saved_rate": {
+      "high": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "score.game_point_conversion_rate": {
+      "high": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "score.match_point_conversion_rate": {
+      "high": {
+        "bounds": 0,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 2
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 2
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 2
+      }
+    },
+    "serve.ace_count": {
+      "high": {
+        "bounds": 0,
+        "exact": 8,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 2,
+        "reference": 6,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 2,
+        "reference": 6,
+        "unavailable": 0
+      }
+    },
+    "serve.ace_rate": {
+      "high": {
+        "bounds": 6,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 6,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 6,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "serve.double_fault_count": {
+      "high": {
+        "bounds": 0,
+        "exact": 8,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 2,
+        "reference": 6,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 2,
+        "reference": 6,
+        "unavailable": 0
+      }
+    },
+    "serve.double_fault_rate": {
+      "high": {
+        "bounds": 6,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 6,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 6,
+        "exact": 2,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "serve.first_in_rate": {
+      "high": {
+        "bounds": 8,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 8,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 7,
+        "exact": 0,
+        "reference": 1,
+        "unavailable": 0
+      }
+    },
+    "serve.first_point_win_rate": {
+      "high": {
+        "bounds": 8,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 8,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 7,
+        "exact": 0,
+        "reference": 1,
+        "unavailable": 0
+      }
+    },
+    "serve.point_win_rate": {
+      "high": {
+        "bounds": 0,
+        "exact": 8,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 8,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 8,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "serve.second_point_win_rate": {
+      "high": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 0,
+        "unavailable": 4
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 1,
+        "reference": 3,
+        "unavailable": 4
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 1,
+        "reference": 3,
+        "unavailable": 4
+      }
+    },
+    "shot.count": {
+      "high": {
+        "bounds": 0,
+        "exact": 8,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 4,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 4,
+        "reference": 4,
+        "unavailable": 0
+      }
+    },
+    "shot.terminal_error_rate": {
+      "high": {
+        "bounds": 8,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 8,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 8,
+        "exact": 0,
+        "reference": 0,
+        "unavailable": 0
+      }
+    },
+    "shot.type_share": {
+      "high": {
+        "bounds": 0,
+        "exact": 64,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 32,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 32,
+        "reference": 32,
+        "unavailable": 0
+      }
+    },
+    "shot.unreturned_point_count": {
+      "high": {
+        "bounds": 0,
+        "exact": 8,
+        "reference": 0,
+        "unavailable": 0
+      },
+      "v1": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 8,
+        "unavailable": 0
+      },
+      "v2": {
+        "bounds": 0,
+        "exact": 0,
+        "reference": 8,
+        "unavailable": 0
+      }
+    }
+  },
+  "clip_count": 69,
+  "clips_by_split": {
+    "test": 11,
+    "train": 47,
+    "val": 11
+  },
+  "generation": {
+    "high": "fa4193ca201ed4534d979ca7b91515e53ec015285b374b3b4877ba2471d06c6f",
+    "v1": "4fb87ffd6d05ba5bbda7fb95fbc85ce8042319d7ec23ecbdf758a3344760d0c9",
+    "v2": "2b502e2fa0f362f43e8aaf752de3c3efe8e2a3bbf2eb4c753b116a7217e27483"
+  },
+  "geometry_line_call_comparison": {
+    "by_source": {
+      "manual_confirmed": {
+        "agreement": 0,
+        "disagreement": 0,
+        "in_out_disagreement": 0
+      },
+      "outcome_gt": {
+        "agreement": 86,
+        "disagreement": 1,
+        "in_out_disagreement": 1
+      }
+    },
+    "disagreements": [
+      {
+        "ball_event_id": 600,
+        "canonical_ball_event_id": 600,
+        "clip_id": "video_000/clip_041",
+        "frame": 703,
+        "geometry_result": "in",
+        "outcome_gt_confidence": "low",
+        "outcome_gt_label_id": 42,
+        "reference_result": "out_wide",
+        "reference_route": "outcome_gt_terminal_cause",
+        "reference_source": "ai_draft",
+        "serve_attempt_id": null,
+        "shot_geometry_ids": [
+          211
+        ],
+        "source_event_id": "e015"
+      }
+    ]
+  },
+  "v1_to_v2_estimate_kind": {
+    "conditional.landing_out_rate": {
+      "bounds_to_reference": 108
+    },
+    "conditional.shot_error_rate": {
+      "bounds_to_reference": 48
+    },
+    "serve.first_in_rate": {
+      "bounds_to_reference": 1
+    },
+    "serve.first_point_win_rate": {
+      "bounds_to_reference": 1
+    }
+  },
+  "v2_cells_using_geometry": {
+    "conditional.landing_out_rate": {
+      "bounds": 176,
+      "exact": 0,
+      "reference": 108,
+      "unavailable": 0
+    },
+    "conditional.shot_error_rate": {
+      "bounds": 128,
+      "exact": 0,
+      "reference": 48,
+      "unavailable": 0
+    },
+    "serve.first_in_rate": {
+      "bounds": 7,
+      "exact": 0,
+      "reference": 1,
+      "unavailable": 0
+    },
+    "serve.first_point_win_rate": {
+      "bounds": 7,
+      "exact": 0,
+      "reference": 1,
+      "unavailable": 0
+    },
+    "shot.terminal_error_rate": {
+      "bounds": 8,
+      "exact": 0,
+      "reference": 0,
+      "unavailable": 0
+    }
+  },
+  "v2_unavailable_cells_by_reason": {
+    "conditional.landing_geometry_out_rate": {
+      "ambiguous_event_order": 4,
+      "boundary_spanned": 4,
+      "tracking_gap": 4
+    },
+    "conditional.landing_out_rate": {
+      "ambiguous_event_order": 4,
+      "boundary_spanned": 4,
+      "tracking_gap": 4
+    },
+    "conditional.landing_point_win_rate": {
+      "boundary_spanned": 1,
+      "multiple_unresolved_shots": 1,
+      "point_contact_bounds_unconfirmed": 1,
+      "tracking_gap": 1
+    },
+    "conditional.point_win_rate": {
+      "contact_height_boundary_spanned": 11,
+      "contact_not_certain": 6,
+      "court_pair_unresolved": 1,
+      "court_roster_incomplete": 1,
+      "multiple_unresolved_shots": 10,
+      "point_contact_bounds_unconfirmed": 23
+    },
+    "conditional.shot_error_rate": {
+      "contact_height_bin_unassigned": 36,
+      "contact_height_boundary_spanned": 141,
+      "contact_not_certain": 151,
+      "court_pair_unresolved": 8,
+      "court_roster_incomplete": 4,
+      "court_roster_not_stable": 4,
+      "geometry_line_call_unavailable": 16,
+      "hitter_unresolved": 2,
+      "no_eligible_units": 110,
+      "serve_number_unknown": 4,
+      "shot_role_unknown": 175
+    },
+    "game.return_win_rate": {
+      "game_subject_unknown": 1
+    },
+    "game.service_win_rate": {
+      "game_subject_unknown": 1
+    },
+    "point.forced_error_count": {
+      "error_assessment_undetermined": 4,
+      "pair_participation_unknown": 2
+    },
+    "point.unforced_error_count": {
+      "error_assessment_undetermined": 4,
+      "pair_participation_unknown": 2
+    },
+    "rally.completed_shot_count": {
+      "rally_boundaries_or_contacts_unknown": 35
+    },
+    "rally.contact_count": {
+      "rally_boundaries_or_contacts_unknown": 35
+    },
+    "return.in_play_rate": {
+      "designated_receiver_unknown": 4
+    },
+    "return.point_win_rate": {
+      "designated_receiver_unknown": 4
+    },
+    "score.match_point_conversion_rate": {
+      "no_eligible_units": 1,
+      "pair_participation_unknown": 1
+    },
+    "serve.second_point_win_rate": {
+      "pair_participation_unknown": 1,
+      "serve_number_or_result_unknown": 4,
+      "server_player_unknown": 2
+    }
+  }
+}

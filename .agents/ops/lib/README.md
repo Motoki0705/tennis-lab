@@ -3,27 +3,101 @@
 `agent_exec.sh` はこのcheckoutの `.venv/bin/python` で `agent_runtime.py` を実行する。
 Linux（`/proc`、flock、child subreaper）を前提に、Claude/Codexの1ターンを実行・保存する。
 担当registry、実行枠、GitHub操作、タスクの合否判定は呼出元が管理する。
+親文脈のあるruntime結果・欠測と後続の親判断は [判断記録](../decision_logs/README.ja.md#捕捉元と未対応入口)で辿る。
+記録対象外のrunnerも同節に明記する。
 
 | ファイル | 責務 |
 |---|---|
 | `identity.py` | parent・board・Herdr表示・レビューが共有する環境由来のroot session識別。IDの引数指定や推測をせず、混在と子agentを拒否する |
 | `codex_queue.py` | boardとcodex-scheduled-followupが共有するqueue投入と実行証拠の照合。timerや担当操作は持たない |
-| `agents.conf` | 役割の既定値・実装子の代替モデル・用途別の固定プロファイル |
+| `agents.conf` | 役割の既定値・用途別の固定プロファイル |
 | `agent_settings.py` | 設定の検証・優先順位・実CLIの引数構築 |
 | `agent_events.py` | 構造化イベントの検証と実効値・使用量の抽出 |
 | `agent_output.py` | 出力JSON Schemaの固定と構造化結果の検証 |
-| `agy_headless.py` | issue書き直し用agyの読み取り専用1回実行。固定版・logのモデル・構造化結果を照合 |
+| `agy_headless.py` | issue補足追加と引用読解用agyの読み取り専用1回実行。profileの固定版・logのモデル・構造化結果を照合 |
 | `agy_permissions.py` | コマンド・引数・フラグの定義から、両端を固定したagyの権限規則を生成 |
 | `agy_hook.py` | 使い捨てworkspaceのPreToolUse設定と、controller側で動く拒否・記録処理 |
 | `agy_capture.py` | 本番と調査ハーネスで共有するstreamのコマンド捕捉・正規化・集計 |
-| `agent_runtime.py` | run/session対応、同一sessionの排他・継続・停止、ローカル記録 |
+| `agent_runtime.py` / `agent_runtime_impl.py` | checkoutを保護する薄い入口 / run/session対応、同一sessionの排他・継続・停止、ローカル記録 |
 | `opsproc.py` | 外部コマンド、プロセス識別・グループ停止・離脱した子孫の回収 |
 
 固定commitとGitHub GETの取得・隔離CPUテストは [review_tools](review_tools/README.md) を正本とする。
 
+## ナレッジ記録専用PRのCI
+
+`PYTHONPATH=.agents/ops` で [`lib.knowledge_ci`](knowledge_ci.py) を利用できる。
+`classify_pr(root: Path, *, head_sha: str, base_sha: str, merge_sha: str) -> Scope` に
+PRのHEAD、現在のマージ先、GitHubのテスト用マージコミット（`refs/pull/<number>/merge`）の完全SHAを渡す。
+全履歴の取得済みリポジトリで、両親を照合し、分岐点からHEADまでとマージ先からテスト用マージコミットまでの
+全差分を調べる。renameの両端と削除を含む。`Scope.records_only` と `Scope.reason` を返し、範囲外の変更や
+比較を確定できない場合は理由付きで通常CIを選ぶ。対象は `knowledge/nodes/`、`runs/`、`Papers/`、
+`citation_map/`、`reports/` の通常ファイルと `knowledge/summary.md`。`.sequence` とrun同梱の再現スクリプトも含む。
+
+記録専用の `pull_request` では、`Knowledge library` の `knowledge` がテスト用マージコミットを検査する。
+`kg_validate.py --check-summary --base-ref <base_sha>` は構造・連番・履歴・保存規則を、`kg_repro_paths.py` は
+再現パスの参照を調べる。通常のPRはCPU結果を `Python` に集約し、`main` へのpushは通常のCPUテストと変更に応じた
+ナレッジ検査を実行する。
+
+照合には以下を使う。
+
+1. 対象リポジトリの `GET /repos/{repo}/actions/workflows/knowledge.yml/runs` を `event=pull_request` と `head_sha` で絞る。
+2. 対象runの `GET /repos/{repo}/actions/runs/{id}/artifacts` から、その最新attemptの
+   `artifact_name(run_id: int, run_attempt: int) -> str`（`knowledge-records-<run>-<attempt>`）に一致する
+   有効なartifactを一意に選び、`knowledge-records.json` を取得する。
+3. `verify_result(data: bytes | None, run: Mapping[str, object], *, pr_number: int, head_sha: str, base_sha: str, merge_sha: str) -> None`
+   に結果ファイルのバイト列、REST APIのrunオブジェクト、現在のPR番号・HEAD・マージ先SHAを渡す。
+   `merge_sha` には `classify_pr` で使ったテスト用マージSHAを指定する。runと個々の検査の成功、
+   PR番号、HEAD、比較元、テスト用マージSHA、run ID、attemptを照合する。`ValueError` は拒否理由を示す。
+
+JSONの `schema_version` は `1`。`scope` は `records-only`。識別情報は `pr_number`、`head_sha`、`base_sha`、
+`merge_sha`、`run_id`、`run_attempt`。`checks` に `kg_validate` と `kg_repro_paths` のstep outcomeを、
+`conclusion` に両方が成功した場合は `success`、それ以外は `failure` を記録する。比較元が進んだ場合も、
+成果物が示す比較元とテスト用マージで照合し、その比較元が `main` の祖先なら結果を使う。GitHubのrerunは元イベントのSHAを利用する。
+[GitHub Actionsの再実行](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+
+## 運用入口の起動
+
+運用コードの入口はすべて `tl <entry>` で起動する。入口名とmoduleの対応は
+[entries.json](../runtime/entries.json)、起動・補助プロセス・開発モードの契約は
+[Stable Core](../native/README.md#launcher) が正本。systemd unit・hook・Skill・文書も同じ入口を使う。
+
+入口moduleは [runtime.entry](../runtime/entry.py) で起動環境を確かめてから本体をimportする。
+`tl` の環境も明示した開発モード（`tl --dev <source_root>`）の環境もない直接起動は、
+stderrへ `{"error":"runtime_launch_refused","code":"runtime_launcher_required",...}` を出して終了78で拒否する。
+新しい入口は entries.json に1行加え、薄い入口moduleを置く。本体と同じmoduleを入口にする場合は、
+`if __name__ == "__main__":` の先頭で `runtime.entry.require()` を呼ぶ。
+
+```python
+"""Validate the tl launch before loading the CLI implementation."""
+
+from runtime.entry import run
+
+if __name__ == "__main__":
+    run("<package>.cli_impl")
+```
+
+子の運用コマンドは `runtime.context.child_command(entry, ...)` で親と同じ世代（開発モードでは同じ作業ツリー）に固定する。
+gitの既定の作業先は `runtime.context.repo_root()`（`TL_REPO_ROOT`）。
+state rootは `${XDG_STATE_HOME:-~/.local/state}/tennis-lab-agents`（`lib.state_files.state_root()`）。
+
+`opsproc.run_process_group()` の任意引数 `cancel` は `threading.Event`。
+set済みなら起動せず、実行中のsetはprocess groupを停止・回収して `ProcessCancelled(CommandError)`
+を送出する。timeout・通常終了の回収と、cancelを指定しない既存呼出の動作は保持する。
+呼出元はrequest取消・service停止のEventを接続し、後段commitとの同期を別途行う。
+
+### registryのlock順
+
+レビューの本体は `.agents/ops/review/` に置く。内部APIと評価入口は、同じソースを指すリポジトリ内の symlink から `lib.ops_review` として import し、他の `review` パッケージとの衝突を避ける。
+他モデルの同名 `review` package/namespaceが先に読み込まれていても、それを置換しない。
+
+parent/dispatcherの `Store.locked()` / `consistent_snapshot()` とworktree expiryのjournal回復はregistryのlockを取る。
+所有者変更・board送信の `Store.ownership()` を使う経路は **ownership → registry** の順に取得する。
+runner待機・GitHub通信をregistryの保持下へ置かない。registry transactionを終了してからrunnerを待ち、
+次のtransactionで改めて取得する。`consistent_snapshot()` は呼出元のGitHub I/Oでregistryを保持しない。
+
 ## agyの共通呼び出し部品
 
-`agy_headless.py` は `agent_exec.sh` とは独立した、issue書き直しの writer/verifier 用の同期Python API。
+`agy_headless.py` は `agent_exec.sh` とは独立した、issue補足追加と引用読解用の同期Python API。
 導入・ログイン・更新・手動疎通は [runner README](../../../scripts/github_actions/README.md#agyの導入と疎通) にある。
 `sys.path` にこの `lib/` を加え、次の公開APIを使う。`jsonschema` が必要で、schemaの方言と
 外部参照の拒否は既存の `OutputSchema` に従う。
@@ -45,12 +119,12 @@ except AgyError as error:
     reason = error.reason
     denied_actions = error.denied_actions
 else:
-    rewritten = result.structured_output
+    supplements = result.structured_output
 ```
 
 `run_headless(*, agy: Path, cwd: Path, prompt_file: Path, json_schema: Path,
 log_file: Path, timeout: float = DEFAULT_TIMEOUT, model: str | None = None,
-config_file: Path = DEFAULT_CONFIG) -> AgyResult` が公開する呼び出し契約。
+config_file: Path = DEFAULT_CONFIG, profile: str = "issue_supplement") -> AgyResult` が公開する呼び出し契約。
 相対パスは呼出元のcwdを基準に解決する。prompt/schemaはUTF-8ファイル。
 `cwd` は呼出元が用意し片付ける使い捨てworkspace、`log_file` はその外側の非公開領域を必須とする。
 controller checkout内で直接呼び出さず、smokeもテンプレートのコピーを使い捨てworkspaceへ置く。
@@ -64,10 +138,17 @@ timeoutでは既存の `opsproc.run_process_group` がCLIと同じprocess group�
 - `load_config(config_file: Path = DEFAULT_CONFIG) -> AgyConfig` は `agents.conf` の4キーだけを設定元とする。
   `AgyConfig` は `version: str`, `url: str`, `sha256: str`, `model: str` を持つfrozen dataclass。
   `DEFAULT_CONFIG` はこのモジュールの隣の設定ファイル。環境変数の同名キーは読まない。
-  4キーは `AGY_VERSION`, `AGY_URL`, `AGY_SHA256`, `ISSUE_REWRITE_AGY_MODEL`。
+  4キーは `AGY_VERSION`, `AGY_URL`, `AGY_SHA256`, `ISSUE_SUPPLEMENT_AGY_MODEL`。
   導入テスト用の明示configでは `file://` のtarballも使える。通常は公式GitHub Releaseの版付きasset URLと
   release APIが返したSHA-256 digestを固定する。
-- `model` の省略時は `ISSUE_REWRITE_AGY_MODEL` を使い、明示しても固定値と異なれば起動前に拒否する。
+  引用読解は `profile="citation"` を明示し、`CITATION_AGY_VERSION` / `CITATION_AGY_URL` /
+  `CITATION_AGY_SHA256` / `CITATION_AGY_MODEL` の別pinを使う。`load_config(..., profile="citation")`
+  でも同じ設定を取得する。実行APIのmodel引数は選んだprofileのpinと一致する値だけを許可する。
+  citationは1.5.9 / `gemini-4-hydrogen-high`、issue_supplementの既定は従来の1.4.11 /
+  `gemini-3.8-flash-high`。モデルの実効log labelもprofileごとに照合し、別モデルへfallbackしない。
+  `DEFAULT_AGY` のCI用パスは維持する。ローカル呼出側は `agy=Path.home() / ".local/bin/agy"`
+  を渡す。共有の読み取り権限・user settings guard・JSON検証は同じものを使う。
+- `model` の省略時は `ISSUE_SUPPLEMENT_AGY_MODEL` を使い、明示しても固定値と異なれば起動前に拒否する。
   `AGY_CLI_DISABLE_AUTO_UPDATE=true` を子環境へ設定し、実行前後の版が `AGY_VERSION` と一致することを確かめる。
   logの選択モデル表示は、既知のslugに対応するlabelと全件一致しなければ拒否する。
   新しいモデルを採用するときは設定と `MODEL_LABELS` の対応を一緒に更新する。
@@ -336,22 +417,63 @@ timer・systemd操作やagent起動は含まない。
 
 `--role parent` は `--agent claude`、`--role implementation` は `--agent codex` と同じ。
 両方の指定は拒否する。既定値の正本は [`agents.conf`](agents.conf)。
-親はOpus / xhigh、実装子はSol / max。実装子は `--model gpt-6-astra` で代替モデルを明示選択でき、
-effortはmaxを必須とする。親effortは設定または `--effort` で変更できる。
+親はOpus / xhigh、実装子はSol / max。[自動CI・gate修正](../../skills/parent-session/references/review.md)にはhighを使う。親effortは設定または `--effort` で変更できる。
 
 - プロファイルなし: 完全な役割既定値 → タスクの `--model` / `--effort` の順。
   overrideがあっても不足・不正な既定設定を許容しない。
-- `--profile review` / `ops_report` / `ops_scout` / `issue_judgement`: プロファイルの固定値を使う。
+- `--profile review` / `ops_report` / `ops_scout` / `issue_judgement` / `memory_autodream` はプロファイルの固定値を使う。
   `--model` / `--effort` / `--role` との併用を拒否する。
+  reviewだけは下記の専用選択入力を受け付ける。他profileの設定・引数・継続契約は変えない。
   `ops_report` はClaude親、`ops_scout` はCodex調査子、`issue_judgement` はCodex着手判定に対応する。
+  `memory_autodream` は一時展開した `main` を読み取り専用で参照して統合計画を返す。
 - configは隣の `agents.conf`。明示設定は `--config-file FILE`。内容はリテラルな
   `NAME=value` とコメントだけで、shellとして評価しない。環境変数の同名pinは読まない。
   CLI自身のmodel/effort/service tier設定より明示引数を優先し、実効値も別途照合する。
 
-利用可能モデルへの事前アクセス確認は行わない。指定モデルを1回起動し、失敗・異なる実効値を
-非ゼロ終了にする。他モデルへの振替や自動再試行はしない。
+利用可能モデルへの事前アクセス確認は行わない。指定モデルを1回起動し、失敗を非ゼロ終了にする。
+review以外では選択値と異なる実効値もエラーにする。他モデルへの振替や自動再試行はしない。
+
+`CODEX_CONTINUATION_MODELS` は保存済み実装workerの照合と同一sessionの再開に使えるモデルを追加する。
+`CODEX_SELECTABLE_MODELS` は、新しい実装workerを `--model` で明示したときだけ使えるモデルを追加する。既定値にはならず、`CODEX_MODEL`・`CODEX_CONTINUATION_MODELS` と重複させない。effortはmaxに固定する。
+`REVIEW_CODEX_CONTINUATION_PAIRS` は保存済みreviewの同一sessionで再開できるmodel:effortの組を追加する。
+新規起動は `CODEX_MODEL` と `CODEX_SELECTABLE_MODELS` だけを使う。実装workerのsession付替えは委任に保存されたモデルが現行pinにもある場合に受理する。
+再開では前回の `selected.model` を固定し、`selection_sources.model` と `overrides.model` は元の選択を表す。
+reviewは保存済みの選択と方針を復元する。継続専用の許可を使ったターンでは `contract.settings.model_continuation` に根拠となるpin名を記録する。
+
+### レビュー専用の選択入力
+
+`agents.conf`の`REVIEW_SELECTION_MODE`は`fixed`（Sol）。履歴の読み取りでは旧設定 `select` も扱う。
+`REVIEW_SELECTION_POLICY_VERSION`と`REVIEW_CODEX_ALLOWED_PAIRS`は方針の版と許可するmodel:effortの組を定義する。
+固定値・tierは既存の`REVIEW_CODEX_*`を使い、固定値自身も許可された組であることを必須とする。
+select時の実行model/effortは明示選択を使い、`REVIEW_CODEX_MODEL`を省略時の振替先にしない。
+現行のモデル指定と使用量確認は[モデル選択手順](../../skills/parent-session/references/review.md)を参照。
+同名の環境変数を読まず、設定欠落・未知の版・不正な組・重複を拒否する。
+
+正式レビューは親CLIが固定した選択を`--review-selection-file FILE`で渡す。
+この入力はCodexのreview profileかつread-onlyでだけ受理する。
+JSONの`kind=run`は`policy,selected,specified_by,reason,human,handoff`を持つ。
+`policy`は`version,mode,fixed,allowed_pairs`、`selected`は`model,effort,service_tier`。
+`specified_by`は`settings / parent_choice / human_instruction`。
+人間の拘束は`human={model,effort,reference}`。不要ならnull。
+旧handoff metadataは保存記録の読取り用に保持するが、新規の自動進行ではnullを使う。
+レビューの続行・追加実行は [自動進行](../review/README.md) から明示する。
+選択・理由・拘束は`lib/review_settings.py`の共通検査を使う。
+
+fixedでは固定値と一致する明示指定だけを許し、selectでは明示選択と理由を必須とする。
+runnerは新規起動前に保存された方針と現在のreview設定を照合する。
+選択を`contract.review_selection`と`review-selection.json`へ保存する。reviewの実効model・effort・tierは観測として保持し、選択値との一致は要求しない。
+実効tierが未取得なら理由付きunavailableを維持する。
+resumeで別の選択を指定すると起動前に拒否する。通常の許可組で再開する場合は関連方針の一致も必要。
+コメント・他profile・configパスだけの変更は引き続き実行契約を変えない。
+専用入力を省略する新規reviewはfixedで受理する。
+`kind=recover`は元runの参照であり、runnerへの起動入力にはできない。
 
 ## 起動・継続
+
+新しいターンの起動直前に[物理D:の空き](../d_capacity/README.md)を確認する。容量不足・測定エラーは
+`capacity_blocked` と終了コード75になり、理由をstderrに、理由と `agent_spawned=false` を
+`result.json` に残す。再開時に容量を拒否された場合は、直前のセッションの最終ターンから再試行できる。
+`status` と `stop` は利用できる。
 
 呼出元は既存worker/PR/担当と実行枠を先に照合し、各ターンに新しい `--run-dir` を割り当てる。
 `--task-id` は同じ作業を表す安定した呼出元のキー。指定時はgit worktreeを必須とする。
@@ -379,6 +501,10 @@ task ID省略時は初回promptのSHA-256をキーにする。後続workflowは�
 
 再開では初回と同じagent/profile/mode/task/worktree/branch/read_dirsと実行設定を使う。
 前回の明示model/effort overrideは省略すれば保持し、異なる実行値の指定は拒否する。
+修正turnの `--repair-id ID --repair-pr N` はwriteのimplementation resume専用で、effortをhighにする。
+`contract.repair` に識別情報を保存し、この指定があるターンのeffortだけsessionの契約比較から正規化する。
+次の通常resumeはmaxへ戻る。同じ修正IDはsession内で再利用できず、呼出側の保存予約から結果を回収する。
+task・モデル・session・worktree・branch・profile・service tier等の変更は通常どおり拒否する。
 configのパス・全体のSHA・既定値とoverrideの出典は来歴として保存する。
 照合は選択されたmodel/effort/service tier等の実行値で行い、コメント・他profile・configパスだけの変更では止めない。
 初回sessionのlockを全ターンで共有し、稼働中・古いrunからの再開を拒否する。
@@ -392,6 +518,22 @@ WSLでCODEX_HOMEがdrvfs上にあるとdaemonのUnix socketが作れないため
 Codexのread-only再開は `exec --sandbox read-only ... resume` の親引数でsandboxを指定する。
 `--last`、fork、新sessionへの自動振替は使わない。
 JSONL/再開の公式説明は [Non-interactive mode](https://developers.openai.com/codex/noninteractive)。
+
+### レビューのWeb検索
+
+Codexのreview profileは、初回・再開とも `-c 'web_search="disabled"'` を渡し、
+ユーザーのCLI設定にかかわらず組込みWeb検索を無効にする。
+指定値は `contract.settings.web_search` と `invocation.json` の実引数に残す。
+この値がない旧review runや異なる値のrunは実行契約が異なるため、resumeで黙って設定を変えない。
+他profileと実装workerのWeb検索設定は変更しない。
+
+公式の[設定仕様](https://learn.chatgpt.com/docs/config-file/config-reference)では既定はcached検索であり、
+read-only sandboxの指定だけでは組込み検索を無効化しない。
+Codex CLI 0.168.0の `exec --help` / `exec resume --help` と
+`app-server --strict-config -c 'web_search="disabled"' --print-startup-config` で設定の受理を確認した。
+レビューは固定した要件・差分と[専用取得ツール](review_tools/README.md)を使うため、
+設定を外部検索へ依存させない。必要な根拠を確認できなければ確認不能として返す。
+この設定は過去のSIGTERMの送り手やWeb検索との因果関係を特定するものではない。
 
 ### JSON Schemaによる構造化出力
 
@@ -458,8 +600,8 @@ Claude Code 2.1.308の `claude --help` でツールアクセス用の追加デ�
 この組合せで、既存の `--tools Read Grep Glob --permission-mode dontAsk` のまま追加先を読む。
 明示的なdeny/ask規則やhooks等による拒否はCLIの規則に従う。writeでの編集許可も既存modeに従う。
 
-Codexはread-only/writeとも追加引数を付けない。
-read-only sandboxはOSの権限で読めるファイルシステム全体を読み取れる前提を使う。
+Codexはread-only/writeとも `--read-dir` から追加引数を組み立てない。
+既定のread-only sandboxはOSの権限で読めるファイルシステム全体を読み取れる前提を使う。
 公式 [Sandbox read access](https://learn.chatgpt.com/docs/app-server#sandbox-read-access-readonlyaccess)
 では `readOnly.access` の既定は `fullAccess`、限定する場合は `restricted` と読取rootを指定する契約である。
 read-dirによってCodexのwriteに追加の書込権限は与えない。
@@ -474,6 +616,17 @@ cwd/branch等と同様に契約不一致として終了値2で拒否する。rea
 子の担当identityは子CLI自身が設定する値を使い、親の値やPIDを代用しない。
 `AGENT_RUNTIME_RUN_DIR` と `AGENT_RUNTIME_TASK_ID` は子のローカル記録への参照であり、
 担当identityや起動権限ではない。実CLIが環境を生成すること自体の検証は実機検証で行う。
+
+### AutoDreamのCodex隔離
+
+`memory_autodream` は固定した一時展開で新規ターンを起動する。Linux の Codex CLI の
+名前付き permissions profile を `--strict-config` で指定する。読み取りを許可するのは
+一時展開、CLI の最小実行環境（`:minimal`）、sandbox の再実行に使う Codex 実行ファイル。
+モデルのツールはこの範囲を読み取り専用で参照し、ネットワークアクセスは無効。
+
+runner は限定した環境と一時的な Codex home を使う。既存のファイル認証を参照するか設定済みの
+`OPENAI_API_KEY` を受け取り、ツールには親の環境を継承しない。ホストの設定・指示・memory、
+plugin、hook、app は読み込ませない。隔離設定を解釈できる CLI が必要で、設定エラーはジョブの失敗になる。
 
 ## 記録と結果JSON（schema_version 1）
 
@@ -518,6 +671,9 @@ Claudeイベント・保存JSON・Codex transcript・最終構造化出力の重
   usage/modelUsage/costは取得できたresultの値を保存し、請求確定額へ読み替えない。
 - `runner` / `process`: PID、boot ID、start ticks。生存確認はPIDだけで判定しない。
   `cli_exit_code` はCLIの実終了、`exit_code` はwrapperの終了、`terminated_pids` は回収対象。
+  `cli_exit_signal` はCLIがシグナル終了したときの正の番号で、それ以外はnull（旧記録にはキーがない）。
+  stop/timeoutの回収でCLIへ送ったシグナルもこの値へ記録するが、終了理由は `stopped` / `timeout` を維持する。
+  出力検査のエラーでrunnerがCLIを回収した場合も、元の検査エラーを終了理由に保つ。
   `cleanup_complete` が未確認、または前のCLI/groupが残る場合は再開を拒否する。
   session IDはイベント受信時に保存する。強制終了直前の未保存情報は推定しない。
 - `transcript_before`: Codex継続の起動前transcriptのパス・byte数・SHA-256・turn ID。
@@ -537,10 +693,23 @@ stdoutは `schema_version`, `run_id`, `result`, `turn_end_reason`, `exit_code`, 
 | `invalid_output` / `metadata_error` | 1 | 空・破損・未完了イベント、最終文不一致、実効値取得失敗 |
 | `runtime_error` / `usage_limit` | 非0（CLIが0なら1） | runtime失敗。枠不足の識別は構造化errorの文言による補助分類 |
 | `cli_error` / `startup_failed` | CLI終了値 / 127 | 起動・認証・モデル利用不能など。詳細はローカルstderr |
+| `cli_signal` | 128 + シグナル番号 | runnerが停止・回収を始める前にCLIがシグナル終了。`cli_exit_code` は負の番号、`cli_exit_signal` は正の番号。出力の有無やruntimeのエラー分類より優先し、最終文を採用しない |
 | `timeout` | 124 | 呼出元が明示した有限正数の `--timeout` 到達。既定は上限なし |
 | `stopped` | 130 / 143 | SIGINT / SIGTERM、またはstopで中断を照合 |
 | `descendants_reaped` | 1 | CLI終了後も残ったtoolsを回収。タスク完了にはしない |
 | `cleanup_failed` | 1 | プロセス回収未確認。supervisorが照合するまで再開しない |
+
+Codexの `error` は原文を `runtime_errors` と `events.jsonl` に保持する。
+既知の `Reconnecting... n/m (workspace routing discovery timed out)`（正整数でn<=m）だけは、
+同じrunの開始後、最終応答と唯一のturn.completedより前にあり、全errorがこの形式の場合に回復候補とする。
+CLI終了値0、finalファイルとの一致、session/turnと実効設定、cleanup完了、残存プロセスなし、
+強制回収された子孫なしを従来どおり確認した後だけcompletedになる。
+未知error・turn.failed・完了後のerror・最終文不一致・未完了・停止・回収失敗は成功へ変えない。
+`lib.agent_events.runtime_errors_failed(record)` が保存イベント・final・終了証拠を再照合する共通分類関数で、
+worker公開・dispatcher判定・ops-reportも使う。非空のruntime_errorsだけで失敗へ戻さず、
+completedラベルだけでエラーを無視しない。既存のfailed resultを遡及変更する機能ではない。
+runtime.runtime_errorsは必須で、明示的な空配列だけがエラーなしを表す。キー欠落・null・不正型を
+空配列で補わず失敗として扱う。呼出元による契約・実効設定の検査も維持する。
 
 設定・入力・再開契約の事前拒否は終了値2でCLIを起動しない。run dir作成前の拒否は
 result.jsonを生成しないので、呼出元は終了値とJSONの有無を両方確認する。
@@ -555,6 +724,8 @@ result.jsonを生成しないので、呼出元は終了値とJSONの有無を�
 statusは保存結果とrunner/CLI/CLI process groupの生存を返す。読み取りだけで状態を変えない。
 通常のstopは同じboot/start ticksのrunnerへTERMを送り、終了記録を待つ。
 runnerはCLI groupをTERM→KILLし、subreaperで引き受けた別sessionの子孫も回収する。
+停止要求が重なっても終端のresult/session記録を保存できるよう、
+SIGINT/SIGTERMのhandlerは子孫回収後の最終保存まで保持する。
 stdoutを先に閉じたCLIも、停止・timeoutを監視し続ける。
 
 runnerがSIGKILL等で失われた場合、`running` の残存は成功でも稼働の証拠でもない。

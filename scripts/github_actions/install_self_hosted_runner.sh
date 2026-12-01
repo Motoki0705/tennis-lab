@@ -13,6 +13,8 @@ readonly GPU_GATE_FILE="${GPU_LOCK_FILE}.gate"
 readonly GPU_SLOT_0_FILE="${GPU_LOCK_FILE}.slot-0"
 readonly GPU_SLOT_1_FILE="${GPU_LOCK_FILE}.slot-1"
 readonly RUNNER_HOME="$STATE_ROOT/home"
+readonly CAPACITY_STATE_DIR="/run/tennis-lab-d-capacity"
+readonly CAPACITY_TMPFILES="/etc/tmpfiles.d/tennis-lab-d-capacity.conf"
 readonly REPOSITORY_URL="https://github.com/Motoki0705/tennis-lab"
 readonly RUNNER_LABELS="local-gpu,cuda,wsl2,tennis-lab"
 readonly SERVICE_PATH="/etc/systemd/system"
@@ -27,12 +29,16 @@ if [ "${EUID}" -ne 0 ]; then
   exit 1
 fi
 
-for source_dir in "$REPOSITORY_ROOT/data" "$REPOSITORY_ROOT/ckpt"; do
-  if [ ! -d "$source_dir" ]; then
-    echo "Required local asset directory is missing: $source_dir" >&2
-    exit 1
-  fi
-done
+TEMP_ROOT="$(mktemp -d)"
+trap 'rm -rf "$TEMP_ROOT"' EXIT
+# Use the main checkout even if this installer is invoked from its worktree.
+main_git_dir="$(git -c "safe.directory=$REPOSITORY_ROOT" -C "$REPOSITORY_ROOT" rev-parse --path-format=absolute --git-common-dir)"
+main_repo_root="$(dirname "$main_git_dir")"
+python3 "$SCRIPT_DIR/asset_sources.py" \
+  --repo "$main_repo_root" \
+  --config "$REPOSITORY_ROOT/.agents/ops/storage_tier/config.toml" \
+  > "$TEMP_ROOT/asset_paths.conf"
+source "$TEMP_ROOT/asset_paths.conf"
 
 windows_mount_paths=()
 for mount_path in /mnt/?; do
@@ -40,8 +46,8 @@ for mount_path in /mnt/?; do
     windows_mount_paths+=("$mount_path")
   fi
 done
-if [ "${#windows_mount_paths[@]}" -eq 0 ]; then
-  echo "No Windows drive mounts were found under /mnt; refusing to weaken runner isolation." >&2
+if [ ! -d /mnt/d ]; then
+  echo "/mnt/d is missing; refusing to install a runner without D: isolation." >&2
   exit 1
 fi
 inaccessible_paths="${windows_mount_paths[*]}"
@@ -94,8 +100,17 @@ done
 install -d -o "$RUNNER_USER" -g "$RUNNER_GROUP" -m 0750 "$RUNNER_ROOT"
 install -d -o root -g root -m 0755 "$TOOL_ROOT/bin"
 
-TEMP_ROOT="$(mktemp -d)"
-trap 'rm -rf "$TEMP_ROOT"' EXIT
+# The user watchdog owns the publication directory. Only root can provision
+# it under /run and the CI user can only read the watchdog's verdict.
+watchdog_uid="$(stat -c %u "$main_repo_root")"
+if [ "$watchdog_uid" -eq 0 ] || [ "$watchdog_uid" -eq "$(id -u "$RUNNER_USER")" ]; then
+  echo "The main checkout must be owned by the user running the D: watchdog, separate from the runner user." >&2
+  exit 1
+fi
+install -m 0644 /dev/stdin "$CAPACITY_TMPFILES" <<EOF
+d $CAPACITY_STATE_DIR 0755 $watchdog_uid root -
+EOF
+systemd-tmpfiles --create "$CAPACITY_TMPFILES"
 
 download_release_asset() {
   local repository="$1" asset_name="$2" destination="$3"
@@ -152,58 +167,16 @@ echo "Installed uv $uv_tag."
 bash "$SCRIPT_DIR/install_queue_bundle.sh" "$TOOL_ROOT/bin"
 install -m 0755 "$SCRIPT_DIR/wsl_keepalive.sh" "$TOOL_ROOT/bin/wsl_keepalive.sh"
 
-source_data="$(printf '%q' "$REPOSITORY_ROOT/data")"
-source_ckpt="$(printf '%q' "$REPOSITORY_ROOT/ckpt")"
-install -m 0755 /dev/stdin "$TOOL_ROOT/bin/mount_assets.sh" <<EOF
-#!/usr/bin/env bash
-set -euo pipefail
-SOURCE_DATA=$source_data
-SOURCE_CKPT=$source_ckpt
-TARGET_ROOT="$STATE_ROOT/assets"
-
-mount_readonly() {
-  local source_path="\$1" target_path="\$2"
-  if mountpoint --quiet "\$target_path"; then
-    local mounted_root
-    mounted_root="\$(findmnt --noheadings --output FSROOT --target "\$target_path" | xargs)"
-    if [ "\$mounted_root" != "\$source_path" ]; then
-      echo "Unexpected source for asset mount \$target_path: \$mounted_root" >&2
-      exit 1
-    fi
-    if ! findmnt --noheadings --output OPTIONS --target "\$target_path" | grep -qw ro; then
-      echo "Existing asset mount is not read-only: \$target_path" >&2
-      exit 1
-    fi
-    return
-  fi
-  mount --bind "\$source_path" "\$target_path"
-  mount --options remount,bind,ro "\$target_path"
-}
-
-case "\${1:-}" in
-  start)
-    mount_readonly "\$SOURCE_DATA" "\$TARGET_ROOT/data"
-    mount_readonly "\$SOURCE_CKPT" "\$TARGET_ROOT/ckpt"
-    ;;
-  stop)
-    if mountpoint --quiet "\$TARGET_ROOT/ckpt"; then
-      umount "\$TARGET_ROOT/ckpt"
-    fi
-    if mountpoint --quiet "\$TARGET_ROOT/data"; then
-      umount "\$TARGET_ROOT/data"
-    fi
-    ;;
-  *)
-    echo "usage: \$0 {start|stop}" >&2
-    exit 2
-    ;;
-esac
-EOF
+printf 'TARGET_ROOT=%q\n' "$STATE_ROOT/assets" >> "$TEMP_ROOT/asset_paths.conf"
+install -m 0600 "$TEMP_ROOT/asset_paths.conf" "$TOOL_ROOT/bin/asset_paths.conf"
+install -m 0755 "$SCRIPT_DIR/mount_assets.sh" "$TOOL_ROOT/bin/mount_assets.sh"
 
 install -m 0644 /dev/stdin "$SERVICE_PATH/tennis-lab-actions-assets.service" <<EOF
 [Unit]
 Description=Read-only tennis-lab data and checkpoint mounts for GitHub Actions
 Before=tennis-lab-training-queue.service
+Requires=tennis-data-mount.service
+After=tennis-data-mount.service
 
 [Service]
 Type=oneshot
@@ -219,7 +192,7 @@ install -m 0644 /dev/stdin "$SERVICE_PATH/tennis-lab-training-queue.service" <<E
 [Unit]
 Description=tennis-lab logical two-slot GPU training queue
 Requires=tennis-lab-actions-assets.service
-After=network-online.target tennis-lab-actions-assets.service
+After=network-online.target tennis-lab-actions-assets.service systemd-tmpfiles-setup.service
 Wants=network-online.target
 
 [Service]
@@ -231,6 +204,7 @@ Environment=HOME=$RUNNER_HOME
 Environment=PATH=/usr/local/bin:/usr/bin:/bin:/usr/lib/wsl/lib
 Environment=TRAINING_QUEUE_DIR=$STATE_ROOT/training-queue
 Environment=TRAINING_QUEUE_LOCK_FILE=$GPU_LOCK_FILE
+Environment=TRAINING_QUEUE_CAPACITY_STATUS_FILE=$CAPACITY_STATE_DIR/status.json
 ExecStart=$TOOL_ROOT/bin/training_queue.sh serve --idle-timeout 2147483647
 KillMode=control-group
 KillSignal=SIGTERM
@@ -244,7 +218,7 @@ PrivateTmp=true
 ProtectHome=true
 ProtectProc=invisible
 ProtectSystem=strict
-ReadOnlyPaths=$STATE_ROOT/assets
+ReadOnlyPaths=$STATE_ROOT/assets -$CAPACITY_STATE_DIR
 ReadWritePaths=$RUNNER_HOME $STATE_ROOT/runs $STATE_ROOT/training-queue $GPU_LOCK_FILE $GPU_GATE_FILE $GPU_SLOT_0_FILE $GPU_SLOT_1_FILE
 InaccessiblePaths=$inaccessible_paths
 RestrictSUIDSGID=true

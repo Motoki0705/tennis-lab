@@ -14,6 +14,10 @@ tasks:
 - person_tracking
 - player_association
 source: https://arxiv.org/abs/2207.10955v1
+summary: 3Dボクセル特徴を3つの直交平面へ投影して計算量を減らし、複数視点3D姿勢推定をリアルタイム化した研究。
+reason: '#1739（人物対応・姿勢復元・追跡を3D主体で行う新経路）の設計に向けた先行研究調査（PR #1737）で、ボクセル方式の計算量削減の参考として比較したため。'
+external_ids:
+  arxiv: '2207.10955'
 ---
 
 # Faster VoxelPose: Real-time 3D Human Pose Estimation by Orthographic Projection

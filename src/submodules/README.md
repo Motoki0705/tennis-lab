@@ -15,13 +15,15 @@ DINO person検出は `third_party/DINO` の公式git submoduleを型付きwrappe
 src/submodules/
 ├── models/            # 型付きの推論モデル（下流はここだけ見ればよい）
 │   ├── _base/         # BaseInferenceModel: load/unload/predict の共通契約
-│   ├── dino/          # DinoPersonDetector: frame -> person boxes
+│   ├── dino/          # DinoPersonDetector: frame(s) -> person boxes
+│   ├── rfdetr/        # RFDetrPersonDetector: frame(s) -> person boxes
 │   ├── tracker/       # 共通のtrack契約・bbox補間・足元polygonフィルタ
 │   ├── vitpose/       # ViTPosePose2D: video + boxes -> COCO-17 keypoints
+│   ├── rtmpose/       # RTMPoseXPose2D: video / frames + boxes -> COCO-17 keypoints
 │   ├── hmr2/          # Hmr2FeatureExtractor: video + boxes -> (F, 1024) features
 │   └── gvhmr/         # GvhmrMeshRecovery: keypoints+boxes+features -> SMPL-X params
 │                      # SmplVertexReconstructor: params -> SMPL vertices (F, 6890, 3)
-└── vendor/gvhmr/      # 環境競合を避けるため移植したGVHMR研究コード
+└── vendor/            # GVHMR研究コードと、RTMPose-XのCSPNeXt/RTMCC推論
 ```
 
 ## 共通インターフェース（`models`）
@@ -39,6 +41,7 @@ model family packageは内部実装であり、同じsymbolを再exportしませ
 - `filter_detections_by_footpoint`は評価で共有する足元polygonフィルタです。標準sceneのDINO検出・StrongSORT++追跡とIO契約は[scene pipeline README](../tennis_scene/pipeline/README.md)を参照してください。
 - `Pose2DRequest` / `ImageFeatureRequest`の`frame_indices`を指定すると、明示したsource frameを逐次decodeし、全動画をRAMへ展開せずcrop batchを作る。
 - `Pose2DFrameSequenceRequest`は明示したBGR画像列とframe ID・boxを受け、動画と同じcrop/正規化/復号でViTPoseを実行する。JPEG storeやRGB増強を動画へ再圧縮せず接続できる。同一frameの複数人物を受理し、要求frameの欠落・順序不整合・画像サイズ変更は停止する。最後の要求frameまでだけを読み、全clipの入力hash/PTS検証は呼び出し側が担当する。
+- 複数sourceからcropをまとめる呼び出し側は`iter_frame_person_crops`で同じ画像前処理を使い、ViTPoseとHMR2の`predict_crops`に渡す。cropの上限と結果のsource対応は呼び出し側が管理する。
 - `ViTPosePose2D`のcrop batch progressは既定で表示する。呼び出し側が別途進捗を報告する場合は`show_progress=False`で抑制できる。
 
 DINOの実行前に[導入案内](../../docs/installation/README.ja.md#dino-cuda-extension)に従いbinaryを選択します。
@@ -64,6 +67,39 @@ finally:
     detector.unload()
 ```
 
+複数画像には `detector.predict_batch(requests, *, batch_size=1)` を使います。
+`requests` は `PersonDetectionRequest` の列、戻り値は同じ順序・同じ件数の
+`list[PersonDetectionResult]` です。前処理後の `(3, H, W)` が一致する連続した入力だけを、
+最大 `batch_size` 件ずつstackします。形状が変わる箇所と上限で分割し、最後の端数も実行します。
+形状を揃えるpaddingやresize設定の変更、入力の並べ替えは行いません。
+元画像サイズが異なっていても前処理後の形状が同じなら同じbatchに入り、boxは各画像の元の
+ピクセル座標へ戻ります。confidenceの `>=` 判定とscore降順のrowは単一画像と同じです。
+`merge_duplicate_person_boxes` は引き続きpipeline側で画像ごとに適用します。
+`dino_batch_item_requirements`は、画像サイズとresize設定から互換shapeと明示的な入出力配列の見積りを返します。
+
+```python
+requests = [PersonDetectionRequest(frame) for frame in frames_bgr]
+results = detector.predict_batch(requests, batch_size=2)
+single_image_batches = detector.predict_batch(requests, batch_size=1)
+```
+
+`batch_size` は正の整数で、既定値の1は1画像ずつのforwardを明示します。
+`predict(request)` も同じ前処理・復号を使います。空の入力列はモデルをloadせず空のlistを返し、
+無効なbatch上限・画像はエラーになります。前処理済み画像は最大1batch分（形状比較用の次の1画像を除く）
+だけ保持します。実GPUで確認したbatch値・数値差・速度・VRAMは
+[受入記録](../../knowledge/nodes/tennis_scene/000042-run-dino-batch-api-20261116.md)を参照してください。
+
+ViTPose-H・DINO・CLIP-ReID・HMR2・GVHMRのTensorRT FP16推論、ONNX export、
+エンジンの作成と配置は[シーンのTensorRT設定](../tennis_scene/pipeline/README.md#tensorrt-fp16)を参照してください。
+
+`RFDetrPersonDetector` は同じ request と result を使います。PyTorch と ONNX export に
+`uv sync --locked --extra rfdetr` が必要です。TRT16 は明示したバッチのエンジンを使います。
+`RTMPoseXPose2D` は `Pose2DRequest`、`Pose2DFrameSequenceRequest` の square box に対応します。
+元画像の矩形 box を保つ場合は `RTMPoseBoxSequenceRequest` に xyxy を渡します。
+`iter_rtmpose_crops` が返す正規化済み `(N,3,384,288)` と元座標の `(cx,cy,w,h)` は
+`predict_crops` に渡せます。両モデルのシーンでの選択とスコアの意味は
+[人物モデルの選択](../tennis_scene/pipeline/README.md#人物モデルの選択)を参照してください。
+
 ## デモ
 
 保存済みの入力pose・観測mask・3D身体と配置拒否を同じsource frameで確認する
@@ -85,6 +121,21 @@ scene pipelineは重みの配置に `paths.checkpoint_root` を使います。
 `paths.external_asset_root` はDINO等の外部source専用です。旧配置から移す際は原本を保持し、
 コピー元/先のSHA-256一致を確認してからckptへ配置します。旧パスを探索するfallbackはありません。
 SMPL-X/SMPL-H本体、SMPL補助資産、外部重みはgitへ追加しません。
+
+### RF-DETR-L と RTMPose-X の重みの取得
+
+[LICENSES.ja.md](../../LICENSES.ja.md#separately-obtained-weights) に公式配布元と条件があります。
+次のコマンドは指定した重みを取得し、SHA-256 を照合してから `paths.checkpoint_root` 配下に配置します。
+
+```bash
+.venv/bin/python -m src.submodules.scripts.install_people_model_checkpoint \
+  --checkpoint-root "$PWD/ckpt" --model rfdetr-l
+.venv/bin/python -m src.submodules.scripts.install_people_model_checkpoint \
+  --checkpoint-root "$PWD/ckpt" --model rtmpose-x
+```
+
+`--list` で公式 URL・配置先・期待する SHA-256 を表示します。
+`--verify-only` は既存ファイルを照合します。既存ファイルの SHA-256 が異なる場合は停止します。
 
 ### SMPL補助資産の取得
 
