@@ -8,12 +8,25 @@ from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VlmInputs
 
 @pytest.fixture
 def inputs() -> VlmInputs:
+    vocab = {
+        "<|image_pad|>": 7,
+        "<|video_pad|>": 13,
+        "<|startoftext|>": 50,
+        "<|im_end|>": 51,
+        "<|endoftext|>": 52,
+        "<|im_start|>": 53,
+        "<tool_call>": 54,
+    }
     tokenizer = SimpleNamespace(
-        encode=lambda text, add_special_tokens: (
-            [102, 103] if text == "Serve." else [51]
+        encode=lambda text, **options: (
+            [102, 103] if text == "Serve." else [vocab[text]]
         ),
-        all_special_ids=[50, 51, 52],
-        unk_token_id=None,
+        all_special_ids=[50],
+        added_tokens_decoder={
+            54: SimpleNamespace(content="<tool_call>", special=False)
+        },
+        convert_tokens_to_ids=vocab.get,
+        eos_token_id=51,
     )
     processor = SimpleNamespace(
         tokenizer=tokenizer,
@@ -54,3 +67,27 @@ def test_cpt_uses_checkpoint_eos_and_rejects_embedded_control_tokens(
     assert inputs.encode_document("Serve.") == [102, 103, 52]
     with pytest.raises(ValueError, match="reserved control token"):
         inputs.encode_document("<|im_end|>")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "<|im_start|>",
+        "<tool_call>",
+        "<|startoftext|>",
+        "<|endoftext|>",
+        "<|image_pad|>",
+        "<|video_pad|>",
+    ],
+    ids=[
+        "turn-template",
+        "added-token",
+        "special-id",
+        "document-eos",
+        "image-slot",
+        "video-slot",
+    ],
+)
+def test_cpt_rejects_controls_outside_special_ids(inputs: VlmInputs, text: str) -> None:
+    with pytest.raises(ValueError, match="reserved control token"):
+        inputs.encode_document(text)
