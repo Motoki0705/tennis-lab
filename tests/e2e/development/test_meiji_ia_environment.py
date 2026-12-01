@@ -55,6 +55,15 @@ def origin(tmp_path: Path) -> tuple[Path, str, str]:
     env_script.with_name("build-constraints.txt").write_bytes(
         (SCRIPTS / "build-constraints.txt").read_bytes()
     )
+    env_script.with_name("environment_inputs.py").write_bytes(
+        (SCRIPTS / "environment_inputs.py").read_bytes()
+    )
+    env_script.with_name("bootstrap.sh").write_text(
+        BOOTSTRAP.read_text(encoding="utf-8").replace(
+            'source "$remote_scripts/env.sh" --bootstrap', 'echo pinned-builder\nsource "$remote_scripts/env.sh" --bootstrap',
+        ),
+        encoding="utf-8",
+    )
     (repo / ".python-version").write_text("3.11\n", encoding="utf-8")
     (repo / ".gitignore").write_text(".venv/\noutputs/\n", encoding="utf-8")
     commit = _commit(repo, "environment inputs")
@@ -129,6 +138,7 @@ def test_bootstrap_reuses_checkout_at_requested_commit(
         result = _bootstrap(root, commit, **options)
         assert result.returncode == 0, result.stderr
         assert "environment ready" in result.stdout
+        assert "pinned-builder" in result.stdout
     checkout = root / "checkout"
     assert _git(checkout, "rev-parse", "HEAD") == commit
     assert not (checkout / "different.txt").exists()
@@ -151,6 +161,10 @@ def test_bootstrap_reuses_checkout_at_requested_commit(
     assert all("--require-hashes" in command for command in builds if " pip sync " in command)
     assert all("--no-cache" in command for command in builds if " pip install " in command)
     assert (root / "cache/job-artifacts.sha256").is_file()
+    assert (root / "cache/environment-commit").read_text() == commit + "\n"
+    inputs = (root / "cache/environment-inputs").read_text().splitlines()
+    for path in (BOOTSTRAP.relative_to(SCRIPTS.parents[4]), "third_party/DINO"):
+        assert _git(checkout, "ls-tree", commit, "--", str(path)) in inputs
 
     result = _bootstrap(root, _git(repo, "rev-parse", "HEAD"), **options)
     assert result.returncode != 0

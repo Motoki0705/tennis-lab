@@ -170,6 +170,9 @@ def test_first_observed_persists_and_is_not_reset_when_birth_becomes_available(
     first = lab.run()["entries"][0]
     assert first["source"] == "first_observed"
     assert first["created_at"] == lab.storage.utc(BORN + 100 * 10**9)
+    key = first["id"]
+    admin_identity = lab.records()[key]["admin_identity"]
+    assert admin_identity["birth_time_ns"] is None
     lab.now += LIFETIME - 1
     monkeypatch.setattr(lab.inventory, "birth_time", lambda fd: BORN)
     assert lab.run(cleanup=True)["entries"][0]["expired"] is False
@@ -178,6 +181,23 @@ def test_first_observed_persists_and_is_not_reset_when_birth_becomes_available(
     lab.run(cleanup=True)
     assert not path.exists()
     assert len(lab.records()) == 1
+    assert lab.records()[key]["admin_identity"] == admin_identity
+
+
+def test_save_rejects_mismatched_record_id_without_replacing_state(lab: Lab) -> None:
+    lab.add()
+    lab.run()
+    state = lab.storage.State(lab.state, lab.repo)
+    before = state.path.read_bytes()
+    (key,) = state.records
+    state.records[key]["id"] = ("1" if key[0] == "0" else "0") + key[1:]
+
+    with pytest.raises(
+        lab.storage.CleanupError, match=f"malformed worktree record: {key}"
+    ):
+        state.save()
+
+    assert state.path.read_bytes() == before
 
 
 def test_recreation_at_same_path_gets_new_creation_record(

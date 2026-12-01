@@ -1,0 +1,20 @@
+command = bash knowledge/runs/run-event-vlm-input-grid/repro.sh
+implementation_commit = 856442084856fd86df15cbc82741cbcce281a696
+measure_script_sha256 = 2bd09d0ae45113ba2e07d9ae89734a0d9367d7c79c5f7df0db1f88c3891c4528
+local_job = 20261201T152240Z_440e0bc8d267_vlm-input-grid
+elapsed_seconds = 691.268
+exit_code = 0
+
+1s × 2fps: 48 cases, 0 processor rejections
+1s × 4fps: 48 cases, 0 processor rejections
+1s × 8fps: 48 cases, 0 processor rejections
+1s × 15fps: 48 cases, 0 processor rejections
+2s × 2fps: 48 cases, 0 processor rejections
+2s × 4fps: 48 cases, 0 processor rejections
+2s × 8fps: 48 cases, 0 processor rejections
+2s × 15fps: 48 cases, 0 processor rejections
+4s × 2fps: 48 cases, 0 processor rejections
+4s × 4fps: 48 cases, 0 processor rejections
+4s × 8fps: 48 cases, 0 processor rejections
+4s × 15fps: 48 cases, 0 processor rejections
+outputs/event_vlm/input_probe/measurements.json: 12 window schedules, SHA-256 a422f79e16b928eda8e1951e5da59e3c748d8265d153a23caaee9d9228185f2d

@@ -42,7 +42,7 @@ REMOTE
 } | ssh -o BatchMode=yes meiji-ia 'bash -s'
 ```
 
-同じルート・同じ commit で再投入すると、同期済みの配布 wheel と、ビルド入力・ハッシュが合う拡張を再利用する。実行中のジョブがその checkout と venv を使い続けるため、別 commit では別ルートを選ぶ。構築をやり直す場合は、投入側の `input_dir` を作った直後に次の行を追加する。
+標準入力から起動した bootstrap は対象 commit の checkout を準備し、その checkout にあるビルド手順を実行する。同じルート・同じ commit で再投入すると、同期済みの配布 wheel と、ビルド入力・ハッシュが合う拡張を再利用する。実行中のジョブがその checkout と venv を使い続けるため、別 commit で環境を構築するときは別ルートを選ぶ。構築をやり直す場合は、投入側の `input_dir` を作った直後に次の行を追加する。
 
 ```bash
 export TENNIS_MEIJI_IA_ROOT="$(mktemp -d "$base/rebuild-test.XXXXXXXX")"
@@ -52,7 +52,7 @@ export TENNIS_MEIJI_IA_ROOT="$(mktemp -d "$base/rebuild-test.XXXXXXXX")"
 
 ジョブの Bash では `env.sh` を source してから checkout に移る。LSF が設定した `CUDA_VISIBLE_DEVICES` を引き継ぎ、仮想環境、互換ライブラリ、拡張とキャッシュのパスを設定する。
 
-bootstrap の最後に `cache/job-artifacts.sha256` を公開する。ジョブの起動時には、venv の Python と設定、互換ディレクトリ内の共有ライブラリ、両 CUDA 拡張、ffmpeg・rclone、uv・Ninja・nvcc の存在、必要な実行権限と SHA-256 を照合する。互換ライブラリの別名が同じファイルを指す場合は、一度読んだハッシュを使う。大容量の Python パッケージは同期時にロックのハッシュで検証し、ホストの C/C++ コンパイラは bootstrap 時に実行ファイルの存在を確認する。
+bootstrap の最後に構築に使った commit と Git オブジェクト ID を `cache/environment-commit` と `cache/environment-inputs` に記録し、`cache/job-artifacts.sha256` を公開する。対象パスは [environment_inputs.py](../scripts/remote/environment_inputs.py) が定義する。投入時は bootstrap と実行 commit の双方を記録と照合する。ジョブの起動時には、venv の Python と設定、互換ディレクトリ内の共有ライブラリ、両 CUDA 拡張、ffmpeg・rclone、uv・Ninja・nvcc の存在、必要な実行権限と SHA-256 を照合する。互換ライブラリの別名が同じファイルを指す場合は、一度読んだハッシュを使う。大容量の Python パッケージは同期時にロックのハッシュで検証し、ホストの C/C++ コンパイラは bootstrap 時に実行ファイルの存在を確認する。
 
 ```bash
 export TENNIS_MEIJI_IA_ROOT="/hpc_share/$USER"
