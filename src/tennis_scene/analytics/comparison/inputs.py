@@ -14,8 +14,9 @@ from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.geometry import MatchFormat
 from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
 from src.tennis_scene.analytics.ingest.input_files import sha256_value
-from src.tennis_scene.analytics.input_policy import InputPolicy
+from src.tennis_scene.analytics.input_policy import InputPolicy, match_scoring_rules
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
+from src.tennis_scene.clip_studio.project import MatchSettings
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.physics.ball.events import match_event_pairs
 
@@ -154,6 +155,15 @@ def validate_match_format(tables: Tables, match_format: MatchFormat, *, scope: s
                     f"{scope}: {clip['clip_id']} S3 players_per_side={observed!r} "
                     f"does not match {match_format} settings ({expected})"
                 )
+
+
+def validate_match_rules(tables: Tables, settings: MatchSettings) -> None:
+    [match] = tables["match_contexts"]
+    if (
+        match_scoring_rules(match) != settings.rules
+        or match["first_server"] != settings.first_server
+    ):
+        raise ValueError("Match rules or first server differ across selected scopes")
 
 
 def clip_ids(tables: Tables) -> dict[int, str]:

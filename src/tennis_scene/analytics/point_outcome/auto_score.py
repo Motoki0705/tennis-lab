@@ -26,6 +26,7 @@ from src.tennis_scene.clip_studio.project import (
     MatchSettings,
     count_from_dict,
     count_to_dict,
+    score_rules_from_dict,
 )
 from src.utils.tennis_scoring import CountPair, CourtEnd, Side, require_side
 
@@ -96,6 +97,7 @@ _UNRELIABLE_SERVICE_HOLDS = frozenset({
 
 
 def score_configuration(rules: Row, first_server: Side, *, legacy: bool = False) -> dict[str, Any]:
+    score_rules_from_dict(rules)
     settings = {
         "source": AUTO_SCORE_SOURCE,
         "estimator_version": LEGACY_SCORE_VERSION if legacy else AUTO_SCORE_VERSION,

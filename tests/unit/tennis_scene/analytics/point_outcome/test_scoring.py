@@ -116,8 +116,8 @@ def test_mid_match_anchor_applies_hard_tennis_set_service_order() -> None:
 
 
 def test_point_after_predicted_match_end_breaks_chain() -> None:
-    match = MatchSettings("A", "B", ScoringRules.soft_tennis(1), "A")
-    before = ScoreCount(points=(6, 3))
+    match = MatchSettings("A", "B", ScoringRules.soft_tennis(3), "A")
+    before = ScoreCount(games=(1, 1), points=(6, 3))
     won, extra = reconstruct_scores(
         match,
         [

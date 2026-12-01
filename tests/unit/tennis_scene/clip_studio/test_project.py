@@ -344,3 +344,49 @@ def test_match_rejects_invalid_rule_settings(rules: dict[str, Any]) -> None:
         MatchSettings.from_dict(
             {"sides": {"A": "A", "B": "B"}, "first_server": "A", "rules": rules}
         )
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ({"unexpected": True}, "keys must be exactly"),
+        ({"version": "jsta-2099.v1"}, "Unknown competition rules version"),
+        ({"version": "itf-2026.v1"}, "does not match sport"),
+    ],
+)
+def test_match_rejects_unknown_fields_and_incompatible_versions(
+    extra: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        MatchSettings.from_dict(
+            {
+                "sides": {"A": "Alpha", "B": "Beta"},
+                "first_server": "A",
+                "rules": {"type": "soft_tennis", "match_games": 9, **extra},
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    ("rules", "version"),
+    [
+        ({"type": "soft_tennis", "match_games": 9}, "jsta-2021.v1"),
+        (
+            {"type": "tennis", "best_of": 3, "no_ad": False, "final_set": "tie_break"},
+            "itf-2026.v1",
+        ),
+    ],
+)
+def test_legacy_rules_resolve_to_the_pinned_version_and_roundtrip(
+    rules: dict[str, Any], version: str
+) -> None:
+    legacy = {"sides": {"A": "Alpha", "B": "Beta"}, "first_server": "A", "rules": rules}
+    explicit = {**legacy, "rules": {**rules, "version": version}}
+
+    legacy_match = MatchSettings.from_dict(legacy)
+    explicit_match = MatchSettings.from_dict(explicit)
+
+    assert legacy_match.rules == explicit_match.rules
+    assert legacy_match.rules.profile.version == version
+    assert legacy_match.to_dict() == legacy
+    assert explicit_match.to_dict() == explicit

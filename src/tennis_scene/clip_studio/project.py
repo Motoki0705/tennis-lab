@@ -16,7 +16,7 @@ from typing import Any, Literal
 
 from src.utils.configuration import PathResolver, PathRole
 from src.utils.io import load_json, save_json_atomic
-from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_rules import ScoringRules, rule_profile, standard_rule_profile
 from src.utils.tennis_scoring import (
     CountPair,
     ScoreCount,
@@ -59,26 +59,39 @@ def _validate_identifier(value: str, *, field_name: str) -> str | None:
     return None
 
 
-def score_rules_from_dict(raw: object, *, exact_keys: bool = True) -> ScoringRules:
+def score_rules_from_dict(raw: object) -> ScoringRules:
     """Decode the scoring fields stored by Clip Studio and analytics."""
     if not isinstance(raw, dict):
         raise ValueError("match.rules must be an object")
-    try:
-        if raw.get("type") == "soft_tennis":
-            if exact_keys:
-                _require_exact_keys(raw, {"type", "match_games"}, name="match.rules")
-            return ScoringRules.soft_tennis(raw["match_games"])
-        if raw.get("type") == "tennis":
-            if exact_keys:
-                _require_exact_keys(
-                    raw, {"type", "best_of", "no_ad", "final_set"}, name="match.rules"
-                )
-            if raw["final_set"] not in ("tie_break", "match_tie_break", "advantage"):
-                raise ValueError(f"未対応の最終セット形式です: {raw['final_set']!r}")
-            return ScoringRules.tennis(raw["best_of"], raw["no_ad"], raw["final_set"])
-    except KeyError as error:
-        raise ValueError(f"Missing score rule field {error}") from error
-    raise ValueError(f"未対応の採点方式です: {raw.get('type')!r}")
+    sport = raw.get("type")
+    if sport == "soft_tennis":
+        keys = {"type", "match_games"}
+    elif sport == "tennis":
+        keys = {"type", "best_of", "no_ad", "final_set"}
+    else:
+        raise ValueError(f"未対応の採点方式です: {sport!r}")
+    if "version" in raw:
+        keys.add("version")
+    _require_exact_keys(raw, keys, name="match.rules")
+
+    if "version" in raw:
+        version = raw["version"]
+        if not isinstance(version, str):
+            raise ValueError("match.rules.version must be a string")
+        profile = rule_profile(version)
+        if profile.sport != sport:
+            raise ValueError(
+                f"Competition rules version {version!r} does not match sport {sport!r}"
+            )
+    else:
+        profile = standard_rule_profile(sport)
+    if sport == "soft_tennis":
+        return ScoringRules.soft_tennis(raw["match_games"], profile=profile)
+    if raw["final_set"] not in ("tie_break", "match_tie_break", "advantage"):
+        raise ValueError(f"未対応の最終セット形式です: {raw['final_set']!r}")
+    return ScoringRules.tennis(
+        raw["best_of"], raw["no_ad"], raw["final_set"], profile=profile
+    )
 
 
 @dataclass(frozen=True)
@@ -89,6 +102,7 @@ class MatchSettings:
     side_b: str
     rules: ScoringRules
     first_server: Side
+    store_rule_version: bool = field(default=False, compare=False)
 
     def __post_init__(self) -> None:
         if any(
@@ -104,7 +118,13 @@ class MatchSettings:
         sides = data["sides"]
         _require_exact_keys(sides, {"A", "B"}, name="match.sides")
         rules = score_rules_from_dict(data["rules"])
-        return cls(sides["A"], sides["B"], rules, data["first_server"])
+        return cls(
+            sides["A"],
+            sides["B"],
+            rules,
+            data["first_server"],
+            store_rule_version="version" in data["rules"],
+        )
 
     def to_dict(self) -> dict[str, Any]:
         rules = self.rules
@@ -121,6 +141,8 @@ class MatchSettings:
             }
         else:
             raise ValueError("Clip Studio cannot store this match format")
+        if self.store_rule_version:
+            raw_rules["version"] = rules.profile.version
         if score_rules_from_dict(raw_rules) != rules:
             raise ValueError("Clip Studio cannot store these competition rules")
         return {

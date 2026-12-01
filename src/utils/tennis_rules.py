@@ -25,6 +25,7 @@ JSTA_HANDBOOK = (
     "%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf"
 )
 ITF_RULES = "https://www.itftennis.com/media/7221/2026-rules-of-tennis-english.pdf"
+STANDARD_SERVICE_ATTEMPTS = 2
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +60,7 @@ class RuleProfile:
 JSTA_2021 = RuleProfile(
     sport="soft_tennis",
     version="jsta-2021.v1",
-    service_attempts=2,
+    service_attempts=STANDARD_SERVICE_ATTEMPTS,
     doubles_service="two_points_in_game",
     opening_break_service_points=2,
     end_changes=EndChanges(2, 4),
@@ -91,7 +92,7 @@ JSTA_2021 = RuleProfile(
 ITF_2026 = RuleProfile(
     sport="tennis",
     version="itf-2026.v1",
-    service_attempts=2,
+    service_attempts=STANDARD_SERVICE_ATTEMPTS,
     doubles_service="one_game_in_set",
     opening_break_service_points=1,
     end_changes=EndChanges(6, 6),
@@ -139,6 +140,7 @@ def rule_profile(version: str) -> RuleProfile:
 
 
 def standard_rule_profile(sport: Sport) -> RuleProfile:
+    """The fixed profile for score records written without a version."""
     if sport == "soft_tennis":
         return JSTA_2021
     if sport == "tennis":
@@ -180,6 +182,8 @@ class ScoringRules:
         if type(self.net_service_let) is not bool:
             raise ValueError("net_service_let must be a boolean")
         if self.profile.sport == "soft_tennis":
+            if self.games_to_win not in (2, 3, 4, 5):
+                raise ValueError("JSTA matches require three, five, seven or nine games")
             if (
                 self.point_scoring != "advantage"
                 or not self.net_service_let
@@ -233,8 +237,14 @@ class ScoringRules:
 
     @classmethod
     def soft_tennis(
-        cls, match_games: int, *, best_of_sets: int | None = None
+        cls,
+        match_games: int,
+        *,
+        best_of_sets: int | None = None,
+        profile: RuleProfile = JSTA_2021,
     ) -> ScoringRules:
+        if profile.sport != "soft_tennis":
+            raise ValueError("Soft tennis requires a soft tennis rules profile")
         if type(match_games) is not int or match_games < 1 or not match_games % 2:
             raise ValueError("マッチのゲーム数は正の奇数を指定してください。")
         if best_of_sets is not None and (
@@ -242,7 +252,7 @@ class ScoringRules:
         ):
             raise ValueError("JSTA long matches require three or five sets")
         return cls(
-            JSTA_2021,
+            profile,
             "game_match" if best_of_sets is None else "set_match",
             (match_games + 1) // 2,
             (best_of_sets + 1) // 2 if best_of_sets is not None else None,
@@ -258,13 +268,16 @@ class ScoringRules:
         standard_set: SetScoring = "tie_break",
         net_service_let: bool = True,
         tie_break_end_changes: EndChanges | None = None,
+        profile: RuleProfile = ITF_2026,
     ) -> ScoringRules:
+        if profile.sport != "tennis":
+            raise ValueError("Tennis requires a tennis rules profile")
         if type(best_of) is not int or best_of not in (3, 5):
             raise ValueError("硬式のセット数は 3 または 5 を指定してください。")
         if type(no_ad) is not bool:
             raise ValueError("no_ad は真偽値を指定してください。")
         return cls(
-            ITF_2026,
+            profile,
             "set_match",
             6,
             (best_of + 1) // 2,

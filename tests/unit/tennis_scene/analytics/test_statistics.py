@@ -971,6 +971,25 @@ def _score_ledger(
         score = after
 
 
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ({"unexpected": True}, "keys must be exactly"),
+        ({"version": "jsta-2099.v1"}, "Unknown competition rules version"),
+        ({"version": "itf-2026.v1"}, "does not match sport"),
+        ({"match_games": 11}, "three, five, seven or nine"),
+    ],
+)
+def test_statistics_reject_incompatible_stored_match_rules(
+    extra: dict[str, Any], message: str
+) -> None:
+    fixture = MatchFixture()
+    _score_ledger(fixture, ScoreCount(), ["A"])
+    fixture.tables["match_contexts"][0]["rules_json"].update(extra)
+    with pytest.raises(ValueError, match=message):
+        fixture.aggregate()
+
+
 def test_score_populations_count_repeated_break_points_and_hold_incomplete_games() -> (
     None
 ):

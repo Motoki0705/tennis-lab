@@ -5,7 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Literal
 
-ServiceCall = Literal["in", "fault", "let", "net_in"]
+from src.utils.tennis_rules import STANDARD_SERVICE_ATTEMPTS
+
+AdjudicatedServiceCall = Literal["in", "fault", "let"]
+ServiceCall = Literal[AdjudicatedServiceCall, "net_in"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,3 +44,10 @@ class ServiceState:
         if call == "fault":
             return ServiceState(self.number + 1) if self.number < attempts else None
         raise ValueError(f"Unknown service call: {call!r}")
+
+    def next_attempt(
+        self, call: AdjudicatedServiceCall, *, attempts: int = STANDARD_SERVICE_ATTEMPTS
+    ) -> ServiceState | None:
+        """Return the next pending serve within this point, if there is one."""
+        following = self.after_attempt(call, attempts=attempts, net_service_let=True)
+        return following if following is not None and not following.in_play else None

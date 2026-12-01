@@ -123,11 +123,14 @@ def test_jsta_rejects_itf_scoring_and_service_options(
         configure()
 
 
-@pytest.mark.parametrize("match_games", [1, 11])
-def test_jsta_match_setup_rejects_unsupported_game_counts(match_games: int) -> None:
-    rules = ScoringRules.soft_tennis(match_games)
+@pytest.mark.parametrize(("match_games", "games_to_win"), [(1, 1), (11, 6)])
+def test_jsta_scoring_rules_reject_unsupported_game_counts(
+    match_games: int, games_to_win: int
+) -> None:
     with pytest.raises(ValueError, match="three, five, seven or nine"):
-        _setup(rules, "singles", ScoreCount())
+        ScoringRules.soft_tennis(match_games)
+    with pytest.raises(ValueError, match="three, five, seven or nine"):
+        replace(SOFT, games_to_win=games_to_win)
 
 
 def test_impossible_initial_state_is_rejected_instead_of_replaced() -> None:
@@ -178,6 +181,41 @@ def test_jsta_regular_doubles_rejects_a_receiving_player_slot(
     setup = _setup(SOFT, "doubles", ScoreCount(games=games), first_players)
     with pytest.raises(ValueError, match="First player slot"):
         initial_states(setup)
+
+
+@pytest.mark.parametrize(
+    ("first_players", "server", "order"),
+    [((1, None), "A", (1, 0)), ((None, 1), "B", (0, 1))],
+)
+def test_jsta_doubles_known_player_prunes_only_incompatible_opening_teams(
+    first_players: tuple[int | None, int | None],
+    server: Side,
+    order: tuple[int, int],
+) -> None:
+    setup = MatchSetup(
+        SOFT, "doubles", (InitialCondition(ScoreCount(), first_players=first_players),)
+    )
+    states = initial_states(setup)
+
+    assert len(states) == 2
+    assert {state.team_a_end for state in states} == {-1, 1}
+    assert {point_context(setup, state).server for state in states} == {
+        Player(server, 1)
+    }
+    assert {state.first_players for state in states} == {order}
+
+
+def test_jsta_doubles_rejects_player_slots_incompatible_with_every_opening_team() -> None:
+    setup = MatchSetup(
+        SOFT, "doubles", (InitialCondition(ScoreCount(), first_players=(1, 1)),)
+    )
+    with pytest.raises(ValueError, match="all possible service orders"):
+        initial_states(setup)
+
+    compatible = InitialCondition(ScoreCount(), "A", 1, (0, 0))
+    [state] = initial_states(replace(setup, initial=(*setup.initial, compatible)))
+    assert point_context(setup, state).server == Player("A", 0)
+    assert state.team_a_end == 1
 
 
 def test_meiji_doubles_regular_game_rotates_partners_and_reopens_choice() -> None:

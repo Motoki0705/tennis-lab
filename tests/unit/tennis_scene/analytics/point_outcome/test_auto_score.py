@@ -95,6 +95,26 @@ def test_ledger_follows_time_and_validates_a_pair_change_with_the_new_server() -
 
 
 @pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ({"unexpected": True}, "keys must be exactly"),
+        ({"version": "jsta-2099.v1"}, "Unknown competition rules version"),
+        ({"version": "itf-2026.v1"}, "does not match sport"),
+    ],
+)
+def test_saved_auto_ledger_rejects_incompatible_rules(
+    extra: dict[str, Any], message: str
+) -> None:
+    summary = _settings()
+    rules = {**summary[SCORE_EVIDENCE]["rules"], **extra}
+    summary[SCORE_EVIDENCE]["rules"] = rules
+    with pytest.raises(ValueError, match=message):
+        reconstruct_auto_ledger(summary, [_clip(1, 0.0)], [_point(1, 1)])
+    with pytest.raises(ValueError, match=message):
+        score_configuration(rules, "A")
+
+
+@pytest.mark.parametrize(
     ("issue", "reason"),
     [
         ("empty", "no_point_segment_detected"),

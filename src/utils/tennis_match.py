@@ -69,13 +69,6 @@ class MatchSetup:
     def __post_init__(self) -> None:
         if self.discipline not in ("singles", "doubles"):
             raise ValueError("Choose singles or doubles")
-        if self.rules.sport == "soft_tennis" and self.rules.games_to_win not in (
-            2,
-            3,
-            4,
-            5,
-        ):
-            raise ValueError("JSTA matches require three, five, seven or nine games")
         if not isinstance(self.initial, tuple) or not self.initial:
             raise ValueError("Supply at least one initial score hypothesis")
 
@@ -132,6 +125,11 @@ def _orders(
 ) -> tuple[tuple[int, int], ...]:
     if not isinstance(first_players, tuple) or len(first_players) != 2:
         raise ValueError("Supply the first player slot for A and B")
+    if any(
+        slot is not None and (type(slot) is not int or slot not in (0, 1))
+        for slot in first_players
+    ):
+        raise ValueError("First player slot must be 0 or 1")
     rules, count = setup.rules, position.count
     slots: tuple[tuple[int, ...], tuple[int, ...]]
     if setup.discipline == "singles":
@@ -142,12 +140,8 @@ def _orders(
         slots = ((0, 1), (0, 1))
     choices: list[tuple[int, ...]] = []
     for selected, allowed in zip(first_players, slots, strict=True):
-        if selected is not None and (
-            type(selected) is not int or selected not in allowed
-        ):
-            raise ValueError(
-                "First player slot violates the discipline or current service order"
-            )
+        if selected is not None and selected not in allowed:
+            return ()
         choices.append(allowed if selected is None else (selected,))
     a_choices, b_choices = choices
     return tuple((a, b) for a, b in product(a_choices, b_choices))
@@ -194,10 +188,16 @@ def initial_states(setup: MatchSetup) -> tuple[MatchState, ...]:
         for team in teams:
             position = ScorePosition(count, team)
             orders = _orders(setup, position, opening.first_players)
+            if not orders and opening.first_server is not None:
+                raise ValueError(
+                    "First player slot violates the discipline or current service order"
+                )
             states.extend(
                 MatchState(position, end, order, phase, opening.service, court)
                 for end, order, phase, court in product(ends, orders, phases, courts)
             )
+    if not states:
+        raise ValueError("First player slot violates all possible service orders")
     return tuple(dict.fromkeys(states))
 
 

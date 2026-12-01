@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, replace
 
+from src.tennis_scene.analytics.input_policy import match_scoring_rules
 from src.tennis_scene.analytics.point_outcome.auto_score import available_score
 from src.tennis_scene.analytics.statistics_attribution import Row, only_known
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
-from src.tennis_scene.clip_studio.project import count_from_dict, score_rules_from_dict
+from src.tennis_scene.clip_studio.project import count_from_dict
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import (
     ZERO,
@@ -47,14 +48,6 @@ class Game:
     @property
     def id(self) -> int | None:
         return self.point_ids[-1] if self.point_ids else None
-
-
-def score_rules(match: Row) -> ScoringRules | None:
-    try:
-        rules = score_rules_from_dict(match["rules_json"], exact_keys=False)
-    except (KeyError, TypeError, ValueError):
-        return None
-    return rules if rules.sport == match["sport_type"] else None
 
 
 def _counts(
@@ -107,7 +100,7 @@ def opportunities_at(
 def score_populations(
     points: tuple[CanonicalPoint, ...], match: Row
 ) -> tuple[list[Game], dict[int, ScoreOpportunity]]:
-    rules = score_rules(match)
+    rules = match_scoring_rules(match)
     if rules is None:
         return [Game((), None, None, True, "scoring_rules_unavailable")], {}
     groups: dict[GameKey, list[tuple[int, CanonicalPoint, ScoreCount, ScoreCount]]] = (
