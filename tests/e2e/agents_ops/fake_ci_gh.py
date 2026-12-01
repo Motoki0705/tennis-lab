@@ -38,14 +38,28 @@ def response(endpoint: str, state: dict[str, Any]) -> Any:
             rows = state["runs"].get(query["head_sha"][0], {}).get(match[1], [])
         else:
             assert query["event"] == ["push"]
-            since = query["created"][0].removeprefix(">=")
+            created = query["created"][0]
             rows = [
                 row
                 for workflows in state["runs"].values()
                 for row in workflows.get(match[1], [])
-                if row["created_at"] >= since
+                if (
+                    row["created_at"] >= created[2:]
+                    if created.startswith(">=")
+                    else row["created_at"].startswith(created)
+                )
             ]
         return page(rows, "workflow_runs")
+    if match := re.fullmatch(r"repos/o/r/actions/runs/(\d+)/artifacts", path):
+        return page(state.get("artifacts", {}).get(match[1], []), "artifacts")
+    if match := re.fullmatch(r"repos/o/r/actions/runs/(\d+)", path):
+        return next(
+            row
+            for workflows in state["runs"].values()
+            for runs in workflows.values()
+            for row in runs
+            if row["id"] == int(match[1])
+        )
     if match := re.fullmatch(
         r"repos/o/r/actions/runs/(\d+)/attempts/(\d+)(/jobs)?", path
     ):

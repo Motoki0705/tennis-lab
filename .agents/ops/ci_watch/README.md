@@ -24,29 +24,36 @@ timerは2分周期で有効世代の `tl ci-watch watch` を1回実行する。
   同時点で確かめられる後続attemptがあれば保存する。開始を示すstepがない取消は
   `unknown / cancelled_before_start` として、未実行・待機中も理由付きの未知として保持する。
   Knowledge libraryなどのパス条件でrunがないSHAは `no_push_run_observed` になる。
+  ログ欠損時も判明済みの失敗は通知する。取得できなかったジョブと理由はattemptの `log_errors` に残し、別途再取得する。
 - **候補PR。** 失敗runが完了した時点で、同じworkflowと対象jobに成功が観測できた直近の先祖SHAを基準にする。
   そのSHAの次から失敗SHAまでfirst-parentを辿り、GitHubで実際のmerge SHAとbaseが一致するPRを記録する。
   成功の観測がない場合は観測開始点からの候補を記録し、`no_prior_success` を付ける。
 - **配送。** PRのclose対象と親の担当課題、またはPRのhead branchと割当済みbranchを照合する。
   親を一意に照合できた候補の担当親へ、テスト・完全SHA・runとattempt・候補を届ける。
   どの候補でも担当親を特定できないときは同じrepoの全担当親へ要約を出す。
-  ClaudeとCodexは既存のreceiver、agyは同一担当世代の次回hookで未回復の通知を受け取る。
+  ClaudeとCodexは既存のreceiverを使う。agyのhookは同一担当世代の未受領通知を回復済みも含めて表示する。
+  確認した通知は担当のagyから `tl ci-watch main-ack --incident <id>` で受領を記録する。
   送信先の担当世代を固定し、明示的に未配送だった場合は再試行する。送信結果が不明なら状態を残す。
-- **回復。** 同じ署名は1つの記録に発生を追加する。後続SHAで同じpytest nodeの `PASSED` 行を確認すると、
-  run・job・ログ原本・行番号を保存して回復を記録する。通常CPU shard間の移動を追跡できる。
-  pytest nodeが判明しない失敗は、同名jobと対象stepの成功、またはworkflow単位の成功を根拠にする。
-  取消・skip・同SHAの再試行は後続SHAの成功証拠に入れない。回復SHA以降の再発は新しい記録になる。
+- **回復。** 取得済みの結果をfirst-parent順に再評価する。通常CPU shard間でテストが移動しても、同じテストと
+  エラー本文を1つの失敗として追跡する。間の合格が遅れて届いた場合は回復とその後の再発を記録し、既送の通知を引き継ぐ。
+  後続SHAの合格は、通常CPU shardとSystem dependency testsの計測artifact `results.json`、
+  PostgreSQLの既存の詳細ログ、Knowledge libraryのpytest要約から確認する。
+  収集エラーは後続SHAで同じファイルの収集を確認すると回復を記録する。
+  テストを特定できない失敗は、同名jobと対象stepの成功、またはworkflow単位の成功を根拠にする。
+  取消・skip・同SHAの再試行は個別テストの合格証拠に入れない。
 
 状態は `tl ci-watch main-status --sha <full-SHA>` または
 `tl ci-watch main-status --incident <id>` で確認できる。
 `first_seen_at` は失敗を収集したチェック時刻、`notification_at` は候補を含めて通知を保存した時刻。
 `recovery.completed_at` は回復の根拠となったActions attemptの更新時刻、`recorded_at` はその保存時刻。
-APIの失敗は `last_poll.errors`、未配送は `pending_delivery` とincidentの `delivery` で確認する。
+APIの失敗は `last_poll.errors`、回復証拠の取得エラーは `recovery_evidence_errors` で確認する。
+未配送とagyの未受領は `pending_delivery` とincidentの `delivery` に表示される。
 原本を読むには `--state-dir` に監視状態の `main/` を指定して `evidence` を実行する。
 
-定期取得はmainのrefと両workflowのrun一覧に絞り、ETagを次回起動でも再利用する。
-新しいattemptの詳細だけを取得し、完了済みattempt・commit・ログ原本は保存済みのものを使う。
-run一覧はUTCの前日以降を対象とし、最後の取得や既に観測した未完了runがそれより古い場合は範囲を広げる。
+定期取得はmainのrefと両workflowのrun一覧を起点とし、ETagを次回起動でも再利用する。
+run一覧ではUTCの前日以降を先に取得し、未収集の過去分は1日ずつ取得する。
+取得できなかったログや未完了のrunはそのIDで再取得する。完了済みattempt・commit・ログ原本は保存済みのものを使う。
+回復証拠は該当するjobだけを取得し、照合した結果を再利用する。
 前日より古い完了runの後日再試行は、調査用 `collect` で確認できる。
 レート制限ではGitHubが返す再開時刻を保存する。プロセス横断の取得頻度調整は #2692 を参照。
 

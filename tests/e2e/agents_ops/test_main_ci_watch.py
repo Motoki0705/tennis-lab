@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import importlib
+import io
 import json
 import os
+import zipfile
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, cast
@@ -38,6 +40,8 @@ class Watch:
         self.now = datetime.now(UTC)
         self.requests: list[tuple[str, int]] = []
         self.bells: list[Any] = []
+        self.archives: dict[str, bytes] = {}
+        self.artifact_reads: list[str] = []
         self.http_errors: dict[str, tuple[int, dict[str, str], str]] = {}
         self.delivery = self.result(True)
         for key in ("PATH", "XDG_STATE_HOME", "FAKE_CI_STATE", "FAKE_CI_CALLS"):
@@ -57,6 +61,16 @@ class Watch:
         )
         monkeypatch.setattr(notifiers, "claude", self.send)
         monkeypatch.setattr(notifiers, "codex", self.send)
+        github = importlib.import_module("ci_watch.watch_source").WatchGitHub
+        download = github.download
+
+        def receive(client: Any, endpoint: str) -> bytes:
+            if endpoint not in self.archives:
+                return cast(bytes, download(client, endpoint))
+            self.artifact_reads.append(endpoint)
+            return self.archives[endpoint]
+
+        monkeypatch.setattr(github, "download", receive)
 
     def request(self, method: str, endpoint: str, *, headers: dict[str, str]) -> Any:
         assert method == "GET"
@@ -114,6 +128,57 @@ class Watch:
         self.ci.state["jobs"][f"{run['id']}/{attempt}"][0]["name"] = job
         return run
 
+    def artifact(
+        self,
+        commit: int,
+        outcomes: dict[str, str],
+        *,
+        shard: int = 0,
+        attempt: int = 1,
+        evidence_attempt: int | None = None,
+        system: bool = False,
+    ) -> None:
+        run_id, identifier = commit * 100, commit * 10_000 + shard
+        results = []
+        for nodeid, status in outcomes.items():
+            phases = dict.fromkeys(("setup", "call", "teardown"), "passed")
+            if status == "skipped":
+                phases = {"setup": "skipped", "teardown": "passed"}
+            results.append(
+                {"nodeid": nodeid, "status": status, "phase_outcomes": phases}
+            )
+        payload = io.BytesIO()
+        with zipfile.ZipFile(payload, "w") as archive:
+            archive.writestr("tests/results.json", json.dumps(results))
+            archive.writestr(
+                "tests/environment.json",
+                json.dumps(
+                    {
+                        "source": {"commit": sha(commit), "status": ""},
+                        "environment": {
+                            "GITHUB_SHA": sha(commit),
+                            "GITHUB_RUN_ID": str(run_id),
+                            "GITHUB_RUN_ATTEMPT": str(evidence_attempt or attempt),
+                            "GITHUB_JOB": "system-deps" if system else "tests",
+                        },
+                        "shard": {"index": shard, "count": 10},
+                    }
+                ),
+            )
+        body = payload.getvalue()
+        artifacts = self.ci.state.setdefault("artifacts", {}).setdefault(
+            str(run_id), []
+        )
+        artifacts.append(
+            {
+                "id": identifier,
+                "name": f"cpu-test-measurements-{run_id}-shard-{shard}",
+                "expired": False,
+                "size_in_bytes": len(body),
+            }
+        )
+        self.archives[f"repos/o/r/actions/artifacts/{identifier}/zip"] = body
+
     def pull(
         self, commit: int, number: int, *, child: int, branch: str = "branch"
     ) -> None:
@@ -128,7 +193,9 @@ class Watch:
             }
         )
 
-    def owners(self, *, generation: int = 1, agy: bool = False) -> None:
+    def owners(
+        self, *, generation: int = 1, agy: bool = False, agy_generation: int = 1
+    ) -> None:
         ensure_name = importlib.import_module("board.names").ensure_name
         storage = importlib.import_module("board.storage")
         root = storage.directory(self.ci.env)
@@ -161,7 +228,7 @@ class Watch:
             parents["o/r#40"] = {
                 "session": "agy:fake-owner-agy",
                 "status": "active",
-                "generation": 1,
+                "generation": agy_generation,
                 "tasks": {},
                 "reviews": [],
             }
@@ -258,27 +325,33 @@ def test_main_watch_deduplicates_until_the_same_test_passes_on_a_later_sha(
     watch.pull(2, 102, child=501)
     (identifier,) = watch.poll(start=True)["opened"]
     watch.run(2, attempt=2, log=PASS_LOG)
-    watch.run(3, "failure")
-    watch.run(4, log=PASS_LOG.replace(NODE, NODE + "[different]") + f"SKIPPED {NODE}\n")
+    watch.run(3, "failure", job="CPU tests (3)")
+    watch.run(4)
+    watch.artifact(4, {NODE + "[different]": "passed", NODE: "skipped"})
     assert watch.poll()["opened"] == []
     (record,) = watch.status()["incidents"]
     assert record["id"] == identifier
     assert [failure["sha"] for failure in record["occurrences"]] == [sha(2), sha(3)]
+    assert [failure["job"] for failure in record["occurrences"]] == [
+        "CPU tests (0)",
+        "CPU tests (3)",
+    ]
     assert len(watch.bells) == 1
     assert record["recovery"] is None
-    watch.run(5, log=PASS_LOG, job="CPU tests (7)")
+    watch.run(5, job="CPU tests (7)")
+    watch.artifact(5, {NODE: "passed"}, shard=7)
     watch.run(6, "failure")
     (new,) = watch.poll()["opened"]
     first, recurring = watch.status()["incidents"]
     assert (first["id"], recurring["id"]) == (identifier, new)
     assert first["recovery"]["test_id"] == NODE
     assert first["recovery"]["sha"] == sha(5)
-    assert first["recovery"]["line"] == 2
+    assert first["recovery"]["artifact_id"] == 50007
     assert recurring["recovery"] is None
     calls = len(watch.bells)
     watch.poll()
     assert len(watch.bells) == calls
-    assert watch.ci.endpoints().count("repos/o/r/actions/jobs/500001/logs") == 1
+    assert watch.artifact_reads.count("repos/o/r/actions/artifacts/50007/zip") == 1
 
 
 def test_main_watch_observes_knowledge_push_with_its_own_baseline(watch: Watch) -> None:
@@ -302,26 +375,264 @@ def test_main_watch_observes_knowledge_push_with_its_own_baseline(watch: Watch) 
 
 
 def test_main_watch_records_an_unavailable_log_and_resumes(watch: Watch) -> None:
+    watch.owners()
     watch.run(1)
     watch.run(2, "failure")
-    path = "repos/o/r/actions/jobs/200001/logs"
-    watch.ci.state["errors"][path] = "job log unavailable"
-    assert watch.poll("--detect-only", start=True, code=1)["errors"] == [
-        {"endpoint": path, "reason": "job log unavailable"}
+    watch.pull(2, 102, child=501)
+    other = "tests/test_other.py::test_other"
+    watch.ci.state["jobs"]["200/1"].append(
+        watch.ci.job(200, 2, 1, 200002, "CPU tests (1)", "failure", "Test")
+    )
+    watch.ci.state["logs"]["200002"] = (
+        f"FAILED {other} - AssertionError: expected shape"
+    )
+    path = "repos/o/r/actions/jobs/200002/logs"
+    watch.ci.state["errors"][path] = "HTTP 404: job log unavailable"
+    assert watch.poll(start=True, code=1)["errors"] == [
+        {"endpoint": path, "reason": "HTTP 404: job log unavailable"}
     ]
     snapshot = watch.status("--sha", sha(2))
-    assert snapshot["incidents"] == []
-    assert (
-        snapshot["commits"][0]["workflows"]["ci.yml"][0]["reason"]
-        == "attempt_evidence_unavailable"
-    )
+    (notice,) = snapshot["incidents"]
+    assert notice["occurrences"][0]["test_id"] == NODE
+    assert notice["candidates"][0]["number"] == 102
+    assert len(watch.bells) == 1
+    run = snapshot["commits"][0]["workflows"]["ci.yml"][0]
+    assert (run["state"], run["reason"]) == ("failure", "job_logs_unavailable")
+    assert run["log_errors"]["200002"]["endpoint"] == path
+    watch.requests.clear()
     del watch.ci.state["errors"][path]
-    overview = watch.poll("--detect-only")
+    overview = watch.poll()
     assert overview["errors"] == [] and len(overview["opened"]) == 1
+    assert sorted(
+        row["occurrences"][0]["test_id"] for row in watch.status()["incidents"]
+    ) == [other, NODE]
     assert (
-        watch.status("--sha", sha(2))["commits"][0]["workflows"]["ci.yml"][0]["state"]
-        == "failure"
+        watch.status("--sha", sha(2))["commits"][0]["workflows"]["ci.yml"][0][
+            "log_errors"
+        ]
+        == {}
     )
+    assert len(watch.bells) == 2
+    assert not any("/attempts/" in endpoint for endpoint, _ in watch.requests)
+
+
+def test_main_watch_gets_new_runs_while_retrying_old_missing_logs(
+    watch: Watch,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    watch.run(1)
+    watch.run(2, "failure")
+    old_day = watch.ci.state["commits"][sha(1)]["commit"]["committer"]["date"][:10]
+    old_log = "repos/o/r/actions/jobs/200001/logs"
+    watch.ci.state["errors"][old_log] = "HTTP 404"
+    watch.poll("--detect-only", start=True, code=1)
+    original_calls = watch.ci.endpoints().count(old_log)
+    watch.now += timedelta(days=4)
+    monkeypatch.setattr(
+        importlib.import_module("ci_watch.cli"),
+        "datetime",
+        SimpleNamespace(now=lambda zone: watch.now),
+    )
+    watch.run(3, "failure")
+    historical = (
+        "repos/o/r/actions/workflows/ci.yml/runs?branch=main&event=push"
+        f"&created={old_day}&per_page=100&page=1"
+    )
+    # The older scan can hit the search cap while the recent feed remains usable.
+    watch.ci.state["overrides"][historical] = {"total_count": 1000, "workflow_runs": []}
+    result = watch.poll("--detect-only", code=1)
+    assert any("1000-result cap" in row["reason"] for row in result["errors"])
+    (identifier,) = result["opened"]
+    assert watch.status("--incident", identifier)["incidents"][0]["occurrences"][0][
+        "sha"
+    ] == sha(3)
+    assert watch.ci.endpoints().count(old_log) == original_calls + 1
+
+
+def test_main_watch_refolds_late_pass_and_recurrence_like_one_poll(
+    watch: Watch,
+) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.pull(2, 102, child=501)
+    watch.run(3, None)
+    watch.run(4, "failure")
+    watch.pull(4, 104, child=501)
+    (first,) = watch.poll(start=True)["opened"]
+    assert len(watch.bells) == 1
+    assert len(watch.status()["incidents"][0]["occurrences"]) == 2
+    watch.run(3)
+    watch.artifact(3, {NODE: "passed"})
+    (recurrence,) = watch.poll()["opened"]
+    assert recurrence != first
+    assert len(watch.bells) == 2 and "run 400" in watch.bells[1].bell
+
+    path = str(watch.ci.tmp / "single-poll")
+    watch.command(
+        "--state-dir",
+        path,
+        "watch",
+        "--repo",
+        "o/r",
+        "--start-sha",
+        sha(1),
+        "--detect-only",
+    )
+    late = watch.status()["incidents"]
+    together = watch.command("--state-dir", path, "main-status")["incidents"]
+
+    def evidence(rows: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
+        return [
+            (
+                row["id"],
+                [item["sha"] for item in row["occurrences"]],
+                row["recovery"]["sha"] if row["recovery"] else None,
+            )
+            for row in rows
+        ]
+
+    assert (
+        evidence(late)
+        == evidence(together)
+        == [
+            (first, [sha(2)], sha(3)),
+            (recurrence, [sha(4)], None),
+        ]
+    )
+    assert watch.poll()["opened"] == []
+    assert len(watch.bells) == 2
+
+
+def test_main_watch_keeps_notice_when_earlier_failure_arrives(watch: Watch) -> None:
+    watch.owners()
+    watch.run(1)
+    watch.run(2, None)
+    watch.run(3, "failure")
+    watch.pull(3, 103, child=501)
+    (sent,) = watch.poll(start=True)["opened"]
+    watch.run(2, "failure")
+    assert watch.poll()["opened"] == []
+    (record,) = watch.status("--incident", sent)["incidents"]
+    assert [failure["sha"] for failure in record["occurrences"]] == [sha(2), sha(3)]
+    assert record["notice_ids"] == [sent] and len(watch.bells) == 1
+
+
+def test_main_watch_recovers_collection_only_from_the_affected_file(
+    watch: Watch,
+) -> None:
+    watch.run(1)
+    path = NODE.split("::")[0]
+    watch.run(2, "failure", log=f"ERROR {path} - ImportError: unavailable module")
+    (identifier,) = watch.poll("--detect-only", start=True)["opened"]
+    watch.run(3)
+    watch.artifact(3, {"tests/test_scene_extra.py::test_passed": "passed"})
+    watch.poll("--detect-only")
+    assert watch.status("--incident", identifier)["incidents"][0]["recovery"] is None
+    watch.run(4, job="CPU tests (7)")
+    watch.artifact(4, {NODE: "passed"}, shard=7)
+    watch.poll("--detect-only")
+    (record,) = watch.status("--incident", identifier)["incidents"]
+    assert record["occurrences"][0]["scope"] == "pytest_collection"
+    proof = record["recovery"]
+    assert (proof["scope"], proof["test_id"], proof["nodeid"], proof["sha"]) == (
+        "pytest_collection",
+        path,
+        NODE,
+        sha(4),
+    )
+
+
+def test_main_watch_rejects_measurement_from_different_attempt(watch: Watch) -> None:
+    watch.run(1)
+    watch.run(2, "failure")
+    (identifier,) = watch.poll("--detect-only", start=True)["opened"]
+    watch.run(3, attempt=2)
+    watch.ci.state["attempts"]["300/1"] = {
+        **watch.ci.state["attempts"]["300/2"],
+        "run_attempt": 1,
+        "conclusion": "cancelled",
+    }
+    watch.ci.state["jobs"]["300/1"] = []
+    watch.artifact(3, {NODE: "passed"}, attempt=2, evidence_attempt=1)
+    poll = watch.poll("--detect-only", code=1)
+    assert (
+        "CPU measurement SHA/run/attempt/job/shard mismatch"
+        in poll["errors"][0]["reason"]
+    )
+    state = watch.status("--incident", identifier)
+    assert state["incidents"][0]["recovery"] is None
+    assert state["recovery_evidence_errors"][0]["job_id"] == 300002
+
+
+def test_main_watch_reads_existing_postgres_verbose_outcome(watch: Watch) -> None:
+    postgres = "PostgreSQL analytics integration tests"
+    watch.run(1, job=postgres)
+    watch.run(2, "failure", job=postgres)
+    (identifier,) = watch.poll("--detect-only", start=True)["opened"]
+    watch.run(
+        3, job=postgres, log=f"2026-12-01T00:05:00.0000000Z {NODE} PASSED [ 20%]\n"
+    )
+    watch.poll("--detect-only")
+    proof = watch.status("--incident", identifier)["incidents"][0]["recovery"]
+    assert (proof["evidence_kind"], proof["line"], proof["nodeid"]) == (
+        "job_log",
+        1,
+        NODE,
+    )
+
+
+def test_main_watch_uses_system_dependency_measurement_only(watch: Watch) -> None:
+    system = "System dependency tests"
+    watch.run(1, job=system)
+    watch.run(2, "failure", job=system)
+    (identifier,) = watch.poll("--detect-only", start=True)["opened"]
+    watch.run(3, job=system)
+    watch.ci.state["jobs"]["300/1"].append(
+        watch.ci.job(300, 3, 1, 300002, "CPU tests (0)", "success", "Test")
+    )
+    watch.artifact(3, {NODE: "skipped"})
+    watch.artifact(3, {NODE: "passed"}, shard=10, system=True)
+    watch.poll("--detect-only")
+    proof = watch.status("--incident", identifier)["incidents"][0]["recovery"]
+    assert (proof["artifact_id"], proof["job_id"], proof["nodeid"]) == (
+        30010,
+        300001,
+        NODE,
+    )
+    assert watch.artifact_reads == ["repos/o/r/actions/artifacts/30010/zip"]
+
+
+def test_main_watch_agy_lists_and_acknowledges_each_pinned_notice(
+    watch: Watch,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    notify = importlib.import_module("ci_watch.notify")
+    identity = "agy:fake-owner-agy"
+    monkeypatch.setattr(notify, "session_identity", lambda env: identity)
+    watch.owners(agy=True)
+    watch.run(1)
+    other = "tests/test_other.py::test_other"
+    watch.run(
+        2,
+        "failure",
+        log=f"FAILED {NODE} - AssertionError: one\nFAILED {other} - AssertionError: two",
+    )
+    assert len(watch.poll(start=True)["pending_delivery"]) == 2
+    watch.run(3)
+    watch.artifact(3, {NODE: "passed", other: "skipped"})
+    watch.poll()
+    received = notify.agy_notice(watch.ci.env, identity)
+    assert NODE in received and other in received and "回復記録あり" in received
+    assert received.count("[main-ci:") == 2
+    status = watch.status()
+    recovered = next(row["id"] for row in status["incidents"] if row["recovery"])
+    assert watch.command("main-ack", "--incident", recovered)["acknowledged"] == 1
+    assert NODE not in notify.agy_notice(watch.ci.env, identity)
+    assert other in notify.agy_notice(watch.ci.env, identity)
+    assert len(watch.status()["pending_delivery"]) == 1
+    watch.owners(agy=True, agy_generation=2)
+    assert notify.agy_notice(watch.ci.env, identity) == ""
 
 
 def test_main_watch_does_not_redeliver_to_a_replaced_parent_generation(

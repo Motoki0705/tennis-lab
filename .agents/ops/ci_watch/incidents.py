@@ -8,12 +8,9 @@ from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 
-from lib.ci_log import SECTION, SUMMARY_SECTION, output_lines
-
 from .store import encode
 
-CPU_SHARD = re.compile(r"CPU tests \(\d+\)")
-PASS = re.compile(r"PASSED (.+\.py::.+)")
+CPU_SHARD = re.compile(r"CPU tests \((\d+)\)")
 
 
 def utc(stamp: str) -> datetime:
@@ -23,26 +20,42 @@ def utc(stamp: str) -> datetime:
     return value.astimezone(UTC)
 
 
-def pytest_passes(log: str) -> dict[str, int]:
-    """Identify pytest's explicit -rp results, with line numbers in the raw log."""
-    passed: dict[str, int] = {}
-    summary = False
-    for number, line in enumerate(output_lines(log), 1):
-        if section := SECTION.fullmatch(line):
-            summary = section[1] == SUMMARY_SECTION
-        elif summary and (match := PASS.fullmatch(line)):
-            passed.setdefault(match[1], number)
-    return passed
+def job_scope(failure: Mapping[str, Any], job: str) -> str:
+    if (
+        failure["test_id"] is not None
+        and failure["workflow"] == "ci.yml"
+        and CPU_SHARD.fullmatch(job)
+    ):
+        return "CPU tests"
+    return job
 
 
 def same_job(failure: Mapping[str, Any], job: str) -> bool:
     previous = failure["job"]
     return previous == job or (
-        failure["test_id"] is not None
-        and failure["workflow"] == "ci.yml"
-        and CPU_SHARD.fullmatch(previous) is not None
+        job_scope(failure, previous) != previous
         and CPU_SHARD.fullmatch(job) is not None
     )
+
+
+def signature(failure: Mapping[str, Any]) -> str:
+    job = job_scope(failure, failure["job"])
+    if job == failure["job"]:
+        return str(failure["signature"])
+    return (
+        "main-ci-failure-v1:"
+        + hashlib.sha256(
+            encode(
+                [failure["workflow"], job, failure["test_id"], failure["error"]]
+            ).encode()
+        ).hexdigest()
+    )
+
+
+def failure_scope(failure: Mapping[str, Any]) -> str:
+    if (test := failure["test_id"]) is not None:
+        return "pytest_node" if "::" in test else "pytest_collection"
+    return "workflow" if failure["job"] == "<workflow>" else "job"
 
 
 def candidate_range(
@@ -95,23 +108,16 @@ def occurrence_key(failure: Mapping[str, Any]) -> str:
     ).hexdigest()
 
 
-def record_failure(
-    episodes: list[dict[str, Any]],
+def episode(
     failure: dict[str, Any],
-    order: Mapping[str, int],
+    grouping: str,
     baseline: str | None,
     candidates: list[str],
     now: str,
 ) -> dict[str, Any]:
-    """A completion arriving late can add evidence to an already recovered episode."""
-    position = order[failure["sha"]]
-    for incident in episodes:
-        recovery = incident["recovery"]
-        if recovery is None or position < order[recovery["sha"]]:
-            return {**incident, "occurrences": [*incident["occurrences"], failure]}
     return {
         "id": occurrence_key(failure),
-        "signature": failure["signature"],
+        "signature": grouping,
         "first_seen_at": now,
         "occurrences": [failure],
         "baseline_sha": baseline,
@@ -137,7 +143,7 @@ def recovery_jobs(
         for row in attempt["failures"]
     ):
         return []
-    return [
+    jobs = [
         job
         for job in attempt["jobs"]
         if same_job(failure, job["name"])
@@ -146,6 +152,7 @@ def recovery_jobs(
             or (nodeid is not None and job["conclusion"] == "failure")
         )
     ]
+    return sorted(jobs, key=lambda job: (job["name"] != failure["job"], job["name"]))
 
 
 def recovery(
@@ -165,16 +172,35 @@ def recovery(
     if failure["job"] == "<workflow>" and attempt["state"] == "success":
         return {**evidence, "scope": "workflow", "source": attempt["source"]}
     for job in recovery_jobs(incident, attempt, order):
-        if failure["test_id"] is not None:
+        if (test := failure["test_id"]) is not None:
             proof = passes.get(job["id"])
-            if proof is not None and (line := proof["nodes"].get(failure["test_id"])):
+            if proof is None:
+                continue
+            scope = failure_scope(failure)
+            node = (
+                proof["collected"].get(test) if scope == "pytest_collection" else test
+            )
+            if node is not None and (
+                scope == "pytest_collection" or node in proof["nodes"]
+            ):
                 return {
                     **evidence,
-                    "scope": "pytest_node",
-                    "test_id": failure["test_id"],
+                    "scope": scope,
+                    "test_id": test,
+                    "nodeid": node,
                     "job_id": job["id"],
+                    "evidence_kind": proof["kind"],
                     "source": proof["source"],
-                    "line": line,
+                    **(
+                        {"artifact_id": proof["artifact_id"]}
+                        if "artifact_id" in proof
+                        else {}
+                    ),
+                    **(
+                        {"line": proof["nodes"][node]}
+                        if proof["kind"] == "job_log"
+                        else {}
+                    ),
                 }
         elif all(
             step

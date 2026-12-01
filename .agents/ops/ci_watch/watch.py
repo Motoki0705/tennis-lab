@@ -5,15 +5,17 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from itertools import groupby
 from typing import Any
 
 from parent.policy import closing_issues
 
 from . import incidents
-from .collect import discover, job_log
+from .collect import discover
 from .github import FetchError, positive_int, required
-from .notify import notify
-from .watch_source import WatchGitHub, scan
+from .notify import associated_notices, delivery_view, notify
+from .watch_evidence import RecoveryEvidence
+from .watch_source import WatchGitHub, retry_pending, scan
 from .watch_store import WatchStore
 
 WORKFLOWS = ("ci.yml", "knowledge.yml")
@@ -61,52 +63,6 @@ def _candidates(
     return list(candidates.values())
 
 
-def _pass_evidence(
-    api: WatchGitHub,
-    store: WatchStore,
-    job: dict[str, Any],
-) -> dict[str, Any]:
-    key = str(job["id"])
-    if (cached := store.get("pytest_passes", key)) is not None:
-        return cached
-    log, source = job_log(api, job["id"])
-    result = {"nodes": incidents.pytest_passes(log), "source": source}
-    with store.db:
-        store.put("pytest_passes", key, result)
-    return result
-
-
-def _save_notice(
-    api: WatchGitHub,
-    store: WatchStore,
-    repo: str,
-    incident: dict[str, Any],
-    errors: list[dict[str, str]],
-) -> None:
-    if "notification_at" not in incident:
-        try:
-            candidates = _candidates(api, store, repo, incident["candidate_shas"])
-        except FetchError as exc:
-            errors.append(exc.record())
-            return
-        except (KeyError, ValueError, TypeError, AttributeError) as exc:
-            errors.append(FetchError(f"{api.prefix}/commits", str(exc)).record())
-            return
-        incident.update(
-            candidates=candidates,
-            candidate_reason=(
-                "no_prior_success"
-                if incident["baseline_sha"] is None
-                else "no_linked_merge_pr"
-                if not candidates
-                else None
-            ),
-            notification_at=datetime.now(UTC).isoformat(),
-        )
-        with store.db:
-            store.put("incident", incident["id"], incident)
-
-
 def _failure_record(
     failure: Mapping[str, Any], attempt: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -126,6 +82,7 @@ def _failure_record(
                 "attempt",
             )
         },
+        "scope": incidents.failure_scope(failure),
         "run_url": attempt["url"],
         "completed_at": attempt["completed_at"],
         "evidence": [
@@ -135,96 +92,218 @@ def _failure_record(
     }
 
 
-def _observations(
+def _project(
     api: WatchGitHub,
-    store: WatchStore,
     commits: list[dict[str, Any]],
-    repo: str,
+    now: datetime,
     errors: list[dict[str, str]],
-) -> list[str]:
+) -> dict[str, dict[str, Any]]:
+    store = api.watch_store
     order = {commit["sha"]: index for index, commit in enumerate(commits)}
-    records = store.rows("incident")
-    opened = []
-    by_signature: dict[str, list[str]] = defaultdict(list)
-    for identifier, record in records.items():
-        by_signature[record["signature"]].append(identifier)
-    attempts = store.rows("attempt")
+    attempts = list(store.rows("attempt").values())
     timeline = sorted(
-        attempts.items(),
-        key=lambda pair: (
-            order[pair[1]["sha"]],
-            pair[1]["completed_at"],
-            pair[1]["run_id"],
-            pair[1]["attempt"],
+        attempts,
+        key=lambda row: (
+            order[row["sha"]],
+            row["completed_at"],
+            row["run_id"],
+            row["attempt"],
         ),
     )
     latest: dict[int, int] = defaultdict(int)
-    for _, row in timeline:
-        latest[row["run_id"]] = max(latest[row["run_id"]], row["attempt"])
-    for workflow in WORKFLOWS:
-        scan_state = store.get("scan", workflow)
-        if scan_state:
-            for row in scan_state["pending"].values():
-                latest[row["run_id"]] = max(latest[row["run_id"]], row["attempt"])
-    checked = set()
-    for key, attempt in timeline:
-        if not attempt["processed"]:
-            changed: dict[str, dict[str, Any]] = {}
-            for occurrence in attempt["failures"]:
+    for run_id, number in [(row["run_id"], row["attempt"]) for row in timeline] + [
+        (row["listing"]["id"], row["attempt"]) for row in store.rows("pending").values()
+    ]:
+        latest[run_id] = max(latest[run_id], number)
+    evidence = RecoveryEvidence(api, now, errors)
+    records: dict[str, dict[str, Any]] = {}
+    active: dict[str, dict[str, Any]] = {}
+    for _, by_sha in groupby(timeline, key=lambda attempt: attempt["sha"]):
+        completed = list(by_sha)
+        # A pass at this SHA only closes episodes whose failures are on earlier SHAs.
+        for attempt in completed:
+            for occurrence in sorted(attempt["failures"], key=incidents.occurrence_key):
+                signature = incidents.signature(occurrence)
                 failure = _failure_record(occurrence, attempt)
-                signature = failure["signature"]
-                baseline, candidate_shas = incidents.candidate_range(
-                    commits,
-                    order,
-                    attempts.values(),
-                    failure,
-                )
-                record = incidents.record_failure(
-                    [records[i] for i in by_signature[signature]],
-                    failure,
-                    order,
-                    baseline,
-                    candidate_shas,
-                    attempt["observed_at"],
-                )
-                identifier = record["id"]
-                if identifier not in records:
-                    by_signature[signature].append(identifier)
-                    opened.append(identifier)
-                records[identifier] = changed[identifier] = record
-            with store.db:
-                for identifier, record in changed.items():
-                    store.put("incident", identifier, record)
-                store.put("attempt", key, {**attempt, "processed": True})
-            for record in changed.values():
-                if record["id"] not in checked:
-                    _save_notice(api, store, repo, record, errors)
-                    checked.add(record["id"])
-        if attempt["attempt"] != latest[attempt["run_id"]]:
-            continue
-        for identifier, record in records.items():
-            if record["recovery"] is not None:
+                record = active.get(signature)
+                if record is None:
+                    baseline, candidate_shas = incidents.candidate_range(
+                        commits,
+                        order,
+                        attempts,
+                        failure,
+                    )
+                    record = incidents.episode(
+                        failure,
+                        signature,
+                        baseline,
+                        candidate_shas,
+                        attempt["observed_at"],
+                    )
+                    record["position"] = order[failure["sha"]]
+                    active[signature] = records[record["id"]] = record
+                else:
+                    record["occurrences"].append(failure)
+        for attempt in completed:
+            if attempt["attempt"] != latest[attempt["run_id"]]:
                 continue
-            passes = {}
-            failure = record["occurrences"][0]
-            if failure["test_id"] is not None:
-                for job in incidents.recovery_jobs(record, attempt, order):
-                    try:
-                        passes[job["id"]] = _pass_evidence(api, store, job)
-                    except FetchError as exc:
-                        errors.append(exc.record())
-            proof = incidents.recovery(record, attempt, order, passes)
-            if proof is not None:
-                record["recovery"] = {
-                    **proof,
-                    "recorded_at": datetime.now(UTC).isoformat(),
+            for signature, record in list(active.items()):
+                proof = incidents.recovery(record, attempt, order, {})
+                if proof is None and record["occurrences"][0]["test_id"] is not None:
+                    for job in incidents.recovery_jobs(record, attempt, order):
+                        if (observed := evidence.job(attempt, job)) is not None:
+                            proof = incidents.recovery(
+                                record, attempt, order, {job["id"]: observed}
+                            )
+                            if proof is not None:
+                                break
+                if proof is not None:
+                    record["recovery"] = proof
+                    del active[signature]
+    return records
+
+
+def _save_projection(
+    api: WatchGitHub,
+    repo: str,
+    projected: dict[str, dict[str, Any]],
+    now: datetime,
+    errors: list[dict[str, str]],
+) -> list[str]:
+    store = api.watch_store
+    previous = store.rows("incident")
+    notices = store.rows("notice")
+    recorded = set(notices)
+    opened = []
+    for identifier, row in previous.items():
+        if (
+            identifier not in notices
+            and "notice_ids" not in row
+            and "notification_at" in row
+        ):
+            # Early watch snapshots stored delivery alongside the incident.
+            notices[identifier] = {
+                key: row[key]
+                for key in ("id", "notification_at", "delivery")
+                if key in row
+            }
+    for identifier, record in projected.items():
+        recovered = record["recovery"]
+        earlier = previous.get(identifier, {}).get("recovery")
+        if recovered:
+            recovered["recorded_at"] = (
+                earlier["recorded_at"]
+                if earlier
+                and all(earlier.get(key) == value for key, value in recovered.items())
+                else now.isoformat()
+            )
+
+        # A notice is anchored to the failure it described. Late facts can
+        # split an episode or move its first failure without replaying that notice.
+        matching = sorted(
+            (
+                key
+                for failure in record["occurrences"]
+                if (key := incidents.occurrence_key(failure)) in notices
+            ),
+            key=lambda key: (notices[key]["notification_at"], key),
+        )
+        try:
+            candidates = _candidates(api, store, repo, record["candidate_shas"])
+        except FetchError as exc:
+            errors.append(exc.record())
+        except (KeyError, ValueError, TypeError, AttributeError) as exc:
+            errors.append(FetchError(f"{api.prefix}/commits", str(exc)).record())
+        else:
+            record.update(
+                candidates=candidates,
+                candidate_reason=(
+                    "no_prior_success"
+                    if record["baseline_sha"] is None
+                    else "no_linked_merge_pr"
+                    if not candidates
+                    else None
+                ),
+            )
+            if not matching:
+                opened.append(identifier)
+                matching = [identifier]
+                notices[identifier] = {
+                    "id": identifier,
+                    "notification_at": datetime.now(UTC).isoformat(),
                 }
-                with store.db:
-                    store.put("incident", identifier, record)
-    for record in records.values():
-        if record["id"] not in checked:
-            _save_notice(api, store, repo, record, errors)
+        record["notice_ids"] = matching
+
+    # Publish the complete refold and its new notification keys together.
+    with store.db:
+        for identifier, notice in notices.items():
+            if identifier not in recorded:
+                store.put("notice", identifier, notice)
+        for identifier in previous.keys() - projected.keys():
+            store.remove("incident", identifier)
+        for identifier, record in projected.items():
+            if previous.get(identifier) != record:
+                store.put("incident", identifier, record)
     return opened
+
+
+def _with_notices(store: WatchStore) -> list[dict[str, Any]]:
+    notices = store.rows("notice")
+    records = []
+    rows = store.rows("incident").values()
+    for row in sorted(rows, key=lambda item: (item.get("position", -1), item["id"])):
+        linked = associated_notices(row, notices)
+        view = dict(row)
+        if linked:
+            notice = linked[0]
+            view["notification_at"] = notice["notification_at"]
+            view["delivery"] = delivery_view(store, notice)
+            if len(linked) > 1:
+                view["earlier_deliveries"] = [
+                    {"notice_id": notice["id"], **delivery_view(store, notice)}
+                    for notice in linked[1:]
+                ]
+        else:
+            view["delivery"] = {}
+        records.append(view)
+    return records
+
+
+def _pending_delivery(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    result = []
+    for row in records:
+        delivery = row["delivery"]
+        targets = delivery.get("targets", [])
+        states = {
+            (target["parent"], target["state"])
+            for target in targets
+            if target["state"] not in {"notified", "acknowledged"}
+        }
+        states.update(
+            (target["parent"], target["state"])
+            for earlier in row.get("earlier_deliveries", [])
+            for target in earlier.get("targets", [])
+            if target["state"] == "awaiting_hook"
+        )
+        pending = [
+            {"parent": parent, "state": state} for parent, state in sorted(states)
+        ]
+        if pending or not targets:
+            result.append(
+                {
+                    "id": row["id"],
+                    "reason": delivery.get("reason")
+                    or (
+                        "candidate_lookup_pending"
+                        if "candidates" not in row
+                        else "delivery_pending"
+                        if not delivery
+                        else None
+                    ),
+                    "targets": pending,
+                }
+            )
+    return result
 
 
 def watch(
@@ -239,50 +318,32 @@ def watch(
     errors: list[dict[str, str]] = []
     opened: list[str] = []
     head = None
+    repo = config["repository"]
     try:
         head, discovered = discover(api, config, store.commits())
         store.discover(discovered, now.isoformat())
         commits = store.commits()
         for workflow in WORKFLOWS:
-            errors.extend(scan(api, store, workflow, commits, now))
-        opened = _observations(api, store, commits, config["repository"], errors)
+            errors.extend(scan(api, workflow, commits, now))
+        errors.extend(retry_pending(api, commits, now))
+        opened = _save_projection(
+            api, repo, _project(api, commits, now, errors), now, errors
+        )
     except FetchError as exc:
         errors.append(exc.record())
-    records = store.rows("incident")
     if not detect_only:
-        for record in records.values():
-            if "notification_at" in record:
-                notify(env, store, config["repository"], record)
+        notices = store.rows("notice")
+        for record in store.rows("incident").values():
+            if record.get("notice_ids") and "candidates" in record:
+                notify(env, store, repo, record, notices[record["notice_ids"][0]])
+    records = _with_notices(store)
     result = {
         "schema_version": 1,
         "checked_at": now.isoformat(),
         "head_sha": head,
         "opened": opened,
-        "active": sum(row["recovery"] is None for row in records.values()),
-        "pending_delivery": [
-            {
-                "id": row["id"],
-                "reason": row.get("delivery", {}).get("reason")
-                or (
-                    "candidate_lookup_pending"
-                    if "notification_at" not in row
-                    else "detect_only"
-                    if "delivery" not in row
-                    else None
-                ),
-                "targets": [
-                    {"parent": target["parent"], "state": target["state"]}
-                    for target in row.get("delivery", {}).get("targets", [])
-                    if target["state"] not in {"notified", "awaiting_hook"}
-                ],
-            }
-            for row in records.values()
-            if not row.get("delivery", {}).get("targets")
-            or any(
-                target["state"] not in {"notified", "awaiting_hook"}
-                for target in row["delivery"]["targets"]
-            )
-        ],
+        "active": sum(row["recovery"] is None for row in records),
+        "pending_delivery": _pending_delivery(records),
         "errors": list(
             {(row["endpoint"], row["reason"]): row for row in errors}.values()
         ),
@@ -301,8 +362,11 @@ def status(
     if config.get("mode") != "main-watch":
         raise ValueError("state is not configured for main watch")
     attempts = list(store.rows("attempt").values())
-    records = store.rows("incident")
-    if incident_id and incident_id not in records:
+    records = _with_notices(store)
+    if incident_id and not any(
+        row["id"] == incident_id or incident_id in row.get("notice_ids", [])
+        for row in records
+    ):
         raise ValueError("unknown main CI incident")
     commits = store.commits()
     if sha and sha not in {commit["sha"] for commit in commits}:
@@ -311,27 +375,38 @@ def status(
     for row in attempts:
         by_commit[row["sha"], row["workflow"]].append(
             {
-                key: row[key]
-                for key in (
-                    "state",
-                    "reason",
-                    "run_id",
-                    "attempt",
-                    "url",
-                    "completed_at",
-                    "observed_at",
-                )
+                "log_errors": row.get("log_errors", {}),
+                **{
+                    key: row[key]
+                    for key in (
+                        "state",
+                        "reason",
+                        "run_id",
+                        "attempt",
+                        "url",
+                        "completed_at",
+                        "observed_at",
+                    )
+                },
             }
         )
-    for workflow in WORKFLOWS:
-        scan_state = store.get("scan", workflow)
-        if scan_state:
-            for row in scan_state["pending"].values():
-                by_commit[row["sha"], workflow].append({**row, "state": "unknown"})
+    for row in store.rows("pending").values():
+        listing = row["listing"]
+        by_commit[listing["head_sha"], row["workflow"]].append(
+            {
+                "state": "unknown",
+                "reason": row["reason"],
+                "run_id": listing["id"],
+                "attempt": row["attempt"],
+                "url": listing["html_url"],
+            }
+        )
     return {
         "schema_version": 1,
         "config": config,
         "last_poll": store.get("watch", "last_poll"),
+        "pending_delivery": _pending_delivery(records),
+        "recovery_evidence_errors": list(store.rows("pytest_evidence_retry").values()),
         "commits": []
         if incident_id
         else [
@@ -361,8 +436,12 @@ def status(
                     ],
                 },
             }
-            for identifier, row in records.items()
-            if (incident_id is None or incident_id == identifier)
+            for row in records
+            if (
+                incident_id is None
+                or incident_id == row["id"]
+                or incident_id in row.get("notice_ids", [])
+            )
             and (sha is None or any(occ["sha"] == sha for occ in row["occurrences"]))
         ],
     }

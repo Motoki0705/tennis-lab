@@ -46,6 +46,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     main_status.add_argument("--sha")
     main_status.add_argument("--incident")
+    main_ack = commands.add_parser(
+        "main-ack", help="acknowledge a main CI notice in its agy session"
+    )
+    main_ack.add_argument("--incident", required=True)
     records = commands.add_parser("records")
     records.add_argument("--after", type=int, default=0)
     records.add_argument("--limit", type=int, default=100)
@@ -126,6 +130,19 @@ def main(argv: list[str] | None = None) -> int:
             store.db.execute("BEGIN")
             result = status(store, sha(args.sha) if args.sha else None, args.incident)
             print(json.dumps(result, ensure_ascii=False))
+            return 0
+        if args.command == "main-ack":
+            from .notify import acknowledge
+
+            directory = args.state_dir / "main"
+            if not (directory / "observations.sqlite3").is_file():
+                raise ValueError("main watch is not initialized")
+            store = WatchStore(directory)
+            print(
+                json.dumps(
+                    acknowledge(os.environ, store, args.incident), ensure_ascii=False
+                )
+            )
             return 0
         store = Store(args.state_dir, readonly=True)
         store.db.execute("BEGIN")
