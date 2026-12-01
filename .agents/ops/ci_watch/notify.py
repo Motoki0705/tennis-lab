@@ -8,9 +8,8 @@ from contextlib import closing
 from datetime import UTC, datetime
 from typing import Any
 
-from board import notifiers, receivers
+from board import parent_bells
 from board.access import ownership_fence
-from board.errors import BoardError
 from board.safety import public
 from board.storage import directory
 from herdr_labels.coordination import owner_token
@@ -19,7 +18,12 @@ from lib.identity import session_identity
 from parent.policy import digest
 from parent.state import Store as ParentStore
 
+from .github import positive_int
 from .watch_store import WatchStore
+
+
+def _parent_store(env: Mapping[str, str]) -> ParentStore:
+    return ParentStore(directory(env).parent / "parent-sessions")
 
 
 def _targets(
@@ -28,7 +32,7 @@ def _targets(
     candidates: list[dict[str, Any]],
 ) -> tuple[str, list[dict[str, Any]], list[int]]:
     repo = repo.casefold()
-    store = ParentStore(directory(env).parent / "parent-sessions")
+    store = _parent_store(env)
     with store.snapshot():
         owners = {
             key: owner
@@ -95,57 +99,35 @@ def _deliver(
     target: dict[str, Any],
     notice_id: str,
 ) -> tuple[str, bool]:
-    state = "route_unavailable"
     try:
-        with ownership_fence(env):
-            owners = registry(env)
-            parent = target["parent"]
-            owner = owners.get(f"{repo}#{parent}", {})
-            identity = owner.get("session", "")
-            if (
-                owner.get("status") != "active"
-                or owner_token(identity) != target["owner"]
-                or owner.get("generation") != target["generation"]
-                or identity.partition(":")[0] != target["engine"]
-            ):
-                return "owner_changed", False
-            bell = _summary(repo, incident)
-            try:
-                public(bell, owners, env)
-            except BoardError:
-                return "notice_contains_private_text", False
-            if target["engine"] == "agy":
-                return "awaiting_hook", False
-            send = {"claude": notifiers.claude, "codex": notifiers.codex}.get(
-                target["engine"]
-            )
-            assignment = receivers.active_assignment(env, repo, parent)
-            if assignment is None or send is None:
-                return state, True
-            state = "notification_uncertain"
-            result = send(
-                env,
-                receivers.ReceiverBell(
-                    repo=repo,
-                    parent=parent,
-                    assignment_id=assignment.id,
-                    engine=target["engine"],
-                    owner_session=identity,
-                    owner_generation=target["generation"],
-                    idempotency_key=digest(
-                        ["main-ci", notice_id, identity, target["generation"]]
-                    ),
-                    bell=bell,
-                ),
-            )
-            if result.accepted:
-                return "notified", False
-            if result.reason in {"route_unavailable", "receiver_not_accepting"}:
-                return result.reason, result.retryable
-    except (BoardError, OSError, ValueError, KeyError, TypeError):
-        # Never expose exception text from private routes.
-        return state, state == "route_unavailable"
-    return state, False
+        parents = _parent_store(env)
+        parent = positive_int(target["parent"])
+        generation = positive_int(target["generation"])
+        token, engine = target["owner"], target["engine"]
+        if not isinstance(token, str) or not isinstance(engine, str):
+            raise ValueError("invalid saved owner token or engine")
+    except (OSError, ValueError, TypeError, KeyError):
+        # Registry and target diagnostics can contain private data.
+        return "route_unavailable", True
+
+    def prepare_message(owners: Mapping[str, Any]) -> str:
+        message = _summary(repo, incident)
+        public(message, owners, env)
+        return message
+
+    return parent_bells.deliver_result(
+        env,
+        parents,
+        repo=repo,
+        parent=parent,
+        owner=parent_bells.OwnerToken(token, engine),
+        generation=generation,
+        make_idempotency_key=lambda identity: digest(
+            ["main-ci", notice_id, identity, generation]
+        ),
+        prepare_message=prepare_message,
+        source="tennis-main-ci",
+    )
 
 
 def notify(
@@ -213,7 +195,11 @@ def delivery_view(store: WatchStore, notice: dict[str, Any]) -> dict[str, Any]:
     targets = []
     for target in delivery["targets"]:
         row = {key: value for key, value in target.items() if key != "owner"}
-        if target["state"] == "awaiting_hook":
+        try:
+            row["parent"] = positive_int(target.get("parent"))
+        except ValueError:
+            row["parent"] = None
+        if row["parent"] is not None and target["state"] == "awaiting_hook":
             receipt = store.get("agy_receipt", _receipt_key(notice, target))
             if receipt is not None:
                 row.update(state="acknowledged", **receipt)
