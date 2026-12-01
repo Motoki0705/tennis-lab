@@ -8,21 +8,20 @@ import re
 import secrets
 import sqlite3
 from collections.abc import Mapping
-from copy import deepcopy
 from datetime import UTC, datetime
 from threading import Lock
 from typing import Any
 
-from herdr_labels.service import registry
 from worker_status.safety import Guard
 
 from . import activity
+from .access import registry
 from .errors import BoardError
-from .names import for_parent
+from .membership import identifier_for, session_name
 from .records import post_view
 from .runtime import session_summary
 from .safety import public
-from .service import agents
+from .service import agents, roster_entry
 from .storage import Store, directory
 
 POST_ID = re.compile(r"[0-9a-f]{32}")
@@ -177,22 +176,18 @@ class BoardReader:
                     "SELECT id FROM posts ORDER BY id DESC"
                 )
             ]
-            roster = deepcopy(self.roster)
-            for row in roster:
-                assignment = for_parent(connection, row["repo"], row["parent"])
-                if assignment is not None and assignment.retired_at is not None:
-                    assignment = None
-                state = (
-                    activity.summary(connection, assignment.id)
-                    if assignment is not None
-                    else activity.Activity()
-                )
-                row.update(
-                    name=assignment.name if assignment else None,
-                    name_status="assigned" if assignment else "unassigned",
-                    identifier=assignment.identifier if assignment else None,
-                    unread_count=state.unread_count,
-                    last_activity=state.last_post_at,
+            roster = []
+            for row in self.roster:
+                # Cache presence for the observed session. Name and counts are
+                # refreshed by that same session on each local DB snapshot.
+                parent = row["parents"][0]
+                identity = self.parents[f"{parent['repo']}#{parent['parent']}"][
+                    "session"
+                ]
+                roster.append(
+                    roster_entry(
+                        connection, self.parents, identity, self.env, row["state"]
+                    )
                 )
             state = activity.summary(connection, None)
             human = {
@@ -299,28 +294,31 @@ class BoardReader:
         session_ids = herdr["session_ids"] if herdr else {}
         secrets = {**parents, **private}
         guard = Guard(secrets, self.env)
+        summaries = []
         with self.store.read() as connection:
             for parent in observation["parents"]:
-                assignment = for_parent(connection, parent["repo"], parent["parent"])
-                if assignment is not None and assignment.retired_at is not None:
-                    assignment = None
+                repo, number = parent["repo"].casefold(), parent["parent"]
+                row = parents.get(f"{repo}#{number}")
+                engine, session_id, identifier = None, None, None
+                assignment = None
+                if (
+                    row is not None
+                    and row["generation"] == parent["generation"]
+                    and row["status"] == parent["assignment"]
+                ):
+                    engine, _, session_id = row["session"].partition(":")
+                    assignment = session_name(connection, parents, row["session"])
+                    identifier = identifier_for(connection, repo, number, assignment)
                 parent["roster"] = {
                     "name": assignment.name if assignment else None,
-                    "identifier": assignment.identifier if assignment else None,
+                    "identifier": identifier,
                     "source": "board_names / parent_registry",
                 }
-        for parent in observation["parents"]:
-            row = parents.get(f"{parent['repo']}#{parent['parent']}".casefold())
-            engine, session_id = None, None
-            if (
-                row
-                and row["generation"] == parent["generation"]
-                and row["status"] == parent["assignment"]
-            ):
-                engine, _, session_id = row["session"].partition(":")
-            parent["engine"] = engine
+                parent["engine"] = engine
+                summaries.append((parent, session_id))
+        for parent, session_id in summaries:
             parent["summary"] = session_summary(
-                engine,
+                parent["engine"],
                 session_id
                 if parent["herdr"]["status"] in {"matched", "not_requested"}
                 else None,

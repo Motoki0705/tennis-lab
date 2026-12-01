@@ -1654,7 +1654,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 from board.lifecycle import restored
 
                 try:
-                    delivery = restored(dict(os.environ), name_sync["name"])
+                    delivery = restored(dict(os.environ))
                 except (
                     BoardError,
                     ValueError,

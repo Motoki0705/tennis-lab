@@ -481,6 +481,118 @@ def test_resume_replaces_epoch_and_receiver_permissions_are_private(
             assert item.stat().st_mode & 0o777 == (0o700 if item.is_dir() else 0o600)
 
 
+def test_v8_claude_routes_accept_only_an_exact_legacy_binding(
+    bells: Bells,
+) -> None:
+    b = bells
+    with inbox_socket() as (path, received, condition):
+        env = b.claude(3, path)
+        receivers = b.modules.receivers
+        identity = "claude:" + env["CLAUDE_CODE_SESSION_ID"]
+        record_path = (
+            receivers.root(env) / f"{b.w.board.service.owner_token(identity)}.json"
+        )
+        legacy = receivers.read(record_path)
+        assert legacy["binding"] == {
+            "repo": "o/r",
+            "parent": 3,
+            "assignment_id": b.w.assignments[3].id,
+            "generation": 1,
+        }
+        b.w.migrate_sessions()
+        b.w.share_session(7, 3)
+        result = b.post(3)
+        assert result["recipients"][0]["delivery_state"] == "notified"
+        wait_received(received, condition)
+        assert result["id"] in received[0][1]["message"]["content"]
+        assert receivers.read(record_path) == legacy
+
+        for field, wrong in (("parent", 1), ("generation", 99), ("assignment_id", 1)):
+            receivers.write(
+                record_path, {**legacy, "binding": {**legacy["binding"], field: wrong}}
+            )
+            failure = b.post(3)["recipients"][0]
+            assert (failure["delivery_state"], failure["delivery_reason"]) == (
+                "delivery_failed",
+                "route_unavailable",
+            )
+        receivers.write(
+            record_path, {**legacy, "identity": "claude:other-conversation"}
+        )
+        assert b.post(3)["recipients"][0]["delivery_reason"] == "route_unavailable"
+        assert len(received) == 1
+
+        receivers.capture_claude(env, "resume", receivers.process(os.getpid()))
+        current = receivers.read(record_path)
+        assert current["binding"]["epoch"] == current["epoch"] != legacy["epoch"]
+        assert current["binding"]["assignment_id"] == b.w.assignments[3].id
+        assert current["binding"]["session_key"].startswith("board-session-")
+        wrong_epoch = {**current["binding"], "epoch": legacy["epoch"]}
+        receivers.write(record_path, {**current, "binding": wrong_epoch})
+        assert b.post(3)["recipients"][0]["delivery_reason"] == "route_unavailable"
+        receivers.write(record_path, current)
+        b.w.change(3, status="released")
+        assert b.post(3)["recipients"][0]["delivery_state"] == "notified"
+        wait_received(received, condition, count=2)
+
+        parent_bells = importlib.import_module("board.parent_bells")
+        registry = importlib.import_module("parent.state").Store(
+            b.w.labels.registry.parent
+        )
+        notice = {
+            "repo": "o/r",
+            "parent": 7,
+            "owner": identity,
+            "idempotency_key": "1" * 64,
+            "message": "親 #7 の操作を確認してください。",
+            "source": "tennis-merge-progression",
+        }
+        assert (
+            parent_bells.deliver(env, registry, generation=1, **notice)
+            == "owner_changed"
+        )
+        assert parent_bells.deliver(env, registry, generation=2, **notice) == "notified"
+        wait_received(received, condition, count=3)
+        assert received[-1][1]["message"]["content"] == notice["message"]
+
+
+def test_v8_codex_keeps_legacy_receipts_and_stops_uncertain_retries(
+    bells: Bells,
+) -> None:
+    b = bells
+    env, _, calls = b.codex()
+    legacy = b.post(2)
+    assert legacy["recipients"][0]["delivery_state"] == "notified"
+    b.w.migrate_sessions()
+    b.w.share_session(7, 2)
+    observed = run_board(env, "receipts")
+    assert observed.returncode == 0, observed.stderr
+    assert json.loads(observed.stdout)["receipts"][0]["post_id"] == legacy["id"]
+    private_output_absent(observed.stdout, env)
+    assert b.post(2)["recipients"][0]["delivery_state"] == "notified"
+
+    assert b.modules.receivers.bind_receiver(env) == {"status": "bound"}
+    config = b.home / "codex" / "fake.json"
+    config.write_text(
+        json.dumps({**json.loads(config.read_text()), "mode": "uncertain"})
+    )
+    unknown = b.post(2)
+    recipient = unknown["recipients"][0]
+    assert recipient["delivery_reason"] == "notification_uncertain"
+    assert not recipient["retryable"]
+    assert b.dispatch(unknown)[0]["attempts"] == 1
+    assert len(calls.read_text().splitlines()) == 3
+    with b.w.store.read() as connection:
+        key = connection.execute(
+            "SELECT idempotency_key FROM deliveries WHERE post_id=?", (unknown["id"],)
+        ).fetchone()[0]
+    task = b.modules.receivers.read(
+        b.modules.receivers.root(env) / "queue" / key / "task.json"
+    )
+    assert task["binding"]["epoch"] == task["epoch"]
+    assert task["binding"]["assignment_id"] == b.w.assignments[2].id
+
+
 @pytest.mark.parametrize(
     "mode, expected",
     [

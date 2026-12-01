@@ -14,7 +14,7 @@ from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 
 
 def notification(
-    p: ParentEnv, kind: str = "impact", key: str = "training-wait"
+    p: ParentEnv, kind: str = "impact", key: str = "training-wait", *, parent: str = "1"
 ) -> dict:
     note = p.root / "reason.md"
     note.write_text(
@@ -22,7 +22,9 @@ def notification(
         if kind == "completion"
         else "Evaluation changed; the full training run must wait."
     )
-    source = json.loads(p.cli("note", "--body-file", str(note)).stdout)["url"]
+    source = json.loads(p.cli("note", "--body-file", str(note), parent=parent).stdout)[
+        "url"
+    ]
     details = {
         "impact": {
             "result": "Evaluation changed",
@@ -300,6 +302,105 @@ def test_parent_rejects_wrong_board_confirmation(
         fault
     ] in result.stderr
     assert p.comments() == before
+
+
+def test_v8_board_sources_follow_session_assignment_and_question_subject(
+    parent_env: ParentEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = parent_env
+    p.cli("register")
+    p.cli("register", parent="2", extra={"CLAUDE_CODE_SESSION_ID": "former-owner"})
+    monkeypatch.syspath_prepend(p.env["PYTHONPATH"])
+    access = importlib.import_module("board.access")
+    storage = importlib.import_module("board.storage")
+    directory = storage.directory(p.env)
+    state = importlib.import_module("parent.state")
+    registry = state.Store(directory.parent / "parent-sessions")
+    other_source = "Aに変更してください。"
+    messages = importlib.import_module("board.messages")
+    previous = messages.ask_human(
+        {**p.env, "CLAUDE_CODE_SESSION_ID": "former-owner"},
+        subject="引継ぎ前",
+        operation="実施しますか",
+        options="A 実施",
+        while_waiting="既存条件を続ける",
+    )["post"]
+
+    storage.Store(directory).migrate_sessions(access.registry(p.env))
+    # Both parent histories already contain their registration event. Change
+    # only the verified ownership in the fixture to model multiple assignments.
+    with registry.locked():
+        first = registry.parents["o/r#1"]
+        second = registry.parents["o/r#2"]
+        second["session"] = first["session"]
+        for row in (first, second):
+            state.confirm_owner_mode(row, "manual")
+        registry.save()
+    with pytest.raises(ValueError, match="sender or recipient"):
+        messages.resolve_human(
+            p.env, post_id=previous["id"], source="会話", answer=other_source
+        )
+    with storage.Store(directory).read() as connection:
+        old_question = importlib.import_module("board.records").post_view(
+            connection, previous["id"]
+        )
+        assert old_question["thread_id"] == previous["id"]
+        assert old_question["recipients"][0]["response_state"] is None
+
+    answers = {}
+    for number in (1, 2):
+        asked = run_board(
+            p.env,
+            "question",
+            "--parent",
+            str(number),
+            "--subject",
+            f"条件{number}",
+            "--operation",
+            "CIの実行を決める",
+            "--options",
+            "A 全push",
+            "--while-waiting",
+            "既存の検証を進める",
+        )
+        assert asked.returncode == 0, asked.stderr
+        question = json.loads(asked.stdout)["post"]
+        quote = f"課題{number}の条件に同意します。"
+        answer = messages.reply(p.env, post_id=question["id"], human=True, body=quote)[
+            "post"
+        ]
+        assert answer["recipients"][0]["parent"] is None
+        answers[number] = (quote, f"board:{answer['id']}", f"board:{question['id']}")
+    assert answers[1][1] != answers[2][1]
+
+    quote, source, question_ref = answers[1]
+    wrong = p.cli(
+        "agree",
+        "--spec",
+        agreement_spec(p, f"{quote}\n出典 {source}"),
+        parent="2",
+        ok=False,
+    )
+    assert "does not answer this parent's question" in wrong.stderr
+
+    for number in (1, 2):
+        target = str(number)
+        quote, source, question_ref = answers[number]
+        p.cli(
+            "agree",
+            "--spec",
+            agreement_spec(p, f"{quote}\n出典 {source}"),
+            parent=target,
+        )
+        change = notification(p, "agreement", "board-agreement", parent=target)
+        change["resolves"] = [answers[3 - number][2]]
+        change["details"]["answers"] = [{"source": source, "quote": quote}]
+        rejected = notify(p, change, parent=target, ok=False)
+        assert "answered board question from this parent" in rejected.stderr
+        change["resolves"] = [question_ref]
+        result = json.loads(notify(p, change, parent=target).stdout)
+        assert result["parent"] == number
+    assert json.loads(run_board(p.env, "questions").stdout) == {"questions": []}
 
 
 def test_standalone_human_post_and_conversation_are_valid_confirmation_sources(

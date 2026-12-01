@@ -878,6 +878,9 @@ def test_version_migration_is_atomic_and_unknown_or_corrupt_is_not_replaced(
     with store.transaction() as connection:
         board.names.ensure_name(connection, "o/r", 1, "kept", now=NOW)
     base_version = board.storage.SCHEMA_VERSION
+    # Exercise the generic activation path independently of the explicit v8
+    # session migration, which also requires the parent index.
+    monkeypatch.setattr(board.storage, "SESSION_SCHEMA_VERSION", -1)
 
     def posting_schema(connection: sqlite3.Connection) -> None:
         connection.execute(
@@ -940,20 +943,16 @@ def test_older_writer_with_schema_guard_rejects_write_after_migration(
         pass
     connect = store._connect
     old_version = board.storage.SCHEMA_VERSION
-
-    def next_schema(connection: sqlite3.Connection) -> None:
-        connection.execute("CREATE TABLE future_board_data (id INTEGER PRIMARY KEY)")
+    session_version = board.storage.SESSION_SCHEMA_VERSION
+    monkeypatch.setattr(board.storage, "SESSION_SCHEMA_VERSION", -1)
 
     def after_schema_lock(*, create: bool) -> sqlite3.Connection:
         # The older writer uses this release's Store, including its guard
         # after BEGIN IMMEDIATE. A later generation commits before that BEGIN.
         connection: sqlite3.Connection = connect(create=create)
         with monkeypatch.context() as newer:
-            newer.setattr(
-                board.storage, "MIGRATIONS", (*board.storage.MIGRATIONS, next_schema)
-            )
-            newer.setattr(board.storage, "SCHEMA_VERSION", old_version + 1)
-            board.storage.Store(store.directory).migrate_existing()
+            newer.setattr(board.storage, "SESSION_SCHEMA_VERSION", session_version)
+            board.storage.Store(store.directory).migrate_sessions({})
         return connection
 
     monkeypatch.setattr(store, "_connect", after_schema_lock)
