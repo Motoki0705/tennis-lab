@@ -34,7 +34,7 @@ from worker_logs.ownership import publication_owner
 from worker_logs.sources import original as original_text
 from worker_logs.sources import read_original
 
-from . import worker_followup, worker_preflight, worker_slots
+from . import worker_followup, worker_notifications, worker_preflight, worker_slots
 from .execution import authorization, requirement_body
 from .github import GitHub
 from .launch import DEFAULT_LAUNCH_POLICY, active_reservations, launch_policy
@@ -706,6 +706,7 @@ class PreparedRun:
     delegation: str
     instruction: str
     log: tuple[str, PreparedInstruction] | None = None
+    previous_result_id: str | None = None
 
 
 def capture_run(
@@ -898,6 +899,7 @@ def prepare_run(
                 cwd=Path(task["worktree"]),
             )
     previous: Path | None = None
+    previous_result_id = None
     previous_record = None
     replacement = None
     runner_model: str | None
@@ -916,7 +918,8 @@ def prepare_run(
             model_reason = "通常の実装として agents.conf の既定モデルを選択。"
         runner_model = model
     else:
-        previous = latest_run(session, task)
+        directories = current_runs(session, task)
+        previous = directories[-1]
         with session.gh.io_scope():
             settings = validate_run(task, previous)
         model = implementation_model(model, previous=settings["selected"]["model"])
@@ -954,6 +957,19 @@ def prepare_run(
                 raise ValueError(
                     "current worker settings differ from the saved replacement contract"
                 )
+        if automatic is None and repair is None:
+            source = (
+                Path(replacement["from_run"]["directory"]) if replacement else previous
+            )
+            previous_result_id = worker_notifications.for_run(
+                session.row,
+                session.session,
+                child,
+                session.worker,
+                worker_followup.for_run(task, directories, directories.index(source)),
+                source,
+            )
+        if replace_session:
             previous = None
             previous_record = None
     directory = (
@@ -1076,6 +1092,7 @@ def prepare_run(
         task["delegation_id"],
         text,
         (items[child].body, prepared_instruction) if not persist else None,
+        previous_result_id,
     )
 
 
@@ -1153,7 +1170,6 @@ def rollback_launch(
                 + (": " + stderr.decode(errors="replace") if automatic else ""),
                 run_dir=str(previous) if previous is not None else None,
             )
-    store.save()
 
 
 def directory_absent(directory: Path) -> bool:
@@ -1262,6 +1278,7 @@ def cancel_worker_launch(
         reason="cancelled_unstarted",
         evidence=evidence,
     )
+    session.store.save()
     return {
         "child": child,
         "worker": session.worker,
@@ -1603,6 +1620,13 @@ def run_worker(
                 previous_ended=previous_ended,
                 capacity_reason=capacity_reason,
             )
+            notice = worker_followup.terminal_notice(
+                row, worker_followup.current(current), child, worker
+            )
+            store.save()
+        worker_notifications.publish(
+            os.environ, store, gh.repo, parent, identity, notice
+        )
         log_result = worker_logs.reject_unstarted(log_path, directory)
         return code, {
             "child": child,
@@ -1669,7 +1693,8 @@ def run_worker(
             ) from None
     elif code == 0:
         raise ValueError("common runner returned no summary; inspect private records")
-    followup = None
+    followup = notice = None
+    handled = False
     if summary is not None:
         from .review_handoff import runner_ended
 
@@ -1700,7 +1725,19 @@ def run_worker(
                     raise ValueError("worker follow-up reservation missing")
                 if followup["reason"] != "worker_stopped":
                     code = worker_followup.finish(followup, directory, code)
+                    notice = worker_followup.terminal_notice(
+                        session.row, followup, child, worker
+                    )
+                if summary["result"] == "completed":
+                    handled = worker_notifications.mark_handled(
+                        session.row, identity, prepared.previous_result_id
+                    )
             store.save()
+    worker_notifications.publish(os.environ, store, gh.repo, parent, identity, notice)
+    if handled:
+        worker_notifications.project_display(
+            os.environ, store, gh.repo, parent, identity, reserved_owner["generation"]
+        )
     log_result = worker_logs.finish_manual(
         log_path,
         Path(command[command.index("--run-dir") + 1]),
@@ -1717,8 +1754,9 @@ def run_worker(
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             monitor = Monitor(store, gh.repo, parent, child, worker, followup["id"])
             # A lost launcher response can follow a successful service claim.
-            if monitor.fail(str(exc), unclaimed_only=True):
-                followup.update(state="error", reason=str(exc))
+            reason = f"monitor_start_failed: {exc}"
+            if monitor.fail(reason, unclaimed_only=True):
+                followup.update(state="error", reason=reason)
                 code = 2
     return code, {
         "child": child,
@@ -1735,12 +1773,42 @@ def run_worker(
     }
 
 
-def inspect_manual(session: ParentSession, child: int, *, stop: bool) -> dict[str, Any]:
+def inspect_manual(
+    session: ParentSession, child: int, *, stop: bool, result_id: str | None = None
+) -> dict[str, Any]:
     """The caller holds the parent operation lock while stopping a specific run."""
+
+    def locate(task: dict[str, Any]) -> tuple[Path, dict[str, Any]]:
+        directories = current_runs(session, task)
+        indices = (
+            [len(directories) - 1]
+            if result_id is None
+            else range(len(directories) - 1, -1, -1)
+        )
+        for index in indices:
+            directory = directories[index]
+            followup = worker_followup.for_run(task, directories, index)
+            if followup is not None and followup["run_dir"] != str(directory):
+                followup = None
+            identifier = worker_notifications.for_run(
+                session.row, session.session, child, session.worker, followup, directory
+            )
+            if result_id is None or result_id == identifier:
+                return directory, {
+                    **(
+                        {"followup": worker_followup.public_view(followup)}
+                        if followup
+                        else {}
+                    ),
+                    **({"worker_result_id": identifier} if identifier else {}),
+                }
+        raise ValueError("worker result does not match a run of the current worker")
+
     with session.store.snapshot():
         task = current_task(session, child)
-        directory = latest_run(session, task)
+        directory, result_fields = locate(task)
         delegation = task["delegation_id"]
+        generation = session.row["generation"]
         if not stop and directory_absent(directory):
             return {
                 "child": child,
@@ -1750,15 +1818,18 @@ def inspect_manual(session: ParentSession, child: int, *, stop: bool) -> dict[st
                 "result": "runtime_unconfirmed",
                 "run_dir": str(directory),
                 "final_file": None,
+                **result_fields,
             }
         validate_run(task, directory)
     runtime = Runtime(RUNNER)
     proof = runtime.inspect(directory, stop=stop)
     with session.store.locked() if stop else session.store.snapshot():
         task = current_task(session, child)
+        observed_directory, result_fields = locate(task)
         if (
             task["delegation_id"] != delegation
-            or latest_run(session, task) != directory
+            or session.row["generation"] != generation
+            or observed_directory != directory
         ):
             raise RegistryConflict("manual worker changed during inspection")
         matching_contract(task, proof["record"])
@@ -1770,6 +1841,7 @@ def inspect_manual(session: ParentSession, child: int, *, stop: bool) -> dict[st
                 "evidence": "Runner confirmed termination and cleanup.",
             }
             session.store.save()
+            _, result_fields = locate(task)
         return {
             "child": child,
             "worker": session.worker,
@@ -1777,12 +1849,7 @@ def inspect_manual(session: ParentSession, child: int, *, stop: bool) -> dict[st
             "termination_confirmed": terminated,
             "result": proof["record"]["result"],
             "run_dir": str(directory),
-            **(
-                {"followup": worker_followup.public_view(followup)}
-                if (followup := worker_followup.current(task))
-                and followup["run_dir"] == str(directory)
-                else {}
-            ),
+            **result_fields,
             "final_file": str(directory / "final.md")
             if (directory / "final.md").is_file()
             else None,

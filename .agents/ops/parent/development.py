@@ -844,8 +844,12 @@ def worker_command(
     if manual and args.command in {"inspect-worker", "stop-worker"}:
         from .manual_workers import inspect_manual
 
+        if (result_id := getattr(args, "result_id", None)) is not None:
+            return inspect_manual(session, args.child, stop=False, result_id=result_id)
         return inspect_manual(session, args.child, stop=args.command == "stop-worker")
     if args.command == "inspect-worker":
+        if getattr(args, "result_id", None) is not None:
+            raise ValueError("--result-id requires a manual worker")
         return inspect_worker(session, args.child)
     if args.command == "stop-worker":
         return stop_worker(session, args.child, load(Path(args.spec)))

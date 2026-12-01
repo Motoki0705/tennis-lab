@@ -78,7 +78,7 @@ class FakeNotifier:
         return NotificationResult(True)
 
 
-def _result(value: Any) -> NotificationResult:
+def notification_result(value: Any) -> NotificationResult:
     if (
         isinstance(value, NotificationResult)
         and type(value.accepted) is bool
@@ -298,7 +298,7 @@ def dispatch(
                     )
                 report["attempted"] = True
                 try:
-                    outcome = _result(notifier(notification))
+                    outcome = notification_result(notifier(notification))
                 except Exception:
                     # Exception text may contain private runtime destinations.
                     outcome = NotificationResult(False, "notification_uncertain")

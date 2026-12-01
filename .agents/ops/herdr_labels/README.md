@@ -12,11 +12,12 @@ Agent行は`Alice · 親Issueの要約表示`のように、名前と親AIが書
 名前のない親（`name_status: unassigned`）は要約だけを表示し、名前を推測・割当しない。
 DBの破損や未知schemaはエラーにし、未割当として隠さない。
 `display_agent`は表示名だけを変更し、実際のagent種別と稼働状態には触れない。
-source `tennis-parent`で`tl_name` / `tl_parent` / `tl_issue` / `tl_topic` / `tl_engine` / `tl_owner`を管理する。
+source `tennis-parent`で`tl_name` / `tl_parent` / `tl_issue` / `tl_topic` / `tl_engine` / `tl_owner` / `tl_worker_result_label`を管理する。
 `tl_name`は有効な名前だけを持ち、未割当では削除する。
 `tl_owner`はセッション識別子のSHA-256で、サイドバーには表示しない。
 `tl_topic`は要約、`tl_parent`は親registryキー（`owner/repo#番号`）で、どちらもサイドバーの既定行には出さない。
 `tl_issue`は同じregistryキーの番号を`#番号`の形で持ち、サイドバーでモデル名（`tl_engine`）の右に出す。
+`tl_worker_result_label` は未対応のワーカー結果の件数と、最も古い結果の子番号・表示更新時点の経過時間を持つ。掲示板名が未割当でも、確認済みのpaneには終端通知・対応済み記録のときに同期し、`parent display sync` でも更新できる。0件では行が消える。[通知の詳細](../parent/README.md#ワーカー終端通知)
 
 ### 要約
 
@@ -213,6 +214,7 @@ rows = [
   ["state_icon", "agent"],
   ["$tl_engine", "$tl_issue"],
   ["$tl_inbox_label"],
+  ["$tl_worker_result_label"],
 ]
 ```
 
