@@ -1,0 +1,11 @@
+# Meiji 4-camera Co-DETR and DINOv3 detector comparison
+
+[#2702](https://github.com/Motoki0705/tennis-lab/issues/2702) extends the [Meiji player model comparison](../run-meiji-player-model-comparison/README.md) with two Co-DINO weights and the DINOv3 detection head. It uses the [6,844-image SMPL-derived reference](../run-meiji-multiview-player-evaluation/README.md) and the [96-image timing bundle](../run-person-model-speed-baseline/README.md).
+
+## Co-DINO
+
+[Release sources, inference contract, and reproduction commands](CODINO.md)
+
+## DINOv3
+
+別担当が追加。
