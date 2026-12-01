@@ -83,6 +83,7 @@ from src.tennis_scene.visualization.blender.export.placement import (
     PlacementInputs,
     _assert_world_matches,
     _asset_binding,
+    _placement_config,
     _read_artifact,
     export_placement_bundle,
     read_placement_inputs,
@@ -843,6 +844,20 @@ def _publish_placement_store(case: _Case, root: Path, *, body_version: int) -> C
         dependencies={'recovered': refs['gvhmr']}, settings={'config': json_value(config),
             'assets': {name: {'path': str(path), 'sha256': dual_sha256(path)} for name, path in assets.items()}})
     return store
+
+
+def test_placement_export_requires_the_recorded_solver_budget(tmp_path: Path) -> None:
+    source = ClipSource(
+        "reader",
+        (SourceVideo("cam0", tmp_path / "missing.mp4", "media", 2, FPS, *SIZE),),
+    )
+    config = asdict(TemporalPlacementConfig(max_nfev=200))
+    descriptor = {"identity": {"settings": {"config": config}}}
+    assert _placement_config(descriptor, source).max_nfev == 200
+
+    del config["max_nfev"]
+    with pytest.raises(ValueError, match="max_nfev"):
+        _placement_config(descriptor, source)
 
 
 @pytest.mark.parametrize('body_version', [1, GVHMRModule.io.version, 3], ids=['historical-v1', 'current-v2', 'unsupported-v3'])

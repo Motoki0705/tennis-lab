@@ -59,8 +59,8 @@ SO(3)の主値対数は四元数経由で計算します。解析Jacobianは逆�
 
 | 比較 | `solver_method` | `max_nfev` | 実行順 |
 | --- | --- | --- | --- |
-| S0（既定） | `whole` | 200 | 全支持区間のsolve |
-| S1 | `whole` | 800 | 全支持区間のsolve |
+| S0 | `whole` | 200 | 全支持区間のsolve |
+| S1（既定） | `whole` | 800 | 全支持区間のsolve |
 | S2 | `window_then_whole` | 200 | 短窓で初期化し、全支持区間のsolveで仕上げ |
 | S3 | `whole_then_window` | 200 | 全支持区間をsolveし、失敗時に同じProcrustes初期値からS2を1回実行 |
 
