@@ -1,0 +1,759 @@
+{
+  "accuracy_images": 6844,
+  "artifacts_root_in_worktree": "outputs/tennis_scene/evaluate/co-detr-dinov3/full-v1",
+  "benchmark_manifest_sha256": "3dc496513380a39d4511ff7f8711f4192eababa5109f6a0506f88a60baa70580",
+  "eligible_reference_boxes": 26276,
+  "execution_head": "829cda0d08fde4b5347a26e28a565d8f7c31266a",
+  "pt16": {
+    "codino-swin-l": {
+      "accuracy": {
+        "matched_iou": {
+          "count": 26023,
+          "mean": 0.7476372917404367,
+          "median": 0.7487122799645084,
+          "p95": 0.8899519112197735
+        },
+        "misses_at_iou_0_50": 253,
+        "recall_by_iou": {
+          "0.50": 0.990371441619729,
+          "0.75": 0.4900289237326838
+        },
+        "recall_by_min_score": {
+          "0.25": {
+            "0.50": 0.9814659765565535,
+            "0.75": 0.48135180392753846
+          },
+          "0.5": {
+            "0.50": 0.9750723093317095,
+            "0.75": 0.47804079768610136
+          },
+          "0.75": {
+            "0.50": 0.94356066372355,
+            "0.75": 0.4686786421068656
+          }
+        },
+        "small": {
+          "recall_by_iou": {
+            "0.50": 0.9878469617404351,
+            "0.75": 0.4466616654163541
+          },
+          "references": 13330
+        }
+      },
+      "cpu_replay": {
+        "images": 6844,
+        "matches_entire_score_receipt": true,
+        "replay_seconds_including_prediction_load": 2.662
+      },
+      "person_rows": 460470,
+      "predictions": {
+        "bytes": 43996286,
+        "path": "codino-swin-l/pt16/predictions.jsonl",
+        "sha256": "b4f3dce2b579b74cd2f51ead7ff3ea0253072dc080c12b516ca441059588d91f"
+      },
+      "speed": {
+        "environment": {
+          "compute_capability": [
+            12,
+            0
+          ],
+          "cuda": "13.0",
+          "driver": "621.24",
+          "fp32_precision": {
+            "cudnn": "ieee",
+            "cudnn_conv": "ieee",
+            "matmul": "ieee"
+          },
+          "gpu": "NVIDIA GeForce RTX 5060 Ti",
+          "gpu_total_bytes": 17074749440,
+          "tensorrt": {
+            "tensorrt_cu13": "10.14.1.48.post1"
+          },
+          "torch": "2.13.0+cu130"
+        },
+        "nvml_device_peak_sampled_bytes": 5330370560,
+        "nvml_peak_minus_before_load_bytes": 4896849920,
+        "setup_wall_ms": {
+          "cold_start": 4202.791775,
+          "load": 18733.358392
+        },
+        "stage_summary": {
+          "d2h": {
+            "items": 300,
+            "items_per_second": 10334.605948192686,
+            "p50_ms": 0.088031,
+            "p50_ms_per_item": 0.088031,
+            "p95_ms": 0.15403400000000006,
+            "p95_ms_per_item": 0.15403400000000006,
+            "samples": 300,
+            "total_ms": 29.028683000000008
+          },
+          "forward": {
+            "items": 300,
+            "items_per_second": 1.8000087535361704,
+            "p50_ms": 553.231931,
+            "p50_ms_per_item": 553.231931,
+            "p95_ms": 568.8412328,
+            "p95_ms_per_item": 568.8412328,
+            "samples": 300,
+            "total_ms": 166665.85615799986
+          },
+          "h2d": {
+            "items": 300,
+            "items_per_second": 395.09663165423916,
+            "p50_ms": 2.4692905,
+            "p50_ms_per_item": 2.4692905,
+            "p95_ms": 3.1015009000000004,
+            "p95_ms_per_item": 3.1015009000000004,
+            "samples": 300,
+            "total_ms": 759.3079160000001
+          },
+          "model_gpu": {
+            "items": 300,
+            "items_per_second": 1.8001802738147152,
+            "p50_ms": 553.1798400878906,
+            "p50_ms_per_item": 553.1798400878906,
+            "p95_ms": 568.7681579589844,
+            "p95_ms_per_item": 568.7681579589844,
+            "samples": 300,
+            "total_ms": 166649.97631835938
+          },
+          "postprocess": {
+            "items": 300,
+            "items_per_second": 191.4912439795703,
+            "p50_ms": 4.889844500000001,
+            "p50_ms_per_item": 4.889844500000001,
+            "p95_ms": 6.820675600000003,
+            "p95_ms_per_item": 6.820675600000003,
+            "samples": 300,
+            "total_ms": 1566.6512670000004
+          },
+          "preprocess": {
+            "items": 300,
+            "items_per_second": 17.65499941083855,
+            "p50_ms": 55.273793,
+            "p50_ms_per_item": 55.273793,
+            "p95_ms": 87.61352535000002,
+            "p95_ms_per_item": 87.61352535000002,
+            "samples": 300,
+            "total_ms": 16992.354008
+          },
+          "stage_wall": {
+            "items": 300,
+            "items_per_second": 1.6121869093027796,
+            "p50_ms": 618.9213725,
+            "p50_ms_per_item": 618.9213725,
+            "p95_ms": 653.38447315,
+            "p95_ms_per_item": 653.38447315,
+            "samples": 300,
+            "total_ms": 186082.64232200012
+          }
+        },
+        "torch_peak_allocated_bytes": 3347301376,
+        "torch_peak_reserved_bytes": 4852809728
+      },
+      "weight_sha256": "bc36a67f964099d7e05ddc208dcec9c26dda87d3140382c513f184a34dde65a6"
+    },
+    "codino-vit-l": {
+      "accuracy": {
+        "matched_iou": {
+          "count": 26051,
+          "mean": 0.7487050097910424,
+          "median": 0.7506212078978735,
+          "p95": 0.8912330839514859
+        },
+        "misses_at_iou_0_50": 225,
+        "recall_by_iou": {
+          "0.50": 0.9914370528238697,
+          "0.75": 0.49927690668290453
+        },
+        "recall_by_min_score": {
+          "0.25": {
+            "0.50": 0.9827979905617293,
+            "0.75": 0.4893438879585934
+          },
+          "0.5": {
+            "0.50": 0.9770513015679708,
+            "0.75": 0.48717460800730705
+          },
+          "0.75": {
+            "0.50": 0.9433703760085249,
+            "0.75": 0.47686101385294566
+          }
+        },
+        "small": {
+          "recall_by_iou": {
+            "0.50": 0.9895723930982746,
+            "0.75": 0.45641410352588146
+          },
+          "references": 13330
+        }
+      },
+      "cpu_replay": {
+        "images": 6844,
+        "matches_entire_score_receipt": true,
+        "replay_seconds_including_prediction_load": 4.536
+      },
+      "person_rows": 1397610,
+      "predictions": {
+        "bytes": 132209398,
+        "path": "codino-vit-l/pt16/predictions.jsonl",
+        "sha256": "9540299cdfea38490e5600d2ed2d08a6126f5ea25fb4d0756c172c4004a3098e"
+      },
+      "speed": {
+        "environment": {
+          "compute_capability": [
+            12,
+            0
+          ],
+          "cuda": "13.0",
+          "driver": "621.24",
+          "fp32_precision": {
+            "cudnn": "ieee",
+            "cudnn_conv": "ieee",
+            "matmul": "ieee"
+          },
+          "gpu": "NVIDIA GeForce RTX 5060 Ti",
+          "gpu_total_bytes": 17074749440,
+          "tensorrt": {
+            "tensorrt_cu13": "10.14.1.48.post1"
+          },
+          "torch": "2.13.0+cu130"
+        },
+        "nvml_device_peak_sampled_bytes": 11221270528,
+        "nvml_peak_minus_before_load_bytes": 10787749888,
+        "setup_wall_ms": {
+          "cold_start": 5186.600873,
+          "load": 13962.520969
+        },
+        "stage_summary": {
+          "d2h": {
+            "items": 300,
+            "items_per_second": 9958.294992514515,
+            "p50_ms": 0.09022,
+            "p50_ms_per_item": 0.09022,
+            "p95_ms": 0.17012,
+            "p95_ms_per_item": 0.17012,
+            "samples": 300,
+            "total_ms": 30.125639000000003
+          },
+          "forward": {
+            "items": 300,
+            "items_per_second": 0.8806402097291324,
+            "p50_ms": 1134.448396,
+            "p50_ms_per_item": 1134.448396,
+            "p95_ms": 1142.50992565,
+            "p95_ms_per_item": 1142.50992565,
+            "samples": 300,
+            "total_ms": 340661.2560789997
+          },
+          "h2d": {
+            "items": 300,
+            "items_per_second": 398.9323840685832,
+            "p50_ms": 2.4644625,
+            "p50_ms_per_item": 2.4644625,
+            "p95_ms": 2.9082042,
+            "p95_ms_per_item": 2.9082042,
+            "samples": 300,
+            "total_ms": 752.0071370000009
+          },
+          "model_gpu": {
+            "items": 300,
+            "items_per_second": 0.8806806991833726,
+            "p50_ms": 1134.403076171875,
+            "p50_ms_per_item": 1134.403076171875,
+            "p95_ms": 1142.4572631835938,
+            "p95_ms_per_item": 1142.4572631835938,
+            "samples": 300,
+            "total_ms": 340645.59411621094
+          },
+          "postprocess": {
+            "items": 300,
+            "items_per_second": 123.05081913925385,
+            "p50_ms": 7.862382500000001,
+            "p50_ms_per_item": 7.862382500000001,
+            "p95_ms": 9.8149709,
+            "p95_ms_per_item": 9.8149709,
+            "samples": 300,
+            "total_ms": 2438.0170900000003
+          },
+          "preprocess": {
+            "items": 300,
+            "items_per_second": 16.596535448418862,
+            "p50_ms": 53.954066,
+            "p50_ms_per_item": 53.954066,
+            "p95_ms": 109.3553951,
+            "p95_ms_per_item": 109.3553951,
+            "samples": 300,
+            "total_ms": 18076.06177399999
+          },
+          "stage_wall": {
+            "items": 300,
+            "items_per_second": 0.828665728673736,
+            "p50_ms": 1200.1314765,
+            "p50_ms_per_item": 1200.1314765,
+            "p95_ms": 1254.6577644000001,
+            "p95_ms_per_item": 1254.6577644000001,
+            "samples": 300,
+            "total_ms": 362027.7629679996
+          }
+        },
+        "torch_peak_allocated_bytes": 9832369664,
+        "torch_peak_reserved_bytes": 10743709696
+      },
+      "weight_sha256": "733d2ccde180a55151a68a6cab7c9f42b117d24d38d6197b37caf3189243256c"
+    }
+  },
+  "queue_jobs": [
+    {
+      "completion": {
+        "bytes": 255,
+        "path": "control/completions/0-8203849508824931674_2026-12-01T18-41-31-175068325Z_1969188_i2702-codino-swin-l-pt16-accuracy.json",
+        "sha256": "f502156e284e50bc1852736b1bc27040247d235c10a2e96029ebe14cb5dbf81f"
+      },
+      "exit_code": 0,
+      "invocation": {
+        "bytes": 1806,
+        "path": "repro/0-8203849508824931674_2026-12-01T18-41-31-175068325Z_1969188_i2702-codino-swin-l-pt16-accuracy/run.json",
+        "sha256": "20da3a388e7c8b050f8f75f510586c16eb72b84a917219c7ebd5895020f700ec"
+      },
+      "job_id": "0-8203849508824931674_2026-12-01T18-41-31-175068325Z_1969188_i2702-codino-swin-l-pt16-accuracy.job",
+      "model": "codino-swin-l",
+      "queue_state": "done",
+      "receipt": {
+        "bytes": 232762,
+        "path": "codino-swin-l/pt16/accuracy.json",
+        "sha256": "3df5264af1b51e89a0ff791c5dc53c4fe36e44126aee0d6cccdb1c4b154470ef"
+      },
+      "repro_capture_to_terminal_seconds": 4632.251,
+      "stage": "pt16-accuracy",
+      "terminal_log": {
+        "bytes": 8424,
+        "path": "logs/0-8203849508824931674_2026-12-01T18-41-31-175068325Z_1969188_i2702-codino-swin-l-pt16-accuracy.log",
+        "sha256": "767dea70cd350b27a2d1cba1f88f0cc3ad16ed22dcbb93535b0dd207d5cd8c57"
+      }
+    },
+    {
+      "completion": {
+        "bytes": 255,
+        "path": "control/completions/0-8203849508523323400_2026-12-01T18-41-31-476676599Z_1969251_i2702-codino-swin-l-pt16-speed-b1.json",
+        "sha256": "8d056b6bb68e7012ad3e175ea35a9b02c77966e177233aa7b48d374b90b9f545"
+      },
+      "exit_code": 0,
+      "invocation": {
+        "bytes": 1949,
+        "path": "repro/0-8203849508523323400_2026-12-01T18-41-31-476676599Z_1969251_i2702-codino-swin-l-pt16-speed-b1/run.json",
+        "sha256": "2a3320be35e384e631d0d1342737d4260dff023a153d8fafaa8fbb579e0817b6"
+      },
+      "job_id": "0-8203849508523323400_2026-12-01T18-41-31-476676599Z_1969251_i2702-codino-swin-l-pt16-speed-b1.job",
+      "model": "codino-swin-l",
+      "queue_state": "done",
+      "receipt": {
+        "bytes": 177860,
+        "path": "codino-swin-l/pt16/speed-b1.json",
+        "sha256": "b95453b2af46529199619b3bd63c5f5e303626e0f442690df4809b85388137c3"
+      },
+      "repro_capture_to_terminal_seconds": 310.633,
+      "stage": "pt16-speed-b1",
+      "terminal_log": {
+        "bytes": 7392,
+        "path": "logs/0-8203849508523323400_2026-12-01T18-41-31-476676599Z_1969251_i2702-codino-swin-l-pt16-speed-b1.log",
+        "sha256": "6505a1797bd807f5da3f1aab0205430ca65a1c60578c04bc66b2e0fda61aedba"
+      }
+    },
+    {
+      "completion": {
+        "bytes": 256,
+        "path": "control/completions/0-8203849508221893354_2026-12-01T18-41-31-778106645Z_1969349_i2702-codino-swin-l-trt-build-b1.json",
+        "sha256": "da9e1c8d87e24666430cfa5bae96c39dd043d2f1555aab8dcd7196fbb46a0b95"
+      },
+      "exit_code": 1,
+      "invocation": {
+        "bytes": 1969,
+        "path": "repro/0-8203849508221893354_2026-12-01T18-41-31-778106645Z_1969349_i2702-codino-swin-l-trt-build-b1/run.json",
+        "sha256": "273e770158239df124e68a93d941f1abe2098ef7a36d7895fa2b15832357c404"
+      },
+      "job_id": "0-8203849508221893354_2026-12-01T18-41-31-778106645Z_1969349_i2702-codino-swin-l-trt-build-b1.job",
+      "model": "codino-swin-l",
+      "queue_state": "failed",
+      "receipt": {
+        "bytes": 4707,
+        "path": "codino-swin-l/build-b1.json",
+        "sha256": "e16aa4388873063448a0401eb44b7a9d8d25ca9bf5ea44f82b8d22163bddaa4d"
+      },
+      "repro_capture_to_terminal_seconds": 164.24,
+      "resources": {
+        "elapsed_seconds": 140.1229730160012,
+        "host_minimum_available_bytes": 30316744704,
+        "host_peak_process_tree_rss_bytes": 7425806336,
+        "nvml_peak_sampled_bytes": 5126946816
+      },
+      "stage": "trt-build-b1",
+      "tactic_requested_bytes": 1540067216,
+      "terminal_log": {
+        "bytes": 1149,
+        "path": "logs/0-8203849508221893354_2026-12-01T18-41-31-778106645Z_1969349_i2702-codino-swin-l-trt-build-b1.log",
+        "sha256": "18ce2853e9472e6c278c51a847a81ca2fd7c762f42eaa81111a14b805495a456"
+      }
+    },
+    {
+      "completion": {
+        "bytes": 257,
+        "path": "control/completions/0-8203849507935095348_2026-12-01T18-41-32-064904651Z_1969568_i2702-codino-swin-l-trt-parity-b1.json",
+        "sha256": "0300d9cb0997e4f7cc8411cb47e320528bb43ae4c8107d5fa8c457a6d74264d6"
+      },
+      "exit_code": 1,
+      "invocation": {
+        "bytes": 2103,
+        "path": "repro/0-8203849507935095348_2026-12-01T18-41-32-064904651Z_1969568_i2702-codino-swin-l-trt-parity-b1/run.json",
+        "sha256": "63f5616c1ad5500bce4f7b5603a4c3147bebf1cad4fde5ac34c88ab520973ae7"
+      },
+      "job_id": "0-8203849507935095348_2026-12-01T18-41-32-064904651Z_1969568_i2702-codino-swin-l-trt-parity-b1.job",
+      "model": "codino-swin-l",
+      "parity_status": "not_run",
+      "queue_state": "failed",
+      "receipt": {
+        "bytes": 695,
+        "path": "codino-swin-l/parity-b1.json",
+        "sha256": "556d4e4312a1cb376036c3e2b75ec910f36d4fb5aaf175cfdb7368e25dc18e98"
+      },
+      "repro_capture_to_terminal_seconds": 47.829,
+      "stage": "trt-parity-b1",
+      "terminal_log": {
+        "bytes": 477,
+        "path": "logs/0-8203849507935095348_2026-12-01T18-41-32-064904651Z_1969568_i2702-codino-swin-l-trt-parity-b1.log",
+        "sha256": "f1d685f1b4f4b6ca6b1451e948f02d3fe2e82e5c6797d3627b2d6abb1da9b4ed"
+      }
+    },
+    {
+      "completion": {
+        "bytes": 254,
+        "path": "control/completions/0-8203849507620069450_2026-12-01T18-41-32-379930549Z_1969645_i2702-codino-vit-l-pt16-accuracy.json",
+        "sha256": "ed25ca91c8af03ef1ea0a5f93c7a5208c0e379c253788de43572a759cdad2749"
+      },
+      "exit_code": 0,
+      "invocation": {
+        "bytes": 1801,
+        "path": "repro/0-8203849507620069450_2026-12-01T18-41-32-379930549Z_1969645_i2702-codino-vit-l-pt16-accuracy/run.json",
+        "sha256": "e758fca62dc4297a3cb5e6fb3ea3bd7786bee065bec29ae82ee458eb56fb928e"
+      },
+      "job_id": "0-8203849507620069450_2026-12-01T18-41-32-379930549Z_1969645_i2702-codino-vit-l-pt16-accuracy.job",
+      "model": "codino-vit-l",
+      "queue_state": "done",
+      "receipt": {
+        "bytes": 232622,
+        "path": "codino-vit-l/pt16/accuracy.json",
+        "sha256": "9a7b5f82043aab767ec10b96554f2ecc1ae4cf67066fdc825e216faa8d803548"
+      },
+      "repro_capture_to_terminal_seconds": 8402.919,
+      "stage": "pt16-accuracy",
+      "terminal_log": {
+        "bytes": 9647,
+        "path": "logs/0-8203849507620069450_2026-12-01T18-41-32-379930549Z_1969645_i2702-codino-vit-l-pt16-accuracy.log",
+        "sha256": "74bcaa77a40f39b543fb5d6f37967d157d98235b67fd638ee1c3431deb20d6c2"
+      }
+    },
+    {
+      "completion": {
+        "bytes": 254,
+        "path": "control/completions/0-8203849507303088931_2026-12-01T18-41-32-696911068Z_1969716_i2702-codino-vit-l-pt16-speed-b1.json",
+        "sha256": "7be08b22190c87da8407b14150c7d043d454245a1441cfaa91f8d8ddfcaa34fb"
+      },
+      "exit_code": 0,
+      "invocation": {
+        "bytes": 1944,
+        "path": "repro/0-8203849507303088931_2026-12-01T18-41-32-696911068Z_1969716_i2702-codino-vit-l-pt16-speed-b1/run.json",
+        "sha256": "167993e61dea47ecf3d52d5312ba8e009869830b493f0555efba7df09f3724e1"
+      },
+      "job_id": "0-8203849507303088931_2026-12-01T18-41-32-696911068Z_1969716_i2702-codino-vit-l-pt16-speed-b1.job",
+      "model": "codino-vit-l",
+      "queue_state": "done",
+      "receipt": {
+        "bytes": 178559,
+        "path": "codino-vit-l/pt16/speed-b1.json",
+        "sha256": "a9f036007dedc5a20a6ad7c9ffd6b4acdf670a29911ef6a984f9a40f3762df2d"
+      },
+      "repro_capture_to_terminal_seconds": 495.434,
+      "stage": "pt16-speed-b1",
+      "terminal_log": {
+        "bytes": 8639,
+        "path": "logs/0-8203849507303088931_2026-12-01T18-41-32-696911068Z_1969716_i2702-codino-vit-l-pt16-speed-b1.log",
+        "sha256": "24451fd7e860c51b29a3db80deb5a9ae397902ef1960748f1a32f520450058a5"
+      }
+    },
+    {
+      "completion": {
+        "bytes": 255,
+        "path": "control/completions/0-8203849506968364051_2026-12-01T18-41-33-031635948Z_1969793_i2702-codino-vit-l-trt-build-b1.json",
+        "sha256": "24d271f7ba608a59c6b4c0108322dbee90c05724f4913a5c227e06e8818e3cc6"
+      },
+      "exit_code": 1,
+      "invocation": {
+        "bytes": 1963,
+        "path": "repro/0-8203849506968364051_2026-12-01T18-41-33-031635948Z_1969793_i2702-codino-vit-l-trt-build-b1/run.json",
+        "sha256": "45f7271e8e14ae880461acf201673c6320a399300601dc6b26278434f961cc7b"
+      },
+      "job_id": "0-8203849506968364051_2026-12-01T18-41-33-031635948Z_1969793_i2702-codino-vit-l-trt-build-b1.job",
+      "model": "codino-vit-l",
+      "queue_state": "failed",
+      "receipt": {
+        "bytes": 4475,
+        "path": "codino-vit-l/build-b1.json",
+        "sha256": "fa443ca0446194526366780acf91d1b037be70cef6e31248efc361b241f70d28"
+      },
+      "repro_capture_to_terminal_seconds": 159.414,
+      "resources": {
+        "elapsed_seconds": 137.68243577799876,
+        "host_minimum_available_bytes": 30205128704,
+        "host_peak_process_tree_rss_bytes": 7185698816,
+        "nvml_peak_sampled_bytes": 5206638592
+      },
+      "stage": "trt-build-b1",
+      "tactic_requested_bytes": 1770403184,
+      "terminal_log": {
+        "bytes": 1489,
+        "path": "logs/0-8203849506968364051_2026-12-01T18-41-33-031635948Z_1969793_i2702-codino-vit-l-trt-build-b1.log",
+        "sha256": "dfa2901a2811c28bae05c6faeb76353770141a83e9269d2a332c719194419c91"
+      }
+    },
+    {
+      "completion": {
+        "bytes": 256,
+        "path": "control/completions/0-8203849506644061788_2026-12-01T18-41-33-355938211Z_1969874_i2702-codino-vit-l-trt-parity-b1.json",
+        "sha256": "1cde5c27b5f31cfb117c8cbcd974932bf416b1ff05ab9dfdda54016a1a938328"
+      },
+      "exit_code": 1,
+      "invocation": {
+        "bytes": 2097,
+        "path": "repro/0-8203849506644061788_2026-12-01T18-41-33-355938211Z_1969874_i2702-codino-vit-l-trt-parity-b1/run.json",
+        "sha256": "9b8d90905a4b7533b3cc0c1b67f00d9759d1647300c052f6a8142ee3fc7a6d98"
+      },
+      "job_id": "0-8203849506644061788_2026-12-01T18-41-33-355938211Z_1969874_i2702-codino-vit-l-trt-parity-b1.job",
+      "model": "codino-vit-l",
+      "parity_status": "not_run",
+      "queue_state": "failed",
+      "receipt": {
+        "bytes": 688,
+        "path": "codino-vit-l/parity-b1.json",
+        "sha256": "dd7c5b3562a5416e963279b69351002f84870b4294198df5732ae10831df1853"
+      },
+      "repro_capture_to_terminal_seconds": 27.611,
+      "stage": "trt-parity-b1",
+      "terminal_log": {
+        "bytes": 475,
+        "path": "logs/0-8203849506644061788_2026-12-01T18-41-33-355938211Z_1969874_i2702-codino-vit-l-trt-parity-b1.log",
+        "sha256": "7310b68a1b8f5c711295e3ec5b3cbc098a4bc4b58ac1382c3becb985c64b3d3c"
+      }
+    },
+    {
+      "comparisons": {
+        "all_person_rows": {
+          "criteria": {
+            "matching": "maximum pairs then total IoU",
+            "matching_min_iou": 0.5,
+            "quantile_method": "linear",
+            "ratio_denominator": {
+              "extra_ratio": "candidate_boxes",
+              "missing_ratio": "reference_boxes"
+            },
+            "reference": "same model PT32",
+            "rules": {
+              "extra_ratio": {
+                "comparison": "<=",
+                "limit": 0.01,
+                "statistic": "ratio"
+              },
+              "iou_p05": {
+                "comparison": ">=",
+                "limit": 0.98,
+                "statistic": "p05"
+              },
+              "missing_ratio": {
+                "comparison": "<=",
+                "limit": 0.01,
+                "statistic": "ratio"
+              },
+              "score_abs_p95": {
+                "comparison": "<=",
+                "limit": 0.01,
+                "statistic": "p95"
+              },
+              "xyxy_abs_px_p95": {
+                "comparison": "<=",
+                "limit": null,
+                "statistic": "p95"
+              }
+            }
+          },
+          "metrics": {
+            "candidate_boxes": 6313,
+            "candidate_items": 96,
+            "checked_ids": 96,
+            "extra": 407,
+            "extra_ratio": 0.06447014097893236,
+            "iou_p05": 0.8502488463153355,
+            "matched_boxes": 5906,
+            "missing": 459,
+            "missing_ratio": 0.07211311861743912,
+            "reference_boxes": 6365,
+            "reference_items": 96,
+            "score_abs_p95": 0.007264085114002228,
+            "xyxy_abs_px_p95": 1.5089050292968738
+          },
+          "passed": false,
+          "reason": "iou_p05=0.85024885 requires >= 0.98, missing_ratio=0.072113119 requires <= 0.01, extra_ratio=0.064470141 requires <= 0.01"
+        },
+        "common_score_rows": {
+          "criteria": {
+            "matching": "maximum pairs then total IoU",
+            "matching_min_iou": 0.5,
+            "quantile_method": "linear",
+            "ratio_denominator": {
+              "extra_ratio": "candidate_boxes",
+              "missing_ratio": "reference_boxes"
+            },
+            "reference": "same model PT32",
+            "rules": {
+              "extra_ratio": {
+                "comparison": "<=",
+                "limit": 0.01,
+                "statistic": "ratio"
+              },
+              "iou_p05": {
+                "comparison": ">=",
+                "limit": 0.98,
+                "statistic": "p05"
+              },
+              "missing_ratio": {
+                "comparison": "<=",
+                "limit": 0.01,
+                "statistic": "ratio"
+              },
+              "score_abs_p95": {
+                "comparison": "<=",
+                "limit": 0.01,
+                "statistic": "p95"
+              },
+              "xyxy_abs_px_p95": {
+                "comparison": "<=",
+                "limit": null,
+                "statistic": "p95"
+              }
+            }
+          },
+          "metrics": {
+            "candidate_boxes": 612,
+            "candidate_items": 96,
+            "checked_ids": 96,
+            "extra": 0,
+            "extra_ratio": 0.0,
+            "iou_p05": 0.971141616565285,
+            "matched_boxes": 612,
+            "missing": 0,
+            "missing_ratio": 0.0,
+            "reference_boxes": 612,
+            "reference_items": 96,
+            "score_abs_p95": 0.0038494765758514365,
+            "xyxy_abs_px_p95": 0.35888671875
+          },
+          "passed": false,
+          "reason": "iou_p05=0.97114162 requires >= 0.98"
+        }
+      },
+      "completion": {
+        "bytes": 259,
+        "path": "control/completions/0-8203849506324935219_2026-12-01T18-41-33-675064780Z_1969976_i2702-codino-swin-l-cuda-precision-b1.json",
+        "sha256": "88434a15f18bc146cb1307cb3b85d4e70dec02fc10d1bf82b2fe683fd758bc93"
+      },
+      "exit_code": 0,
+      "invocation": {
+        "bytes": 1953,
+        "path": "repro/0-8203849506324935219_2026-12-01T18-41-33-675064780Z_1969976_i2702-codino-swin-l-cuda-precision-b1/run.json",
+        "sha256": "78b0a0bd555732d2f1290c5c842536f75a78360fca9aa0696adb71d1e3c0c289"
+      },
+      "job_id": "0-8203849506324935219_2026-12-01T18-41-33-675064780Z_1969976_i2702-codino-swin-l-cuda-precision-b1.job",
+      "model": "codino-swin-l",
+      "queue_state": "done",
+      "receipt": {
+        "bytes": 7628,
+        "path": "codino-swin-l/precision-parity-b1.json",
+        "sha256": "90d700765b239ef0d3abfaa1998a03d6b62e303d62234abdaeb8cca47c8a15ae"
+      },
+      "repro_capture_to_terminal_seconds": 247.854,
+      "runs": {
+        "PT16": {
+          "completed_images": 96,
+          "nvml_peak_sampled_bytes": 5347147776,
+          "nvml_peak_sampled_delta_bytes": 4771020800,
+          "torch_peak_allocated_bytes": 3347301376,
+          "torch_peak_reserved_bytes": 4882169856,
+          "wall_sec": 58.90485952000017
+        },
+        "PT32": {
+          "completed_images": 96,
+          "nvml_peak_sampled_bytes": 6869680128,
+          "nvml_peak_sampled_delta_bytes": 6448742400,
+          "torch_peak_allocated_bytes": 4250350592,
+          "torch_peak_reserved_bytes": 6406799360,
+          "wall_sec": 147.82902736499818
+        }
+      },
+      "stage": "cuda-precision-b1",
+      "terminal_log": {
+        "bytes": 12552,
+        "path": "logs/0-8203849506324935219_2026-12-01T18-41-33-675064780Z_1969976_i2702-codino-swin-l-cuda-precision-b1.log",
+        "sha256": "dd89d8e5b8f0395aefd096eb3d11465c608e707457867338f1ecf19cccddfc8b"
+      }
+    },
+    {
+      "completion": {
+        "bytes": 260,
+        "path": "control/completions/0-8203849505996545949_2026-12-01T18-41-34-003454050Z_1970050_i2702-codino-vit-l-cuda-precision-b1.json",
+        "sha256": "92bd44416aef08e6e9aee4eace41df2ff2e8511e11b90ae0e1b45345d6c9c1fe"
+      },
+      "exit_code": 1,
+      "failure": {
+        "backend": "PT32",
+        "requested_gib_reported": 5.06,
+        "status": "oom"
+      },
+      "invocation": {
+        "bytes": 1948,
+        "path": "repro/0-8203849505996545949_2026-12-01T18-41-34-003454050Z_1970050_i2702-codino-vit-l-cuda-precision-b1/run.json",
+        "sha256": "ff0b9e21d96459f67711c11cd2447e06feb25bd52359cf833337b907d78a8656"
+      },
+      "job_id": "0-8203849505996545949_2026-12-01T18-41-34-003454050Z_1970050_i2702-codino-vit-l-cuda-precision-b1.job",
+      "model": "codino-vit-l",
+      "queue_state": "failed",
+      "receipt": {
+        "bytes": 5877,
+        "path": "codino-vit-l/precision-parity-b1.json",
+        "sha256": "f1200b57f273bfce453a92652a7134d2ae403f8a3a2627f52263f432aeb1280c"
+      },
+      "repro_capture_to_terminal_seconds": 61.453,
+      "runs": {
+        "PT32": {
+          "completed_images": 0,
+          "nvml_peak_sampled_bytes": 1987510272,
+          "nvml_peak_sampled_delta_bytes": 1566572544,
+          "torch_peak_allocated_bytes": 12588027392,
+          "torch_peak_reserved_bytes": 12712935424,
+          "wall_sec": 12.691323176994047
+        }
+      },
+      "stage": "cuda-precision-b1",
+      "terminal_log": {
+        "bytes": 8475,
+        "path": "logs/0-8203849505996545949_2026-12-01T18-41-34-003454050Z_1970050_i2702-codino-vit-l-cuda-precision-b1.log",
+        "sha256": "2941b181567e9d06d5b28d2bfc8cdf414b9a918e15d6bfc21e514ede1a0112ae"
+      }
+    }
+  ],
+  "schema_version": 1,
+  "speed_manifest_sha256": "64c74d75e5f1afe869911f1620b9c8e8a793fc4c4e4ac830f4abd97b21fb1a62",
+  "speed_timed_iterations": 300,
+  "speed_unique_images": 96,
+  "speed_warmups": 30,
+  "timed_ids_sha256": "65905b57aa91769e11f7fb0f31276ebfb03a201973970b9ede14d24cc09dc6f4",
+  "timing_protocol_sha256": "39e362cb87c7c373f8c1ad25e5e28025aab89b1467be21ca3139c2fb456136a2"
+}

@@ -4,7 +4,7 @@
 
 ## Co-DINO
 
-[Release sources, inference contract, smoke results, and reproduction commands](CODINO.md)
+Swin-L and ViT-L PT16 scored 99.04% / 49.00% and 99.14% / 49.93% Recall@0.50 / @0.75 on the full cohort. B=1 stage wall P50 was 618.92 and 1,200.13 ms/image. Both 1 GiB TRT16 builds failed during tactic selection, leaving parity unmeasured. [Results and reproduction commands](CODINO.md) · [Stage 1 receipt hashes and queue IDs](stage1-evidence.json)
 
 ## DINOv3
 

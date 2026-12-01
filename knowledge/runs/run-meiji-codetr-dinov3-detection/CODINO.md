@@ -110,6 +110,20 @@ enqueue trt-parity-b1 parity --engine-dir "$engine" \
   --inputs "$speed_inputs" --output "$result/parity-b1.json"
 ```
 
+The first builds logged tactic requests between 1 and 2 GiB. For one retry at 2 GiB, use a separate build directory with the same qualified graph and keep the original receipts.
+
+```bash
+retry="$result/trt-workspace-2gib"
+retry_engine="$retry/engine-b1"
+mkdir -p "$retry"
+mkdir "$retry_engine"
+cp --reflink=auto -- "$verified"/{export.json,model.onnx,model.onnx.data} "$retry_engine/"
+enqueue trt-build-b1-ws2 build --workspace-gib 2 \
+  --engine-dir "$retry_engine" --receipt "$retry/build-b1.json"
+enqueue trt-parity-b1-ws2 parity --engine-dir "$retry_engine" \
+  --inputs "$speed_inputs" --output "$retry/parity-b1.json"
+```
+
 The bounded CUDA precision diagnostic uses each of the fixed 96 images once per precision at B=1. CUDA PT32 and PT16 both use the native MMCV CUDA attention kernel with FP32 arithmetic and TF32 disabled. Compare all person rows and those with score ≥ 0.50 using the common detection comparator. Both passes use the 12 GiB Torch allocator cap. The receipt includes completed image counts, memory peaks and any execution failure. This probe has no cohort scoring or timed speed repetitions.
 
 ```bash
@@ -174,14 +188,14 @@ The common detection comparator paired the CPU FP32 and CUDA PT16 outputs for th
 | ViT-L | All | 200 / 219 | 19 / 11 | 0.82443 | 0.00612 |
 | ViT-L | ≥ 0.50 | 9 / 9 | 0 / 0 | 0.97569 | 0.00186 |
 
-Both B=1 CPU exports completed and passed `onnx.checker`. Each contains 60 standard `GridSample` nodes and takes FP32 pixels of shape `[1, 3, 1152, 2048]`. ViT-L retains symbolic batch and query axes on its output annotations. The runtime contract checks the resolved output dimensions. TensorRT build and parity are pending.
+Both B=1 CPU exports completed and passed `onnx.checker`. Each contains 60 standard `GridSample` nodes and takes FP32 pixels of shape `[1, 3, 1152, 2048]`. ViT-L retains symbolic batch and query axes on its output annotations. The runtime contract checks the resolved output dimensions. [TensorRT build outcome](#tensorrt-build-and-parity)
 
 | Model | CPU export (s) | Graph + external data (bytes) | Graph SHA-256 | External data SHA-256 |
 | --- | ---: | ---: | --- | --- |
 | Swin-L | 200.71 | 470,779,455 | `d8f33d90dfcbb00d0a1b56d5d3f4cd3d2071601aaf8a5fcecf79127a3532eea6` | `7cae947fd2a70c7414d39685bbeadde14ddd6f664ea904982f7a03887a541053` |
 | ViT-L | 289.09 | 701,498,617 | `7788ed0a5301481ac88f92ada347ab9855fec80fdb5c1c149a6f446b7e86230e` | `ebfca4eba22adcdc9101c6bf8caabd03668d75d573c35e44eca16dfae3b69dbd` |
 
-## Full-run time and storage estimates
+## Pre-run time and storage estimates
 
 PT16 projections use the median of the three warm smoke images for each model. Multiply by 6,844 for accuracy, then add source video decoding, scoring and writing. Speed uses 30 warm-ups and 300 timed calls, plus the measured model load and cold call. Both projections assume sustained smoke throughput. The fixed 96-image schedule supplies the measured P50/P95.
 
@@ -189,7 +203,57 @@ PT16 projections use the median of the three warm smoke images for each model. M
 | --- | ---: | ---: | --- | --- |
 | Swin-L PT16 | ~72 min | ~3.6 min | 4.95 GiB sampled NVML | 2.83 GB checkpoint, up to ~0.25 GB predictions |
 | ViT-L PT16 | ~156 min | ~7.9 min | 10.44 GiB sampled NVML | 2.93 GB checkpoint, up to ~0.82 GB predictions |
-| Swin-L TRT16 | Unmeasured | Unmeasured | Build and runtime unmeasured. Default tactic workspace cap 1 GiB | 0.47 GB measured ONNX, plan size unmeasured |
-| ViT-L TRT16 | Unmeasured | Unmeasured | Build and runtime unmeasured. Default tactic workspace cap 1 GiB | 0.70 GB measured ONNX, plan size unmeasured |
+| Swin-L TRT16 | Unmeasured | Unmeasured | Default tactic workspace cap 1 GiB | 0.47 GB measured ONNX, plan size unmeasured |
+| ViT-L TRT16 | Unmeasured | Unmeasured | Default tactic workspace cap 1 GiB | 0.70 GB measured ONNX, plan size unmeasured |
 
-Prediction storage uses the per-image cap and an approximate 120 bytes per detection row. Allow additional host disk space for the temporary FP32 graph during CPU export. TensorRT build time, total build memory and plan size depend on parser and tactic selection and have no measured basis yet.
+Prediction storage estimates use the per-image cap and an approximate 120 bytes per detection row. CPU export also needs space for a temporary FP32 graph. The measured PT16 storage, full-job durations and failed build timings are below.
+
+## Stage 1 results
+
+All ten queue receipts identify execution commit `829cda0d08fde4b5347a26e28a565d8f7c31266a`, the exclusive GPU slot and an empty worktree patch. The evidence index records the terminal state, exit code, job ID and SHA-256 of each original receipt, log and queue record. It also pins the saved predictions and retains numerical metrics before rounding. Raw receipts and predictions are under `outputs/tennis_scene/evaluate/co-detr-dinov3/full-v1` in the execution worktree. Queue logs and reproduction bundles are under the shared `.training_queue`. [Stage 1 evidence](stage1-evidence.json)
+
+### PT16 accuracy
+
+Both prediction files passed the existing reader against all 6,844 reference image IDs. Their SHA-256 values match the accuracy receipts. CPU replay through the existing scorer reproduced both complete score receipts on the same 26,276 eligible pseudo boxes. The main columns use official postprocessing with no added cutoff. The small stratum has 13,330 reference boxes with height below 80 pixels.
+
+| Model | Recall@0.50 / @0.75 (%) | Small recall@0.50 / @0.75 (%) | Score ≥0.50 recall@0.50 / @0.75 (%) | Misses at IoU 0.50 | Matched IoU median / P95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Swin-L PT16 | 99.04 / 49.00 | 98.78 / 44.67 | 97.51 / 47.80 | 253 | 0.74871 / 0.88995 |
+| ViT-L PT16 | 99.14 / 49.93 | 98.96 / 45.64 | 97.71 / 48.72 | 225 | 0.75062 / 0.89123 |
+
+On this pseudo-reference, Swin-L and ViT-L improved Recall@0.50 by 0.84 and 0.95 percentage points over ECDet-L O365 PT16 and Recall@0.75 by 2.01 and 2.94 points over DINO Swin-L PT16. The reference comes from deployed GVHMR-derived SMPL reprojections, with eligibility and clip selection fixed by the existing bundle. Other people can appear without labels, so precision and AP remain unavailable. The accuracy figures measure agreement with this reference. [Existing comparison table](../run-meiji-player-model-comparison/conditions.csv) · [Reference construction](../run-meiji-multiview-player-evaluation/README.md)
+
+The Swin-L prediction file contains 460,470 person rows and 43,996,286 bytes. ViT-L contains 1,397,610 rows and 132,209,398 bytes. Queue capture to completion took 77.20 min and 140.05 min respectively, including initialization, video reads, scoring and artifact writes.
+
+### PT16 timing and memory
+
+The verified speed receipts contain 30 warm-ups and 300 timed repetitions following the same ordered schedule over 96 predecoded BGR images at B=1. The RTX 5060 Ti ran with PyTorch `2.13.0+cu130`, four Torch threads, one OpenCV thread and TF32 disabled. Stage wall includes preprocessing through pixel-space boxes returned to CPU. CUDA events measure the model column. NVML delta uses the pre-load baseline.
+
+| Model | Stage wall P50 / P95 (ms/image) | Model GPU P50 / P95 (ms/image) | Images/s | NVML sampled total / delta (GiB) | Torch allocated / reserved peak (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Swin-L PT16 | 618.92 / 653.38 | 553.18 / 568.77 | 1.612 | 4.964 / 4.561 | 3.117 / 4.520 |
+| ViT-L PT16 | 1,200.13 / 1,254.66 | 1,134.40 / 1,142.46 | 0.829 | 10.451 / 10.047 | 9.157 / 10.006 |
+
+The timing jobs took 5.18 min and 8.26 min from queue capture to completion. ECDet-L O365 PT16 measured 52.91 ms/image P50 under the same timing contract, making Swin-L 11.70× and ViT-L 22.68× as slow in stage wall P50. [Existing comparison table](../run-meiji-player-model-comparison/conditions.csv)
+
+### TensorRT build and parity
+
+Both `10.14.1.48.post1` builds failed at tactic selection under the 1 GiB workspace setting. TensorRT logged an insufficient-memory tactic skip and then Error Code 10 for `ForeignNode[graph_input_cast0...graph_output_cast0]`. Both requested tactic sizes exceed the 1 GiB pool. The reported device peaks and host headroom support a bounded 2 GiB workspace retry with the same ONNX and existing guards. Workspace controls which tactics can be considered. [NVIDIA TensorRT 10 Python API](https://docs.nvidia.com/deeplearning/tensorrt/10.x.x/inference-library/python-api-docs.html)
+
+| Model | Skipped tactic request (bytes) | Build supervisor wall (s) | Sampled NVML peak (GiB) | Min. host available / peak process-tree RSS (GiB) | Parity |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Swin-L | 1,540,067,216 | 140.12 | 4.775 | 28.235 / 6.916 | `not_run` |
+| ViT-L | 1,770,403,184 | 137.68 | 4.849 | 28.131 / 6.692 | `not_run` |
+
+Both parity jobs ended at the missing-plan check. The TRT16 full-cohort and timing entries are unmeasured. ViT-L also emitted a warning about FP16 layer normalization, making the matching plan's numerical parity probe necessary if a build succeeds.
+
+### Limited CUDA FP32/PT16 comparison
+
+Swin-L completed all 96 images in each precision under the same native CUDA MMCV attention path. The common comparator found a difference in IoU and row coverage even with the CUDA attention implementation held fixed. At score ≥0.50, all 612 reference rows matched with an absolute coordinate difference P95 of 0.359 pixels. IoU P05 remained below the shared 0.98 threshold. [Shared comparator contract](../../../src/utils/inference_benchmark.md#出力のparity)
+
+| Score filter | Matched / CUDA PT32 rows | Missing / extra | Matched IoU P05 | Absolute score difference P95 |
+| --- | ---: | ---: | ---: | ---: |
+| All | 5,906 / 6,365 | 459 / 407 | 0.85025 | 0.00726 |
+| ≥0.50 | 612 / 612 | 0 / 0 | 0.97114 | 0.00385 |
+
+ViT-L stopped on the first CUDA FP32 image. The allocator failed a 5.06 GiB request with its 12 GiB cap, with peak Torch allocated/reserved at 11.72/11.84 GiB. Its NVML snapshots cover setup through model load because there were zero completed images. The ViT-L precision comparison is unavailable on this configuration.
