@@ -30,7 +30,7 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GtFaultCause,
     ServeResult,
 )
-from src.tennis_scene.analytics.point_outcome.rules import CourtSide
+from src.utils.tennis_scoring import CourtEnd
 
 
 class TimelineEvent(Protocol):
@@ -81,7 +81,7 @@ class GroundTruthAttempt:
 class GroundTruthPoint:
     terminal_cause: TerminalCause
     cause_detail: str | None
-    winner_side: CourtSide
+    winner_side: CourtEnd
     deciding_contact_event_id: str | None
     terminal_event_id: str | None
     terminal_frame: int | None
@@ -93,7 +93,7 @@ class GroundTruthPoint:
     point_key: str = POINT_KEY
     match_point_key: str | None = None
     winner_team: str | None = None
-    deciding_contact_side: CourtSide | None = None
+    deciding_contact_side: CourtEnd | None = None
     serve_attempts: tuple[GroundTruthAttempt, ...] = ()
     reviewer: str = ""
     rationale: str = ""
@@ -308,7 +308,7 @@ def _read_point(row: dict[str, Any], clip: ClipTimeline) -> GroundTruthPoint:
     return GroundTruthPoint(
         terminal_cause=cast(TerminalCause, cause),
         cause_detail=detail,
-        winner_side=cast(CourtSide, winner_side),
+        winner_side=cast(CourtEnd, winner_side),
         deciding_contact_event_id=contact.source_event_id
         if contact is not None
         else None,
@@ -322,7 +322,7 @@ def _read_point(row: dict[str, Any], clip: ClipTimeline) -> GroundTruthPoint:
         point_key=row["point_key"],
         match_point_key=row["match_point_key"],
         winner_team=row["winner_team"],
-        deciding_contact_side=cast(CourtSide | None, contact_side),
+        deciding_contact_side=cast(CourtEnd | None, contact_side),
         serve_attempts=attempts,
         reviewer=reviewer,
         rationale=rationale,

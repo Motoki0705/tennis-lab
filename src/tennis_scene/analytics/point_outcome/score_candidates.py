@@ -6,7 +6,6 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from typing import Any, Literal
 
-from src.tennis_scene.analytics.point_outcome.rules import CourtSide
 from src.tennis_scene.analytics.point_outcome.scoring import (
     ScoreInput,
     initial_position,
@@ -18,6 +17,7 @@ from src.tennis_scene.clip_studio.project import (
     count_to_dict,
 )
 from src.utils.tennis_scoring import (
+    CourtEnd,
     ScoreCount,
     ScorePosition,
     Side,
@@ -35,7 +35,7 @@ MAX_SCORE_CANDIDATES = 1024
 @dataclass(frozen=True, slots=True)
 class ScoreCandidate:
     position: ScorePosition
-    team_a_court_side: CourtSide
+    team_a_court_side: CourtEnd
     hard_tiebreak_phase: int = 0
 
     def to_record(self) -> dict[str, Any]:
@@ -111,7 +111,7 @@ class CandidateStep:
 
 
 def _initial_candidates(
-    match: MatchSettings, count: ScoreCount, a_side: CourtSide | None
+    match: MatchSettings, count: ScoreCount, a_side: CourtEnd | None
 ) -> tuple[tuple[ScoreCandidate, ...], str | None]:
     position = initial_position(match, count)
     if position is None:
@@ -190,7 +190,7 @@ def reconstruct_score_candidates(
     timeline: Iterable[ScoreInput],
     *,
     initial_score: ScoreCount,
-    team_a_court_side: CourtSide | None,
+    team_a_court_side: CourtEnd | None,
     observation_policy: ObservationPolicy,
     limit: int = MAX_SCORE_CANDIDATES,
 ) -> tuple[CandidateStep, ...]:

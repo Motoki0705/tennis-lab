@@ -32,7 +32,6 @@ SERVE_LEAD_IN_S = 0.5
 SERVE_RESTART_GAP_S = 0.85
 
 InputMode = Literal["oracle_v4", "auto_events"]
-CourtSide = CourtEnd
 FaultCause = Literal["net", "long", "wide", "long_wide", "other"]
 AttemptResult = Literal["in", "fault", "let", "unknown"]
 _OUT_FAULTS: dict[str, FaultCause] = {
@@ -42,8 +41,8 @@ _OUT_FAULTS: dict[str, FaultCause] = {
 }
 
 
-def court_side(value: int) -> CourtSide | None:
-    return cast(CourtSide, value) if value in (-1, 1) else None
+def court_side(value: int) -> CourtEnd | None:
+    return cast(CourtEnd, value) if value in (-1, 1) else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,8 +61,8 @@ class ServeAttempt:
 class PointOutcome:
     terminal_cause: TerminalCause = "unknown"
     cause_detail: str | None = None
-    server_side: CourtSide | None = None
-    winner_side: CourtSide | None = None
+    server_side: CourtEnd | None = None
+    winner_side: CourtEnd | None = None
     terminal_frame: int | None = None
     terminal_time_s: float | None = None
     deciding_contact_event_id: str | None = None
@@ -211,7 +210,7 @@ def _legal_return(
 def _automatic_retry(
     events: Sequence[GeometryEvent],
     outcome: GeometryEvent,
-    side: CourtSide,
+    side: CourtEnd,
     fps: float,
     candidates: Collection[str],
 ) -> int | None:
@@ -286,7 +285,7 @@ def predict_point(
     )
     shots = {shot.shot_event.source_event_id: shot for shot in geometry.shots}
     attempts: list[ServeAttempt] = []
-    server_side: CourtSide | None = None
+    server_side: CourtEnd | None = None
     service: ServiceState | None = ServiceState()
     attempt_limit = standard_rule_profile(profile.sport_type).service_attempts
     rally = False
@@ -306,7 +305,7 @@ def predict_point(
         cause: TerminalCause,
         shot: GeometryEvent,
         terminal: GeometryEvent,
-        winner: CourtSide,
+        winner: CourtEnd,
         *,
         detail: str | None = None,
         extra: tuple[GeometryEvent, ...] = (),

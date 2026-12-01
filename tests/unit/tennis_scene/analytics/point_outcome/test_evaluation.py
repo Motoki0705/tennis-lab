@@ -15,7 +15,8 @@ from src.tennis_scene.analytics.point_outcome.ground_truth import (
     GroundTruth,
     GroundTruthPoint,
 )
-from src.tennis_scene.analytics.point_outcome.rules import CourtSide, PointOutcome
+from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
+from src.utils.tennis_scoring import CourtEnd
 from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
 
 
@@ -146,7 +147,7 @@ def test_wrong_emitted_counts_propagate_until_an_anchor(tmp_path: Path) -> None:
         score = scored.confirmed
         assert score is not None
         # One wrong winner, a subsequent correct one, then a missing winner.
-        a_side: CourtSide = 1 if score.server == "A" else -1
+        a_side: CourtEnd = 1 if score.server == "A" else -1
         outcome = (
             PointOutcome(
                 terminal_cause="net_error",

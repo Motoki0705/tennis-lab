@@ -6,10 +6,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Literal
 
-from src.tennis_scene.analytics.point_outcome.rules import CourtSide
 from src.tennis_scene.clip_studio.project import MatchSettings
 from src.utils.tennis_scoring import (
     ZERO,
+    CourtEnd,
     ScoreCount,
     ScorePosition,
     Side,
@@ -36,9 +36,9 @@ class ScoreInput:
     clip_id: str
     status: PointStatus = "point"
     winner_team: Side | None = None
-    winner_side: CourtSide | None = None
-    serving_court_side: CourtSide | None = None
-    team_a_court_side: CourtSide | None = None
+    winner_side: CourtEnd | None = None
+    serving_court_side: CourtEnd | None = None
+    team_a_court_side: CourtEnd | None = None
     observed_server_team: Side | None = None
     anchor: ConfirmedAnchor | None = None
     initial: bool = False
@@ -52,7 +52,7 @@ class ScoreState:
     after: ScoreCount | None = None
     server: Side | None = None
     winner_team: Side | None = None
-    team_a_court_side: CourtSide | None = None
+    team_a_court_side: CourtEnd | None = None
     game_ended: bool | None = None
     match_ended: bool | None = None
     hold_reason: str | None = None
@@ -66,11 +66,11 @@ class ScoreChain:
     match_complete: bool
 
 
-def team_for_side(side: CourtSide, a_side: CourtSide) -> Side:
+def team_for_side(side: CourtEnd, a_side: CourtEnd) -> Side:
     return "A" if side == a_side else "B"
 
 
-def side_for_team(team: Side, a_side: CourtSide) -> CourtSide:
+def side_for_team(team: Side, a_side: CourtEnd) -> CourtEnd:
     return a_side if team == "A" else (1 if a_side == -1 else -1)
 
 
