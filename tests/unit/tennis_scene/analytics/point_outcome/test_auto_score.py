@@ -20,7 +20,8 @@ from src.tennis_scene.analytics.point_outcome.scoring import (
     reconstruct_scores,
 )
 from src.tennis_scene.clip_studio.project import MatchSettings
-from src.utils.tennis_scoring import ScoreCount, SoftTennisRules, TennisRules
+from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_scoring import ScoreCount
 
 pytestmark = pytest.mark.unit
 
@@ -166,7 +167,7 @@ def test_auto_policy_rejects_confirmed_anchors(policy: AnchorPolicy) -> None:
 
 
 def test_explicit_initial_score_rejects_a_confirmed_anchor_after_a_hold() -> None:
-    match = MatchSettings("A", "B", SoftTennisRules(9), "A")
+    match = MatchSettings("A", "B", ScoringRules.soft_tennis(9), "A")
     with pytest.raises(ValueError, match="rejects confirmed anchors"):
         reconstruct_scores(
             match,
@@ -177,7 +178,7 @@ def test_explicit_initial_score_rejects_a_confirmed_anchor_after_a_hold() -> Non
 
 
 def test_later_tennis_set_without_earlier_games_holds_the_service_order() -> None:
-    match = MatchSettings("A", "B", TennisRules(3, False, "tie_break"), "A")
+    match = MatchSettings("A", "B", ScoringRules.tennis(3, False, "tie_break"), "A")
     held, blocked = reconstruct_scores(
         match,
         [ScoreInput("first", winner_team="A"), ScoreInput("second", winner_team="B")],

@@ -8,8 +8,15 @@ from typing import Literal
 
 from src.tennis_scene.analytics.point_outcome.rules import CourtSide
 from src.tennis_scene.clip_studio.project import MatchSettings
-from src.tennis_scene.clip_studio.score_chain import Position
-from src.utils.tennis_scoring import ZERO, ScoreCount, Side, match_over, validate_before
+from src.utils.tennis_scoring import (
+    ZERO,
+    ScoreCount,
+    ScorePosition,
+    Side,
+    game_ended,
+    match_over,
+    validate_before,
+)
 
 AnchorPolicy = Literal["P0", "P1", "P2"]
 POLICIES: tuple[AnchorPolicy, ...] = ("P0", "P1", "P2")
@@ -67,28 +74,26 @@ def side_for_team(team: Side, a_side: CourtSide) -> CourtSide:
     return a_side if team == "A" else (1 if a_side == -1 else -1)
 
 
-def game_ended(before: ScoreCount, after: ScoreCount) -> bool:
-    return (before.games, before.sets) != (after.games, after.sets)
-
-
-def initial_position(match: MatchSettings, count: ScoreCount) -> Position | None:
+def initial_position(match: MatchSettings, count: ScoreCount) -> ScorePosition | None:
     validate_before(match.rules, count)
     # Later sets do not encode the number of games in the previous sets.
-    return Position(count, match.first_server) if count.sets in (None, ZERO) else None
+    if count.sets in (None, ZERO):
+        return ScorePosition(count, match.first_server)
+    return None
 
 
 def _transition(
     match: MatchSettings,
-    position: Position,
+    position: ScorePosition,
     point: ScoreInput,
     *,
     anchored: bool,
     restart: bool,
-) -> tuple[ScoreState, Position | None]:
+) -> tuple[ScoreState, ScorePosition | None]:
     before = position.count
     if match_over(match.rules, before):
         return ScoreState(point.clip_id, hold_reason="point_after_match_end"), None
-    server = position.server(match)
+    server = position.server(match.rules)
     a_side = point.team_a_court_side
     serve_side = point.serving_court_side
     winner = point.winner_team
@@ -121,7 +126,7 @@ def _transition(
             None,
         )
     assert winner is not None
-    following = position.advance(match, winner)
+    following = position.advance(match.rules, winner)
     after = following.count
     return (
         ScoreState(
@@ -151,7 +156,7 @@ def reconstruct_scores(
     if policy not in POLICIES:
         raise ValueError("Unknown anchor policy")
     states = []
-    position: Position | None = None
+    position: ScorePosition | None = None
     seen: set[str] = set()
     started = interrupted = continuous = False
     if initial_score is not None:
@@ -197,8 +202,10 @@ def reconstruct_scores(
         recovering = use_anchor and interrupted
         if use_anchor:
             assert anchor is not None
-            anchored_position = Position.anchored(match, anchor.before, anchor.server)
-            if anchored_position.server(match) != anchor.server:
+            anchored_position = ScorePosition.anchored(
+                match.rules, anchor.before, match.first_server, anchor.server
+            )
+            if anchored_position.server(match.rules) != anchor.server:
                 raise ValueError(
                     f"{point.clip_id}: anchor server disagrees with match rules"
                 )

@@ -14,10 +14,10 @@ from src.tennis_scene.analytics.statistics_inputs import (
     statistics_input,
 )
 from src.tennis_scene.clip_studio.project import count_to_dict
+from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import (
     ScoreCount,
     Side,
-    SoftTennisRules,
     advance_point,
     server_at,
 )
@@ -958,7 +958,7 @@ def test_confirmed_v4_terminal_event_can_close_the_rally_before_the_clip_tail() 
 def _score_ledger(
     fixture: MatchFixture, score: ScoreCount, winners: list[Side]
 ) -> None:
-    rules = SoftTennisRules(3)
+    rules = ScoringRules.soft_tennis(3)
     for winner in winners:
         after = advance_point(rules, score, winner)
         fixture.point(

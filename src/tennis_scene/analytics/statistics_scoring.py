@@ -6,19 +6,17 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 
 from src.tennis_scene.analytics.point_outcome.auto_score import available_score
-from src.tennis_scene.analytics.point_outcome.scoring import game_ended
 from src.tennis_scene.analytics.statistics_attribution import Row, only_known
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
-from src.tennis_scene.clip_studio.project import count_from_dict
+from src.tennis_scene.clip_studio.project import count_from_dict, score_rules_from_dict
+from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import (
     ZERO,
     ScoreCount,
-    ScoringRules,
     Side,
-    SoftTennisRules,
-    TennisRules,
-    _point_target,
     advance_point,
+    game_ended,
+    game_rule,
     match_over,
     other_side,
 )
@@ -52,15 +50,11 @@ class Game:
 
 
 def score_rules(match: Row) -> ScoringRules | None:
-    raw = match["rules_json"]
     try:
-        if raw.get("type") == "soft_tennis" == match["sport_type"]:
-            return SoftTennisRules(raw["match_games"])
-        if raw.get("type") == "tennis" == match["sport_type"]:
-            return TennisRules(raw["best_of"], raw["no_ad"], raw["final_set"])
+        rules = score_rules_from_dict(match["rules_json"], exact_keys=False)
     except (KeyError, TypeError, ValueError):
         return None
-    return None
+    return rules if rules.sport == match["sport_type"] else None
 
 
 def _counts(
@@ -101,7 +95,7 @@ def opportunities_at(
             game_points.append(side)
         if match_over(rules, after):
             match_points.append(side)
-    regular = _point_target(rules, before) == 4
+    regular = game_rule(rules, before).kind == "regular"
     receiver = other_side(server) if server is not None else None
     return ScoreOpportunity(
         tuple(game_points), tuple(match_points),
@@ -141,7 +135,7 @@ def score_populations(
     open_auto_game = False
     for group in groups.values():
         point_ids = tuple(point.id for _, point, _, _ in group if point.id is not None)
-        regular = _point_target(rules, group[0][2]) == 4
+        regular = game_rule(rules, group[0][2]).kind == "regular"
         opening, closing = group[0][2], group[-1]
         reconstructed = all(point.inferred for _, point, _, _ in group)
         closed = game_ended(closing[2], closing[3])
