@@ -295,6 +295,46 @@ def test_post_reply_thread_inbox_and_recipient_response(world: World) -> None:
     private_output_absent(json.dumps(conversation), w.env())
 
 
+def test_only_asking_parent_can_record_conversation_answer(
+    message_world: World, tmp_path: Path
+) -> None:
+    w = message_world
+    root = w.post(to=["human", w.assignments[2].name])
+    source = "会話 2026-12-01 14:10 JST"
+    answer_file = tmp_path / "answer.md"
+    answer = f"選択肢Aを承認します。@{w.assignments[3].name} は別件です。"
+    answer_file.write_text(answer, encoding="utf-8")
+    args = (
+        "resolve",
+        "--post",
+        root["id"],
+        "--source",
+        source,
+        "--body-file",
+        str(answer_file),
+    )
+    before = w.message_rows()
+    wrong_parent = run_board(w.env(2), *args)
+    assert wrong_parent.returncode == 2 and "asking parent" in wrong_parent.stderr
+    assert w.message_rows() == before
+
+    result = run_board(w.env(1), *args)
+    assert result.returncode == 0, result.stderr
+    saved = json.loads(result.stdout)["post"]
+    assert saved["resolves"] == root["id"]
+    assert saved["sender"]["name"] == w.assignments[1].name
+    assert [row["name"] for row in saved["recipients"]] == ["human"]
+    assert source in saved["body"] and answer in saved["body"]
+    recipients = w.own_state(root["id"])["recipients"]
+    assert recipients[0]["response_state"] == "answered"
+    assert recipients[1]["response_state"] is None
+    assert json.loads(run_board(w.labels.env, "questions").stdout) == {"questions": []}
+    before = w.message_rows()
+    duplicate = run_board(w.env(1), *args)
+    assert duplicate.returncode == 2 and "already answered" in duplicate.stderr
+    assert w.message_rows() == before
+
+
 @pytest.mark.parametrize("separator", ["/", "／"])
 def test_reply_subject_keeps_a_safe_prefix_at_the_character_limit(
     message_world: World, separator: str

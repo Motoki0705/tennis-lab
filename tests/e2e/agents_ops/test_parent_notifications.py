@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.e2e.agents_ops.test_board import run_board
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, evidence_number
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 
@@ -68,7 +69,7 @@ def notify(p: ParentEnv, spec: dict, **kwargs):
     return p.cli("notify", "--spec", str(path), **kwargs)
 
 
-def test_explicit_notifications_keep_sources_and_question_state(
+def test_legacy_question_notice_can_be_republished_and_resolved(
     parent_env: ParentEnv,
 ) -> None:
     p = parent_env
@@ -78,6 +79,28 @@ def test_explicit_notifications_keep_sources_and_question_state(
     question["details"]["question"] = (
         "May [CLI] parent-review:v1 <!-- literal --> resume?"
     )
+    assert "tl parent board question" in notify(p, question, ok=False).stderr
+    assert not p.state()["comments"]["1"]
+    policy = importlib.import_module("parent.policy")
+    render = importlib.import_module("parent.notifications").render
+    state = p.state()
+    evidence = str(evidence_number(state))
+    record = {
+        "parent": 1,
+        "event": "notification_record",
+        "key": question["key"],
+        "notification_sha256": policy.digest(question),
+        "notification": question,
+    }
+    state["comments"][evidence].append(
+        {
+            "id": state["next"],
+            "user": {"login": "operator"},
+            "body": policy.marker(record) + "\n\n" + render(question),
+        }
+    )
+    state["next"] += 1
+    p.save(state)
     first = json.loads(notify(p, question).stdout)
     assert len(p.state()["comments"]["1"]) == 1
     assert first["url"] in p.state()["issues"]["1"]["body"]
@@ -89,7 +112,7 @@ def test_explicit_notifications_keep_sources_and_question_state(
     changed["resolves"] = [question["key"]]
     result = json.loads(notify(p, changed).stdout)
     body = p.state()["issues"]["1"]["body"]
-    assert "判断待ち: なし" in body
+    assert "旧通知の判断待ち" not in body
     assert result["url"] in body
     assert "Run CI on every push" in p.state()["comments"]["1"][-1]["body"]
     assert (
@@ -109,6 +132,71 @@ def test_explicit_notifications_keep_sources_and_question_state(
     assert saved["notification"]["details"]["answers"][0]["quote"] == original
     notify(p, changed)
     assert len(p.state()["comments"]["1"]) == 2
+
+
+def test_resolves_links_a_saved_board_answer_to_the_agreement(
+    parent_env: ParentEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = parent_env
+    p.cli("register")
+    asked = run_board(
+        p.env,
+        "question",
+        "--subject",
+        "条件の変更",
+        "--operation",
+        "CI条件を決める",
+        "--options",
+        "全pushで実行（推奨）",
+        "--while-waiting",
+        "既存テストを実行する",
+    )
+    assert asked.returncode == 0, asked.stderr
+    question = json.loads(asked.stdout)["post"]
+    change = notification(p, "agreement", "ci-policy")
+    change["resolves"] = [f"board:{question['id']}"]
+    assert "answered board question" in notify(p, change, ok=False).stderr
+    assert not p.state()["comments"]["1"]
+
+    monkeypatch.syspath_prepend(p.env["PYTHONPATH"])
+    messages = importlib.import_module("board.messages")
+    route = importlib.import_module("board.delivery").FakeNotifier()
+    quote = "すべてのpushでCIを実行してください。"
+    answer = messages.reply(
+        p.env,
+        post_id=question["id"],
+        human=True,
+        body=quote,
+        notifiers={"claude": route},
+    )["post"]
+    assert answer["resolves"] == question["id"]
+    assert answer["recipients"][0]["delivery_state"] == "notified"
+    source = f"board:{answer['id']}"
+    confirmation = f"{quote}\n出典 {source}"
+    p.cli(
+        "agree",
+        "--spec",
+        p.spec(
+            {
+                "purpose": "CIの実行を確認する",
+                "scope": "PRのpush",
+                "behavior": "すべてのpushでCIを実行する",
+                "acceptance": "CIの起動を確認できる",
+                "human_confirmation": confirmation,
+            }
+        ),
+    )
+    events = importlib.import_module("parent.policy").events(
+        p.comments(), "operator", 1
+    )
+    agreement = next(event for event in events if event["event"] == "agreed")
+    assert agreement["agreement"]["human_confirmation"] == confirmation
+    change["details"]["answers"] = [{"source": source, "quote": quote}]
+    result = json.loads(notify(p, change).stdout)
+    published = p.state()["comments"]["1"][-1]["body"]
+    assert all(part in published for part in (source, quote, change["resolves"][0]))
+    assert json.loads(notify(p, change).stdout)["url"] == result["url"]
+    assert json.loads(run_board(p.env, "questions").stdout) == {"questions": []}
 
 
 def test_completion_is_fixed_across_retry_release_and_new_generation(

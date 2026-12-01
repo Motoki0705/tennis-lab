@@ -854,7 +854,7 @@ class ParentSession:
         text = "## 要件合意\n\n" + "\n\n".join(
             f"{title}: {agreement[k]}" for k, title in titles.items()
         )
-        text += "\n\n人間の確認（会話からの引用）:\n" + "\n".join(
+        text += "\n\n人間の確認（原文と出典）\n" + "\n".join(
             "> " + line for line in agreement["human_confirmation"].splitlines()
         )
         if report is not None:

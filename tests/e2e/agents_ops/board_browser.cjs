@@ -79,7 +79,16 @@ async function main() {
         "1件の返信",
       ),
     );
-    await page.locator("#feed .thread-link").click();
+    await page.locator('[data-view="questions"]').click();
+    const question = page.locator(`#feed article[data-post-id="${rootId}"]`);
+    const openQuestion = question.getByRole("button", {
+      name: "Dependency",
+      exact: true,
+    });
+    await openQuestion.waitFor();
+    assert.match(await question.locator("time").textContent(), /時間\d+分前$/);
+    assert.ok((await question.locator(".party").textContent()).includes(input.sender));
+    await openQuestion.click();
     await page.waitForSelector("#thread article:nth-of-type(2)");
     assert.equal(await page.locator("#thread article").count(), 2);
     const root = page.locator(`#thread article[data-post-id="${rootId}"]`);
@@ -159,6 +168,7 @@ async function main() {
     ).posts;
     assert.equal(thread.at(-1).sender.name, "human");
     assert.equal(thread.at(-1).in_reply_to, rootId);
+    assert.equal(thread.at(-1).resolves, rootId);
     assert.equal(thread.at(-1).recipients[0].name, input.sender);
     assert.equal(
       thread[0].recipients.find((p) => p.name === "human").response_state,
@@ -166,6 +176,8 @@ async function main() {
     );
     await page.locator("#close-thread").click();
     await page.locator("#thread-pane").waitFor({ state: "hidden" });
+    await question.waitFor({ state: "detached" });
+    await page.locator('[data-view="timeline"]').click();
 
     // Autocomplete accepts a candidate; IME Enter never sends; Shift+Enter
     // inserts a line break. Failures preserve input and are not auto-retried.
@@ -358,7 +370,7 @@ async function main() {
     await page.locator('[data-view="execution"]').click();
     assert.deepEqual(
       await page.locator(".tabs [data-view]").evaluateAll((nodes) => nodes.map((node) => node.dataset.view)),
-      ["timeline", "execution", "waiting", "issues"],
+      ["timeline", "execution", "questions", "waiting", "issues"],
     );
     assert.equal(await page.locator("#thread-pane").isVisible(), false);
     assert.equal(await page.locator("#compose").isVisible(), false);

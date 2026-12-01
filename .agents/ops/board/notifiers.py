@@ -139,10 +139,12 @@ def codex(
 
 
 def configured(env: Mapping[str, str]) -> Notifiers:
-    return {
-        "claude": lambda bell: claude(env, bell),
-        "codex": lambda bell: codex(env, bell),
-    }
+    from . import parent_bells
+
+    def send(bell: Notification) -> NotificationResult:
+        return parent_bells.send(env, bell)
+
+    return {"claude": send, "codex": send}
 
 
 def receipts(env: Mapping[str, str]) -> dict[str, Any]:

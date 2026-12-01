@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import NoReturn
 
-from . import messages
+from . import messages, questions
 from .errors import BoardError
 from .notifiers import configured, receipts
 from .reactions import react
@@ -42,6 +42,26 @@ def main(argv: list[str] | None = None) -> int:
         commands = parser.add_subparsers(dest="command", required=True)
         commands.add_parser("whoami", help="show the caller's active parent name")
         commands.add_parser("agents", help="list registered active parents")
+        commands.add_parser(
+            "questions", help="list unanswered human questions from all active parents"
+        )
+        asking = commands.add_parser("question", help="ask the human for a decision")
+        asking.add_argument("--subject", required=True)
+        asking.add_argument(
+            "--operation", required=True, help="operation requiring an answer"
+        )
+        asking.add_argument(
+            "--options", required=True, help="options and recommendation"
+        )
+        asking.add_argument(
+            "--while-waiting", required=True, help="work to continue while waiting"
+        )
+        resolving = commands.add_parser(
+            "resolve", help="record a human answer given in the parent conversation"
+        )
+        resolving.add_argument("--post", required=True)
+        resolving.add_argument("--source", required=True)
+        resolving.add_argument("--body-file", required=True)
         renaming = commands.add_parser(
             "rename", help="explicitly rename a registered parent"
         )
@@ -108,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
             from .web import serve
 
             return serve(env, port=args.port)
-        if args.command in {"post", "reply"}:
+        if args.command in {"post", "reply", "resolve"}:
             with Path(args.body_file).open(encoding="utf-8") as source:
                 body = source.read(60001)
             if args.command == "post":
@@ -120,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
                     body=body,
                     notifiers=configured(env),
                 )
-            else:
+            elif args.command == "reply":
                 result = messages.reply(
                     env,
                     post_id=args.post,
@@ -128,6 +148,20 @@ def main(argv: list[str] | None = None) -> int:
                     body=body,
                     notifiers=configured(env),
                 )
+            else:
+                result = messages.resolve_human(
+                    env, post_id=args.post, source=args.source, answer=body
+                )
+        elif args.command == "question":
+            result = messages.ask_human(
+                env,
+                subject=args.subject,
+                operation=args.operation,
+                options=args.options,
+                while_waiting=args.while_waiting,
+            )
+        elif args.command == "questions":
+            result = questions.pending(env)
         elif args.command == "rename":
             result = rename(env, parent=args.parent, name=args.name)
         elif args.command == "read":

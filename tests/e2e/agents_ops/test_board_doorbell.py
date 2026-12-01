@@ -256,6 +256,20 @@ def test_claude_socket_cli_post_and_reply_stop_at_notified(bells: Bells) -> None
             == "notified"
         )
 
+        question = b.w.post(to=["human"])
+        answer = b.w.board.messages.reply(
+            b.w.env(),
+            post_id=question["id"],
+            body="Use the recommended option.",
+            human=True,
+            notifiers=b.modules.notifiers.configured(b.w.env()),
+        )["post"]
+        wait_received(received, condition, 3)
+        assert answer["resolves"] == question["id"]
+        assert answer["recipients"][0]["delivery_state"] == "notified"
+        message = received[2][1]["message"]["content"]
+        assert f"human reply: tl parent board read {answer['id']}" in message
+
 
 @pytest.mark.parametrize("setting", [None, "hold", "refuse", True])
 def test_claude_user_setting_required_without_alternative_route(

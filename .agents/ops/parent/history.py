@@ -248,6 +248,8 @@ def _parse_history(
             records.append(record)
     for record in records:
         if record.payload.get("event") == "notification_record":
+            from .notifications import board_question_ref
+
             spec = record.payload["notification"]
             earlier = [r for r in records if r.comment_id < record.comment_id]
             if any(ref not in {r.url for r in earlier} for ref in spec["evidence"]):
@@ -258,7 +260,12 @@ def _parse_history(
                 if r.payload.get("event") == "notification_record"
                 and r.payload["notification"]["kind"] == "question"
             }
-            if any(key not in questions for key in spec["resolves"]):
+            # Board links are verified locally before the initial notice write.
+            # History can also be read outside the host that owns the board.
+            if any(
+                key not in questions and not board_question_ref(key)
+                for key in spec["resolves"]
+            ):
                 raise ValueError("notification resolves an unknown question")
         if record.payload.get("completion_ref") and not any(
             r.url == record.payload["completion_ref"]

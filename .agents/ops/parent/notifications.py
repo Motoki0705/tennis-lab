@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from html import escape
 from typing import TYPE_CHECKING, Any
@@ -26,6 +27,38 @@ DETAILS = {
     },
     "completion": {"achievements", "remaining", "artifacts"},
 }
+
+
+def board_question_ref(value: str) -> bool:
+    return re.fullmatch(r"board:[0-9a-f]{32}", value) is not None
+
+
+def _require_answered_board_questions(session: ParentSession, refs: list[str]) -> None:
+    from board.errors import BoardError
+    from board.parent_bells import shared_registry
+    from board.records import human_question
+    from board.storage import Store, directory
+
+    env = os.environ
+    try:
+        if not shared_registry(env, session.store):
+            raise BoardError(
+                "board question references require the shared parent registry"
+            )
+        with Store(directory(env)).read() as connection:
+            for ref in refs:
+                question = human_question(connection, ref.removeprefix("board:"))
+                if (
+                    question is None
+                    or (question.repo, question.parent)
+                    != (session.gh.repo.casefold(), session.parent)
+                    or question.answer_id is None
+                ):
+                    raise BoardError(
+                        "resolves requires an answered board question from this parent"
+                    )
+    except BoardError as error:
+        raise ValueError(str(error)) from None
 
 
 def notice_text(value: Any) -> str:
@@ -151,6 +184,11 @@ def render(spec: dict[str, Any]) -> str:
                     quote=False,
                 )
             )
+    board_refs = [ref for ref in spec["resolves"] if board_question_ref(ref)]
+    if board_refs:
+        parts.append(
+            "回答済みの掲示板の質問\n" + "\n".join(f"- `{ref}`" for ref in board_refs)
+        )
     parts.append("証拠:\n" + "\n".join(f"- {v}" for v in spec["evidence"]))
     return notice_text("\n\n".join(parts))
 
@@ -205,6 +243,8 @@ def notify(session: ParentSession, spec: dict[str, Any]) -> dict[str, Any]:
     history.require_valid()
     existing = saved(history)
     previous = existing.get(spec["key"])
+    if spec["kind"] == "question" and previous is None:
+        raise ValueError("register new human questions with tl parent board question")
     if previous and previous.payload["notification"] != spec:
         raise ValueError(
             "notification key conflict; publish a distinct decision/difference"
@@ -215,11 +255,17 @@ def notify(session: ParentSession, spec: dict[str, Any]) -> dict[str, Any]:
             "notification evidence missing from the verified parent history"
         )
     if any(
-        key not in existing
-        or existing[key].payload["notification"]["kind"] != "question"
+        not board_question_ref(key)
+        and (
+            key not in existing
+            or existing[key].payload["notification"]["kind"] != "question"
+        )
         for key in spec["resolves"]
     ):
         raise ValueError("notification resolves an unknown question")
+    board_refs = [ref for ref in spec["resolves"] if board_question_ref(ref)]
+    if board_refs and previous is None:
+        _require_answered_board_questions(session, board_refs)
     sha = digest(spec)
     record = session.post(
         {
@@ -330,16 +376,14 @@ def progress_lines(session: ParentSession, history: History) -> list[str]:
             acceptance["acceptance"]
         ],
     ]
-    lines.append(
-        "判断待ち: "
-        + (
-            " / ".join(
+    if questions:
+        lines.append(
+            "旧通知の判断待ち: "
+            + " / ".join(
                 f"{r.payload['notification']['details']['question']}（[質問]({notices.get(r.payload['key'], r.url)})）"
                 for r in questions
             )
-            or "なし"
         )
-    )
     achieved = next(
         (
             r

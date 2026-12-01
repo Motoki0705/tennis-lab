@@ -11,6 +11,7 @@ import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from datetime import datetime, timedelta
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -1969,6 +1970,133 @@ def saved_rows(world: World) -> dict[str, list[tuple[Any, ...]]]:
                 "name_assignments",
             )
         }
+
+
+def test_all_parent_questions_and_web_answer_close_only_the_target(
+    world: World, client: TestClient
+) -> None:
+    w = world
+    legacy = w.post(to=["human", w.assignments[3].name], subject="以前の質問")
+    w.board.messages.ack(w.env(3), post_id=legacy["id"], state="accepted")
+    inactive = w.board.messages.ask_human(
+        w.env(3),
+        subject="引継ぎ中",
+        operation="追加するか",
+        options="現状維持",
+        while_waiting="比較条件を確認する",
+    )["post"]
+    w.change(3, status="handoff_pending")
+    w.post(to=["human"], kind="request", subject="人間への依頼")
+
+    posts = []
+    for parent, subject in ((2, "受入条件の変更"), (1, "入力の削除")):
+        result = run_board(
+            w.env(parent),
+            "question",
+            "--subject",
+            subject,
+            "--operation",
+            "回答後に受入条件を確定する",
+            "--options",
+            f"A 現行を維持（推奨）。B は @{w.assignments[4].name} に相談",
+            "--while-waiting",
+            "合意済みテストを実行する",
+        )
+        assert result.returncode == 0, result.stderr
+        post = json.loads(result.stdout)["post"]
+        assert [(r["name"], r["delivery_state"]) for r in post["recipients"]] == [
+            ("human", "available")
+        ]
+        assert all(
+            label in post["body"]
+            for label in (
+                "回答が必要な操作",
+                "選択肢と推奨",
+                "待つ間に進める作業",
+            )
+        )
+        posts.append(post)
+    assert {bell.post_id for bell in w.fake.calls} == {legacy["id"]}
+
+    before = saved_rows(w)
+    listing = run_board(w.labels.env, "questions")
+    assert listing.returncode == 0, listing.stderr
+    questions = json.loads(listing.stdout)["questions"]
+    expected = [legacy, *posts]
+    assert [q["id"] for q in questions] == [post["id"] for post in expected]
+    assert [q["sender"]["parent"] for q in questions] == [1, 2, 1]
+    assert [q["subject"] for q in questions] == [post["subject"] for post in expected]
+    public_output = listing.stdout
+    for parent in (1, 2, 3):
+        private_output_absent(public_output, w.env(parent))
+    ages = [q["age_seconds"] for q in questions]
+    assert ages == sorted(ages, reverse=True) and ages[0] > ages[-1] >= 0
+    pending = importlib.import_module("board.questions").pending
+    observed = datetime.fromisoformat(posts[-1]["created_at"]) + timedelta(seconds=3671)
+    assert pending(w.labels.env, now=observed)["questions"][-1]["age_seconds"] == 3671
+    url = "/api/changes"
+    params = {
+        "include_questions": "true",
+        "name": w.assignments[1].name,
+        "direction": "sent",
+    }
+    selected = client.get(url, params=params).json()
+    assert [q["id"] for q in selected["questions"]] == [q["id"] for q in questions]
+    assert "questions" not in client.get(url).json()
+    assert saved_rows(w) == before
+
+    question_id = posts[0]["id"]
+    response = client.post(
+        f"/api/posts/{question_id}/replies",
+        headers=write_headers(client),
+        json={"body": "Aで進めてください。"},
+    )
+    assert response.status_code == 200, response.text
+    answer = response.json()["post"]
+    assert answer["resolves"] == question_id
+    w.assert_delivered(answer, [2])
+    bell = w.fake.calls[-1]
+    assert bell.sender_name == "human" and bell.owner_session == "codex:board-owner-2"
+    assert answer["id"] in bell.bell
+    with pytest.raises(w.board.errors.BoardError, match="sender or recipient"):
+        w.board.messages.read(w.env(1), answer["id"])
+    read = w.board.messages.read(w.env(2), answer["id"])
+    assert read["post"]["body"] == "Aで進めてください。"
+    root, saved_answer = client.get(f"/api/thread/{question_id}").json()["posts"]
+    assert root["recipients"][0]["response_state"] == "answered"
+    assert root["recipients"][0]["responded_at"] == saved_answer["created_at"]
+    remaining = client.get(url, params={**params, "cursor": selected["cursor"]}).json()
+    assert [q["id"] for q in remaining["questions"]] == [legacy["id"], posts[1]["id"]]
+    assert client.get(f"/api/thread/{inactive['id']}").status_code == 200
+
+
+def test_human_answer_survives_failed_bell_and_later_reply(
+    world: World, client: TestClient
+) -> None:
+    root = world.post(to=["human"])
+    world.fake.accepting = False
+    url = f"/api/posts/{root['id']}/replies"
+    headers = write_headers(client)
+    first = client.post(url, headers=headers, json={"body": "承認します。"}).json()[
+        "post"
+    ]
+    assert first["resolves"] == root["id"]
+    recipient = first["recipients"][0]
+    assert recipient["delivery_state"] == "delivery_failed"
+    assert recipient["delivery_reason"] == "receiver_not_accepting"
+    assert client.get("/api/changes?include_questions=true").json()["questions"] == []
+    assert (
+        world.board.messages.inbox(world.env(), unread=True)["posts"][0]["id"]
+        == first["id"]
+    )
+
+    later = client.post(url, headers=headers, json={"body": "補足します。"}).json()[
+        "post"
+    ]
+    assert "resolves" not in later
+    thread = client.get(f"/api/thread/{root['id']}").json()["posts"]
+    assert thread[1]["resolves"] == root["id"]
+    assert thread[0]["recipients"][0]["responded_at"] == first["created_at"]
 
 
 def test_human_posts_and_replies_reach_parent_inbox_and_fake_bells(

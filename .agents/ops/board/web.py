@@ -16,7 +16,7 @@ from runtime.context import ops_root
 from runtime.resident import Watcher, single_owner
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import messages, notifiers, reactions, runtime
+from . import messages, notifiers, questions, reactions, runtime
 from .delivery import Notifiers
 from .errors import BoardError
 from .execution_data import ExecutionReader
@@ -169,10 +169,14 @@ def create_app(
         name: str = "",
         direction: str = "both",
         refresh_roster: bool = False,
+        include_questions: bool = False,
     ) -> dict[str, Any]:
-        return reader.changes(
+        result = reader.changes(
             cursor=cursor, name=name, direction=direction, refresh_roster=refresh_roster
         )
+        if include_questions:
+            result.update(questions.pending(env))
+        return result
 
     def thread(post_id: str) -> dict[str, Any]:
         return reader.thread(post_id)

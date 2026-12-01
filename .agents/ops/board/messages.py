@@ -8,7 +8,7 @@ import secrets
 import sqlite3
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from herdr_labels.service import registry
 from lib.identity import PARENT_ENGINES
@@ -20,6 +20,7 @@ from .names import Assignment, load_names, resolve_name, timestamp
 from .participants import HUMAN, Human, Participant
 from .prose import without_code
 from .records import (
+    human_question,
     post_row,
     post_view,
     require_participant,
@@ -156,10 +157,11 @@ def _create(
     notifiers: Notifiers | None,
     now: datetime | None,
     human: bool,
+    question_action: Literal["ask", "resolve"] | None = None,
 ) -> dict[str, Any]:
     if notifiers is not None and set(notifiers) - {"claude", "codex"}:
         raise BoardError("unknown board notification engine")
-    destinations = [*to, *_mentions(body)]
+    destinations = [HUMAN.name] if question_action else [*to, *_mentions(body)]
     observed_owners = None
     live_sessions = None
     if any(value.casefold() == "all" for value in destinations):
@@ -182,6 +184,15 @@ def _create(
             subject = "Re: " + original["subject"]
             public(subject, parents, env)
             subject = truncate(subject, MAX_SUBJECT_LENGTH)
+        if question_action == "resolve":
+            assert original_id is not None
+            question = human_question(connection, original_id)
+            if question is None or question.assignment_id != sender.id:
+                raise BoardError(
+                    "only the asking parent may record a conversation answer"
+                )
+            if question.answer_id is not None:
+                raise BoardError("the human question is already answered")
         text(body, parents, env)
         text(subject, parents, env, subject=True)
         recipients, broadcast = _destinations(
@@ -235,11 +246,12 @@ def _create(
                 ),
             )
         if original is not None:
-            _mark_read(connection, original["id"], sender.id, stamp)
+            respondent = HUMAN.id if question_action == "resolve" else sender.id
+            _mark_read(connection, original["id"], respondent, stamp)
             connection.execute(
                 """UPDATE recipients SET response_state='answered', responded_at=?
                    WHERE post_id=? AND assignment_id IS ? AND response_state IS NULL""",
-                (stamp, original_id, sender.id),
+                (stamp, original_id, respondent),
             )
         public(post_view(connection, post_id), parents, env)
     # Commit the post and all recipient rows before attempting any bells.
@@ -295,6 +307,57 @@ def reply(
         notifiers=notifiers,
         now=now,
         human=human,
+    )
+
+
+def ask_human(
+    env: Mapping[str, str],
+    *,
+    subject: str,
+    operation: str,
+    options: str,
+    while_waiting: str,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    fields = (
+        ("回答が必要な操作", operation),
+        ("選択肢と推奨", options),
+        ("待つ間に進める作業", while_waiting),
+    )
+    if any(not value.strip() for _, value in fields):
+        raise BoardError("each human question field requires text")
+    return _create(
+        env,
+        to=(),
+        kind="question",
+        subject=subject,
+        body="\n\n".join(f"{label}\n{value}" for label, value in fields),
+        original_id=None,
+        notifiers=None,
+        now=now,
+        human=False,
+        question_action="ask",
+    )
+
+
+def resolve_human(
+    env: Mapping[str, str], *, post_id: str, source: str, answer: str
+) -> dict[str, Any]:
+    if not source.strip() or "\n" in source or "\t" in source or not answer.strip():
+        raise BoardError(
+            "conversation answer requires a one-line source and answer text"
+        )
+    return _create(
+        env,
+        to=(),
+        kind="reply",
+        subject="",
+        body=f"会話で得た人間の回答\n出典 {source}\n\n{answer}",
+        original_id=post_id,
+        notifiers=None,
+        now=None,
+        human=False,
+        question_action="resolve",
     )
 
 
