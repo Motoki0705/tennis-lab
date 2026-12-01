@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from math import hypot
+
 import numpy as np
 import pytest
 
@@ -90,23 +92,28 @@ def test_gap_location_requires_full_observed_sides_and_preserves_the_center() ->
     )
 
 
-def test_uniform_missing_rounds_half_up_over_observed_frames_and_nests(
-    annotation: BallSamples,
+@pytest.mark.parametrize("seed", [17, 28])
+def test_uniform_missing_rounds_half_up_and_removes_seeded_observations(
+    annotation_with_estimate: BallSamples, seed: int
 ) -> None:
-    mild = uniform_missing(annotation, 0.3, np.random.default_rng(17))
-    severe = uniform_missing(annotation, 0.5, np.random.default_rng(17))
-    above_half = uniform_missing(annotation, 0.6, np.random.default_rng(17))
+    reference = annotation_with_estimate
+    expected_rng = np.random.default_rng(np.random.SeedSequence(seed))
+    removal_order = expected_rng.permutation([0, 2, 3, 4, 5])
 
-    assert (mild.observed.sum(), severe.observed.sum()) == (3, 2)
-    assert above_half.observed.sum() == 2  # 60% of the five observed frames is three.
-    assert np.all(~severe.observed | mild.observed)
-    assert not mild.available[1]
+    for fraction, removed in ((0.3, 2), (0.5, 3), (0.6, 3)):
+        sample = uniform_missing(reference, fraction, np.random.default_rng(seed))
+        keep = np.array([True, False, True, True, True, True])
+        keep[removal_order[:removed]] = False
+        np.testing.assert_array_equal(sample.observed, keep)
+        np.testing.assert_array_equal(sample.available, keep)
+        np.testing.assert_array_equal(sample.positions[keep], reference.positions[keep])
+
     np.testing.assert_array_equal(
-        severe.positions[severe.observed], annotation.positions[severe.observed]
+        reference.observed, [True, False, True, True, True, True]
     )
-    assert annotation.observed.sum() == 5
+    assert reference.available.all()
     with pytest.raises(ValueError, match="Frame fractions"):
-        uniform_missing(annotation, -0.1, np.random.default_rng(17))
+        uniform_missing(reference, -0.1, np.random.default_rng(seed))
 
 
 def test_gaussian_error_preserves_masks_and_scales_the_same_xyz_draws(
@@ -148,24 +155,32 @@ def test_position_errors_preserve_both_masks_and_leave_estimates_at_their_coordi
         )
 
 
-def test_outliers_displace_only_the_selected_valid_points_by_the_fixed_distance(
-    annotation: BallSamples,
+@pytest.mark.parametrize("seed", [17, 28])
+def test_outliers_use_seeded_observations_and_independent_signed_displacements(
+    annotation_with_estimate: BallSamples, seed: int
 ) -> None:
-    mild = outlier_error(annotation, 0.1, 10, np.random.default_rng(28))
-    severe = outlier_error(annotation, 0.5, 10, np.random.default_rng(28))
-    mild_changed = np.any(mild.positions != annotation.positions, axis=1)
-    severe_changed = np.any(severe.positions != annotation.positions, axis=1)
+    reference = annotation_with_estimate
+    expected_rng = np.random.default_rng(np.random.SeedSequence(seed))
+    selected = expected_rng.permutation([0, 2, 3, 4, 5])[:3]
+    directions = expected_rng.standard_normal((3, 3))
+    expected_offsets = [
+        direction * (10.0 / hypot(*direction)) for direction in directions
+    ]
 
-    assert (mild_changed.sum(), severe_changed.sum()) == (1, 3)
-    assert not severe_changed[1]
+    mild = outlier_error(reference, 0.1, 10.0, np.random.default_rng(seed))
+    severe = outlier_error(reference, 0.5, 10.0, np.random.default_rng(seed))
+    mild_changed = np.flatnonzero(np.any(mild.positions != reference.positions, axis=1))
+    severe_changed = np.flatnonzero(
+        np.any(severe.positions != reference.positions, axis=1)
+    )
+
+    np.testing.assert_array_equal(mild_changed, selected[:1])
+    np.testing.assert_array_equal(severe_changed, np.sort(selected))
     np.testing.assert_array_equal(
         mild.positions[mild_changed], severe.positions[mild_changed]
     )
-    np.testing.assert_allclose(
-        np.linalg.norm(
-            (severe.positions - annotation.positions)[severe_changed], axis=1
-        ),
-        10,
-        atol=1e-6,
+    actual_offsets = (
+        severe.positions[selected].astype(np.float64) - reference.positions[selected]
     )
-    np.testing.assert_array_equal(severe.available, annotation.available)
+    np.testing.assert_allclose(actual_offsets, expected_offsets, atol=1e-6)
+    np.testing.assert_array_equal(severe.available, reference.available)
