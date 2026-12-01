@@ -217,7 +217,8 @@ target.mkdir(parents=True)
 if os.environ.get("TEST_SCENARIO") == "gpu_during_input":
     (Path(os.environ["TENNIS_MEIJI_IA_ROOT"]).parent / "gpu-occupied").touch()
 print(json.dumps({
-    "source": src, "verified": True, "total_files": 1, "total_bytes": 5,
+    "source": src, "status": "completed", "verified": True, "reused": False,
+    "total_files": 1, "total_bytes": 5,
     "expected_manifest_sha256": "a" * 64,
 }))
 """
@@ -384,14 +385,21 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
     value = host.status(run)
     assert [event["state"] for event in value["history"]] == ["submitted", "preflight", "running", "finalizing", "completed"]
     assert value["git"]["uv_lock_sha256"] == hashlib.sha256(b"uv lock\n").hexdigest()
-    assert value["inputs"] == [{
+    receipt, = value["inputs"]
+    assert receipt["elapsed_seconds"] > 0
+    assert {key: item for key, item in receipt.items() if key != "elapsed_seconds"} == {
         "drive_path": "data/test", "total_files": 1, "total_bytes": 5, "expected_manifest_sha256": "a" * 64,
-    }]
+        "status": "completed", "verified": True, "reused": False,
+    }
     assert value["outputs"]["last_saved_at"]
     assert value["gpu"]["device"] == "Fake A100"
     assert value["gpu"]["peak_memory_mib"] == 2048
     assert (host.drive / value["outputs"]["drive_path"] / "result.txt").read_text() == "pinned:12345"
     assert json.loads(host.remote_record(run).read_text()) == value
+    log = host.remote_record(run).with_name("job.log").read_text()
+    assert log.index("input download started: data/test") < log.index(
+        f"input download completed in {receipt['elapsed_seconds']:.3f}s: data/test"
+    )
     assert not list((host.root.parent / "local").glob("*/*"))
     result = host.call("bash", str(REPO / REMOTE / "cleanup.sh"), reply["run_id"])
     assert result.returncode == 0, result.stderr
@@ -489,6 +497,7 @@ def test_failed_preflight_skips_command(host: Host, scenario: str, reason: str) 
     value = host.status(run)
     assert value["state"] == "failed"
     assert value["reason"] == reason
+    assert value["inputs"] == [{"drive_path": "data/test"}]
     assert "running" not in [event["state"] for event in value["history"]]
     assert not list((host.root.parent / "local").glob("*/*"))
 

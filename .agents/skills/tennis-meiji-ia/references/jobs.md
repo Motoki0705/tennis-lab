@@ -29,6 +29,9 @@ run ID は `YYYYMMDDTHHMMSSZ-<4桁hex>`。投入時の JSON に LSF ID と運用
 [tennis-drive の manifest pins](../../tennis-drive/references/commands.md#閉じたdirectoryの一括取得照合) を使って
 sidecar とファイル集合を照合し、ローカル XFS の `/tmp/$USER/<run-id>/inputs` に取得する。
 ジョブは `$TENNIS_MEIJI_IA_INPUT_DIR/<Drive root 相対パス>` で参照する。
+照合が完了すると `status.json` の `inputs` に `download-tree` の結果（`status`、`verified`、`reused`、
+件数、バイト数、期待 manifest の SHA-256）と `elapsed_seconds` が入り、`job.log` に入力ごとの開始・完了時刻が残る。
+`elapsed_seconds` には manifest の取得、ファイル転送、照合を含む。
 細かいファイルが多い入力はアーカイブとして取得し、ジョブ内の一時ディレクトリへ展開する。
 終了処理で run 固有の一時ディレクトリを消す。
 

@@ -401,6 +401,8 @@ class Job:
         python = str(self.root / "venv/bin/python")
         for item in self.status["inputs"]:
             drive_path = item["drive_path"]
+            self._log(f"input download started: {drive_path}")
+            started = time.monotonic()
             try:
                 result = json.loads(self._checked_command([
                     python, str(drive_skill / "scripts/drive.py"),
@@ -408,15 +410,21 @@ class Job:
                     "download-tree", drive_path,
                     str(inputs / drive_path), "--manifest-pins", str(drive_skill / "references/manifest-pins.json"),
                 ]).decode("utf-8"))
-                if (result["source"] != drive_path or result["verified"] is not True
+                if (result["source"] != drive_path or result["status"] != "completed"
+                        or result["verified"] is not True or not isinstance(result["reused"], bool)
                         or result["total_files"] <= 0 or result["total_bytes"] < 0
                         or len(result["expected_manifest_sha256"]) != 64):
                     raise ValueError("unverified input receipt")
             except (CommandFailed, ValueError, KeyError, TypeError) as exc:
                 raise JobFailure("inputs_missing") from exc
+            elapsed = round(time.monotonic() - started, 3)
             with self.lock:
-                item.update({k: result[k] for k in ("total_files", "total_bytes", "expected_manifest_sha256")})
+                item.update({key: result[key] for key in (
+                    "status", "verified", "reused", "total_files", "total_bytes", "expected_manifest_sha256",
+                )})
+                item["elapsed_seconds"] = elapsed
                 self._write()
+            self._log(f"input download completed in {elapsed:.3f}s: {drive_path}")
         self.env["TMPDIR"] = str(scratch)
         self.env["TENNIS_MEIJI_IA_INPUT_DIR"] = str(inputs)
         self.env["TENNIS_MEIJI_IA_RUN_ID"] = self.run.name
