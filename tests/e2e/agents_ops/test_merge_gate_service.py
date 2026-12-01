@@ -27,6 +27,7 @@ OPS_PATHS = [
     "src/utils/training_queue.py",
 ]
 POLL_PROBES = """
+import os
 import socket
 from types import SimpleNamespace
 
