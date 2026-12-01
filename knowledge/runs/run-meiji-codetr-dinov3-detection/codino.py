@@ -9,7 +9,7 @@ import resource
 import subprocess
 import sys
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 from importlib import import_module
@@ -98,6 +98,7 @@ GIB = 1024**3
 CUDA_ALLOCATOR_LIMIT = 12 * GIB
 DEVICE_MEMORY_LIMIT = 14 * GIB
 BUILD_SAMPLE_SECONDS = 0.5
+DIAGNOSTIC_BUILD_SECONDS = 14 * 60
 PRECISION_IMAGES = 96
 COMMON_SCORE = 0.50
 
@@ -557,6 +558,42 @@ def _export(assets: Assets, directory: Path, batch: int) -> None:
     )
 
 
+class _BuilderOverrides:
+    def __init__(self, native: Any, **methods: Callable[..., Any]) -> None:
+        self._native = native
+        self.__dict__.update(methods)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._native, name)
+
+
+@contextmanager
+def _verbose_trt_builder(level: int) -> Iterator[None]:
+    """Configure the guarded child while reusing the shared typed plan checks."""
+    from unittest.mock import patch
+
+    build_api = import_module("src.utils.models.tensorrt_build")
+    trt = build_api.tensorrt_module()
+
+    def builder(logger: Any) -> _BuilderOverrides:
+        logger.min_severity = trt.Logger.VERBOSE
+        native = trt.Builder(logger)
+
+        def config() -> Any:
+            settings = native.create_builder_config()
+            settings.builder_optimization_level = level
+            return settings
+
+        return _BuilderOverrides(native, create_builder_config=config)
+
+    with patch.object(
+        build_api,
+        "tensorrt_module",
+        return_value=_BuilderOverrides(trt, Builder=builder),
+    ):
+        yield
+
+
 def _build(args: argparse.Namespace, assets: Assets, device: torch.device) -> None:
     export = ExportManifest.model_validate_json(
         (args.engine_dir / EXPORT_MANIFEST).read_bytes()
@@ -570,12 +607,14 @@ def _build(args: argparse.Namespace, assets: Assets, device: torch.device) -> No
     shape = (args.batch_size, *ENGINE_CHW)
     if not 0 < args.workspace_gib <= 2:
         raise ValueError("Co-DINO build allows up to 2 GiB of tactic workspace")
-    build_bundle(
-        args.engine_dir,
-        {INPUT_NAME: InputProfile(minimum=shape, optimum=shape, maximum=shape)},
-        device=device,
-        workspace_bytes=int(args.workspace_gib * GIB),
-    )
+    level = args.diagnostic_optimization_level
+    with nullcontext() if level is None else _verbose_trt_builder(level):
+        build_bundle(
+            args.engine_dir,
+            {INPUT_NAME: InputProfile(minimum=shape, optimum=shape, maximum=shape)},
+            device=device,
+            workspace_bytes=int(args.workspace_gib * GIB),
+        )
 
 
 @contextmanager
@@ -611,19 +650,26 @@ def _build_with_resource_guard(
     device_samples: list[int] = []
     process: subprocess.Popen[bytes] | None = None
     engine_sha256 = None
+    level = args.diagnostic_optimization_level
     plan = args.engine_dir / PLAN_FILE
     manifest = args.engine_dir / ENGINE_MANIFEST
 
     def sample(used: Callable[[], int]) -> None:
         device_samples.append(used())
+        elapsed = perf_counter() - started
         host_failure = ram.sample(
             available_ram_bytes(),
-            perf_counter() - started,
+            elapsed,
             rss_bytes=process_tree_rss_bytes(),
         )
         _check_device_memory(device_samples[-1])
         if host_failure:
             raise ConditionUnavailable(Status.UNAVAILABLE, host_failure)
+        if level is not None and elapsed >= DIAGNOSTIC_BUILD_SECONDS:
+            raise ConditionUnavailable(
+                Status.UNAVAILABLE,
+                "Co-DINO diagnostic build reached its 14-minute limit",
+            )
 
     try:
         _require_new(plan)
@@ -659,6 +705,8 @@ def _build_with_resource_guard(
                 "--receipt",
                 str(worker_receipt),
             ]
+            if level is not None:
+                command.extend(["--diagnostic-optimization-level", str(level)])
             with _nvml_memory(device) as used:
                 sample(used)
                 with subprocess.Popen(command) as process:
@@ -712,6 +760,10 @@ def _build_with_resource_guard(
             "job_id": os.getenv("TENNIS_RUN_ID"),
             "batch_size": args.batch_size,
             "workspace_gib": args.workspace_gib,
+            "diagnostic_optimization_level": level,
+            "diagnostic_timeout_seconds": DIAGNOSTIC_BUILD_SECONDS
+            if level is not None
+            else None,
             "worker_exit_code": None if process is None else process.returncode,
             "elapsed_sec": perf_counter() - started,
             "resources": {
@@ -1326,6 +1378,12 @@ def _parser() -> argparse.ArgumentParser:
     modes["smoke"].add_argument("--official-check", action="store_true")
     modes["speed"].add_argument("--conversion", type=Path, action="append", default=[])
     modes["build"].add_argument("--workspace-gib", type=float, default=1.0)
+    modes["build"].add_argument(
+        "--diagnostic-optimization-level",
+        type=int,
+        choices=(0, 3),
+        help="Enable verbose TensorRT logging and a 14-minute limit for this build",
+    )
     modes["build"].add_argument(
         "--build-worker", action="store_true", help=argparse.SUPPRESS
     )

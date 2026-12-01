@@ -310,7 +310,34 @@ def test_cuda_precision_probe_records_oom_without_fallback(
     assert receipt["runs"]["PT32"]["completed_images"] == 1
 
 
-@pytest.mark.parametrize("breach", [False, True])
+def test_verbose_build_options_are_scoped_to_diagnostic_builder(adapter, monkeypatch):
+    from src.utils.models import tensorrt_build
+
+    config = SimpleNamespace(builder_optimization_level=3, workspace=1024)
+    builder = SimpleNamespace(
+        create_builder_config=lambda: config, create_network=object()
+    )
+    logger = SimpleNamespace(min_severity="warning")
+
+    def create_builder(log):
+        assert log is logger
+        assert log.min_severity == "verbose"
+        return builder
+
+    trt = SimpleNamespace(
+        Logger=SimpleNamespace(VERBOSE="verbose"), Builder=create_builder
+    )
+    monkeypatch.setattr(tensorrt_build, "tensorrt_module", lambda: trt)
+
+    with adapter._verbose_trt_builder(0):
+        configured = tensorrt_build.tensorrt_module().Builder(logger)
+        assert configured.create_network is builder.create_network
+        assert configured.create_builder_config().builder_optimization_level == 0
+        assert config.workspace == 1024
+    assert tensorrt_build.tensorrt_module() is trt
+
+
+@pytest.mark.parametrize("breach", [None, "memory", "time"])
 def test_trt_build_publishes_only_with_resource_headroom(
     adapter, tmp_path, monkeypatch, breach
 ):
@@ -327,11 +354,15 @@ def test_trt_build_publishes_only_with_resource_headroom(
         engine_dir=engine,
         batch_size=1,
         workspace_gib=1.0,
+        diagnostic_optimization_level=0 if breach == "time" else None,
         receipt=tmp_path / "build.json",
     )
     assets = adapter.Assets("codino-vit-l", tmp_path, tmp_path / "checkpoint.pth")
     samples = iter(
-        [adapter.GIB, adapter.DEVICE_MEMORY_LIMIT if breach else 2 * adapter.GIB]
+        [
+            adapter.GIB,
+            adapter.DEVICE_MEMORY_LIMIT if breach == "memory" else 2 * adapter.GIB,
+        ]
     )
     killed = []
 
@@ -343,6 +374,12 @@ def test_trt_build_publishes_only_with_resource_headroom(
         returncode = None
 
         def __init__(self, command):
+            if breach == "time":
+                assert (
+                    command[command.index("--diagnostic-optimization-level") + 1] == "0"
+                )
+            else:
+                assert "--diagnostic-optimization-level" not in command
             stage = Path(command[command.index("--engine-dir") + 1])
             assert stage != engine
             for name in graph_names:
@@ -374,9 +411,15 @@ def test_trt_build_publishes_only_with_resource_headroom(
     monkeypatch.setitem(globals_, "available_ram_bytes", lambda: 16 * adapter.GIB)
     monkeypatch.setitem(globals_, "process_tree_rss_bytes", lambda: 4 * adapter.GIB)
     monkeypatch.setattr(subprocess, "Popen", BuildProcess)
+    if breach == "time":
+        clock = iter(
+            (0, 1, adapter.DIAGNOSTIC_BUILD_SECONDS, adapter.DIAGNOSTIC_BUILD_SECONDS)
+        )
+        monkeypatch.setitem(globals_, "perf_counter", lambda: next(clock))
 
     if breach:
-        with pytest.raises(SystemExit, match="14 GiB"):
+        reason = "14 GiB" if breach == "memory" else "14-minute limit"
+        with pytest.raises(SystemExit, match=reason):
             adapter._build_with_resource_guard(args, assets, torch.device("cuda:0"))
         assert killed == [True]
         assert sorted(path.name for path in engine.iterdir()) == sorted(graph_names)
@@ -393,10 +436,10 @@ def test_trt_build_publishes_only_with_resource_headroom(
 
     receipt = json.loads(args.receipt.read_text())
     assert receipt["resources"]["nvml_peak_sampled_bytes"] == (
-        14 * adapter.GIB if breach else 2 * adapter.GIB
+        14 * adapter.GIB if breach == "memory" else 2 * adapter.GIB
     )
     assert (
         receipt["resources"]["host_ram"]["peak_process_tree_rss_bytes"]
         == 4 * adapter.GIB
     )
-    assert (receipt["failure"] is not None) == breach
+    assert (receipt["failure"] is not None) == (breach is not None)

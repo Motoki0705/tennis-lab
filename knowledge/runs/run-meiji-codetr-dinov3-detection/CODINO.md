@@ -249,6 +249,24 @@ TensorRT `10.14.1.48.post1` returned Error Code 10 for `ForeignNode[graph_input_
 
 Each retry's logged request rose by exactly 1 GiB with the cap. Both retries stayed below the sampled 14 GiB device guard and above the host RAM guard thresholds. The required workspace and failing graph operation remain unresolved. All four builds failed before plan publication, and the parity invocations stopped at the missing-plan check. Both TRT16 full-cohort and timing entries are unmeasured. ViT-L also emitted an FP16 layer normalization warning during both builds.
 
+#### Builder diagnostics
+
+The archived RT-DETRv4, EdgeCrafter and RF-DETR builds use 1 GiB, 1.5 GiB and 2 GiB of workspace respectively. They share the strongly typed builder, disabled TF32 and the default optimization level 3. Co-DINO retains its fixed B=1 ONNX shape and uses the RT-DETRv4 workspace for the first diagnostic builds. RT-DETRv4 and EdgeCrafter tested FP32 score and softmax regions in separate attention experiments. Co-DINO's ONNX already keeps GridSample, Softmax and explicit LayerNormalization in FP32. Changing layer precision would define a separate condition. [RT-DETRv4](../run-meiji-player-model-comparison/rtdetrv4.md) · [EdgeCrafter](../run-meiji-player-model-comparison/EDGECRAFTER.md) · [RF-DETR builder](../run-meiji-player-model-comparison/rfdetr.py) · [Builder optimization levels](https://docs.nvidia.com/deeplearning/tensorrt/10.x.x/performance/builder-performance.html)
+
+The four earlier build logs were captured at warning severity. The diagnostic first compares verbose level 3 with verbose level 0 on the same qualified Swin-L export. Level 0 changes tactic search while retaining the graph and tensor types. Both builds use the 14 GiB device and host RAM guards and a 14-minute limit per build. The low-level build log, receipt and generated plan hash if present are retained separately for each run.
+
+```bash
+for level in 3 0; do
+  diagnosis="$result/trt-verbose-level$level"
+  mkdir -p "$diagnosis"
+  mkdir "$diagnosis/engine-b1"
+  cp --reflink=auto -- "$verified"/{export.json,model.onnx,model.onnx.data} "$diagnosis/engine-b1/"
+  enqueue "trt-verbose-level$level" build --workspace-gib 1 \
+    --diagnostic-optimization-level "$level" --engine-dir "$diagnosis/engine-b1" \
+    --receipt "$diagnosis/build-b1.json"
+done
+```
+
 ### Limited CUDA FP32/PT16 comparison
 
 Swin-L completed all 96 images in each precision under the same native CUDA MMCV attention path. The common comparator found a difference in IoU and row coverage even with the CUDA attention implementation held fixed. At score ≥0.50, all 612 reference rows matched with an absolute coordinate difference P95 of 0.359 pixels. IoU P05 remained below the shared 0.98 threshold. [Shared comparator contract](../../../src/utils/inference_benchmark.md#出力のparity)
