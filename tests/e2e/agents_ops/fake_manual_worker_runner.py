@@ -20,8 +20,10 @@ def main() -> int:
         return args[args.index(name) + 1]
 
     directory = Path(opt("--run-dir"))
-    if args[0] == "status":
+    if args[0] in {"status", "stop"}:
         record = json.loads((directory / "result.json").read_text())
+        if args[0] == "stop":
+            assert record["result"] in {"completed", "failed"}
         if address := os.environ.get("MANUAL_STATUS_SOCKET"):
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as gate:
                 try:

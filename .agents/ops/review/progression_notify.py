@@ -5,11 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from board import notifiers, receivers
-from board.access import ownership_fence
-from board.storage import directory
+from board import parent_bells
+from board.parent_bells import delivery as delivery
 from herdr_labels.coordination import owner_token
-from herdr_labels.service import registry
 from lib.identity import PARENT_ENGINES
 from lib.ops_review.progression import read
 from lib.review_settings import run_id
@@ -48,15 +46,6 @@ PUBLIC_REASONS = {
 }
 
 
-def delivery(state: str, engine: str | None, at: float) -> dict[str, Any]:
-    return {
-        "state": state,
-        "reason": None if state == "notified" else state,
-        "engine": engine,
-        "at": at,
-    }
-
-
 def record(state: dict[str, Any], event: dict[str, Any], at: float) -> dict[str, Any]:
     reason = event.get("reason")
     if reason is not None:
@@ -86,63 +75,29 @@ def record(state: dict[str, Any], event: dict[str, Any], at: float) -> dict[str,
 def deliver_bell(
     env: Mapping[str, str], store: Store, notice: dict[str, Any], owner: str
 ) -> str:
-    engine = notice["delivery"]["engine"]
-    if engine == "agy":
+    if notice["delivery"]["engine"] == "agy":
         return "awaiting_hook"
-    send = {"claude": notifiers.claude, "codex": notifiers.codex}.get(engine)
-    if send is None:
-        return "route_unavailable"
-    failure = "route_unavailable"
-    try:
-        # Board routes are scoped to their own registry. An alternate parent
-        # state directory cannot borrow a matching identity from that registry.
-        if store.directory.absolute() != directory(env).parent / "parent-sessions":
-            return failure
-        repo, parent = notice["repo"], notice["parent_issue"]
-        generation = notice["generation"]
-        with ownership_fence(env):
-            row = registry(env).get(f"{repo}#{parent}", {})
-            if (
-                row.get("status") != "active"
-                or row.get("session") != owner
-                or row.get("generation") != generation
-            ):
-                return "owner_changed"
-            assignment = receivers.active_assignment(env, repo, parent)
-            if assignment is None:
-                return failure
-            identifier, event_id = notice["progression_id"], notice["event_id"]
-            pr = "" if notice["pr"] is None else f" PR #{notice['pr']}"
-            reason = f" ({notice['reason']})" if notice["reason"] else ""
-            bell = receivers.ReceiverBell(
-                repo=repo,
-                parent=parent,
-                assignment_id=assignment.id,
-                engine=engine,
-                owner_session=owner,
-                owner_generation=generation,
-                idempotency_key=digest(
-                    ["merge-progression", identifier, event_id, owner, generation]
-                ),
-                bell=(
-                    f"[merge-progression:{identifier}#{event_id}] parent #{parent}{pr}"
-                    f" {notice['kind']}{reason}: parent --parent {parent}"
-                    f" merge-status --run-id {identifier}"
-                ),
-            )
-            failure = "notification_uncertain"
-            result = send(env, bell)
-            if result.accepted:
-                return "notified"
-            if result.reason == "route_unavailable":
-                return "route_unavailable"
-            if result.reason == "receiver_not_accepting":
-                return "receiver_not_accepting"
-    except Exception:
-        # Route/queue diagnostics can contain private destinations. Persist
-        # only the result that can be established at this delivery boundary.
-        return failure
-    return failure
+    parent, generation = notice["parent_issue"], notice["generation"]
+    identifier, event_id = notice["progression_id"], notice["event_id"]
+    pr = "" if notice["pr"] is None else f" PR #{notice['pr']}"
+    reason = f" ({notice['reason']})" if notice["reason"] else ""
+    return parent_bells.deliver(
+        env,
+        store,
+        repo=notice["repo"],
+        parent=parent,
+        owner=owner,
+        generation=generation,
+        idempotency_key=digest(
+            ["merge-progression", identifier, event_id, owner, generation]
+        ),
+        message=(
+            f"[merge-progression:{identifier}#{event_id}] parent #{parent}{pr}"
+            f" {notice['kind']}{reason}: parent --parent {parent}"
+            f" merge-status --run-id {identifier}"
+        ),
+        source="tennis-merge-progression",
+    )
 
 
 def _resolved(notice: dict[str, Any], state: dict[str, Any]) -> bool:

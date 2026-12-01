@@ -7,7 +7,7 @@ from typing import Any
 
 from runtime.context import repo_root
 
-from . import worker_followup
+from . import worker_followup, worker_notifications
 from .policy import closing_issues, object_value
 from .session import ParentSession
 
@@ -94,7 +94,7 @@ def request(
 
     previous = registered(session, prs, allow_knowledge_transfer=True)
     if previous:
-        return previous
+        return _acknowledge_reviewed_worker_results(session, previous)
     parent, children = session.work_items()
     targets = set(children)
     linked: set[int] = set()
@@ -122,7 +122,49 @@ def request(
     session.record_results(sorted(linked), evidence)
     from lib.ops_review.merge_gate_impl import register
 
-    return register(session, prs, instruction, reason, review_selection, options or {})
+    result = register(
+        session, prs, instruction, reason, review_selection, options or {}
+    )
+    return _acknowledge_reviewed_worker_results(session, result)
+
+
+def _acknowledge_reviewed_worker_results(
+    session: ParentSession, result: dict[str, Any]
+) -> dict[str, Any]:
+    """Use the creating-worker source frozen into the registered review request."""
+    row = session.owner()
+    if not worker_notifications.pending(row, session.session):
+        return result
+    from .manual_workers import current_runs
+
+    request = next(
+        item["request"]
+        for item in row["reviews"]
+        if item["request"].get("review_run_id") == result["review_run_id"]
+    )
+    handled = []
+    for pr in request["prs"]:
+        worker = pr.get("worker")
+        if not worker or worker["kind"] != "manual" or worker.get("source") is None:
+            continue
+        child = worker["child"]
+        task = row["tasks"].get(str(child), {})
+        if task.get("delegation_id") != worker["delegation_id"]:
+            continue
+        source = Path(worker["source"]["directory"])
+        directories = current_runs(session, task)
+        if source not in directories:
+            continue
+        followup = worker_followup.for_run(task, directories, directories.index(source))
+        identifier = worker_notifications.for_run(
+            row, session.session, child, "primary", followup, source
+        )
+        if worker_notifications.mark_handled(row, session.session, identifier):
+            handled.append(identifier)
+    if handled:
+        session.store.save()
+        return {**result, "acknowledged_worker_results": handled}
+    return result
 
 
 def require_followup_ended(row: dict[str, Any], child: int) -> None:

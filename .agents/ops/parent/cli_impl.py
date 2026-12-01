@@ -23,7 +23,7 @@ from runtime.context import repo_root
 from runtime.context import response as runtime_response
 from worker_logs.sources import read_original
 
-from . import forwarding, metrics
+from . import forwarding, metrics, worker_notifications
 from .agreement_comments import record_ignored
 from .execution import execution_input, record_autonomous, validate_candidate
 from .github import GitHub
@@ -207,8 +207,11 @@ def parser() -> argparse.ArgumentParser:
             )
         if name == "continue-worker":
             worker.add_argument("--evidence-file")
+        if name == "inspect-worker":
+            worker.add_argument("--result-id", help="通知IDで対象の系列とrunを指定する")
         if name == "stop-worker":
             worker.add_argument("--spec", required=True)
+    commands.add_parser("ack-worker-result").add_argument("--id", required=True)
     inputs = commands.add_parser("basis-input")
     inputs.add_argument("--ignored-comments")
     inputs.add_argument("--context")
@@ -499,9 +502,17 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
     continuation = None
 
     unacknowledged: skill_notice.Observation | None = None
+    worker_recipient: tuple[Store, str, str] | None = None
 
     def emit(value: dict[str, Any], *, indent: int | None = None) -> None:
         nonlocal unacknowledged
+        if worker_recipient is not None:
+            value = {
+                **value,
+                **worker_notifications.cli_response(
+                    *worker_recipient, include_empty=args.command == "status"
+                ),
+            }
         print(
             json.dumps(
                 {**value, "runtime": runtime_info},
@@ -658,6 +669,32 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         if args.parent is None:
             raise ValueError("--parent is required for this command")
         parent = issue_number(args.parent, gh.repo)
+        parent_key = f"{gh.repo.casefold()}#{parent}"
+        recipient = identity
+        if recipient is None:
+            with suppress(ValueError):
+                recipient = session_identity(os.environ)
+        if recipient is not None and args.command != "wait-worker":
+            worker_recipient = (store, parent_key, recipient)
+
+        def accept_worker_result(value: dict[str, Any]) -> None:
+            identifier = value.get("worker_result_id")
+            if recipient is None or identifier is None:
+                return
+            # The exact result has already been written to stdout.
+            acknowledgement = worker_notifications.acknowledge(
+                store, parent_key, recipient, identifier, if_current=True
+            )
+            if acknowledgement.get("changed"):
+                worker_notifications.project_display(
+                    os.environ,
+                    store,
+                    gh.repo,
+                    parent,
+                    recipient,
+                    acknowledgement["generation"],
+                )
+
         if args.command in {"merge-status", "wait-merge"}:
             from lib.ops_review.merge_gate_impl import latest, view, wait
 
@@ -674,14 +711,27 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
 
             code, value = wait_worker(
                 store,
-                f"{gh.repo.casefold()}#{parent}",
+                parent_key,
                 number(args.child),
                 timeout=args.timeout,
                 worker=args.worker,
                 after_run=args.after_run,
+                recipient=recipient,
             )
             emit(value, indent=2)
+            if value["wait_state"] in {"ended", "followup_error"}:
+                accept_worker_result(value)
             return code
+        if args.command == "ack-worker-result":
+            owner = nonempty(identity, "parent identity")
+            acknowledgement = worker_notifications.acknowledge(
+                store, parent_key, owner, args.id
+            )
+            display = worker_notifications.refresh_display(
+                os.environ, store, gh.repo, parent, owner, acknowledgement["generation"]
+            )
+            emit({**acknowledgement, "display_sync": display}, indent=2)
+            return 0
         continuation = Continuation(args, store, gh.repo, parent, identity)
         if args.command == "publish-worker-log" and (
             args.all_parents or args.adopt_orphan_prs
@@ -922,6 +972,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 )
             worker_result = continuation.complete(args, worker_result)
             emit(worker_result, indent=2)
+            if args.command == "inspect-worker" or (
+                args.command == "stop-worker"
+                and worker_result.get("termination_confirmed")
+            ):
+                accept_worker_result(worker_result)
             return 0
         operation = (
             nullcontext()
@@ -940,6 +995,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         )
         transaction = store.snapshot() if read_only(args) else store.locked()
         history_reads = gh.history_read_scope()
+        handled_review_generation: int | None = None
         from .improvements import lock_key
 
         improvement_operation = (
@@ -1021,9 +1077,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 result = session.set_summary(args.text)
             elif command == "status":
                 # Status works outside a live session; disclose no raw session identifiers.
-                if not agy_status:
-                    with suppress(ValueError):
-                        session.session = session_identity(dict(os.environ))
+                session.session = recipient
                 result = session.status()
             elif command == "checking":
                 result = session.checking()
@@ -1228,6 +1282,8 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     review_selection=review_choice(session, args),
                     options=options,
                 )
+                if result.get("acknowledged_worker_results"):
+                    handled_review_generation = session.row["generation"]
             elif command == "merge-knowledge":
                 from lib.ops_review.knowledge_progression import (
                     register as merge_knowledge,
@@ -1252,6 +1308,10 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 "basis-revoke",
             }:
                 session.sync_progress()
+        if handled_review_generation is not None and recipient is not None:
+            worker_notifications.project_display(
+                os.environ, store, gh.repo, parent, recipient, handled_review_generation
+            )
         if command in {"review-request", "merge-knowledge", "merge-confirm"}:
             from lib.ops_review.merge_gate_impl import start, state_path, wait
 
