@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 from pathlib import Path
@@ -51,6 +52,9 @@ def origin(tmp_path: Path) -> tuple[Path, str, str]:
     # Keep the real exports, with an executable in place of RHEL's GCC Toolset.
     env_script.write_text(JOB_ENV.read_text(encoding="utf-8") + '\nexport CC=/bin/true CXX=/bin/true\n',
                           encoding="utf-8")
+    env_script.with_name("build-constraints.txt").write_bytes(
+        (SCRIPTS / "build-constraints.txt").read_bytes()
+    )
     (repo / ".python-version").write_text("3.11\n", encoding="utf-8")
     (repo / ".gitignore").write_text(".venv/\noutputs/\n", encoding="utf-8")
     commit = _commit(repo, "environment inputs")
@@ -62,19 +66,25 @@ def origin(tmp_path: Path) -> tuple[Path, str, str]:
 def _stage_tools(root: Path) -> None:
     _executable(root / "opt/bin/uv", r"""
 if [[ "$1" == --version ]]; then
-    printf 'uv 0.11.3 (stub)\n'
+    printf 'uv 0.13.10 (stub)\n'
     exit
 fi
 mkdir -p "$UV_CACHE_DIR" "$UV_PROJECT_ENVIRONMENT/bin"
 printf '%s\n' "$*" >> "$UV_CACHE_DIR/commands"
-if [[ "$3" == sync ]]; then
+if [[ "$3" == venv ]]; then
+    printf 'version_info = 3.11.15\n' > "$UV_PROJECT_ENVIRONMENT/pyvenv.cfg"
     cat > "$UV_PROJECT_ENVIRONMENT/bin/python" <<'PYTHON'
 #!/bin/bash
 set -euo pipefail
+if [[ "$1" == -m && "$2" == scripts.ci_metrics.system_deps ]]; then
+    exit 0
+fi
 cat >/dev/null
 build="$PWD/outputs/dino_extension/test-build"
 mkdir -p "$build/lib"
-touch "$build/lib/"{MultiScaleDeformableAttention,tennis_lab_compressed_time_local_cuda}.so
+for module in MultiScaleDeformableAttention tennis_lab_compressed_time_local_cuda; do
+    printf 'test binary for %s\n' "$module" > "$build/lib/$module.so"
+done
 printf '%s\n' "$build" > "$TENNIS_MEIJI_IA_ROOT/cache/extension-path"
 PYTHON
     chmod +x "$UV_PROJECT_ENVIRONMENT/bin/python"
@@ -86,7 +96,8 @@ fi
     cuda = root / "opt/cuda/usr/local/cuda-13.2"
     _executable(cuda / "bin/nvcc", "exit 0\n")
     (cuda / "compat").mkdir()
-    (cuda / "compat/libcuda.so.1").touch()
+    for library in ("libcuda.so.1", "libnvidia-nvvm.so.4", "libnvidia-ptxjitcompiler.so.1"):
+        (cuda / "compat" / library).write_text(f"test library {library}\n")
 
 
 def _bootstrap(root: Path, commit: str, **env: str) -> subprocess.CompletedProcess[str]:
@@ -127,9 +138,19 @@ def test_bootstrap_reuses_checkout_at_requested_commit(
     assert sentinel.read_text(encoding="utf-8") == "keep"
     assert list(outside.iterdir()) == [sentinel]
     commands = (root / "cache/uv/commands").read_text(encoding="utf-8").splitlines()
-    syncs = [command for command in commands if " sync " in command]
-    assert len(syncs) == 2
-    assert all("--locked" in command and "--group gpu" in command for command in syncs)
+    exports = [command for command in commands if " export " in command]
+    assert len(exports) == 2
+    assert all("--locked" in command and "--group gpu" in command for command in exports)
+    builds = [command for command in commands if " pip " in command]
+    assert len(builds) == 4
+    pins_path = checkout / SCRIPTS.relative_to(SCRIPTS.parents[4]) / "build-constraints.txt"
+    assert all(
+        f"--build-constraints {pins_path}" in command and "--require-build-hashes" in command
+        for command in builds
+    )
+    assert all("--require-hashes" in command for command in builds if " pip sync " in command)
+    assert all("--no-cache" in command for command in builds if " pip install " in command)
+    assert (root / "cache/job-artifacts.sha256").is_file()
 
     result = _bootstrap(root, _git(repo, "rev-parse", "HEAD"), **options)
     assert result.returncode != 0
@@ -159,35 +180,87 @@ def test_bootstrap_rejects_redirected_writable_path(tmp_path: Path, relative_pat
     assert not list(outside.iterdir())
 
 
-def test_job_environment_requires_build_and_preserves_lsf_visibility(tmp_path: Path) -> None:
+@pytest.fixture
+def job_artifacts(tmp_path: Path) -> tuple[Path, Path, dict[str, str]]:
     root = tmp_path / "root"
     _stage_tools(root)
     _executable(root / "venv/bin/python", "exit 0\n")
-    script = (
-        'set -eu\nsource "$1" --job\nsource "$1" --job\n'
-        'printf "%s\\n" "$CUDA_VISIBLE_DEVICES" "$LD_LIBRARY_PATH" "$PYTHONPATH" '
-        '"$TENNIS_LAB_DINO_EXTENSION" "$UV_PROJECT_ENVIRONMENT" "$TMPDIR"\n'
-    )
+    (root / "venv/pyvenv.cfg").write_text("version_info = 3.11.15\n")
+    _executable(root / "opt/bin/rclone", "exit 44\n")
+    alternate = tmp_path / "alternate"
+    _executable(alternate / "rclone", "exit 42\n")
     env = {
         **os.environ,
         "TENNIS_MEIJI_IA_ROOT": str(root),
         "CUDA_VISIBLE_DEVICES": "3",
         "LD_LIBRARY_PATH": "/lsf/driver",
         "PYTHONPATH": "/different/checkout",
+        "PATH": os.pathsep.join((str(alternate), os.environ["PATH"])),
     }
-    args = ["bash", "-c", script, "job", str(JOB_ENV)]
-    missing = subprocess.run(args, env=env, capture_output=True, text=True, check=False, timeout=15)
-    assert missing.returncode != 0
-    assert "environment incomplete" in missing.stderr
     lib = root / "checkout/outputs/dino_extension/test-build/lib"
     lib.mkdir(parents=True)
     for name in ("MultiScaleDeformableAttention.so", "tennis_lab_compressed_time_local_cuda.so"):
-        (lib / name).touch()
+        (lib / name).write_bytes(f"test binary for {name}\n".encode())
     marker = root / "cache/extension-path"
     marker.parent.mkdir()
     marker.write_text(f"{lib.parent}\n", encoding="utf-8")
+    return root, lib, env
+
+
+def _record_job(root: Path, env: dict[str, str]) -> Path:
+    recorded = subprocess.run(
+        ["bash", "-c", 'source "$1" --record', "record", str(JOB_ENV)],
+        env=env, capture_output=True, text=True, check=True, timeout=15,
+    )
+    manifest = root / "cache/job-artifacts.sha256"
+    manifest.write_text(recorded.stdout, encoding="utf-8")
+    return manifest
+
+
+def test_job_environment_requires_build_and_preserves_lsf_visibility(
+    job_artifacts: tuple[Path, Path, dict[str, str]],
+) -> None:
+    root, lib, env = job_artifacts
+    script = (
+        'set -eu\nsource "$1" --job\nsource "$1" --job\n'
+        'printf "%s\\n" "$CUDA_VISIBLE_DEVICES" "$LD_LIBRARY_PATH" "$PYTHONPATH" '
+        '"$TENNIS_LAB_DINO_EXTENSION" "$UV_PROJECT_ENVIRONMENT" "$TMPDIR" '
+        '"$(command -v rclone)" "$(command -v ffmpeg)"\n'
+    )
+    args = ["bash", "-c", script, "job", str(JOB_ENV)]
+    missing = subprocess.run(args, env=env, capture_output=True, text=True, check=False, timeout=15)
+    assert missing.returncode != 0
+    assert "job-artifacts.sha256 is unavailable" in missing.stderr
+    manifest = _record_job(root, env)
+    dino = lib / "MultiScaleDeformableAttention.so"
+    assert f"{hashlib.sha256(dino.read_bytes()).hexdigest()}  {dino.relative_to(root)}" in (
+        manifest.read_text(encoding="utf-8").splitlines()
+    )
     present = subprocess.run(args, env=env, capture_output=True, text=True, check=True, timeout=15)
     assert present.stdout.splitlines() == [
         "3", f"{root}/opt/cuda/usr/local/cuda-13.2/compat:/lsf/driver", str(lib),
         str(lib / "MultiScaleDeformableAttention.so"), str(root / "venv"), str(root / "cache/tmp"),
+        str(root / "opt/system/bin/rclone"), str(root / "opt/system/bin/ffmpeg"),
     ]
+
+
+@pytest.mark.parametrize("damage", ["missing_rclone", "changed_extension"])
+def test_job_rejects_missing_or_modified_artifacts(
+    job_artifacts: tuple[Path, Path, dict[str, str]], damage: str,
+) -> None:
+    root, lib, env = job_artifacts
+    _record_job(root, env)
+    if damage == "missing_rclone":
+        (root / "opt/system/bin/rclone").unlink()
+        expected = "executable opt/system/bin/rclone is unavailable"
+    else:
+        extension = lib / "tennis_lab_compressed_time_local_cuda.so"
+        extension.write_bytes(extension.read_bytes() + b"\xff")
+        expected = "environment checksum mismatch"
+    result = subprocess.run(
+        ["bash", "-c", 'source "$1" --job || exit $?; echo job-started', "job", str(JOB_ENV)],
+        env=env, capture_output=True, text=True, check=False, timeout=15,
+    )
+    assert result.returncode != 0
+    assert expected in result.stderr
+    assert "job-started" not in result.stdout

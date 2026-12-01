@@ -12,13 +12,14 @@ root="${TENNIS_MEIJI_IA_ROOT:-/hpc_share/$(id -un)}"
 repo_url="${TENNIS_MEIJI_IA_REPO_URL:-https://github.com/Motoki0705/tennis-lab.git}"
 checkout="$root/checkout"
 downloads="$root/cache/downloads"
+job_manifest="$root/cache/job-artifacts.sha256"
 
 # Guard managed paths before creating files or invoking installers.
 [[ "$root" == /* && "$root" != / && "$(realpath -m -- "$root")" == "$root" ]] ||
     fail "root must be an absolute, resolved directory"
 for path in .bootstrap.lock checkout checkout/.git checkout/third_party checkout/third_party/DINO \
     checkout/third_party/dinov3 checkout/outputs checkout/outputs/dino_extension \
-    venv data runs cache cache/{tmp,downloads,config,share,state,uv,huggingface,torch,torch_extensions,triton,cuda,matplotlib,extension-path} \
+    venv data runs cache cache/{tmp,downloads,config,share,state,uv,huggingface,torch,torch_extensions,triton,cuda,matplotlib,extension-path,job-artifacts.sha256} \
     opt opt/{bin,bin/uv,bin/ninja,cuda,python,system,system/bin,uv-tools}; do
     [[ ! -L "$root/$path" ]] || fail "managed path is a symlink: $path"
 done
@@ -58,11 +59,16 @@ checkout_status="$(git --no-optional-locks -C "$checkout" status --porcelain --i
     fail "checkout has local changes"
 
 export TENNIS_MEIJI_IA_ROOT="$root"
-source "$checkout/.agents/skills/tennis-meiji-ia/scripts/remote/env.sh" --bootstrap
+remote_scripts="$checkout/.agents/skills/tennis-meiji-ia/scripts/remote"
+source "$remote_scripts/env.sh" --bootstrap
 [[ -x "$CC" && -x "$CXX" ]] || fail "RHEL 8 GCC Toolset 11 is required"
+if [[ -e "$job_manifest" ]]; then
+    [[ -f "$job_manifest" ]] || fail "job artifact manifest is not a regular file"
+    mv -T -- "$job_manifest" "$stage/previous-job-artifacts.sha256"
+fi
 
 fetch() {
-    local url=$1 digest=$2 archive="$downloads/${1##*/}"
+    local url=$1 digest=$2 archive="$downloads/${3:-${1##*/}}"
     [[ ! -L "$archive" ]] || fail "download cache entry is a symlink: ${archive##*/}"
     if [[ ! -f "$archive" ]]; then
         curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
@@ -79,14 +85,16 @@ fetch() {
 }
 
 uv="$root/opt/bin/uv"
-if [[ ! -x "$uv" ]]; then
-    uv_archive=$(fetch https://github.com/astral-sh/uv/releases/download/0.11.3/uv-x86_64-unknown-linux-gnu.tar.gz \
-        c0f3236f146e55472663cfbcc9be3042a9f1092275bbe3fe2a56a6cbfd3da5ce) || exit 1
+uv_version=0.13.10
+if [[ ! -x "$uv" || "$("$uv" --version)" != "uv $uv_version "* ]]; then
+    uv_archive=$(fetch "https://github.com/astral-sh/uv/releases/download/$uv_version/uv-x86_64-unknown-linux-gnu.tar.gz" \
+        bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c \
+        "uv-$uv_version-x86_64-unknown-linux-gnu.tar.gz") || exit 1
     tar -zxOf "$uv_archive" uv-x86_64-unknown-linux-gnu/uv > "$stage/uv"
     chmod 0755 "$stage/uv"
     mv -T -- "$stage/uv" "$uv"
 fi
-[[ "$("$uv" --version)" == "uv 0.11.3 "* ]] || fail "unexpected uv version"
+[[ "$("$uv" --version)" == "uv $uv_version "* ]] || fail "unexpected uv version"
 
 cd "$checkout"
 python_version=3.11.15
@@ -95,12 +103,22 @@ project_python="$(cat .python-version)"
     fail "Python $python_version does not satisfy .python-version ($project_python)"
 stage_log "sync locked GPU environment (Python $python_version)"
 uv_args=(--no-config --no-progress)
+build_args=(--preview-features build-dependency-hashes --require-build-hashes
+    --build-constraints "$remote_scripts/build-constraints.txt")
+python="$root/venv/bin/python"
 "$uv" "${uv_args[@]}" python install --no-bin "$python_version"
-"$uv" "${uv_args[@]}" sync --locked --managed-python --python "$python_version" --no-default-groups --group dev --group gpu
+"$uv" "${uv_args[@]}" venv --allow-existing --managed-python --python "$python_version" "$root/venv"
+"$uv" "${uv_args[@]}" export --locked --no-emit-project --format pylock.toml \
+    --no-default-groups --group dev --group gpu --output-file "$stage/pylock.toml" --quiet
+# torchreid is an sdist in the GPU lock. Discard wheels from prior unconstrained builds.
+"$uv" "${uv_args[@]}" cache clean torchreid
+"$uv" "${uv_args[@]}" pip sync --preview-features pylock "${build_args[@]}" \
+    --python "$python" --require-hashes --reinstall-package torchreid "$stage/pylock.toml"
+"$uv" "${uv_args[@]}" pip install --no-cache "${build_args[@]}" \
+    --python "$python" --no-deps --editable .
 if [[ ! -L "$venv_link" ]]; then
     ln -s ../venv "$venv_link"
 fi
-python="$root/venv/bin/python"
 
 stage_log "prepare CUDA 13.2, GCC Toolset 11, Ninja and system binaries"
 if [[ ! -d "$root/opt/cuda" ]]; then
@@ -132,10 +150,8 @@ if [[ ! -x "$root/opt/bin/ninja" ]]; then
     mv -T -- "$stage/ninja" "$root/opt/bin/ninja"
 fi
 [[ "$("$root/opt/bin/ninja" --version)" == 1.13.2 ]] || fail "unexpected Ninja version"
-if [[ ! -x "$root/opt/system/bin/ffmpeg" || ! -x "$root/opt/system/bin/rclone" ]]; then
-    "$python" -m scripts.ci_metrics.system_deps --cache "$downloads" --output "$root/opt/system"
-fi
-"$root/opt/system/bin/ffmpeg" -version >/dev/null
+# Publish fresh binaries from the verified archives before recording their hashes.
+"$python" -m scripts.ci_metrics.system_deps --cache "$downloads" --output "$root/opt/system"
 
 stage_log "prepare scene submodules and CUDA extensions"
 git submodule update --init --depth 1 -- third_party/DINO third_party/dinov3
@@ -166,5 +182,7 @@ log = SetupLog(checkout, Path(os.environ["MEIJI_IA_BUILD_LOG"]))
 extension = ensure_dino_build(log, build, toolkit)
 write_text_atomic(checkout.parent / "cache/extension-path", f"{extension}\n")
 PY
-source "$checkout/.agents/skills/tennis-meiji-ia/scripts/remote/env.sh" --job
+stage_log "record job artifact checksums"
+source "$remote_scripts/env.sh" --record > "$stage/job-artifacts.sha256"
+mv -T -- "$stage/job-artifacts.sha256" "$job_manifest"
 stage_log "environment ready for $commit"

@@ -15,7 +15,9 @@ RHEL 8.10 x86-64 の A100 80 GB（compute capability 8.0）で、repo のロッ�
 
 ## 構築と再構築
 
-`bootstrap.sh` の引数は完全な commit SHA。既定の作業ルートは `/hpc_share/$USER` で、`TENNIS_MEIJI_IA_ROOT` に絶対パスを指定すると分離できる。ルート内に `checkout/`、`venv/`、`opt/`、`cache/`、`data/`、`runs/` を置く。Python 3.11.15 は checkout の `.python-version` と照合し、uv の `dev`・`gpu` group を `--locked` で同期する。`checkout/.venv` は同じルート内の `venv/` を指す。
+`bootstrap.sh` の引数は完全な commit SHA。既定の作業ルートは `/hpc_share/$USER` で、`TENNIS_MEIJI_IA_ROOT` に絶対パスを指定すると分離できる。ルート内に `checkout/`、`venv/`、`opt/`、`cache/`、`data/`、`runs/` を置く。Python 3.11.15 は checkout の `.python-version` と照合する。`checkout/.venv` は同じルート内の `venv/` を指す。
+
+uv 0.13.10 の `export --locked` で `uv.lock` の `dev`・`gpu` group を一時的な `pylock.toml` に出力し、配布 URL と SHA-256 を使って `pip sync` する。隔離ビルドには、setuptools・wheel・packaging のバージョンと wheel の SHA-256 を渡す。依存パッケージのソースビルドと repo の editable インストールの両方に `--require-build-hashes` を適用し、実行時とビルド時の依存をそれぞれ固定する。torchreid の既存ビルドキャッシュは同期前に除去し、editable のビルドも今回の固定依存を使う。[ビルド依存の固定値](../scripts/remote/build-constraints.txt)・[uv のビルドハッシュ仕様](https://docs.astral.sh/uv/concepts/projects/build/#build-constraints)
 
 WSL の repo で対象 commit を選び、同じ commit のスクリプトを送って LSF の CPU キューへ投入する。下の SSH は投入時に戻る。
 
@@ -40,19 +42,21 @@ REMOTE
 } | ssh -o BatchMode=yes meiji-ia 'bash -s'
 ```
 
-同じルート・同じ commit で再投入すると、同期済みのパッケージとビルド入力・ハッシュが合う拡張を再利用する。実行中のジョブがその checkout と venv を使い続けるため、別 commit では別ルートを選ぶ。構築をやり直す場合は、投入側の `input_dir` を作った直後に次の行を追加する。
+同じルート・同じ commit で再投入すると、同期済みの配布 wheel と、ビルド入力・ハッシュが合う拡張を再利用する。実行中のジョブがその checkout と venv を使い続けるため、別 commit では別ルートを選ぶ。構築をやり直す場合は、投入側の `input_dir` を作った直後に次の行を追加する。
 
 ```bash
 export TENNIS_MEIJI_IA_ROOT="$(mktemp -d "$base/rebuild-test.XXXXXXXX")"
 ```
 
-2026-12-01 の CPU キューでは、通常ルートの初回構築に 515 秒、修正版でパッケージと拡張を再利用する実行に 44 秒かかった。所要は bootstrap の開始から終了まで。初回構築には Git、Python、wheel、RPM とシステム実行ファイルの取得、および拡張ビルドを含む。別の空ルートでの再構築と GPU ジョブの出力は [#3085](https://github.com/Motoki0705/tennis-lab/issues/3085) に記録する。
+2026-12-01 の初回検証では、CPU キューでの通常ルートの構築に 515 秒、同じパッケージと拡張を再利用する実行に 44 秒かかった。所要は bootstrap の開始から終了まで。初回構築には Git、Python、wheel、RPM とシステム実行ファイルの取得、および拡張ビルドを含む。空ルートでの再構築と GPU ジョブの出力は [#3085](https://github.com/Motoki0705/tennis-lab/issues/3085) に記録する。
 
 ジョブの Bash では `env.sh` を source してから checkout に移る。LSF が設定した `CUDA_VISIBLE_DEVICES` を引き継ぎ、仮想環境、互換ライブラリ、拡張とキャッシュのパスを設定する。
 
+bootstrap の最後に `cache/job-artifacts.sha256` を公開する。ジョブの起動時には、venv の Python と設定、互換ディレクトリ内の共有ライブラリ、両 CUDA 拡張、ffmpeg・rclone、uv・Ninja・nvcc の存在、必要な実行権限と SHA-256 を照合する。互換ライブラリの別名が同じファイルを指す場合は、一度読んだハッシュを使う。大容量の Python パッケージは同期時にロックのハッシュで検証し、ホストの C/C++ コンパイラは bootstrap 時に実行ファイルの存在を確認する。
+
 ```bash
 export TENNIS_MEIJI_IA_ROOT="/hpc_share/$USER"
-source "$TENNIS_MEIJI_IA_ROOT/checkout/.agents/skills/tennis-meiji-ia/scripts/remote/env.sh" --job
+source "$TENNIS_MEIJI_IA_ROOT/checkout/.agents/skills/tennis-meiji-ia/scripts/remote/env.sh" --job || exit 1
 cd "$TENNIS_MEIJI_IA_ROOT/checkout"
 ```
 
