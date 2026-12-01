@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from hashlib import file_digest
 from pathlib import Path
 from typing import Any
 
@@ -193,14 +194,20 @@ def _legacy_selected(
         raise ValueError(
             f"{clip_id}: old tracking rows or GT disagree with the frozen P axis"
         )
-    for root, row in ((v4_root, v4_row), (v5_root, clip.row)):
-        with np.load(
-            root / row["exports"]["scene/scene"]["path"], allow_pickle=False
-        ) as scene:
-            if not np.array_equal(scene["player_track_ids"], old.track_ids):
+    for version, root, row in (("v4", v4_root, v4_row), ("v5", v5_root, clip.row)):
+        scene_ref = row["exports"]["scene/scene"]
+        scene_path = root / scene_ref["path"]
+        with scene_path.open("rb") as archive:
+            if file_digest(archive, "sha256").hexdigest() != scene_ref["sha256"]:
                 raise ValueError(
-                    f"{clip_id}: old tracking disagrees with the exported P axis"
+                    f"{clip_id}: {version} scene archive SHA-256 mismatch: {scene_path}"
                 )
+            archive.seek(0)
+            with np.load(archive, allow_pickle=False) as scene:
+                if not np.array_equal(scene["player_track_ids"], old.track_ids):
+                    raise ValueError(
+                        f"{clip_id}: old tracking disagrees with the exported P axis"
+                    )
     return old
 
 
