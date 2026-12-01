@@ -6,24 +6,28 @@ import json
 import re
 import subprocess
 from collections.abc import Mapping
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
 from lib.git_environment import git_environment
 from runtime.context import child_command, repo_root
 
+from . import metrics
+
 
 def git(
     *args: str, cwd: Path | None = None, env: Mapping[str, str] | None = None
 ) -> bytes:
-    result = subprocess.run(
-        ["git", *args],
-        cwd=repo_root() if cwd is None else cwd,
-        env=git_environment(env),
-        capture_output=True,
-        timeout=60,
-        check=False,
-    )
+    with metrics.timed("github.fetch") if args[:1] == ("fetch",) else nullcontext():
+        result = subprocess.run(
+            ["git", *args],
+            cwd=repo_root() if cwd is None else cwd,
+            env=git_environment(env),
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
     if result.returncode:
         raise ValueError(
             f"git {args[0]} failed: {result.stderr.decode(errors='replace').strip()}"

@@ -148,7 +148,7 @@ class GitHub(IssueGitHub):
         # gh auth token can block before /user enters get()'s I/O scope.
         # Revalidate the registry after credential lookup, before the callback
         # uses the transaction client; it cannot run in a suspended transaction.
-        with self.io_scope():
+        with self.io_scope(), metrics.timed("github.auth"):
             self._http.prepare_authentication()
         return self._http.authenticated_login(
             lambda: nonempty(object_value(self.get("user")).get("login"), "gh login")
@@ -406,7 +406,8 @@ class GitHub(IssueGitHub):
         from .history import read_history
 
         publisher = login or self.authenticated_login()
-        return read_history(self, parent, publisher, **kwargs)
+        with metrics.timed("evidence.history"):
+            return read_history(self, parent, publisher, **kwargs)
 
     def parent_comments(
         self, parent: int, login: str | None = None

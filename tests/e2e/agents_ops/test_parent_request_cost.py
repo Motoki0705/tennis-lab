@@ -51,6 +51,34 @@ def test_status_keeps_distinct_binding_family_and_pr_observations(
     assert f"repos/o/r/issues/{evidence_number(p.state())}" in endpoints
 
 
+def test_review_preflight_checks_child_listing_despite_stale_summary(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    p.agreed()
+    p.child("implementation")
+    state = p.state()
+    child = state["issues"]["10"]
+    child["sub_issues_summary"] = {"total": 0}
+    state["issues"]["11"] = {
+        **child,
+        "number": 11,
+        "id": 10011,
+        "repository_url": "https://api.github.com/repos/other/repo",
+    }
+    state["parents"]["11"] = 10
+    p.save(state)
+    offset = len(p.calls())
+    check = p.cli("review-preflight", "--issues", "10", ok=None)
+    result = json.loads(check.stdout)
+    assert check.returncode == 2 and result["ready"] is False
+    assert result["errors"] == [
+        "cross-repository sub-issues are outside this contract; inspect them explicitly"
+    ]
+    endpoints = {arg for call in p.calls()[offset:] for arg in call}
+    assert "repos/o/r/issues/10/sub_issues?per_page=100&page=1" in endpoints
+
+
 @pytest.mark.parametrize("change", ["proposal-label", "evidence-marker"])
 def test_new_record_still_checks_that_its_parent_is_a_work_issue(
     parent_env: ParentEnv,

@@ -14,7 +14,7 @@ runnerの契約・終了判定・終了値は共通ランナーの記録に従�
 3. 親側がrunnerの正常終了・cleanup・runner/CLI/groupの不在とcontract・prompt digestを照合する。
    その時点のfinal.mdを読み、原文とdigestをjournalへ固定してから公開検査を行う。
    finalがあるだけ、exit 0だけでは公開しない。失敗・欠測・未終了は別の状態として残す。
-4. 公開検査を通った3ファイルだけを、固定したmainから作る専用worktreeへ追加する。
+4. 固定したmainと公開検査を通った3ファイルから、一時Git indexで公開用commitを作る。
 
 stateはparent stateの `worker-logs/<repo digest>/<親>/<担当issue>/<公開キー>/<turn>/journal.json`。
 新規ディレクトリ0700、journal/lockは0600。ターン単位のflock、fsyncとatomic replaceを使う。
@@ -98,6 +98,7 @@ URLは原文と復号後の両方から取り出し、query/fragmentも復号し
 新規ターンは終了時に指示・受信証拠・公開用3ファイルを固定する。レビュー依頼、workflow報告、担当終了・引継ぎ、明示公開で、同じ委任の準備済みターンを1本のPRへまとめる。1本は最大32ターン（96ファイル）。1ターンだけの場合と旧journalは従来の専用PR形式を使う。
 
 - 複数ターンは `worker-log-batch/d-<公開キー>/<先頭turn>`。委任のlock内で対象連番を `batches/<先頭turn>.json` に固定してからGit/GitHubへ書く。中断後は同じ対象とHEADから続け、mainに保存されたPR番号を各ターンに記録する。
+- 新たにbaseを固定するjournalは一時indexでcommitを作り、検査したHEADを公開branchのローカルrefに固定してからjournalへ記録する。refの固定後に中断した場合は同じ1 commitを再検査して使う。旧版が公開branchをbaseに予約して中断した場合は、元のbaseを固定したまま旧worktreeの復旧経路に引き継ぐ。
 - ログ専用のmerge例外は、元の指示・受信記録から再生成し公開検査を通ったファイルに限定する。固定baseを唯一の親に持つ1 commit、Git上の全差分とGitHubが返す変更一覧が、各ターンの3ファイルの追加に完全一致することを照合する。既存ファイルの変更、rename、symlink、実行可能ファイルを拒否する。
 - merge直前にrepo、branch、marker、最新HEADを照合する。merge後はHEADとmerge commitがmainの祖先であること、全ファイルがmainで元の内容と一致することを確認し、`saved_to_main=true` を記録する。
 
@@ -172,14 +173,14 @@ PRのbase SHA・固定base・観測したmainを残す。他のidentity不一致
 新規turnの公開時点は上記の節目に集約する。移行前のturnは親の書込み操作で続行する。
 手動 `run-worker` では実行環境の拒否を先に処理し、公開の続行はターンの結果を返すときに行う。
 所有確認は親operation lock→registry lockで行い、公開中は両方を解放する。
-各journalの公開開始直前にも担当・generationを照合し、引継ぎ後は以降のjournalを開始しない。
+各journalの公開開始直前にも担当・generationを照合し、引継ぎ後は以降のjournalを開始しない。準備済みjournalを直接公開する場合、この照合は `service.publish` の入口で行う。
 同じ照合をsupervisorと明示的な一括回収にも渡し、orphan PRの巡回も世代変更で停止する。
 結果の記録時にgenerationを照合し、後任のregistryを上書きしない。公開失敗は元操作やworkerの終了値を変えない。
 
 worker公開の最終入口は `service.publish(owner_check=...)`。
 `ownership.publication_owner` は開始時の担当session・generationを固定した照合を作り、
 `ownership.require_owner` が各公開の直前に検査する。引継ぎ後の世代へ照合対象を取り直さない。
-拒否は `log_owner_mismatch` で返し、未公開journalをblockedへ書き換えず後任から続行できる状態で残す。
+拒否は `log_owner_mismatch` で返し、未公開journalを後任が続行できる状態で残す。公開試行の判断記録は担当照合に通った試行から作る。
 明示公開後の共通続行も当初の世代に固定し、同じsessionでの再登録を旧操作への新しい公開権限に読み替えない。
 開始時の世代を取得できなかった場合も、後処理で新しい世代を採用せず公開を保留する。
 運用入口はすべて照合を渡す。低層のPublisherは親registryの所有者を決めず、既存の公開安全検査を担当する。

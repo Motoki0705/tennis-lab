@@ -927,11 +927,12 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 owner.get("status") == "active" and owner.get("session") == identity
             )
         if args.command != "run-worker":
-            capture_token = CURRENT.set(
-                decision_capture.begin(args, store, gh.repo, parent)
-                if capture_source
-                else None
-            )
+            with metrics.timed("decision.capture"):
+                capture_token = CURRENT.set(
+                    decision_capture.begin(args, store, gh.repo, parent)
+                    if capture_source
+                    else None
+                )
         if args.command == "merge-rebind":
             from lib.ops_review.merge_gate_impl import latest, view
             from lib.ops_review.progression_rebind import apply
@@ -1387,19 +1388,20 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                         options[name] = str(getattr(args, name).resolve())
                 if args.cpu_tests_file:
                     options["cpu_tests"] = read_object(str(args.cpu_tests_file))
-                result = handoff_review(
-                    session,
-                    args.prs,
-                    args.instruction
-                    if args.instruction is not None
-                    else read_text(args.instruction_file),
-                    saved_note(session, args.evidence_ref)
-                    if args.evidence_ref is not None
-                    else read_text(args.evidence_file),
-                    read_text(args.reason_file) if args.reason_file else None,
-                    review_selection=review_choice(session, args),
-                    options=options,
-                )
+                with metrics.phase("review_prepare"):
+                    result = handoff_review(
+                        session,
+                        args.prs,
+                        args.instruction
+                        if args.instruction is not None
+                        else read_text(args.instruction_file),
+                        saved_note(session, args.evidence_ref)
+                        if args.evidence_ref is not None
+                        else read_text(args.evidence_file),
+                        read_text(args.reason_file) if args.reason_file else None,
+                        review_selection=review_choice(session, args),
+                        options=options,
+                    )
                 if result.get("acknowledged_worker_results"):
                     handled_review_generation = session.row["generation"]
             elif command == "merge-knowledge":
@@ -1435,9 +1437,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
 
             path = state_path(store, result["review_run_id"])
             if not result["reused"]:
-                start(path)
+                with metrics.phase("review_start"):
+                    start(path)
             if args.wait:
-                result = wait(path)
+                with metrics.phase("review_wait"):
+                    result = wait(path)
         integration_failed = False
         if command == "improvement-decide":
             from .improvement_runtime import reconcile_stop
@@ -1579,7 +1583,8 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         print(f"parent-session: {exc}", file=sys.stderr)
         return 2
     except (ValueError, OSError, KeyError, TypeError, subprocess.TimeoutExpired) as exc:
-        decision_capture.failed(exc)
+        with metrics.timed("decision.capture"):
+            decision_capture.failed(exc)
         if continuation is not None:
             observed_exit = continuation.failed()
             if observed_exit is not None:

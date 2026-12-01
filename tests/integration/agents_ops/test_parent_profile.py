@@ -25,6 +25,7 @@ COMMANDS = (
     "status",
     "register",
     "delegate",
+    "create-child",
     "review-request",
     "wait-worker",
     "merge-status",
@@ -152,6 +153,14 @@ def test_profile_runs_each_command_with_v2_breakdown(tmp_path: Path) -> None:
         assert "runtime_validate" in metric["phases"]
         assert not any(kind.startswith("ops-code") for kind in metric["locks"])
     assert by_command["register"]["metrics"]["locks"]["registry:ex"]["acquisitions"]
+    for command in ("create-child", "review-request"):
+        metric = by_command[command]["metrics"]
+        sections = metric["wall_breakdown_seconds"]
+        assert sections["github"] > 0
+        assert sections["lock_wait"] > 0
+        assert sections["publication"] > 0
+        assert sum(sections.values()) == pytest.approx(metric["elapsed_seconds"])
+    assert by_command["review-request"]["metrics"]["phases"]["review_prepare"]
     # merge-status reads the progression that review-request left.
     assert by_command["merge-status"]["metrics"]["files"]["progression_state"]["count"]
     # Requests reach the in-process fake GitHub; no per-request gh process.

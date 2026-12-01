@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from worker_logs.journal import atomic, locked
 
-from . import comment_journal
+from . import comment_journal, metrics
 from .github import GitHubWriteError
 from .history import comment_url, parse_history
 from .policy import digest, number
@@ -134,7 +134,7 @@ def post_once(
 
 def write_record(session: ParentSession, body: str) -> dict[str, Any]:
     """Legacy bytes are reused, never copied. Validate the prospective full history."""
-    with session.gh.fresh_reads():
+    with metrics.timed("publication.evidence"), session.gh.fresh_reads():
         return _write_record(session, body)
 
 

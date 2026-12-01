@@ -9,6 +9,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
 
+from parent import metrics
 from worker_logs.journal import PublicationError, atomic, require
 from worker_logs.ownership import require_owner
 from worker_logs.publication import GitHub as WorkerGitHub
@@ -74,7 +75,8 @@ class Publisher:
         self.path = journal.path.with_name("publication.json")
         self.github = github or GitHub(journal.repo)
         self.transport = GitTransport(self.root, self.path)
-        self.root = Path(self.git("rev-parse", "--show-toplevel").decode().strip())
+        with metrics.timed("publication.decision_logs"):
+            self.root = Path(self.git("rev-parse", "--show-toplevel").decode().strip())
         self.transport = GitTransport(self.root, self.path)
         self.document: dict[str, Any] = {}
         self._snapshots: dict[bytes, dict[str, bytes]] = {}
@@ -890,6 +892,11 @@ class Publisher:
     ) -> dict[str, Any]:
         self.owner_check, self.actor = owner_check, actor
         self.publication_actor = None
+        with metrics.timed("publication.decision_logs"):
+            return self._publish_or_preview(dry_run=dry_run, retry=retry)
+
+    def _publish_or_preview(self, *, dry_run: bool, retry: bool) -> dict[str, Any]:
+        owner_check = self.owner_check
         require_owner(owner_check)
         # The read precedes lock creation to reject a symlinked private hierarchy.
         document = storage.read(self.path, self.journal.repo, self.journal.parent)

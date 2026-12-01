@@ -25,6 +25,7 @@ from worker_logs.reconciliation import (
 )
 from worker_logs.schema import integer
 
+from . import metrics
 from .state import Store
 
 READ_ONLY = {
@@ -435,6 +436,10 @@ class Continuation:
         if command in EXPLICIT_PUBLICATION and self.generation is None:
             self.error = "log_owner_unavailable"
             return
+        with metrics.timed("publication.worker_logs"):
+            self._sweep(command, allow_batch=allow_batch)
+
+    def _sweep(self, command: str, *, allow_batch: bool) -> None:
         try:
             # No lock is held during Git/GitHub publication. Both this short
             # claim and the durable receipt below recheck the current generation.
@@ -529,7 +534,8 @@ class Continuation:
         from decision_logs import parent_commands as capture
 
         self.sweep()
-        value = capture.complete(args, value, exit_code=exit_code)
+        with metrics.timed("decision.capture"):
+            value = capture.complete(args, value, exit_code=exit_code)
         return self.finish_exit(args, value)
 
     def failed(self) -> Any:

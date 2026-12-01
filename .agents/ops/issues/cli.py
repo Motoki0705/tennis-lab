@@ -298,7 +298,8 @@ class GitHub:
         for attempt, delay in enumerate((0.0, *_GET_RETRY_DELAYS), start=1):
             if delay:
                 metrics.count("github_retry_wait_seconds", delay)
-                time.sleep(delay)
+                with metrics.timed("github.retry_wait"):
+                    time.sleep(delay)
             try:
                 result = self._run(
                     "api",
