@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import secrets
+import sqlite3
 from collections.abc import Mapping
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -50,10 +51,88 @@ def matches(post: dict[str, Any], name: str, direction: str) -> bool:
     return (sent and direction != "received") or (received and direction != "sent")
 
 
+def _retired_assignments(connection: sqlite3.Connection) -> set[int]:
+    return {
+        assignment_id
+        for (assignment_id,) in connection.execute(
+            "SELECT id FROM name_assignments WHERE retired_at IS NOT NULL"
+        )
+    }
+
+
+def _waiting_attention(
+    kind: str,
+    recipient: dict[str, Any],
+    recipient_retired: bool,
+    sender_retired: bool,
+) -> str | None:
+    if kind not in {"question", "request"} or recipient["response_state"] is not None:
+        return None
+    if recipient_retired:
+        return "recipient_retired"
+    if recipient["assignment_id"] is None and sender_retired:
+        return "sender_retired"
+    return "open"
+
+
+def _delivery_attention(
+    recipient: dict[str, Any], recipient_retired: bool
+) -> str | None:
+    if recipient["delivery_state"] not in {"held", "delivery_failed"}:
+        return None
+    if recipient["read_at"] is not None:
+        return "read_or_answered"
+    if recipient_retired:
+        return "recipient_retired"
+    return "open"
+
+
+def _summarize_attention(states: list[str | None]) -> str | None:
+    if "open" in states:
+        return "open"
+    return "history" if any(states) else None
+
+
+def web_post_view(
+    connection: sqlite3.Connection,
+    post_id: str,
+    *,
+    retired_assignments: set[int] | None = None,
+) -> dict[str, Any]:
+    """Project the saved delivery record and current attention separately."""
+    if retired_assignments is None:
+        retired_assignments = _retired_assignments(connection)
+    post = post_view(connection, post_id)
+    attempts = dict(
+        connection.execute(
+            "SELECT assignment_id, attempted_at FROM deliveries WHERE post_id=?",
+            (post_id,),
+        )
+    )
+    sender_retired = post["sender"]["assignment_id"] in retired_assignments
+    for recipient in post["recipients"]:
+        assignment_id = recipient["assignment_id"]
+        recipient_retired = assignment_id in retired_assignments
+        recipient["attempted_at"] = attempts[assignment_id]
+        recipient["attention"] = {
+            "waiting": _waiting_attention(
+                post["kind"], recipient, recipient_retired, sender_retired
+            ),
+            "issues": _delivery_attention(recipient, recipient_retired),
+        }
+    post["attention"] = {
+        view: _summarize_attention(
+            [recipient["attention"][view] for recipient in post["recipients"]]
+        )
+        for view in ("waiting", "issues")
+    }
+    return post
+
+
 class BoardReader:
     """Cache external roster sources until an explicit refresh is requested.
 
-    Cursors track reactions, recipient/delivery updates and appended posts.
+    Cursors track appended posts, recipient/delivery updates, reactions and attention.
     Each post keeps its latest revision, so clients need no retained event log.
     A process restart or changed name/direction requires a full reset.
     """
@@ -87,20 +166,15 @@ class BoardReader:
         self,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
         with self.store.read() as connection:
-            posts = []
-            for (post_id,) in connection.execute(
-                "SELECT id FROM posts ORDER BY id DESC"
-            ):
-                post = post_view(connection, post_id)
-                attempts = dict(
-                    connection.execute(
-                        "SELECT assignment_id, attempted_at FROM deliveries WHERE post_id=?",
-                        (post_id,),
-                    )
+            retired_assignments = _retired_assignments(connection)
+            posts = [
+                web_post_view(
+                    connection, post_id, retired_assignments=retired_assignments
                 )
-                for recipient in post["recipients"]:
-                    recipient["attempted_at"] = attempts[recipient["assignment_id"]]
-                posts.append(post)
+                for (post_id,) in connection.execute(
+                    "SELECT id FROM posts ORDER BY id DESC"
+                )
+            ]
             roster = deepcopy(self.roster)
             for row in roster:
                 assignment = for_parent(connection, row["repo"], row["parent"])

@@ -40,6 +40,11 @@ const labels = {
   blocked: "確認待ち",
   unknown: "状態不明",
 };
+const historyReasons = {
+  recipient_retired: "宛先の担当終了",
+  sender_retired: "送信者の担当終了",
+  read_or_answered: "既読・応答済み",
+};
 const emojis = {
   "+1": ["👍", "いいね"],
   eyes: ["👀", "見ています"],
@@ -76,13 +81,7 @@ function elapsedTime(seconds) {
   if (hours) return `${hours}時間${minutes}分前`;
   return minutes ? `${minutes}分前` : `${seconds}秒前`;
 }
-const waiting = (post) =>
-  ["question", "request"].includes(post.kind) &&
-  post.recipients.some((row) => row.response_state === null);
-const problematic = (post) =>
-  post.recipients.some((row) =>
-    ["held", "delivery_failed"].includes(row.delivery_state),
-  );
+const needsAttention = (post, view) => post.attention[view] === "open";
 const sortedPosts = () =>
   [...state.posts.values()].sort((a, b) => a.id.localeCompare(b.id));
 const nearBottom = (node) =>
@@ -255,7 +254,28 @@ function postActions(post) {
   return node;
 }
 
-function postCard(post, full = false) {
+function attentionDetails(post, view) {
+  const details = element("ul", "", "post-attention");
+  for (const recipient of post.recipients) {
+    const status = recipient.attention[view];
+    if (status === null) continue;
+    const reason = historyReasons[status];
+    const description = view === "issues"
+      ? [
+          labels[recipient.delivery_state],
+          recipient.delivery_message,
+          `試行 ${recipient.attempts}回`,
+          reason,
+        ].filter(Boolean).join(" · ")
+      : reason ?? "未応答";
+    const row = element("li");
+    row.append(party(recipient), document.createTextNode(` · ${description}`));
+    details.append(row);
+  }
+  return details;
+}
+
+function postCard(post, full = false, attentionView = null) {
   const node = element(
     "article",
     "",
@@ -304,6 +324,7 @@ function postCard(post, full = false) {
     }
   }
   content.append(bubble);
+  if (attentionView) content.append(attentionDetails(post, attentionView));
   const reactions = reactionControls(post);
   if (reactions.children.length) content.append(reactions);
   const replies = sortedPosts().filter(
@@ -440,36 +461,21 @@ function renderQuestions() {
   replaceMessages(byId("feed"), rows);
 }
 
-function renderFeed() {
-  document
-    .querySelectorAll("[data-view]")
-    .forEach((node) =>
-      node.setAttribute(
-        "aria-pressed",
-        String(node.dataset.view === state.view),
-      ),
-    );
-  if (state.view === "questions") {
-    renderQuestions();
-    return;
-  }
-  const posts = sortedPosts();
-  const matching = posts.filter(matches);
+function renderBadges(matching = [...state.posts.values()].filter(matches)) {
   byId("timeline-count").textContent = String(
-    posts.filter((p) => !p.in_reply_to).length,
+    [...state.posts.values()].filter((p) => !p.in_reply_to).length,
   );
-  byId("waiting-count").textContent = String(matching.filter(waiting).length);
-  byId("issues-count").textContent = String(
-    matching.filter(problematic).length,
-  );
-  const threads = new Set(matching.map((p) => p.thread_id));
-  const visible =
-    state.view === "timeline"
-      ? posts.filter((p) => !p.in_reply_to && threads.has(p.id))
-      : matching.filter(state.view === "waiting" ? waiting : problematic);
+  for (const view of ["waiting", "issues"]) {
+    byId(`${view}-count`).textContent = String(
+      matching.filter((post) => needsAttention(post, view)).length,
+    );
+  }
+}
+
+function postNodes(posts, attentionView = null) {
   const nodes = [];
   let previousDay = "";
-  for (const post of visible) {
+  for (const post of posts) {
     const day = new Date(post.created_at).toLocaleDateString("ja-JP", {
       year: "numeric",
       month: "long",
@@ -480,29 +486,59 @@ function renderFeed() {
       nodes.push(element("div", day, "day-separator"));
       previousDay = day;
     }
-    nodes.push(postCard(post));
+    nodes.push(postCard(post, false, attentionView));
   }
+  return nodes;
+}
+
+function renderFeed() {
+  document.querySelectorAll("[data-view]").forEach((node) =>
+    node.setAttribute("aria-pressed", String(node.dataset.view === state.view)),
+  );
+  const posts = sortedPosts();
+  const matching = posts.filter(matches);
+  renderBadges(matching);
+  const view = state.view;
+  const history = byId("feed-history");
+  const tracksAttention = view === "waiting" || view === "issues";
+  if (!tracksAttention) history.hidden = true;
+  const feed = byId("feed");
+  feed.setAttribute(
+    "aria-label",
+    tracksAttention ? "対応が必要な投稿" : view === "questions" ? "人間への質問" : "会話のタイムライン",
+  );
+  if (view === "questions") {
+    renderQuestions();
+    return;
+  }
+  if (view === "execution") return;
+  if (tracksAttention) {
+    const nodes = postNodes(matching.filter((post) => needsAttention(post, view)), view);
+    if (!nodes.length)
+      nodes.push(element("p", "対応が必要な投稿はありません。", "empty"));
+    replaceMessages(feed, nodes);
+
+    const archived = matching.filter((post) => post.attention[view] === "history");
+    history.hidden = !archived.length;
+    byId("feed-history-summary").textContent = `履歴（${archived.length}件）`;
+    replaceMessages(byId("feed-history-posts"), postNodes(archived, view));
+    return;
+  }
+  const threads = new Set(matching.map((post) => post.thread_id));
+  const nodes = postNodes(posts.filter((post) => !post.in_reply_to && threads.has(post.id)));
   if (!nodes.length) {
     const empty = element("div", "", "empty");
     empty.append(
-      element(
-        "strong",
-        state.view === "timeline"
-          ? "ここから会話をはじめましょう"
-          : "該当する投稿はありません",
-      ),
-      document.createTextNode(
-        state.view === "timeline"
-          ? "@名前で宛先を選び、メッセージを送れます。"
-          : "絞り込みや検索条件を変えると、ほかの会話が表示されます。",
-      ),
+      element("strong", "ここから会話をはじめましょう"),
+      document.createTextNode("@名前で宛先を選び、メッセージを送れます。"),
     );
     nodes.push(empty);
   }
-  replaceMessages(byId("feed"), nodes);
+  replaceMessages(feed, nodes);
 }
 
 function setView(view) {
+  if (state.view !== view) byId("feed-history").open = false;
   state.view = view;
   const executing = view === "execution";
   const questions = view === "questions";
@@ -1025,12 +1061,14 @@ async function poll() {
     renderRoster();
     byId("roster-observed").textContent =
       `名簿更新 ${formatTime(data.roster_observed_at)}`;
-    if (state.view === "questions") {
-      renderQuestions();
-    } else if (data.reset || data.posts.length) {
+    if (state.view === "questions" || data.reset || data.posts.length) {
       renderFeed();
-      if (bottom) scrollBottom(byId("feed-scroll"));
-      else if (data.posts.length) byId("latest").hidden = false;
+      if (state.view !== "questions" && state.view !== "execution") {
+        if (bottom) scrollBottom(byId("feed-scroll"));
+        else if (data.posts.length) byId("latest").hidden = false;
+      }
+    } else {
+      renderBadges();
     }
     byId("connection").textContent = `接続中 · ${clockTime(new Date())} 更新`;
     if (refreshRoster) state.rosterError = null;

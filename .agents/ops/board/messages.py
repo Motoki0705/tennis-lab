@@ -21,6 +21,7 @@ from .participants import HUMAN, Human, Participant
 from .prose import without_code
 from .questions import Details
 from .records import (
+    PostProjection,
     human_question,
     post_row,
     post_view,
@@ -132,9 +133,11 @@ def _mark_read(
     )
 
 
-def _created(env: Mapping[str, str], post_id: str) -> dict[str, Any]:
+def _created(
+    env: Mapping[str, str], post_id: str, project_post: PostProjection
+) -> dict[str, Any]:
     with parent_state(env) as parents, Store(directory(env)).read() as connection:
-        result = {"post": post_view(connection, post_id)}
+        result = {"post": project_post(connection, post_id)}
         public(result, parents, env)
         return result
 
@@ -160,6 +163,7 @@ def _create(
     human: bool,
     question_action: Literal["ask", "resolve"] | None = None,
     question_details: Details | None = None,
+    project_post: PostProjection = post_view,
 ) -> dict[str, Any]:
     if notifiers is not None and set(notifiers) - {"claude", "codex"}:
         raise BoardError("unknown board notification engine")
@@ -285,7 +289,7 @@ def _create(
     dispatch(env, notifiers if notifiers is not None else {}, post_id=post_id)
     from .display import posted
 
-    return posted(env, _created(env, post_id))
+    return posted(env, _created(env, post_id, project_post))
 
 
 def post(
@@ -299,6 +303,7 @@ def post(
     now: datetime | None = None,
     human: bool = False,
     question_details: Details | None = None,
+    project_post: PostProjection = post_view,
 ) -> dict[str, Any]:
     if kind not in {"info", "question", "request"}:
         raise BoardError("invalid board post kind")
@@ -313,6 +318,7 @@ def post(
         now=now,
         human=human,
         question_details=question_details,
+        project_post=project_post,
     )
 
 
@@ -325,6 +331,7 @@ def reply(
     notifiers: Notifiers | None = None,
     now: datetime | None = None,
     human: bool = False,
+    project_post: PostProjection = post_view,
 ) -> dict[str, Any]:
     return _create(
         env,
@@ -336,6 +343,7 @@ def reply(
         notifiers=notifiers,
         now=now,
         human=human,
+        project_post=project_post,
     )
 
 
@@ -385,13 +393,17 @@ def resolve_human(
 
 
 def read(
-    env: Mapping[str, str], post_id: str, *, human: bool = False
+    env: Mapping[str, str],
+    post_id: str,
+    *,
+    human: bool = False,
+    project_post: PostProjection = post_view,
 ) -> dict[str, Any]:
     with as_participant(env, human=human, write=True) as (connection, caller, parents):
         row = post_row(connection, post_id)
         require_participant(connection, row, caller.id)
         _mark_read(connection, post_id, caller.id, timestamp(datetime.now(UTC)))
-        result = {"post": post_view(connection, post_id)}
+        result = {"post": project_post(connection, post_id)}
         public(result, parents, env)
     if human:
         return result
