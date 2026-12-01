@@ -120,6 +120,7 @@ def configure_body(
 def body_source_files(source: Path) -> dict[str, str]:
     """Keep reconstruction code in the key and exclude release, analysis and audit declarations."""
     consumer_paths = (
+        "tasks/event_vlm/",
         "tennis_scene/meiji_v6/",
         "tennis_scene/player_identity/",
         "tennis_scene/analytics/",

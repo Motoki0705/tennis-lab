@@ -251,6 +251,19 @@ def test_v6_validates_placement_override_with_the_runtime_schema(
         configure_body(payload, {"unrecognized_option": 800})
 
 
+def test_v6_body_source_key_ignores_separate_event_vlm_sources(tmp_path: Path) -> None:
+    placement = tmp_path / "tennis_scene/pipeline/components/body/body_placement.py"
+    placement.parent.mkdir(parents=True)
+    placement.write_text("DEFAULT_SOLVER = 200\n")
+    original = reconstruction.body_source_files(tmp_path)
+    unrelated = tmp_path / "tasks/event_vlm/vlm_inputs/processors.py"
+    unrelated.parent.mkdir(parents=True)
+    unrelated.write_text("MEDIA_TOKEN = '<image>'\n")
+    assert reconstruction.body_source_files(tmp_path) == original
+    placement.write_text("DEFAULT_SOLVER = 800\n")
+    assert reconstruction.body_source_files(tmp_path) != original
+
+
 def _identity_document() -> dict[str, Any]:
     return {
         "schema_version": 2,
