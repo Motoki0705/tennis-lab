@@ -13,6 +13,7 @@ from typing import Any
 import pytorch_lightning as pl
 import torch
 from hydra import compose, initialize_config_dir
+from omegaconf import DictConfig
 
 from src.synthetic_data_generation.dataset.court.scale.core import (
     canonical_bytes,
@@ -153,6 +154,41 @@ class SpeedRunner(CourtDetectionTrainingRunner):
         return trainer
 
 
+def compose_speed_config(
+    campaign: Path,
+    run_name: str,
+    checkpoint_root: Path,
+    external_asset_root: Path,
+) -> DictConfig:
+    inputs = campaign / "inputs"
+    config_dir = Path.cwd() / "src/tasks/court_detection/configs"
+    with initialize_config_dir(config_dir=str(config_dir), version_base="1.3"):
+        return compose(
+            config_name="train_data_scaling",
+            overrides=[
+                "data/source=synthetic_court_dataset_subset",
+                "data.source.manifest=pool/A0.train.subset.json",
+                "data.source.validation_manifest=pool/common.val.subset.json",
+                "mixed.sources.tennis_court_detector.root=tcd",
+                "mixed.sources.tennis_court_detector.registry=registry.json",
+                f"paths.data_root={inputs}",
+                f"paths.output_root={campaign}",
+                f"paths.artifact_root={inputs}",
+                f"paths.checkpoint_root={checkpoint_root}",
+                f"paths.external_asset_root={external_asset_root}",
+                f"training.step_schedule.max_steps={UPDATES}",
+                f"training.step_schedule.validation_every_n_steps={UPDATES}",
+                f"training.step_schedule.checkpoint_every_n_steps={UPDATES}",
+                f"training.warmup_steps={WARMUP}",
+                "training.compile.enabled=false",
+                "training.checkpoint.save_top_k=0",
+                "training.trainer.enable_progress_bar=false",
+                "run.seed=42",
+                f"run.output_dir=runs/{run_name}",
+            ],
+        )
+
+
 def measure(
     campaign: Path,
     run_name: str,
@@ -173,35 +209,12 @@ def measure(
     if foundation["counts"]["fit_val"]["images"] % BATCH_SIZE:
         raise ValueError("Synthetic fit validation must fill complete probe batches.")
     synthetic_batches = foundation["counts"]["fit_val"]["images"] // BATCH_SIZE
-    config_dir = Path.cwd() / "src/tasks/court_detection/configs"
     run_dir = campaign / "runs" / run_name
     if run_dir.exists():
         raise FileExistsError(run_dir)
-    with initialize_config_dir(config_dir=str(config_dir), version_base="1.3"):
-        config = compose(
-            config_name="train_data_scaling",
-            overrides=[
-                "data/source=synthetic_court_dataset_subset",
-                "data.source.manifest=pool/A0.train.subset.json",
-                "data.source.validation_manifest=pool/common.val.subset.json",
-                "mixed.sources.tennis_court_detector.root=tcd",
-                "mixed.sources.tennis_court_detector.registry=inputs/registry.json",
-                f"paths.data_root={inputs}",
-                f"paths.output_root={campaign}",
-                f"paths.artifact_root={campaign}",
-                f"paths.checkpoint_root={checkpoint_root}",
-                f"paths.external_asset_root={external_asset_root}",
-                f"training.step_schedule.max_steps={UPDATES}",
-                f"training.step_schedule.validation_every_n_steps={UPDATES}",
-                f"training.step_schedule.checkpoint_every_n_steps={UPDATES}",
-                f"training.warmup_steps={WARMUP}",
-                "training.compile.enabled=false",
-                "training.checkpoint.save_top_k=0",
-                "training.trainer.enable_progress_bar=false",
-                "run.seed=42",
-                f"run.output_dir=runs/{run_name}",
-            ],
-        )
+    config = compose_speed_config(
+        campaign, run_name, checkpoint_root, external_asset_root
+    )
     if not torch.cuda.is_available():
         raise RuntimeError("The speed probe requires CUDA.")
     torch.set_num_threads(1)

@@ -29,7 +29,7 @@ tl parent-local-jobs start --name court-weather-sun-inputs --cpu-slots 1 --memor
 
 - `SOURCE_POOL` は `court_scene_diversity_6000_v1/3bd19ead3bd384467afe6aeb3b453d5d5677368f19f4480d7dab1e712ad90487.dataset.json`。 `B00_SCENE` は `synthetic_data_generation/scenes/B00`、 `B00_RAW` は同じストレージの `synthetic_data_generation/raw/B00.mp4`。
 - `view-manifest.json` の `samples` が視点・順序の正本。 `camera` はフル959×539のKとメートル単位のカメラ姿勢、 `camera_to_nht_scene` はNHT向けの剛体姿勢を持つ。 `target_projection` はv3のKP14と可視性、 `target_court` とカメラでpose教師を再構成できる。別のレンダラーでも同じK・サイズ・座標変換を使う。
-- `foundation.json` は凍結ハッシュ、A0公開・ID照合の結果、分布、実画像照合の記録。 `pool/A0.train.subset.json` と `pool/common.val.subset.json` を `train_data_scaling` の `data/source=synthetic_court_dataset_subset` で指定する。実画像のrootは `tcd`、registryはartifact rootからの `inputs/registry.json`。
+- `foundation.json` は凍結ハッシュ、A0公開・ID照合の結果、分布、実画像照合の記録。 `pool/A0.train.subset.json` と `pool/common.val.subset.json` を `train_data_scaling` の `data/source=synthetic_court_dataset_subset` で指定する。 `paths.data_root` と `paths.artifact_root` はともに `$CAMPAIGN/inputs`。実画像のrootは `tcd`、registryはartifact rootに対する `registry.json`、 `paths.output_root` は `$CAMPAIGN`。
 - 校正で確定する粒子数、強度対応、共通HDR、日輪幅、天空光、色温度、露出、白色点、tone mapping、および各生成器のcommit・依存・重みは `pending`／`null`。これらとW/Sの画像ハッシュは、凍結したview manifestを参照する各条件の公開receiptに保存する。
 
 W/Sの生成器は `samples.train` の `edit` がある各IDについて、 `<base_sample_id>.jpg` を959×539のRGBとして出力する。入力JPEGの版、生成設定、依存・重みハッシュは条件ごとのJSONに `generator_commit`、 `dependencies`、 `weights`、 `settings` と `failed_sample_ids` で渡す。 `publish.py` は編集対象1,024件との一致、全A0 JPEG、全疎教師のハッシュを検証し、生成時の失敗、同一JPEG、欠損、余分な画像を拒否する。各条件のreceiptには新旧を含む学習順の画像ハッシュが入る。
