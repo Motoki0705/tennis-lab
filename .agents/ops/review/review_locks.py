@@ -20,6 +20,28 @@ class PRLeaseConflict(ValueError):
         self.number = number
 
 
+@contextmanager
+def exclusive_lock(path: Path, *, kind: str, read_only: bool) -> Iterator[None]:
+    """Probe an existing lock for inspection, or create it for a mutation."""
+    if read_only:
+        try:
+            lock = path.open("rb")
+        except FileNotFoundError:
+            yield
+            return
+    else:
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        lock = path.open("a")
+    with lock:
+        if not read_only:
+            os.chmod(lock.name, 0o600)
+        metrics.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, kind=kind)
+        try:
+            yield
+        finally:
+            metrics.closed(lock)
+
+
 def lease_targets(state: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(
         (t for t in state["targets"].values() if t["stage"] != "transferred"),
@@ -28,22 +50,22 @@ def lease_targets(state: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 @contextmanager
-def pr_lease(directory: Path, repo: str, number: int) -> Iterator[Path]:
-    leases = directory / "progression-targets"
-    leases.mkdir(mode=0o700, parents=True, exist_ok=True)
-    name = digest([repo.casefold(), number])
-    with (leases / (name + ".lock")).open("a") as lock:
-        os.chmod(lock.name, 0o600)
+def pr_lease(
+    directory: Path, repo: str, number: int, *, read_only: bool = False
+) -> Iterator[Path]:
+    path = directory / "progression-targets" / digest([repo.casefold(), number])
+    with ExitStack() as locks:
         try:
-            metrics.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, kind="pr-lease")
+            locks.enter_context(
+                exclusive_lock(
+                    path.with_suffix(".lock"), kind="pr-lease", read_only=read_only
+                )
+            )
         except BlockingIOError as exc:
             raise PRLeaseConflict(
                 number, "PR already has an active progression"
             ) from exc
-        try:
-            yield leases / (name + ".json")
-        finally:
-            metrics.closed(lock)
+        yield path.with_suffix(".json")
 
 
 @contextmanager

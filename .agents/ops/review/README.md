@@ -39,6 +39,8 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 同じ親レジストリを使うcontrollerのマージ送信はリポジトリ単位で排他し、送信直前に `main` のtipと検証済みbaseを再照合する。同期マージAPIでPRのHEADを固定し、マージコミットの第2親をそのHEADと照合する。第1親が送信時のtipから変わった場合は、検証済みbaseが第1親の祖先であることを照合し、条件を外れたマージは受入保留にする。 [GitHubの同期マージAPI](https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request)
 
+記録専用マージでは、比較と CI の照会後に親操作ロックを取り、担当・実行根拠・停止を最終確認してから送信する。送信意図の保存から同期 API の応答までは、同じ親の `agree` と `basis-revoke` と直列になる。
+
 ## CIの待機とmainの前進
 
 - マージ前に待つのは、PRの現HEADに対する `Python` チェックの成功だけ。CIの成功後に `main` が進んでも、コンフリクトがなければ `main` を取り込まずにマージし、CIもやり直さない。CIが通ったmainと現在のmainの差による意味的な衝突は、マージ後の `main` で初めて見つかる。
@@ -47,6 +49,7 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 ## 自動修正の入力と失敗
 
+- dispatcher の新しい修正登録は、進行 state に同じ run・PR・委任・実行根拠・runner が保存されて初めて有効になる。修正の予約と起動は、この保存済みの紐付けを照合する。
 - CI失敗の修正指示には、失敗したjob・step・テスト名、job URL、上限付きのログ抜粋を渡す。抜粋はpytestの要約と失敗の詳細を優先し、全jobの合計を12万文字に収める。ログ全文は親stateの `progressions/<run ID>/ci-logs/` に保存し、そのパスを渡す。worker指示がCodexの入力上限（1,048,576文字）を超える場合は、予約と起動の前に拒否する。
 - 修正ターンが有効な報告なしに終わった場合は `repair_failed` で親へ返す。起動前の拒否、ランタイムの失敗、読めない報告、PRのHEADと一致しない報告が該当する。この回もPRごとの自動修正3回に数え、`merge-continue` は `ci_wait` から現HEADのCIを読み直す。親がpushした修正のCIが成功していればマージへ進む。
 - `parent_wait` で止まったrunのPRを手動でマージした場合は、`merge-confirm --prs` で後確認できる。止まったrunの対象は確認runへ `transferred` として引き継ぐ。controllerが稼働中のrunと、親待ちでないrunのPRは拒否する。

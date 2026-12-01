@@ -1810,12 +1810,43 @@ class ParentSession:
     def record_result(self, child: int, evidence: str) -> dict[str, Any]:
         return self.record_results([child], evidence)[0]
 
+    def result_prs(
+        self, parent: Issue, selected: list[int]
+    ) -> dict[int, list[dict[str, Any]]]:
+        """Read and validate the PR inputs shared by result recording and preflight."""
+        pulls = self.gh.pulls()
+        work_targets.require_separate_self_prs(parent, pulls, self.gh.repo)
+        tasks = self.row.get("tasks", {})
+        by_issue = {}
+        errors = []
+        for child in selected:
+            prs = [
+                pr
+                for pr in pulls
+                if child in closing_issues(pr.get("body") or "", self.gh.repo)
+            ]
+            if not prs:
+                errors.append("no related PR; record a PR closing this child first")
+            branch = tasks.get(str(child), {}).get("branch")
+            if branch and any(
+                p["head"]["ref"] != branch for p in prs if p["state"] == "open"
+            ):
+                errors.append("result PR branch differs from delegated branch")
+            by_issue[child] = prs
+        if errors:
+            raise ValueError("\n".join(dict.fromkeys(errors)))
+        return by_issue
+
     def record_results(
         self, selected: list[int], evidence: str
     ) -> list[dict[str, Any]]:
         """Accept a group with one family/PR observation and one progress update."""
         self.owner()
         nonempty(evidence, "verification evidence")
+        parent, children = self.work_items()
+        if not selected or not set(selected) <= set(children):
+            raise ValueError("result requires a direct child or the standalone issue")
+        by_issue = self.result_prs(parent, selected)
         accepted_turns = {
             child: worker_preflight.require_implementation(self, child)
             for child in selected
@@ -1827,13 +1858,6 @@ class ParentSession:
             if phase(self.history()) in {"agreed", "autonomous"}
             else None
         )
-        parent, children = self.work_items()
-        if not selected or not set(selected) <= set(children):
-            raise ValueError("result requires a direct child or the standalone issue")
-        from .policy import closing_issues
-
-        pulls = self.gh.pulls()
-        work_targets.require_separate_self_prs(parent, pulls, self.gh.repo)
         with self.gh.fresh_reads():
             if set(self.work_items()[1]) != set(children):
                 raise work_targets.WorkTargetsChanged(
@@ -1841,18 +1865,7 @@ class ParentSession:
                 )
         results = []
         for child in selected:
-            prs = [
-                p
-                for p in pulls
-                if child in closing_issues(p.get("body") or "", self.gh.repo)
-            ]
-            if not prs:
-                raise ValueError("no related PR; record a PR closing this child first")
-            task = self.row["tasks"].get(str(child), {})
-            if task.get("branch") and any(
-                p["head"]["ref"] != task["branch"] for p in prs if p["state"] == "open"
-            ):
-                raise ValueError("result PR branch differs from delegated branch")
+            prs = by_issue[child]
             refs = ", ".join(
                 f"#{p['number']} ({p['state']})"
                 for p in sorted(prs, key=lambda p: p["number"])

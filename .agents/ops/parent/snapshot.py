@@ -122,7 +122,7 @@ def validate_worktree(worktree: Path, branch: str) -> None:
         raise ValueError("a child requires its own worktree, separate from the parent")
 
 
-def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
+def comparison(pr: dict[str, Any]) -> dict[str, Any]:
     head, base = pr["head"]["sha"], pr["base"]["sha"]
     if any(
         not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{40}", sha)
@@ -141,6 +141,18 @@ def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
         if available.returncode:
             git("fetch", "--no-tags", "--no-write-fetch-head", "origin", sha)
     merge_base = git("merge-base", base, head).decode().strip()
+    return {
+        "number": pr["number"],
+        "head_sha": head,
+        "base_sha": base,
+        "base_ref": pr["base"]["ref"],
+        "merge_base_sha": merge_base,
+        "branch": pr["head"]["ref"],
+    }
+
+
+def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
+    entry = comparison(pr)
     diff = git(
         "diff",
         "--no-ext-diff",
@@ -149,15 +161,8 @@ def snapshot(pr: dict[str, Any]) -> tuple[dict[str, Any], bytes]:
         "--full-index",
         "--no-renames",
         "--no-color",
-        merge_base,
-        head,
+        entry["merge_base_sha"],
+        entry["head_sha"],
         "--",
     )
-    return {
-        "number": pr["number"],
-        "head_sha": head,
-        "base_sha": base,
-        "base_ref": pr["base"]["ref"],
-        "merge_base_sha": merge_base,
-        "branch": pr["head"]["ref"],
-    }, diff
+    return entry, diff

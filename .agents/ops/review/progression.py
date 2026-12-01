@@ -34,6 +34,10 @@ TRANSIENT_READ_DELAYS = (10, 20, 40, 60, 60)
 # Knowledge PRs observe GitHub closing their issues after the merge.
 ISSUE_CLOSE_TIMEOUT = 6 * 3600
 KNOWLEDGE_MERGE = "knowledge_merge"
+REBOUND_HEAD_CHANGED = "PR HEAD changed after rebind; use merge-rebind"
+REBOUND_COMPARISON_CHANGED = (
+    "PR comparison changed or is unavailable after rebind; use merge-rebind"
+)
 INACTIVE_STAGES = {"parent_wait", "completed", "transferred"}
 ACTIVE_STAGES = {"ci_wait", "dependency_wait", "repair_pending", "merge_pending", "post_merge_wait"}
 
@@ -62,6 +66,12 @@ class Backend(Protocol):
     def pr(self, number: int) -> dict[str, Any]: ...
     def ci(self, number: int, head: str) -> dict[str, Any]: ...
     def shape(self, target: dict[str, Any], pr: dict[str, Any]) -> str | None: ...
+    def rebound_comparison_error(
+        self, target: dict[str, Any], pr: dict[str, Any]
+    ) -> str | None: ...
+    def rebound_snapshot(
+        self, target: dict[str, Any], pr: dict[str, Any], *, head: str
+    ) -> dict[str, Any]: ...
     def human(self, state: dict[str, Any], target: dict[str, Any]) -> str | None: ...
     def dependency(self, target: dict[str, Any]) -> bool: ...
     def failure(self, target: dict[str, Any], ci: dict[str, Any]) -> dict[str, Any]: ...
@@ -728,6 +738,11 @@ class Engine:
         if pr.get("merged"):
             self.pause(target, "PR merged outside this progression")
             return
+        if target.get("rebound_head") and (
+            reason := self.backend.rebound_comparison_error(target, pr)
+        ):
+            self.pause(target, reason, resume="ci_wait")
+            return
         head = pr["head"]["sha"]
         if target["ci_head"] != head or target["ci_since"] is None:
             target.update(ci_head=head, ci_since=self.clock())
@@ -762,6 +777,9 @@ class Engine:
         retries = target.pop("mergeability_retries", 0)
         if reason == MERGEABILITY_UNKNOWN:
             self.wait_mergeability(target, retries)
+            return
+        if reason in {REBOUND_HEAD_CHANGED, REBOUND_COMPARISON_CHANGED}:
+            self.pause(target, reason, resume="ci_wait")
             return
         if reason:
             self.start_repair(target, reason)
@@ -908,7 +926,16 @@ class Engine:
             self.pause(target, report["parent_request"], resume="ci_wait")
         elif report["outcome"] == "repaired":
             if target.get("rebound_head") is not None:
-                target["rebound_head"] = report["head_sha"]
+                try:
+                    comparison = self.backend.rebound_snapshot(
+                        target,
+                        self.backend.pr(target["number"]),
+                        head=report["head_sha"],
+                    )
+                except MergeHold as exc:
+                    self.pause(target, str(exc), resume="ci_wait")
+                    return
+                target.update(comparison)
             target.update(stage="ci_wait", next_poll=0, ci_since=None)
             self.save()
         elif report["outcome"] == "failed":

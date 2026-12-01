@@ -157,6 +157,7 @@ def refresh(
                         updated["progression_id"],
                         child=worker["child"],
                         pr=target["number"],
+                        review_run_id=state["id"],
                     )
                 state.setdefault("worker_continuations", []).append(
                     {

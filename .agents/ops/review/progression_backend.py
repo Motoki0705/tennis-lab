@@ -27,6 +27,8 @@ from lib.ops_review.merge_gate_policy import (
 from lib.ops_review.progression import (
     KNOWLEDGE_MERGE,
     MERGEABILITY_UNKNOWN,
+    REBOUND_COMPARISON_CHANGED,
+    REBOUND_HEAD_CHANGED,
     MergeHold,
     RateWait,
     is_transient_read,
@@ -38,7 +40,7 @@ from parent.execution import authorization, requirement_body
 from parent.github import GitHub
 from parent.policy import child_stopped, closing_issues, digest, number, object_value
 from parent.session import ParentSession
-from parent.snapshot import snapshot
+from parent.snapshot import comparison
 from parent.state import Store
 from parent.work_targets import stopped_self_work
 from parent.worker_instruction import InstructionTooLarge
@@ -239,11 +241,74 @@ class LiveBackend:
             "reasons": list(errors),
         }
 
+    def rebound_comparison_error(
+        self, target: dict[str, Any], pr: dict[str, Any]
+    ) -> str | None:
+        head = target.get("rebound_head")
+        if head is None:
+            return None
+        if (
+            head != target.get("head_sha")
+            or not target.get("merge_base_sha")
+            or not target.get("base_sha")
+            or pr["base"]["ref"] != target["base_ref"]
+            or pr["head"]["ref"] != target["branch"]
+        ):
+            return REBOUND_COMPARISON_CHANGED
+        if pr["head"]["sha"] != head:
+            return REBOUND_HEAD_CHANGED
+        if pr["base"]["sha"] != target["base_sha"]:
+            try:
+                actual = comparison(pr)["merge_base_sha"]
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return REBOUND_COMPARISON_CHANGED
+            if actual != target["merge_base_sha"]:
+                return REBOUND_COMPARISON_CHANGED
+        return None
+
+    def rebound_snapshot(
+        self, target: dict[str, Any], pr: dict[str, Any], *, head: str
+    ) -> dict[str, Any]:
+        """Accept a verified replacement HEAD against the still-bound comparison."""
+        prior = {**pr, "head": {**pr["head"], "sha": target["rebound_head"]}}
+        if reason := self.rebound_comparison_error(target, prior):
+            raise MergeHold(reason)
+        if pr["head"]["sha"] != head:
+            raise MergeHold(REBOUND_HEAD_CHANGED)
+        try:
+            self.rebind_pr(
+                self.repo,
+                pr,
+                target,
+                {
+                    "head_sha": head,
+                    "base_ref": target["base_ref"],
+                    "base_sha": pr["base"]["sha"],
+                },
+            )
+            if pr.get("state") != "open" or pr.get("draft") is not False:
+                raise ValueError("rebound PR is no longer open and ready")
+            entry = comparison(pr)
+            closing = knowledge_records.closing_targets(
+                self.gh, Path(self.state["checkout"]), pr, head=head, base=entry["base_sha"]
+            )
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            if is_transient_read(exc):
+                raise
+            raise MergeHold(f"{exc}. Use merge-rebind to confirm the comparison.") from exc
+        if closing != set(target["issues"]):
+            raise MergeHold(
+                f"PR #{target['number']}: closing Issues changed; use merge-rebind"
+            )
+        return {**entry, "rebound_head": head}
+
     def shape(self, target: dict[str, Any], pr: dict[str, Any]) -> str | None:
         if pr.get("state") != "open" or pr.get("merged"):
             return "PR is no longer open"
         if pr.get("draft"):
             return "draft"
+        if reason := self.rebound_comparison_error(target, pr):
+            return reason
         if pr.get("mergeable") is not True:
             return "conflict" if pr.get("mergeable") is False else MERGEABILITY_UNKNOWN
         if (
@@ -263,14 +328,6 @@ class LiveBackend:
             return "PR repository changed"
         if set(target["issues"]) != closing_issues(pr.get("body") or "", self.repo):
             return "PR closing targets changed"
-        if (
-            target.get("rebound_head") is not None
-            and target["rebound_head"] == target["head_sha"]
-            and pr["base"]["sha"] != target["base_sha"]
-        ):
-            entry, _ = snapshot(pr)
-            if entry["merge_base_sha"] != target["merge_base_sha"]:
-                return "PR comparison changed after rebind; use merge-rebind"
         return None
 
     def human(self, state: dict[str, Any], target: dict[str, Any]) -> str | None:
@@ -288,12 +345,16 @@ class LiveBackend:
                 return f"needs-human: {resource}/{n}"
             if resource == "issues":
                 bodies[n] = row.get("body") or ""
-            elif (
-                target.get("rebound_head")
-                and target["stage"] != "repair_pending"
-                and row["head"]["sha"] != target["rebound_head"]
-            ):
-                return "PR HEAD changed after rebind; use merge-rebind"
+            elif target.get("rebound_head"):
+                stage = target.get("resume_stage", target["stage"])
+                if stage in {"ci_wait", "dependency_wait"}:
+                    if reason := self.rebound_comparison_error(target, row):
+                        return reason
+                elif (
+                    stage != "repair_pending"
+                    and row["head"]["sha"] != target["rebound_head"]
+                ):
+                    return REBOUND_HEAD_CHANGED
         from parent.development import check_task_adoptions
 
         for body in bodies.values():
@@ -688,7 +749,7 @@ class LiveBackend:
                 raise MergeHold(reason, retry=reason == MERGEABILITY_UNKNOWN)
             if reason := self.local(self.state) or self.human(self.state, target):
                 raise ValueError(reason)
-            entry, _ = snapshot(pr)
+            entry = comparison(pr)
             closing = knowledge_records.closing_targets(
                 self.gh,
                 Path(self.state["checkout"]),
@@ -793,16 +854,27 @@ class LiveBackend:
                 )
             except ValueError as exc:
                 raise MergeHold(str(exc)) from exc
-            record_intent(current_main, verified_base)
-            # Submit a synchronous merge. The request fixes HEAD and cannot
-            # enqueue a later merge against a different comparison.
-            result = self.gh.write(
-                "PUT",
-                f"repos/{self.repo}/pulls/{target['number']}/merge",
-                {"sha": comparison.head, "merge_method": "merge"},
-            )
-            if result.get("merged") is not True:
-                raise ValueError("GitHub did not confirm the knowledge merge request")
+            with self.store.operation(self.key):
+                # agree and basis-revoke may run during the earlier GitHub
+                # reads. Recheck under their lock before recording any intent.
+                try:
+                    if reason := self.local(state) or self.human(state, target):
+                        raise ValueError(reason)
+                except ValueError as exc:
+                    if is_transient_read(exc):
+                        raise
+                    raise MergeHold(str(exc)) from exc
+                record_intent(current_main, verified_base)
+                # A synchronous submit fixes HEAD and does not enqueue a merge.
+                result = self.gh.write(
+                    "PUT",
+                    f"repos/{self.repo}/pulls/{target['number']}/merge",
+                    {"sha": comparison.head, "merge_method": "merge"},
+                )
+                if result.get("merged") is not True:
+                    raise ValueError(
+                        "GitHub did not confirm the knowledge merge request"
+                    )
 
     def confirm_knowledge(self, target: dict[str, Any], pr: dict[str, Any]) -> None:
         if (

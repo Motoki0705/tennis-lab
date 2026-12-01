@@ -400,32 +400,8 @@ def verify_continuation(
         ):
             continue
         pr = backend.pr(n)
-        head = pr["head"]["sha"]
-        LiveBackend.rebind_pr(
-            backend.repo,
-            pr,
-            target,
-            {
-                "head_sha": head if n in fixes else target["rebound_head"],
-                "base_ref": target["base_ref"],
-                "base_sha": pr["base"]["sha"],
-            },
-        )
-        if pr.get("state") != "open" or pr.get("draft") is not False:
-            raise ValueError(f"PR #{n}: rebound PR is no longer open and ready")
-        entry, _ = snapshot(pr)
-        if (
-            n not in fixes
-            and target["head_sha"] == target["rebound_head"]
-            and entry["merge_base_sha"] != target["merge_base_sha"]
-        ):
-            raise ValueError(f"PR #{n}: comparison changed; use merge-rebind")
-        closing = knowledge_records.closing_targets(
-            backend.gh, Path(state["checkout"]), pr, head=head, base=entry["base_sha"]
-        )
-        if closing != set(target["issues"]):
-            raise ValueError(f"PR #{n}: closing Issues changed; use merge-rebind")
-        target["rebound_head"] = head
+        head = pr["head"]["sha"] if n in fixes else target["rebound_head"]
+        target.update(backend.rebound_snapshot(target, pr, head=head))
         if reason := backend.human(state, target):
             raise ValueError(f"PR #{n}: {reason}")
 
@@ -449,7 +425,11 @@ def bind_workers(
                     "dispatcher progression requires --dispatcher-state-dir"
                 )
             register_progression(
-                session, worker["progression_id"], child=worker["child"], pr=n
+                session,
+                worker["progression_id"],
+                child=worker["child"],
+                pr=n,
+                review_run_id=state["id"],
             )
 
 

@@ -198,7 +198,7 @@ def preflight(
     evidence: str | None,
 ) -> dict[str, Any]:
     from lib.ops_review.knowledge_evidence import inspect_evidence
-    from lib.ops_review.knowledge_progression import inspect_pr
+    from lib.ops_review.knowledge_progression import inspect_pr, transfer_blockers
     from lib.ops_review.merge_gate_impl import registered
     from lib.ops_review.merge_gate_policy import auto_merge
 
@@ -256,6 +256,8 @@ def preflight(
         except INSPECTION_ERRORS as exc:
             errors.append(str(exc))
     rows = []
+    linked: set[int] = set()
+    transfers = []
     for n in sorted(prs):
         pr_errors: list[str] = []
         row: dict[str, Any] = {"number": n, "errors": pr_errors}
@@ -290,6 +292,9 @@ def preflight(
                 except INSPECTION_ERRORS as exc:
                     pr_errors.append(str(exc))
             row["issues"] = sorted(issues)
+            linked.update(issues & work.keys())
+            if not knowledge and issues and pr.get("state") == "open":
+                transfers.append(row)
             if planned and (unplanned := issues - set(planned)):
                 pr_errors.append(f"unexpected closing Issues: {sorted(unplanned)}")
             if parent is not None:
@@ -309,6 +314,16 @@ def preflight(
                         pr_errors.append(f"Issue #{child}: {exc}")
         except (*INSPECTION_ERRORS, KeyError, TypeError) as exc:
             pr_errors.append(str(exc))
+    if parent is not None and linked:
+        try:
+            session.result_prs(parent, sorted(linked))
+        except INSPECTION_ERRORS as exc:
+            errors.extend(str(exc).splitlines())
+    if transfers and previous is None:
+        try:
+            errors.extend(transfer_blockers(session, transfers))
+        except INSPECTION_ERRORS as exc:
+            errors.append(str(exc))
     if (
         planned
         and rows
@@ -342,6 +357,7 @@ def request(
 ) -> dict[str, Any]:
     session.gh.targeted_history = True
     session.agreed()
+    from lib.ops_review.knowledge_progression import transfer_blockers
     from lib.ops_review.merge_gate_impl import registered
 
     previous = registered(session, prs, allow_knowledge_transfer=True)
@@ -350,6 +366,7 @@ def request(
     parent, children = session.work_items()
     targets = set(children)
     linked: set[int] = set()
+    entries = []
     for n in prs:
         pr = object_value(session.gh.get(f"repos/{session.gh.repo}/pulls/{n}"))
         if pr.get("number") != n:
@@ -359,10 +376,16 @@ def request(
             raise ValueError("\n".join(errors))
         creating_workers(session.row, issues, n, pr["head"]["ref"])
         linked.update(issues)
+        entries.append(
+            {"number": n, "issues": sorted(issues), "head_sha": pr["head"]["sha"]}
+        )
+    if errors := transfer_blockers(session, entries):
+        raise ValueError("\n".join(errors))
     for child in sorted(linked):
         require_followup_ended(session.row, child)
-        runner_ended(session, child)
     session.record_results(sorted(linked), evidence)
+    for child in sorted(linked):
+        runner_ended(session, child)
     from lib.ops_review.merge_gate_impl import register
 
     return register(session, prs, instruction, reason, review_selection, options or {})

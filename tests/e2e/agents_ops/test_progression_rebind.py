@@ -7,6 +7,8 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from tests.e2e.agents_ops.test_knowledge_merge import (
     RECORD,
     acceptance_evidence,
@@ -26,6 +28,7 @@ from tests.e2e.agents_ops.test_progression_cli import (
     progression_path,
     request,
 )
+from tests.support.agents_ops.runtime_dev import use_repository
 
 
 def conflicted(p: ParentEnv) -> None:
@@ -151,8 +154,10 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
     run_git(tree, "commit", "-m", "Address the new requirement")
     remote = p.state()
     fixed_head = remote["prs"][0]["head"]["sha"] = run_git(tree, "rev-parse", "HEAD")
+    reviewed_head = spec["prs"][0]["head_sha"]
+    remote["prs"][0]["advance_base_after_python_checks"] = reviewed_head
     p.save(remote)
-    done = json.loads(
+    blocked = json.loads(
         p.cli(
             "merge-continue",
             "--run-id",
@@ -162,9 +167,39 @@ def test_revised_agreement_requires_an_explicit_rebind(parent_env: ParentEnv) ->
             "--wait",
         ).stdout
     )
+    assert blocked["status"] == "parent_wait"
+    assert "comparison changed" in blocked["prs"][0]["reason"]
+    assert blocked["prs"][0]["rebound_head"] == fixed_head
+    assert blocked["prs"][0]["head_sha"] == fixed_head
+    assert blocked["prs"][0]["merge_base_sha"] != reviewed_head
+    assert len(blocked["prs"][0]["attempts"]) == len(initial["prs"][0]["attempts"])
+    assert not any(call[:2] == ["pr", "merge"] for call in p.calls())
+    join_controller(path)
+
+    spec = rebind_spec(p)
+    spec["review_instruction"] = "main の前進後の比較を確認する。"
+    rebound = json.loads(
+        p.cli(
+            "merge-rebind", "--run-id", initial["review_run_id"], "--spec", p.spec(spec)
+        ).stdout
+    )
+    assert rebound["review"]["round"] == 3
+    Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
+        json.dumps({"verdict": "approve", "summary": "新比較を確認", "major": []})
+    )
+    done = json.loads(
+        p.cli(
+            "merge-continue",
+            "--run-id",
+            initial["review_run_id"],
+            "--instruction-file",
+            p.note("新しい比較で続行する。"),
+            "--wait",
+        ).stdout
+    )
     assert done["status"] == "completed"
     assert done["prs"][0]["merge_head"] == fixed_head
-    assert len(calls.read_text().splitlines()) == 2
+    assert len(calls.read_text().splitlines()) == 3
     assert p.state()["issues"]["10"]["state_reason"] == "completed"
 
 
@@ -179,15 +214,16 @@ def test_gate_recovers_retargeted_pr_with_verified_creator(reserved: ParentEnv) 
     (worktree / "fix.txt").write_text("the worker's implementation\n")
     run_git(worktree, "add", "fix.txt")
     run_git(worktree, "commit", "-m", "Implement the worker target")
-    run(p)
+    n = 42
+    head = run_git(worktree, "rev-parse", "HEAD")
+    run(p, MANUAL_PLANNING_FINAL=f"成果PR https://github.com/o/r/pull/{n}\nHEAD {head}")
     worker_run = latest(p)
     registry = store(p)
     with registry.locked():
         # This PR's older progression predates its worker record being linked.
         task = registry.parents["o/r#1"]["tasks"].pop("10")
         registry.save()
-    n = 42
-    pr = p.pr(n, 10, run_git(worktree, "rev-parse", "HEAD"), branch="codex/worker")
+    pr = p.pr(n, 10, head, branch="codex/worker")
     pr["base"]["ref"] = "stacked"
     pr.update(
         mergeable=True,
@@ -349,6 +385,165 @@ def test_review_preflight_collects_readiness_and_planned_closing_errors(
     assert store(p).read_data() == before
 
 
+def test_existing_pr_worker_rejects_a_run_from_another_issue(
+    reserved: ParentEnv,
+) -> None:
+    p = reserved
+    head = run_git(p.repo / ".claude/worktrees/worker", "rev-parse", "HEAD")
+    run(p, MANUAL_PLANNING_FINAL=f"成果PR https://github.com/o/r/pull/42\nHEAD {head}")
+    worker_run = latest(p)
+    p.child("other-work")
+    registry = store(p)
+    with registry.locked():
+        registry.parents["o/r#1"]["tasks"].pop("10")
+        registry.save()
+    # This checkout now has the PR and closing Issue for a different task.
+    pr = p.pr(43, 11, head, branch="codex/worker")
+    remote = p.state()
+    remote["prs"] = [pr]
+    p.save(remote)
+    before = registry.read_data()
+
+    response = manual(
+        p,
+        "record-worker-run",
+        "--child",
+        "11",
+        "--existing-pr",
+        "43",
+        "--run-dir",
+        str(worker_run),
+        ok=False,
+    )
+    assert "saved worker delegation and PR result" in response.stderr
+    assert registry.read_data() == before
+
+    tree = p.repo / ".claude/worktrees/worker"
+    (tree / "later.txt").write_text("work added after the runner ended\n")
+    run_git(tree, "add", "later.txt")
+    run_git(tree, "commit", "-m", "Worktree reused after the recorded turn")
+    remote["prs"] = [
+        p.pr(42, 10, run_git(tree, "rev-parse", "HEAD"), branch="codex/worker")
+    ]
+    p.save(remote)
+    stale = manual(
+        p,
+        "record-worker-run",
+        "--child",
+        "10",
+        "--existing-pr",
+        "42",
+        "--run-dir",
+        str(worker_run),
+        ok=False,
+    )
+    assert "saved worker delegation and PR result" in stale.stderr
+    assert registry.read_data() == before
+
+
+def test_automatic_repair_persists_the_rebound_comparison(
+    parent_env: ParentEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = parent_env
+    tree = p.worktree("repair")
+    (tree / "change.txt").write_text("before the repair\n")
+    run_git(tree, "add", "change.txt")
+    run_git(tree, "commit", "-m", "First reviewed change")
+    original = run_git(tree, "rev-parse", "HEAD")
+    pr = p.pr(42, 10, original, branch="codex/repair")
+    remote = p.state()
+    remote["prs"] = [pr]
+    p.save(remote)
+    for key, value in p.env.items():
+        monkeypatch.setenv(key, value)
+    use_repository(monkeypatch, p.repo)
+    module = import_module("lib.ops_review.progression")
+    live = import_module("lib.ops_review.progression_backend")
+    entry, _ = import_module("parent.snapshot").snapshot(pr)
+    state = module.new_state(
+        {
+            "schema_version": 4,
+            "review_run_id": "parent-1-" + "0" * 32,
+            "repo": "o/r",
+            "parent_issue": 1,
+            "prs": [{**entry, "issues": [10]}],
+        },
+        owner="fixture",
+        generation=1,
+    )
+    state["checkout"] = str(p.repo)
+    target = state["targets"]["42"]
+    target.update(
+        stage="repair_pending", attempts=[{"id": "repair-1"}], rebound_head=original
+    )
+    engine = module.Engine(
+        p.root / "repair-state.json", live.LiveBackend(state, store(p)), state=state
+    )
+    (tree / "change.txt").write_text("after the repair\n")
+    run_git(tree, "commit", "-am", "Fix the reported issue")
+    fixed = pr["head"]["sha"] = run_git(tree, "rev-parse", "HEAD")
+    p.save(remote)
+
+    engine.repaired(target, {"outcome": "repaired", "head_sha": fixed})
+    saved = module.read(engine.path)["targets"]["42"]
+    assert saved["head_sha"] == saved["rebound_head"] == fixed
+    assert saved["merge_base_sha"] == entry["merge_base_sha"]
+    advanced = {**pr, "base": {**pr["base"], "sha": original}}
+    assert "comparison changed" in engine.backend.rebound_comparison_error(
+        saved, advanced
+    )
+
+
+@pytest.mark.parametrize("operation", ["review-request", "merge-knowledge"])
+def test_preflight_and_request_refuse_another_open_branch(
+    reserved: ParentEnv, operation: str
+) -> None:
+    p = reserved
+    fake, calls = fake_reviewer(p)
+    run(p)
+    pr = (
+        pr_with_paths(p, 42, [RECORD])
+        if operation == "merge-knowledge"
+        else p.pr(42, 10)
+    )
+    pr["head"]["ref"] = "codex/worker"
+    pr["labels"] = []
+    if operation == "merge-knowledge":
+        execution_evidence(pr)
+    evidence = (
+        acceptance_evidence(pr) if operation == "merge-knowledge" else "現HEADの証拠"
+    )
+    remote = p.state()
+    remote["prs"] = [pr, p.pr(43, 10, branch="codex/other")]
+    p.save(remote)
+    before = store(p).read_data()
+    evidence_args = ("--evidence-file", p.note(evidence))
+    preview = manual(
+        p,
+        "review-preflight",
+        "--operation",
+        operation,
+        "--prs",
+        "42",
+        *evidence_args,
+        ok=False,
+    )
+    review_options = (
+        (*p.review_flags(), "--instruction", "確認する。", "--agent-exec", str(fake))
+        if operation == "review-request"
+        else ()
+    )
+    actual = manual(
+        p, operation, "--prs", "42", *evidence_args, *review_options, ok=False
+    )
+    reason = "result PR branch differs from delegated branch"
+    assert reason in json.loads(preview.stdout)["errors"]
+    assert reason in actual.stderr
+    assert store(p).read_data() == before
+    assert p.state() == remote
+    assert not calls.read_text()
+
+
 def test_knowledge_preflight_reports_evidence_and_linkage_together(
     parent_env: ParentEnv,
 ) -> None:
@@ -425,3 +620,53 @@ def test_knowledge_rebind_uses_current_acceptance(parent_env: ParentEnv) -> None
     assert done["status"] == "completed"
     assert done["review_run_id"] == initial["review_run_id"]
     assert p.state()["issues"]["10"]["state_reason"] == "completed"
+
+
+def test_knowledge_revocation_during_final_read_prevents_submission(
+    parent_env: ParentEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    p = parent_env
+    prepared(p)
+    remote = p.state()
+    pr = pr_with_paths(p, 100, [RECORD])
+    execution_evidence(pr)
+    successful_run(p, remote, pr)
+    remote["prs"] = [pr]
+    p.save(remote)
+    initial = merge_request(p, pr, AGENT_AUTO_MERGE="0")
+    path = progression_path(p, initial)
+    join_controller(path)
+    spec = rebind_spec(p)
+    spec["knowledge_evidence"] = json.loads(acceptance_evidence(pr))
+    p.cli("merge-rebind", "--run-id", initial["review_run_id"], "--spec", p.spec(spec))
+    state = json.loads(path.read_bytes())
+    for key, value in p.env.items():
+        monkeypatch.setenv(key, value)
+    use_repository(monkeypatch, p.repo)
+    live = import_module("lib.ops_review.progression_backend")
+    backend = live.LiveBackend(state, store(p))
+    ci = backend.knowledge_ci(pr)
+    assert ci["status"] == "success"
+    base_tip = live.knowledge_records.base_tip
+    observations = []
+    intents = []
+
+    def revoke_during_base_read(gh: Any, branch: str) -> str:
+        result = str(base_tip(gh, branch))
+        p.cli(
+            "basis-revoke", "--reason-file", p.note("最終照会中に実行根拠を取り消す。")
+        )
+        observations.append(result)
+        return result
+
+    monkeypatch.setattr(live.knowledge_records, "base_tip", revoke_during_base_read)
+    with pytest.raises(live.MergeHold, match="有効な実行根拠がありません"):
+        backend.merge_knowledge(
+            state,
+            state["targets"]["100"],
+            ci,
+            lambda base, verified: intents.append((base, verified)),
+        )
+    assert len(observations) == 1
+    assert not intents
+    assert not any("repos/o/r/pulls/100/merge" in call for call in p.calls())

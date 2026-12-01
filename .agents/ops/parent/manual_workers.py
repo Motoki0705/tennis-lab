@@ -313,6 +313,56 @@ def record_worker_run(
     }
 
 
+def require_creating_worker_result(
+    session: ParentSession,
+    child: int,
+    pr: int,
+    directory: Path,
+    record: dict[str, Any],
+    head: str,
+) -> None:
+    """Match the original delegated turn and its captured result to this PR."""
+    from worker_logs.reconciliation import worker_paths, worker_row
+
+    repo = session.gh.repo
+    matches = []
+    for path in worker_paths(
+        repo, session.parent, state_dir=session.store.directory, issue=child
+    ):
+        row = worker_row(path, repo)
+        if row["source"].get("run_directory") == str(directory):
+            matches.append(row)
+    reason = "no saved worker delegation and PR result for the current Issue and HEAD"
+    if len(matches) != 1:
+        raise ValueError(reason)
+    source = matches[0]["source"]
+    receipt = matches[0].get("receipt") or {}
+    contract = record["contract"]
+    if (
+        source["parent"] != session.parent
+        or source["issue"] != child
+        or source.get("phase") != "implementing"
+        or source.get("task_id") != contract["task_id"]
+        or source.get("worktree") != contract["cwd"]
+        or source.get("worker_branch") != contract["branch"]
+        or source.get("prompt_sha256") != record.get("prompt_sha256")
+        or receipt.get("record") != record
+        or receipt.get("head_at_finish") != head
+    ):
+        raise ValueError(reason)
+    final = (directory / "final.md").read_bytes().decode("utf-8")
+    pr_url = re.escape(f"https://github.com/{repo}/pull/{pr}")
+    # Require an explicit PR and full HEAD in the saved result, as the log
+    # receipt may have been recovered after the worktree was reused.
+    if (
+        final != receipt.get("final")
+        or hashlib.sha256(final.encode()).hexdigest() != receipt.get("final_sha256")
+        or not re.search(rf"(?<![\w/]){pr_url}(?![\w/-])", final, re.I)
+        or not re.search(rf"(?<![a-f0-9]){head}(?![a-f0-9])", final)
+    ):
+        raise ValueError(reason)
+
+
 def record_existing_pr_worker(
     session: ParentSession, child: int, number: int, directory: Path
 ) -> dict[str, Any]:
@@ -400,6 +450,7 @@ def record_existing_pr_worker(
             != worker_preflight.runtime_binding(record)["session_id"]
         ):
             raise ValueError("creating worker run is not the current saved session")
+        require_creating_worker_result(session, child, number, path, record, head)
         base = git("merge-base", pr["base"]["sha"], head, cwd=tree).decode().strip()
         task = {
             **previous,

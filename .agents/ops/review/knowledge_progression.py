@@ -155,74 +155,117 @@ def inspect_pr(
     }, list(dict.fromkeys(errors))
 
 
-def transfer_parked(session: ParentSession, entries: list[dict[str, Any]]) -> None:
-    """Retire reservations for parked targets that now require formal review."""
+def transfer_plan(
+    session: ParentSession,
+    entries: list[dict[str, Any]],
+    locks: ExitStack,
+    *,
+    read_only: bool,
+) -> tuple[list[tuple[Path, dict[str, Any], list[str]]], list[str]]:
+    """Observe every transfer prerequisite without changing any progression."""
     selected = {str(entry["number"]): entry for entry in entries}
-    transfers = {
-        state["id"]: active
+    candidates = sorted(
+        state["id"]
         for state in knowledge_states(session.store, session.row)
-        if (
-            active := [
-                n
-                for n, target in state["targets"].items()
-                if n in selected and target["stage"] != "transferred"
-            ]
+        if any(
+            n in selected and target["stage"] != "transferred"
+            for n, target in state["targets"].items()
         )
-    }
-    if not transfers:
-        return
+    )
+    if not candidates:
+        return [], []
     repo = session.gh.repo
-    gh = session.gh.detached()
-    states = {}
-    with ExitStack() as locks:
-        # Match controller startup order. All acquisitions are nonblocking.
-        for identifier in sorted(transfers):
+    errors = []
+    plan = []
+    # Match controller startup order. All acquisitions are nonblocking.
+    for identifier in candidates:
+        try:
             path = state_path(session.store, identifier)
-            locks.enter_context(controller_lock(path))
-            states[identifier] = read(path)
-        for identifier, numbers in transfers.items():
-            for n in numbers:
-                target = states[identifier]["targets"][n]
+            locks.enter_context(controller_lock(path, read_only=read_only))
+            state = read(path)
+            plan.append(
+                (
+                    path,
+                    state,
+                    [
+                        n
+                        for n, target in state["targets"].items()
+                        if n in selected and target["stage"] != "transferred"
+                    ],
+                )
+            )
+        except INSPECTION_ERRORS as exc:
+            errors.append(str(exc))
+    ready = []
+    for _, state, numbers in plan:
+        for n in numbers:
+            target = state["targets"][n]
+            try:
                 receipt = locks.enter_context(
-                    pr_lease(session.store.directory, repo, int(n))
+                    pr_lease(session.store.directory, repo, int(n), read_only=read_only)
                 )
                 if (
                     target["stage"] != "parent_wait"
                     or target.get("resume_stage") not in PRE_MERGE_STAGES
                     or {"merge_head", "merge_base", "merge_error", "merge_commit"}
                     & target.keys()
-                    or (receipt.exists() and read(receipt)["progression"] != identifier)
+                    or (
+                        receipt.exists() and read(receipt)["progression"] != state["id"]
+                    )
                 ):
                     raise ValueError(
                         f"PR #{n}: only a parked knowledge merge with no merge intent "
                         "can transfer to formal review"
                     )
-        with session.gh.io_scope():
-            for identifier, numbers in transfers.items():
-                for n in numbers:
-                    pr = object_value(gh.get(f"repos/{repo}/pulls/{n}"))
-                    target = states[identifier]["targets"][n]
-                    if (
-                        pr.get("number") != int(n)
-                        or pr.get("state") != "open"
-                        or pr.get("merged") is not False
-                        or pr.get("merged_at") is not None
-                        or pr["head"]["ref"] != target["branch"]
-                        or pr["head"]["sha"] != selected[n]["head_sha"]
-                        or pr["base"]["ref"] != target["base_ref"]
-                        or not set(selected[n]["issues"])
-                        <= closing_issues(pr.get("body") or "", repo)
-                    ):
-                        raise ValueError(
-                            f"PR #{n}: open unmerged PR changed during transfer"
-                        )
-                    scope, _ = knowledge_records.assess(repo_root(), repo, pr)
-                    if scope.records_only:
-                        raise ValueError(
-                            f"PR #{n}: knowledge records only; continue its dedicated merge"
-                        )
-        for identifier, numbers in transfers.items():
-            state = states[identifier]
+                ready.append((n, target))
+            except INSPECTION_ERRORS as exc:
+                errors.append(str(exc))
+    if not ready:
+        return plan, list(dict.fromkeys(errors))
+    gh = session.gh.detached()
+    with session.gh.io_scope():
+        for n, target in ready:
+            try:
+                pr = object_value(gh.get(f"repos/{repo}/pulls/{n}"))
+                if (
+                    pr.get("number") != int(n)
+                    or pr.get("state") != "open"
+                    or pr.get("merged") is not False
+                    or pr.get("merged_at") is not None
+                    or pr["head"]["ref"] != target["branch"]
+                    or pr["head"]["sha"] != selected[n]["head_sha"]
+                    or pr["base"]["ref"] != target["base_ref"]
+                    or not set(selected[n]["issues"])
+                    <= closing_issues(pr.get("body") or "", repo)
+                ):
+                    raise ValueError(
+                        f"PR #{n}: open unmerged PR changed during transfer"
+                    )
+                scope, _ = knowledge_records.assess(repo_root(), repo, pr)
+                if scope.records_only:
+                    raise ValueError(
+                        f"PR #{n}: knowledge records only; continue its dedicated merge"
+                    )
+            except INSPECTION_ERRORS as exc:
+                errors.append(str(exc))
+    return plan, list(dict.fromkeys(errors))
+
+
+def transfer_blockers(
+    session: ParentSession, entries: list[dict[str, Any]]
+) -> list[str]:
+    with ExitStack() as locks:
+        _, errors = transfer_plan(session, entries, locks, read_only=True)
+    return errors
+
+
+def transfer_parked(session: ParentSession, entries: list[dict[str, Any]]) -> None:
+    """Retire reservations only after rechecking the plan under actual leases."""
+    with ExitStack() as locks:
+        plan, errors = transfer_plan(session, entries, locks, read_only=False)
+        if errors:
+            raise ValueError("\n".join(errors))
+        for path, state, numbers in plan:
             for n in numbers:
                 target = state["targets"][n]
                 target.pop("resume_stage")
@@ -234,7 +277,8 @@ def transfer_parked(session: ParentSession, entries: list[dict[str, Any]]) -> No
                 state["status"] = "transferred"
             elif stages <= {"completed", "transferred"}:
                 state["status"] = "completed"
-            save(state_path(session.store, identifier), state)
+            if numbers:
+                save(path, state)
 
 
 def register(
@@ -264,9 +308,9 @@ def register(
         entries.append({**entry, "dependencies": [{"issue": d} for d in deps]})
     closing_targets = sorted({n for entry in entries for n in entry["issues"]})
     if closing_targets:
+        session.record_results(closing_targets, evidence)
         for child in closing_targets:
             runner_ended(session, child)
-        session.record_results(closing_targets, evidence)
     if authorization(session) != auth:
         raise ValueError(
             "knowledge merge execution authority changed during registration"

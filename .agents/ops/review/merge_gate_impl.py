@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import math
-import os
 import subprocess
 import sys
 import time
@@ -28,7 +26,6 @@ from lib.ops_review.progression import (
     save,
 )
 from lib.review_settings import run_id
-from parent import metrics
 from parent.execution import authorization, requirement_body
 from parent.policy import closing_issues, dependencies, digest, nonempty, object_value
 from parent.session import ParentSession
@@ -46,20 +43,21 @@ def state_path(store: Store, identifier: str) -> Path:
 
 
 @contextmanager
-def controller_lock(path: Path) -> Iterator[None]:
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with path.with_suffix(".lock").open("a") as lock:
-        os.chmod(lock.name, 0o600)
+def controller_lock(path: Path, *, read_only: bool = False) -> Iterator[None]:
+    from lib.ops_review.review_locks import exclusive_lock
+
+    with ExitStack() as locks:
         try:
-            metrics.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB, kind="controller")
+            locks.enter_context(
+                exclusive_lock(
+                    path.with_suffix(".lock"), kind="controller", read_only=read_only
+                )
+            )
         except BlockingIOError as exc:
             raise ControllerRunning(
                 "automatic progression controller is already running"
             ) from exc
-        try:
-            yield
-        finally:
-            metrics.closed(lock)
+        yield
 
 
 def knowledge_states(store: Store, row: dict[str, Any]) -> Iterator[dict[str, Any]]:
@@ -241,6 +239,7 @@ def register(
                 worker["progression_id"],
                 child=worker["child"],
                 pr=entry["number"],
+                review_run_id=identifier,
             )
     transfer_parked(session, entries)
     # Network reads released the registry lock. Recheck all owners immediately
