@@ -10,6 +10,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from probes import LABEL, REMOTE_SCRIPTS, RUN_ID, TERMINAL, host_root, run_text
@@ -92,20 +93,17 @@ def branch_at(checkout, commit, requested):
 def seed_drive(root, record, status):
     synced = utc_now()
     published = dict(status, record_synced_at=synced)
-    snapshot = record / ".submitted.json"
-    write_json(snapshot, published)
     destination = drive_uri(status["drive_record"])
     try:
-        for source, name in ((record / "command.sh", "command.sh"), (snapshot, "status.json")):
-            if run_text(rclone_args(root, "copyto", "--checksum", str(source), destination + "/" + name),
-                        timeout=8).returncode:
+        with tempfile.TemporaryDirectory(dir=str(record.parent), prefix=".submit-") as stage:
+            shutil.copyfile(str(record / "command.sh"), str(Path(stage) / "command.sh"))
+            write_json(Path(stage) / "status.json", published)
+            if run_text(rclone_args(root, "copy", "--checksum", stage, destination), timeout=12).returncode:
                 raise ValueError("Drive upload failed")
     except (OSError, ValueError, subprocess.TimeoutExpired):
         status["warnings"].append("submitted_record_not_saved")
     else:
         status["record_synced_at"] = synced
-    finally:
-        snapshot.unlink()
 
 
 def submit(root, args):

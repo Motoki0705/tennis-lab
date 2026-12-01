@@ -74,11 +74,16 @@ elif name == "ssh":
             sys.exit(255)
         os.execv(sys.executable, [sys.executable, *shlex.split(args[-1])[1:]])
 elif name == "rclone":
-    commands = {"copy", "copyto", "cat", "lsf", "check", "deletefile"}
+    commands = {"copy", "copyto", "cat", "lsf", "lsjson", "check", "deletefile"}
     operation = next(arg for arg in args if arg in commands)
     vals = [arg for arg in args[args.index(operation) + 1:] if arg not in {"--checksum", "--one-way"}]
 
     def path(uri):
+        if "--drive-root-folder-id" in args:
+            assert args[args.index("--drive-root-folder-id") + 1] == records[0].parents[1].name
+            assert uri.startswith("gdrive:")
+            remote = json.loads(records[0].read_text())["drive_record"]
+            return test / "drive" / remote / uri.split(":", 1)[1]
         assert uri.startswith("gdrive:tennis_lab/")
         return test / "drive" / uri.split("/", 1)[1]
 
@@ -113,6 +118,9 @@ elif name == "rclone":
         folder = path(vals[0])
         for item in sorted(folder.glob("*/*/status.json")):
             print(item.relative_to(folder))
+    elif operation == "lsjson":
+        print(json.dumps([{"Name": item.name, "ID": item.name} for item in path(vals[-1]).iterdir()
+                          if item.is_dir()]))
     elif operation == "check":
         expected = Path(vals[0])
         actual = path(vals[1])

@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 from contextlib import ExitStack, suppress
 from pathlib import Path
 
@@ -91,6 +92,7 @@ class Job:
         self.watch_failure = None
         self.watch = None
         self.drive_failed_since = None
+        self.drive_folder_id = None
 
     def cancel(self, signum, _frame):
         if self.cancellation is None:
@@ -147,7 +149,7 @@ class Job:
             command = rclone_args(self.root, *args)
         except (OSError, ValueError) as exc:
             raise CommandFailed("Drive configuration unavailable") from exc
-        self._checked_command(command, **kwargs)
+        return self._checked_command(command, **kwargs)
 
     def _log(self, message):
         with (self.record / "job.log").open("a", encoding="utf-8") as handle:
@@ -174,6 +176,11 @@ class Job:
     def _publish(self, status, *, deadline, watching=False, finalizing=False, small=False):
         """Commit the Drive status only after its record files have been uploaded."""
         remote = drive_uri(status["drive_record"])
+        flags = []
+        if self.drive_folder_id:
+            remote = DRIVE_ROOT.split(":", 1)[0] + ":"
+            flags = ["--drive-root-folder-id", self.drive_folder_id]
+        status_uri = remote + ("" if remote.endswith(":") else "/") + "status.json"
         options = dict(deadline=deadline, watching=watching, finalizing=finalizing)
         with tempfile.TemporaryDirectory(dir=str(self.run), prefix=".publish-") as scratch:
             stage = Path(scratch)
@@ -197,10 +204,29 @@ class Job:
                                 raise CommandFailed("log changed during snapshot")
                             target.write(chunk)
                             remaining -= len(chunk)
-            self._drive("copy", "--checksum", str(stage), remote, **options)
+            self._drive(*flags, "copy", "--checksum", str(stage), remote, **options)
             path = stage / "status.json"
             write_json(path, status)
-            self._drive("copyto", "--checksum", str(path), remote + "/status.json", **options)
+            self._drive(*flags, "copyto", "--checksum", str(path), status_uri, **options)
+
+    def _bind_drive_folder(self):
+        # Resolve the Drive ID once so cancellation need not traverse the remote
+        # directory hierarchy twice within LSF's signal deadline.
+        parent, name = self.status["drive_record"].rsplit("/", 1)
+        try:
+            result = self._drive(
+                "lsjson", "--dirs-only", "--no-modtime", "--no-mimetype", drive_uri(parent),
+                deadline=time.monotonic() + 15,
+            )
+            matches = [entry for entry in json.loads(result.decode()) if entry["Name"] == name]
+        except (CommandFailed, KeyError, TypeError, ValueError):
+            matches = []
+        if len(matches) > 1:
+            raise JobFailure("drive_record_ambiguous")
+        if matches and matches[0].get("ID"):
+            self.drive_folder_id = matches[0]["ID"]
+        else:
+            self._warn("drive_record_folder_id_unavailable")
 
     def _query_gpu(self, *, watching=False):
         return gpu_sample(lambda args: self._checked_command(
@@ -338,14 +364,19 @@ class Job:
         self.env["RCLONE_CONFIG"] = str(Path.home() / DRIVE_CONFIG)
 
     def _stage_inputs(self):
-        user_tmp = TEMP_ROOT / user_name()
-        user_tmp.mkdir(mode=0o700, exist_ok=True)
-        require_private_root(user_tmp)
-        scratch = user_tmp / self.run.name
-        scratch.mkdir(mode=0o700)
-        self.scratch = scratch
-        inputs = scratch / "inputs"
-        inputs.mkdir()
+        try:
+            user_tmp = TEMP_ROOT.resolve() / user_name()
+            user_tmp.mkdir(mode=0o700, exist_ok=True)
+            info = user_tmp.lstat()
+            if user_tmp.is_symlink() or info.st_uid != os.getuid() or info.st_mode & 0o022:
+                raise JobFailure("scratch_unavailable")
+            scratch = user_tmp / self.run.name
+            scratch.mkdir(mode=0o700)
+            self.scratch = scratch
+            inputs = scratch / "inputs"
+            inputs.mkdir()
+        except OSError as exc:
+            raise JobFailure("scratch_unavailable") from exc
         drive_skill = self.source / DRIVE_SKILL
         python = str(self.root / "venv/bin/python")
         for item in self.status["inputs"]:
@@ -408,6 +439,7 @@ class Job:
         except CommandFailed as exc:
             raise JobFailure("drive_unwritable") from exc
         self.status["record_synced_at"] = snapshot["record_synced_at"]
+        self._bind_drive_folder()
         self.wake_watch.clear()
         self.watch = threading.Thread(target=self._watch_record, daemon=True)
         self.watch.start()
@@ -491,7 +523,8 @@ class Job:
             except BlockingIOError:
                 state, reason, code = "failed", "environment_busy", 1
             except (OSError, ValueError) as exc:
-                print(f"meiji-ia run data error: {type(exc).__name__}", file=sys.stderr)
+                operation = traceback.extract_tb(exc.__traceback__)[-1].name
+                print(f"meiji-ia run data error in {operation}: {type(exc).__name__}", file=sys.stderr)
                 state, reason, code = "failed", "run_storage_error", 1
             finally:
                 self.stop_watch.set()
