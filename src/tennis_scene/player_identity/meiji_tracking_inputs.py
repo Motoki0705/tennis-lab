@@ -26,6 +26,8 @@ V5_MANIFEST_SHA256 = "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0
 V5_SUMS_SHA256 = "d9a1d0ce37955b811ee4550d9f4839bd0007ae891faba60a6653df98a8fa6e0b"
 TRACKING_CONFIG = TrackingConfig(players_per_side=2)
 SCENE_INPUTS_NODE = "multiview_scene_inputs"
+AUTO_LINK_INPUTS_FILE = "auto_link_inputs.json"
+COMPARISON_FILE = "identity_comparison.json"
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,7 @@ class MeijiTrackingClip:
     inputs_descriptor: dict[str, Any]
     observations: StoreReader
     start_sec: float
+    input_roots: tuple[Path, Path]
 
     @property
     def pins(self) -> dict[str, Any]:
@@ -45,6 +48,7 @@ class MeijiTrackingClip:
 def load_meiji_tracking_clips(
     v5: Path, observations_videos: Path
 ) -> tuple[MeijiTrackingClip, ...]:
+    v5, observations_videos = v5.resolve(), observations_videos.resolve()
     manifest = read_pinned_json(v5 / "manifest.json", V5_MANIFEST_SHA256)
     if dual_sha256(v5 / "SHA256SUMS") != V5_SUMS_SHA256:
         raise ValueError("SHA256SUMS differs from the fixed multiview-v5 inventory")
@@ -99,7 +103,13 @@ def load_meiji_tracking_clips(
             )
         clips.append(
             MeijiTrackingClip(
-                row, source, scene, inputs, observations, metadata["global_start_sec"]
+                row,
+                source,
+                scene,
+                inputs,
+                observations,
+                metadata["global_start_sec"],
+                (v5, observations_videos),
             )
         )
     return tuple(clips)
@@ -189,3 +199,13 @@ def read_tracking_manifest(path: Path) -> dict[str, ArtifactRef]:
             "T2 tracking manifest or content digest disagrees with its clip references"
         )
     return refs
+
+
+def separate_identity_output(output: Path, *inputs: Path) -> Path:
+    """Resolve an output directory without touching any input path."""
+    destination = output.resolve()
+    for origin in inputs:
+        origin = origin.resolve()
+        if destination.is_relative_to(origin) or origin.is_relative_to(destination):
+            raise ValueError("Output must be separate from each input store")
+    return destination

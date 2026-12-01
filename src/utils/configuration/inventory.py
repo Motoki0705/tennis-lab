@@ -969,7 +969,7 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         "main",
         domain="tennis_scene",
         executable_module=True,
-        optional_policy="input paths are required by subcommand; visual review is an explicit optional file",
+        optional_policy="input paths are required by subcommand; release manifest is required outside staging",
     ),
     _non_hydra_boundary(
         "src.tennis_scene.player_motion_refinement.__main__",

@@ -12,18 +12,17 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 from src.tennis_scene.ball_events.meiji_benchmark import CLIP_IDS, V4_MANIFEST_SHA256
-from src.tennis_scene.player_identity.meiji_benchmark import (
-    GROUND_TRUTH_SHA256,
-    IDENTITY_SCOPE,
-)
-from src.tennis_scene.player_identity.meiji_tracking_inputs import V5_MANIFEST_SHA256
+from src.tennis_scene.player_identity.meiji_benchmark import IDENTITY_SCOPE
 from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
+from src.tennis_scene.player_identity.tracking_sidecars import (
+    annotation_tracking_pins,
+    input_tracking_pins,
+    read_auto_link_inputs,
+    read_reviewed_annotation,
+)
 from src.tennis_scene.player_identity_schema import (
     PLAYER_IDENTITY_STATUSES,
     PlayerIdentityRow,
-    validate_identity_digest,
-    validate_identity_link_fields,
-    validate_identity_registry_fields,
     validate_player_identity_rows,
 )
 from src.utils.checksum import dual_sha256
@@ -116,31 +115,33 @@ def compare_link_rows(
 
 
 def compare_tracking_sidecars(
-    gt_document: dict[str, Any],
+    annotation: Path,
     auto: PlayerIdentitySidecars,
+    inputs_path: Path,
     historical_run: Path,
+    *,
+    annotation_sha256: str,
+    visual_review_sha256: str,
 ) -> dict[str, Any]:
     """Report all-clip accuracy and the archived #2746 split metrics."""
-    tracking_sha256 = gt_document.get("tracking_sha256")
-    validate_identity_digest(tracking_sha256, location="tracking_sha256")
-    registry = validate_identity_registry_fields(gt_document, location="tracking GT")
-    validate_identity_link_fields(gt_document, location="tracking GT")
+    gt_document = read_reviewed_annotation(
+        annotation, annotation_sha256, visual_review_sha256=visual_review_sha256
+    )
+    inputs = read_auto_link_inputs(inputs_path, auto)
+    tracking_sha256 = gt_document["tracking_sha256"]
     if (
-        gt_document["schema_version"] != 2
-        or gt_document["benchmark_version"] != "multiview-v6"
-        or gt_document["base_manifest_sha256"] != V5_MANIFEST_SHA256
-        or gt_document["reid_model_independence"] is not True
-        or gt_document["source"] != "annotation"
-        or gt_document["annotation_sha256"] != GROUND_TRUTH_SHA256
-        or gt_document["identity_scope"] != IDENTITY_SCOPE
-        or auto.links["source"] != "auto_link"
-        or auto.links["identity_scope"] != IDENTITY_SCOPE
-        or auto.links.get("tracking_sha256") != tracking_sha256
+        auto.links["identity_scope"] != IDENTITY_SCOPE
+        or inputs["tracking_sha256"] != tracking_sha256
+        or inputs["annotation_file_sha256"] != annotation_sha256
+        or inputs["visual_review_sha256"] != visual_review_sha256
+        or inputs["review_bundle_sha256"] != gt_document["review_bundle_sha256"]
+        or input_tracking_pins(inputs) != annotation_tracking_pins(gt_document)
     ):
         raise ValueError(
             "Expected annotation and auto-link documents for the same T2 input"
         )
     gt = {}
+    registry = gt_document["registry_ids"]
     for clip in gt_document["clips"].values():
         clip_id = clip["clip_id"]
         if clip_id in gt:
@@ -195,6 +196,8 @@ def compare_tracking_sidecars(
     return {
         "schema_version": 1,
         "tracking_sha256": tracking_sha256,
+        "visual_review_sha256": visual_review_sha256,
+        "review_bundle_sha256": gt_document["review_bundle_sha256"],
         "all_clips": compare_link_rows(gt, auto.per_clip),
         "historical_comparison": {
             "notes": (

@@ -7,24 +7,26 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
-from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.player_identity.export import LINKS_FILE, REGISTRY_FILE
 from src.tennis_scene.player_identity.meiji_benchmark import GROUND_TRUTH_PATH
 from src.tennis_scene.player_identity.meiji_tracking_identity import (
-    AUTO_LINK_INPUTS_FILE,
     build_tracking_annotations,
     build_tracking_auto_links,
 )
 from src.tennis_scene.player_identity.meiji_tracking_inputs import (
+    AUTO_LINK_INPUTS_FILE,
+    COMPARISON_FILE,
     load_meiji_tracking_clips,
     read_tracking_manifest,
     regenerate_tracking,
+    separate_identity_output,
     tracking_manifest,
 )
 from src.tennis_scene.player_identity.sidecars import load_player_identity_sidecars
 from src.tennis_scene.player_identity.tracking_evaluation import (
     compare_tracking_sidecars,
 )
+from src.tennis_scene.player_identity.visual_review import VisualReviewInput
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import (
     BoundaryPathField,
@@ -35,12 +37,10 @@ from src.utils.configuration import (
     PathRole,
     RuntimePathRoots,
 )
-from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
 TRACKING_MANIFEST_FILE = "tracking_manifest.json"
-COMPARISON_FILE = "identity_comparison.json"
 PATH_BOUNDARY = NonHydraPathBoundary(
     name="tennis_scene.meiji_tracking_identity",
     fields=(
@@ -124,6 +124,24 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             required=False,
         ),
         BoundaryPathField(
+            "review_bundle",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "release_manifest",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
             "annotation",
             PathRole.ARTIFACT,
             PathDirection.INPUT,
@@ -154,39 +172,34 @@ PATH_BOUNDARY = NonHydraPathBoundary(
 )
 
 
-def _require_separate_output(output: Path, *inputs: Path) -> None:
-    destination = output.resolve()
-    for origin in inputs:
-        origin = origin.resolve()
-        if destination.is_relative_to(origin) or origin.is_relative_to(destination):
-            raise ValueError("Output must be separate from each input store")
-
-
-def _compare(annotation: Path, auto: Path, historical_run: Path, output: Path) -> None:
+def _compare(
+    annotation: Path,
+    auto: Path,
+    historical_run: Path,
+    output: Path,
+    *,
+    annotation_sha256: str,
+    visual_review_sha256: str,
+) -> None:
     registry, links = auto / REGISTRY_FILE, auto / LINKS_FILE
     registry_sha, links_sha = dual_sha256(registry), dual_sha256(links)
     sidecars = load_player_identity_sidecars(
         registry, links, registry_sha256=registry_sha, links_sha256=links_sha
     )
-    input_evidence = json.loads((auto / AUTO_LINK_INPUTS_FILE).read_bytes())
-    if document_digest(input_evidence) != sidecars.links.get("identity_inputs_sha256"):
-        raise ValueError("Auto-link input evidence disagrees with the pinned links")
-    gt_sha = dual_sha256(annotation)
-    truth = read_pinned_json(annotation, gt_sha)
-    if input_evidence["tracking_sha256"] != truth["tracking_sha256"] or {
-        clip["clip_id"]: clip["tracking_sha256"] for clip in truth["clips"].values()
-    } != {
-        key: evidence["tracking_sha256"]
-        for key, evidence in input_evidence["clips"].items()
-    }:
-        raise ValueError("Auto-link and annotation use different clip tracking inputs")
-    report = compare_tracking_sidecars(truth, sidecars, historical_run)
+    report = compare_tracking_sidecars(
+        annotation,
+        sidecars,
+        auto / AUTO_LINK_INPUTS_FILE,
+        historical_run,
+        annotation_sha256=annotation_sha256,
+        visual_review_sha256=visual_review_sha256,
+    )
     output_path = output / COMPARISON_FILE
     write_json_atomic(
         output_path,
         {
             **report,
-            "annotation_file_sha256": gt_sha,
+            "annotation_file_sha256": annotation_sha256,
             "auto_links_sha256": links_sha,
         },
     )
@@ -214,7 +227,11 @@ def main(argv: list[str] | None = None) -> None:
     compare = subparsers.add_parser(
         "compare", help="Evaluate T2 auto-links and compare with #2746"
     )
-    compare.add_argument("--annotation", required=True, type=Path)
+    for phase in (link, compare):
+        phase.add_argument("--annotation", required=True, type=Path)
+        phase.add_argument("--annotation-sha256", required=True)
+    for phase in (annotate, link, compare):
+        phase.add_argument("--visual-review-sha256", required=True)
     compare.add_argument("--auto", required=True, type=Path)
     compare.add_argument(
         "--historical-run", type=Path, default=GROUND_TRUTH_PATH.parent
@@ -231,6 +248,7 @@ def main(argv: list[str] | None = None) -> None:
     link_binding.add_argument(
         "--base-manifest-sha256", help="Bind sidecars to the final release manifest"
     )
+    link.add_argument("--release-manifest", type=Path)
     link_binding.add_argument(
         "--staging",
         action="store_true",
@@ -239,8 +257,14 @@ def main(argv: list[str] | None = None) -> None:
     annotate.add_argument("--v4", required=True, type=Path)
     annotate.add_argument("--old-tracking", required=True, type=Path)
     annotate.add_argument("--source-gt", type=Path, default=GROUND_TRUTH_PATH)
-    annotate.add_argument("--visual-review", type=Path)
+    annotate.add_argument("--visual-review", required=True, type=Path)
+    annotate.add_argument("--review-bundle", required=True, type=Path)
+    annotate.add_argument("--review-bundle-sha256", required=True)
     args = parser.parse_args(argv)
+    if args.phase == "link" and (args.release_manifest is None) != args.staging:
+        parser.error(
+            "Release binding requires --release-manifest and --base-manifest-sha256"
+        )
     requested = {
         name: value.expanduser().resolve()
         for name, value in vars(args).items()
@@ -259,9 +283,8 @@ def main(argv: list[str] | None = None) -> None:
         requested, resolver=PathResolver(roots), independent_artifact_inputs=True
     )
     paths = {entry.field.name: entry.path for entry in validated.entries}
-    output = paths["output"]
-    _require_separate_output(
-        output,
+    output = separate_identity_output(
+        paths["output"],
         *(
             entry.path
             for entry in validated.entries
@@ -270,7 +293,14 @@ def main(argv: list[str] | None = None) -> None:
     )
 
     if args.phase == "compare":
-        _compare(paths["annotation"], paths["auto"], paths["historical_run"], output)
+        _compare(
+            paths["annotation"],
+            paths["auto"],
+            paths["historical_run"],
+            output,
+            annotation_sha256=args.annotation_sha256,
+            visual_review_sha256=args.visual_review_sha256,
+        )
         return
 
     clips = load_meiji_tracking_clips(paths["v5"], paths["observations"])
@@ -284,7 +314,14 @@ def main(argv: list[str] | None = None) -> None:
     tracking = paths["tracking"]
     refs = read_tracking_manifest(tracking / TRACKING_MANIFEST_FILE)
     if args.phase == "link":
-        auto = build_tracking_auto_links(clips, tracking, refs)
+        auto = build_tracking_auto_links(
+            clips,
+            tracking,
+            refs,
+            annotation=paths["annotation"],
+            annotation_sha256=args.annotation_sha256,
+            visual_review_sha256=args.visual_review_sha256,
+        )
         digests = auto.write(
             output,
             base_manifest_sha256=(
@@ -292,6 +329,7 @@ def main(argv: list[str] | None = None) -> None:
                 if args.staging
                 else args.base_manifest_sha256
             ),
+            release_manifest=paths.get("release_manifest"),
         )
         print(
             json.dumps(
@@ -304,7 +342,6 @@ def main(argv: list[str] | None = None) -> None:
         )
         return
 
-    visual_path = paths.get("visual_review")
     annotations = build_tracking_annotations(
         clips,
         tracking,
@@ -313,9 +350,12 @@ def main(argv: list[str] | None = None) -> None:
         v5=paths["v5"],
         old_tracking=paths["old_tracking"],
         source_gt=paths["source_gt"],
-        visual_review=None
-        if visual_path is None
-        else json.loads(visual_path.read_bytes()),
+        visual_review=VisualReviewInput(
+            paths["visual_review"],
+            args.visual_review_sha256,
+            paths["review_bundle"],
+            args.review_bundle_sha256,
+        ),
     )
     annotation_digests = annotations.write(output)
     summary = {

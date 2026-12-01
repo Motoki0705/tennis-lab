@@ -31,20 +31,33 @@ from src.tennis_scene.player_identity.meiji_benchmark import (
     _ground_truth,
 )
 from src.tennis_scene.player_identity.meiji_tracking_inputs import (
+    AUTO_LINK_INPUTS_FILE,
     SCENE_INPUTS_NODE,
     V5_MANIFEST_SHA256,
     MeijiTrackingClip,
+    separate_identity_output,
     tracking_from_ref,
     tracking_manifest,
 )
 from src.tennis_scene.player_identity.remap_tracking import (
     SelectedTrackRows,
-    VisualReview,
     remap_clip,
+)
+from src.tennis_scene.player_identity.tracking_sidecars import (
+    annotation_tracking_pins,
+    input_tracking_pins,
+    read_reviewed_annotation,
+    tracking_pins,
+    validate_release_tracking,
+)
+from src.tennis_scene.player_identity.visual_review import (
+    VisualReviewInput,
+    read_visual_review,
 )
 from src.tennis_scene.player_identity_schema import (
     PLAYER_IDENTITY_STATUSES,
     PlayerIdentityRow,
+    validate_identity_digest,
     validate_player_identity_rows,
 )
 from src.tennis_scene.visualization.review.store import StoreReader
@@ -55,16 +68,21 @@ from src.utils.io import write_json_atomic
 ANNOTATION_METHOD = "source_rows_remap_of_independent_4view_gt"
 ANNOTATION_FILE = "gt_cross_clip.json"
 AUDIT_FILE = "gt_tracking_audit.json"
-AUTO_LINK_INPUTS_FILE = "auto_link_inputs.json"
 
 
 @dataclass(frozen=True)
 class TrackingAnnotations:
     document: dict[str, Any]
     audit: dict[str, Any]
+    input_paths: tuple[Path, ...]
 
     def write(self, directory: Path) -> dict[str, str]:
         """Write the annotation and audit and return their exact file digests."""
+        directory = separate_identity_output(directory, *self.input_paths)
+        for field in ("visual_review_sha256", "review_bundle_sha256"):
+            validate_identity_digest(
+                self.document.get(field), location=f"annotation {field}"
+            )
         audit_path, annotation_path = (
             directory / AUDIT_FILE,
             directory / ANNOTATION_FILE,
@@ -82,21 +100,40 @@ class TrackingAutoLinks:
     result: LinkingResult
     config: PlayerIdentityLinkingConfig
     inputs: dict[str, Any]
+    input_paths: tuple[Path, ...]
 
     def write(
-        self, directory: Path, *, base_manifest_sha256: str
+        self,
+        directory: Path,
+        *,
+        base_manifest_sha256: str,
+        release_manifest: Path | None = None,
     ) -> IdentitySidecarDigests:
-        """Stage standard sidecars against a caller-supplied manifest digest."""
-        digests = write_identity_outputs(
+        """Stage links or bind them to the verified tracking inputs of a release."""
+        directory = separate_identity_output(
+            directory,
+            *self.input_paths,
+            *((release_manifest.parent,) if release_manifest is not None else ()),
+        )
+        if release_manifest is not None:
+            validate_release_tracking(
+                release_manifest,
+                base_manifest_sha256,
+                input_tracking_pins(self.inputs),
+                annotation_sha256=self.inputs["annotation_file_sha256"],
+            )
+        elif base_manifest_sha256 != self.inputs["tracking_sha256"]:
+            raise ValueError("Release-bound auto-links require the pinned V6 manifest")
+        inputs_path = directory / AUTO_LINK_INPUTS_FILE
+        write_json_atomic(inputs_path, self.inputs)
+        return write_identity_outputs(
             directory,
             self.result,
             self.config,
             base_manifest_sha256=base_manifest_sha256,
             tracking_sha256=self.inputs["tracking_sha256"],
-            identity_inputs_sha256=document_digest(self.inputs),
+            identity_inputs_sha256=dual_sha256(inputs_path),
         )
-        write_json_atomic(directory / AUTO_LINK_INPUTS_FILE, self.inputs)
-        return digests
 
 
 def _v4_rows(v4: Path) -> dict[str, Any]:
@@ -167,26 +204,6 @@ def _legacy_selected(
     return old
 
 
-def _reviews(
-    document: dict[str, Any] | None, tracking_sha256: str
-) -> dict[str, tuple[VisualReview, ...]]:
-    if document is None:
-        return {}
-    if (
-        document["schema_version"] != 1
-        or document["tracking_sha256"] != tracking_sha256
-        or document["method"] != "independent_4view_visual_gt"
-        or not set(document["clips"]) <= set(CLIP_IDS)
-    ):
-        raise ValueError(
-            "Visual review does not identify the current T2 tracking inventory"
-        )
-    return {
-        clip: tuple(VisualReview(**item) for item in items)
-        for clip, items in document["clips"].items()
-    }
-
-
 def build_tracking_annotations(
     clips: tuple[MeijiTrackingClip, ...],
     tracking_root: Path,
@@ -196,13 +213,19 @@ def build_tracking_annotations(
     v5: Path,
     old_tracking: Path,
     source_gt: Path,
-    visual_review: dict[str, Any] | None = None,
+    visual_review: VisualReviewInput | None = None,
 ) -> TrackingAnnotations:
     """Bind annotation rows and frame evidence to the exact input tracking refs."""
     if tuple(clip.source.clip_id for clip in clips) != CLIP_IDS:
         raise ValueError("Meiji annotation requires all 69 clips in v5 order")
     tracking_sha256 = tracking_manifest(tracking_refs)["tracking_sha256"]
-    reviews = _reviews(visual_review, tracking_sha256)
+    reviews = (
+        read_visual_review(
+            visual_review, tracking_sha256=tracking_sha256, registry_ids=REGISTRY_IDS
+        )
+        if visual_review is not None
+        else {}
+    )
     v4_rows = _v4_rows(v4)
     frozen_gt = _ground_truth(source_gt, list(CLIP_IDS))
     registry = list(REGISTRY_IDS)
@@ -229,6 +252,7 @@ def build_tracking_annotations(
         annotated[clip_id.split("/")[1]] = {
             "clip_id": clip_id,
             "num_frames": clip.source.num_frames,
+            "tracking_artifact_id": ref.artifact_id,
             "tracking_sha256": ref.sha256,
             "per_player": result.per_player,
         }
@@ -272,7 +296,10 @@ def build_tracking_annotations(
         "identity_scope": IDENTITY_SCOPE,
         "tracking_sha256": tracking_sha256,
         "annotation_sha256": GROUND_TRUTH_SHA256,
-        "visual_review_sha256": document_digest(visual_review)
+        "visual_review_sha256": visual_review.sha256
+        if visual_review is not None
+        else None,
+        "review_bundle_sha256": visual_review.bundle_sha256
         if visual_review is not None
         else None,
     }
@@ -317,6 +344,22 @@ def build_tracking_annotations(
             "clips": annotated,
         },
         audit,
+        tuple(
+            path.resolve()
+            for path in (
+                *clips[0].input_roots,
+                v4,
+                v5,
+                old_tracking,
+                source_gt,
+                tracking_root,
+                *(
+                    (visual_review.path, visual_review.bundle)
+                    if visual_review is not None
+                    else ()
+                ),
+            )
+        ),
     )
 
 
@@ -324,11 +367,26 @@ def build_tracking_auto_links(
     clips: tuple[MeijiTrackingClip, ...],
     tracking_root: Path,
     tracking_refs: dict[str, ArtifactRef],
+    *,
+    annotation: Path,
+    annotation_sha256: str,
+    visual_review_sha256: str,
 ) -> TrackingAutoLinks:
     """Run the production match_default solver from the T2 detector associations."""
     if tuple(clip.source.clip_id for clip in clips) != CLIP_IDS:
         raise ValueError("Meiji auto-link requires all 69 clips in v5 order")
     tracking_sha256 = tracking_manifest(tracking_refs)["tracking_sha256"]
+    truth = read_reviewed_annotation(
+        annotation, annotation_sha256, visual_review_sha256=visual_review_sha256
+    )
+    if truth["tracking_sha256"] != tracking_sha256 or annotation_tracking_pins(
+        truth
+    ) != tracking_pins(
+        (clip_id, ref.artifact_id, ref.sha256) for clip_id, ref in tracking_refs.items()
+    ):
+        raise ValueError(
+            "Reviewed annotation belongs to a different tracking inventory"
+        )
     features = []
     inputs = {}
     for clip in clips:
@@ -350,7 +408,11 @@ def build_tracking_auto_links(
             visibility_threshold=threshold,
         )
         features.append(descriptor)
-        inputs[clip_id] = {**evidence, "visibility_threshold": threshold}
+        inputs[clip_id] = {
+            **evidence,
+            "visibility_threshold": threshold,
+            "tracking_artifact_id": ref.artifact_id,
+        }
     config = PlayerIdentityLinkingConfig.preset("match_default")
     result = link_players(
         features,
@@ -362,10 +424,14 @@ def build_tracking_auto_links(
         result,
         config,
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "source": "auto_link",
             "preset": "match_default",
             "tracking_sha256": tracking_sha256,
+            "annotation_file_sha256": annotation_sha256,
+            "visual_review_sha256": visual_review_sha256,
+            "review_bundle_sha256": truth["review_bundle_sha256"],
             "clips": inputs,
         },
+        (*clips[0].input_roots, tracking_root.resolve(), annotation.resolve()),
     )
