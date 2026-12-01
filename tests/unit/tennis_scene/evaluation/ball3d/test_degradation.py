@@ -27,6 +27,13 @@ def annotation() -> BallSamples:
     return BallSamples(xyz, valid, valid)
 
 
+@pytest.fixture
+def annotation_with_estimate(annotation: BallSamples) -> BallSamples:
+    available = annotation.available.copy()
+    available[1] = True
+    return BallSamples(annotation.positions, annotation.observed, available)
+
+
 def test_detector_mask_recovery_uses_observed_and_valid_reference_only(
     annotation: BallSamples,
 ) -> None:
@@ -46,6 +53,18 @@ def test_detector_mask_recovery_uses_observed_and_valid_reference_only(
     np.testing.assert_array_equal(
         restored.positions[[0, 1, 3, 5]], [[1, 2, 5], [0, 0, 0], [3, 4, 7], [3, 2, 8]]
     )
+
+
+def test_retention_uses_direct_annotations_when_an_estimate_is_available(
+    annotation_with_estimate: BallSamples,
+) -> None:
+    retained = retain_annotations(annotation_with_estimate, np.ones(6, dtype=bool))
+
+    np.testing.assert_array_equal(
+        retained.observed, [True, False, True, True, True, True]
+    )
+    np.testing.assert_array_equal(retained.available, retained.observed)
+    np.testing.assert_array_equal(retained.positions[1], [0, 0, 0])
 
 
 def test_event_windows_clip_both_edges_and_include_the_endpoints() -> None:
@@ -76,8 +95,10 @@ def test_uniform_missing_rounds_half_up_over_observed_frames_and_nests(
 ) -> None:
     mild = uniform_missing(annotation, 0.3, np.random.default_rng(17))
     severe = uniform_missing(annotation, 0.5, np.random.default_rng(17))
+    above_half = uniform_missing(annotation, 0.6, np.random.default_rng(17))
 
     assert (mild.observed.sum(), severe.observed.sum()) == (3, 2)
+    assert above_half.observed.sum() == 2  # 60% of the five observed frames is three.
     assert np.all(~severe.observed | mild.observed)
     assert not mild.available[1]
     np.testing.assert_array_equal(
@@ -107,6 +128,24 @@ def test_gaussian_error_preserves_masks_and_scales_the_same_xyz_draws(
         2 * (mild.positions - annotation.positions),
         atol=2e-6,
     )
+
+
+def test_position_errors_preserve_both_masks_and_leave_estimates_at_their_coordinates(
+    annotation_with_estimate: BallSamples,
+) -> None:
+    reference = annotation_with_estimate
+    gaussian = gaussian_error(reference, 0.25, np.random.default_rng(17))
+    outliers = outlier_error(reference, 1.0, 10.0, np.random.default_rng(17))
+
+    for perturbed in (gaussian, outliers):
+        np.testing.assert_array_equal(perturbed.observed, reference.observed)
+        np.testing.assert_array_equal(perturbed.available, reference.available)
+        np.testing.assert_array_equal(perturbed.positions[1], [-9, 4, 3])
+        assert np.all(
+            np.any(perturbed.positions != reference.positions, axis=1)[
+                reference.observed
+            ]
+        )
 
 
 def test_outliers_displace_only_the_selected_valid_points_by_the_fixed_distance(
