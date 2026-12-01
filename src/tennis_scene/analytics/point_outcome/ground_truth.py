@@ -30,7 +30,9 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GtFaultCause,
     ServeResult,
 )
-from src.tennis_scene.analytics.point_outcome.rules import CourtSide
+from src.utils.tennis_rules import STANDARD_SERVICE_ATTEMPTS
+from src.utils.tennis_scoring import CourtEnd
+from src.utils.tennis_service import AdjudicatedServiceCall, ServiceState
 
 
 class TimelineEvent(Protocol):
@@ -81,7 +83,7 @@ class GroundTruthAttempt:
 class GroundTruthPoint:
     terminal_cause: TerminalCause
     cause_detail: str | None
-    winner_side: CourtSide
+    winner_side: CourtEnd
     deciding_contact_event_id: str | None
     terminal_event_id: str | None
     terminal_frame: int | None
@@ -93,7 +95,7 @@ class GroundTruthPoint:
     point_key: str = POINT_KEY
     match_point_key: str | None = None
     winner_team: str | None = None
-    deciding_contact_side: CourtSide | None = None
+    deciding_contact_side: CourtEnd | None = None
     serve_attempts: tuple[GroundTruthAttempt, ...] = ()
     reviewer: str = ""
     rationale: str = ""
@@ -156,16 +158,21 @@ def _read_attempts(
         raise ValueError("serve_attempts must be a list")
     used: set[str] = set()
     previous = -1
-    previous_attempt: tuple[int, int, str] | None = None
+    # An excerpt can start on either serve, with an unknown earlier replay count.
+    positions = {
+        (ServiceState(number), False)
+        for number in range(1, STANDARD_SERVICE_ATTEMPTS + 1)
+    }
     attempts = []
     for attempt in raw:
         number, replay = attempt["serve_number"], attempt["replay_index"]
-        result, fault = attempt["result"], attempt["fault_cause"]
+        result: ServeResult = attempt["result"]
+        fault = attempt["fault_cause"]
         if not (
             (number is None and replay is None)
             or (
                 type(number) is int
-                and number in (1, 2)
+                and 1 <= number <= STANDARD_SERVICE_ATTEMPTS
                 and type(replay) is int
                 and replay >= 0
             )
@@ -176,24 +183,27 @@ def _read_attempts(
             and (result != "fault" or fault not in get_args(GtFaultCause))
         ):
             raise ValueError("Invalid serve result or fault cause")
-        if previous_attempt is not None and number is not None:
-            old_number, old_replay, old_result = previous_attempt
-            if (
-                (
-                    old_result == "let"
-                    and (number, replay) != (old_number, old_replay + 1)
-                )
-                or (old_result == "fault" and (number, replay) != (old_number + 1, 0))
-                or old_result == "in"
-            ):
-                raise ValueError(
-                    "Serve attempts disagree with the previous attempt result"
-                )
-        previous_attempt = (
-            (number, replay, result)
-            if number is not None and replay is not None
-            else None
+        if number is not None and replay is not None:
+            positions = {
+                (ServiceState(number, replay), True)
+                for position, exact in positions
+                if number == position.number
+                and replay >= position.replay_index
+                and (not exact or replay == position.replay_index)
+            }
+        if not positions:
+            raise ValueError(
+                "Serve attempts disagree with the previous attempt result or numbering"
+            )
+        calls: tuple[AdjudicatedServiceCall, ...] = (
+            ("let", "fault") if result == "unknown" else (result,)
         )
+        positions = {
+            (following, exact or following.number != position.number)
+            for position, exact in positions
+            for call in calls
+            if (following := position.next_attempt(call)) is not None
+        }
         event = _event(events, attempt["source_event_id"], kind="shot")
         if event is not None:
             if (
@@ -308,7 +318,7 @@ def _read_point(row: dict[str, Any], clip: ClipTimeline) -> GroundTruthPoint:
     return GroundTruthPoint(
         terminal_cause=cast(TerminalCause, cause),
         cause_detail=detail,
-        winner_side=cast(CourtSide, winner_side),
+        winner_side=cast(CourtEnd, winner_side),
         deciding_contact_event_id=contact.source_event_id
         if contact is not None
         else None,
@@ -322,7 +332,7 @@ def _read_point(row: dict[str, Any], clip: ClipTimeline) -> GroundTruthPoint:
         point_key=row["point_key"],
         match_point_key=row["match_point_key"],
         winner_team=row["winner_team"],
-        deciding_contact_side=cast(CourtSide | None, contact_side),
+        deciding_contact_side=cast(CourtEnd | None, contact_side),
         serve_attempts=attempts,
         reviewer=reviewer,
         rationale=rationale,

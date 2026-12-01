@@ -40,7 +40,6 @@ from src.tennis_scene.analytics.point_outcome.rules import (
     RULE_VERSION,
     SERVE_LEAD_IN_S,
     SERVE_RESTART_GAP_S,
-    CourtSide,
     InputMode,
     PointOutcome,
     court_side,
@@ -58,7 +57,7 @@ from src.tennis_scene.analytics.point_outcome.scoring import (
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.ball_events.rules import DEFAULT_THRESHOLDS
 from src.tennis_scene.clip_studio.project import count_to_dict
-from src.utils.tennis_scoring import match_over
+from src.utils.tennis_scoring import CourtEnd, match_over
 
 SCORING_VERSION = "score-reconstruction-v1"
 
@@ -360,7 +359,7 @@ def _scoring_stats(
     }
 
 
-def _reference_side(clip: ScoredClip) -> CourtSide | None:
+def _reference_side(clip: ScoredClip) -> CourtEnd | None:
     sides = {
         event.court_side
         for event in clip.v4.events

@@ -281,16 +281,73 @@ class ProgressFile:
             self.last_write = now
 
 
+def _read_manifest(path: Path, sha256: str | None = None) -> dict[str, str]:
+    try:
+        contents = path.read_bytes()
+        if sha256 is not None and hashlib.sha256(contents).hexdigest() != sha256:
+            raise DriveToolError(
+                "Drive sidecar SHA-256 does not match the pinned digest"
+            )
+        value = json.loads(contents)
+    except (ValueError, OSError) as error:
+        raise DriveToolError("Cannot read expected subtree manifest") from error
+    if isinstance(value, dict) and value.get("schema_version") == 1:
+        files = value.get("files")
+        if isinstance(files, dict):
+            return files
+    raise DriveToolError(
+        "Expected subtree manifest requires schema_version=1 and files"
+    )
+
+
+def _read_pinned_manifest(
+    backend: RcloneBackend, source: str, pins_path: Path
+) -> tuple[dict[str, str], str]:
+    source = backend.normalize_relative(source)
+    if source == ".":
+        raise DriveToolError("The configured Drive root has no manifest sidecar")
+    try:
+        pins = json.loads(pins_path.read_bytes())
+    except (ValueError, OSError) as error:
+        raise DriveToolError("Cannot read manifest pins") from error
+    if (
+        not isinstance(pins, dict)
+        or pins.get("schema_version") != 1
+        or not isinstance(pins.get("manifests"), dict)
+    ):
+        raise DriveToolError("Manifest pins require schema_version=1 and manifests")
+    digest = pins["manifests"].get(source)
+    if digest is None:
+        raise DriveToolError(f"No pinned manifest for Drive path: {source}")
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise DriveToolError(f"Invalid pinned manifest SHA-256: {source}")
+
+    sidecar = f"{source}.files.json"
+    entry = backend.resolve(sidecar)
+    if entry is None or entry.get("IsDir"):
+        raise DriveToolError(f"Expected manifest sidecar must be a file: {sidecar}")
+    with tempfile.TemporaryDirectory(prefix="drive-manifest-") as directory:
+        manifest = Path(directory) / "expected-files.json"
+        backend.run(["copyto", backend.remote_path(sidecar), str(manifest)])
+        return _read_manifest(manifest, digest), digest
+
+
 def add_tree_command(subparsers: argparse._SubParsersAction[Any]) -> None:
     parser = subparsers.add_parser(
         "download-tree", help="Download/verify a closed directory in one finite batch."
     )
     parser.add_argument("source")
     parser.add_argument("destination")
-    parser.add_argument(
+    manifest = parser.add_mutually_exclusive_group()
+    manifest.add_argument(
         "--expected-manifest",
         type=Path,
         help="JSON {schema_version: 1, files: {relative_path: sha256}}.",
+    )
+    manifest.add_argument(
+        "--manifest-pins",
+        type=Path,
+        help="Use a trusted JSON registry to fetch and verify the source sidecar.",
     )
     parser.add_argument("--expected-id")
     parser.add_argument(
@@ -306,23 +363,17 @@ def run_tree_command(args: argparse.Namespace, backend: RcloneBackend) -> int:
         Path(args.destination).expanduser().resolve()
     ):
         raise DriveToolError("--progress-file must lie outside the subtree destination")
-    expected = None
-    if args.expected_manifest is not None:
-        try:
-            value = json.loads(args.expected_manifest.read_text())
-        except (ValueError, OSError) as error:
-            raise DriveToolError("Cannot read expected subtree manifest") from error
-        if (
-            not isinstance(value, dict)
-            or value.get("schema_version") != 1
-            or not isinstance(value.get("files"), dict)
-        ):
-            raise DriveToolError(
-                "Expected subtree manifest requires schema_version=1 and files"
-            )
-        expected = value["files"]
     progress = ProgressFile(args.progress_file) if args.progress_file else None
     try:
+        manifest_sha256 = None
+        if args.manifest_pins is not None:
+            expected, manifest_sha256 = _read_pinned_manifest(
+                backend, args.source, args.manifest_pins
+            )
+        elif args.expected_manifest is not None:
+            expected = _read_manifest(args.expected_manifest)
+        else:
+            expected = None
         receipt = download_tree(
             backend,
             args.source,
@@ -335,5 +386,7 @@ def run_tree_command(args: argparse.Namespace, backend: RcloneBackend) -> int:
         if progress:
             progress(operation="failed")
         raise
+    if manifest_sha256 is not None:
+        receipt["expected_manifest_sha256"] = manifest_sha256
     _print_object(receipt, args.format)
     return 0

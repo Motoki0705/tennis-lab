@@ -2,22 +2,20 @@
 
 import pytest
 
+from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import (
     ScoreCount,
-    ScoringRules,
+    ScorePosition,
     Side,
-    SoftTennisRules,
-    TennisRules,
     advance_point,
-    first_server_after,
     format_points,
     match_over,
     server_at,
     validate_before,
 )
 
-SOFT = SoftTennisRules(7)
-HARD = TennisRules(3, False, "tie_break")
+SOFT = ScoringRules.soft_tennis(7)
+HARD = ScoringRules.tennis(3, False, "tie_break")
 
 
 def test_soft_deuce_and_next_game() -> None:
@@ -57,7 +55,7 @@ def test_hard_standard_and_no_ad_end_differently_at_40_all() -> None:
     assert advantage.points == (3, 4)
     assert format_points(HARD, advantage) == "AD B"
     assert advance_point(HARD, advantage, "A") == deuce
-    no_ad = TennisRules(3, True, "tie_break")
+    no_ad = ScoringRules.tennis(3, True, "tie_break")
     assert format_points(no_ad, deuce) == "40–40"
     assert advance_point(no_ad, deuce, "B") == ScoreCount(games=(2, 1), sets=(0, 0))
 
@@ -78,11 +76,13 @@ def test_hard_tiebreak_serves_one_then_two_and_carries_to_next_set() -> None:
     assert advance_point(HARD, advance_point(HARD, second_deuce, "B"), "A") == deuce
     next_set = advance_point(HARD, advantage, "B")
     assert next_set == ScoreCount(sets=(0, 1))
-    assert first_server_after(advantage, next_set, "A") == "B"
+    assert ScorePosition(advantage, "A").advance(HARD, "B") == ScorePosition(
+        next_set, "B"
+    )
 
 
 def test_hard_match_tiebreak_replaces_deciding_set_and_needs_two_point_margin() -> None:
-    rules = TennisRules(5, True, "match_tie_break")
+    rules = ScoringRules.tennis(5, True, "match_tie_break")
     # At 1–1 this game is still part of a regular set in best-of-five.
     assert advance_point(
         rules, ScoreCount(points=(3, 3), sets=(1, 1)), "A"
@@ -97,7 +97,7 @@ def test_hard_match_tiebreak_replaces_deciding_set_and_needs_two_point_margin() 
 
 
 def test_hard_advantage_deciding_set_continues_at_six_all() -> None:
-    rules = TennisRules(3, False, "advantage")
+    rules = ScoringRules.tennis(3, False, "advantage")
     before = ScoreCount(sets=(1, 1), games=(6, 6), points=(3, 0))
     after = advance_point(rules, before, "A")
     assert after == ScoreCount(sets=(1, 1), games=(7, 6))
@@ -117,7 +117,7 @@ def test_hard_advantage_deciding_set_continues_at_six_all() -> None:
         (HARD, ScoreCount(sets=(0, 0), games=(6, 4)), "セット終了後"),
         (HARD, ScoreCount(sets=(0, 0), games=(6, 6), points=(8, 8)), "正規化"),
         (
-            TennisRules(3, False, "match_tie_break"),
+            ScoringRules.tennis(3, False, "match_tie_break"),
             ScoreCount(sets=(1, 1), games=(0, 1)),
             "0–0",
         ),
