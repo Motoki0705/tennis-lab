@@ -86,6 +86,8 @@ tl shared-memory audit
 
 ## AutoDream
 
+`shared_memory.autodream.run` に渡す `clock` は、開始時・完了時ともに UTC オフセットを持つ `datetime` を返す必要がある。オフセットがない時刻は `ValueError` で拒否する。
+
 ### 発火条件
 
 前回統合完了から **168時間以上**経過したうえで、前回確認した `main` 以降の件数が **main のコミット10件以上**または **共有memory更新3件以上**に達すると起動する。コミットは `main` の first-parent 上で1件ずつ数える。共有memory更新は、同じ区間で `SUMMARY.md` または共有4層直下の Markdown に first parent から差分のあるコミットを数える。初回は経過時間の条件を満たした扱いとし、first-parent 全履歴に件数条件を適用する。

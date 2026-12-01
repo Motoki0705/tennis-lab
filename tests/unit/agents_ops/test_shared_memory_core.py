@@ -79,6 +79,43 @@ def _write_tree(root: Path, files: dict[str, str | bytes]) -> None:
         )
 
 
+class _OffsetlessTimezone(tzinfo):
+    def utcoffset(self, dt: datetime | None) -> None:
+        return None
+
+    def dst(self, dt: datetime | None) -> None:
+        return None
+
+    def tzname(self, dt: datetime | None) -> None:
+        return None
+
+
+@pytest.mark.parametrize(
+    "zone", [None, _OffsetlessTimezone()], ids=["naive", "missing-offset"]
+)
+def test_jst_today_rejects_datetime_without_utc_offset(zone: tzinfo | None) -> None:
+    with pytest.raises(ValueError, match="timezone-aware"):
+        schema.jst_today(datetime(2026, 11, 29, 15, 0, tzinfo=zone))
+
+
+@pytest.mark.parametrize("host_timezone", ["UTC", "Asia/Tokyo"])
+def test_jst_today_is_independent_of_host_timezone(host_timezone: str) -> None:
+    program = (
+        "from datetime import UTC, datetime\n"
+        "from shared_memory.schema import jst_today\n"
+        "print(jst_today(datetime(2026, 11, 29, 15, 0, tzinfo=UTC)))\n"
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", program],
+        env={**os.environ, "TZ": host_timezone, "PYTHONPATH": str(OPS)},
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=True,
+    )
+    assert result.stdout.strip() == "2026-11-30"
+
+
 @pytest.mark.parametrize(
     ("instant", "jst_date"),
     [
