@@ -54,7 +54,26 @@ copy/moveにはoverwriteを提供しない。
 ## 閉じたdirectoryの一括取得・照合
 
 `download-tree` は、書込みが終わったraw-file directoryを有限の1操作で取得する。
-既存の `download` / `verify`（単一ファイルを含む）の挙動は変えない。
+取得する版を含む承認済みのrepo commitの完全SHAを `trusted_commit` に指定し、repo rootで実行する。
+期待値の登録とsidecarの形式は [Driveの管理方針](storage-policy.md#一括取得の期待manifest) を参照する。
+
+```bash
+(
+  set -eu
+  trusted_commit='<承認済みcommitの完全SHA>'
+  drive_unit=ckpt/tennis_scene/standard-v1
+  drive_pins=$(mktemp)
+  trap 'rm -f -- "$drive_pins"' EXIT
+  git show "${trusted_commit}:.agents/skills/tennis-drive/references/manifest-pins.json" > "$drive_pins"
+  .venv/bin/python .agents/skills/tennis-drive/scripts/drive.py download-tree \
+    "$drive_unit" ./recovered/standard-v1 \
+    --manifest-pins "$drive_pins" --progress-file ./download-progress.json
+)
+```
+
+一覧に対象のpathがない場合やsidecarのSHA-256が一致しない場合は、ディレクトリの転送前に失敗する。
+成功時は、照合したsidecarのSHA-256を結果JSONの `expected_manifest_sha256` に返す。
+手元に照合済みの期待manifestがある場合は `--expected-manifest` を使える。
 
 ```bash
 .venv/bin/python .agents/skills/tennis-drive/scripts/drive.py download-tree \
@@ -62,10 +81,8 @@ copy/moveにはoverwriteを提供しない。
   --expected-manifest ./expected-files.json --progress-file ./download-progress.json
 ```
 
-期待manifestは `schema_version: 1` と `files` objectを持つJSON。
-`files` はdirectory内の相対ファイルpathから、信頼する元の記録のSHA-256文字列への対応とする。
-期待値を取得後のbytesから作り直さない。`--expected-manifest` を省略した場合もDriveとの全内容照合は必須だが、
-過去の期待集合・SHA-256との一致を証明したことにはならない。来歴の意味検証は呼出し側が引き続き行う。
+期待値を指定する両方のオプションを省略した場合は、現在のDriveとの全内容照合を行う。
+来歴の意味検証は呼出し側が引き続き行う。
 
 祖先の各階層を1回ずつ解決し、subtreeを再帰listingしてpath・ID・size・hashを集め、
 directoryの `copy` を1processで実行する。全ローカルbytesをPythonでhashし、再度の階層解決と再帰listingで
