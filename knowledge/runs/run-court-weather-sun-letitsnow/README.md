@@ -153,8 +153,11 @@ Both retries completed all 16 ticks with a 4 GiB pool, now the fixture default.
 | Rain Video-SDS, 5 frames at 352×240 | Loaded in 34.756 s and cached T5. VAE failed before the first update. | 50.255 s | 448.808 / 482.000 | 921.438 | 16,774.848 |
 | Fog Video-SDS, 5 frames at 352×240 | Loaded in 36.263 s and cached T5. Same VAE failure and zero updates. | 54.499 s | 448.808 / 482.000 | 921.438 | 17,144.543 |
 | B00 TSDF, streamed RGB-D | All 429 views fused. Parent cancelled during mesh extraction. | 212.178 s | — | 1,238.094 | 27,259.344 sampled |
+| B00 TSDF, registered common box | All 429 views fused. Post-processed mesh has 669,820 vertices and 1,133,806 triangles. | 87.861 s | 258.222 / 724.000 | 1,227.438 | 5,385.523 sampled |
+| Rain Video-SDS, five-frame VAE fix and CFG diagnostic | Finite RGB gradient and loss 306.372 at batch CFG. The sequential gradient differed by 11.93% relative L2 and the diagnostic stopped before the particle update. | 51.868 s | 7,919.219 / 10,010.000 | 10,463.438 | 8,123.871 |
+| Fog Video-SDS, five-frame VAE fix and CFG diagnostic | Finite RGB gradient and loss 476.409 at batch CFG. The sequential gradient differed by 9.47% relative L2 and the diagnostic stopped before the particle update. | 50.338 s | 7,919.219 / 10,010.000 | 10,463.438 | 8,147.469 |
 
-Total queue occupancy for sixteen attempts was 659.378 seconds (0.18316 GPU hours),
+Total queue occupancy for nineteen attempts was 849.446 seconds (0.23596 GPU hours),
 measured from log creation to terminal publication. NVML samples GPU-wide use
 every two seconds. Peak system-wide swap for the B00 static runs was 3.647 GiB.
 With warm progress-bar rates of 11.44 and 10.34 iterations/s, B00 3DGS and 2DGS
@@ -164,7 +167,7 @@ were 54.423 s and 41.449 s including startup. Each ran 99 optimizer steps over
 warm rates by 30k iterations gives an early-stage scenario of 0.73 h for 3DGS
 and 0.81 h for 2DGS before TSDF. Densified training and the remaining stages
 need measurements for a local cost range. Under this static scenario, the
-2.5 h allocation would leave at most about 1.41 s per update averaged over
+2.5 h allocation would leave at most about 1.30 s per update averaged over
 the two SDS runs, before counting TSDF, track preparation and rollout.
 
 Each successful 4 GiB fixture produced 63,552 bytes of per-tick arrays and a
@@ -184,7 +187,14 @@ nonzero RGB gradients with internal schedules of `5/4` and `9/8`. Latents and
 gradients agreed exactly with encoding each entire clip as one chunk. The
 two GPU jobs produced finite `[2, 226, 4096]` BF16 T5 cache entries of 3,704,681 B
 each. GPU SDS loss, particle gradients, optimizer updates, and peak VRAM during
-backward remain unmeasured.
+backward for production clips remain unmeasured. The capped five-frame retries
+verified the VAE fix through RGB backward. The independent optional CFG
+comparison rejected equivalence, so follow-up uses the standard batch CFG and
+keeps the measured gradient differences as evidence. The three-component
+pipeline reload took 9.433 s for rain and 8.984 s for fog. Re-encoding the
+two prompts once with the pinned BF16 T5 on CPU gave exact tensor agreement
+with both cached entries (60.980 s cumulative, peak RSS 11.63 GiB).
+[Cache reproduction](verify_t5_cache.py)
 
 | B00 diagnostic artifact | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -268,9 +278,27 @@ the union of the blocks Open3D touches from its stride-4 depth samples and
 SDF band. A CPU plane fixture with the same path fused 32 blocks and yielded
 1,599 vertices and 3,040 triangles inside the test box. The stage writes
 `w2-smoke-results/b00-tsdf-common/fuse_post.ply` in NHT world coordinates and
-`receipt.json` with its digest and block count. The W1 run owns the shared
-`court_weather_sun_proxy_v1` export. Mesh QA on the 32 calibration views is
-pending the common-box run.
+`receipt.json` with its digest and block count. The common-box run counted
+9,218 allocated blocks (37,756,928 voxels) and took 87.861 s of queue occupancy.
+The sampled process RSS peak was 5.26 GiB. The scope charged 6.02 GiB at peak
+and recorded zero memory limit and OOM events. The mesh is 32,824,888 bytes.
+Its SHA-256 is `3f85120cf6d6486d1670ad9f2b55483f543869f599d6737680ebf1c342240b64`.
+For W1's `court_weather_sun_proxy_v1` export, the handoff path from this
+worktree root is
+`outputs/court_detection/campaign/weather-sun-ablation-v1/w2-smoke-results/b00-tsdf-common/fuse_post.ply`.
+The corresponding fixed 3DGS sample has 78,537 Gaussian centers inside the
+mesh AABB and common weather box, out of 217,407 iter-100 Gaussians.
+
+[prepare_b00_mpm.py](prepare_b00_mpm.py) reuses that mesh and changes the
+diagnostic track length from 500 to 259 ticks. Rain emits 1,000 particles every
+two ticks and fog emits 5,000 on the same interval. The requested late clip is
+ticks 250–258. The probe uses the same ground rotation and origin as W1, in
+the MPM y-up frame. `b00-nht-probe` caches four fixed training captures at
+720×480 and public NHT expected Z for the 32 frozen calibration cameras.
+[mesh_qa.py](mesh_qa.py) compares the mesh against the alignment floor and net
+plane, and against expected Z in fixed net, post and fence ROIs. These checks
+use the 100-iteration diagnostic mesh. The NHT expected Z in these comparisons
+is a reference statistic for QA. [Public NHT depth contract](../../../src/synthetic_data_generation/rendering/nht/README.md)
 
 Each smoke stage uses an exclusive shared-queue allocation and a process
 deadline of at most 14 minutes. Non-SDS stages use a verified cgroup
@@ -281,8 +309,8 @@ Torch allocated/reserved, RSS, swap, and wall seconds. It applies a Torch
 allocation limit with one GiB for external allocations and watches the 13 GiB
 WSL boundary. The first stage tests each
 static extension and the independent rain/fog Taichi fixtures. Then each
-small-SDS run executes 3 updates and compares batch and sequential CFG on the
-first update. Full-shape probes require a real B00 NHT RGB/proxy cache and late
+small-SDS update probe runs 3 updates with batch CFG. Full-shape probes need
+a real B00 NHT RGB/proxy cache and late
 MPM ticks with measured particle counts. [Smoke driver](smoke_stage.sh)
 
 | Stage | GPU hours from the design's hypothetical rates | Required local measurements |

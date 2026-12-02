@@ -24,16 +24,22 @@ case "$stage" in
     command=("$root/vendor/$method/venv/bin/python" "$run_dir/torch_entry.py"
              "$run_dir/static_smoke.py" "$method")
     ;;
-  mpm-rain|mpm-fog)
-    effect=${stage#mpm-}
+  mpm-rain|mpm-fog|b00-mpm-rain|b00-mpm-fog)
+    effect=${stage##*-}
     vendor_python=${W2_MPM_PYTHON:-$letitsnow/venv/bin/python}
+    inputs="$fixture"
+    tracks="$results/$stage"
+    if [[ "$stage" == b00-mpm-* ]]; then
+      inputs=${W2_B00_SMOKE_INPUT:?Set the pinned B00 diagnostic directory}
+      tracks="$inputs/mpm-$effect"
+    fi
     if [[ -f /usr/lib/wsl/lib/libcuda.so ]]; then
       export LD_LIBRARY_PATH="/usr/lib/wsl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     fi
     command=("$vendor_python" -u "$letitsnow/source/simulate.py" --fixed-weather
-             --config "$fixture/$effect.json" --domain "$fixture/domain.json"
-             --points "$fixture/points.ply" --mesh-path "$fixture/mesh.ply"
-             --output-dir "$results/$stage" --seed 42
+             --config "$inputs/$effect.json" --domain "$inputs/domain.json"
+             --points "$inputs/points.ply" --mesh-path "$inputs/mesh.ply"
+             --output-dir "$tracks" --seed 42
              --device-memory-GB "${W2_MPM_DEVICE_MEMORY_GB:-4.0}")
     if [[ ${W2_MPM_RESUME:-0} == 1 ]]; then command+=(--resume); fi
     ;;
@@ -46,7 +52,7 @@ case "$stage" in
              --tracks "$results/mpm-$effect" --views "$fixture/views-352x240.json"
              --checkpoint "$results/$stage.pth" --embedding-cache "$results/$effect-t5.pth"
              --small-fixture --clip-start 10 --stop-after 3 --checkpoint-interval 1
-             --offload model --compare-cfg --vae-checkpoint --vae-slicing)
+             --offload model --cfg-execution batch --vae-checkpoint --vae-slicing)
     ;;
   sds-full-rain|sds-full-fog)
     rss_limit=18
@@ -57,7 +63,7 @@ case "$stage" in
     if (( clip < 250 )); then printf 'Expected a late B00 tick\n' >&2; exit 2; fi
     command=("$letitsnow/venv/bin/python" "$run_dir/torch_entry.py" "$letitsnow/source/optimize.py"
              --fixed-weather --config "$full_inputs/$effect.json" --bg_path ""
-             --tracks "$full_inputs/mpm-$effect" --views "$full_inputs/views.json"
+             --tracks "$full_inputs/mpm-$effect" --views "$full_inputs/sds-inputs/views.json"
              --checkpoint "$results/$stage.pth" --embedding-cache "$results/$effect-t5.pth"
              --clip-start "$clip" --stop-after 3 --checkpoint-interval 1
              --offload model --vae-checkpoint --vae-slicing)
@@ -81,6 +87,18 @@ case "$stage" in
              --model_path "$results/b00-2dgs-100" --iteration 100 --data_device cpu
              --skip_train --skip_test --stream_tsdf --tsdf_plan "$plan"
              --mesh_output "$results/$stage")
+    ;;
+  b00-nht-probe)
+    inputs=${W2_B00_SMOKE_INPUT:?Set the pinned B00 diagnostic directory}
+    export PYTHONPATH="$run_dir:$PWD/knowledge/runs/run-court-weather-sun-generation:$PWD${PYTHONPATH:+:$PYTHONPATH}"
+    command=("$adapter_python" -u "$run_dir/prepare_sds_views.py"
+             --scene-export "${W2_B00_SCENE_EXPORT:?Set the pinned scene export}"
+             --nht-scene "${W2_B00_NHT_SCENE:?Set the pinned NHT scene}"
+             --nht-executable "${W2_NHT_RENDER:?Set the public NHT command}"
+             --mesh "$inputs/mesh.ply" --mesh-sha256 "${W2_B00_MESH_SHA:?Set the mesh SHA}"
+             --vendor-python "$root/vendor/2dgs/venv/bin/python"
+             --output "$inputs/sds-inputs" --near 0.01 --far 10000000000 --smoke-views 4
+             --qa-views "${W2_B00_QA_VIEWS:?Set the frozen view manifest directory}")
     ;;
   *) printf 'Unknown smoke stage %s\n' "$stage" >&2; exit 2 ;;
 esac

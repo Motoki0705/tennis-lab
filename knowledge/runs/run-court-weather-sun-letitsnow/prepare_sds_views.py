@@ -9,7 +9,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from prepare_inputs import SCENE_SHA, captured_train_images, letterbox_K, read_pin
+from frozen_views import FrozenViews
+from prepare_inputs import (
+    SCENE_SHA,
+    VIEW_SHA,
+    captured_train_images,
+    letterbox_K,
+    read_pin,
+)
 
 from src.synthetic_data_generation.dataset.court.assets import file_sha256
 from src.synthetic_data_generation.rendering.nht.client import NHTRenderClient
@@ -18,6 +25,7 @@ from src.synthetic_data_generation.rendering.nht.contracts import (
     NHTRenderCommandRequest,
     NHTRenderRequest,
 )
+from src.synthetic_data_generation.scene_contract import RigidTransform
 
 
 def prepare(args: argparse.Namespace) -> None:
@@ -117,6 +125,28 @@ def prepare(args: argparse.Namespace) -> None:
             ],
             check=True,
         )
+        sds_by_id = {view["id"]: view for view in views}
+        qa_dir = staging / "qa-reference"
+        qa_rows = []
+        if args.qa_views is not None:
+            qa_dir.mkdir()
+            frozen = FrozenViews.read(args.qa_views, VIEW_SHA)
+            for row in frozen.calibration():
+                key = row["base_sample_id"]
+                if key in sds_by_id:
+                    raise ValueError("Calibration and SDS capture request IDs overlap")
+                camera = row["camera"]
+                requests.append(
+                    NHTRenderCamera(
+                        key,
+                        camera["width"],
+                        camera["height"],
+                        tuple(camera["intrinsics"]),
+                        RigidTransform.from_matrix(
+                            np.asarray(row["camera_to_nht_scene"]).reshape(4, 4)
+                        ),
+                    )
+                )
         for i in range(0, len(requests), 16):
             with TemporaryDirectory(dir=staging, prefix=".nht-") as batch:
                 batch_root = Path(batch)
@@ -131,14 +161,29 @@ def prepare(args: argparse.Namespace) -> None:
                         without_source_images=True,
                     )
                 )
-                for view, record in zip(views[i : i + 16], result.records, strict=True):
-                    if view["id"] != record.camera_id:
+                for camera, record in zip(
+                    requests[i : i + 16], result.records, strict=True
+                ):
+                    if camera.camera_id != record.camera_id:
                         raise ValueError("NHT changed request order")
+                    arrays = record.load_arrays()
+                    if camera.camera_id not in sds_by_id:
+                        path = qa_dir / f"{camera.camera_id}.npz"
+                        np.savez(
+                            path, depth=arrays.depth[..., 0], alpha=arrays.alpha[..., 0]
+                        )
+                        qa_rows.append(
+                            {
+                                "id": camera.camera_id,
+                                "path": path.name,
+                                "sha256": file_sha256(path),
+                            }
+                        )
+                        continue
+                    view = sds_by_id[camera.camera_id]
                     left, top, right, bottom = view["support"]
                     rgb = np.zeros((height, width, 3), dtype=np.float32)
-                    rgb[top:bottom, left:right] = np.clip(
-                        record.load_arrays().rgb, 0, 1
-                    )
+                    rgb[top:bottom, left:right] = np.clip(arrays.rgb, 0, 1)
                     rgb_file = staging / "rgb" / f"{record.camera_id}.npy"
                     proxy_file = staging / "proxy" / f"{record.camera_id}.npy"
                     np.save(rgb_file, rgb, allow_pickle=False)
@@ -147,6 +192,21 @@ def prepare(args: argparse.Namespace) -> None:
                             "path": str(path.relative_to(staging)),
                             "sha256": file_sha256(path),
                         }
+        if args.qa_views is not None:
+            (qa_dir / "manifest.json").write_text(
+                json.dumps(
+                    {
+                        "schema": "w2_mesh_qa_nht_expected_z_v1",
+                        "view_manifest_sha256": VIEW_SHA,
+                        "scene_manifest_sha256": SCENE_SHA,
+                        "near": args.near,
+                        "far": args.far,
+                        "rows": qa_rows,
+                    },
+                    indent=2,
+                )
+                + "\n"
+            )
         output_manifest.write_text(json.dumps(manifest, indent=2) + "\n")
         staging.rename(root)
 
@@ -161,6 +221,7 @@ def main() -> None:
     p.add_argument("--far", type=float, required=True)
     p.add_argument("--small-fixture", action="store_true")
     p.add_argument("--smoke-views", type=int)
+    p.add_argument("--qa-views", type=Path)
     prepare(p.parse_args())
 
 
