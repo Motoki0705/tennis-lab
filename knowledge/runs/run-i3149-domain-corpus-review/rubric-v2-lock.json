@@ -1,0 +1,12 @@
+{
+  "id": "domain_corpus.independent_review.v2",
+  "design_sha256": "2f8338ed182f0ae30aa638a9f1759d262737e21a106efab26d95b9b9b8de85a4",
+  "addendum": {
+    "name": "rubric-v2.md",
+    "sha256": "745503add47de3a313afa3823ea077e48a6b398a68fe9be2ef05ca43afa9044b"
+  },
+  "cell_reference": {
+    "name": "rubric-v2-cells.json",
+    "sha256": "9023e514974f486aa46d99fa33d1c3580649ac9317f2dacd9c4f40b2d5951b4c"
+  }
+}
