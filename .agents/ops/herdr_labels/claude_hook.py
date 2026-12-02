@@ -20,6 +20,7 @@ import sys
 from pathlib import Path
 
 from board.access import registry
+from board.receivers import end_claude
 from lib.identity import session_identity
 from parent.session_records import active_assignments_for
 
@@ -67,6 +68,20 @@ def main() -> int:
                 )
             )
             return 0
+        receiver_failed = False
+        if event == "SessionEnd":
+            # This entrypoint is shared by existing checkouts and runtime generations.
+            try:
+                end_claude(env)
+            except (
+                ValueError,
+                OSError,
+                KeyError,
+                TypeError,
+                subprocess.SubprocessError,
+            ):
+                print("board receiver: could not confirm SessionEnd", file=sys.stderr)
+                receiver_failed = True
         result = sync(
             env,
             clear=event == "SessionEnd"
@@ -76,7 +91,7 @@ def main() -> int:
         )
         result.pop("pane", None)
         print(json.dumps({"herdr_label": result}, ensure_ascii=False))
-        return 0
+        return int(receiver_failed)
     except (
         ValueError,
         OSError,

@@ -187,9 +187,10 @@ def test_two_parents_share_the_receiver_and_continue_independently(
         # even when the session and generation both match.
         wrong_parent = saved_notices(first)[0]
         with second.backend.store.locked() as store:
-            store.parents["o/r#8"]["progression_notifications"]["wrong-parent"] = (
-                wrong_parent
-            )
+            inbox = store.parents["o/r#8"]["progression_notifications"]
+            inbox["wrong-parent"] = wrong_parent
+            legacy = first.state["events"][0]
+            inbox[f"{first.state['id']}:{legacy['id']}"] = dict(legacy)
             store.save()
         lines = bells.modules.display.context(env).splitlines()
         assert [line for line in lines if "[merge-progression]" in line] == [
@@ -201,6 +202,114 @@ def test_two_parents_share_the_receiver_and_continue_independently(
         context = bells.modules.display.context(env)
         assert "--parent 3 merge-status" not in context
         assert "--parent 8 merge-status" in context
+
+
+def test_departed_parent_does_not_contribute_to_the_shared_display_and_hook(
+    bells: Bells, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = bells.w
+    w.migrate_sessions()
+    w.share_session(8, 3)
+    identity = "claude:board-owner-3"
+    w.labels.save_session_summary(identity, "親二件の表示")
+    pane = w.live_parent(3)
+    w.labels.env["HERDR_PANE_ID"] = pane
+    env = w.env(3)
+    state = importlib.import_module("parent.state")
+    workers = importlib.import_module("parent.worker_notifications")
+    store = state.Store(w.labels.registry.parent)
+    with store.locked():
+        store.migrate()
+
+    def worker_result(parent: int, child: int) -> Any:
+        with store.locked():
+            row = store.parents[f"o/r#{parent}"]
+            notice = workers.record(
+                row,
+                {
+                    "id": f"followup-{child}",
+                    "delegation_id": f"delegation-{child}",
+                    "run_dir": str(bells.home / str(child)),
+                    "owner": row["session"],
+                    "generation": row["generation"],
+                    "state": "done",
+                    "reason": None,
+                },
+                child,
+                "primary",
+            )
+            store.save()
+        return notice
+
+    for parent, child in ((3, 301), (8, 801)):
+        engine = engine_for(bells, monkeypatch, parent=parent)
+        engine.pause(engine.state["targets"]["11"], "ci_timeout")
+        worker_result(parent, child)
+    w.post(to=[w.assignments[3].name])
+
+    def check_projection(*, two: bool) -> None:
+        synced = w.labels.hook("SessionStart", "board-owner-3", source="resume")
+        assert synced.returncode == 0, synced.stderr
+        tokens = w.labels.read()["panes"][pane]["tokens"]
+        assert tokens["tl_issue"] == ("#3 #8" if two else "#3")
+        assert tokens["tl_inbox_label"] == "未読:1"
+        assert tokens["tl_worker_result_label"].startswith(
+            "未対応:2件 #301" if two else "未対応:1件 #301"
+        )
+        context = bells.modules.display.context(env)
+        for command in ("merge-status", "status"):
+            assert f"--parent 3 {command}" in context
+            assert (f"--parent 8 {command}" in context) is two
+
+    check_projection(two=True)
+    for phase in ("handoff_pending", "released"):
+        with store.locked():
+            state.set_assignment_status(store.parents["o/r#8"], phase)
+            store.save()
+        check_projection(two=False)
+
+    with store.locked():
+        retired = store.parents["o/r#8"]
+        reservation = f"dispatcher-reservation:{'e' * 32}"
+        row = state.start_fresh_assignment(
+            retired,
+            reservation,
+            retired["generation"] + 1,
+            origin="dispatcher",
+            owner_mode="autonomous",
+        )
+        row["dispatch"] = {"phase": "reserved", "session": reservation}
+        store.parents["o/r#8"] = row
+        store.save()
+    check_projection(two=False)
+
+    with store.locked():
+        # A manual recipient has a new owner and generation. Historical
+        # notices deliberately survive in the row and can still be audited.
+        other = store.parents["o/r#1"]
+        replacement = {
+            **retired,
+            "session": other["session"],
+            "generation": row["generation"] + 1,
+        }
+        state.set_assignment_status(replacement, "active")
+        state.confirm_owner_mode(replacement, "manual")
+        state.confirm_owner_mode(other, "manual")
+        store.parents["o/r#8"] = replacement
+        store.save()
+    check_projection(two=False)
+    with inbox_socket() as (path, received, condition):
+        recipient = bells.claude(1, path)
+        assert "--parent 8 " not in bells.modules.display.context(recipient)
+        adopted = engine_for(bells, monkeypatch, parent=8, suffix="b")
+        adopted.pause(adopted.state["targets"]["11"], "ci_timeout")
+        notice = worker_result(8, 802)
+        workers.publish(recipient, store, "o/r", 8, replacement["session"], notice)
+        wait_received(received, condition, 2)
+        assert all("parent #8" in bell[1]["message"]["content"] for bell in received)
+        context = bells.modules.display.context(recipient)
+        assert "--parent 8 merge-status" in context and "#802" in context
+        assert "#801" not in context
 
 
 def test_handled_dispatcher_parent_uses_manual_route_in_both_controller_formats(

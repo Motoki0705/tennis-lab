@@ -259,18 +259,22 @@ def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) 
         return record["binding"] is not None
 
 
-def end_claude(env: Mapping[str, str], native: dict[str, Any]) -> None:
+def end_claude(env: Mapping[str, str]) -> None:
     identity = session_identity(env)
+    path = root(env) / f"{owner_token(identity)}.json"
+    previous = read(path)
+    if previous is None or previous.get("ended") is True:
+        return
+    native = hook_process(env)
     with ownership_fence(env), locked(root(env) / "routes.lock"):
-        path = root(env) / f"{owner_token(identity)}.json"
         record = read(path)
         if (
             record is not None
             and record.get("identity") == identity
             and record.get("process") == native
+            and record["epoch"] == previous["epoch"]
         ):
-            # Only affect the route belonging to this ending conversation.
-            # Its process/socket slots may already belong to the next session.
+            # A new SessionStart can replace the route while ancestry is checked.
             write(path, {**record, "binding": None, "ended": True})
 
 

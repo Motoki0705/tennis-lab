@@ -161,7 +161,8 @@ def test_owner_changes_wait_for_send_and_then_proceed(
             sys.executable,
             "-c",
             "import sys; from pathlib import Path; from worktree_cleanup.lifecycle import Stopper; "
-            "Stopper(Path(sys.argv[1]), root=Path(sys.argv[2])).registry(Path(sys.argv[3]), [], 'expiry-test')",
+            "Stopper(Path(sys.argv[1]), root=Path(sys.argv[2])).registry("
+            "Path(sys.argv[3]), [], '2026-11-13T00:00:00Z', expiry_id='expiry-test')",
             str(p.repo),
             str(w.labels.registry.parent.parent),
             str(expired),

@@ -994,6 +994,10 @@ def test_main_ci_targets_same_session_parents_independently(
 
 def test_legacy_main_ci_retry_reconciles_existing_codex_receipt(bells: Bells) -> None:
     env, _, calls = bells.codex("completed")
+    bells.w.migrate_sessions()
+    bells.w.share_session(8, 2)
+    bells.w.change(8, generation=1)
+    assert bells.modules.receivers.bind_receiver(env) == {"status": "bound"}
     config = Path(env["CODEX_HOME"]) / "fake.json"
     data = json.loads(config.read_text())
     queue = bells.modules.receivers.root(env) / "progression-queue"
@@ -1051,6 +1055,22 @@ def test_legacy_main_ci_retry_reconciles_existing_codex_receipt(bells: Bells) ->
     receipt = json.loads(path.read_text())
     assert receipt["deliveries"][0]["phase"] == "completed"
     assert receipt["deliveries"][0]["marker"] == marker
+
+    fresh = {"id": "c" * 32, "send_key_version": 2}
+    for parent in (2, 8):
+        destination = {**target, "parent": parent}
+        assert notify._deliver(env, "o/r", incident, destination, fresh) == (
+            "notified",
+            False,
+        )
+    assert notify._deliver(env, "o/r", incident, target, notice) == ("notified", False)
+    assert len(calls.read_text().splitlines()) == 3
+    receipts = [json.loads(entry.read_text()) for entry in queue.glob("*/task.json")]
+    assert {entry["deliveries"][0]["marker"] for entry in receipts} == {
+        marker,
+        f"[main-ci:o/r#2:{fresh['id']}]",
+        f"[main-ci:o/r#8:{fresh['id']}]",
+    }
 
 
 def test_main_watch_revalidates_only_mutable_feeds_and_persists_rate_limit(

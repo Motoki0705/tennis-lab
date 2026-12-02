@@ -873,10 +873,15 @@ def test_claude_hooks_restore_shared_inbox_worker_results_and_routes(
             and "--parent 3 status" not in shown.stdout
         )
 
-        assert w.labels.hook("SessionEnd", "board-owner-3").returncode == 0
-        ended = hook(env, "SessionEnd")
+        ended = w.labels.hook("SessionEnd", "board-owner-3")
         assert ended.returncode == 0, ended.stderr
+        private_output_absent(ended.stdout + ended.stderr, env)
         assert w.labels.read()["panes"][pane_id]["tokens"] == {}
+        route = b.modules.receivers.root(env) / (
+            w.board.service.owner_token(identity) + ".json"
+        )
+        saved = b.modules.receivers.read(route)
+        assert saved["ended"] is True and saved["binding"] is None
         assert b.post()["recipients"][0]["delivery_reason"] == "route_unavailable"
         assert len(received) == 1
 
@@ -889,6 +894,75 @@ def test_claude_hooks_restore_shared_inbox_worker_results_and_routes(
         wait_received(received, condition, 2)
         assert w.labels.read()["panes"][pane_id]["tokens"]["tl_inbox_label"] == "未読:3"
         private_output_absent(resumed.stdout + resumed.stderr, env)
+
+
+def test_claude_route_checks_process_after_exit_without_session_end(
+    bells: Bells, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    b = bells
+    receivers = b.modules.receivers
+    with inbox_socket() as (path, received, condition):
+        env = b.claude(3, path)
+        route = receivers.root(env) / (
+            b.w.board.service.owner_token("claude:board-owner-3") + ".json"
+        )
+        stale = route.read_bytes()
+
+        def exited(_pid: int) -> dict[str, Any]:
+            raise ProcessLookupError("native process exited before SessionEnd")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(receivers, "process", exited)
+            post = b.post()
+        recipient = post["recipients"][0]
+        assert recipient["delivery_reason"] == "route_unavailable"
+        assert recipient["retryable"]
+        assert not received
+        assert route.read_bytes() == stale
+
+        b.claude(3, path, source="resume")
+        assert route.read_bytes() != stale
+        retry = run_board(b.w.env(), "dispatch", "--post", post["id"])
+        assert retry.returncode == 0, retry.stderr
+        wait_received(received, condition)
+        assert len(received) == 1
+
+
+def test_receiver_refuses_delivery_after_partial_parent_write(bells: Bells) -> None:
+    b, w = bells, bells.w
+    w.migrate_sessions()
+    w.share_session(8, 3)
+    state = importlib.import_module("parent.state")
+    digest = importlib.import_module("parent.policy").digest
+    parent_bells = importlib.import_module("board.parent_bells")
+    registry = state.Store(w.labels.registry.parent)
+    with registry.locked():
+        owner = registry.parents["o/r#3"].copy()
+        registry.migrate()
+    with inbox_socket() as (path, received, _condition):
+        env = b.claude(3, path)
+        # The new record has reached disk, while the index still has the
+        # former owner. Both a session-wide post and a pinned bell must stop.
+        state.Store.write_json(
+            registry.directory / "parents" / f"{digest('o/r#3')}.json",
+            {**owner, "session": "claude:next-owner", "generation": 2},
+        )
+        notice = parent_bells.deliver(
+            env,
+            registry,
+            repo="o/r",
+            parent=3,
+            owner=owner["session"],
+            generation=owner["generation"],
+            idempotency_key="d" * 64,
+            message="parent #3 state changed",
+            source="tennis-merge-progression",
+        )
+        assert notice == "route_unavailable"
+        with pytest.raises(state.RegistryStateError) as mismatch:
+            b.post()
+        assert mismatch.value.reason == "registry_mismatch"
+        assert not received
 
 
 def test_hooks_capture_real_payload_and_report_failures_without_private_values(
@@ -1331,10 +1405,10 @@ def test_held_failure_after_register_keeps_assignment_and_reports_next_start(
         assert received == []
 
 
-def test_board_hook_configuration_is_additive() -> None:
+def test_board_hook_configuration_reuses_legacy_session_end_entrypoint() -> None:
     settings = json.loads((OPS.parents[1] / ".claude/settings.json").read_text())
     hooks = settings["hooks"]
-    for event in ("SessionStart", "UserPromptSubmit", "SessionEnd"):
+    for event in ("SessionStart", "UserPromptSubmit"):
         assert any(
             command["command"] == '"$HOME/.local/bin/tl" board-claude-hook'
             for group in hooks[event]
@@ -1345,4 +1419,9 @@ def test_board_hook_configuration_is_additive() -> None:
         for group in hooks["SessionStart"]
         for command in group["hooks"]
     )
+    assert [
+        command["command"]
+        for group in hooks["SessionEnd"]
+        for command in group["hooks"]
+    ] == ['"$HOME/.local/bin/tl" herdr-claude-hook']
     assert "crossSessionInbound" not in settings

@@ -1489,6 +1489,12 @@ def test_split_registry_interruption_is_replayed_before_reading_ownership(
     }
     registry = save_registry(lab, row)
     state = importlib.import_module("parent.state")
+    sibling = parent_row() | {"generation": 7, "status": "handoff_pending"}
+    for manual in (row, sibling):
+        state.confirm_owner_mode(manual, "manual")
+    registry.write_text(
+        json.dumps({"version": 1, "parents": {"o/r#1": row, "o/r#2": sibling}})
+    )
     Store = state.Store
     store = Store(registry.parent)
     with store.locked():
@@ -1505,15 +1511,25 @@ def test_split_registry_interruption_is_replayed_before_reading_ownership(
         if client.path == registry and op == "publish":
             staged = next(registry.parent.glob(f".{journal.name}.*.tmp"))
             staged.replace(journal)
-            for change in json.loads(journal.read_text())["changes"]:
-                if change["path"] == registry.name:
-                    continue
-                path = registry.parent / change["path"]
-                pending = next(
-                    entry for entry in path.parent.glob(f".{path.name}.*.tmp")
-                    if json.loads(entry.read_text()) == change["after"]
-                )
-                pending.replace(path)
+            first, second = (
+                change
+                for change in json.loads(journal.read_text())["changes"]
+                if change["path"] != registry.name
+            )
+            assert first["after"]["generation"] == 1
+            assert second["after"]["generation"] == 7
+            path = registry.parent / first["path"]
+            pending = next(
+                entry
+                for entry in path.parent.glob(f".{path.name}.*.tmp")
+                if json.loads(entry.read_text()) == first["after"]
+            )
+            pending.replace(path)
+            assert json.loads(path.read_text())["status"] == "released"
+            assert (
+                json.loads((registry.parent / second["path"]).read_text())["status"]
+                == "handoff_pending"
+            )
             raise Crash()
         return original(client, op, **fields)
 
@@ -1527,28 +1543,32 @@ def test_split_registry_interruption_is_replayed_before_reading_ownership(
         store.read_record("o/r#1")
     assert mismatch.value.reason == "registry_mismatch"
 
-    (record,) = (registry.parent / "parents").glob("*.json")
-    before = {path: path.read_bytes() for path in (registry, record, journal)}
+    records = sorted((registry.parent / "parents").glob("*.json"))
+    assert len(records) == 2
+    before = {path: path.read_bytes() for path in (registry, *records, journal)}
     peer = parent_row() | {"session": "codex:other-parent"}
     with (
         pytest.raises(state.RegistryStateError) as caught,
         Store(registry.parent).locked() as writer,
     ):
-        writer.parents["o/r#2"] = peer
+        writer.parents["o/r#3"] = peer
         writer.save()
     assert caught.value.reason == "registry_expiry_journal"
     assert before == {path: path.read_bytes() for path in before}
-    assert list(record.parent.glob("*.json")) == [record]
+    assert sorted((registry.parent / "parents").glob("*.json")) == records
 
     report = lab.run(cleanup=True)
     assert report["results"][0]["deleted"] is True
-    released = store.read_data()["parents"]["o/r#1"]
-    assert released["status"] == "released"
+    expected = [{"repo": "o/r", "parent": 1}, {"repo": "o/r", "parent": 2}]
+    assert report["results"][0]["released_parents"] == expected
+    assert lab.run(cleanup=True)["results"] == []
+    released = store.read_data()["parents"]
+    assert all(row["status"] == "released" for row in released.values())
     assert not journal.exists()
     with Store(registry.parent).locked() as writer:
-        writer.parents["o/r#2"] = peer
+        writer.parents["o/r#3"] = peer
         writer.save()
-    assert store.read_data()["parents"] == {"o/r#1": released, "o/r#2": peer}
+    assert store.read_data()["parents"] == {**released, "o/r#3": peer}
 
 
 def test_runner_claimed_during_rename_is_stopped_using_original_contract(

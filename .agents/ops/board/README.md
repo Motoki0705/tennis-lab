@@ -568,7 +568,9 @@ v8で旧bindingを読むときは、その親が現在activeで、担当世代�
 同じプロセスまたは同じsocketを別の会話が登録した場合、古い経路を拒否する。
 clearはsession ID/socket/tokenが同じでもbindingを外し、その会話自身の`parent register`を必要とする。
 resumeは現在のactiveな担当集合を再照合し、経路を保存して同じ受信箱の保留分を配送する。
-SessionEndでは終了したルートの経路を外す。compactは世代とbindingを保持する。
+SessionEndでは既存の `tl herdr-claude-hook` が終了したルートの経路を外す。この入口は旧checkoutでも同じで、
+有効世代の処理が使われる。SessionEndが実行されなかった場合も配送前のprocess照合とsocket検査で経路を拒否し、
+新しいSessionStartが経路を取り直す。compactは世代とbindingを保持する。
 Herdr内では既存のforeground祖先検査、Herdr外では唯一のnative Claude祖先の検査を使い、
 環境の子マーカーがない入れ子も拒否する。権限区分をpayloadに宣言しない。
 LF区切りのauth行とuser行を送り、同期ACKは待たない。成功は`notified`まで。

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import importlib
+import io
 import json
 import os
 import shutil
 import sqlite3
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -504,7 +506,9 @@ def _pre_invocation(
     )
 
 
-def test_agy_hooks_restore_multi_parent_display_and_named_inbox(world: World) -> None:
+def test_agy_hooks_restore_multi_parent_display_and_named_inbox(
+    world: World, tmp_path: Path
+) -> None:
     w = world
     w.change(3, session=f"agy:{ROOT}")
     w.migrate_sessions()
@@ -515,7 +519,6 @@ def test_agy_hooks_restore_multi_parent_display_and_named_inbox(world: World) ->
     w.post(to=[name])
     w.post(to=[name])
     opsproc = importlib.import_module("lib.opsproc")
-    launcher = importlib.import_module("herdr_labels.agy_tui")
     with foreground(w.labels.root / "agy-home") as tui:
         process = opsproc.process_identity(tui.pid)
         assert process is not None
@@ -544,8 +547,17 @@ def test_agy_hooks_restore_multi_parent_display_and_named_inbox(world: World) ->
         assert tui.lock(ROOT)
         assert _status(tui, env, w.labels.root).returncode == 0
         assert w.labels.read()["panes"][pane] == active
-    # The exit code path is the same in the already-running wrapper. Its
-    # token names are stable and it does not parse the space-delimited values.
+    # Run the unmodified pre-PR wrapper and its local Herdr modules.
+    legacy_commit = "d396f0a9f4d2da158f4450a0c2c4f13fbbf44a5c"
+    legacy_root = tmp_path / "legacy"
+    package = subprocess.check_output(
+        ["git", "archive", legacy_commit, ".agents/ops/herdr_labels"],
+        cwd=OPS.parents[1],
+        timeout=10,
+    )
+    with tarfile.open(fileobj=io.BytesIO(package)) as archive:
+        archive.extractall(legacy_root, filter="data")
+    legacy_ops = legacy_root / ".agents/ops"
     assert set(active["tokens"]) == {
         "tl_name",
         "tl_parent",
@@ -556,8 +568,27 @@ def test_agy_hooks_restore_multi_parent_display_and_named_inbox(world: World) ->
         "tl_inbox",
         "tl_inbox_label",
     }
-    launcher.clear_after_exit(env, active["terminal_id"], process)
-    assert w.labels.read()["panes"][pane]["tokens"] == {}
+    other = w.labels.read()["panes"]["w1:board-1"]
+    cleanup = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import json, os, sys; from herdr_labels.agy_tui import clear_after_exit; "
+            "clear_after_exit(os.environ, sys.argv[1], json.loads(sys.argv[2]))",
+            active["terminal_id"],
+            json.dumps(process),
+        ],
+        env={**env, "PYTHONPATH": os.pathsep.join(map(str, (legacy_ops, OPS)))},
+        cwd=legacy_root,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert cleanup.returncode == 0, cleanup.stderr
+    panes = w.labels.read()["panes"]
+    assert panes[pane]["tokens"] == {}
+    assert panes["w1:board-1"] == other
 
 
 @pytest.mark.parametrize(

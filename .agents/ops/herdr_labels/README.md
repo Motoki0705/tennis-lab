@@ -17,6 +17,8 @@ source `tennis-parent`で`tl_name` / `tl_parent` / `tl_issue` / `tl_topic` / `tl
 `tl_owner`はセッション識別子のSHA-256で、サイドバーには表示しない。
 `tl_topic`はセッションの要約。 `tl_parent`は現在activeな担当のキー（`owner/repo#番号`）を空白で区切る。
 `tl_issue`は同じ集合の `#番号` をモデル名（`tl_engine`）の右に出す。両トークンともrepo名、数値の親番号の順で全件を並べる。
+`handoff_pending`・解除済み・dispatcherの受理前予約は担当番号と未対応結果の対象外。
+未読はセッションの受信箱全体を数え、残る担当がactiveなら個別の解除や引継ぎで減らない。
 `parent display sync --parent N` は、この担当集合にNが含まれる場合に全件を同期する。
 出力は1件なら `parent`、複数なら `parents` にrepoと番号を返す。
 旧世代のagyランチャーは `tl_engine` で表示を識別し、管理トークンをキー名で一括削除する。互換期間中はキー名と単一担当時の値を維持する。

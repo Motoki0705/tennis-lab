@@ -889,7 +889,9 @@ def test_parent_cli_name_and_unread_follow_handoff_and_ended(
     assert "display_agent" not in pane and pane["tokens"] == {}
 
 
-@pytest.mark.parametrize("operation", ["release", "handoff", "recover"])
+@pytest.mark.parametrize(
+    "operation", ["release", "handoff", "recover", "release-display-failure"]
+)
 def test_parent_display_retains_other_assignment_and_inbox(
     parent_env: ParentEnv,
     labels: Labels,
@@ -948,7 +950,26 @@ def test_parent_display_retains_other_assignment_and_inbox(
     assert old_tokens["tl_inbox_label"] == "未読:1"
 
     note = p.note("親担当を引き継ぐ。")
-    if operation in {"release", "handoff"}:
+    if operation == "release-display-failure":
+        runtime = labels.read()
+        runtime["reject"] = True
+        labels.write(runtime)
+        failed = p.cli("release", "--note-file", note, extra=parent_display, ok=None)
+        assert failed.returncode == 1, failed.stderr
+        applied = json.loads(failed.stdout)
+        assert applied["parent_action_applied"] is True
+        assert applied["display_sync"]["status"] == "error"
+        assert "tl parent display sync" in applied["display_sync"]["repair"]
+        with store.snapshot():
+            assert store.parents["o/r#1"]["status"] == "released"
+            assert store.parents["o/r#22"]["status"] == "active"
+        runtime = labels.read()
+        assert runtime["panes"]["w1:p1"]["tokens"] == old_tokens
+        del runtime["reject"]
+        labels.write(runtime)
+        repaired = labels.run("sync", "--parent", "22", env=env)
+        assert repaired.returncode == 0, repaired.stderr
+    elif operation in {"release", "handoff"}:
         p.cli(operation, "--note-file", note, extra=parent_display)
         assert labels.read()["panes"]["w1:p1"]["tokens"]["tl_issue"] == "#22"
     if operation in {"handoff", "recover"}:
@@ -1007,6 +1028,19 @@ def test_multiple_assignments_require_a_verified_session_summary(
     conflict = labels.run("sync")
     assert conflict.returncode == 2
     assert "session_summaries_disagree" in conflict.stderr
+    assert not labels.mutations()
+
+
+@pytest.mark.parametrize(
+    "private", ["test-owner", "/private/badge", "board-session-" + "a" * 64]
+)
+def test_display_rejects_private_summary_without_projecting_or_printing_it(
+    labels: Labels, private: str
+) -> None:
+    labels.set_registry({"o/r#42": {**labels.owner(), "display_summary": private}})
+    refused = labels.run("sync")
+    assert refused.returncode == 2
+    assert private not in refused.stdout + refused.stderr
     assert not labels.mutations()
 
 

@@ -28,7 +28,7 @@ def main() -> int:
     try:
         payload = json.load(sys.stdin)
         event = payload.get("hook_event_name")
-        if event not in {"SessionStart", "SessionEnd", "UserPromptSubmit"}:
+        if event not in {"SessionStart", "UserPromptSubmit"}:
             raise BoardError("unsupported board hook event")
         sid = payload.get("session_id")
         if not isinstance(sid, str) or not sid or payload.get("agent_id"):
@@ -39,9 +39,6 @@ def main() -> int:
         env["CLAUDE_CODE_SESSION_ID"] = sid
         session_identity(env)
         native = receivers.hook_process(env)
-        if event == "SessionEnd":
-            receivers.end_claude(env, native)
-            return 0
         if event == "SessionStart":
             source = payload.get("source", "startup")
             if source in {"startup", "resume", "clear"}:
