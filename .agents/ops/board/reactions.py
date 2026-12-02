@@ -11,6 +11,7 @@ from .access import as_participant
 from .errors import BoardError
 from .names import timestamp
 from .safety import public
+from .storage import session_schema
 
 if TYPE_CHECKING:
     from .records import PostProjection
@@ -28,6 +29,7 @@ EMOJIS = {
 
 def views(connection: sqlite3.Connection, post_id: str) -> list[dict[str, Any]]:
     groups: dict[str, dict[str, Any]] = {}
+    sessions = session_schema(connection)
     for (
         code,
         reactor_type,
@@ -60,8 +62,8 @@ def views(connection: sqlite3.Connection, post_id: str) -> list[dict[str, Any]]:
                 "type": reactor_type,
                 "assignment_id": assignment_id,
                 "name": name,
-                "repo": repo,
-                "parent": parent,
+                "repo": None if sessions else repo,
+                "parent": None if sessions else parent,
                 "created_at": stamp,
             }
         )

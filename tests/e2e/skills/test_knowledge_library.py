@@ -261,13 +261,26 @@ def test_unfinished_scaffold_and_narrative_documents(tmp_path: Path) -> None:
     policy = tmp_path / 'docs/format.md'
     policy.parent.mkdir()
     policy.write_text('# 保存形式\n[現在の判断](../summary.md)\n')
+    record = tmp_path / 'research/smoke'
+    experiment = record / 'experiments/E001.md'
+    experiment.parent.mkdir(parents=True)
+    (record / 'ledger.md').write_text('# 実験一覧\n[試行](experiments/E001.md)\n')
+    experiment.write_text('# E001\n## 観測\n[実験一覧](../ledger.md)\n## 解釈\n根拠を確認した。\n')
     command(tmp_path, 'kg_validate.py', '--check-summary')
     command(tmp_path, 'kg_summary.py')
+    script = experiment.with_name('reproduce.py')
+    script.write_text('print("example")\n')
+    result = command(tmp_path, 'kg_validate.py', check=False)
+    assert result.returncode == 1
+    assert 'research/smoke/experiments/reproduce.py: research storage only allows regular Markdown (.md) files' in result.stdout
+    script.unlink()
     summary.write_text(summary.read_text() + '[移動した節](reports/missing.md) と `[コード中](nowhere.md)`\n')
     policy.write_text(policy.read_text() + '[削除記録](missing.md#削除記録)\n')
+    experiment.write_text(experiment.read_text() + '[未取得のログ](../missing.md)\n')
     result = command(tmp_path, 'kg_validate.py', '--check-summary', check=False)
     assert result.returncode == 1 and 'broken link reports/missing.md' in result.stdout and 'nowhere' not in result.stdout
     assert 'docs/format.md: broken link missing.md#削除記録' in result.stdout
+    assert 'research/smoke/experiments/E001.md: broken link ../missing.md' in result.stdout
     summary.write_text('# Summary\n' + '判断。' * 7000)
     assert 'budget' in command(tmp_path, 'kg_validate.py', '--check-summary', check=False).stdout
 

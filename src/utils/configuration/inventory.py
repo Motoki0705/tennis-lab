@@ -348,6 +348,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "annotation.workflow.cli",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tasks.event_vlm.web_events.__main__": (
+        "event_vlm.web_events",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tasks.base.annotation.execution.__main__": (
         "base.annotation.execution.cli",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -440,6 +444,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
     ),
     "src.tasks.ball_refiner_3d.scripts.post_train": (
         "ball_refiner_3d.post_train",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tasks.event_vlm.__main__": (
+        "event_vlm.inputs",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tasks.player_detection.annotation.pose.__main__": (
@@ -692,6 +700,11 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         optional_policy="runtime/candidates/operation/configuration are required by their subcommands; schema has no path input; test_root is an explicit test-only boundary",
     ),
     _non_hydra_boundary(
+        "src.tasks.event_vlm.web_events.__main__", "_execute",
+        domain="event_vlm", executable_module=True,
+        optional_policy="inventory, review output and labels are selected by subcommand",
+    ),
+    _non_hydra_boundary(
         "src.tasks.base.annotation.execution.__main__", "main",
         domain="base", executable_module=True,
         optional_policy="queued selects the shared queue owner; lock/resource FDs apply only to CPU stages; test_root selects test-only storage",
@@ -744,6 +757,12 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.predict", "main", domain="ball_refiner_3d", executable_module=True),
     _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.post_train", "main", domain="ball_refiner_3d", executable_module=True),
     _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.review_dataset", "main", domain="ball_refiner_3d", executable_module=True),
+    _non_hydra_boundary(
+        "src.tasks.event_vlm.__main__", "main", domain="event_vlm",
+        executable_module=True,
+        optional_policy="context and generate use the pinned V4 benchmark by default; "
+        "replay and sheet require their own explicit inputs and output paths",
+    ),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.train"),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.generate_dataset"),
     _non_hydra_boundary("src.tasks.player_detection.annotation.pose.__main__", "main",

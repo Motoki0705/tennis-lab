@@ -41,15 +41,24 @@ class VerifiedSessionStartError(ValueError):
 
 def board_name(env: Mapping[str, str], repo: str, parent: int) -> str | None:
     """Read an existing live assignment; display sync never allocates a name."""
+    from board.access import registry as board_registry
+    from board.membership import session_name
     from board.names import canonical_name, for_parent
     from board.storage import Store as BoardStore
-    from board.storage import directory
+    from board.storage import directory, session_schema
 
     store = BoardStore(directory(env))
     if not store.path.exists() and not store.path.is_symlink():
         return None
     with store.read() as connection:
-        assignment = for_parent(connection, repo, parent)
+        if session_schema(connection):
+            owners = board_registry(env)
+            owner = owners.get(f"{repo.casefold()}#{parent}")
+            assignment = (
+                session_name(connection, owners, owner["session"]) if owner else None
+            )
+        else:
+            assignment = for_parent(connection, repo, parent)
         if assignment is None or assignment.retired_at is not None:
             return None
         return canonical_name(assignment.name)

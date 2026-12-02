@@ -81,16 +81,14 @@ Claude・Codexなど、このrepoで働くAIエージェントの運用ルール
 - **親セッションの担当**: 担当登録の規則は [AGENTS.md](../AGENTS.md#開発ルール)、手順は [parent-session](skills/parent-session/SKILL.md) を参照する。担当指定と要件合意を区別する。担当の排他・解除・引継ぎの正本は [parent CLIのローカルstate](ops/parent/README.md#責務と状態の正本)。
 - **自律割当された親**: dispatcherのbootstrapで予約と実行根拠を受理し、[開発workflow](skills/parent-session/references/dispatch.md) で実装子から実merge/closeまで照合する。自律根拠を人間合意に読み替えない。委任先の既定とdshの明示指定は [AGENTS.md](../AGENTS.md#開発ルール) に従う。
 - **ワーカーのCI・ローカルqueue**: 結果の受け渡しと手動委任の自動再開は [parent-session](skills/parent-session/references/workers.md#ciローカルqueueの待機) に従う。
-- **close**: 実装issueは、PRのmerge（`Closes #`）で自動closeする。研究テーマのissueは、収束後に人間がレポートを読んでcloseする。
+- **close**: 実装issueは、PRのmerge（`Closes #`）で自動closeする。研究issueの終了とcloseは [research-session](skills/research-session/references/loop.md#終了と再開) を参照する。
 - **merge**: pushごとにCIを実行し、コミットに `[skip ci]` を付けない。親がレビュー依頼を1回出し、大局レビュー、現headのPython CI、軽いgate、merge後確認をCLIが自動進行する。親がmajorの対応を確認したらマージを続行する。人間の有効化判断後の `AGENT_AUTO_MERGE=1` とneeds-humanの制御を維持する。状態・修正上限・停止/復旧の正本は [自動進行](ops/review/README.md)。運用レポート専用memoryの限定例外は [ops-report README](ops/ops-report/README.md#専用memoryの保存)。
 
 ## 研究ループ（概要）
 
-- **単位**: 研究テーマが親issue、1サイクル（調査→選定→実験→考察）が子issue。実測した結果は `knowledge/` のノードに、次サイクルの提案は子issueの結論に書く。
-- **人間が介入するのはテーマ設定だけ**: 問題提起・目標指標・評価条件・収束/停止条件を人間とAIが一緒に決め、テーマissueに固定する。以降の手法調査・選定・実験・次の調査は、AIが自律で回す。途中経過は運用レポートで観察する。
-- **収束判定**: 共通のルールは持たない。テーマ設定時に、AIが指標の性質に応じた閾値・seed数・停止条件を提案し、合意して固定する。
-- **ARIS**: そのまま導入しない。training-queue と knowledge に合わせた軽い自前skillとして作り直し、ARISからは有用な部品だけを取り込む。既定のskill群は肥大させない。
-- 手順の正本: [skills/research-loop/SKILL.md](skills/research-loop/SKILL.md)
+人間が研究issueを作って親AIを起動する。親は本文に合意した条件の範囲で、仮説・実験・評価を反復する。
+実験は研究ごとのMarkdownに記録し、判断が確定した知見をknowledgeのノードにする。
+担当開始から研究終了までの手順は [research-session](skills/research-session/SKILL.md) を参照する。
 
 ## このファイルの改訂
 

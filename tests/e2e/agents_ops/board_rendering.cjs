@@ -354,7 +354,38 @@ async function checkWriteRace() {
   checkView("waiting", [created], [root]);
 }
 
-(input.writes ? checkWriteRace() : input.initial ? checkAttention() : checkHumanPost()).catch((error) => {
+async function checkSessionRoster() {
+  const { name, parent, question } = input.sessionRoster;
+  vm.runInContext("state.roster = post.agents; state.questions = post.questions", context);
+  context.renderRoster();
+  const cards = descendants(elements.get("roster")).filter(
+    (node) => node.className === "roster-title" && node.textContent === name,
+  );
+  assert.equal(cards.length, 1);
+  assert.ok(
+    descendants(elements.get("roster")).some(
+      (node) => node.className === "roster-sub" && node.textContent.split(" / ").includes(`#${parent}`),
+    ),
+  );
+  const composer = elements.get("compose-body");
+  composer.value = `@${name}`;
+  composer.selectionStart = composer.value.length;
+  composer.dispatch("input");
+  const suggestions = elements.get("compose-suggestions").children;
+  assert.equal(suggestions.length, 1);
+  assert.match(suggestions[0].textContent, new RegExp(`@${name}`));
+
+  context.renderQuestions();
+  const card = descendants(elements.get("feed")).find((node) => node.dataset.postId === question);
+  assert.ok(card.textContent.includes(name));
+  assert.equal(
+    descendants(card).find((node) => node.tagName === "A").href,
+    `https://github.com/o/r/issues/${parent}`,
+  );
+  assert.ok(!card.textContent.includes("#null"));
+}
+
+(input.writes ? checkWriteRace() : input.initial ? checkAttention() : input.sessionRoster ? checkSessionRoster() : checkHumanPost()).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

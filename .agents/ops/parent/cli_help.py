@@ -11,7 +11,7 @@ from collections.abc import Mapping
 TOPICS = {
     "ownership": (
         "担当と合意",
-        "status register checking agree wait-supplement summary handoff receive-proposal basis-input basis-record basis-check basis-revoke agreement-ignore-comments",
+        "status register checking agree wait-supplement summary assignments handoff receive-proposal basis-input basis-record basis-check basis-revoke agreement-ignore-comments",
     ),
     "workers": (
         "委任と統合",
@@ -83,7 +83,8 @@ DESCRIPTIONS = {
     "status": "現在の担当・実行根拠・launch_plan・受入条件・未公開ログを読み取る。",
     "checking": "要件を確認中と記録する。既存の合意は維持する。",
     "wait-supplement": "対象Issueの補足workflowを待ち、確定状態を読み取る。",
-    "summary": "担当表示の短い要約を更新する。",
+    "summary": "現在のセッションの表示要約を更新する。--parent を指定すると、その親の所有も照合する。",
+    "assignments": "現在のセッションの全担当と phase、最後の担当操作時刻を表示する。--parent は省略する。",
     "receive-proposal": "採用レポートの提案を現在の親へ結び付ける。",
     "basis-input": "自律着手の判断に使うIssue、依存、合意の入力を取得する。basis-recordのinputsとそのハッシュには応答のruntimeを含めない。",
     "basis-record": "dispatcherの自律着手判断と入力を保存する。",

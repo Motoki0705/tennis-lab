@@ -14,6 +14,7 @@ DEFAULT_CONFIG = Path(__file__).with_name("agents.conf")
 MODEL_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]*")
 CONTINUATION_MODELS_PIN = "CODEX_CONTINUATION_MODELS"
 SELECTABLE_MODELS_PIN = "CODEX_SELECTABLE_MODELS"
+RESEARCH_KNOWLEDGE_PROFILE = "research_knowledge"
 
 
 def _parse_pins(raw: bytes) -> dict[str, str]:
@@ -111,6 +112,11 @@ def resolve(
             raise ValueError("invalid --profile")
         if model is not None or effort is not None:
             raise ValueError("--profile cannot be combined with --model/--effort")
+    if profile == RESEARCH_KNOWLEDGE_PROFILE and (agent, mode) != (
+        "claude",
+        "read-only",
+    ):
+        raise ValueError("research_knowledge requires read-only Claude")
     prefix = (profile.upper() + "_" if profile else "") + agent.upper() + "_"
 
     def pin(name: str) -> str:
@@ -280,6 +286,17 @@ def command(
             cmd += ["--tools", "Read", "Grep", "Glob", "--permission-mode", "dontAsk"]
         else:
             cmd += ["--permission-mode", "bypassPermissions"]
+        if settings["profile"] == RESEARCH_KNOWLEDGE_PROFILE:
+            # The launch setting, unlike the regular read block, does not admit
+            # additionalDirectories from managed, user, project or local settings.
+            cmd += [
+                "--restricted",
+                "--safe-mode",
+                "--settings",
+                json.dumps(
+                    {"permissions": {"blockFileToolReadsOutsideWorkingDirectories": True}}
+                ),
+            ]
         for directory in read_dirs:
             cmd += ["--add-dir", directory]
         if json_schema is not None:
