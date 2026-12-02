@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import math
+import os
 import sys
 import types
 from collections.abc import Mapping
 from dataclasses import fields, is_dataclass
+from hashlib import file_digest
 from pathlib import Path
 from typing import (
     Any,
@@ -79,28 +81,61 @@ def encode_value(
     raise TypeError(f"Unsupported artifact value: {type(value).__name__}")
 
 
-def verified_array_path(directory: Path, name: str, arrays: Mapping[str, Any]) -> Path:
+def _array_path(directory: Path, name: str, arrays: Mapping[str, Any]) -> Path:
     if not isinstance(name, str) or Path(name).name != name or name not in arrays:
         raise ValueError("Invalid artifact array reference")
-    path = directory / name
+    return directory / name
+
+
+def verified_array_path(directory: Path, name: str, arrays: Mapping[str, Any]) -> Path:
+    path = _array_path(directory, name, arrays)
     if not path.is_file() or dual_sha256(path) != arrays[name]["sha256"]:
         raise ValueError(f"Artifact array checksum mismatch: {path}")
     return path
+
+
+def _read_array(path: Path, declaration: Mapping[str, Any]) -> NDArray[Any]:
+    """Hash and map the same open file, including when its pathname is replaced."""
+    if not path.is_file():
+        raise ValueError(f"Artifact array checksum mismatch: {path}")
+    with path.open("rb") as stream:
+        before = os.fstat(stream.fileno())
+        if file_digest(stream, "sha256").hexdigest() != declaration["sha256"]:
+            raise ValueError(f"Artifact array checksum mismatch: {path}")
+        stream.seek(0)
+        version = np.lib.format.read_magic(stream)
+        if version in ((1, 0), (2, 0)):
+            read_header = (
+                np.lib.format.read_array_header_1_0 if version == (1, 0)
+                else np.lib.format.read_array_header_2_0
+            )
+            shape, fortran, dtype = read_header(stream)
+            if dtype.hasobject:
+                raise ValueError("Object arrays cannot be component artifacts")
+            array: NDArray[Any] = np.memmap(
+                stream, dtype=dtype, mode="r", offset=stream.tell(),
+                shape=shape, order="F" if fortran else "C",
+            )
+        else:
+            # NumPy's own decoder also supports UTF-8 structured dtype headers.
+            stream.seek(0)
+            array = np.load(stream, allow_pickle=False)
+        after = os.fstat(stream.fileno())
+        if (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns):
+            raise ValueError(f"Artifact array changed while opening: {path}")
+    if (
+        list(array.shape) != declaration["shape"]
+        or str(array.dtype) != declaration["dtype"]
+    ):
+        raise ValueError("Artifact array schema mismatch")
+    return array
 
 
 def unpack_value(value: Any, directory: Path, arrays: Mapping[str, Any]) -> Any:
     if isinstance(value, dict):
         if set(value) == {"array"}:
             name = value["array"]
-            path = verified_array_path(directory, name, arrays)
-            declaration = arrays[name]
-            array = np.load(path, allow_pickle=False, mmap_mode="r")
-            if (
-                list(array.shape) != declaration["shape"]
-                or str(array.dtype) != declaration["dtype"]
-            ):
-                raise ValueError("Artifact array schema mismatch")
-            return array
+            return _read_array(_array_path(directory, name, arrays), arrays[name])
         if set(value) == {"tensor"}:
             array = unpack_value(value["tensor"], directory, arrays)
             return torch.from_numpy(np.array(array, copy=True))

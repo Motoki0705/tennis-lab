@@ -14,6 +14,9 @@ DEFAULT_CONFIG = Path(__file__).with_name("agents.conf")
 MODEL_NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]*")
 CONTINUATION_MODELS_PIN = "CODEX_CONTINUATION_MODELS"
 SELECTABLE_MODELS_PIN = "CODEX_SELECTABLE_MODELS"
+RESEARCH_KNOWLEDGE_PROFILE = "research_knowledge"
+# The only MCP server a read-only Claude profile may connect, set by its host.
+CLAUDE_MCP_SERVERS = {"ops_report": "ops_report", "review": "review"}
 
 
 def _parse_pins(raw: bytes) -> dict[str, str]:
@@ -111,6 +114,13 @@ def resolve(
             raise ValueError("invalid --profile")
         if model is not None or effort is not None:
             raise ValueError("--profile cannot be combined with --model/--effort")
+    if profile == RESEARCH_KNOWLEDGE_PROFILE and (agent, mode) != (
+        "claude",
+        "read-only",
+    ):
+        raise ValueError("research_knowledge requires read-only Claude")
+    if profile == "corpus_curation" and (agent, mode) != ("codex", "read-only"):
+        raise ValueError("corpus_curation requires read-only Codex")
     prefix = (profile.upper() + "_" if profile else "") + agent.upper() + "_"
 
     def pin(name: str) -> str:
@@ -134,18 +144,17 @@ def resolve(
             raise ValueError("continuation cannot change the worker model")
         selected["model"] = saved_model
     continuation_pin = None
-    if review_selection is not None and (agent, profile, mode) != (
-        "codex",
-        "review",
-        "read-only",
-    ):
-        raise ValueError("review selection requires read-only Codex review profile")
-    if agent == "codex" and profile == "review":
-        from lib.review_settings import CONTINUATION_PAIRS_PIN, runner_selection
+    if review_selection is not None and (profile, mode) != ("review", "read-only"):
+        raise ValueError("review selection requires the read-only review profile")
+    if profile == "review":
+        from lib.review_settings import continuation_pin as review_continuation
+        from lib.review_settings import runner_selection
 
-        selected, continuing = runner_selection(pins, review_selection, saved_review)
+        selected, continuing = runner_selection(
+            pins, agent, review_selection, saved_review
+        )
         if continuing:
-            continuation_pin = CONTINUATION_PAIRS_PIN
+            continuation_pin = review_continuation(agent)
     if any(
         not isinstance(value, str) or not MODEL_NAME.fullmatch(value)
         for value in (defaults["model"], selected["model"])
@@ -280,6 +289,21 @@ def command(
             cmd += ["--tools", "Read", "Grep", "Glob", "--permission-mode", "dontAsk"]
         else:
             cmd += ["--permission-mode", "bypassPermissions"]
+        if settings["profile"] == RESEARCH_KNOWLEDGE_PROFILE:
+            # The launch setting, unlike the regular read block, does not admit
+            # additionalDirectories from managed, user, project or local settings.
+            cmd += [
+                "--restricted",
+                "--safe-mode",
+                "--settings",
+                json.dumps(
+                    {
+                        "permissions": {
+                            "blockFileToolReadsOutsideWorkingDirectories": True
+                        }
+                    }
+                ),
+            ]
         for directory in read_dirs:
             cmd += ["--add-dir", directory]
         if json_schema is not None:
@@ -291,31 +315,40 @@ def command(
                 ),
             ]
         if mcp_config is not None:
+            name = CLAUDE_MCP_SERVERS.get(settings["profile"])
             servers = json.loads(mcp_config.read_text(encoding="utf-8"))
             if (
-                settings["profile"] != "ops_report"
+                name is None
                 or not isinstance(servers, dict)
-                or set(servers) != {"ops_report"}
-                or not isinstance(servers["ops_report"], dict)
-                or set(servers["ops_report"]) - {"command", "args", "env"}
+                or set(servers) != {name}
+                or not isinstance(servers[name], dict)
+                or set(servers[name]) - {"command", "args", "env", "tool_timeout_sec"}
             ):
                 raise ValueError(
-                    "Claude audit requires the host-provided ops_report MCP server"
+                    "Claude read-only run requires the host-provided MCP server "
+                    "of its profile"
                 )
+            server = dict(servers[name])
+            if "tool_timeout_sec" in server:
+                # Claude Code names the per-server tool-call limit in milliseconds.
+                seconds = server.pop("tool_timeout_sec")
+                if type(seconds) is not int or seconds <= 0:
+                    raise ValueError("invalid MCP tool timeout")
+                server["timeout"] = seconds * 1000
             cmd += [
                 "--mcp-config",
-                json.dumps({"mcpServers": servers}),
+                json.dumps({"mcpServers": {name: server}}),
                 "--allowedTools",
-                "mcp__ops_report__*",
+                f"mcp__{name}__*",
             ]
         if session:
             cmd += ["--resume", session]
         return cmd
     # WSL drvfs CODEX_HOME cannot host the daemon's Unix socket. Keep the
     # supported CLI feature override on both initial and resumed invocations.
-    memory_autodream = settings["profile"] == "memory_autodream"
+    isolated_read = settings["profile"] in {"memory_autodream", "corpus_curation"}
     cmd = ["codex", "--disable", "daemon_auto_start", "exec", "--cd", str(cwd)]
-    if mode == "read-only" and not memory_autodream:
+    if mode == "read-only" and not isolated_read:
         cmd += ["--sandbox", "read-only"]
     if session:
         cmd += ["resume"]
@@ -371,14 +404,16 @@ def command(
                     cmd += ["-c", f"mcp_servers.{name}.{key}=" + json.dumps(value)]
     if settings["profile"] == "review":
         cmd += ["-c", "web_search=" + json.dumps(settings["web_search"])]
-    if memory_autodream:
+    if isolated_read:
+        profile = settings["profile"]
         if session or read_dirs:
+            location = "checkout" if profile == "memory_autodream" else "input directory"
             raise ValueError(
-                "memory_autodream requires a fresh turn with only the pinned checkout"
+                f"{profile} requires a fresh turn with only the pinned {location}"
             )
         executable = shutil.which("codex")
         if executable is None:
-            raise ValueError("memory_autodream requires the Codex CLI")
+            raise ValueError(f"{profile} requires the Codex CLI")
         # The sandbox re-execs the CLI. Grant the exact executable, not its host home.
         cmd[0] = str(Path(executable).resolve(strict=True))
         roots = ", ".join(
@@ -391,9 +426,9 @@ def command(
             "--ignore-rules",
             "--strict-config",
             "-c",
-            'default_permissions="memory_autodream"',
+            f'default_permissions="{profile}"',
             "-c",
-            f"permissions={{memory_autodream={{filesystem={{{roots}}},network={{enabled=false}}}}}}",
+            f"permissions={{{profile}={{filesystem={{{roots}}},network={{enabled=false}}}}}}",
             "-c",
             'approval_policy="never"',
             "-c",
@@ -418,6 +453,7 @@ def command(
         "ops_scout",
         "issue_judgement",
         "memory_autodream",
+        "corpus_curation",
     }:
         cmd += ["--disable", "multi_agent"]
     if session:

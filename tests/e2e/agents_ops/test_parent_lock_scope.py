@@ -27,9 +27,9 @@ from parent.state import Store
 from parent.cli_impl import main
 original_flock, original_locked = fcntl.flock, Store.locked
 active = False
-def event(kind):
+def event(kind, mode=None):
     with open(os.environ["PARENT_LOCK_TRACE"], "a") as stream:
-        stream.write(json.dumps({"pid": os.getpid(), "event": kind, "time": time.monotonic()}) + "\n")
+        stream.write(json.dumps({"pid": os.getpid(), "event": kind, "mode": mode, "time": time.monotonic()}) + "\n")
 def flock(file, operation):
     global active
     registry = str(getattr(file, "name", "")).endswith("/registry.lock")
@@ -38,7 +38,7 @@ def flock(file, operation):
         active = False
     result = original_flock(file, operation)
     if registry and operation in (fcntl.LOCK_EX, fcntl.LOCK_SH):
-        event("acquired")
+        event("acquired", "exclusive" if operation == fcntl.LOCK_EX else "shared")
         active = True
     return result
 @contextmanager
@@ -125,7 +125,9 @@ def rows(path: str) -> list[dict[str, Any]]:
     return [json.loads(line) for line in Path(path).read_text().splitlines()]
 
 
-def intervals(p: ParentEnv, pid: int | None = None) -> list[tuple[float, float]]:
+def intervals(
+    p: ParentEnv, pid: int | None = None, *, mode: str | None = None
+) -> list[tuple[float, float]]:
     active = {}
     result = []
     for row in rows(p.env["PARENT_LOCK_TRACE"]):
@@ -134,9 +136,11 @@ def intervals(p: ParentEnv, pid: int | None = None) -> list[tuple[float, float]]
         owner = row["pid"]
         if row["event"] == "acquired":
             assert owner not in active
-            active[owner] = row["time"]
+            active[owner] = row
         else:
-            result.append((active.pop(owner), row["time"]))
+            acquired = active.pop(owner)
+            if mode is None or acquired["mode"] == mode:
+                result.append((acquired["time"], row["time"]))
     assert not active
     return sorted(result)
 
@@ -210,11 +214,20 @@ def test_two_reconciles_fetch_concurrently_and_serialize_local_checks(
             (gate / "release").touch()
         results = [first.result(), second.result()]
     assert all(r.returncode == 0 for r, _ in results), [r.stderr for r, _ in results]
-    spans = intervals(p)
     assert len({row["pid"] for row in rows(p.env["PARENT_LOCK_TRACE"])}) == 2
+    exclusive = intervals(p, mode="exclusive")
+    shared_locks = intervals(p, mode="shared")
+    # Read snapshots can overlap. Exclusive registry checks must not overlap
+    # any other hold, and no process may hold either mode during its own GET.
+    assert exclusive
     assert all(
         end <= next_start
-        for (_, end), (next_start, _) in zip(spans, spans[1:], strict=False)
+        for (_, end), (next_start, _) in zip(exclusive, exclusive[1:], strict=False)
+    )
+    assert all(
+        end <= shared_start or shared_end <= start
+        for start, end in exclusive
+        for shared_start, shared_end in shared_locks
     )
     gets = rows(p.env["PARENT_GET_TRACE"])
     for get in gets:

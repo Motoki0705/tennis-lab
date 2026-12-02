@@ -1,0 +1,105 @@
+"""Freeze evidence for, and recompute, training condition/exception retention."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from hashlib import sha256
+from pathlib import Path
+from typing import Any
+
+from src.utils.io import load_json, read_jsonl
+
+from .evaluation_exclusion import file_hash
+from .schemas import KnowledgeItem, TrainingRowV1
+
+FACT_FIELDS = ("conditions", "exceptions")
+
+
+def retention_ledger(items: Iterable[KnowledgeItem]) -> dict[str, Any]:
+    facts = {}
+    for item in items:
+        for field in FACT_FIELDS:
+            for index, text in enumerate(getattr(item, field)):
+                key = f"{item.id}.{item.language}.{field}.{index}"
+                if key in facts:
+                    raise ValueError(f"duplicate retention fact: {key}")
+                facts[key] = {
+                    "field": field,
+                    "statement_sha256": sha256(text.encode()).hexdigest(),
+                    "citations": [
+                        cite.model_dump(mode="json") for cite in item.citations
+                    ],
+                }
+    return {
+        "schema_version": "domain_corpus.retention.v1",
+        "coverage": "admitted knowledge facts with their reviewed item-level locator sets",
+        "source_facts_not_systematically_inventoried": True,
+        "unverified_source_fact_count": None,
+        "facts": facts,
+    }
+
+
+def retention_counts(
+    ledger: Mapping[str, Any],
+    rows: Iterable[TrainingRowV1],
+    provenance: Mapping[str, Any],
+) -> dict[str, Any]:
+    retained: set[str] = set()
+    seen = set()
+    facts = ledger["facts"]
+    for row in rows:
+        if row.id in seen or row.quality_status != "approved":
+            raise ValueError(f"unexpected row when computing retention: {row.id}")
+        seen.add(row.id)
+        claim = provenance[row.id]
+        if row.content_hash != claim["content_hash"]:
+            raise ValueError(f"retention record describes different text: {row.id}")
+        fact_ids = set(claim["retained_fact_ids"])
+        if row.data_type == "synthetic":
+            sentence_facts = {
+                fact
+                for sentence in claim["reviewed_sentence_citations"]
+                for fact in sentence["retained_fact_ids"]
+            }
+            if fact_ids != sentence_facts:
+                raise ValueError(
+                    f"sentence retention differs from row retention: {row.id}"
+                )
+        if not fact_ids <= facts.keys():
+            raise ValueError(f"retention refers to a fact outside the ledger: {row.id}")
+        retained.update(fact_ids)
+    if seen != provenance.keys():
+        raise ValueError("retention records and shard rows differ")
+    result = {}
+    for field in FACT_FIELDS:
+        expected = {key for key, entry in facts.items() if entry["field"] == field}
+        kept = expected & retained
+        result[field] = {
+            "numerator": len(kept),
+            "denominator": len(expected),
+            "fraction": len(kept) / len(expected) if expected else None,
+            "retained": sorted(kept),
+            "missing": sorted(expected - kept),
+        }
+    return {
+        "unit": "independently reviewed item-language condition or exception",
+        "scope": ledger["coverage"],
+        "unverified_source_fact_count": None,
+        **result,
+    }
+
+
+def recompute_retention(ledger: Path, shard: Path, manifest: Path) -> dict[str, Any]:
+    bundle = load_json(manifest)
+    if bundle.get("schema_version") != "domain_corpus.mixture.v1":
+        raise ValueError("expected a domain_corpus.mixture.v1 retention manifest")
+    if (
+        file_hash(ledger) != bundle["retention_ledger_sha256"]
+        or file_hash(shard) != bundle["shard"]["sha256"]
+    ):
+        raise ValueError("retention inputs differ from the manifest")
+    return retention_counts(
+        load_json(ledger),
+        (TrainingRowV1.model_validate(value) for value in read_jsonl(shard)),
+        bundle["row_provenance"],
+    )

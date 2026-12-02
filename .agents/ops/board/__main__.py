@@ -35,6 +35,9 @@ class Parser(argparse.ArgumentParser):
 
 def _question_arguments(parser: argparse.ArgumentParser, *, required: bool) -> None:
     parser.add_argument(
+        "--parent", type=int, help="optional subject issue owned by the session"
+    )
+    parser.add_argument(
         "--operation", required=required, help="operation requiring an answer"
     )
     parser.add_argument(
@@ -56,6 +59,10 @@ def main(argv: list[str] | None = None) -> int:
         commands.add_parser("whoami", help="show the caller's active parent name")
         commands.add_parser("agents", help="list registered active parents")
         commands.add_parser(
+            "migration-check",
+            help="check v8 migration on temporary copies of shared state",
+        )
+        commands.add_parser(
             "questions", help="list unanswered human questions from all active parents"
         )
         asking = commands.add_parser("question", help="ask the human for a decision")
@@ -68,9 +75,11 @@ def main(argv: list[str] | None = None) -> int:
         resolving.add_argument("--source", required=True)
         resolving.add_argument("--body-file", required=True)
         renaming = commands.add_parser(
-            "rename", help="explicitly rename a registered parent"
+            "rename", help="explicitly rename a registered board session"
         )
-        renaming.add_argument("--parent", type=int, required=True)
+        target = renaming.add_mutually_exclusive_group(required=True)
+        target.add_argument("--current", help="current board name")
+        target.add_argument("--parent", type=int, help="legacy issue selector")
         renaming.add_argument("--name")
         posting = commands.add_parser("post", help="append a post to board names")
         posting.add_argument(
@@ -154,6 +163,7 @@ def main(argv: list[str] | None = None) -> int:
                     body=body,
                     notifiers=configured(env),
                     question_details=details,
+                    question_parent=args.parent,
                 )
             elif args.command == "reply":
                 result = messages.reply(
@@ -174,11 +184,30 @@ def main(argv: list[str] | None = None) -> int:
                 operation=args.operation,
                 options=args.options,
                 while_waiting=args.while_waiting,
+                question_parent=args.parent,
             )
         elif args.command == "questions":
             result = questions.pending(env)
+        elif args.command == "migration-check":
+            from runtime.state_contract import (
+                RegistryLockBusy,
+                session_migration_dry_run,
+            )
+
+            try:
+                migration = session_migration_dry_run()
+            except RegistryLockBusy as exc:
+                raise BoardError(str(exc)) from None
+            result = {
+                "status": "dry_run_passed"
+                if migration.required
+                else "already_migrated",
+                "counts": migration.counts,
+            }
         elif args.command == "rename":
-            result = rename(env, parent=args.parent, name=args.name)
+            result = rename(
+                env, current=args.current, parent=args.parent, name=args.name
+            )
         elif args.command == "read":
             result = messages.read(env, args.post_id)
         elif args.command == "thread":

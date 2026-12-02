@@ -42,6 +42,8 @@ filesystem ID・inode・birth time、管理ディレクトリのUUID、
 atomicに作り、birth timeが取れずinodeが再利用されてもUUIDの不一致で再作成を識別する。
 UUIDは個体の識別だけに使い、作成日時の根拠にはしない。管理ディレクトリと実体のFDを保持し、
 gitdirの対応とパスの個体も再照合する。symlink・不正なUUIDは推測で置き換えず失敗とする。
+削除の全phaseで記録IDと管理ディレクトリのidentityは保存済みの値を維持する。
+読込時と同じ検査を保存前にも行い、保存keyと記録IDの不一致などは既存stateの置き換え前に失敗とする。
 
 filesystem IDは、開いたFDへの `fstatfs` が返すext4のUUID由来 `f_fsid` を使う。
 WSLの再起動でblock deviceの並びと `st_dev` が変わっても同じIDで追跡する。
@@ -94,16 +96,22 @@ registry更新は行わない。実際の停止・隔離後の参照消失・削
 ## 停止と再実行
 
 [lifecycle.py](lifecycle.py) がローカルの親registry・共通ランナー・training queueを連携する。
-対象の委任は `stopped` にして新規起動を止め、共通ランナーのstop/statusで
+対象の委任は `stopped` にして新規起動を止め、共通ランナーで
 terminal result・`cleanup_complete`・runner/CLI/groupの消滅を確認してから `worker_ended` を記録する。
+最初の `status` で終了と回収を確認できたrunはその照合だけで停止済みと扱い、未確認のrunには `stop` を送る。
 共通ランナー導入前など、`worker_runs` 自体がない旧委任は新規起動を止めたうえで、
 管理job・観測済みnative子孫の停止と、その委任のworktreeへのローカル参照不在を確認してから終了扱いにする。
 `worktree_expiry.termination.source=local_process_absence` と確認UTCを残す。runner証拠や別マシンの
 session終了、task成功を推測した記録にはしない。停止失敗中は終了根拠を新たに書かず、次回に再確認する。
 dispatcherの未起動予約は既存cancel APIを使い、起動済jobは停止確認後に `phase=ended` とする。
 期限削除は担当とjobの状態を更新し、常駐supervisorのunit有効化や内部enabledは変更しない。
-対象worktreeで動く親は強制解除（`released`、成功完了にはしない）し、dispatcherの自動継続も止める。
-保存した来歴は現在のsession/generationに一致する場合だけ担当停止の根拠とする。
+対象worktreeで動くセッションのすべてのactive・引継ぎ待ちの担当を強制解除（`released`）し、dispatcherの自動継続も止める。
+現在のプロセスが対象worktreeを参照し、セッションの識別子、Herdrのプロセス記録、または現在の担当世代に結び付いたプロセス識別が一致する場合に、全担当を解除する。
+現在の参照を確認できない保存cwdは `owner_scope_unverified` としてrepoと親番号を報告し、担当を保持する。
+保存cwdに結び付いたプロセス識別は、参照確認の対象に含める。その証拠だけで停止対象に加えることはない。
+worktree自体は通常の参照確認・隔離の手順で期限処理する。対象worktreeへの起動待ちの親予約も期限処理する。
+解除と削除intentの識別子を同じregistryトランザクションで保存する。
+各削除結果と `results.jsonl` の `released_parents` は、再実行までの間に別の担当者が受領した親も含めてrepo・親番号を全件報告する。
 handoff時は来歴を移管先へ更新し、移管先のnativeプロセスが確認できない場合は旧来歴を失効させる。
 停止未確認は `recovery_required` / `stop_failed` を保持し、削除成功として返さない。
 

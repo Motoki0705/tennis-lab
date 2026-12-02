@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import sqlite3
 import subprocess
 import unicodedata
@@ -21,31 +20,28 @@ from herdr_labels.coordination import (
     read_record,
     state_root,
 )
-from herdr_labels.service import registry
 from issues import CHILD_LABEL, PARENT_LABEL, parse_title
 from lib.agy_session import AgyTui
 from lib.identity import PARENT_ENGINES, session_identity
 from parent.github import GitHub
+from parent.policy import ACTIVE
+from parent.session_records import assignments_for
 
 from . import activity
+from .access import as_parent, parent_state, registry
 from .errors import BoardError
-from .names import Assignment, canonical_name, ensure_name, for_parent, retire_name
+from .membership import (
+    check_legacy_capacity,
+    identifier_for,
+    reference,
+    session_name,
+)
+from .names import Assignment, ensure_name, for_parent, for_session, retire_name
+from .retirement import reconcile_departed
 from .safety import public
-from .storage import Store, directory
+from .storage import Store, directory, session_schema
 
 STATES = {"idle", "working", "blocked", "done"}
-REFERENCE = re.compile(r"([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+)#([1-9][0-9]*)")
-
-
-def _reference(key: str) -> tuple[str, int]:
-    match = REFERENCE.fullmatch(key)
-    if match is None:
-        raise BoardError("invalid parent registry reference")
-    return match[1].casefold(), int(match[2])
-
-
-def _public(value: Any, parents: Mapping[str, Any], env: Mapping[str, str]) -> None:
-    public(value, parents, env)
 
 
 def _identifier(value: str, parents: Mapping[str, Any], env: Mapping[str, str]) -> str:
@@ -67,8 +63,13 @@ def _sync_assignment(
 ) -> dict[str, Any]:
     key = f"{repo.casefold()}#{parent}"
     expected = parents[key]
+    store = Store(directory(env))
+    fetch_metadata = expected["status"] == "active"
+    if expected["status"] == "handoff_pending" and store.path.exists():
+        with store.read() as connection:
+            fetch_metadata = session_schema(connection)
     identifier = None
-    if expected["status"] == "active":
+    if fetch_metadata:
         try:
             issue = GitHub(repo).issue(parent)
             labels = {label["name"] for label in issue["labels"]}
@@ -86,39 +87,69 @@ def _sync_assignment(
             identifier = _identifier(parsed.identifier or "", parents, env)
         # Standalone issues have no own identifier, even if their arbitrary
         # title happens to look like the parent/child naming convention.
-    store = Store(directory(env))
-    with store.transaction() as connection:
-        parents = registry(env)
+    with parent_state(env) as parents, store.transaction() as connection:
         row = parents.get(key)
-        if row is None or any(
-            row[field] != expected[field]
-            for field in ("session", "status", "generation")
-        ):
+        if row is None or row != expected:
             raise BoardError(
                 f"parent {key}: assignment changed before board synchronization"
             )
         clock = now if now is not None else datetime.now(UTC)
-        previous = for_parent(connection, repo, parent)
+        identity = row["session"]
+        if identifier is not None:
+            _identifier(identifier, parents, env)
         assignment: Assignment | None
-        if row["status"] == "active":
-            if identifier is not None:
-                _identifier(identifier, parents, env)
-            assignment = ensure_name(connection, repo, parent, identifier, now=clock)
-            status = (
-                "retained" if previous and previous.id == assignment.id else "assigned"
-            )
-        elif row["status"] == "ended":
-            assignment = retire_name(connection, repo, parent, now=clock)
-            status = "retired" if assignment else "unassigned"
+        if session_schema(connection):
+            previous = for_session(connection, identity, include_retired=True)
+            if row["status"] in ACTIVE:
+                if fetch_metadata:
+                    connection.execute(
+                        """INSERT INTO parent_identifiers VALUES(?,?,?)
+                           ON CONFLICT(repo,parent) DO UPDATE SET identifier=excluded.identifier""",
+                        (repo.casefold(), parent, identifier),
+                    )
+                else:
+                    identifier = identifier_for(
+                        connection, repo.casefold(), parent, previous
+                    )
+                assignment = ensure_name(
+                    connection, repo, parent, identifier, now=clock, identity=identity
+                )
+                status = (
+                    "retained"
+                    if previous and previous.retired_at is None
+                    else "assigned"
+                )
+            else:
+                assignment = previous
+                if assignment is None:
+                    status = "unassigned"
+                else:
+                    status = "retained" if assignment.retired_at is None else "retired"
         else:
-            assignment, status = previous, "retained" if previous else "unassigned"
+            check_legacy_capacity(parents, identity)
+            previous = for_parent(connection, repo, parent)
+            assignment = previous
+            if row["status"] == "active":
+                assignment = ensure_name(
+                    connection, repo, parent, identifier, now=clock
+                )
+                status = (
+                    "retained"
+                    if previous and previous.id == assignment.id
+                    else "assigned"
+                )
+            elif row["status"] == "ended":
+                assignment = retire_name(connection, repo, parent, now=clock)
+                status = "retired" if assignment else "unassigned"
+            else:
+                status = "retained" if assignment else "unassigned"
         result = {
             "status": status,
             "name": assignment.name if assignment else None,
             "repo": repo.casefold(),
             "parent": parent,
         }
-        _public(result, parents, env)
+        public(result, parents, env)
         return result
 
 
@@ -127,8 +158,8 @@ def sync_parent(
 ) -> dict[str, Any]:
     """Sync the caller's lifecycle and every unnamed active parent, without ownership writes.
 
-    Each assignment fetches GitHub metadata before its board write transaction
-    and rechecks owner, status and generation inside it. Peer failures are
+    Retire departed sessions before fetching GitHub metadata. Each allocation
+    rechecks owner, status and generation inside its transaction. Peer failures are
     explicit partial failures; they do not undo the caller's lifecycle or stop
     synchronization of the remaining peers.
     """
@@ -138,19 +169,44 @@ def sync_parent(
     expected = parents.get(key)
     if expected is None or expected["session"] != identity:
         raise BoardError("parent assignment changed before board synchronization")
+    reconcile_departed(env, now=now)
     result = _sync_assignment(env, repo, parent, parents, now=now)
     targets = []
+    additional = []
     # The caller's synchronization has initialized/migrated the store. Reading
     # peers here avoids fetching metadata for parents that already have names.
     with Store(directory(env)).read() as connection:
+        sessions = session_schema(connection)
         for other_key, row in sorted(parents.items()):
-            if other_key == key or row["status"] != "active":
+            if (
+                other_key == key
+                or row["status"] not in (ACTIVE if sessions else {"active"})
+                or (sessions and row["session"].startswith("dispatcher-reservation:"))
+            ):
                 continue
-            other_repo, other_parent = _reference(other_key)
-            assignment = for_parent(connection, other_repo, other_parent)
-            if assignment is None or assignment.retired_at is not None:
-                targets.append((other_repo, other_parent))
-    additional = []
+            other_repo, other_parent = reference(other_key)
+            try:
+                assignment = session_name(connection, parents, row["session"])
+                if assignment is not None and (
+                    not sessions
+                    or connection.execute(
+                        "SELECT 1 FROM parent_identifiers WHERE repo=? AND parent=?",
+                        (other_repo, other_parent),
+                    ).fetchone()
+                    is not None
+                ):
+                    continue
+            except BoardError as exc:
+                additional.append(
+                    {
+                        "status": "error",
+                        "repo": other_repo,
+                        "parent": other_parent,
+                        "error": str(exc),
+                    }
+                )
+                continue
+            targets.append((other_repo, other_parent))
     for other_repo, other_parent in targets:
         try:
             additional.append(
@@ -166,50 +222,27 @@ def sync_parent(
                 }
             )
     if additional:
-        result["additional_parents"] = additional
+        result["additional_parents"] = sorted(
+            additional, key=lambda entry: (entry["repo"], entry["parent"])
+        )
         if any(entry["status"] == "error" for entry in additional):
             result.update(
                 status="error",
                 error="active parent name synchronization failed; inspect additional_parents and retry the parent action",
             )
-    _public(result, registry(env), env)
+    public(result, registry(env), env)
     return result
 
 
-def _assigned(connection: sqlite3.Connection, repo: str, parent: int) -> Assignment:
-    assignment = for_parent(connection, repo, parent)
-    if assignment is None or assignment.retired_at is not None:
-        raise BoardError(
-            f"active parent {repo.casefold()}#{parent} has no live board name; retry parent register to synchronize active parents"
-        )
-    canonical_name(assignment.name)
-    return assignment
-
-
-def whoami(env: Mapping[str, str]) -> dict[str, str | int]:
+def whoami(env: Mapping[str, str]) -> dict[str, Any]:
     identity = session_identity(env)
-    parents = registry(env)
-    owned = [
-        key
-        for key, row in parents.items()
-        if row["session"] == identity and row["status"] == "active"
-    ]
-    if len(owned) != 1:
-        raise BoardError(
-            "only the registered active parent session has a board identity"
-        )
-    repo, parent = _reference(owned[0])
-    with Store(directory(env)).read() as connection:
-        assignment = _assigned(connection, repo, parent)
-        result: dict[str, str | int] = {
-            "name": assignment.name,
-            "repo": repo,
-            "parent": parent,
+    with as_parent(env) as (connection, _, parents):
+        entry = roster_entry(connection, parents, identity, env)
+        return {
+            key: entry[key]
+            for key in ("name", "parents", "repo", "parent")
+            if key in entry
         }
-    if registry(env) != parents:
-        raise BoardError("parent registry changed during board lookup; retry")
-    _public(result, parents, env)
-    return result
 
 
 def _runtime_state(
@@ -349,11 +382,72 @@ def _runtime_states(env: Mapping[str, str], identities: list[str]) -> dict[str, 
     return result
 
 
+def roster_entry(
+    connection: sqlite3.Connection | None,
+    owners: Mapping[str, Any],
+    identity: str,
+    env: Mapping[str, str],
+    runtime_state: str | None = None,
+) -> dict[str, Any]:
+    engine, separator, session = identity.partition(":")
+    if engine not in PARENT_ENGINES or not separator or not session:
+        raise BoardError("invalid parent engine identity")
+    sessions = connection is not None and session_schema(connection)
+    if not sessions:
+        check_legacy_capacity(owners, identity)
+    assignment = (
+        session_name(connection, owners, identity) if connection is not None else None
+    )
+    parents = []
+    for key, row in sorted(assignments_for(owners, identity).items()):
+        repo, parent = reference(key)
+        identifier = (
+            identifier_for(connection, repo, parent, assignment)
+            if connection is not None
+            else None
+        )
+        parents.append(
+            {
+                "repo": repo,
+                "parent": parent,
+                "identifier": _identifier(identifier, owners, env)
+                if identifier is not None
+                else None,
+                "status": row["status"],
+            }
+        )
+    state = (
+        activity.summary(connection, assignment.id)
+        if connection is not None and assignment is not None
+        else activity.Activity()
+    )
+    result = {
+        "name": assignment.name if assignment else None,
+        "parents": parents,
+        "name_status": "assigned" if assignment else "unassigned",
+        "engine": engine,
+        "state": runtime_state,
+        "unread_count": state.unread_count,
+        "last_activity": state.last_post_at,
+    }
+    if not sessions and parents:
+        result.update(
+            {key: parents[0][key] for key in ("repo", "parent", "identifier")}
+        )
+    public(result, owners, env)
+    return result
+
+
 def agents(env: Mapping[str, str]) -> dict[str, list[dict[str, Any]]]:
     parents = registry(env)
-    active = [(key, row) for key, row in parents.items() if row["status"] == "active"]
-    states = _runtime_states(env, [row["session"] for _, row in active])
-    entries = []
+    active = list(
+        dict.fromkeys(
+            row["session"]
+            for _, row in sorted(parents.items())
+            if row["status"] == "active"
+        )
+    )
+    states = _runtime_states(env, active)
     store = Store(directory(env))
     snapshot = (
         store.read()
@@ -361,42 +455,16 @@ def agents(env: Mapping[str, str]) -> dict[str, list[dict[str, Any]]]:
         else nullcontext(None)
     )
     with snapshot as connection:
-        for key, row in sorted(active):
-            if states[row["session"]] == "unknown":
-                continue
-            repo, parent = _reference(key)
-            engine, separator, session = row["session"].partition(":")
-            if engine not in PARENT_ENGINES or not separator or not session:
-                raise BoardError("invalid parent engine identity")
-            assignment = (
-                for_parent(connection, repo, parent) if connection is not None else None
-            )
-            if assignment is not None and assignment.retired_at is not None:
-                assignment = None
-            if assignment is not None:
-                canonical_name(assignment.name)
-            state = (
-                activity.summary(connection, assignment.id)
-                if connection is not None and assignment is not None
-                else activity.Activity()
-            )
-            entries.append(
-                {
-                    "name": assignment.name if assignment else None,
-                    "name_status": "assigned" if assignment else "unassigned",
-                    "repo": repo,
-                    "parent": parent,
-                    "identifier": _identifier(assignment.identifier, parents, env)
-                    if assignment and assignment.identifier is not None
-                    else None,
-                    "engine": engine,
-                    "state": states[row["session"]],
-                    "unread_count": state.unread_count,
-                    "last_activity": state.last_post_at,
-                }
-            )
+        if connection is None or not session_schema(connection):
+            for identity in active:
+                check_legacy_capacity(parents, identity)
+        entries = [
+            roster_entry(connection, parents, identity, env, states[identity])
+            for identity in active
+            if states[identity] != "unknown"
+        ]
     if registry(env) != parents:
         raise BoardError("parent registry changed during roster lookup; retry")
     result = {"agents": entries}
-    _public(result, parents, env)
+    public(result, parents, env)
     return result

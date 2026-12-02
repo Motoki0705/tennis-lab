@@ -20,7 +20,7 @@ from .context import (
     current,
     detached_environment,
 )
-from .entries import read, runnable_source
+from .entries import read, runnable_source, session_migration_enabled
 
 
 def _entry_help(context: RuntimeContext) -> int:
@@ -109,15 +109,24 @@ def main() -> int:
         )
 
         try:
+            session_migration = session_migration_enabled(context.code_root)
             if args.migrate_board:
                 if context.generation is None or args.board_migration_protocol is None:
                     raise ValueError(
                         "board migration requires the activation Supervisor"
                     )
-                migrate_board()
+                if session_migration:
+                    counts = migrate_board(session_migration=True)
+                    if counts is not None:
+                        checks["board_session_activation"] = counts
+                else:
+                    migrate_board()
                 checks["board_migration"] = "passed"
             else:
-                checks["state"], migration_required = check_for_activation()
+                checked, migration_required, counts = check_for_activation(
+                    session_migration=session_migration
+                )
+                checks["state"] = checked
                 if migration_required and args.board_migration_protocol is None:
                     raise StateIncompatible(
                         f"{BOARD_STATE}: install a Stable Core with board migration support "
@@ -125,6 +134,8 @@ def main() -> int:
                     )
                 if args.board_migration_protocol is not None:
                     checks["board_migration_required"] = migration_required
+                if counts is not None:
+                    checks["board_session_migration"] = counts
                 checks["entries"] = _entry_help(context)
                 _self_test(context)
                 checks["self_test"] = "passed"

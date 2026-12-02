@@ -22,6 +22,7 @@ from tests.e2e.agents_ops.test_parent_session import (
     parent_env as parent_env,
 )
 from tests.support.agents_ops.capacity_admission import late_capacity_runner
+from tests.support.agents_ops.model_pins import REVIEW_AGENT
 from tests.support.agents_ops.runtime_dev import INJECTED
 
 
@@ -207,6 +208,10 @@ def test_public_request_detached_review_merge_completion(
     # No additional parent operation was needed between request and notification.
     assert result["prs"][0]["stage"] == "completed"
     assert len(calls.read_text().splitlines()) == 1
+    # The controller launches the reviewer of the frozen policy (agents.conf).
+    launch = json.loads(calls.read_text())["args"]
+    assert launch[launch.index("--agent") + 1] == REVIEW_AGENT
+    assert launch[launch.index("--profile") + 1] == "review"
     merged = [c for c in p.calls() if c[:2] == ["pr", "merge"]]
     assert len(merged) == 1 and "--match-head-commit" in merged[0]
     assert p.state()["issues"]["10"]["state_reason"] == "completed"

@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import socket
-import stat
 import subprocess
 import uuid
 from collections.abc import Mapping
@@ -20,7 +19,7 @@ from lib import codex_queue
 
 from . import receivers
 from .delivery import Notification, NotificationResult, Notifiers
-from .errors import BoardError
+from .errors import BoardError, ReceiverPaused
 from .safety import public
 
 TRANSPORT_TIMEOUT = 5
@@ -34,13 +33,7 @@ def claude(
             record = receivers.resolve(env, notification)
             if not record["accepting"]:
                 return NotificationResult(False, "receiver_not_accepting", True)
-            path = Path(record["socket"])
-            info = path.stat()
-            if not path.is_absolute() or not stat.S_ISSOCK(info.st_mode):
-                raise BoardError("Claude socket unavailable")
-            token = record["token"]
-            if not isinstance(token, str) or not token:
-                raise BoardError("Claude credential unavailable")
+            path, token, _ = receivers.claude_contact(record)
         except (BoardError, OSError, ValueError, KeyError, TypeError):
             return NotificationResult(False, "route_unavailable", True)
         payload = [
@@ -116,6 +109,8 @@ def codex(
             _, task["observed_boundary"] = codex_queue.history(task, None)
             if not task["observed_boundary"]["line_complete"]:
                 raise BoardError("Codex rollout is incomplete")
+        except ReceiverPaused:
+            return NotificationResult(False, "receiver_paused", True)
         except (BoardError, OSError, ValueError, KeyError, TypeError):
             return NotificationResult(False, "route_unavailable", True)
 

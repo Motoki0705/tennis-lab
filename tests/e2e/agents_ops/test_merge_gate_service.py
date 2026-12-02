@@ -16,6 +16,12 @@ from tests.e2e.agents_ops.test_parent_session import OPS, ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.e2e.agents_ops.test_progression_cli import prepared, progression_path
 from tests.e2e.agents_ops.test_wait_worker import connected, listening
+from tests.support.agents_ops.model_pins import (
+    REVIEW_AGENT,
+    REVIEW_FIXED_MODEL,
+    pin,
+    switched_review_config,
+)
 from tests.support.agents_ops.native_registry import place_registry
 from tests.support.agents_ops.runtime_dev import dev_command, dev_source
 
@@ -55,7 +61,7 @@ if (engine_socket := os.environ.get("MERGE_GATE_TEST_POLL")):
 
     Engine = TestEngine
 """
-FAKE_CODEX = r"""
+REVIEWER_HANDSHAKE = r"""
 import json, os, socket, sys
 from pathlib import Path
 
@@ -64,9 +70,14 @@ with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
     channel.connect(os.environ["MERGE_GATE_TEST_REVIEW"])
     channel.sendall(b"reviewing")
     assert channel.recv(1) == b"C"
-result = json.dumps({"verdict": "approve", "summary": "Passed", "major": []})
-Path(sys.argv[sys.argv.index("--output-last-message") + 1]).write_text(result)
+result = {"verdict": "approve", "summary": "Passed", "major": []}
 session = "review-fixture"
+"""
+# Both fakes report 6 input tokens, 3 of them cached, and 4 output tokens.
+FAKE_REVIEWERS = {
+    "codex": REVIEWER_HANDSHAKE
+    + r"""
+Path(sys.argv[sys.argv.index("--output-last-message") + 1]).write_text(json.dumps(result))
 context = {
     "turn_id": "test-turn",
     "cwd": str(Path.cwd()),
@@ -84,11 +95,42 @@ transcript.write_text("".join(json.dumps(event) + "\n" for event in (
 )))
 for event in (
     {"type": "thread.started", "thread_id": session},
-    {"type": "item.completed", "item": {"type": "agent_message", "text": result}},
-    {"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}},
+    {"type": "item.completed", "item": {"type": "agent_message", "text": json.dumps(result)}},
+    {
+        "type": "turn.completed",
+        "usage": {"input_tokens": 6, "cached_input_tokens": 3, "output_tokens": 4},
+    },
 ):
     print(json.dumps(event), flush=True)
-"""
+""",
+    "claude": REVIEWER_HANDSHAKE
+    + r"""
+sys.stdin.read()
+for event in (
+    {
+        "type": "system",
+        "subtype": "init",
+        "session_id": session,
+        "model": sys.argv[sys.argv.index("--model") + 1],
+    },
+    {
+        "type": "result",
+        "subtype": "success",
+        "session_id": session,
+        "is_error": False,
+        "result": json.dumps(result),
+        "structured_output": result,
+        "usage": {
+            "input_tokens": 1,
+            "cache_creation_input_tokens": 2,
+            "cache_read_input_tokens": 3,
+            "output_tokens": 4,
+        },
+    },
+):
+    print(json.dumps(event), flush=True)
+""",
+}
 
 
 def executable(path: Path, code: str) -> None:
@@ -167,12 +209,14 @@ def launches(p: ParentEnv) -> list[dict[str, Any]]:
     return [json.loads(row) for row in path.read_text().splitlines()]
 
 
-def review_args(p: ParentEnv, runner: Path) -> tuple[str, ...]:
+def review_args(
+    p: ParentEnv, runner: Path, model: str = REVIEW_FIXED_MODEL
+) -> tuple[str, ...]:
     return (
         "review-request",
         "--prs",
         "100",
-        *p.review_flags(),
+        *p.review_flags(model),
         "--instruction-file",
         p.note("変更をレビューする。"),
         "--evidence-file",
@@ -182,16 +226,22 @@ def review_args(p: ParentEnv, runner: Path) -> tuple[str, ...]:
     )
 
 
+@pytest.mark.parametrize("reviewer", ["codex", "claude"])
 def test_git_sync_during_merge_wait_neither_stops_the_controller_nor_the_waiter(
-    primary: ParentEnv,
+    primary: ParentEnv, reviewer: str
 ) -> None:
     p = primary
     prepared(p)
-    executable(p.root / "bin/codex", FAKE_CODEX)
+    frozen = Path(p.env["TL_RUNTIME_ROOT"])
+    if reviewer != REVIEW_AGENT:
+        # The other reviewer runs from the same pins with only REVIEW_AGENT switched.
+        for root in (p.repo, frozen):
+            switched_review_config(root / ".agents/ops/lib/agents.conf", reviewer)
+        run_git(p.repo, "commit", "-qam", "switch the reviewer agent")
+    executable(p.root / f"bin/{reviewer}", FAKE_REVIEWERS[reviewer])
     pending = p.state()
     pending["prs"][0]["statusCheckRollup"][0].update(status="QUEUED", conclusion="")
     p.save(pending)
-    frozen = Path(p.env["TL_RUNTIME_ROOT"])
     origin, producer = p.root / "origin.git", p.root / "producer"
     run_git(p.repo, "clone", "--bare", ".", str(origin))
     run_git(p.repo, "remote", "add", "origin", str(origin))
@@ -229,9 +279,9 @@ def test_git_sync_during_merge_wait_neither_stops_the_controller_nor_the_waiter(
         ):
             # A saved reference to the checkout's runner starts the
             # agent-runtime entry of the controller's own launch.
-            result = json.loads(
-                p.cli(*review_args(p, p.repo / ".agents/ops/lib/agent_exec.sh")).stdout
-            )
+            runner = p.repo / ".agents/ops/lib/agent_exec.sh"
+            model = pin(f"REVIEW_{reviewer.upper()}_MODEL")
+            result = json.loads(p.cli(*review_args(p, runner, model)).stdout)
             path = progression_path(p, result)
             (launch,) = launches(p)
             assert launch["command"][1:4] == ["--dev", str(frozen), "merge-gate"]
@@ -301,6 +351,12 @@ def test_git_sync_during_merge_wait_neither_stops_the_controller_nor_the_waiter(
             )
             assert joined["status"] == "completed", joined
             assert joined["review_usage"]["confirmed_launches"] == 1
+            (usage,) = joined["review_usage"]["rounds"]
+            # Claude's cache tokens count as input, as Codex's already do.
+            assert {
+                key: usage[key]
+                for key in ("input_tokens", "cached_input_tokens", "output_tokens")
+            } == {"input_tokens": 6, "cached_input_tokens": 3, "output_tokens": 4}
             assert len([call for call in p.calls() if call[:2] == ["pr", "merge"]]) == 1
             with connected(done) as notice:
                 assert notice.recv(64) == b"0"

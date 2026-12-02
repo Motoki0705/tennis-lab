@@ -481,6 +481,186 @@ def test_resume_replaces_epoch_and_receiver_permissions_are_private(
             assert item.stat().st_mode & 0o777 == (0o700 if item.is_dir() else 0o600)
 
 
+def test_v8_claude_routes_accept_only_an_exact_legacy_binding(
+    bells: Bells,
+) -> None:
+    b = bells
+    with inbox_socket() as (path, received, condition):
+        env = b.claude(3, path)
+        receivers = b.modules.receivers
+        identity = "claude:" + env["CLAUDE_CODE_SESSION_ID"]
+        record_path = (
+            receivers.root(env) / f"{b.w.board.service.owner_token(identity)}.json"
+        )
+        legacy = receivers.read(record_path)
+        assert legacy["binding"] == {
+            "repo": "o/r",
+            "parent": 3,
+            "assignment_id": b.w.assignments[3].id,
+            "generation": 1,
+        }
+        b.w.migrate_sessions()
+        b.w.share_session(7, 3)
+        result = b.post(3)
+        assert result["recipients"][0]["delivery_state"] == "notified"
+        wait_received(received, condition)
+        assert result["id"] in received[0][1]["message"]["content"]
+        assert receivers.read(record_path) == legacy
+
+        for field, wrong in (("parent", 1), ("generation", 99), ("assignment_id", 1)):
+            receivers.write(
+                record_path, {**legacy, "binding": {**legacy["binding"], field: wrong}}
+            )
+            failure = b.post(3)["recipients"][0]
+            assert (failure["delivery_state"], failure["delivery_reason"]) == (
+                "delivery_failed",
+                "route_unavailable",
+            )
+        receivers.write(
+            record_path, {**legacy, "identity": "claude:other-conversation"}
+        )
+        assert b.post(3)["recipients"][0]["delivery_reason"] == "route_unavailable"
+        assert len(received) == 1
+
+        receivers.capture_claude(env, "resume", receivers.process(os.getpid()))
+        current = receivers.read(record_path)
+        assert current["binding"]["epoch"] == current["epoch"] != legacy["epoch"]
+        assert current["binding"]["assignment_id"] == b.w.assignments[3].id
+        assert current["binding"]["session_key"].startswith("board-session-")
+        wrong_epoch = {**current["binding"], "epoch": legacy["epoch"]}
+        receivers.write(record_path, {**current, "binding": wrong_epoch})
+        assert b.post(3)["recipients"][0]["delivery_reason"] == "route_unavailable"
+        receivers.write(record_path, current)
+        b.w.change(3, status="released")
+        assert b.post(3)["recipients"][0]["delivery_state"] == "notified"
+        wait_received(received, condition, count=2)
+
+        parent_bells = importlib.import_module("board.parent_bells")
+        registry = importlib.import_module("parent.state").Store(
+            b.w.labels.registry.parent
+        )
+        notice = {
+            "repo": "o/r",
+            "parent": 7,
+            "owner": identity,
+            "idempotency_key": "1" * 64,
+            "message": "親 #7 の操作を確認してください。",
+            "source": "tennis-merge-progression",
+        }
+        assert (
+            parent_bells.deliver(env, registry, generation=1, **notice)
+            == "owner_changed"
+        )
+        assert parent_bells.deliver(env, registry, generation=2, **notice) == "notified"
+        wait_received(received, condition, count=3)
+        assert received[-1][1]["message"]["content"] == notice["message"]
+
+
+def test_v8_codex_keeps_legacy_receipts_and_stops_uncertain_retries(
+    bells: Bells,
+) -> None:
+    b = bells
+    env, _, calls = b.codex()
+    legacy = b.post(2)
+    assert legacy["recipients"][0]["delivery_state"] == "notified"
+    b.w.migrate_sessions()
+    b.w.share_session(7, 2)
+    observed = run_board(env, "receipts")
+    assert observed.returncode == 0, observed.stderr
+    assert json.loads(observed.stdout)["receipts"][0]["post_id"] == legacy["id"]
+    private_output_absent(observed.stdout, env)
+    assert b.post(2)["recipients"][0]["delivery_state"] == "notified"
+
+    assert b.modules.receivers.bind_receiver(env) == {"status": "bound"}
+    config = b.home / "codex" / "fake.json"
+    config.write_text(
+        json.dumps({**json.loads(config.read_text()), "mode": "uncertain"})
+    )
+    unknown = b.post(2)
+    recipient = unknown["recipients"][0]
+    assert recipient["delivery_reason"] == "notification_uncertain"
+    assert not recipient["retryable"]
+    assert b.dispatch(unknown)[0]["attempts"] == 1
+    assert len(calls.read_text().splitlines()) == 3
+    with b.w.store.read() as connection:
+        key = connection.execute(
+            "SELECT idempotency_key FROM deliveries WHERE post_id=?", (unknown["id"],)
+        ).fetchone()[0]
+    task = b.modules.receivers.read(
+        b.modules.receivers.root(env) / "queue" / key / "task.json"
+    )
+    assert task["binding"]["epoch"] == task["epoch"]
+    assert task["binding"]["assignment_id"] == b.w.assignments[2].id
+
+
+def test_claude_rechecks_connection_to_resume_v7_held_delivery_in_v8(
+    bells: Bells, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    b = bells
+    receivers = b.modules.receivers
+    lifecycle = importlib.import_module("board.lifecycle")
+    with inbox_socket() as (path, received, condition):
+        env = b.claude(3, path)
+        identity = "claude:" + env["CLAUDE_CODE_SESSION_ID"]
+        record_path = (
+            receivers.root(env) / f"{b.w.board.service.owner_token(identity)}.json"
+        )
+        legacy = receivers.read(record_path)
+        original = b.w.assignments[3]
+        assert legacy["binding"]["generation"] == 1
+
+        b.w.change(3, status="released")
+        held = b.post(3)
+        assert held["recipients"][0]["delivery_state"] == "held"
+        with b.w.store.read() as connection:
+            key = connection.execute(
+                "SELECT idempotency_key FROM deliveries WHERE post_id=?", (held["id"],)
+            ).fetchone()[0]
+        b.w.migrate_sessions()
+        b.w.change(3, status="active", generation=2)
+        monkeypatch.setattr(
+            b.w.board.service.GitHub, "issue", lambda *_: {"labels": []}
+        )
+        assert b.w.board.service.sync_parent(env, "o/r", 3)["name"] == original.name
+
+        # A notification can never upgrade the stale legacy binding by itself.
+        assert b.post(3)["recipients"][0]["delivery_reason"] == "route_unavailable"
+        assert receivers.read(record_path) == legacy
+        monkeypatch.setattr(
+            receivers, "hook_process", lambda _: receivers.process(os.getppid())
+        )
+        with pytest.raises(b.w.board.errors.BoardError, match="Claude receiver"):
+            lifecycle.restored(env)
+        assert received == []
+
+        observed = []
+
+        def foreground(values: dict[str, str]) -> dict[str, Any]:
+            observed.append(values["CLAUDE_CODE_SESSION_ID"])
+            return cast(dict[str, Any], receivers.process(os.getpid()))
+
+        monkeypatch.setattr(receivers, "hook_process", foreground)
+        restored = lifecycle.restored(env)
+        assert restored["receiver"] == {"status": "bound"}
+        (delivery,) = restored["deliveries"]
+        assert (
+            delivery["assignment_id"],
+            delivery["delivery_state"],
+            delivery["attempts"],
+        ) == (
+            original.id,
+            "notified",
+            1,
+        )
+        wait_received(received, condition)
+        assert received[0][1]["msg_id"] == key
+        current = receivers.read(record_path)
+        assert current["epoch"] != legacy["epoch"]
+        assert current["binding"]["epoch"] == current["epoch"]
+        assert lifecycle.restored(env)["deliveries"] == []
+        assert len(received) == 1 and observed == [env["CLAUDE_CODE_SESSION_ID"]]
+
+
 @pytest.mark.parametrize(
     "mode, expected",
     [
@@ -627,6 +807,162 @@ def hook(
         check=False,
         timeout=20,
     )
+
+
+def test_claude_hooks_restore_shared_inbox_worker_results_and_routes(
+    bells: Bells,
+) -> None:
+    b = bells
+    w = b.w
+    w.migrate_sessions()
+    w.share_session(8, 3)
+    identity = "claude:board-owner-3"
+    w.labels.save_session_summary(identity, "親二件の表示")
+    pane_id = w.live_parent(3)
+    w.labels.env["HERDR_PANE_ID"] = pane_id
+    name = w.assignments[3].name
+    state = importlib.import_module("parent.state")
+    workers = importlib.import_module("parent.worker_notifications")
+    store = state.Store(w.labels.registry.parent)
+    notices = {}
+    with store.locked():
+        for parent, child in ((3, 101), (8, 202)):
+            key = f"o/r#{parent}"
+            row = store.parents[key]
+            notices[key] = workers.record(
+                row,
+                {
+                    "id": f"followup-{child}",
+                    "delegation_id": f"d-{child}",
+                    "run_dir": str(b.home / str(child)),
+                    "owner": identity,
+                    "generation": row["generation"],
+                    "state": "done",
+                    "reason": None,
+                },
+                child,
+                "primary",
+            )
+        store.save()
+
+    with inbox_socket() as (path, received, condition):
+        env = b.claude(3, path)
+        resumed = w.labels.hook("SessionStart", "board-owner-3", source="resume")
+        assert resumed.returncode == 0, resumed.stderr
+        assert b.post()["recipients"][0]["delivery_state"] == "notified"
+        wait_received(received, condition)
+        pane = w.labels.read()["panes"][pane_id]
+        assert pane["display_agent"] == f"{name} · 親二件の表示"
+        assert pane["tokens"]["tl_issue"] == "#3 #8"
+        assert pane["tokens"]["tl_worker_result_label"].startswith("未対応:2件 #101")
+        assert pane["tokens"]["tl_inbox_label"] == "未読:1"
+        # Handling one parent's durable notice leaves the other parent's
+        # notice in both the pane and the next hook context.
+        workers.acknowledge(store, "o/r#3", identity, notices["o/r#3"]["id"])
+        assert (
+            workers.refresh_display(env, store, "o/r", 3, identity, 1)["status"]
+            == "updated"
+        )
+        pane = w.labels.read()["panes"][pane_id]
+        assert pane["tokens"]["tl_worker_result_label"].startswith("未対応:1件 #202")
+        shown = hook(env, "UserPromptSubmit")
+        assert shown.returncode == 0, shown.stderr
+        assert f"[board] {name} 宛て未読:1" in shown.stdout
+        assert (
+            "--parent 8 status" in shown.stdout
+            and "--parent 3 status" not in shown.stdout
+        )
+
+        ended = w.labels.hook("SessionEnd", "board-owner-3")
+        assert ended.returncode == 0, ended.stderr
+        private_output_absent(ended.stdout + ended.stderr, env)
+        assert w.labels.read()["panes"][pane_id]["tokens"] == {}
+        route = b.modules.receivers.root(env) / (
+            w.board.service.owner_token(identity) + ".json"
+        )
+        saved = b.modules.receivers.read(route)
+        assert saved["ended"] is True and saved["binding"] is None
+        assert b.post()["recipients"][0]["delivery_reason"] == "route_unavailable"
+        assert len(received) == 1
+
+        resumed = w.labels.hook("SessionStart", "board-owner-3", source="resume")
+        assert resumed.returncode == 0, resumed.stderr
+        resumed = hook(env, source="resume")
+        assert resumed.returncode == 0, resumed.stderr
+        assert f"[board] {name} 宛て未読:2" in resumed.stdout
+        assert b.post()["recipients"][0]["delivery_state"] == "notified"
+        wait_received(received, condition, 2)
+        assert w.labels.read()["panes"][pane_id]["tokens"]["tl_inbox_label"] == "未読:3"
+        private_output_absent(resumed.stdout + resumed.stderr, env)
+
+
+def test_claude_route_checks_process_after_exit_without_session_end(
+    bells: Bells, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    b = bells
+    receivers = b.modules.receivers
+    with inbox_socket() as (path, received, condition):
+        env = b.claude(3, path)
+        route = receivers.root(env) / (
+            b.w.board.service.owner_token("claude:board-owner-3") + ".json"
+        )
+        stale = route.read_bytes()
+
+        def exited(_pid: int) -> dict[str, Any]:
+            raise ProcessLookupError("native process exited before SessionEnd")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(receivers, "process", exited)
+            post = b.post()
+        recipient = post["recipients"][0]
+        assert recipient["delivery_reason"] == "route_unavailable"
+        assert recipient["retryable"]
+        assert not received
+        assert route.read_bytes() == stale
+
+        b.claude(3, path, source="resume")
+        assert route.read_bytes() != stale
+        retry = run_board(b.w.env(), "dispatch", "--post", post["id"])
+        assert retry.returncode == 0, retry.stderr
+        wait_received(received, condition)
+        assert len(received) == 1
+
+
+def test_receiver_refuses_delivery_after_partial_parent_write(bells: Bells) -> None:
+    b, w = bells, bells.w
+    w.migrate_sessions()
+    w.share_session(8, 3)
+    state = importlib.import_module("parent.state")
+    digest = importlib.import_module("parent.policy").digest
+    parent_bells = importlib.import_module("board.parent_bells")
+    registry = state.Store(w.labels.registry.parent)
+    with registry.locked():
+        owner = registry.parents["o/r#3"].copy()
+        registry.migrate()
+    with inbox_socket() as (path, received, _condition):
+        env = b.claude(3, path)
+        # The new record has reached disk, while the index still has the
+        # former owner. Both a session-wide post and a pinned bell must stop.
+        state.Store.write_json(
+            registry.directory / "parents" / f"{digest('o/r#3')}.json",
+            {**owner, "session": "claude:next-owner", "generation": 2},
+        )
+        notice = parent_bells.deliver(
+            env,
+            registry,
+            repo="o/r",
+            parent=3,
+            owner=owner["session"],
+            generation=owner["generation"],
+            idempotency_key="d" * 64,
+            message="parent #3 state changed",
+            source="tennis-merge-progression",
+        )
+        assert notice == "route_unavailable"
+        with pytest.raises(state.RegistryStateError) as mismatch:
+            b.post()
+        assert mismatch.value.reason == "registry_mismatch"
+        assert not received
 
 
 def test_hooks_capture_real_payload_and_report_failures_without_private_values(
@@ -1069,7 +1405,7 @@ def test_held_failure_after_register_keeps_assignment_and_reports_next_start(
         assert received == []
 
 
-def test_board_hook_configuration_is_additive() -> None:
+def test_board_hook_configuration_reuses_legacy_session_end_entrypoint() -> None:
     settings = json.loads((OPS.parents[1] / ".claude/settings.json").read_text())
     hooks = settings["hooks"]
     for event in ("SessionStart", "UserPromptSubmit"):
@@ -1083,4 +1419,9 @@ def test_board_hook_configuration_is_additive() -> None:
         for group in hooks["SessionStart"]
         for command in group["hooks"]
     )
+    assert [
+        command["command"]
+        for group in hooks["SessionEnd"]
+        for command in group["hooks"]
+    ] == ['"$HOME/.local/bin/tl" herdr-claude-hook']
     assert "crossSessionInbound" not in settings

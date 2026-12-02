@@ -1,7 +1,7 @@
 use crate::error::{Error, Result};
 use crate::files::{BACKUP, Files, INDEX, JOURNAL, Prepared, Reads};
 use crate::json::{Strict, disk_bytes};
-use crate::snapshot::{Snapshot, record_owner, record_path, unique_sessions};
+use crate::snapshot::{Snapshot, manual_owner, record_owner, record_path, valid_session_owners};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -81,7 +81,13 @@ fn plan(
             }
         }
     }
-    if !unique_sessions(owners.values()) {
+    if !valid_session_owners(owners.iter().map(|(&key, owner)| (key, owner)), |key| {
+        let record = match updates.get(key).and_then(Option::as_ref) {
+            Some(row) => row,
+            None => snapshot.rows[key].read(reads)?,
+        };
+        Ok(manual_owner(record))
+    })? {
         return Err(Error::format(
             "registry contains multiple active parents for one session",
         ));

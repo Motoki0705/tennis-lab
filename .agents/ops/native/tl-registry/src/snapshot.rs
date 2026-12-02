@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha256};
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -39,6 +39,12 @@ impl Owner {
             .ok_or_else(|| Error::format("invalid ownership index entry"))
     }
 
+    pub fn from_record(key: &str, value: &Value) -> Result<Self> {
+        Self::fields(value)
+            .ok_or_else(|| Error::format(format!("invalid parent-session data types: {key}")))?
+            .validate(key)
+    }
+
     fn validate(self, key: &str) -> Result<Self> {
         if !known_status(&self.status) {
             return Err(Error::format(format!(
@@ -61,12 +67,110 @@ fn known_status(status: &str) -> bool {
     matches!(status, "active" | "released" | "ended" | "handoff_pending")
 }
 
-pub(crate) fn unique_sessions<'a>(owners: impl IntoIterator<Item = &'a Owner>) -> bool {
-    let mut active = HashSet::new();
-    owners.into_iter().all(|owner| {
-        !matches!(owner.status.as_str(), "active" | "handoff_pending")
-            || active.insert(owner.session.as_str())
-    })
+pub(crate) fn manual_owner(value: &Value) -> bool {
+    if value["owner_mode"].as_str() != Some("manual") {
+        return false;
+    }
+    Owner::indexed(&value["assignment_binding"])
+        .is_ok_and(|binding| Owner::fields(value).as_ref() == Some(&binding))
+}
+
+pub(crate) fn valid_session_owners<'a>(
+    owners: impl IntoIterator<Item = (&'a str, &'a Owner)>,
+    mut is_manual: impl FnMut(&str) -> Result<bool>,
+) -> Result<bool> {
+    let mut active = HashMap::new();
+    for (key, owner) in owners {
+        if !matches!(owner.status.as_str(), "active" | "handoff_pending") {
+            continue;
+        }
+        if let Some(first) = active.insert(owner.session.as_str(), key)
+            && !(is_manual(first)? && is_manual(key)?)
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod ownership_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn bound_mode(owner: &Owner, mode: &str) -> Value {
+        let mut row = serde_json::to_value(owner).unwrap();
+        row["assignment_binding"] = row.clone();
+        row["owner_mode"] = json!(mode);
+        row
+    }
+
+    #[test]
+    fn multiple_manual_assignments_only_read_colliding_records() {
+        let active = Owner::indexed(&json!({
+            "session": "one", "status": "active", "generation": 1,
+        }))
+        .unwrap();
+        let pending = Owner::indexed(&json!({
+            "session": "one", "status": "handoff_pending", "generation": 2,
+        }))
+        .unwrap();
+        let unrelated = Owner::indexed(&json!({
+            "session": "another", "status": "active", "generation": 1,
+        }))
+        .unwrap();
+        let allowed = valid_session_owners(
+            [
+                ("first", &active),
+                ("peer", &unrelated),
+                ("second", &pending),
+            ],
+            |key| match key {
+                "first" => Ok(manual_owner(&bound_mode(&active, "manual"))),
+                "second" => Ok(manual_owner(&bound_mode(&pending, "manual"))),
+                _ => panic!("unrelated record must not be read"),
+            },
+        );
+        assert!(allowed.unwrap());
+    }
+
+    #[test]
+    fn autonomous_or_unclassified_assignment_prevents_multiple_owners() {
+        let active = Owner::indexed(&json!({
+            "session": "one", "status": "active", "generation": 1,
+        }))
+        .unwrap();
+        for other in [
+            bound_mode(&active, "autonomous"),
+            json!({"owner_mode": "manual"}),
+            json!({}),
+        ] {
+            let manual = bound_mode(&active, "manual");
+            for records in [[&manual, &other], [&other, &manual]] {
+                let allowed = valid_session_owners([("a", &active), ("b", &active)], |key| {
+                    Ok(manual_owner(records[usize::from(key == "b")]))
+                });
+                assert!(!allowed.unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn old_owner_fields_cannot_supply_a_manual_mode() {
+        let owner = Owner::indexed(&json!({
+            "session": "one", "status": "active", "generation": 1,
+        }))
+        .unwrap();
+        for (field, changed) in [
+            ("session", json!("other")),
+            ("status", json!("handoff_pending")),
+            ("generation", json!(2)),
+        ] {
+            let mut record = bound_mode(&owner, "manual");
+            record[field] = changed;
+            assert!(!manual_owner(&record));
+        }
+    }
 }
 
 pub(crate) fn record_path(key: &str) -> String {
@@ -85,7 +189,7 @@ pub(crate) fn record_owner(key: &str, value: &Value) -> Result<Owner> {
         )));
     }
     let invalid = || Error::format(format!("invalid parent-session data types: {key}"));
-    let owner = Owner::fields(value).ok_or_else(invalid)?.validate(key)?;
+    let owner = Owner::from_record(key, value)?;
     if !value["tasks"]
         .as_object()
         .is_some_and(|tasks| tasks.values().all(Value::is_object))
@@ -93,6 +197,9 @@ pub(crate) fn record_owner(key: &str, value: &Value) -> Result<Owner> {
         || value.get("assignment_origin").is_some_and(|origin| {
             !matches!(origin.as_str(), Some("register" | "handoff" | "dispatcher"))
         })
+        || value
+            .get("owner_mode")
+            .is_some_and(|mode| !matches!(mode.as_str(), Some("manual" | "autonomous")))
     {
         return Err(invalid());
     }
@@ -303,7 +410,12 @@ impl Snapshot {
             };
             rows.insert(key, row);
         }
-        if validated && !unique_sessions(rows.values().map(Record::owner)) {
+        if validated
+            && !valid_session_owners(
+                rows.iter().map(|(key, row)| (key.as_str(), row.owner())),
+                |key| Ok(manual_owner(rows[key].read(reads)?)),
+            )?
+        {
             return Err(Error::format(
                 "registry contains multiple active parents for one session",
             ));

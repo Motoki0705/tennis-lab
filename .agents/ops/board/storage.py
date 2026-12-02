@@ -7,7 +7,10 @@ import os
 import sqlite3
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
+from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
 
 from .agy_schema import upgrade as _agy_schema
 from .errors import BoardError, SchemaMigrationRequired
@@ -207,6 +210,9 @@ MIGRATIONS: tuple[Callable[[sqlite3.Connection], None], ...] = (
     _question_details_schema,
 )
 SCHEMA_VERSION = len(MIGRATIONS)
+# Ordinary creation stays compatible with v7. Session activation upgrades the
+# live database (including first creation) with a fenced ownership snapshot.
+SESSION_SCHEMA_VERSION = 8
 _DATABASE_ERROR = "board database unavailable, corrupt or inconsistent"
 
 
@@ -219,19 +225,26 @@ def directory(env: Mapping[str, str]) -> Path:
 
 def _version(connection: sqlite3.Connection) -> int:
     version: int = connection.execute("PRAGMA user_version").fetchone()[0]
-    if not 0 <= version <= SCHEMA_VERSION:
+    if not 0 <= version <= SCHEMA_VERSION and version != SESSION_SCHEMA_VERSION:
         raise BoardError("unknown board schema version")
     return version
 
 
-def _require_current_version(version: int) -> None:
-    if version != SCHEMA_VERSION:
+def schema_version(connection: sqlite3.Connection) -> int:
+    version = _version(connection)
+    if version not in (SCHEMA_VERSION, SESSION_SCHEMA_VERSION):
         raise SchemaMigrationRequired(
             "board schema requires migration during runtime activation; run tl-runtime update"
         )
+    return version
+
+
+def session_schema(connection: sqlite3.Connection) -> bool:
+    return _version(connection) == SESSION_SCHEMA_VERSION
 
 
 def _validate(connection: sqlite3.Connection) -> None:
+    sessions = schema_version(connection) == SESSION_SCHEMA_VERSION
     if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
         raise BoardError("board database integrity check failed")
     connection.execute(
@@ -240,8 +253,19 @@ def _validate(connection: sqlite3.Connection) -> None:
     indexes = {
         row[1] for row in connection.execute("PRAGMA index_list(name_assignments)")
     }
-    if not {"live_name", "live_parent"} <= indexes:
+    assignment_index = "live_session" if sessions else "live_parent"
+    if not {"live_name", assignment_index} <= indexes or (
+        sessions and "live_parent" in indexes
+    ):
         raise BoardError("board schema is incomplete")
+    if sessions:
+        connection.execute("SELECT session_key FROM name_assignments LIMIT 0")
+        connection.execute(
+            "SELECT repo, parent, identifier FROM parent_identifiers LIMIT 0"
+        )
+        connection.execute(
+            "SELECT post_id, repo, parent FROM question_subjects LIMIT 0"
+        )
     connection.execute(
         "SELECT id, created_at, sender_assignment_id, sender_name, sender_repo, "
         "sender_parent, kind, broadcast, subject, body, in_reply_to, thread_id FROM posts LIMIT 0"
@@ -280,7 +304,8 @@ class Store:
         self.directory = root
         self.path = root / "board.sqlite3"
 
-    def _connect(self, *, create: bool) -> sqlite3.Connection:
+    @contextmanager
+    def _schema_lock(self, *, create: bool) -> Iterator[None]:
         if create:
             self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.directory.chmod(0o700)
@@ -294,46 +319,60 @@ class Store:
         with os.fdopen(fd, "r+") as lock:
             os.fchmod(lock.fileno(), 0o600)
             fcntl.flock(lock, fcntl.LOCK_EX)
-            db_fd = None
-            if create:
-                with suppress(FileExistsError):
-                    db_fd = os.open(
-                        self.path,
-                        os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW,
-                        0o600,
-                    )
-            created = db_fd is not None
-            if db_fd is None:
-                db_fd = os.open(self.path, os.O_RDWR | os.O_NOFOLLOW)
-            with os.fdopen(db_fd, "rb") as database:
-                os.fchmod(database.fileno(), 0o600)
-            connection = sqlite3.connect(
-                self.path.as_uri() + "?mode=rw",
-                uri=True,
-                isolation_level=None,
-                timeout=20,
-            )
-            try:
-                version = _version(connection)
-                if version == 0 and not created:
-                    raise BoardError(
-                        "unversioned board database; refusing to replace it"
-                    )
-                if create and not created:
-                    _require_current_version(version)
-                connection.execute("PRAGMA foreign_keys=ON")
-                if connection.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
-                    raise BoardError("board requires SQLite WAL mode")
-                connection.execute("BEGIN IMMEDIATE")
-                for index in range(version, SCHEMA_VERSION):
-                    MIGRATIONS[index](connection)
-                    connection.execute(f"PRAGMA user_version={index + 1}")
-                _validate(connection)
-                connection.commit()
-                return connection
-            except BaseException:
-                connection.close()
-                raise
+            yield
+
+    def _connect(self, *, create: bool) -> sqlite3.Connection:
+        with self._schema_lock(create=create):
+            return self._open_write(create=create)
+
+    def _open_write(
+        self,
+        *,
+        create: bool,
+        migrate: Callable[[sqlite3.Connection], None] | None = None,
+    ) -> sqlite3.Connection:
+        db_fd = None
+        if create:
+            with suppress(FileExistsError):
+                db_fd = os.open(
+                    self.path,
+                    os.O_CREAT | os.O_EXCL | os.O_RDWR | os.O_NOFOLLOW,
+                    0o600,
+                )
+        created = db_fd is not None
+        if db_fd is None:
+            db_fd = os.open(self.path, os.O_RDWR | os.O_NOFOLLOW)
+        with os.fdopen(db_fd, "rb") as database:
+            os.fchmod(database.fileno(), 0o600)
+        connection = sqlite3.connect(
+            self.path.as_uri() + "?mode=rw", uri=True, isolation_level=None, timeout=20
+        )
+        try:
+            version = _version(connection)
+            if version == 0 and not created:
+                raise BoardError("unversioned board database; refusing to replace it")
+            if create and not created:
+                schema_version(connection)
+            connection.execute("PRAGMA foreign_keys=ON")
+            if connection.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
+                raise BoardError("board requires SQLite WAL mode")
+            connection.execute("BEGIN IMMEDIATE")
+            version = _version(connection)
+            if version == 0 and not created:
+                raise BoardError("unversioned board database; refusing to replace it")
+            if create and not created:
+                schema_version(connection)
+            for index in range(version, SCHEMA_VERSION):
+                MIGRATIONS[index](connection)
+                connection.execute(f"PRAGMA user_version={index + 1}")
+            _validate(connection)
+            if migrate is not None:
+                migrate(connection)
+            connection.commit()
+            return connection
+        except BaseException:
+            connection.close()
+            raise
 
     def migrate_existing(self) -> None:
         """Apply the write path's migrations without initializing a missing DB."""
@@ -341,6 +380,67 @@ class Store:
             self._connect(create=False).close()
         except sqlite3.Error:
             raise BoardError(_DATABASE_ERROR) from None
+
+    def migrate_sessions(
+        self,
+        owners: Mapping[str, Any],
+        *,
+        now: datetime | None = None,
+        finalize: Callable[[sqlite3.Connection, dict[str, int]], None] | None = None,
+        initialize: bool = False,
+    ) -> dict[str, int] | None:
+        """Upgrade under the caller's ownership fence and return compared row counts."""
+        from .session_schema import upgrade
+
+        counts = None
+
+        def migrate(connection: sqlite3.Connection) -> None:
+            nonlocal counts
+            if session_schema(connection):
+                if (
+                    connection.execute("PRAGMA foreign_key_check").fetchone()
+                    is not None
+                ):
+                    raise BoardError("inconsistent board history")
+                return
+            compared = upgrade(connection, owners, now or datetime.now(UTC))
+            connection.execute(f"PRAGMA user_version={SESSION_SCHEMA_VERSION}")
+            _validate(connection)
+            if finalize is not None:
+                finalize(connection, compared)
+            counts = compared
+
+        try:
+            with self._schema_lock(create=initialize):
+                if initialize and not (self.path.exists() or self.path.is_symlink()):
+                    for suffix in ("-wal", "-shm"):
+                        sidecar = self.path.with_name(self.path.name + suffix)
+                        if sidecar.exists() or sidecar.is_symlink():
+                            raise BoardError(
+                                "board database is missing while SQLite sidecars remain"
+                            )
+                    # Publish a complete new DB. An interruption before the
+                    # rename leaves the shared database absent and retryable.
+                    with TemporaryDirectory(
+                        prefix=".initializing-", dir=self.directory
+                    ) as temporary:
+                        staged = Store(Path(temporary))
+                        staged._open_write(create=True, migrate=migrate).close()
+                        if staged.path.with_name(staged.path.name + "-wal").exists():
+                            raise BoardError(
+                                "initial board database was not checkpointed"
+                            )
+                        os.replace(staged.path, self.path)
+                        fd = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY)
+                        try:
+                            os.fsync(fd)
+                        finally:
+                            os.close(fd)
+                else:
+                    self._open_write(create=False, migrate=migrate).close()
+        except sqlite3.Error:
+            raise BoardError(_DATABASE_ERROR) from None
+        return counts
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
@@ -350,7 +450,7 @@ class Store:
             connection = self._connect(create=True)
             connection.execute("BEGIN IMMEDIATE")
             # A newer generation may have migrated the DB since _connect.
-            _require_current_version(_version(connection))
+            schema_version(connection)
             yield connection
             connection.commit()
         except sqlite3.Error:
@@ -376,7 +476,6 @@ class Store:
             )
             connection.execute("PRAGMA query_only=ON")
             connection.execute("BEGIN")
-            _require_current_version(_version(connection))
             _validate(connection)
             yield connection
         except sqlite3.Error:

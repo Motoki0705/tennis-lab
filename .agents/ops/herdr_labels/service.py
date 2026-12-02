@@ -5,17 +5,24 @@ from __future__ import annotations
 import json
 import subprocess
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from lib.agy_session import AGY_LAUNCH_ENV, AgyTui, caller_tui
 from lib.identity import session_identity
-from parent.policy import digest
-from parent.state import Store
+from parent import worker_notifications
+from parent.session_records import (
+    MISSING_LEGACY,
+    active_assignments_for,
+    display_summary_for_session,
+)
+from parent.state import RegistryStateError, Store
+from runtime.context import RuntimeContextError
 
 from .client import Herdr, HerdrError
-from .coordination import Guard, owner_token, process_stamp, state_root
+from .coordination import Guard, owner_token, process_stamp, read_record, state_root
 
 WORKER_RESULT_LABEL = "tl_worker_result_label"
 TOKEN_KEYS = (
@@ -30,29 +37,43 @@ TOKEN_KEYS = (
 INBOX_KEYS = ("tl_inbox", "tl_inbox_label")
 
 
-def issue_label(parent: int) -> str:
-    """Short sidebar cell; ``tl_parent`` keeps the full ``owner/repo#N`` key."""
-    return f"#{parent}"
+def assignment_labels(keys: Iterable[str]) -> tuple[str, str]:
+    from board.membership import reference
+
+    ordered = sorted(map(reference, keys))
+    return (
+        " ".join(f"{repo}#{parent}" for repo, parent in ordered),
+        " ".join(f"#{parent}" for _, parent in ordered),
+    )
 
 
 class VerifiedSessionStartError(ValueError):
     """Claude display sync failed after native caller verification succeeded."""
 
 
-def board_name(env: Mapping[str, str], repo: str, parent: int) -> str | None:
-    """Read an existing live assignment; display sync never allocates a name."""
-    from board.names import canonical_name, for_parent
+def _board_display(
+    env: Mapping[str, str],
+    owners: Mapping[str, Any],
+    identity: str,
+    *,
+    refresh_inbox: bool,
+) -> tuple[str | None, int | None]:
+    from board.activity import summary
+    from board.membership import session_name
     from board.storage import Store as BoardStore
     from board.storage import directory
 
     store = BoardStore(directory(env))
     if not store.path.exists() and not store.path.is_symlink():
-        return None
+        return None, None
     with store.read() as connection:
-        assignment = for_parent(connection, repo, parent)
-        if assignment is None or assignment.retired_at is not None:
-            return None
-        return canonical_name(assignment.name)
+        assignment = session_name(connection, owners, identity)
+        if assignment is None:
+            return None, None
+        count = (
+            summary(connection, assignment.id).unread_count if refresh_inbox else None
+        )
+        return assignment.name, count
 
 
 def clear_inbox(
@@ -103,63 +124,51 @@ def validate_summary(text: str) -> str:
     return text
 
 
-def _parent_record(
-    env: Mapping[str, str], key: str, owner: Mapping[str, Any]
-) -> Mapping[str, Any]:
-    if "tasks" in owner:  # version 1 keeps the full record in the index
-        return owner
-    path = state_root(env) / "parent-sessions/parents" / (digest(key) + ".json")
-    record = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(record, dict) or any(
-        record.get(field) != owner.get(field)
-        for field in ("session", "status", "generation")
-    ):
-        raise ValueError("parent record disagrees with its index; retry sync")
-    return record
+@dataclass(frozen=True)
+class DisplayState:
+    assignments: dict[str, dict[str, Any]]
+    summary: str | None = None
+    name: str | None = None
+    unread: int | None = None
+    workers: tuple[dict[str, Any], ...] = ()
 
 
-def _display_summary(key: str, record: Mapping[str, Any]) -> str:
-    value = record.get("display_summary")
-    if value is None:
-        number = key.rpartition("#")[2]
+def assignment_summary(
+    store: Store, identity: str, records: dict[str, dict[str, Any]]
+) -> str | None:
+    summary = display_summary_for_session(store, identity, records)
+    if summary.reason == MISSING_LEGACY:
+        return None
+    if summary.reason is not None:
+        raise ValueError(f"session display summary is unverified ({summary.reason})")
+    if summary.text is None:
         raise ValueError(
-            f"parent #{number} has no sidebar summary; register one with "
-            f"`tl parent --parent {number} summary --text <summary>`"
+            "session has no sidebar summary; save one with "
+            "`tl parent summary --text <summary>`"
         )
-    return validate_summary(value)
+    return validate_summary(summary.text)
 
 
-def parent_summary(env: Mapping[str, str], key: str, owner: Mapping[str, Any]) -> str:
-    """Read the summary saved with the parent record matching the ownership index."""
-    return _display_summary(key, _parent_record(env, key, owner))
+def _display_state(
+    env: Mapping[str, str], identity: str, *, clear: bool, refresh_inbox: bool
+) -> DisplayState:
+    from board.access import registry_store
+    from board.safety import public
 
-
-def registry(env: Mapping[str, str]) -> dict[str, Any]:
-    """Read the atomically replaced registry, without taking its long-held writer lock."""
-    path = state_root(env) / "parent-sessions/registry.json"
-    if not path.exists():
-        return {}
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or data.get("version") not in {1, 2}:
-        raise ValueError("invalid parent registry version")
-    parents = data.get("parents")
-    if not isinstance(parents, dict):
-        raise ValueError("invalid parent registry records")
-    normalized: dict[str, Any] = {}
-    owners: set[str] = set()
-    for key, row in parents.items():
-        if not isinstance(key, str) or key.casefold() in normalized:
-            raise ValueError("ambiguous parent registry key")
-        if not isinstance(row, dict) or not isinstance(row.get("session"), str):
-            raise ValueError("invalid parent registry session")
-        if row.get("status") not in {"active", "handoff_pending", "released", "ended"}:
-            raise ValueError("invalid parent registry assignment")
-        if row["status"] in {"active", "handoff_pending"}:
-            if row["session"] in owners:
-                raise ValueError("multiple parents claim the same session")
-            owners.add(row["session"])
-        normalized[key.casefold()] = row
-    return normalized
+    store = registry_store(env)
+    with store.snapshot():
+        owners = store.ownership_index()
+        active = active_assignments_for(owners, identity)
+        if clear or not active:
+            return DisplayState(active)
+        records = {key: store.parents[key] for key in active}
+        title = assignment_summary(store, identity, records)
+        workers = worker_notifications.session_pending(records, identity)
+        name, unread = _board_display(
+            env, owners, identity, refresh_inbox=refresh_inbox or title is None
+        )
+        public([title, name, workers], owners, env)
+    return DisplayState(active, title, name, unread, tuple(workers))
 
 
 def binding_path(env: Mapping[str, str], identity: str) -> Path:
@@ -237,6 +246,8 @@ def sync(
     session_end: bool = False,
     confirm_parent: bool = False,
     bind_native: bool = False,
+    refresh_inbox: bool = False,
+    previous_codex_thread: str | None = None,
 ) -> dict[str, Any]:
     if bind_native and (not session_start or session_end):
         raise ValueError("native binding requires a SessionStart event")
@@ -260,8 +271,30 @@ def sync(
         guard.require_agy_tui(caller_tui())
     if session_start or session_end:
         guard.require_native_ancestor()
+    before_switch: Callable[[str | None], None] | None = None
+    receiver_hold: str | None = None
+    if bind_native and identity.startswith("codex:"):
+        from board.receivers import pause_codex
+
+        def pause_previous_receiver(owner: str | None) -> None:
+            nonlocal receiver_hold
+            if previous_codex_thread is not None:
+                owner = owner_token(f"codex:{previous_codex_thread}")
+            if owner is not None:
+                if pause_codex(env, owner):
+                    receiver_hold = "receiver_paused"
+            elif clear:
+                # An older TUI supplies only the new ID. Fence routes whose
+                # current pane cannot be proved until they are registered again.
+                confirmed = guard.other_live_owners() | {guard.owner}
+                if pause_codex(env, None, confirmed=confirmed):
+                    receiver_hold = "previous_thread_unverified"
+
+        before_switch = pause_previous_receiver
     try:
-        with guard.hold(start=session_start, end=session_end):
+        with guard.hold(
+            start=session_start, end=session_end, before_switch=before_switch
+        ):
             result = _sync(
                 env,
                 identity,
@@ -271,10 +304,17 @@ def sync(
                 expected_parent=expected_parent,
                 clear=clear,
                 session_start=session_start,
-                confirm_parent=confirm_parent,
+                confirm_parent=confirm_parent or bind_native,
+                refresh_inbox=refresh_inbox or session_start,
             )
+            if receiver_hold is not None:
+                result["receiver"] = {"status": "held", "reason": receiver_hold}
             if bind_native:
-                _bind_native(env, identity, client, guard)
+                _bind_native(env, identity, client, guard, resume=not clear)
+                if not clear and identity.startswith("codex:"):
+                    from board.receivers import bind_receiver
+
+                    result["receiver"] = bind_receiver(env, resume_codex=True)
             return result
     except (
         ValueError,
@@ -284,8 +324,18 @@ def sync(
         subprocess.SubprocessError,
     ) as exc:
         if session_start and identity.startswith("claude:") and guard.native_verified:
-            raise VerifiedSessionStartError(str(exc)) from exc
+            raise VerifiedSessionStartError(display_error(exc)) from exc
         raise
+
+
+def display_error(exc: Exception) -> str:
+    if isinstance(exc, RegistryStateError):
+        return f"parent registry state unavailable ({exc.reason})"
+    if isinstance(exc, RuntimeContextError):
+        return f"parent runtime unavailable ({exc.code})"
+    if isinstance(exc, (OSError, KeyError, TypeError, subprocess.SubprocessError)):
+        return "local state or Herdr request failed"
+    return str(exc)
 
 
 def agy_session_changed(env: Mapping[str, str], tui: AgyTui, conversation: str) -> None:
@@ -310,11 +360,12 @@ def agy_session_changed(env: Mapping[str, str], tui: AgyTui, conversation: str) 
             clear=False,
             session_start=True,
             confirm_parent=False,
+            refresh_inbox=True,
         )
 
 
 def _bind_native(
-    env: Mapping[str, str], identity: str, client: Herdr, guard: Guard
+    env: Mapping[str, str], identity: str, client: Herdr, guard: Guard, *, resume: bool
 ) -> None:
     """Let daemon-hosted tools reuse the destination verified by their own TUI."""
     socket = client.socket_path()
@@ -330,10 +381,10 @@ def _bind_native(
     }
     path = binding_path(env, identity)
     previous = json.loads(path.read_text()) if path.exists() else None
-    if previous is not None and previous != record:
+    if previous is not None and previous != record and not resume:
         raise ValueError("native session is already bound to another destination")
     guard.check()
-    guard.claim(allow_create=True)
+    guard.claim(allow_create=True, allow_move=resume)
     Store.write_json(path, record)
 
 
@@ -348,14 +399,23 @@ def _sync(
     clear: bool,
     session_start: bool,
     confirm_parent: bool,
+    refresh_inbox: bool,
 ) -> dict[str, Any]:
     token = owner_token(identity)
-    snapshot = registry(env)
-    active = [
-        (key, row)
-        for key, row in snapshot.items()
-        if row["session"] == identity and row["status"] == "active"
-    ]
+
+    def capture() -> DisplayState:
+        return _display_state(env, identity, clear=clear, refresh_inbox=refresh_inbox)
+
+    snapshot = capture()
+    active = snapshot.assignments
+
+    def check() -> None:
+        guard.check()
+        if capture() != snapshot:
+            raise ValueError(
+                "parent registry or display state changed during label preparation; retry sync"
+            )
+
     existing = pane.get("tokens", {})
     previous_owner = existing.get("tl_owner")
     # Only a runtime SessionStart event can discard the predecessor's label
@@ -374,9 +434,7 @@ def _sync(
         has_label = any(existing.get(key) for key in TOKEN_KEYS)
         if not has_label and not any(key in existing for key in INBOX_KEYS):
             return {"status": "unassigned", "pane": pane["pane_id"]}
-        if registry(env) != snapshot:
-            raise ValueError("parent registry changed before label cleanup; retry sync")
-        pane = clear_inbox(client, pane, guard.check)
+        pane = clear_inbox(client, pane, check)
         if not has_label:
             return {"status": "updated", "pane": pane["pane_id"]}
         return client.publish(
@@ -384,13 +442,14 @@ def _sync(
             agent=identity.split(":", 1)[0],
             display=None,
             tokens={key: "" for key in TOKEN_KEYS},
-            validate=guard.check,
+            validate=check,
         )
-    key, row = active[0]
-    repo, separator, number = key.rpartition("#")
-    if not separator or not number.isdecimal() or int(number) < 1 or "/" not in repo:
-        raise ValueError("invalid parent registry key")
-    if expected_parent is not None and int(number) != expected_parent:
+    from board.membership import reference
+
+    references = sorted(map(reference, active))
+    if expected_parent is not None and not any(
+        parent == expected_parent for _, parent in references
+    ):
         raise ValueError("requested parent differs from the caller's registered parent")
     if any(
         p.get("terminal_id") != pane["terminal_id"]
@@ -404,41 +463,83 @@ def _sync(
         )
     guard.claim(
         allow_create=confirm_parent,
-        allow_move=session_start and identity.partition(":")[0] in {"claude", "agy"},
+        allow_move=session_start,
     )
-    from parent import worker_notifications
-
-    record = _parent_record(env, key, row)
-    summary = _display_summary(key, record)
-    pending = worker_notifications.pending(record, identity)
-    name = board_name(env, repo, int(number))
-    # Do not project an assignment that changed while reading its record.
-    if registry(env) != snapshot:
-        raise ValueError("parent registry changed during label preparation; retry sync")
+    summary, name = snapshot.summary, snapshot.name
+    pending = list(snapshot.workers)
+    parents, issues = assignment_labels(active)
     if session_start and previous_owner != token:
-        pane = clear_inbox(client, pane, guard.check)
+        pane = clear_inbox(client, pane, check)
     result = client.publish(
         pane,
         agent=identity.split(":", 1)[0],
-        display=f"{name} · {summary}" if name else summary,
+        display=f"{name} · {summary}" if name and summary else name or summary,
         tokens={
             "tl_name": name or "",
-            "tl_parent": key,
-            "tl_issue": issue_label(int(number)),
-            "tl_topic": summary,
+            "tl_parent": parents,
+            "tl_issue": issues,
+            "tl_topic": summary or "",
             "tl_engine": identity.split(":", 1)[0],
             "tl_owner": token,
             WORKER_RESULT_LABEL: worker_notifications.label(pending),
         },
-        validate=guard.check,
+        validate=check,
     )
+    if (refresh_inbox or summary is None) and (
+        snapshot.unread is not None or "tl_inbox" in existing
+    ):
+        from board.display import publish_inbox
+
+        unread = snapshot.unread
+        if unread is None:
+            clear_inbox(client, client.pane(pane["pane_id"]), check)
+        else:
+            publish_inbox(client, client.pane(pane["pane_id"]), unread, check)
     return {
         **result,
-        "parent": int(number),
+        **(
+            {"parent": references[0][1]}
+            if len(references) == 1
+            else {
+                "parents": [
+                    {"repo": repo, "parent": parent} for repo, parent in references
+                ]
+            }
+        ),
         "summary": summary,
+        **({"summary_reason": MISSING_LEGACY} if summary is None else {}),
         "name": name,
         "name_status": "assigned" if name else "unassigned",
         **(
             {"worker_results": worker_notifications.summary(pending)} if pending else {}
         ),
     }
+
+
+def sync_confirmed(env: Mapping[str, str], identity: str) -> dict[str, Any]:
+    """Refresh a previous owner through its registered, still-live pane only."""
+    from board.display import confirmed_target
+
+    if not isinstance(identity, str) or not identity:
+        raise ValueError("previous display owner is invalid")
+    owner = read_record(
+        state_root(env) / "herdr-labels/owners" / f"{owner_token(identity)}.json"
+    )
+    with confirmed_target(env, identity, owner, allow_vacated=True) as destination:
+        if destination is None:
+            return {"status": "not_configured"}
+        client, guard = destination
+        result = _sync(
+            env,
+            identity,
+            client,
+            guard.pane,
+            guard,
+            expected_parent=None,
+            clear=False,
+            session_start=False,
+            confirm_parent=False,
+            refresh_inbox=True,
+        )
+        result.pop("pane", None)
+        return result

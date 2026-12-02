@@ -348,6 +348,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "annotation.workflow.cli",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tasks.event_vlm.web_events.__main__": (
+        "event_vlm.web_events",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tasks.base.annotation.execution.__main__": (
         "base.annotation.execution.cli",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -440,6 +444,18 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
     ),
     "src.tasks.ball_refiner_3d.scripts.post_train": (
         "ball_refiner_3d.post_train",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tasks.event_vlm.__main__": (
+        "event_vlm.inputs",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tasks.event_vlm.teacher.__main__": (
+        "event_vlm.teacher",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tasks.event_vlm.sft.__main__": (
+        "event_vlm.sft",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tasks.player_detection.annotation.pose.__main__": (
@@ -569,6 +585,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.multiview_scene",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.meiji_v6.__main__": (
+        "tennis_scene.meiji_v6",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.unsegmented.__main__": (
         "tennis_scene.unsegmented",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -607,6 +627,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
     ),
     "src.tennis_scene.scripts.build_meiji_event_benchmark": (
         "tennis_scene.meiji_event_benchmark",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.scripts.build_meiji_tracking_identity": (
+        "tennis_scene.meiji_tracking_identity",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tennis_scene.player_motion_refinement.__main__": (
@@ -688,6 +712,11 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         optional_policy="runtime/candidates/operation/configuration are required by their subcommands; schema has no path input; test_root is an explicit test-only boundary",
     ),
     _non_hydra_boundary(
+        "src.tasks.event_vlm.web_events.__main__", "_execute",
+        domain="event_vlm", executable_module=True,
+        optional_policy="inventory, review output and labels are selected by subcommand",
+    ),
+    _non_hydra_boundary(
         "src.tasks.base.annotation.execution.__main__", "main",
         domain="base", executable_module=True,
         optional_policy="queued selects the shared queue owner; lock/resource FDs apply only to CPU stages; test_root selects test-only storage",
@@ -740,6 +769,24 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.predict", "main", domain="ball_refiner_3d", executable_module=True),
     _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.post_train", "main", domain="ball_refiner_3d", executable_module=True),
     _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.review_dataset", "main", domain="ball_refiner_3d", executable_module=True),
+    _non_hydra_boundary(
+        "src.tasks.event_vlm.__main__", "main", domain="event_vlm",
+        executable_module=True,
+        optional_policy="context and generate use the pinned V4 benchmark by default; "
+        "replay and sheet require their own explicit inputs and output paths",
+    ),
+    _non_hydra_boundary(
+        "src.tasks.event_vlm.teacher.__main__", "main", domain="event_vlm",
+        executable_module=True,
+        optional_policy="run requires the archived work directory and resolves a release output; "
+        "verify reads an existing release",
+    ),
+    _non_hydra_boundary(
+        "src.tasks.event_vlm.sft.__main__", "main", domain="event_vlm",
+        executable_module=True,
+        optional_policy="web inputs, assembled dataset, processor cache and output paths "
+        "are selected by subcommand",
+    ),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.train"),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.generate_dataset"),
     _non_hydra_boundary("src.tasks.player_detection.annotation.pose.__main__", "main",
@@ -904,6 +951,13 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         optional_policy="the tracks and candidate stores are required for prepare/run",
     ),
     _non_hydra_boundary(
+        "src.tennis_scene.meiji_v6.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy="the v4 base is used for release and identity GT is required for publication",
+    ),
+    _non_hydra_boundary(
         "src.tennis_scene.unsegmented.__main__",
         "main",
         domain="tennis_scene",
@@ -974,6 +1028,13 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         "main",
         domain="tennis_scene",
         executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.scripts.build_meiji_tracking_identity",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy="input paths are required by subcommand; release manifest is required outside staging",
     ),
     _non_hydra_boundary(
         "src.tennis_scene.player_motion_refinement.__main__",
