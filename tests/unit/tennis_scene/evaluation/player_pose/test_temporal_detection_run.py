@@ -42,9 +42,11 @@ def run(monkeypatch):
                 "run_sequence",
                 "sequence_contract",
                 "sequence_outputs",
+                "smoke_pt16",
                 "speed",
                 "temporal_conditions",
                 "temporal_speed",
+                "verify_temporal_onnx",
             )
         }
     )
@@ -211,6 +213,118 @@ def _pixels(series, indices):
     width, height = series.size_wh
     for index in indices:
         yield index, np.full((height, width, 3), index % 256, dtype=np.uint8)
+
+
+def test_pt16_smoke_times_the_regular_stride_one_steps_through_sync(run):
+    time = 0.0
+    events = []
+
+    def synchronize():
+        nonlocal time
+        events.append("sync")
+        time += 0.125
+
+    def reset(series):
+        events.append(series)
+
+    def step(image, frame):
+        assert image[0, 0, 0] == frame
+        events.append(frame)
+        return [_step(run, frame, frame, track_id=48)]
+
+    def flush():
+        events.append("flush")
+        return []
+
+    detector = SimpleNamespace(
+        model_id="test-model",
+        backend="pt16",
+        lookahead_frames=0,
+        reset=reset,
+        step=step,
+        flush=flush,
+    )
+    timed = run.smoke_pt16.TimedDetector(detector, synchronize, clock=lambda: time)
+    series = _series(run, "003", "cam0", 3, (0, 2))
+    completed = run.run_sequence.run_series(timed, series, 1, decode=_pixels)
+    assert timed.reset_ms == 125.0
+    assert timed.step_ms == [125.0] * 3
+    assert list(completed.emissions) == [0, 1, 2]
+    key = run.sequence_contract.SeriesKey(series.clip_id, series.camera_id)
+    assert events == [
+        "sync",
+        key,
+        "sync",
+        0,
+        "sync",
+        1,
+        "sync",
+        2,
+        "sync",
+        "flush",
+        "sync",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("pair", "changed_id", "replay", "raises"),
+    [
+        (("pt32-cuda", "pt16"), 4, None, False),
+        (("pt16", "trt16"), 4, True, True),
+        (("pt16", "trt16"), 3, False, True),
+        (("pt16", "trt16"), 3, True, False),
+    ],
+)
+def test_gpu_precision_diagnostic_and_trt_gate_have_distinct_outcomes(
+    run, tmp_path, pair, changed_id, replay, raises
+):
+    traces = []
+    for backend, track_id in zip(pair, (3, changed_id), strict=True):
+        path = tmp_path / f"{backend}.npz"
+        output = _step(run, 0, 0, track_id)
+        trace = {
+            f"0/{role}/{field}": array
+            for role, rows in (("raw", output.raw), ("track", output.tracks))
+            for field, array in vars(rows).items()
+        }
+        np.savez(path, **trace)
+        path.with_suffix(".json").write_text(
+            json.dumps(
+                {
+                    "model": "test-model",
+                    "backend": backend,
+                    "media_sha256": "a" * 64,
+                    "clip": "video_000/clip_003",
+                    "camera": "cam0",
+                    "frames": [0],
+                    "input_fps": 60,
+                    "source_sha256": {"test": "b" * 64},
+                    "trace_sha256": dual_sha256(path),
+                    "reset_replay_exact": replay,
+                    "engine_plan_sha256": {"frame": "c" * 64}
+                    if backend == "trt16"
+                    else None,
+                }
+            )
+        )
+        traces.append(path)
+    receipt = tmp_path / "comparison.json"
+    if raises:
+        with pytest.raises(RuntimeError, match="Parity failed"):
+            run.verify_temporal_onnx.compare(*traces, receipt)
+    else:
+        run.verify_temporal_onnx.compare(*traces, receipt)
+    report = json.loads(receipt.read_text())
+    assert report["native_track_id_rows_differ_at_frames"] == (
+        [0] if changed_id != 3 else []
+    )
+    assert report["comparison_kind"] == (
+        "gpu_precision_diagnostic" if pair[0] == "pt32-cuda" else "backend_parity"
+    )
+    assert report["passed"] == (changed_id == 3 and replay is True)
+    assert all(
+        metric["passed"] for metric in report["shared_detection_parity"].values()
+    )
 
 
 def test_sequential_condition_resets_and_round_trips_stride_two_rows(run, tmp_path):

@@ -42,49 +42,43 @@ The receipt includes shape, dtype and max/P95 absolute differences for the same 
 
 The CPU run on cam0 frames 0–5 passed the shared thresholds for both models and reproduced the full candidate trace after reset. TAQ had a raw order swap at frame 1 between slots 170 and 171, both with scores around 0.014. The maximum absolute coordinate difference in the original slot order was 150.3301 px. Matching those two slots to each other gave a maximum difference of 0.00110 px. The native track IDs and all admitted detections matched. This window covers empty input state and populated track state. A real crossing interval remains to be checked.
 
-## GPU queue payload
+## GPU qualification
 
-After weight use is approved, run the PT16 reference first and use the same checkout and pinned inputs for TRT16. Use a known shared queue directory and the active Codex session ID. Set `TENNIS_LAB_DINO_EXTENSION` to the pinned absolute DINO extension. Set `TRT_WORKSPACE_MIB` to the workspace limit agreed for the build. The prepared TensorRT API path uses strongly typed plans, verifies graph and plan hashes and records the device and TensorRT version in the engine manifest. An installed TensorRT 10.14 build with the v2 plugin registered is needed for `plugin-fp16`. The parser and engine execution remain GPU verification steps.
+Run one PT16 job and one TRT16 job per model. The PT16 job uses the full 369-frame stride 1 series from `003/cam0`, archives both streams and reopens them before scoring the 185 scoring images. The qualification receipt records synchronized adapter time, reset, model load, the first step, total series time and sampled memory. The frame timings include the native lifecycle and exclude video decode. NVML is device-wide, so another half-slot workload can contribute to its sampled delta. Torch allocator peaks are process-local.
+
+The PT16 job also compares frames 0–11 from a clean reset on CUDA FP32 and PT16. It reports differences for decoder rows with score ≥0.50, the official native tracks and the observed state. This measures numerical precision sensitivity. TRT16 uses the prepared `plugin-fp16` export and requires the matching model's completed PT16 stage. The build receipt records per-graph time, size and plan SHA-256, and device-wide NVML memory throughout the build. TensorRT 10.14.1.48.post1 registers `MultiscaleDeformableAttnPlugin_TRT` v2 on this runtime. The first attempt uses a 1 GiB tactic workspace, as in the RT-DETRv4 reference build. [RT-DETRv4 settings](../run-meiji-player-model-comparison/rtdetrv4.md)
+
+Both engines run `004/cam3` frames 250–310 with a reset at frame 250, covering the reference crossing at frames 272–298, including the #2636 review frame 282. The candidate repeats the same inputs after reset. A failed comparison keeps its output and state differences. Use a fresh output root for a separately recorded build attempt. [Crossing review](https://github.com/Motoki0705/tennis-lab/issues/2636)
+
+From the clean worktree, set `assets` to the authorized local asset directory with `onnx-ready` and `temporal-adapter-venv`. Set `TENNIS_LAB_DINO_EXTENSION` to the verified absolute binary path. Use the shared queue path and the current Codex session ID.
 
 ```bash
-repo="$(git rev-parse --show-toplevel)"
-cd "$repo"
-run_dir="$repo/knowledge/runs/run-meiji-temporal-detr-detection"
-assets="$(realpath "$repo/outputs/asset-audit")"
-python="$assets/temporal-adapter-venv/bin/python"
-media="$repo/data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v1/videos/video_000/clips/clip_003/media/cam0.mp4"
-queue="$repo/.agents/skills/training-queue/scripts/training_queue.sh"
-: "${TRAINING_QUEUE_DIR:?Set the parent-verified absolute shared queue path}"
+run="$PWD/knowledge/runs/run-meiji-temporal-detr-detection"
+bench="$PWD/data/tennis_multiview/processed/meiji_4cam/benchmarks"
+queue="$PWD/.agents/skills/training-queue/scripts/training_queue.sh"
+head="$(git rev-parse HEAD)"
+out="$PWD/outputs/meiji-temporal-detr-detection/gpu-qualification-$head"
+: "${TRAINING_QUEUE_DIR:?Set the parent-verified shared queue path}"
 : "${CODEX_SESSION_ID:?Set the active Codex session ID}"
-: "${TENNIS_LAB_DINO_EXTENSION:?Set the verified absolute extension path}"
-: "${TRT_WORKSPACE_MIB:?Set the agreed TensorRT workspace limit in MiB}"
+: "${TENNIS_LAB_DINO_EXTENSION:?Set the verified CUDA extension path}"
 export TRAINING_QUEUE_DIR
-graph_root="${TEMPORAL_ONNX_ROOT:-$assets/onnx-repro}"
-variant=plugin-fp16
-graphs="$graph_root/$model_id/$variant"
-out="$assets/gpu-smoke/$model_id/$variant"
-runner=(env OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 "PYTHONPATH=$repo:$run_dir" \
-  "$python" -B "$run_dir/verify_temporal_onnx.py")
-common=(--assets "$assets" --media "$media" --model "$model_id" --start 0 --count 6)
-
-printf -v pt_job '%q ' env "TENNIS_LAB_DINO_EXTENSION=$TENNIS_LAB_DINO_EXTENSION" \
-  "${runner[@]}" capture "${common[@]}" --backend pt16 --out "$out/pt16.npz"
-bash "$queue" add "$pt_job" --name "i2707-$model_id-pt16-smoke" \
-  --provider codex --session "$CODEX_SESSION_ID" --issue 2707 --resource half
-
-# Enqueue this payload after the PT16 receipt is available.
-printf -v trt_build '%q ' "${runner[@]}" build --model "$model_id" \
-  --graphs "$graphs" --workspace-mib "$TRT_WORKSPACE_MIB"
-printf -v trt_smoke '%q ' "${runner[@]}" capture "${common[@]}" \
-  --backend trt16 --graphs "$graphs" --out "$out/trt16.npz" --repeat
-printf -v trt_compare '%q ' "${runner[@]}" compare --reference "$out/pt16.npz" \
-  --candidate "$out/trt16.npz" --receipt "$out/parity.json"
-printf -v require_pt '%q ' test -s "$out/pt16.json"
-bash "$queue" add "$require_pt && $trt_build && $trt_smoke && $trt_compare" \
-  --name "i2707-$model_id-$variant-smoke" \
-  --provider codex --session "$CODEX_SESSION_ID" --issue 2707 --resource all
+bash "$queue" status
+for model_id in taq-motr-mix memotr; do
+  for stage in pt16 trt16; do
+    resource=half
+    duration=3m
+    if [[ "$stage" = trt16 ]]; then
+      resource=all
+      duration=26m
+    fi
+    printf -v payload '%q ' timeout --signal=TERM --kill-after=15s "$duration" \
+      env "TENNIS_LAB_DINO_EXTENSION=$TENNIS_LAB_DINO_EXTENSION" \
+      bash "$run/queue_qualification.sh" "$stage" "$model_id" "$assets" "$bench" "$out" "$head" 1024
+    bash "$queue" add "$payload" --name "i2707-$model_id-$stage-smoke" \
+      --provider codex --session "$CODEX_SESSION_ID" --issue 2707 --resource "$resource" \
+      --idempotency-key "i2707/$head/$model_id/$stage/attempt-1"
+  done
+done
 ```
 
-PT16 six-frame smoke estimates are 1–3 GiB and 45–95 ms/frame for TAQ, and 1.5–4.5 GiB and 75–150 ms/frame for MeMOTR, plus startup time. The `half` queue setting assumes a co-running workload with enough measured memory headroom. The combined TensorRT build and smoke reserves `all` because tactic selection can require more GPU memory than steady inference. Initial build estimates are 2–8 minutes for TAQ and 3–12 minutes for MeMOTR with the additional memory plan. Allow roughly 0.1–0.25 GiB of plans and 1–2 GiB of private working files per model when retaining both sampler variants. These are planning ranges. The smoke records wall time and PyTorch allocator peaks. TensorRT allocations require a device-level peak measurement for the full speed/VRAM experiment.
-
-If the plugin graph fails to parse or run, use the explicit `grid-fp16` route and repeat the checks before assigning a TRT16 result. Preserve the parser or parity failure and the variant identity. An engine that delegates learned query updates to PyTorch would be a separate hybrid condition. For a capacity failure, re-export at a declared larger bound and recheck parity. Record TRT16 as unavailable for a route that cannot preserve the native histories, filtered outputs or IDs.
+PT16 planning ranges are 1–3 GiB and 45–95 ms/frame for TAQ, and 1.5–4.5 GiB and 75–150 ms/frame for MeMOTR. The TensorRT build uses an exclusive reservation. Its planning ranges are 2–8 minutes for TAQ and 3–12 minutes for MeMOTR, including MeMOTR's separate memory engine. Allow roughly 0.1–0.25 GiB of plans per model. The job timeouts total 58 minutes before shutdown grace. Exact resource estimates for the whole cohort depend on the qualification results.

@@ -107,6 +107,8 @@ Each condition runs in a fresh process. The three TAQ-MOTR and four MeMOTR PT16 
 | `memotr-pt16-stride2` | 2 | Official `long_memory_lambda=0.01` |
 | `memotr-pt16-memory-0` | 1 | `long_memory_lambda=0` |
 | `memotr-pt16-memory-0.04` | 1 | `long_memory_lambda=0.04` |
+| ARUDet PT16/TRT16 | — | 公開資産なし・未実測 |
+| MotionDETR PT16/TRT16 | — | 公開資産なし・未実測 |
 
 `run_sequence.py accuracy` resets once per clip and camera, checks the display order and flushes outputs before resetting. It publishes `sequence/` atomically. The two canonical prediction files contain the 6,844 scoring images and the sidecar preserves both row streams throughout the input sequence. The score command checks the hashes and replays the sidecar against the ordered canonical rows before matching.
 

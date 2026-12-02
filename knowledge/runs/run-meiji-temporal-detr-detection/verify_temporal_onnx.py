@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 from collections.abc import Callable, Mapping
+from contextlib import ExitStack
 from dataclasses import asdict
 from importlib import import_module
 from pathlib import Path
@@ -17,8 +18,8 @@ import cv2
 import numpy as np
 import torch
 from export_temporal_onnx import EXPORT_RECEIPT, MODELS, load_pinned, model_paths
+from qualification_metrics import sampled_device_peak
 from sequence_contract import SeriesKey
-from temporal_conditions import set_ieee_fp32
 from temporal_onnx import (
     MEMORY,
     PLUGIN,
@@ -30,11 +31,13 @@ from temporal_onnx import (
 )
 
 from src.utils.checksum import dual_sha256
+from src.utils.inference_benchmark import _cuda_measurements
 from src.utils.inference_parity import DetectionOutput, compare_detections
 from src.utils.io import write_json_atomic
 from src.utils.models.tensorrt_artifacts import (
     EXPORT_MANIFEST,
     ONNX_FILE,
+    PLAN_FILE,
     EngineBundle,
     ExportManifest,
     InputProfile,
@@ -129,33 +132,72 @@ def trt_executor(
     return run
 
 
-def build(directory: Path, model: str, workspace_mib: int) -> None:
-    if workspace_mib <= 0:
-        raise ValueError("Workspace limit must be positive")
-    export = _artifacts(directory, model, {"plugin-fp16", "grid-fp16"})
-    _init_trt_plugins(export["variant"])
-    for name in export["graphs"]:
-        stage = directory / name
-        manifest = ExportManifest.model_validate_json(
-            (stage / EXPORT_MANIFEST).read_bytes()
-        )
-        profiles = {
-            key: InputProfile(
-                minimum=spec.shape, optimum=spec.shape, maximum=spec.shape
-            )
-            for key, spec in manifest.inputs.items()
-        }
-        started = perf_counter()
-        engine = build_bundle(
-            stage,
-            profiles,
-            device=torch.device("cuda"),
-            workspace_bytes=workspace_mib * 1024**2,
-            detailed_profiling=True,
-        )
-        print(
-            f"{name} {perf_counter() - started:.2f} s {engine.plan_sha256}", flush=True
-        )
+def build(
+    directory: Path, model: str, workspace_mib: int, receipt: Path | None = None
+) -> None:
+    environment: dict[str, object] = {}
+    memory: dict[str, object] = {}
+    stages: dict[str, dict[str, Any]] = {}
+    started = perf_counter()
+    report: dict[str, Any] = {
+        "schema": "meiji_temporal_trt16_build_v1",
+        "model": model,
+        "workspace_mib": workspace_mib,
+        "execution_head": _head(),
+        "environment": environment,
+        "memory": memory,
+        "graphs": stages,
+        "status": "failed",
+    }
+    try:
+        if workspace_mib <= 0:
+            raise ValueError("Workspace limit must be positive")
+        export = _artifacts(directory, model, {"plugin-fp16", "grid-fp16"})
+        report["export_receipt_sha256"] = dual_sha256(directory / EXPORT_RECEIPT)
+        report["variant"] = export["variant"]
+        with (
+            _cuda_measurements("cuda:0", environment) as cuda,
+            sampled_device_peak(cuda, memory),
+        ):
+            _init_trt_plugins(export["variant"])
+            for name in export["graphs"]:
+                report["active_graph"] = name
+                stage = directory / name
+                manifest = ExportManifest.model_validate_json(
+                    (stage / EXPORT_MANIFEST).read_bytes()
+                )
+                profiles = {
+                    key: InputProfile(
+                        minimum=spec.shape, optimum=spec.shape, maximum=spec.shape
+                    )
+                    for key, spec in manifest.inputs.items()
+                }
+                graph_start = perf_counter()
+                engine = build_bundle(
+                    stage,
+                    profiles,
+                    device=cuda.device,
+                    workspace_bytes=workspace_mib * 1024**2,
+                    detailed_profiling=True,
+                )
+                cuda.synchronize()
+                duration = perf_counter() - graph_start
+                stages[name] = {
+                    "wall_seconds": duration,
+                    "plan_sha256": engine.plan_sha256,
+                    "plan_bytes": (stage / PLAN_FILE).stat().st_size,
+                    "engine_environment": engine.environment.model_dump(mode="json"),
+                }
+                print(f"{name} {duration:.2f} s {engine.plan_sha256}", flush=True)
+        report.pop("active_graph", None)
+        report["status"] = "built"
+    except Exception as error:
+        report["error"] = {"type": type(error).__name__, "message": str(error)}
+        raise
+    finally:
+        if receipt is not None:
+            report["wall_seconds"] = perf_counter() - started
+            write_json_atomic(receipt, report)
 
 
 def _frames(path: Path, start: int, count: int) -> tuple[float, list[np.ndarray]]:
@@ -227,16 +269,20 @@ def capture_source_pins() -> dict[str, str]:
     }
 
 
-def _run_capture(args: argparse.Namespace) -> None:
-    media_hash = dual_sha256(args.media)
-    if media_hash != args.media_sha256:
-        raise ValueError("Media SHA-256 mismatch")
-    fps, frames = _frames(args.media, args.start, args.count)
-    uses_gpu = args.backend in {"pt16", "trt16"}
-    if uses_gpu:
-        set_ieee_fp32()
-        torch.cuda.reset_peak_memory_stats()
-    detector = load_pinned(args.assets, args.model, fps, gpu=args.backend == "pt16")
+def _head() -> str:
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+
+
+def _trace(
+    args: argparse.Namespace, fps: float, frames: list[np.ndarray]
+) -> tuple[dict[str, np.ndarray], dict[str, Any]]:
+    detector = load_pinned(
+        args.assets,
+        args.model,
+        fps,
+        backend="pt16" if args.backend == "pt16" else "pt32",
+        device="cuda" if args.backend in {"pt16", "pt32-cuda"} else "cpu",
+    )
     graph_evidence = None
     plans = None
     if args.backend in {"ort32", "trt16"}:
@@ -273,14 +319,6 @@ def _run_capture(args: argparse.Namespace) -> None:
         repeat_passed = observed.keys() == replay.keys() and all(
             np.array_equal(value, replay[name]) for name, value in observed.items()
         )
-    gpu_peak = (
-        {
-            "allocated": torch.cuda.max_memory_allocated(),
-            "reserved": torch.cuda.max_memory_reserved(),
-        }
-        if uses_gpu
-        else None
-    )
     model_settings = detector.describe()
     if graph_evidence is not None:
         model_settings["precision"] = {
@@ -289,35 +327,77 @@ def _run_capture(args: argparse.Namespace) -> None:
             "image_graph": graph_evidence["variant"],
             "memory_and_sampling": "float32",
         }
-    args.out.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-    with args.out.open("xb") as file:
-        np.savez(file, allow_pickle=False, **observed)
-    report = {
-        "model": args.model,
-        "backend": args.backend,
-        "media_sha256": media_hash,
-        "clip": args.clip,
-        "camera": args.camera,
-        "input_fps": fps,
-        "frames": list(range(args.start, args.start + args.count)),
+    return observed, {
         "reset_replay_exact": repeat_passed,
         "wall_seconds": timings,
-        "threads": {"torch": torch.get_num_threads(), "opencv": cv2.getNumThreads()},
-        "gpu_peak_torch_bytes": gpu_peak,
-        "execution_head": subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], text=True
-        ).strip(),
-        "source_sha256": capture_source_pins(),
-        "trace_sha256": dual_sha256(args.out),
         "model_settings": model_settings,
         "export": graph_evidence,
         "engine_plan_sha256": plans,
+    }
+
+
+def _run_capture(args: argparse.Namespace) -> None:
+    environment: dict[str, object] = {}
+    memory: dict[str, object] = {}
+    base_report = {
+        "model": args.model,
+        "backend": args.backend,
+        "media_sha256": args.media_sha256,
+        "clip": args.clip,
+        "camera": args.camera,
+        "frames": list(range(args.start, args.start + args.count)),
+        "threads": {"torch": torch.get_num_threads(), "opencv": cv2.getNumThreads()},
+        "execution_head": _head(),
+        "source_sha256": capture_source_pins(),
+        "gpu_environment": environment or None,
+        "gpu_memory": memory or None,
+    }
+    args.out.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    try:
+        if dual_sha256(args.media) != args.media_sha256:
+            raise ValueError("Media SHA-256 mismatch")
+        fps, frames = _frames(args.media, args.start, args.count)
+        with ExitStack() as stack:
+            cuda = None
+            if args.backend in {"pt16", "pt32-cuda", "trt16"}:
+                cuda = stack.enter_context(_cuda_measurements("cuda:0", environment))
+                stack.enter_context(sampled_device_peak(cuda, memory))
+            observed, trace_report = _trace(args, fps, frames)
+            if cuda is not None:
+                cuda.synchronize()
+    except Exception as error:
+        write_json_atomic(
+            args.out.with_suffix(".failure.json"),
+            {
+                **base_report,
+                "gpu_environment": environment or None,
+                "gpu_memory": memory or None,
+                "error": {"type": type(error).__name__, "message": str(error)},
+            },
+        )
+        raise
+    with args.out.open("xb") as file:
+        np.savez(file, allow_pickle=False, **observed)
+    report = {
+        **base_report,
+        **trace_report,
+        "input_fps": fps,
+        "gpu_environment": environment or None,
+        "gpu_memory": memory or None,
+        "gpu_peak_torch_bytes": {
+            "allocated": memory["torch_peak_allocated_bytes"],
+            "reserved": memory["torch_peak_reserved_bytes"],
+        }
+        if memory
+        else None,
+        "trace_sha256": dual_sha256(args.out),
+        "nonfinite_values_observed": False,
         "ort_version": import_module("onnxruntime").__version__
         if args.backend == "ort32"
         else None,
     }
     write_json_atomic(args.out.with_suffix(".json"), report)
-    if repeat_passed is False:
+    if trace_report["reset_replay_exact"] is False:
         raise RuntimeError("Reset replay differs; see trace receipt")
 
 
@@ -437,11 +517,13 @@ def compare(reference: Path, candidate: Path, receipt_path: Path) -> None:
         if ref[name] != cand[name]:
             raise ValueError(f"Trace receipts differ in {name}")
     pair = (ref["backend"], cand["backend"])
-    if pair not in {("pt32", "ort32"), ("pt16", "trt16")}:
+    cpu = pair == ("pt32", "ort32")
+    trt = pair == ("pt16", "trt16")
+    precision = pair == ("pt32-cuda", "pt16")
+    if not (cpu or trt or precision):
         raise ValueError(f"Unsupported parity pair: {pair}")
-    cpu = pair[0] == "pt32"
     stats, errors = _delta_report(first, second, cpu=cpu)
-    if not cpu and not cand.get("engine_plan_sha256"):
+    if trt and not cand.get("engine_plan_sha256"):
         errors.append("TensorRT candidate has no engine plan pins")
     common = {
         role: asdict(
@@ -455,15 +537,26 @@ def compare(reference: Path, candidate: Path, receipt_path: Path) -> None:
     for role, evidence in common.items():
         if not evidence["passed"]:
             errors.append(f"{role}: {evidence['reason']}")
-    if cand["reset_replay_exact"] is not True:
+    if not precision and cand["reset_replay_exact"] is not True:
         errors.append("Candidate reset replay was not exact")
+    ids_differ_at = [
+        frame
+        for frame in ref["frames"]
+        if not np.array_equal(
+            first[f"{frame}/track/track_ids"], second[f"{frame}/track/track_ids"]
+        )
+    ]
     report = {
         "passed": not errors,
+        "comparison_kind": "gpu_precision_diagnostic"
+        if precision
+        else "backend_parity",
         "errors": errors,
         "reference": ref,
         "candidate": cand,
         "ordered_difference": stats,
         "shared_detection_parity": common,
+        "native_track_id_rows_differ_at_frames": ids_differ_at,
         "raw_common_score_threshold": SCORE_THRESHOLD,
         "cpu_limits": {
             "state_atol": CPU_STATE_ATOL,
@@ -473,7 +566,7 @@ def compare(reference: Path, candidate: Path, receipt_path: Path) -> None:
         else None,
     }
     write_json_atomic(receipt_path, report)
-    if errors:
+    if errors and not precision:
         raise RuntimeError(
             f"Parity failed, see {receipt_path}: {'; '.join(errors[:5])}"
         )
@@ -486,7 +579,9 @@ def main() -> None:
     capture.add_argument("--assets", type=Path, required=True)
     capture.add_argument("--model", choices=MODELS, required=True)
     capture.add_argument(
-        "--backend", choices=["pt32", "ort32", "pt16", "trt16"], required=True
+        "--backend",
+        choices=["pt32", "ort32", "pt32-cuda", "pt16", "trt16"],
+        required=True,
     )
     capture.add_argument("--graphs", type=Path)
     capture.add_argument("--media", type=Path, required=True)
@@ -501,6 +596,7 @@ def main() -> None:
     cmd_build.add_argument("--model", choices=MODELS, required=True)
     cmd_build.add_argument("--graphs", type=Path, required=True)
     cmd_build.add_argument("--workspace-mib", type=int, required=True)
+    cmd_build.add_argument("--receipt", type=Path)
     cmd_compare = commands.add_parser("compare")
     cmd_compare.add_argument("--reference", type=Path, required=True)
     cmd_compare.add_argument("--candidate", type=Path, required=True)
@@ -512,7 +608,7 @@ def main() -> None:
     if args.command == "capture":
         _run_capture(args)
     elif args.command == "build":
-        build(args.graphs, args.model, args.workspace_mib)
+        build(args.graphs, args.model, args.workspace_mib, args.receipt)
     else:
         compare(args.reference, args.candidate, args.receipt)
 

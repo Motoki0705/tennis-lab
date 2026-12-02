@@ -46,15 +46,17 @@ def model_paths(assets: Path, model: str) -> tuple[Path, Path, PinnedAssets]:
     return assets / checkout, assets / "checkpoints" / checkpoint, pins
 
 
-def load_pinned(assets: Path, model: str, fps: float, gpu: bool = False) -> Detector:
+def load_pinned(
+    assets: Path, model: str, fps: float, *, backend: str = "pt32", device: str = "cpu"
+) -> Detector:
     upstream, weights, _ = model_paths(assets, model)
     loader: Callable[..., Detector] = MODELS[model][0]
     return loader(
         upstream=upstream,
         weights=weights,
         input_fps=fps,
-        backend="pt16" if gpu else "pt32",
-        device="cuda" if gpu else "cpu",
+        backend=backend,
+        device=device,
     )
 
 
