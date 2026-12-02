@@ -32,6 +32,8 @@ else:
 
 HTMLは `main` / `[role=main]`、`article`、`body` の順に選ぶ。出版者のページ構造に合わせて `extract(store, record.id, html_selector="...")` で範囲を限定できる。指定したセレクタが見つからなければエラーになる。PDFは文字層を使ってページ番号を保持する。取得後に、題名・本文量・節構成・図表・版を原文と照合する。
 
+収集監査CLIは、可視版の `collection-manifest.json` の `clean_sha256` を使って、未選定分を含む非公開cleanファイルの一覧とバイト単位のSHA-256を照合する。固定版の訂正は新しい版IDで記録する。規則セルの選定では補助資料にも適用範囲と分類を付ける。一般の公式根拠とその独立補助資料を出典数に数え、大会限定・版未確定・部分根拠・分類漏れの理由を監査結果に残す。
+
 ## 重複検査とshard
 
 - `dedup.scan_duplicates(documents)` と `scope="section"` で文書・節を検査する。`representatives` は保持対象、`exact` は完全一致の来歴、`review` はMinHashまたは長い一致部分の候補。`MinHashProfile` を言語別に指定し、使用値を版に残す。審査で置換可能と確認した近似対は `confirmed={除去するUnitRef: 保持するUnitRef}` に直接対応を指定する。

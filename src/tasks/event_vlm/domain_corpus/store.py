@@ -214,9 +214,17 @@ class CorpusStore:
             document.model_dump(mode="json"),
         )
 
-    def load_clean(self, source_id: str) -> CleanDocument:
+    def load_clean(
+        self, source_id: str, *, expected_sha256: str | None = None
+    ) -> CleanDocument:
         path = self._clean_dir / f"{validate_id(source_id)}.json"
-        document: CleanDocument = CleanDocument.model_validate_json(path.read_bytes())
+        payload = path.read_bytes()
+        if (
+            expected_sha256 is not None
+            and sha256(payload).hexdigest() != expected_sha256
+        ):
+            raise ValueError(f"clean manifest SHA-256 mismatch for {source_id}")
+        document: CleanDocument = CleanDocument.model_validate_json(payload)
         if document.source_id != source_id:
             raise ValueError(f"clean document ID differs from filename: {path}")
         return document
