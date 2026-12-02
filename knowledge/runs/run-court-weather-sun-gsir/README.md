@@ -6,7 +6,7 @@ GS-IRを使い、B00の撮影校正、合成視点、太陽の割当、露出を
 
 | 入力・部品 | 上流・固定版 | ライセンスと対象 |
 |---|---|---|
-| GS-IR | 上流 [e5a030b3957c11bb70d893cbb74835065d87ee72](https://github.com/lzhnb/GS-IR/tree/e5a030b3957c11bb70d893cbb74835065d87ee72)。fork [Motoki0705/GS-IR](https://github.com/Motoki0705/GS-IR) の作業branch `tennis-lab-i2710`、[a1e9d6baa70b7e9d3d1b9ed1906d22ec09a554c2](https://github.com/Motoki0705/GS-IR/tree/a1e9d6baa70b7e9d3d1b9ed1906d22ec09a554c2) | ルートMIT。Inria由来のrasterizer・KNNとcamera/renderの非商用通知、PBR pluginのNVIDIA通知を保持。対象ファイルの機械可読一覧は [vendor.json](vendor.json)。 |
+| GS-IR | 上流 [e5a030b3957c11bb70d893cbb74835065d87ee72](https://github.com/lzhnb/GS-IR/tree/e5a030b3957c11bb70d893cbb74835065d87ee72)。fork [Motoki0705/GS-IR](https://github.com/Motoki0705/GS-IR) の作業branch `tennis-lab-i2710`、[0bc06d593a15ab410ef8844f79de99251e1c5ca5](https://github.com/Motoki0705/GS-IR/tree/0bc06d593a15ab410ef8844f79de99251e1c5ca5) | ルートMIT。Inria由来のrasterizer・KNNとcamera/renderの非商用通知、PBR pluginのNVIDIA通知を保持。対象ファイルの機械可読一覧は [vendor.json](vendor.json)。 |
 | nvdiffrast | 上流v0.4.0 [253ac4fcea7de5f396371124af597e6cc957bfae](https://github.com/NVlabs/nvdiffrast/tree/253ac4fcea7de5f396371124af597e6cc957bfae)。上流版を固定 | NVIDIA Source Code License (1-Way Commercial)。CUDAのtorch pluginとcubemap textureを使う。 |
 
 - `scene/cameras.py`、`gaussian_renderer/__init__.py`、`tennis_s1/inputs.py` は、SfM exportのCOLMAP PINHOLE完全Kと明示splitを読む。取得順序は `captured-splits.json`、合成視点は `cameras/*.json` を使う。学習はNHT world座標のままで、撮影camera半径はGaussianの学習率とdensificationだけに使う。
@@ -27,6 +27,8 @@ CUDA 13の初回ビルドは、rasterizerの実装ヘッダで `std::uintptr_t` 
 - `--mode production` の初期値はnative 959×539、全429 train、30k＋10kと64³ AO格子。`--stop-after-step`、`--start`、`--limit` で再開できる。分割点はsmokeの上限見積もりから、初期学習、bakeの連続範囲、材質、QAまで、共有queueの各jobに約60分の上限を取る。制作済みのバッチ結果から予算を再集計して次へ進む。
 - `check_relighting.py` は固定の検査表と入力hashを読み、A0に対するSH・PBRの交点移動のp50/p95/maxと欠測、光量ごとの可視・直射・天空、旧影のalbedo/sky-only/直射の対、色・露出のROI統計を記録する。32視点の検査表は、A0を参照して交点、柱・柵の床面ROI、旧影候補、色参照を選定してから固定する。交点許容差は長辺512でp95 2px。欠測とcoverage不足を残し、失敗IDには同じIDで再試行する。no-edit画像はQAに保持する。
 
+短時間計測の `smoke.sh` はキューの1件でfixtureを実行し、receiptの出力まで通った場合に実B00の6段階を順に実行する。各段階に独立のメトリクスとreceiptを残す。キューへの投入時に全体へ14分のtimeoutを設定する。
+
 キューに渡すコマンドの入口は次のとおり。JSONの入出力には絶対パスを使う。`--receipt` の位置に成功証拠を1回だけ公開する。失敗ログと未完了のartifactは同じ試行のフォルダに保持し、新しい試行ディレクトリで再開する。
 
     .venv/bin/python knowledge/runs/run-court-weather-sun-gsir/run_gsir.py \
@@ -39,6 +41,8 @@ CUDA 13の初回ビルドは、rasterizerの実装ヘッダで `std::uintptr_t` 
 WSL起動修正後の試行は完全Kの投影誤差が最大約0.00000102 pxで、15°の柱影は3.903 mだった。1 mの理想的な中心線から求めた3.732 mに対し、Gaussianの広がりと128pxの影mapで端が伸びる。独立したCPUの投影・透過率計算は同じ位置を返した。fixtureには3高度・両方位の参照値と、日向側・薄板の検査を入れた。
 
 修正版fixtureは3高度・両方位の影profileがCPU参照と一致し（各620点、計3,720点）、薄板の検査も通った。ジオメトリ学習は1更新してcheckpointを保存したが、再開時にschedulerがNumPyスカラーとして保存した学習率を `weights_only=True` が拒否した。forkで学習率を同値のPython `float` に変換し、保存・ハッシュ照合・再読込をCPUで検証した。
+
+再試行ではcheckpoint後の2更新目まで進み、撮影順・乱数・Adamのstepは一致した。別初期化の対照との最大差は回転の0.003991、対応する世界共分散の相対差は最大0.000042、lossの差は約0.000000030。等方に近いGaussianでは微小な勾配差でも回転パラメータが変わるため、fixtureを同じ保存点から継続・再開に分岐させる。読込直後は保存テンソルとAdam状態の完全一致を要求し、更新後は共分散・損失・撮影順・乱数を検査する。
 
 メトリクスにCUDAイベント間の秒、段階の壁時間、torchのallocated/reservedピーク、nvidia-smiで1秒ごとに観測したカード全体の使用メモリ最大値、host RSS、Gaussian数を保存する。時間・容量の予算判定にはqueueの壁時間と出力bytesも使う。GPU総使用量の上限は13 GiB。失敗試行を含めてS1の割当1.5 GPU時間に計上する。
 
