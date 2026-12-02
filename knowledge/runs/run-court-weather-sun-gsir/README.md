@@ -36,23 +36,32 @@ CUDA 13の初回ビルドは、rasterizerの実装ヘッダで `std::uintptr_t` 
       --request-sha256 "$request_sha256" --metrics "$attempt/metrics.jsonl" \
       --receipt "$attempt/receipt.json"
 
-初回のfixtureは、共有キューのPATHでWSLの `nvidia-smi` が見つからず、測定開始前に終了した。起動時に `/usr/lib/wsl/lib` を子プロセスのPATHに追加し、キューが指定したGPU可視性を引き継ぐ。
+WSLの `nvidia-smi` は子プロセスのPATHで解決し、キュー指定のGPU可視性を引き継ぐ。checkpointは学習率をPythonの `float` として保存し、`weights_only=True` で読み込む。fixtureの継続実行と再開は同じ保存点から分岐する。読込時は保存テンソルとAdam状態、更新後は世界共分散・損失・撮影順・乱数を照合する。
 
-WSL起動修正後の試行は完全Kの投影誤差が最大約0.00000102 pxで、15°の柱影は3.903 mだった。1 mの理想的な中心線から求めた3.732 mに対し、Gaussianの広がりと128pxの影mapで端が伸びる。独立したCPUの投影・透過率計算は同じ位置を返した。fixtureには3高度・両方位の参照値と、日向側・薄板の検査を入れた。
+## スモーク実測
 
-修正版fixtureは3高度・両方位の影profileがCPU参照と一致し（各620点、計3,720点）、薄板の検査も通った。ジオメトリ学習は1更新してcheckpointを保存したが、再開時にschedulerがNumPyスカラーとして保存した学習率を `weights_only=True` が拒否した。forkで学習率を同値のPython `float` に変換し、保存・ハッシュ照合・再読込をCPUで検証した。
+実行時のtennis-lab HEADは `30245d51ca506123212474e758166bf72fe65f3c`。出力は `outputs/court_detection/campaign/weather-sun-ablation-v1/gsir/fixture-b00-r6/` に保存した。キューは `done` で、全7段階のreceiptとSHA-256、8個のNPZ、24枚のJPEGをCPUで再検証した。8視点の `linear = sky_only + direct` の最大差は0だった。 [run ID・環境・raw metrics・receipt hash](smoke-evidence.json)
 
-再試行ではcheckpoint後の2更新目まで進み、撮影順・乱数・Adamのstepは一致した。別初期化の対照との最大差は回転の0.003991、対応する世界共分散の相対差は最大0.000042、lossの差は約0.000000030。等方に近いGaussianでは微小な勾配差でも回転パラメータが変わるため、fixtureを同じ保存点から継続・再開に分岐させる。読込直後は保存テンソルとAdam状態の完全一致を要求し、更新後は共分散・損失・撮影順・乱数を検査する。
+- 1,038 Gaussianのfixtureで全段階が完了した。完全Kの最大投影差は0.00000102 px。3高度・両方位の影profileは3,720点すべてがCPU参照と一致し、薄板の遮蔽も通過した。15°／45°／75°の影長は3.903118／1.060824／0.346914 m。参照には有限Gaussianと128px影mapのテクセルを含めた。
+- checkpoint読込時の保存テンソルとAdam状態は完全一致。継続・再開の2更新目のlossは一致し、世界共分散の最大相対差は0.00000754だった。材質分解の再開前後でgeometry hashが一致した。fixtureの4視点では直射成分を確認した。
+- B00では217,407 Gaussianのジオメトリ16更新、材質8更新、959×539の4視点の出力が揃った。4視点すべてで太陽可視率と直射成分が全画素ゼロだった。太陽中心方向の影mapは約0.60〜0.97 m/texelで、受光座標のp01〜p99範囲は投影軸ごとに約0.10〜2.56 texelに集中した。短時間学習のgeometryと全Gaussianを含む影mapの範囲を切り分ける必要がある。実B00で方向光の効果を確認できる品質には達していない。
 
-メトリクスにCUDAイベント間の秒、段階の壁時間、torchのallocated/reservedピーク、nvidia-smiで1秒ごとに観測したカード全体の使用メモリ最大値、host RSS、Gaussian数を保存する。時間・容量の予算判定にはqueueの壁時間と出力bytesも使う。GPU総使用量の上限は13 GiB。失敗試行を含めてS1の割当1.5 GPU時間に計上する。
+| B00段階 | サンプル数 | 段階の壁時間 | カード全体のピーク | 出力 |
+|---|---:|---:|---:|---:|
+| RGB・法線 | 16更新 | 8.098秒 | 989 MiB | 177.43 MB |
+| AO bake（4³、32px） | 64セル | 3.742秒 | 535 MiB | 6,757 B |
+| AO結合 | 64セル | 1.522秒 | 451 MiB | 6,565 B |
+| AO本番設定のprobe（64³、256px） | 32 / 39,509セル、192面 | 3.331秒 | 539 MiB | 4,453 B |
+| 材質分解 | 8更新 | 8.587秒 | 1,155 MiB | 219.90 MB |
+| 再照明の出力 | 4視点・3方向群 | 6.005秒 | 1,063 MiB | 188.16 MB |
 
-| 段階 | CPU確認時点の計測状態 | 本番費用を求める方法 |
-|---|---|---|
-| RGB・法線 | GPU未計測 | 30,000 × native 1更新の壁時間。217,407疎点からdensificationで増えるGaussian数が不確実性。 |
-| AO baking | GPU未計測 | native 1セル時間 × 完了geometryの占有セル数。6面ラスタライズとSH射影を含め、結合の所要とbytesを加える。 |
-| 材質分解 | GPU未計測 | 10,000 × native 1更新の壁時間。固定geometryを使う。 |
-| 32視点QA・1,024枚の生成 | GPU未計測 | 方向数別に影map構築時間と画像当たりの時間を取り、重複方向のmapを1回ずつ加算する。JPEG変換の時間とbytesも別測定する。 |
-| CUDAピーク・ディスク | GPU未計測 | 初期設計では合計約67分から295分超の幅があり、90分枠への適合は現段階で不明。 |
+成功したGPUキューの占有は177.13秒、先行4試行を含む累計は311.30秒。カード全体ピークは1,155 MiB。torchのピークはallocated 782,539,776 bytes、reserved 950,009,856 bytes。最大host RSSは2,232,604 KiBだった。全ステージの出力は計650,689,040 bytes、これにJPEG計222,921 bytesが加わる。メトリクスのCUDAイベント間時間にはホスト待ちを含む。予算にはキュー占有時間を用いる。
+
+## 本番の費用判定
+
+段階の壁時間をサンプル数で割って単純外挿すると、RGB・法線30kは0.506秒/更新で4.22 GPU時間、AOは0.104秒/セルで1.14 GPU時間、材質10kは1.073秒/更新で2.98 GPU時間、1,024視点は0.43 GPU時間。合計は約8.77 GPU時間で、消費済み311秒を含めると約8.86 GPU時間となる。
+
+これは短いバッチの粗外挿で、段階の初期化を含む。densification後の速度とAOセル数は未測定。描画にはQA出力と3方向群の影map構築が含まれ、本番は方向ごとにmapを再利用する。描画費用をゼロとしても、残りの約84.8分に収めるには準備段階全体が実測外挿の約5.9倍速くなる必要がある。現行の90分枠で本番へ進む条件は未達。本番の準備・1,024枚生成と32視点QAは未投入とした。
 
 CPUテストは割当・ファイルhashの照合、共有表示変換、既知の投影ずれ、影の欠測、キュー起動環境、wheelの再利用判定の6件。以下は共通CPU exportと設計で選んだノードを含む実行例。
 
@@ -64,4 +73,4 @@ CPUテストは割当・ファイルhashの照合、共有表示変換、既知�
       tests/unit/synthetic_data_generation/dataset/court/test_shards.py::test_shard_reuse_is_attempt_local_and_semantically_validated \
       tests/integration/tasks/court_detection/test_dataset_subset.py::test_subset_preserves_order_and_supervision
 
-現時点の未解決事項はCUDA 13でのビルド、B00の材質支持と撮影時の影の焼き付き、影mapの解像度とバイアスの適合、nativeの消費時間とVRAM。1,024枚の生成判断は4方式のQAと費用を統合した後に行う。
+次の判断事項は、B00の影mapの受光範囲を絞る試験と本番枠の再見積もりを進めるか、現状の5条件比較を保留するか。影の焼き付き、32視点の交点・色QA、実画像の検出精度は未検証。
