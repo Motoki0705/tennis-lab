@@ -103,11 +103,15 @@ def compare_link_rows(
         "auto_id_to_gt_id": scope_map,
         "correct_accepted_links": correct,
         "accepted_links_with_accepted_gt": scored,
+        "accepted_gt_tracks": len(nodes),
         "accepted_link_accuracy": correct / scored if scored else None,
         "accepted_gt_coverage": scored / len(nodes) if nodes else None,
         "pair_tp": tp,
         "pair_fp": fp,
         "pair_fn": fn,
+        "pair_precision_denominator": tp + fp,
+        "pair_recall_denominator": tp + fn,
+        "pair_f1_denominator": 2 * tp + fp + fn,
         "pair_precision": tp / (tp + fp) if tp + fp else None,
         "pair_recall": tp / (tp + fn) if tp + fn else None,
         "pair_f1": 2 * tp / (2 * tp + fp + fn) if 2 * tp + fp + fn else None,
@@ -178,6 +182,7 @@ def compare_tracking_sidecars(
         historical_metrics = {
             "pure_gt_tracks": int(baseline["total_nodes"]),
             "accepted_links_on_pure_gt": int(baseline["accepted_nodes"]),
+            **{f"pair_{name}": int(baseline[f"{name}_pairs"]) for name in ("tp", "fp", "fn")},
             **{
                 key: float(baseline[key])
                 for key in ("pair_precision", "pair_recall", "pair_f1")

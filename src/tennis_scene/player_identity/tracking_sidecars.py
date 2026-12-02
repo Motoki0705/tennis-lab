@@ -176,7 +176,7 @@ def validate_published_auto_links(
     manifest: Path,
     *,
     manifest_sha256: str,
-) -> None:
+) -> dict[str, Any]:
     """Check an automatic sidecar immediately before adoption beside a release."""
     if sidecars.links["base_manifest_sha256"] != manifest_sha256:
         raise ValueError("Auto-link sidecar belongs to a different release manifest")
@@ -187,6 +187,7 @@ def validate_published_auto_links(
         input_tracking_pins(inputs),
         annotation_sha256=inputs["annotation_file_sha256"],
     )
+    return inputs
 
 
 def write_tracking_annotation_sidecars(
