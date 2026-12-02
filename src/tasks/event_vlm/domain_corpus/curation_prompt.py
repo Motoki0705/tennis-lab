@@ -341,13 +341,15 @@ Keep the scope of the example separate from a competition rule.
 """
 
 REVISION_REVIEWER = """
-Perform a full audit of every revised item, sentence, and selected source
-section. v4-rules.json contains the label contract. Originals are available
-locally if needed. Use the old ranges in revision.json as candidates and then
-inspect the remaining selected text, including inspect_for_recovery. For an
-excluded section, state the source-specific reason a standalone qualifying
+Audit every item and sentence in draft.json and every selected source section.
+Number sentences from 1 in their order in draft.json. v4-rules.json contains
+the label contract. Originals are available locally if needed. Use the ranges
+in recovery.json as excerpt candidates and also inspect inspect_for_recovery.
+For an excluded section, give the specific reason a standalone qualifying
 range cannot be extracted. Prefer a smaller continuous scope over dropping a
-mixed section. Record one check for each revised object and each section.
+mixed section. Return one flat check per item, sentence, and source section
+using the fields above. Do not add revision fields or alternate decisions.
+Use short reasons and omit proof for holds or exclusions.
 
 Every pass must contain proof. Schema of proof:
 {"grounding":"text_only" or "graphic_dependent",

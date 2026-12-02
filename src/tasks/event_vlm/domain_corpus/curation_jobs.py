@@ -26,7 +26,13 @@ from .curation_prompt import (
     SOURCE_FIRST_AUTHOR,
     SOURCE_FIRST_REVIEWER,
 )
-from .curation_records import Draft, RetentionReview, Review, read_worker_output
+from .curation_records import (
+    Draft,
+    RetentionReview,
+    Review,
+    read_revision_review,
+    read_worker_output,
+)
 from .evaluation_exclusion import file_hash
 from .source_inventory import (
     SourceInventory,
@@ -270,7 +276,9 @@ def read_draft(path: Path) -> Draft:
     return read_worker_output(path, Draft)
 
 
-def read_review(path: Path) -> Review:
+def read_review(path: Path, *, revised: bool = False) -> Review:
+    if revised:
+        return read_revision_review(path)
     return read_worker_output(path, Review)
 
 
@@ -300,7 +308,8 @@ def _validate_output(path: Path, role: str) -> None:
     elif role == "author":
         read_draft(path)
     else:
-        read_review(path)
+        packet = packet_path(path.parents[3], path.parents[1].name, role)
+        read_review(path, revised="revision_sha256" in load_json(packet))
 
 
 def _attempts(base: Path, role: str) -> list[Path]:
@@ -393,7 +402,17 @@ def _worker(
             ):
                 if file_hash(origin) != packet_input[key]:
                     raise ValueError(f"revision input changed: {origin.name}")
-                copyfile(origin, staged / name)
+                if role == "review" and name == "revision.json":
+                    reference = load_json(origin)
+                    write_json_atomic(
+                        staged / "recovery.json",
+                        {
+                            key: reference[key]
+                            for key in ("prior_natural_spans", "inspect_for_recovery")
+                        },
+                    )
+                else:
+                    copyfile(origin, staged / name)
             if role == "review" and not focused_review:
                 write_json_atomic(
                     staged / "excerpts.json", excerpt_options(packet_input)

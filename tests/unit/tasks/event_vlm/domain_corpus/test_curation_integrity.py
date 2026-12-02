@@ -8,6 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from scripts.analysis import curate_domain_corpus
 from src.tasks.event_vlm.domain_corpus import curation_jobs
@@ -74,6 +75,50 @@ def test_reuse_requires_extraction_hash_and_unchanged_train_group() -> None:
         | {"moved": {"group_id": "retired", "split": "test"}},
     }
     assert reusable_source_ids(old, new) == {"stable"}
+
+
+def test_revised_review_quarantines_conflicting_checks_and_both_sentence_numbers(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "final.md"
+    passed = {"status": "pass", "reason": "directly supported"}
+    same = passed | {"key": "same.en"}
+    changed = passed | {"key": "changed.en"}
+    sentence = passed | {"lesson_id": "lesson"}
+    section = passed | {"source_id": "guide", "locator": "section:2"}
+    payload = {
+        "items": [
+            same | {"revision": same | {"reason": "equivalent finding"}},
+            changed | {"revision": changed | {"status": "hold"}},
+        ],
+        "sentences": [
+            sentence | {"number": 1, "revision": sentence | {"number": 2}},
+            sentence | {"number": 2},
+            sentence | {"number": 3, "revision": None},
+            sentence | {"number": 4},
+        ],
+        "sections": [section],
+    }
+    write_json_atomic(path, payload)
+    sha = file_hash(path)
+
+    with pytest.raises(ValidationError, match="Extra inputs"):
+        curation_jobs.read_review(path)
+    review = curation_jobs.read_review(path, revised=True)
+    assert [check.status for check in review.items] == ["pass", "hold"]
+    assert [check.status for check in review.sentences] == [
+        "hold",
+        "hold",
+        "hold",
+        "pass",
+    ]
+    assert review.sections[0].status == "pass"
+    assert review.items[1].reason == "conflicting_revision_review"
+    assert file_hash(path) == sha
+
+    write_json_atomic(path, payload | {"sections": [section | {"unrecognized": True}]})
+    with pytest.raises(ValidationError, match="Extra inputs"):
+        curation_jobs.read_review(path, revised=True)
 
 
 @pytest.mark.parametrize("estimate, expected_calls", [(2, 0), (1, 2)])

@@ -820,10 +820,11 @@ def _load_review_records(
             work.parents[2] / work.parent.name / "clean-manifest.json"
         ),
     }
+    packet_data = _load_packet(work, packet)
     return (
-        _load_packet(work, packet),
+        packet_data,
         read_draft(author_root / "final.md"),
-        read_review(review_root / "final.md"),
+        read_review(review_root / "final.md", revised="revision_sha256" in packet_data),
         evidence,
     )
 
