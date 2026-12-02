@@ -79,8 +79,9 @@ Review the pilot videos and measurements with the parent before expanding the ru
 `finalize` takes a stopped, incomplete campaign and the same source and ball store.
 It requires the parent stop record and launch receipt, a quiescent campaign lock,
 and the original plan over the pinned inventory. Only labels saved before the stop
-can enter the partial dataset. The command revalidates the independent reviews and
-any necessary adjudication and checks their hashes, timeline and label projection.
+can enter the partial dataset. The command verifies the image tree against each
+saved evidence receipt and revalidates the independent reviews, any necessary
+adjudication, and the label timeline.
 It can reconstruct missing result receipts and render missing review videos from the
 hashed visual inputs. Reviewers are never launched by this command.
 
@@ -103,7 +104,9 @@ remains a separate dataset.
 Use `sft/train/manifest.json` for training and `sft/val/manifest.json` for validation
 and configuration selection. `evaluation/test/manifest.json` and its labels are
 reserved for evaluation. Paths in each split manifest are relative to that split
-directory. The dataset card describes the coverage bias from processing order.
+directory. The [Web source adapter](../README.md#vlm入力と教師) verifies the split
+and uses the prepared presentation timestamps for candidates and windows. The
+dataset card describes the coverage bias from processing order.
 
 ## Outputs
 

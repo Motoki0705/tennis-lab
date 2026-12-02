@@ -59,6 +59,13 @@ def _tree_hash(root: Path) -> str:
     return sha256(json.dumps(entries).encode()).hexdigest()
 
 
+def verified_evidence(root: Path) -> Evidence:
+    receipt = read_json(root / "receipt.json")
+    if receipt["sha256"] != _tree_hash(root):
+        raise ValueError(f"saved visual evidence changed: {root}")
+    return Evidence(root, receipt["width"], receipt["height"])
+
+
 @dataclass(frozen=True)
 class Attempt:
     review: Review
@@ -93,10 +100,7 @@ class Campaign:
     ) -> Evidence:
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
-            receipt = read_json(target / "receipt.json")
-            if receipt["sha256"] != _tree_hash(target):
-                raise ValueError(f"saved visual evidence changed: {clip.clip_id}")
-            return Evidence(target, receipt["width"], receipt["height"])
+            return verified_evidence(target)
         with tempfile.TemporaryDirectory(
             dir=target.parent, prefix=".evidence-"
         ) as staging:

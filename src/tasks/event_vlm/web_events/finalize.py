@@ -20,6 +20,7 @@ from src.tasks.base.annotation.media import probe_video
 from src.tennis_scene.ball_event_labels import EVENT_SUBTYPES_V4
 from src.utils.io import json_value, write_json_atomic
 
+from . import PARTIAL_DATASET_SCHEMA, SPLIT_DIRECTORIES, SPLIT_SCHEMA, SPLIT_USES
 from .campaign import (
     Attempt,
     _freeze,
@@ -28,6 +29,7 @@ from .campaign import (
     _report,
     _tree_hash,
     clip_result,
+    verified_evidence,
 )
 from .evidence import Evidence, render_overlay, timestamps
 from .inventory import InputClip, verify_source_splits
@@ -47,8 +49,6 @@ from .prompts import Stage, guide_text, review_prompt
 from .stopped_usage import saved_usage, usage_summary
 
 _STAGES: tuple[Stage, ...] = ("primary", "audit", "adjudication")
-_SPLITS = {"train": "sft/train", "val": "sft/val", "test": "evaluation/test"}
-_USES = {"train": "sft_training", "val": "sft_validation", "test": "evaluation_only"}
 _SCHEMA_NAME = "web_event_labels.v1.schema.json"
 _STOP_NAME = "stopped-by-parent.json"
 
@@ -128,22 +128,14 @@ def _review(
 
 def _restore_overlay(
     clip: InputClip,
-    receipt: Path,
+    evidence: Evidence,
     labels: ClipLabels,
     overlay: Path,
     saved: dict[str, Any] | None,
 ) -> None:
-    evidence = read_json(receipt)
-    if _tree_hash(receipt.parent) != evidence["sha256"]:
-        raise ValueError(f"saved visual evidence changed: {clip.clip_id}")
     with tempfile.TemporaryDirectory(dir=overlay.parent, prefix=".finalize-") as temp:
         video = Path(temp) / overlay.name
-        render_overlay(
-            clip,
-            Evidence(receipt.parent, evidence["width"], evidence["height"]),
-            labels,
-            video,
-        )
+        render_overlay(clip, evidence, labels, video)
         timeline = probe_video(video)
         if [pts * timeline.time_base for pts in timeline.pts] != timestamps(clip) or [
             pts * timeline.time_base for pts in timeline.durations
@@ -170,6 +162,7 @@ def _confirmed(
         if location["path"] != str(receipt):
             raise ValueError(f"saved evidence location differs: {clip.clip_id}")
         _existing_hash(receipt, location["sha256"])
+    evidence = verified_evidence(receipt.parent)
     primary = _review(directory, clip, "primary", receipt, guide, stop)
     audit = _review(directory, clip, "audit", receipt, guide, stop)
     agreement = compare_reviews(primary.review, audit.review, timestamps(clip))
@@ -206,7 +199,7 @@ def _confirmed(
     overlay = directory / "review.mp4"
     saved = read_json(result_path) if result_path.is_file() else None
     if not overlay.exists():
-        _restore_overlay(clip, receipt, labels, overlay, saved)
+        _restore_overlay(clip, evidence, labels, overlay, saved)
     result = clip_result(
         root, clip, labels, local, primary, audit, agreement, adjudication
     )
@@ -316,7 +309,7 @@ def _distribution(
     started_ranks = [row["plan_rank"] for row in states if row["state"] != "unstarted"]
     by_split = {
         split: Counter({subtype: 0 for subtype in EVENT_SUBTYPES_V4})
-        for split in _SPLITS
+        for split in SPLIT_DIRECTORIES
     }
     for row in results:
         by_split[row["split"]].update(row["subtypes"])
@@ -391,7 +384,7 @@ def _publish(
     with tempfile.TemporaryDirectory(dir=dataset.parent, prefix=".finalize-") as temp:
         staging = Path(temp) / dataset.name
         staging.mkdir()
-        for split, relative in _SPLITS.items():
+        for split, relative in SPLIT_DIRECTORIES.items():
             split_root = staging / relative
             rows = []
             for row in results:
@@ -417,11 +410,11 @@ def _publish(
             write_json_atomic(
                 split_root / "manifest.json",
                 {
-                    "schema": "web_event_split.v1",
+                    "schema": SPLIT_SCHEMA,
                     "version": manifest["version"],
                     "partial": True,
                     "split": split,
-                    "use": _USES[split],
+                    "use": SPLIT_USES[split],
                     "labels_schema": LABEL_SCHEMA,
                     "clips": rows,
                 },
@@ -441,9 +434,9 @@ def _publish(
                 "splits": {
                     split: {
                         **_reference(staging, staging / relative / "manifest.json"),
-                        "use": _USES[split],
+                        "use": SPLIT_USES[split],
                     }
-                    for split, relative in _SPLITS.items()
+                    for split, relative in SPLIT_DIRECTORIES.items()
                 },
             },
         )
@@ -532,7 +525,7 @@ def _finalize_locked(
         raise ValueError("the stop precedes the campaign launch")
     excluded = [row for row in states if row["state"] != "confirmed"]
     manifest = {
-        "schema": "web_event_dataset_partial.v1",
+        "schema": PARTIAL_DATASET_SCHEMA,
         "version": plan["version"],
         "labels_schema": LABEL_SCHEMA,
         "guide_version": GUIDE_VERSION,

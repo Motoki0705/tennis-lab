@@ -1,21 +1,36 @@
+from dataclasses import replace
 from fractions import Fraction
+from functools import partial
 from pathlib import Path
+from typing import Any
 
 import av
 import numpy as np
+import pytest
 from av.video.frame import PictureType
 from numpy.typing import NDArray
 from PIL import Image
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
+from src.tasks.base.annotation.media import encode_video, probe_video
 from src.tasks.event_vlm.inputs import (
     InputSettings,
     derive_input,
     iter_model_frames,
+    presentation_span,
     render_frame_sheets,
 )
 from src.tasks.event_vlm.media import inspect_view, materialize_view
-from src.tasks.event_vlm.schema import Asset, Window
+from src.tasks.event_vlm.schema import (
+    Asset,
+    FrameClock,
+    PresentationClock,
+    Split,
+    Window,
+    require_training_split,
+)
+from src.tasks.event_vlm.sources import SourceView, from_web_annotation
+from src.utils.io import write_json_atomic
 
 SIZE = (80, 48)
 FPS = (60_000, 1_001)
@@ -136,3 +151,247 @@ def test_native_cuts_keep_frame_identity_and_teacher_sheet_reuses_model_pixels(
         assert np.array_equal(
             np.asarray(page.crop((0, 68, 40, 92))), np.asarray(frames[1].images[0])
         )
+
+
+def _published_labels(
+    root: Path, document: dict[str, Any], partition_split: Split, mismatch: str = ""
+) -> str:
+    version = "web-events-v1"
+    label_schema = "web_event_labels.v1"
+    partitions = {}
+    for split, subdir, use in (
+        ("train", "sft/train", "sft_training"),
+        ("val", "sft/val", "sft_validation"),
+        ("test", "evaluation/test", "evaluation_only"),
+    ):
+        directory = root / subdir
+        labels_path = directory / "clips/rally/labels.json"
+        clips = []
+        if split == partition_split:
+            write_json_atomic(labels_path, document)
+            clips.append(
+                {
+                    "clip_id": "rally",
+                    "youtube_id": "video",
+                    "channel": "channel",
+                    "split": "test" if mismatch == "row" else split,
+                    "labels": {
+                        "path": "clips/rally/labels.json",
+                        "sha256": sha256_file(labels_path),
+                    },
+                }
+            )
+        path = directory / "manifest.json"
+        write_json_atomic(
+            path,
+            {
+                "schema": "web_event_split.v1",
+                "version": version,
+                "partial": True,
+                "split": split,
+                "use": "evaluation_only"
+                if mismatch == "use" and split == partition_split
+                else use,
+                "labels_schema": label_schema,
+                "clips": clips,
+            },
+        )
+        partitions[split] = {
+            "path": path.relative_to(root).as_posix(),
+            "sha256": sha256_file(path),
+            "use": use,
+        }
+    manifest = root / "manifest.json"
+    write_json_atomic(
+        manifest,
+        {
+            "schema": "web_event_dataset_partial.v1",
+            "version": version,
+            "partial": True,
+            "labels_schema": label_schema,
+            "splits": partitions,
+        },
+    )
+    manifest_digest: str = sha256_file(manifest)
+    return manifest_digest
+
+
+def _label(frame: int, pts: int, frames: int, split: Split) -> dict[str, Any]:
+    return {
+        "schema": "web_event_labels.v1",
+        "clip_id": "rally",
+        "youtube_id": "video",
+        "split": split,
+        "fps": FPS[0] / FPS[1],
+        "frames": frames,
+        "time_base": "1/90000",
+        "events": [
+            {
+                "id": "e1",
+                "frame": frame,
+                "clip_pts": pts,
+                "time_seconds": float(Fraction(pts, 90_000)),
+                "kind": "net",
+                "subtype": "net_fault",
+                "status": "probable",
+                "cameras": ["cam0"],
+            }
+        ],
+        "excluded_events": [],
+        "unlabelable": [],
+    }
+
+
+def test_web_pts_survives_candidate_window_cut_and_model_input(tmp_path: Path) -> None:
+    base = Fraction(1, 90_000)
+    target = 213
+    pts = tuple(frame * 1500 + (320 if frame >= target else 0) for frame in range(218))
+    declared = PresentationClock(
+        time_base=(1, 90_000), frame_pts=pts, last_duration=1500
+    )
+    source = tmp_path / "web.mp4"
+    encode_video(
+        source,
+        width=SIZE[0],
+        height=SIZE[1],
+        time_base=base,
+        rate=Fraction(*FPS),
+        frames=(
+            (
+                av.VideoFrame.from_ndarray(
+                    np.full((SIZE[1], SIZE[0], 3), 80, np.uint8), format="rgb24"
+                ),
+                tick,
+                declared.duration(index),
+            )
+            for index, tick in enumerate(pts)
+        ),
+        crf=14,
+        preset="veryfast",
+    )
+    asset = Asset(path=source.name, sha256=sha256_file(source))
+    view = inspect_view(
+        tmp_path, "cam0", asset, FPS, SIZE, len(pts), presentation_clock=declared
+    )
+    digest = _published_labels(
+        tmp_path, _label(target, 319_820, len(pts), "train"), "train"
+    )
+    load_candidates = partial(
+        from_web_annotation,
+        tmp_path,
+        manifest_sha256=digest,
+        clip_id="rally",
+        split="train",
+        fps=FPS,
+        frames=len(pts),
+    )
+    (candidate,) = load_candidates(camera_views=(view,))
+    assert candidate.source == "web_annotation"
+    assert candidate.original_frame == target
+    assert (
+        candidate.ground_truth is not None
+        and candidate.ground_truth.subtype == "net_fault"
+    )
+    anchor = candidate.camera_views[0]
+    assert anchor.pts * Fraction(*anchor.time_base) == Fraction(15_991, 4_500)
+
+    cfr = replace(
+        view, clock=FrameClock(time_base=(1, 60_000), first_pts=0, pts_step=1001)
+    )
+    with pytest.raises(ValueError, match="declared presentation clock"):
+        load_candidates(camera_views=(cfr,))
+    wrong = declared.model_copy(
+        update={"frame_pts": tuple(range(0, 1500 * len(pts), 1500))}
+    )
+    with pytest.raises(ValueError, match="label PTS disagrees"):
+        load_candidates(camera_views=(replace(view, clock=wrong),))
+    with pytest.raises(ValueError, match="declared presentation clock"):
+        inspect_view(
+            tmp_path, "cam0", asset, FPS, SIZE, len(pts), presentation_clock=wrong
+        )
+
+    span = presentation_span(declared, target, 0.036, 0.019)
+    assert span == (212, 215)
+    (start, stop) = span
+    saved = materialize_view(tmp_path, tmp_path, "rally", view, FPS, len(pts), [span])[
+        span
+    ]
+    window = Window(
+        clip_id=candidate.clip_id,
+        candidate_id=candidate.candidate_id,
+        split="train",
+        original_fps=FPS,
+        clip_frames=len(pts),
+        source_start=start,
+        source_stop=stop,
+        target_frame=target,
+        camera_views=(saved,),
+    )
+    restored = Window.model_validate_json(window.model_dump_json())
+    restored.require_candidate(candidate)
+    timeline = probe_video(tmp_path / saved.video.path)
+    assert [tick * timeline.time_base for tick in timeline.pts] == [
+        0,
+        Fraction(91, 4500),
+        Fraction(83, 2250),
+    ]
+    assert [ticks * timeline.time_base for ticks in timeline.durations] == [
+        Fraction(91, 4500),
+        Fraction(1, 60),
+        Fraction(1, 60),
+    ]
+    assert declared.pts(start) * base + timeline.boundary(target - start) == Fraction(
+        15_991, 4_500
+    )
+    settings = InputSettings(
+        before_s=0.036, after_s=0.019, sample_fps=(59, 1), camera_ids=("cam0",)
+    )
+    plan = derive_input(restored, settings)
+    assert plan.source_frames == (212, 213, 214)
+    assert [frame.relative_time_s for frame in iter_model_frames(plan, tmp_path)] == [
+        Fraction(-91, 4500),
+        0,
+        Fraction(1, 60),
+    ]
+
+
+@pytest.mark.parametrize("mismatch", ["absent", "use", "row", "label"])
+def test_web_evaluation_labels_are_rejected_as_training(
+    tmp_path: Path, mismatch: str
+) -> None:
+    declared = PresentationClock(
+        time_base=(1, 90_000), frame_pts=(0, 1_500, 3_010), last_duration=1_500
+    )
+    view = SourceView("cam0", Asset(path="web.mp4", sha256="a" * 64), declared, SIZE)
+    digest = _published_labels(
+        tmp_path,
+        _label(1, 1_500, 3, "test"),
+        "test" if mismatch == "absent" else "train",
+        mismatch,
+    )
+    with pytest.raises(
+        ValueError,
+        match="train split|disagrees with train|disagrees with the train row",
+    ):
+        from_web_annotation(
+            tmp_path,
+            manifest_sha256=digest,
+            clip_id="rally",
+            split="train",
+            fps=FPS,
+            frames=3,
+            camera_views=(view,),
+        )
+    if mismatch == "absent":
+        (candidate,) = from_web_annotation(
+            tmp_path,
+            manifest_sha256=digest,
+            clip_id="rally",
+            split="test",
+            fps=FPS,
+            frames=3,
+            camera_views=(view,),
+        )
+        assert candidate.split == "test"
+        with pytest.raises(ValueError, match="Training input requires the train split"):
+            require_training_split(candidate.split)

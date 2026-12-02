@@ -366,6 +366,18 @@ def test_stopped_publication_checks_saved_review_and_isolates_test(
         == sha256_file(labels)
     )
 
+    # The already published overlay and result must not bypass evidence checks.
+    assert campaign.evidence_cache is not None
+    jpeg = campaign.evidence_cache / confirmed.clip_id / "frames" / "00000.jpg"
+    saved_jpeg = jpeg.read_bytes()
+    jpeg.write_bytes(saved_jpeg + b"replacement")
+    with pytest.raises(ValueError, match="saved visual evidence changed"):
+        finalize_stopped(repo, output, dataset, clips, document)
+    jpeg.unlink()
+    with pytest.raises(ValueError, match="saved visual evidence changed"):
+        finalize_stopped(repo, output, dataset, clips, document)
+    jpeg.write_bytes(saved_jpeg)
+
     with overlay.open("ab") as handle:
         handle.write(b"tampered")
     with pytest.raises(

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from typing import Any, get_args
 
@@ -15,14 +16,22 @@ from src.tasks.ball_refiner_3d.post_training.dataset import MeijiBenchmark
 from src.tasks.event_vlm.schema import (
     Asset,
     Candidate,
-    FrameClock,
     GroundTruth,
+    PresentationClock,
     Ratio,
     Size,
     Source,
+    SourceClock,
     Split,
     TargetView,
 )
+from src.tasks.event_vlm.web_events import (
+    PARTIAL_DATASET_SCHEMA,
+    SPLIT_DIRECTORIES,
+    SPLIT_SCHEMA,
+    SPLIT_USES,
+)
+from src.tasks.event_vlm.web_events.labels import LABEL_SCHEMA
 from src.tennis_scene.ball_events.meiji_benchmark import V4_MANIFEST_SHA256
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
 from src.utils.inference_benchmark_inputs import read_pinned_json
@@ -42,7 +51,7 @@ V4_CAMERAS = ("cam0", "cam1", "cam2", "cam3")
 class SourceView:
     camera_id: str
     video: Asset
-    clock: FrameClock
+    clock: SourceClock
     size: Size
 
 
@@ -122,27 +131,88 @@ def _labels(
     return labels, coverage
 
 
+def _published_web_label(
+    dataset: Path, manifest_sha256: str, clip_id: str, split: Split
+) -> dict[str, Any]:
+    manifest = read_pinned_json(within(dataset, "manifest.json"), manifest_sha256)
+    if (
+        manifest["schema"] != PARTIAL_DATASET_SCHEMA
+        or manifest["partial"] is not True
+        or manifest["labels_schema"] != LABEL_SCHEMA
+        or split not in SPLIT_USES
+    ):
+        raise ValueError("Web annotation requires a published split and manifest")
+    spec = manifest["splits"][split]
+    use = SPLIT_USES[split]
+    path = f"{SPLIT_DIRECTORIES[split]}/manifest.json"
+    if (spec["path"], spec["use"]) != (path, use):
+        raise ValueError(f"Web dataset manifest path or use disagrees with {split}")
+    partition_path = within(dataset, path)
+    partition = read_pinned_json(partition_path, spec["sha256"])
+    if (
+        partition["schema"] != SPLIT_SCHEMA
+        or partition["partial"] is not True
+        or partition["labels_schema"] != LABEL_SCHEMA
+        or (partition["split"], partition["use"], partition["version"])
+        != (split, use, manifest["version"])
+        or any(row["split"] != split for row in partition["clips"])
+    ):
+        raise ValueError(f"Web split manifest use or row split disagrees with {split}")
+    rows = [row for row in partition["clips"] if row["clip_id"] == clip_id]
+    if len(rows) != 1:
+        raise ValueError(f"Web clip must appear once in the {split} split: {clip_id}")
+    row = rows[0]
+    labels = Asset(**row["labels"])
+    document: dict[str, Any] = read_pinned_json(
+        within(partition_path.parent, labels.path), labels.sha256
+    )
+    if (
+        document["clip_id"],
+        document["split"],
+        document["youtube_id"],
+        document["schema"],
+    ) != (clip_id, split, row["youtube_id"], LABEL_SCHEMA):
+        raise ValueError(
+            f"Web label identity or split disagrees with the {split} row: {clip_id}"
+        )
+    return document
+
+
 def from_web_annotation(
-    document: Mapping[str, Any],
+    dataset: Path,
     *,
+    manifest_sha256: str,
     clip_id: str,
     split: Split,
     fps: Ratio,
     frames: int,
     camera_views: tuple[SourceView, ...],
-    label_schema: str = "meiji_event_labels.v2",
 ) -> tuple[Candidate, ...]:
-    """Adapt an already audited Web document with the meiji_event_labels.v2 fields."""
-    rate = fps[0] / fps[1]
+    """Read a pinned Web split and bind its contacts to the native clip PTS."""
+    document = _published_web_label(dataset, manifest_sha256, clip_id, split)
+    if len(camera_views) != 1 or camera_views[0].camera_id != "cam0":
+        raise ValueError("Web annotation needs its single cam0 source view")
+    clock = camera_views[0].clock
     if (
-        document["schema"] != label_schema
-        or (document["clip_id"], document["fps"], document["frames"])
-        != (clip_id, rate, frames)
-        or frames <= 0
-        or not camera_views
-        or any(view.clock.period * fps[0] != fps[1] for view in camera_views)
+        not isinstance(clock, PresentationClock)
+        or clock.first_pts != 0
+        or (document["fps"], document["frames"], len(clock.frame_pts))
+        != (fps[0] / fps[1], frames, frames)
     ):
-        raise ValueError("Web annotation does not agree with the pinned source grid")
+        raise ValueError("Web annotation needs the clip's declared presentation clock")
+    label_base = Fraction(document["time_base"])
+    source_base = Fraction(*clock.time_base)
+    for event in (*document["events"], *document["excluded_events"]):
+        frame, pts = event["frame"], event["clip_pts"]
+        if (
+            type(frame) is not int
+            or type(pts) is not int
+            or pts * label_base != clock.pts(frame) * source_base
+            or event["time_seconds"] != float(pts * label_base)
+        ):
+            raise ValueError(
+                f"Web label PTS disagrees with source frame {frame}: {clip_id}"
+            )
     labels, coverage = _labels(
         document, frames, tuple(view.camera_id for view in camera_views)
     )
