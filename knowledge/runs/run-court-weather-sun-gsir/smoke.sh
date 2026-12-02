@@ -20,12 +20,12 @@ run_stage() {
     local stage_dir="$attempt/$stage"
     local request="$stage_dir/request.json"
     local request_sha256
-    "$python" "$run/make_request.py" stage \
+    "$python" -B "$run/make_request.py" stage \
         --mode "$mode" --stage "$stage" --campaign "$campaign" \
         --scene-sha256 "$scene_sha256" --lighting-sha256 "$lighting_sha256" \
         --pin "$pin" --request "$request" --output "$output" "$@"
     request_sha256=$(sha256sum "$request" | cut -d' ' -f1)
-    "$python" "$run/run_gsir.py" \
+    "$python" -B "$run/run_gsir.py" \
         --vendor "$vendor" --pin "$pin" --request "$request" \
         --request-sha256 "$request_sha256" \
         --metrics "$stage_dir/metrics.jsonl" --receipt "$stage_dir/receipt.json"
