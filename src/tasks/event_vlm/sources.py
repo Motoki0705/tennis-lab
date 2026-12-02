@@ -131,9 +131,10 @@ def _labels(
     return labels, coverage
 
 
-def _published_web_label(
-    dataset: Path, manifest_sha256: str, clip_id: str, split: Split
-) -> dict[str, Any]:
+def published_web_partition(
+    dataset: Path, manifest_sha256: str, split: Split
+) -> tuple[Path, list[dict[str, Any]]]:
+    """Read a fixed Web partition and check the role of every clip."""
     manifest = read_pinned_json(within(dataset, "manifest.json"), manifest_sha256)
     if (
         manifest["schema"] != PARTIAL_DATASET_SCHEMA
@@ -158,13 +159,21 @@ def _published_web_label(
         or any(row["split"] != split for row in partition["clips"])
     ):
         raise ValueError(f"Web split manifest use or row split disagrees with {split}")
-    rows = [row for row in partition["clips"] if row["clip_id"] == clip_id]
+    rows: list[dict[str, Any]] = partition["clips"]
+    return partition_path.parent, rows
+
+
+def _published_web_label(
+    dataset: Path, manifest_sha256: str, clip_id: str, split: Split
+) -> dict[str, Any]:
+    root, records = published_web_partition(dataset, manifest_sha256, split)
+    rows = [row for row in records if row["clip_id"] == clip_id]
     if len(rows) != 1:
         raise ValueError(f"Web clip must appear once in the {split} split: {clip_id}")
     row = rows[0]
     labels = Asset(**row["labels"])
     document: dict[str, Any] = read_pinned_json(
-        within(partition_path.parent, labels.path), labels.sha256
+        within(root, labels.path), labels.sha256
     )
     if (
         document["clip_id"],

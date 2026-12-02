@@ -11,6 +11,7 @@
 | `matches.json` | split別の照合内訳、予測ごとの対応、独立したFN一覧 |
 | `manifest.json` と `SHA256SUMS` | 入力・コード・エンコーダ設定・出力一覧の固定と、全保存ファイルの照合 |
 | [教師層](teacher/README.md) | train候補の盲検生成、裁定、独立監査、採否台帳と学習用教師 |
+| [SFTデータセット](sft/README.md) | 明治V4とWebの統合、A1/A2形式、4モデルのtokenとloss検証 |
 
 ## 最大窓の前後長
 
