@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -305,20 +304,3 @@ def build_web_windows(
         f"{sha256_file(output / 'manifest.json')}  {output / 'manifest.json'}",
         flush=True,
     )
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("dataset", "campaign", "prepared", "evidence-cache", "output"):
-        parser.add_argument(f"--{name}", required=True, type=Path)
-    parser.add_argument("--workers", type=int, default=1)
-    parser.add_argument("--clip-id")
-    args = parser.parse_args()
-    archive = WebArchive.load(
-        args.dataset, args.campaign, args.prepared, args.evidence_cache
-    )
-    build_web_windows(archive, args.output, workers=args.workers, clip_id=args.clip_id)
-
-
-if __name__ == "__main__":
-    main()

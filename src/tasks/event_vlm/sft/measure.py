@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -14,7 +13,6 @@ import torch
 
 from src.tasks.event_vlm.schema import PresentationClock
 from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VideoFrames
-from src.utils.io import write_json_atomic
 
 from .adapters import EncodedChat, ModelAdapter, pack_chats, video_payloads
 from .chat import Chat, Example, Variant, prepare_chat
@@ -131,21 +129,3 @@ def _check_prompt(
         or labels[len(prefix)] == -100
     ):
         raise ValueError("The encoded assistant boundary differs from the prompt")
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--dataset", required=True, type=Path)
-    parser.add_argument("--sha256", required=True)
-    parser.add_argument("--inputs", default=Path("data/event_vlm"), type=Path)
-    parser.add_argument("--cache", required=True, type=Path)
-    parser.add_argument("--output", required=True, type=Path)
-    args = parser.parse_args()
-    if args.output.exists():
-        raise FileExistsError(args.output)
-    release = Release.load(args.dataset, args.inputs, args.sha256)
-    write_json_atomic(args.output, measure(release, args.cache))
-
-
-if __name__ == "__main__":
-    main()

@@ -79,10 +79,10 @@ trainの採り込みを固定候補のsplitと照合し、採用教師22件がtr
 
 可変PTSのtrain 1クリップを再生成し、候補行15、窓行15、MP4実体15本がフル版と一致した。先行する等間隔PTSの試験1クリップでも10候補・10窓・10本が一致した。Web全件の処理は `20261202T102006Z_d4daa605ce59_i3144-web-windows`（4,718.797秒、終了値0）。組立て・照合・計測は `20261202T114026Z_975aa76bcbce_i3144-assemble-verify-measure`（資源取得後900.142秒、終了値0）。可変PTSの再生成は `20261202T114124Z_60b1a3597deb_i3144-reproduce-vfr-accepted-clip`（資源取得後101.222秒、終了値0）。[可変PTSの照合ログ](../../runs/run-i3144-event-vlm-sft-v1/web-replay.json)
 
-準備台帳・キャンペーン出力・固定JPEGの置き場所は組立て手順に従って設定する。フル版の再生成に続けて照合する場合は、以下の `--clip-id` と新規出力先を指定する。
+準備台帳・キャンペーン出力・固定JPEGの置き場所は組立て手順に従って設定する。現行CLIの `verify` は組立て手順に、実測時に使ったコマンドは冒頭の `repro` にある。フル版の再生成に続けて照合する場合は、以下の `--clip-id` と新規出力先を指定する。
 
 ~~~bash
-.venv/bin/python -m src.tasks.event_vlm.sft.web_windows \
+.venv/bin/python -m src.tasks.event_vlm.sft web-windows \
   --dataset data/event_vlm/web-events-v1 \
   --campaign "$EVENT_VLM_WEB_CAMPAIGN" --prepared "$EVENT_VLM_WEB_PREPARED" \
   --evidence-cache "$EVENT_VLM_WEB_EVIDENCE" --output "$EVENT_VLM_WEB_REPLAY" \
@@ -97,6 +97,6 @@ trainの採り込みを固定候補のsplitと照合し、採用教師22件がtr
 
 各モデルでA1の代表3条件とA2の全22候補を計測し、計100条件のtokenと監督対象を確認した。A2は最大4,543 tokenで、4,096の上限をM1で15件、M2/M3/M4で各21件が超過した。8,192超過は全条件で0件。4モデルで確認したpackingは3例のtoken、loss mask、視覚batchの順序と境界を保持した。[実token表](../../runs/run-i3144-event-vlm-sft-v1/token-summary.md)
 
-既存のEvent VLMと共通注釈処理の回帰テストは822件成功（873.86秒、`local_data` 12件は別実行）。固定資産を用いたprocessorテスト12件も成功（58.77秒）。実processor検証は各revisionをmodule fixtureで1回ロードし、同じ映像でA1/A2、入力部分のmask、上限1 token超過とpackingを個別に確かめた。追加テストの最長はM1の5.76秒で、実際の視覚token展開を含む。
+既存のEvent VLMと共通注釈処理の回帰テストは822件成功（873.86秒、`local_data` 12件は別実行）。固定資産を用いたprocessorテスト12件も成功（58.77秒）。実processor検証は各revisionをmodule fixtureで1回ロードし、同じ映像でA1/A2、入力部分のmask、上限1 token超過とpackingを個別に確かめた。追加テストの最長はM1の5.76秒で、実際の視覚token展開を含む。現行CLIではリポジトリからの相対パスと不正な入力先の拒否を検証し、既存CLIと合わせて6件成功した（6.77秒）。
 
 研究サマリーの標準構成に対し、データ版と入力契約の検証を新たな実験資料として記録する。

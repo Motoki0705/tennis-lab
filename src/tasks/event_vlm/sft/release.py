@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 from collections import Counter, defaultdict
 from collections.abc import Iterable
@@ -127,9 +126,10 @@ class FrozenInputs:
         return clips, candidates, windows
 
     def web_partition(self, split: Split) -> list[dict[str, Any]]:
-        _, rows = published_web_partition(
+        partition: tuple[Path, list[dict[str, Any]]] = published_web_partition(
             self.root / WEB_VERSION, INPUT_PINS[WEB_VERSION], split
         )
+        _, rows = partition
         if len(rows) != CLIPS[split][1]:
             raise ValueError(f"Unexpected Web membership in {split}")
         return rows
@@ -363,11 +363,12 @@ class Release:
         split = row.candidate.split
         if for_training:
             require_training_split(split)
-        return (
+        root: Path = (
             self.root / split / "web"
             if row.sport == "tennis"
             else self.inputs / V4_VERSION
         )
+        return root
 
 
 def _files(
@@ -605,35 +606,3 @@ def verify(
         "manifest_sha256": sha256,
         "sha256sums_sha256": sha256_file(checksum_path),
     }
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--inputs", type=Path, default=Path("data/event_vlm"))
-    parser.add_argument("--web-campaign", required=True, type=Path)
-    commands = parser.add_subparsers(dest="command", required=True)
-    build = commands.add_parser("assemble")
-    build.add_argument("--web-windows", required=True, type=Path)
-    build.add_argument("--web-windows-sha256", required=True)
-    build.add_argument("--meiji-raw", required=True, type=Path)
-    build.add_argument("--output", type=Path, default=Path("data/event_vlm") / VERSION)
-    check = commands.add_parser("verify")
-    check.add_argument("--dataset", type=Path, default=Path("data/event_vlm") / VERSION)
-    check.add_argument("--sha256", required=True)
-    args = parser.parse_args()
-    sources = FrozenInputs.load(args.inputs, args.web_campaign)
-    if args.command == "assemble":
-        assemble(
-            sources,
-            args.web_windows,
-            args.web_windows_sha256,
-            args.meiji_raw,
-            args.output,
-        )
-    else:
-        release = Release.load(args.dataset, args.inputs, args.sha256)
-        print(json.dumps(verify(sources, release, args.sha256), sort_keys=True))
-
-
-if __name__ == "__main__":
-    main()

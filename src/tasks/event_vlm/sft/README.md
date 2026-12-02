@@ -48,7 +48,7 @@ M1〜M4は [固定revisionのprocessorとtokenizer](../vlm_inputs/README.md) を
 event_vlm_sft_work=outputs/event_vlm/sft-v1
 event_vlm_sft_data=data/event_vlm/event-vlm-sft-v1
 
-.venv/bin/python -m src.tasks.event_vlm.sft.web_windows \
+.venv/bin/python -m src.tasks.event_vlm.sft web-windows \
   --dataset data/event_vlm/web-events-v1 \
   --campaign "$EVENT_VLM_WEB_CAMPAIGN" \
   --prepared "$EVENT_VLM_WEB_PREPARED" \
@@ -56,16 +56,16 @@ event_vlm_sft_data=data/event_vlm/event-vlm-sft-v1
   --output "$event_vlm_sft_work/web-windows"
 
 read -r event_vlm_web_sha _ < <(sha256sum "$event_vlm_sft_work/web-windows/manifest.json")
-.venv/bin/python -m src.tasks.event_vlm.sft.release \
-  --web-campaign "$EVENT_VLM_WEB_CAMPAIGN" assemble \
+.venv/bin/python -m src.tasks.event_vlm.sft assemble \
+  --campaign "$EVENT_VLM_WEB_CAMPAIGN" \
   --web-windows "$event_vlm_sft_work/web-windows" \
   --web-windows-sha256 "$event_vlm_web_sha" \
   --meiji-raw data/tennis_multiview/raw/meiji_4cam \
   --output "$event_vlm_sft_data"
 
 read -r event_vlm_sft_sha _ < <(sha256sum "$event_vlm_sft_data/manifest.json")
-.venv/bin/python -m src.tasks.event_vlm.sft.release \
-  --web-campaign "$EVENT_VLM_WEB_CAMPAIGN" verify \
+.venv/bin/python -m src.tasks.event_vlm.sft verify \
+  --campaign "$EVENT_VLM_WEB_CAMPAIGN" \
   --dataset "$event_vlm_sft_data" --sha256 "$event_vlm_sft_sha"
 ~~~
 
@@ -76,7 +76,7 @@ read -r event_vlm_sft_sha _ < <(sha256sum "$event_vlm_sft_data/manifest.json")
 [入力utilityの依存環境](../vlm_inputs/README.md#environment)を用意し、固定モデル資産のキャッシュを指す `TENNIS_VLM_HUB_CACHE` を設定します。Webの可変PTSの例、明治の上流kindあり・なしのA1、採用教師22件のA2を同じ短窓条件で計測します。2,048、4,096、8,192 tokenの上限超過と、代表例のpacking境界も記録します。
 
 ~~~bash
-OMP_NUM_THREADS=1 HF_HUB_OFFLINE=1 .venv/bin/python -m src.tasks.event_vlm.sft.measure \
+OMP_NUM_THREADS=1 HF_HUB_OFFLINE=1 .venv/bin/python -m src.tasks.event_vlm.sft measure \
   --dataset "$event_vlm_sft_data" --sha256 "$event_vlm_sft_sha" \
   --cache "$TENNIS_VLM_HUB_CACHE" --output "$event_vlm_sft_work/token-counts.json"
 
