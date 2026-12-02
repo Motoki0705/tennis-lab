@@ -92,6 +92,7 @@ def monitor(command: list[str], report: Path, seconds: int) -> int:
         os.environ,
         W2_TORCH_LIMIT_BYTES=str(torch_limit),
         HF_HUB_OFFLINE="1",
+        PYTHONDONTWRITEBYTECODE="1",
         OMP_NUM_THREADS="2",
         MKL_NUM_THREADS="2",
         OPENBLAS_NUM_THREADS="2",

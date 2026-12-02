@@ -97,8 +97,9 @@ verified 429 capture image hashes and emitted `images.txt` SHA-256
 Bounds used for this staging check are provisional. The production region and
 weather strength multipliers require the common weather calibration.
 
-GPU consumption recorded so far is 0 GPU hours. CUDA wheels and the model
-cache are being prepared. Each smoke stage uses an exclusive shared-queue
+GPU consumption recorded so far is 0 GPU hours. The fixed model cache
+was verified offline at 13,774,687,212 safetensor bytes. The isolated CUDA
+builds and compatibility checks are pending shared local resources. Each smoke stage uses an exclusive shared-queue
 allocation and a 14-minute process deadline. The wrapper records NVML total
 usage, nvidia-smi snapshots, Torch allocated/reserved, RSS, swap, and wall
 seconds. It applies a Torch allocation limit with one GiB for external
@@ -136,7 +137,7 @@ root.
 ```bash
 export PYTHONPATH=knowledge/runs/run-court-weather-sun-letitsnow:knowledge/runs/run-court-weather-sun-generation:.
 export CUDA_VISIBLE_DEVICES=''
-.venv/bin/python -m pytest -q -n 0 --durations=10 \
+.venv/bin/python -B -m pytest -q -n 0 --durations=10 \
   knowledge/runs/run-court-weather-sun-letitsnow \
   knowledge/runs/run-court-weather-sun-generation/test_composite.py \
   tests/unit/synthetic_data_generation/dataset/court/test_metric_scene_boundary.py::test_captured_and_planned_cameras_round_trip_at_nht_boundary
