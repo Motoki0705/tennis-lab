@@ -97,6 +97,25 @@ done
 
 Pass a temporal `accuracy.json` with `--temporal` to include its raw common-score results in the frontier. Pass the temporal detector's `sequence` archive with `--sequence` to add raw and native-track panels to the overlay. `004/cam3` is centered at frame 282 and `028/cam3` at frame 641. The H.264 review videos preserve consecutive source frames and play at one-quarter speed. An unscored reference projection is labeled for review only. A missing archived prediction is explicitly labeled. Track IDs are colored within the camera and held/unknown rows use dashed outlines. [Downstream integration notes](TENNIS_SCENE.md)
 
+### Full PT16 comparison
+
+Set `production` and `queue` to the job output root and the shared training queue directory. Set `jobs` to a JSON object mapping the seven PT16 condition names and `paired` to their queue filenames ending in `.job`. Set `analysis` to a fresh destination. This CPU command verifies all queue snapshots and prediction streams, replays the fixed matches, and computes the bootstraps against the strongest single-frame control in each stratum and IoU. It also compares each sensitivity condition with its own standard setting. When a run has zero eligible timings, the Pareto report preserves the measurements and exclusion reasons and leaves the frontier empty.
+
+```bash
+.venv/bin/python -B "$run/compare_pt16.py" --cohort "$bench/multiview-player-evaluation-v1" \
+  --source "$bench/multiview-v1" --artifacts "$artifacts" --codino "$out/codino-stage1" \
+  --baselines "$out/codino-comparison-v1/baselines.json" --production "$production" \
+  --queue "$queue" --jobs "$jobs" --output "$analysis"
+
+for clip in 004 028; do
+  .venv/bin/python -B "$run/render_overlay.py" --cohort "$bench/multiview-player-evaluation-v1" \
+    --source "$bench/multiview-v1" --artifacts "$artifacts" --codino "$out/codino-stage1" \
+    --control codino-vit-l/pt16 --clip "$clip" --output "$analysis/overlay/$clip-cam3.mp4" \
+    --sequence "$production/accuracy/taq-pt16-stride1/sequence" \
+    --sequence "$production/accuracy/memotr-pt16-stride1/sequence"
+done
+```
+
 ## Sequential conditions
 
 Each condition runs in a fresh process. The three TAQ-MOTR and four MeMOTR PT16 conditions use pinned model settings, with only the listed overrides. TRT16 requires a successful PT16/TRT16 comparison for the exact engine plan, graph and parity source hashes. ARUDet and MotionDETR have no available official person-detection assets in the assets investigation. [Model assets and terms](ASSETS.md) · [TRT16 build and parity](TRT16.md)

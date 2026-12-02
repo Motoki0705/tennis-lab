@@ -127,8 +127,17 @@ def panels(
             () if control is None else _detections(control, score),
         ),
     ]
-    if temporal_name is None:
-        return result
+    if temporal_name is not None:
+        result.extend(_native_panels(temporal_name, output, series, score))
+    return result
+
+
+def _native_panels(
+    name: str,
+    output: StepOutput | None,
+    series: tuple[str, str],
+    score: float,
+) -> list[Panel]:
     raw, tracks = [], []
     if output is not None:
         raw = [
@@ -147,23 +156,18 @@ def panels(
         ]
         tracks = track_marks(output.tracks, series, score)
     missing = "no native output for this source frame"
-    result.extend(
-        [
-            Panel(
-                f"{temporal_name} raw",
-                missing if output is None else "D detection query, T tracking query",
-                raw,
-            ),
-            Panel(
-                f"{temporal_name} tracks",
-                missing
-                if output is None
-                else "camera-local ID, dashed = non-observation",
-                tracks,
-            ),
-        ]
-    )
-    return result
+    return [
+        Panel(
+            f"{name} raw",
+            missing if output is None else "D detection query, T tracking query",
+            raw,
+        ),
+        Panel(
+            f"{name} tracks",
+            missing if output is None else "camera-local ID, dashed = non-observation",
+            tracks,
+        ),
+    ]
 
 
 def _paint(image: NDArray[np.uint8], panel: Panel, title: str) -> NDArray[np.uint8]:
@@ -298,7 +302,11 @@ def main() -> None:
     parser.add_argument("--control", default="dino-swin-l/trt16")
     parser.add_argument("--codino", type=Path)
     parser.add_argument(
-        "--sequence", type=Path, help="Optional temporal condition sequence directory"
+        "--sequence",
+        type=Path,
+        action="append",
+        default=[],
+        help="Temporal condition sequence directory. Repeat to compare conditions.",
     )
     args = parser.parse_args()
     if args.radius < 1 or args.output.suffix != ".mp4":
@@ -328,12 +336,12 @@ def main() -> None:
         codino=args.codino,
     )
     projections, ref_pin = _reference_window(args.cohort, series, frames)
-    name, observed, temporal_pin = None, {}, None
-    if args.sequence is not None:
-        name, observed, temporal_pin = _native(args.sequence, series, frames)
+    native = [_native(path, series, frames) for path in args.sequence]
+    if len({name for name, _, _ in native}) != len(native):
+        raise ValueError("Each overlay needs a distinct temporal condition")
     fps = Fraction(FPS_NUMERATOR, FPS_DENOMINATOR * PLAYBACK_DIVISOR)
     width, height = series.size_wh
-    out_hw = (width, height if name else height // 2)
+    out_hw = (width, (height // 2) * (1 + len(native)))
     scoring = set(series.score_frames)
     missing = []
     with TemporaryDirectory(prefix=".overlay-", dir=args.output.parent) as tmp:
@@ -383,19 +391,28 @@ def main() -> None:
                     control_name=args.control,
                     control=predicted,
                     score=COMMON_SCORE,
-                    temporal_name=name,
-                    output=observed.get(frame),
                     series=(series.clip_id, series.camera_id),
                 )
+                for name, outputs, _ in native:
+                    layers.extend(
+                        _native_panels(
+                            name,
+                            outputs.get(frame),
+                            (series.clip_id, series.camera_id),
+                            COMMON_SCORE,
+                        )
+                    )
                 title = f"{args.clip}/{camera} | f{frame:04} | {frame * FPS_DENOMINATOR / FPS_NUMERATOR:.3f}s"
                 images = [_paint(image, layer, title) for layer in layers]
-                top = np.hstack(images[:2])
-                encoded = np.vstack((top, np.hstack(images[2:]))) if name else top
+                encoded = np.vstack(
+                    [np.hstack(images[i : i + 2]) for i in range(0, len(images), 2)]
+                )
                 encoder.stdin.write(encoded.tobytes())
             encoder.stdin.close()
             if encoder.wait() != 0:
                 raise RuntimeError(log.read_text(errors="replace"))
         video.rename(args.output)
+    temporal = [{"condition": name, **pin} for name, _, pin in native]
     write_json_atomic(
         receipt_path,
         {
@@ -413,7 +430,8 @@ def main() -> None:
             "control": args.control,
             "predictions": control.evidence["predictions"],
             "no_archived_control_prediction": missing,
-            "temporal": None if name is None else {"condition": name, **temporal_pin},
+            "temporal": temporal[0] if len(temporal) == 1 else None,
+            "temporal_conditions": temporal,
             "score_floor_inclusive": COMMON_SCORE,
             "video_sha256": dual_sha256(args.output),
         },

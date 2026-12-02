@@ -25,6 +25,7 @@ def tools(monkeypatch):
             for name in (
                 "baseline_inputs",
                 "codino_speed",
+                "compare_pt16",
                 "paired_speed",
                 "pareto",
                 "protocol",
@@ -311,6 +312,111 @@ def test_pareto_keeps_tradeoffs_and_ties(tools):
     assert pareto(values, ("recall",)) == ["fast", "fast-tie", "slow"]
     assert pareto(values, ("small",)) == ["fast", "fast-tie", "small"]
     assert pareto(values, ("recall", "small")) == ["fast", "fast-tie", "slow", "small"]
+
+
+def test_production_speed_preserves_a_contended_case_outside_the_frontier(
+    tools, tmp_path, monkeypatch
+):
+    compare = tools.compare_pt16
+    condition = "codino-vit-l/pt16"
+    root = tmp_path / "paired"
+    folder = root / condition / "attempt-001"
+    folder.mkdir(parents=True)
+    clock = {
+        "p50_ms_per_item": 615.0,
+        "p95_ms_per_item": 780.0,
+        "samples": 300,
+        "items": 300,
+    }
+    source = {"commit": "c" * 40, "sha256": "d" * 64}
+    timing = folder / "paired-speed.json"
+    timing.write_text(
+        json.dumps(
+            {
+                "schema": "meiji_contiguous_control_speed_v1",
+                "condition": condition,
+                "manifest_sha256": "a" * 64,
+                "environment": {
+                    "execution_head": compare.EXECUTION_HEAD,
+                    "execution_tracked_changes": False,
+                },
+                "assets": {
+                    "adapter_commit": source["commit"],
+                    "adapter_sha256": source["sha256"],
+                    "batch_size": 1,
+                },
+                "short": {
+                    "steady": {
+                        "ordered_ids_sha256": "b" * 64,
+                        "summary": {"stage_wall": clock},
+                    },
+                    "samples": [None] * 390,
+                    "nvml_sampled_peak_delta_bytes": 12345,
+                    "torch_peak_reserved_bytes": 123,
+                },
+            }
+        )
+    )
+    log = folder / "command.log"
+    log.write_text("completed")
+    selection = {
+        "status": "ok",
+        "condition": condition,
+        "job_id": "paired",
+        "attempt": str(folder.relative_to(root)),
+        "stage_wall": clock,
+        "receipt": _pin(root, timing),
+        "load": {"status": "contended", "reasons": ["external_cpu_sustained"]},
+    }
+    (folder / "attempt.json").write_text(
+        json.dumps(
+            {
+                **selection,
+                "log": str(log.relative_to(root)),
+                "cpu_samples": [{"external_cpu_cores": 2.0}],
+            }
+        )
+    )
+    (root / "suite.json").write_text(
+        json.dumps(
+            {
+                "schema": tools.paired_speed.SCHEMA,
+                "plan": {
+                    "conditions": [condition],
+                    "execution_head": compare.EXECUTION_HEAD,
+                    "manifest_sha256": "a" * 64,
+                    "steady_ids_sha256": "b" * 64,
+                    "load_policy": {},
+                    "trt16": {},
+                    "codino": source,
+                },
+                "conditions": {condition: selection},
+            }
+        )
+    )
+    monkeypatch.setattr(compare, "_queue_job", lambda *args: {"state": "done"})
+    alias = tmp_path / "worktree-outputs"
+    alias.symlink_to(root, target_is_directory=True)
+    report = compare._paired(
+        alias,
+        tmp_path / "queue",
+        "paired.job",
+        [
+            {
+                "condition": condition,
+                "stream": "detection",
+                "score_policy": "score_ge_0_50",
+                "overall_recall_0_50": 0.95,
+                "overall_recall_0_75": 0.44,
+                "small_recall_0_50": 0.83,
+            }
+        ],
+    )
+    assert report["status"] == "no_eligible_pairs"
+    assert report["conditions"] == {} and report["joint_frontier"] == []
+    assert report["excluded"] == {condition: "contended"}
+    assert report["measurements"][condition]["ms_per_frame"] == 615.0
+    assert report["measurements"][condition]["nvml_sampled_peak_delta_bytes"] == 12345
 
 
 def test_overlay_keeps_unscored_control_empty_and_marks_track_origins(tools):
