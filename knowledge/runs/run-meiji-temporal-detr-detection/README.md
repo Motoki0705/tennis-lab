@@ -180,6 +180,20 @@ for clip in 004 028; do
 done
 ```
 
+### Archived standard tracking comparison
+
+Set `archive` to the original `i2363-all-v1` output root. The scorer reads the detections and tracks before court-player selection from `inputs/dataset`. It verifies the #2460 artifact IDs at `61fef16091952b5c0df06f89b32603656a29a745`, the media bytes, the source frame axes, and the original detection score and box for each observation. GSI interpolations are excluded. The shared temporal scorer uses the fixed quality mask and reports the saved DINO threshold and the post-tracking score ≥0.50 condition. The archive's AFLink IDs use offline linking. [Original #2363 output location](../run-i2363-trt-player-video/README.md#保存先と可視化)
+
+```bash
+env PYTHONPATH=. CUDA_VISIBLE_DEVICES='' OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+  .venv/bin/python -B "$run/score_standard_tracks.py" \
+  --cohort "$bench/multiview-player-evaluation-v1" --archive "$archive" \
+  --output "$analysis/standard-track-identity.json"
+cmp "$analysis/standard-track-identity.json" "$run/followup/standard-track-identity.json"
+```
+
+The CPU replay scored 6,844 images from 24 independent camera streams. The evidence file has SHA-256 `eafb08e32c28b0855c81deb794751ebe649ea1d834156f87618caa283c4bdae0`. [Archived tracking comparison](RESULTS.md#標準経路とのカメラ内id比較) · [Inputs and results](followup/standard-track-identity.json)
+
 ## Sequential conditions
 
 Each condition runs in a fresh process. The three TAQ-MOTR and four MeMOTR PT16 conditions use pinned model settings, with only the listed overrides. TRT16 requires a successful PT16/TRT16 comparison for the exact engine plan, graph and parity source hashes. ARUDet and MotionDETR have no available official person-detection assets in the assets investigation. [Model assets and terms](ASSETS.md) · [TRT16 build and parity](TRT16.md)

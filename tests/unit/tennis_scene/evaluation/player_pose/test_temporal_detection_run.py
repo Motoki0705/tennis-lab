@@ -2,16 +2,25 @@ import importlib
 import json
 import sys
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from src.tennis_scene.evaluation.player_pose.scoring import ReferenceFrame
+from src.tasks.person_tracking.sequence import TrackEvidence
+from src.tasks.person_tracking.strongsort_offline import ReconstructedTracks
+from src.tennis_scene.evaluation.player_pose.scoring import FrameKey, ReferenceFrame
 from src.tennis_scene.evaluation.player_pose.temporal_detection import (
     FrameContext,
     prepare_reference,
+)
+from src.tennis_scene.pipeline.components.people.person_detection import (
+    PersonDetectionOutput,
+)
+from src.tennis_scene.pipeline.components.people.person_tracking import (
+    PersonTrackingOutput,
 )
 from src.utils import inference_benchmark as benchmark_harness
 from src.utils.checksum import dual_sha256
@@ -62,6 +71,69 @@ def _series(run, clip, camera, frame_count, frames):
         (4, 2),
         frames,
     )
+
+
+@pytest.fixture
+def standard_track_observations():
+    near = [1, 2, 21, 52]
+    far = [40, 8, 52, 32]
+    moved = [43, 7, 55, 32]
+    detections = PersonDetectionOutput(
+        "cam3",
+        np.array([0, 2, 4], dtype=np.int64),
+        np.array([near, far, near, moved], dtype=np.float32),
+        np.array([0.38, 0.85, 0.94, 0.63], dtype=np.float32),
+        np.array([16, 20, 34, 57], dtype=np.int64),
+    )
+    observed = np.array([[True, False], [True, True]])
+    boxes = np.array([[near, [0, 0, 0, 0]], [far, moved]], dtype=np.float32)
+    tracks = PersonTrackingOutput(
+        "cam3",
+        np.array([11, 71], dtype=np.int64),
+        boxes,
+        observed,
+        ((11,), (71,)),
+        (),
+        TrackEvidence(
+            np.array([[16, -1], [20, 57]], dtype=np.int64),
+            None,
+            np.zeros((2, 2, 1), dtype=np.float32),
+            np.zeros((2, 2), dtype=bool),
+            "clipreid",
+        ),
+        ReconstructedTracks(
+            np.array([[near, near], [far, moved]], dtype=np.float32),
+            observed,
+            np.array([[False, True], [False, False]]),
+        ),
+    )
+    return detections, tracks
+
+
+def test_standard_track_scores_use_observed_rows_only(run, standard_track_observations):
+    score = importlib.import_module("score_standard_tracks")
+    rows, ids = score.observed_predictions("clip", [0, 1], *standard_track_observations)
+    first = FrameKey("clip", "cam3", 0)
+    second = FrameKey("clip", "cam3", 1)
+    assert ids[first].tolist() == [11, 71]
+    assert rows[first].scores == pytest.approx([0.38, 0.85])
+    assert ids[second].tolist() == [71]
+    assert rows[second].scores == pytest.approx([0.63])
+    assert rows[second].boxes_xyxy.tolist() == [[43, 7, 55, 32]]
+
+
+def test_standard_track_rejects_same_box_from_wrong_frame(
+    run, standard_track_observations
+):
+    score = importlib.import_module("score_standard_tracks")
+    detections, tracks = standard_track_observations
+    evidence = replace(
+        tracks.evidence, detection_rows=np.array([[34, -1], [20, 57]], dtype=np.int64)
+    )
+    with pytest.raises(ValueError, match="exact detection in its source frame"):
+        score.observed_predictions(
+            "clip", [0, 1], detections, replace(tracks, evidence=evidence)
+        )
 
 
 def test_decoder_reads_display_order_and_nominal_stride_uses_published_grid(

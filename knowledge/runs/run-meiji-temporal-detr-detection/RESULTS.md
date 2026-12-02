@@ -61,13 +61,21 @@ FP32 transformer・memory update のengineで13,656連続フレームを推論�
 
 欠測runと復帰遅延は適格な採点点で算出し、採点区間の端で打ち切った。遮蔽復帰のP95には完結例を使い、各条件の打切り数を併記した。全条件で native frame ごとの欠測長と物理的な再出現からの遅延は N/A。BBox 残差は疑似BBoxの時間変化を差し引いた。Co-DINO ViT-L と TAQ decoder 両方が対応した 19,440 遷移で、中心残差 P95 は Co-DINO 0.030、TAQ 0.032（疑似BBox高単位）。MeMOTR と Co-DINO の共通 5,136 遷移では Co-DINO 0.027、MeMOTR 0.057。幅・高さの対数比残差と両者共通の分母も保存した。 [PT16の時間診断](pt16/comparison.csv) · [MeMOTRの時間・ID診断](followup/accuracy.csv) · [共通遷移での残差](pt16/bootstrap-score-ge-0.50.json)
 
-| 標準の native track | ID switch／連続対応遷移 | 断片化／ID付き対応間隔 | ID付き対応点 | ID一貫性 |
-| --- | ---: | ---: | ---: | ---: |
-| TAQ-MOTR Mix | 15 / 19,580 | 178 / 19,758 | 19,855 | 99.25% |
-| MeMOTR PT16 | 3 / 5,150 | 332 / 5,482 | 5,539 | 90.74% |
-| MeMOTR TRT16 | 3 / 5,155 | 334 / 5,489 | 5,546 | 90.93% |
+### 標準経路とのカメラ内ID比較
 
-ID一貫性の分子は clip・camera・選手ごとに最頻の native ID が付いた対応点数の合計。実測した全8条件で、出力された native track 行は当該フレームの decoder 由来だった。保持・予測・由来不明の行は観測から除く契約で採点した。ID診断は対応済みの点と遷移を分母に使う。 [ID診断と観測の内訳](pt16/comparison.csv) · [由来別の全件件数](pt16/pt16-evidence.json)
+[#2363 の保存済み成果物](../run-i2363-trt-player-video/README.md)から、同じ24系列の全13,656元フレームに対する DINO Swin-L TRT16、ViTPose-H、CLIP-ReID、StrongSORT++／AFLink／GSI の出力を使った。映像の実ファイルSHA、検出・特徴・追跡の96 artifact ID、その依存関係、検出・追跡で読んだ配列のSHAを照合した。検出から pose・外観特徴を付けた全画面の追跡を、コート内選手の選別前に取り出した。 [モデル設定と系列別ハッシュ](followup/standard-track-identity.json) · [再採点手順](README.md#archived-standard-tracking-comparison)
+
+| 条件 | スコア条件 | ID switch／連続対応遷移 | 断片化／ID付き対応間隔 | ID付き対応点 | ID一貫性 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| DINO Swin-L TRT16 ＋ 標準追跡 | 保存条件（検出閾値0.30） | 49 / 24,968 | 187 / 25,155 | 25,278 | 90.07% |
+| DINO Swin-L TRT16 ＋ 標準追跡 | score ≥0.50 | 30 / 24,666 | 228 / 24,894 | 25,017 | 90.32% |
+| TAQ-MOTR Mix PT16 | 公式・共通 | 15 / 19,580 | 178 / 19,758 | 19,855 | 99.25% |
+| MeMOTR PT16 | 公式・共通 | 3 / 5,150 | 332 / 5,482 | 5,539 | 90.74% |
+| MeMOTR TRT16 | 公式・共通 | 3 / 5,155 | 334 / 5,489 | 5,546 | 90.93% |
+
+全条件で同じ疑似BBox・quality mask上の IoU ≥0.50 の対応を使う。ID一貫性は clip・camera・選手ごとに最頻のIDが付いた対応点の割合を対応点数で重み付けした値。対応済みの点と遷移を分母に使い、未ラベルの人物はFPに数えない。標準経路は生の検出行に戻れる観測だけを採点し、共通閾値は追跡後に元検出スコアへ適用した。AFLinkのoffline連結後のIDを使い、GSI補間は採点から除いた。native track の全8条件でも、当該フレームの decoder に由来する観測だけを採点した。 [標準経路の集計と選手別内訳](followup/standard-track-identity.json) · [PT16のID診断](pt16/comparison.csv) · [TRT16のID診断](followup/accuracy.csv)
+
+共通閾値では、TAQの対応上のID一貫性は標準経路より8.93 pp高かった。TAQのID付き対応点は標準経路より5,162点少なく、両者で対応した観測の範囲が異なる。交差の独立boxは標準経路195/521、TAQ 220/521、MeMOTR TRT16 25/521だった。標準経路は保存時の出力を使うと274/521となる。標準経路の全体R50/R75は保存時96.20/46.88%、共通閾値95.21/46.52%。この比較には検出器の違いとAFLinkがclip全体を参照する条件差がある。 [ID・独立box・Recallの集計](followup/standard-track-identity.json)
 
 ## 推論時の設定感度
 
