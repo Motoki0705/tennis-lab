@@ -136,7 +136,12 @@ def _fetch_archive(
             and result.receipt.get("robots", {}).get("verdict") == "allow"
             and (
                 result.receipt.get("reason_code") in {"timeout", "transport"}
-                or result.receipt.get("reason") == "The read operation timed out"
+                or result.receipt.get("reason")
+                in {
+                    "The read operation timed out",
+                    "<urlopen error [Errno 101] Network is unreachable>",
+                    "[Errno 32] Broken pipe",
+                }
             )
         ):
             break

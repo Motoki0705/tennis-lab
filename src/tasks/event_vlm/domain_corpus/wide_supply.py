@@ -8,10 +8,12 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from errno import ECONNRESET, EHOSTUNREACH, ENETUNREACH, ETIMEDOUT
 from hashlib import sha1, sha256
 from http.client import HTTPException
 from pathlib import Path
 from typing import Any
+from urllib.error import URLError
 from urllib.request import Request
 
 from src.utils.io import load_json, write_json_atomic
@@ -243,6 +245,15 @@ class WideDownloads:
                     )
                 except (OSError, HTTPException, ValueError) as error:
                     receipt.update(status="held", reason=str(error))
+                    if (
+                        isinstance(error, URLError)
+                        and isinstance(error.reason, OSError)
+                        and error.reason.errno
+                        in {ECONNRESET, EHOSTUNREACH, ENETUNREACH, ETIMEDOUT}
+                    ):
+                        receipt.update(
+                            reason_code="transport", charged_bytes=spec.max_bytes
+                        )
                 else:
                     temporary.flush()
                     os.fsync(temporary.fileno())
