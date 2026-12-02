@@ -55,6 +55,10 @@ tl parent-local-jobs start --name i3228-cpu-nodes -- \
 
 `scale.py` は三角測量を8個の32フレーム区間、標準経路のS1を短い4本の各2回で測る。三角測量はスレッドとプロセス、S1はプロセスで1・2・4・8並列を比べる。並列数ごとに処理する入力を固定し、配列ごとのSHA-256、ワーカーのRSS、起動やシリアライズを含む経過時間も記録する。この計測では各ワーカーのOMP・MKL・OpenBLAS・Torch・OpenCVの上限を1にする。
 
+初回の `20261202T042150Z_bfcca1541aab_i3228-host-profile` では、batch dispatch spanの属性不足でモデル前後の記録書込が失敗した。保存計測と標準・多視点・公開のnativeプロファイルは完了した。モデル前後の再実行は `host-only` を指定し、`host-v2` に記録する。
+
+`20261202T042156Z_0567d17ccaec_i3228-cpu-scale` の並列計測は終了値0。三角測量のプロセス1・2・4・8並列は42.31・24.34・15.80・13.46秒。S1は114.41・55.61・39.64・35.79秒。三角測量のスレッド並列は1スレッドより遅く、8スレッドで154.12秒だった。並列数を変えた全条件で配列のSHA-256が一致し、8プロセスの各ピークRSSの和は三角測量7.33 GiB、S1 10.42 GiBだった。計測値は `outputs/i3228-cpu/scale-v1` にある。
+
 ```bash
 tl parent-local-jobs start --name i3228-host-profile --cpu-slots 4 --memory-mib 9216 -- \
     bash "$bundle/measure-host.sh" "$I2363" "$V6_WORK" "$I2444_CANDIDATES" \
@@ -62,4 +66,7 @@ tl parent-local-jobs start --name i3228-host-profile --cpu-slots 4 --memory-mib 
 tl parent-local-jobs start --name i3228-cpu-scale --cpu-slots 8 --memory-mib 18432 -- \
     env CUDA_VISIBLE_DEVICES= PYTHONPATH=. OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
     .venv/bin/python -B "$bundle/scale.py" --i2363 "$I2363" --output outputs/i3228-cpu/scale-v1
+tl parent-local-jobs start --name i3228-host-replay --cpu-slots 4 --memory-mib 9216 -- \
+    bash "$bundle/measure-host.sh" "$I2363" "$V6_WORK" "$I2444_CANDIDATES" \
+    outputs/i3228-cpu/measurements-v1 "$PY_SPY" outputs/i3228-cpu/host-v2 host-only
 ```

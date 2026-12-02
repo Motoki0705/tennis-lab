@@ -184,7 +184,18 @@ def execute(adapter, models, clip, inputs, batch_size, budget):
                 break
             if len({unit.compatibility for unit in units}) != 1:
                 raise ValueError("Input batch mixes incompatible model shapes")
-            with span("batch_dispatch", operation="model_call"):
+            cameras = {unit.address.camera_id for unit in units}
+            with span(
+                "batch_dispatch",
+                operation="model_call",
+                model=adapter.batch_model,
+                batch_capacity=batch_size,
+                batch_items=len(units),
+                source_count=len(cameras),
+                clip_count=1,
+                queued_items=len(units),
+                active_sources=1,
+            ):
                 output = adapter.infer_batch(units, models)
             with span("postprocess", operation="scatter"):
                 for unit, result in zip(units, output, strict=True):
