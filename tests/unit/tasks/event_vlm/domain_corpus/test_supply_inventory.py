@@ -62,6 +62,33 @@ def test_oai_counts_only_body_paragraphs_once() -> None:
     ("payload", "pmcid", "language", "reason"),
     [
         (_OAI.replace(b"/by/4.0/", b"/by-nc/4.0/"), "PMC123", "en", "CC BY"),
+        (
+            _OAI.replace(
+                b"</permissions>",
+                b"<license><license-p>Article text reuse requires prior approval.</license-p></license></permissions>",
+            ),
+            "PMC123",
+            "en",
+            "CC BY",
+        ),
+        (
+            _OAI.replace(
+                b"</permissions>",
+                b"<license-ref>https://publisher.example/limited-reuse</license-ref></permissions>",
+            ),
+            "PMC123",
+            "en",
+            "CC BY",
+        ),
+        (
+            _OAI.replace(
+                b'/by/4.0/"/>',
+                b'/by/4.0/"><license-p>Automated reuse is prohibited.</license-p></license>',
+            ),
+            "PMC123",
+            "en",
+            "CC BY",
+        ),
         (_OAI, "PMC456", "en", "identifier"),
         (_OAI, "PMC123", "ja", "language"),
     ],

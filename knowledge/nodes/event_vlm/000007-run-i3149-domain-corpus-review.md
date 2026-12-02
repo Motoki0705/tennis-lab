@@ -2,7 +2,7 @@
 id: run-i3149-domain-corpus-review
 type: run
 task: event_vlm
-sequence: 6
+sequence: 7
 recorded_at: '2026-12-02'
 title: テニス知識コーパスの独立レビュー round 1
 issue: 3149
