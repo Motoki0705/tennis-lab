@@ -121,10 +121,9 @@ class InputPlan:
     def relative_time(self, source_frame: int) -> Fraction:
         clock = self.views[0].source_clock
         if isinstance(clock, PresentationClock):
-            return (
-                clock.pts(source_frame) - clock.pts(self.window.target_frame)
-            ) * Fraction(*clock.time_base)
-        return (source_frame - self.window.target_frame) / Fraction(
+            delta = clock.pts(source_frame) - clock.pts(self.window.target_frame)
+            return Fraction(delta) * Fraction(*clock.time_base)
+        return Fraction(source_frame - self.window.target_frame) / Fraction(
             *self.window.original_fps
         )
 
@@ -290,17 +289,20 @@ def _validate_training_decision(teacher: Teacher, candidate: Candidate) -> None:
                 "SFT teacher kind/subtype must agree with the candidate GT"
             )
         return
-    if (
-        teacher.status == "no_event"
-        and candidate.match == "fp"
+    if teacher.status == "no_event" and is_no_event_training_candidate(candidate):
+        return
+    raise ValueError(
+        "SFT requires confirmed GT or a covered FP without nearby annotations"
+    )
+
+
+def is_no_event_training_candidate(candidate: Candidate) -> bool:
+    return (
+        candidate.match == "fp"
         and candidate.score_clip_outcome == "fp"
         and candidate.annotation_coverage is True
         and not candidate.nearby_gt_event_ids
         and not candidate.nearby_excluded_contacts
-    ):
-        return
-    raise ValueError(
-        "SFT requires confirmed GT or a covered FP without nearby annotations"
     )
 
 
