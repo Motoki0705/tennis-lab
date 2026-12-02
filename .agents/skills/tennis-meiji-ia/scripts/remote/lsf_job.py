@@ -26,6 +26,7 @@ from probes import (
 )
 from records import (
     OUTPUT_DIRECTORY,
+    SOURCE_DIRECTORY,
     drive_uri,
     lease,
     rclone_args,
@@ -79,7 +80,7 @@ class Job:
     def __init__(self, root, run_id):
         self.root = root
         self.run = root / "runs" / run_id
-        self.source = self.run / "src"
+        self.source = self.run / SOURCE_DIRECTORY
         self.record = self.run / "record"
         self.status_path = self.record / "status.json"
         self.scratch = None
@@ -207,7 +208,7 @@ class Job:
                                 raise CommandFailed("log changed during snapshot")
                             target.write(chunk)
                             remaining -= len(chunk)
-            self._drive(*flags, "copy", "--checksum", str(stage), remote, **options)
+            self._drive(*flags, "copy", "--checksum", "--no-traverse", str(stage), remote, **options)
             path = stage / "status.json"
             write_json(path, status)
             if terminal:

@@ -20,7 +20,8 @@ bash "$remote_scripts/submit.sh" --session "$session" --commit "$commit" \
 明記する。LSF の資源申告は CPU 既定 8、上限 16、メモリ既定 64 GiB。
 LSF の実メモリ制限は今回のサーバー設定では強制されないため、申告に収める。
 run ID は `YYYYMMDDTHHMMSSZ-<4桁hex>`。投入時の JSON に LSF ID と運用記録先が返る。
-`runs/<run-id>/src` に detached worktree と submodule を置き、コマンドをそのディレクトリで起動する。
+`runs/<run-id>/checkout` に detached worktree と submodule を置き、コマンドをそのディレクトリで起動する。
+worktree 名を `checkout` にすることで、プロジェクト相対の `src/…` を設定から解決できる。
 共有 venv を利用し、run のソースを `PYTHONPATH` の先頭へ置く。通常の `python` と
 `python -m` を使い、`cd` した場合もこの環境変数を引き継ぐ。
 
@@ -67,7 +68,7 @@ checkpoint は保存のたびに runner が Drive へ送る。ArtifactStore の�
 推論などの任意の処理では成果物を書いた後に、例えば次のように出力を送る。
 
 ```bash
-rclone copy --checksum "$TENNIS_MEIJI_IA_OUTPUT_DIR" "$TENNIS_MEIJI_IA_DRIVE_OUTPUTS"
+rclone copy --checksum --no-traverse "$TENNIS_MEIJI_IA_OUTPUT_DIR" "$TENNIS_MEIJI_IA_DRIVE_OUTPUTS"
 ```
 
 コマンドが成功したら、宣言された出力ツリーを Drive と照合し、運用記録を保存してから
@@ -89,6 +90,8 @@ run の状態、heartbeat、GPU の CSV（使用率、メモリ、電力、計�
 `--outputs` の最終照合には、最初の失敗から 10 分間の再試行を適用する。
 期限に達した試行にも通常の I/O タイムアウトを与える。
 その結果も失敗なら `failed` と `drive_save_failed` を記録し、実行中のコマンドを止める。
+投入時とジョブ内の運用記録は `rclone copy --checksum --no-traverse` で送る。
+少数ファイルを名前とチェックサムで照合し、転送先全体の走査を省く。
 
 `status.json` は `schema_version: 1`。主な項目は以下。
 
@@ -115,5 +118,6 @@ Drive の保存状態に応じた復旧は [復旧手順](recovery.md) を参照
 
 必要な成果物は [tennis-drive](../../tennis-drive/SKILL.md) で照合して回収する。
 終端の `status.json` が Drive と一致したら、SSH 上で `bash "$remote_scripts/cleanup.sh" "$run_id"`
-を実行する。削除対象は run の detached worktree。サーバー側の保存が確認できなければ
+を実行する。削除対象は run の detached worktree。旧配置の `runs/<run-id>/src` も扱う。
+サーバー側の保存が確認できなければ
 ログや checkpoint を先に回収する。
