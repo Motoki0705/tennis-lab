@@ -1,4 +1,4 @@
-"""Audit acquired tennis corpus sources and a reviewed pilot section selection."""
+"""Audit acquired tennis corpus sources and a reviewed section selection."""
 
 from __future__ import annotations
 
@@ -25,9 +25,11 @@ from src.utils.io import write_json_atomic
 
 TOKENIZER_REVISION = "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
 TOKENIZER_SHA256 = "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42"
-SOURCE_LIMIT = 24
-SECTION_LIMIT = 160
-TOKEN_LIMIT = 100_000
+CollectionStage = Literal["pilot", "expansion"]
+LIMITS: dict[CollectionStage, tuple[int, int | None, int]] = {
+    "pilot": (24, 160, 100_000),
+    "expansion": (96, None, 400_000),
+}
 SPORTS: tuple[Sport, ...] = ("soft_tennis", "tennis")
 SINGLE_SOURCE_CELLS = {"serve_underhand", "volley_center", "service_let", "unknown"}
 RULE_CELLS = {"service_let", "net_in", "net_fault", "bounce", "rules_progress"}
@@ -66,6 +68,9 @@ SourceKind = Literal[
 class SectionEvidence(CorpusRecord):
     locators: tuple[NonEmpty, ...] = Field(min_length=1)
     official_scope: NonEmpty | None = None
+    rule_qualification: (
+        Literal["target_rules", "competition_limited", "edition_unconfirmed"] | None
+    ) = None
 
 
 class SourceSelection(CorpusRecord):
@@ -80,6 +85,8 @@ def audit_pilot(
     store: CorpusStore,
     selections: dict[str, SourceSelection],
     count_tokens: Callable[[str], int],
+    *,
+    stage: CollectionStage = "pilot",
 ) -> dict[str, object]:
     registry = store.sources()
     if set(registry) != set(selections):
@@ -94,7 +101,7 @@ def audit_pilot(
 
     training = private_version / "training"
     if training.is_symlink() or (training.exists() and any(training.iterdir())):
-        raise ValueError("training layer must be empty in the collection pilot")
+        raise ValueError("training layer must be empty during collection")
 
     raw_files: set[str] = set()
     acquired_groups: set[str] = set()
@@ -107,6 +114,8 @@ def audit_pilot(
     tokens_by_axis: Counter[tuple[str, ...]] = Counter()
     groups_by_cell: dict[tuple[Sport, str], set[str]] = defaultdict(set)
     official_by_cell: dict[tuple[Sport, str], set[str]] = defaultdict(set)
+    competition_by_cell: dict[tuple[Sport, str], dict[str, str]] = defaultdict(dict)
+    unconfirmed_by_cell: dict[tuple[Sport, str], dict[str, str]] = defaultdict(dict)
 
     clean_ids = set()
     for path in (private_version / "clean").iterdir():
@@ -123,7 +132,7 @@ def audit_pilot(
             continue
 
         if source.status != "acquired" or source.raw is None:
-            raise ValueError(f"unresolved registry entry in pilot: {source_id}")
+            raise ValueError(f"unresolved collection registry entry: {source_id}")
         store.read_raw(source_id)
         suffix = "pdf" if source.raw.media_type == "application/pdf" else "html"
         raw_files.add(f"{source.raw.content_hash}.{suffix}")
@@ -188,22 +197,44 @@ def audit_pilot(
             ):
                 raise ValueError(f"invalid cell evidence: {source_id} {cell}")
             key = (source.sport, cell)
-            groups_by_cell[key].add(selection.group_id)
+            qualification = evidence.rule_qualification
+            if qualification and (
+                cell not in RULE_CELLS or not evidence.official_scope
+            ):
+                raise ValueError(
+                    f"rule qualification requires a scoped rule cell: {source_id} {cell}"
+                )
             if evidence.official_scope:
                 if selection.kind not in {"official_rules", "official_explainer"}:
                     raise ValueError(
                         f"non-official source provided official scope: {source_id}"
                     )
+                if (
+                    stage == "expansion"
+                    and cell in RULE_CELLS
+                    and qualification is None
+                ):
+                    raise ValueError(
+                        f"classify the official scope for {source_id} {cell}"
+                    )
+                if qualification == "competition_limited":
+                    competition_by_cell[key][source_id] = evidence.official_scope
+                    continue
+                if qualification == "edition_unconfirmed":
+                    unconfirmed_by_cell[key][source_id] = evidence.official_scope
+                    continue
                 official_by_cell[key].add(source_id)
+            groups_by_cell[key].add(selection.group_id)
 
     if {path.name for path in (private_version / "raw").iterdir()} != raw_files:
         raise ValueError("private raw layer and acquired registry artifacts differ")
+    source_limit, section_limit, token_limit = LIMITS[stage]
     if (
-        len(acquired_groups) > SOURCE_LIMIT
-        or selected_sections > SECTION_LIMIT
-        or selected_tokens > TOKEN_LIMIT
+        len(acquired_groups) > source_limit
+        or (section_limit is not None and selected_sections > section_limit)
+        or selected_tokens > token_limit
     ):
-        raise ValueError("pilot budget exceeded")
+        raise ValueError(f"{stage} budget exceeded")
 
     coverage = []
     for sport in SPORTS:
@@ -211,18 +242,30 @@ def audit_pilot(
             key = (sport, cell)
             groups = sorted(groups_by_cell[key])
             official = sorted(official_by_cell[key])
-            coverage.append(
-                {
-                    "sport": sport,
-                    "cell": cell,
-                    "minimum_independent_sources": minimum,
-                    "source_groups": groups,
-                    "official_scope_required": cell in RULE_CELLS,
-                    "official_scope_source_ids": official,
-                    "source_floor_met": len(groups) >= minimum
-                    and (cell not in RULE_CELLS or bool(official)),
-                }
-            )
+            has_required_basis = cell not in RULE_CELLS or bool(official)
+            met = len(groups) >= minimum and has_required_basis
+            row = {
+                "sport": sport,
+                "cell": cell,
+                "minimum_independent_sources": minimum,
+                "source_groups": groups,
+                "official_scope_required": cell in RULE_CELLS,
+                "official_scope_source_ids": official,
+                "source_floor_met": met,
+            }
+            if stage == "expansion":
+                unconfirmed = unconfirmed_by_cell[key]
+                status = "insufficient"
+                if met:
+                    status = "met"
+                elif unconfirmed and not has_required_basis:
+                    status = "edition_unconfirmed"
+                row.update(
+                    status=status,
+                    competition_limited_sources=competition_by_cell[key],
+                    edition_unconfirmed_sources=unconfirmed,
+                )
+            coverage.append(row)
 
     return {
         "acquired_independent_sources": len(acquired_groups),
@@ -254,6 +297,7 @@ def audit_pilot(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version")
+    parser.add_argument("--stage", choices=tuple(LIMITS), default="pilot")
     parser.add_argument("--selection", type=Path, required=True)
     parser.add_argument("--tokenizer", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -272,6 +316,7 @@ def main() -> None:
         CorpusStore(args.version),
         selections,
         lambda value: len(tokenizer.encode(value, add_special_tokens=False).ids),
+        stage=args.stage,
     )
     write_json_atomic(
         args.output,

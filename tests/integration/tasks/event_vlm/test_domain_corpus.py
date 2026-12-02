@@ -167,6 +167,99 @@ def test_pilot_counts_source_families_and_requires_official_scope(
     ]
 
 
+def test_expansion_keeps_competition_and_unconfirmed_rule_evidence_scoped(
+    store: CorpusStore,
+) -> None:
+    local = OfflineHTTP()
+    local.collector(store).collect(_candidate("campus"))
+    extract(store, "campus")
+    general = OfflineHTTP(
+        document=Response(
+            200, {"content-type": "text/html"}, b"<main>Standard route.</main>"
+        )
+    )
+    general.collector(store).collect(_candidate("federation"))
+    extract(store, "federation")
+    selections = {
+        "campus": SourceSelection(
+            group_id="campus",
+            kind="official_rules",
+            sections={"section:1#rules": ("rules",)},
+            evidence={
+                "service_let": SectionEvidence(
+                    locators=("section:1#rules",),
+                    official_scope="2026 campus tournament",
+                    rule_qualification="competition_limited",
+                ),
+            },
+        ),
+        "federation": SourceSelection(
+            group_id="federation",
+            kind="official_explainer",
+            sections={"section:0": ("rules",)},
+            evidence={
+                "service_let": SectionEvidence(
+                    locators=("section:0",),
+                    official_scope="National association guide, date unconfirmed",
+                    rule_qualification="edition_unconfirmed",
+                ),
+            },
+        ),
+    }
+
+    def hard_let() -> dict[str, object]:
+        coverage = audit_pilot(store, selections, len, stage="expansion")["coverage"]
+        assert isinstance(coverage, list)
+        return next(
+            row
+            for row in coverage
+            if (row["sport"], row["cell"]) == ("tennis", "service_let")
+        )
+
+    result = hard_let()
+    assert result["status"] == "edition_unconfirmed"
+    assert result["source_groups"] == []
+    assert not result["source_floor_met"]
+    assert result["competition_limited_sources"] == {"campus": "2026 campus tournament"}
+    assert result["edition_unconfirmed_sources"] == {
+        "federation": "National association guide, date unconfirmed"
+    }
+
+    selections["federation"].evidence["service_let"] = SectionEvidence(
+        locators=("section:0",), official_scope="National association 2026 standard"
+    )
+    with pytest.raises(ValueError, match="classify the official scope"):
+        hard_let()
+    selections["federation"].evidence["service_let"] = SectionEvidence(
+        locators=("section:0",),
+        official_scope="National association 2026 standard",
+        rule_qualification="target_rules",
+    )
+    result = hard_let()
+    assert result["status"] == "met"
+    assert result["source_groups"] == ["federation"]
+    assert result["official_scope_source_ids"] == ["federation"]
+    assert result["competition_limited_sources"] == {"campus": "2026 campus tournament"}
+
+
+def test_expansion_audit_uses_expanded_token_limit(store: CorpusStore) -> None:
+    OfflineHTTP().collector(store).collect(_candidate("rules"))
+    extract(store, "rules")
+    selections = {
+        "rules": SourceSelection(
+            group_id="rules",
+            kind="official_rules",
+            sections={"section:1#rules": ("rules",)},
+        ),
+    }
+    with pytest.raises(ValueError, match="pilot budget exceeded"):
+        audit_pilot(store, selections, lambda _: 400_000)
+    report = audit_pilot(store, selections, lambda _: 400_000, stage="expansion")
+    assert report["selected_tokens"] == 400_000
+    with pytest.raises(ValueError, match="expansion budget exceeded"):
+        audit_pilot(store, selections, lambda _: 400_001, stage="expansion")
+
+
 @pytest.mark.parametrize(
     ("fault", "expect"),
     [
