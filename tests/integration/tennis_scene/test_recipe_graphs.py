@@ -137,18 +137,19 @@ def _assert_baseline(case: str, actual: dict[str, Any]) -> None:
                 "settings:e61cc0dec2b312997e9dad1bb45cd00a2a5b1bbb7babae6f506a3e1803a5cc7c",
             )
         elif node.startswith("body_placement "):
-            # Placement identity adds the six orientation and solver comparison settings.
+            # Placement identity includes the orientation and solver settings.
+            # Recipes composed from pipeline.yaml use S1. The saved multiview batch uses S0.
             node = node.replace(
                 "settings:cc87d9549b16c60463b6c9303b3e2c6011868175c0e76d9b5d25b761825dec95",
-                "settings:268b576d9e28bba668244a1ecf5a954a8cc5bf029ee4a1f209fae4c4332df71e",
+                "settings:faa5beb9bafc5f926cd4e955915b6639dc5100bbbb10f1ac56070877ebafaa50",
             )
             node = node.replace(
                 "settings:98ed87ea3e00970163cbb4d6e2e43c965f0b03a28544510d08fb0633a3c302ec",
-                "settings:d21a6e5c2eae2544b6a9d5703fed1fc56dc289d54e2277b51fe22b4845d7acc7",
+                "settings:84c2cbbbbb7f98b5966e6d2e8b957c4867e161ae311111d22affab31471ead11",
             )
             node = node.replace(
                 "settings:c011b73514ad57051aff7d42bb2601aff6232de199bb7cf4a7697866234f89db",
-                "settings:3fd56fb015095c7456aa9f7b4391ebc889873e8374f47d8c12186a2d9bb3bcf9",
+                "settings:cfd62c0b8fca671ba362a581ed1d284381561e3fefc11438f914e07494df239c",
             )
             node = node.replace(
                 "settings:a5f3bd19d68473a14eb3efef832fb612f4bd515fb248258cf724f3e1dc44cd08",

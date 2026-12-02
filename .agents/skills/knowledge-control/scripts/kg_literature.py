@@ -19,7 +19,7 @@ from kg_identifiers import normalize_identifier
 from kg_openalex import LookupUnavailable, OpenAlexClient
 from kg_reference_match import authors, select_reference, words
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "research-loop/scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "research-session/scripts"))
 from lit_search import (  # noqa: E402
     Fetch,
     LitSearchError,

@@ -17,6 +17,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[3]
 OPS = ROOT / ".agents/ops"
 REPORT = "knowledge/reports/record.md"
+EXPERIMENT = "knowledge/research/example/experiments/E001.md"
 SOURCE = "src/example.py"
 CHECKS = ("graph", "repro")
 
@@ -124,22 +125,27 @@ def _scope(
     ), result.stdout
 
 
+@pytest.mark.parametrize("research_only", [False, True], ids=["library", "research"])
 def test_workflows_only_route_record_prs_to_the_light_checks(
     repo: Path,
     workflows: dict[str, Any],
+    research_only: bool,
 ) -> None:
     _git(repo, "switch", "-qc", "topic")
-    (repo / REPORT).rename(repo / "knowledge/reports/renamed.md")
-    for path in (
-        "knowledge/nodes/fixture/.sequence",
-        "knowledge/nodes/fixture/000001-run-example.md",
-        "knowledge/runs/run-example/repro.sh",
-        "knowledge/runs/run-example/repro.py",
-        "knowledge/Papers/paper-example/paper.md",
-        "knowledge/citation_map/papers/cite-example.md",
-        "knowledge/summary.md",
-    ):
-        _write(repo, path)
+    if research_only:
+        _write(repo, EXPERIMENT)
+    else:
+        (repo / REPORT).rename(repo / "knowledge/reports/renamed.md")
+        for path in (
+            "knowledge/nodes/fixture/.sequence",
+            "knowledge/nodes/fixture/000001-run-example.md",
+            "knowledge/runs/run-example/repro.sh",
+            "knowledge/runs/run-example/repro.py",
+            "knowledge/Papers/paper-example/paper.md",
+            "knowledge/citation_map/papers/cite-example.md",
+            "knowledge/summary.md",
+        ):
+            _write(repo, path)
     head = _commit(repo, "Records only")
     _git(repo, "switch", "-q", "main")
     _write(repo, SOURCE, "Base-only changes are not part of the PR.\n")
@@ -181,6 +187,7 @@ def test_workflows_only_route_record_prs_to_the_light_checks(
     triggers = workflows["knowledge"].get("on", workflows["knowledge"].get(True))
     assert triggers["push"]["branches"] == ["main"]
     assert "knowledge/**" in triggers["push"]["paths"]
+    assert ".agents/skills/research-session/scripts/**" in triggers["pull_request"]["paths"]
 
 
 @pytest.mark.parametrize(
@@ -195,6 +202,8 @@ def test_workflows_only_route_record_prs_to_the_light_checks(
         "knowledge/run-storage-exceptions.json",
         ".github/workflows/ci.yml",
         "knowledge/reports-backup/copy.md",
+        "knowledge/research-backup/copy.md",
+        "knowledge/research/example/experiments/reproduce.py",
     ],
 )
 def test_mixed_diff_reports_the_outside_path(
@@ -203,7 +212,7 @@ def test_mixed_diff_reports_the_outside_path(
     path: str,
 ) -> None:
     _git(repo, "switch", "-qc", "topic")
-    _write(repo, REPORT, "Changed report\n")
+    _write(repo, EXPERIMENT, "New experiment\n")
     _write(repo, path, "Changed out-of-scope file\n")
     head = _commit(repo, "Mixed diff")
     base, merge = _merge(repo, head)

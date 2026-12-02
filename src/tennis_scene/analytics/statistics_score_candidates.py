@@ -12,17 +12,17 @@ from src.tennis_scene.analytics.point_outcome.score_candidates import (
     ScoreCandidate,
     ScoreTransition,
 )
-from src.tennis_scene.analytics.point_outcome.scoring import game_ended
 from src.tennis_scene.analytics.statistics_attribution import only_known
 from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
 from src.tennis_scene.analytics.statistics_scoring import (
     ScoreOpportunity,
     opportunities_at,
 )
+from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import (
     ZERO,
-    ScoringRules,
     Side,
+    game_ended,
     match_over,
     other_side,
     require_side,

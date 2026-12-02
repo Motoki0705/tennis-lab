@@ -6,17 +6,19 @@ from collections.abc import Mapping
 from typing import Any
 
 from .access import as_parent
-from .delivery import dispatch_held
+from .delivery import dispatch
 from .display import snapshot, update
 from .notifiers import configured
 from .receivers import bind_receiver
 
 
-def restored(env: Mapping[str, str], name: str) -> dict[str, Any]:
+def restored(env: Mapping[str, str]) -> dict[str, Any]:
     receiver = bind_receiver(env)
-    deliveries = dispatch_held(env, name, configured(env))
     with as_parent(env) as (_, caller, _):
         assignment_id = caller.id
+    deliveries = dispatch(
+        env, configured(env), assignment_id=assignment_id, held_only=True
+    )
     displays = update(env, [assignment_id])
     failed = any(row["delivery_state"] == "delivery_failed" for row in deliveries)
     return {

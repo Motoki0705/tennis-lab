@@ -20,6 +20,7 @@ tl parent --parent 1216 status
 | 場面 | 参照先で判断できること |
 |---|---|
 | 手動の担当開始、再開、担当・要件の変更 | [担当と合意](references/ownership.md) — 誰が何を実行できるか、既存の合意・証拠をどこまで使えるか |
+| 人間から研究型の担当を指示された | [研究セッション](../research-session/SKILL.md) — 固定条件、仮説検証、研究記録、成果と終了 |
 | dispatcherから予約を受けた | [自律親](references/dispatch.md) — どのstateで受理するか、いつ待機・完了を報告するか |
 | 作業を分ける、調査・実装・追加検証を任せる | [ワーカー](references/workers.md) — Issueと担当の選び方、専用worktree、待機、成果の統合 |
 | 成果PRの準備ができた、レビュー結果が届いた | [レビューとマージ](references/review.md) — 1回の正式レビュー、majorの受入、CI待ちと親判断 |

@@ -9,7 +9,6 @@ from typing import Any, TypeAlias
 
 from src.tennis_scene.analytics.point_outcome.auto_point import BOUNDARY_KINDS
 from src.tennis_scene.analytics.point_outcome.rule_evidence import resolve_rule_teams
-from src.tennis_scene.analytics.point_outcome.rules import CourtSide
 from src.tennis_scene.analytics.point_outcome.score_candidates import (
     MAX_SCORE_CANDIDATES,
     CandidateStep,
@@ -27,8 +26,9 @@ from src.tennis_scene.clip_studio.project import (
     MatchSettings,
     count_from_dict,
     count_to_dict,
+    score_rules_from_dict,
 )
-from src.utils.tennis_scoring import CountPair, Side, require_side
+from src.utils.tennis_scoring import CountPair, CourtEnd, Side, require_side
 
 AUTO_SCORE_SOURCE = "auto_score"
 LEGACY_SCORE_VERSION = "analytics.auto_score.v1"
@@ -97,6 +97,7 @@ _UNRELIABLE_SERVICE_HOLDS = frozenset({
 
 
 def score_configuration(rules: Row, first_server: Side, *, legacy: bool = False) -> dict[str, Any]:
+    score_rules_from_dict(rules)
     settings = {
         "source": AUTO_SCORE_SOURCE,
         "estimator_version": LEGACY_SCORE_VERSION if legacy else AUTO_SCORE_VERSION,
@@ -123,7 +124,7 @@ def _team(row: Row, role: str) -> Side | None:
 
 
 def _point_input(
-    clip: Row, point: Row, initial_a_side: CourtSide | None, *, opening: bool
+    clip: Row, point: Row, initial_a_side: CourtEnd | None, *, opening: bool
 ) -> ScoreInput:
     key = f"{clip['clip_id']}:{point['point_key']}"
     evidence = point["evidence_json"]
@@ -134,7 +135,7 @@ def _point_input(
         )
     server, winner = _team(point, "server"), _team(point, "winner")
     serve_side, winner_side = evidence["server_side"], evidence["winner_side"]
-    a_side: CourtSide | None = None
+    a_side: CourtEnd | None = None
     if server is not None and serve_side is not None:
         a_side = serve_side if server == "A" else (1 if serve_side == -1 else -1)
 
@@ -168,7 +169,7 @@ def _point_input(
 
 def _paired_observation(
     point: Row, teams: Mapping[str, str | None], binding: Row, role: str,
-) -> tuple[Side, CourtSide, dict[str, Any]] | None:
+) -> tuple[Side, CourtEnd, dict[str, Any]] | None:
     evidence = point["evidence_json"]
     team = _team(point, role)
     assignment = binding[f"{role}_pair_assignment_id"]

@@ -15,6 +15,9 @@ This baseline takes the pinned Meiji multiview-v4 release, its clip-local court 
 
 ## Score chain
 
+The scoring projections use the shared [competition rules and match state
+contract](../../../utils/README.md#tennis-match-rules).
+
 `reconstruct_scores` consumes a chronological sequence of point rows with an explicit status, a team winner or a court-side winner, and optional confirmed anchors. It reuses Clip Studio's score position and the soft and hard tennis scoring rules. An anchor carries the before count and the serving team. Each estimate contains before/after scores, serving team, winner team, which court side is A, game/match boundaries and anchor use or a hold reason.
 
 A court-side winner maps to A/B using the observed serve side and the serving team calculated from the current score. Court orientation is clip-local. An independently supplied A side or serving team can reveal a contradiction. The Meiji baseline has no independent orientation input, so its inferred team can change when score drift changes the predicted server. The reference server is used by the specified anchors and for evaluation.

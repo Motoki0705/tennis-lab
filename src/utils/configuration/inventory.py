@@ -26,6 +26,9 @@ EXTERNAL_RUNTIME_MODULES: Mapping[str, str] = {
         "Copied stdlib-only client in a Landlock-isolated worker, without repo imports; "
         "the parent validates camera/input paths and owns all artifact writes."
     ),
+    "src.tennis_scene.visualization.blender.shots.player_view": (
+        "Standalone Blender Python; saved shot inputs are validated before rendering."
+    ),
     "src.tennis_scene.visualization.blender.shots.ball_diffusion": (
         "Blender bundled Python; displays an exported schematic concept without repo imports."
     ),
@@ -443,6 +446,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "ball_refiner_3d.post_train",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tasks.event_vlm.__main__": (
+        "event_vlm.inputs",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tasks.player_detection.annotation.pose.__main__": (
         "player_detection.annotation.pose",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -610,6 +617,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.meiji_event_benchmark",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.scripts.build_meiji_tracking_identity": (
+        "tennis_scene.meiji_tracking_identity",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.player_motion_refinement.__main__": (
         "tennis_scene.player_motion_refinement",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -624,6 +635,18 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
     ),
     "src.tennis_scene.scripts.export_player_view_cameras": (
         "tennis_scene.player_view_head_cameras",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.scripts.stabilize_player_view_cameras": (
+        "tennis_scene.player_view_camera_stabilization",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.scripts.prepare_player_view_blender": (
+        "tennis_scene.player_view_blender",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.scripts.publish_player_views": (
+        "tennis_scene.player_view_videos",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tasks.court_side.scripts.benchmark_synthetic": (
@@ -734,6 +757,12 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.predict", "main", domain="ball_refiner_3d", executable_module=True),
     _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.post_train", "main", domain="ball_refiner_3d", executable_module=True),
     _non_hydra_boundary("src.tasks.ball_refiner_3d.scripts.review_dataset", "main", domain="ball_refiner_3d", executable_module=True),
+    _non_hydra_boundary(
+        "src.tasks.event_vlm.__main__", "main", domain="event_vlm",
+        executable_module=True,
+        optional_policy="context and generate use the pinned V4 benchmark by default; "
+        "replay and sheet require their own explicit inputs and output paths",
+    ),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.train"),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.generate_dataset"),
     _non_hydra_boundary("src.tasks.player_detection.annotation.pose.__main__", "main",
@@ -970,6 +999,13 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         executable_module=True,
     ),
     _non_hydra_boundary(
+        "src.tennis_scene.scripts.build_meiji_tracking_identity",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy="input paths are required by subcommand; release manifest is required outside staging",
+    ),
+    _non_hydra_boundary(
         "src.tennis_scene.player_motion_refinement.__main__",
         "main",
         domain="tennis_scene",
@@ -989,6 +1025,24 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     ),
     _non_hydra_boundary(
         "src.tennis_scene.scripts.export_player_view_cameras",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.scripts.stabilize_player_view_cameras",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.scripts.prepare_player_view_blender",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.scripts.publish_player_views",
         "main",
         domain="tennis_scene",
         executable_module=True,

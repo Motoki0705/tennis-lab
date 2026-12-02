@@ -197,7 +197,11 @@ def test_memory_autodream_profile_refuses_write_mode(tmp_path: Path) -> None:
 def test_audit_parent_uses_claude_with_read_only_tools(
     tmp_path: Path,
 ) -> None:
-    result = _agent_args(tmp_path, "claude", "--profile", "ops_report")
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    result = _agent_args(
+        tmp_path, "claude", "--profile", "ops_report", "--read-dir", str(sources)
+    )
     assert result.returncode == 0, result.stderr
     args = (tmp_path / "args.txt").read_text().splitlines()
     assert args[args.index("--model") + 1] == "claude-opus-5-5"
@@ -210,11 +214,56 @@ def test_audit_parent_uses_claude_with_read_only_tools(
     ]
     assert args[args.index("--permission-mode") + 1] == "dontAsk"
     assert "--strict-mcp-config" in args
+    assert args[args.index("--add-dir") + 1] == str(sources)
+    assert not {"--restricted", "--safe-mode", "--settings"}.intersection(args)
     rejected = _agent_args(
         tmp_path, "claude", "--profile", "ops_report", "--mode", "write"
     )
     assert rejected.returncode == 2
     assert "requires read-only mode" in rejected.stderr
+
+
+def test_research_knowledge_confines_claude_to_its_input(tmp_path: Path) -> None:
+    result = _agent_args(tmp_path, "claude", "--profile", "research_knowledge")
+
+    assert result.returncode == 0, result.stderr
+    args = (tmp_path / "args.txt").read_text().splitlines()
+    assert args[args.index("--model") + 1] == "claude-opus-5-5"
+    assert args[args.index("--effort") + 1] == "xhigh"
+    assert args[args.index("--tools") + 1 : args.index("--permission-mode")] == [
+        "Read",
+        "Grep",
+        "Glob",
+    ]
+    assert args[args.index("--permission-mode") + 1] == "dontAsk"
+    assert {"--strict-mcp-config", "--restricted", "--safe-mode"}.issubset(args)
+    assert "--add-dir" not in args
+    assert json.loads(args[args.index("--settings") + 1]) == {
+        "permissions": {"blockFileToolReadsOutsideWorkingDirectories": True}
+    }
+    assert (tmp_path / "cwd.txt").read_text().strip() == str(tmp_path / "work")
+
+
+@pytest.mark.parametrize("unsafe", ["extra-directory", "checkout", "write", "old-cli"])
+def test_research_knowledge_refuses_unconfined_launches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unsafe: str
+) -> None:
+    extra = []
+    if unsafe == "extra-directory":
+        extra = ["--read-dir", str(tmp_path)]
+    elif unsafe == "checkout":
+        subprocess.run(["git", "init", "-q", str(tmp_path / "work")], check=True)
+    elif unsafe == "write":
+        extra = ["--mode", "write"]
+    else:
+        monkeypatch.setenv("FAKE_CLAUDE_VERSION", "2.1.332 (Claude Code)")
+    result = _agent_args(tmp_path, "claude", "--profile", "research_knowledge", *extra)
+
+    assert result.returncode != 0
+    assert not (tmp_path / "args.txt").exists()
+    if unsafe == "old-cli":
+        record = next((tmp_path / "logs").rglob("result.json"))
+        assert "requires Claude Code 2.1.333" in json.loads(record.read_text())["error"]
 
 
 @pytest.mark.parametrize(

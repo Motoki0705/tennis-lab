@@ -29,6 +29,20 @@ def test_save_json_atomic_replaces_target(tmp_path: Path) -> None:
     assert not path.with_suffix(".json.tmp").exists()
 
 
+def test_write_json_atomic_can_require_an_existing_parent(tmp_path: Path) -> None:
+    import pytest
+
+    from src.utils.io import load_json, write_json_atomic
+
+    path = tmp_path / "registry" / "source.json"
+    with pytest.raises(FileNotFoundError):
+        write_json_atomic(path, {"source": "example"}, create_parents=False)
+    assert not path.parent.exists()
+    path.parent.mkdir()
+    write_json_atomic(path, {"source": "example"}, create_parents=False)
+    assert load_json(path) == {"source": "example"}
+
+
 def test_relative_path_resolves_paths(tmp_path: Path) -> None:
     root = tmp_path / "root"
     child = root / "a" / "b.txt"
