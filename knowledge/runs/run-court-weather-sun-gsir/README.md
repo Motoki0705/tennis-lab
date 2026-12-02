@@ -6,7 +6,7 @@ GS-IRを使い、B00の撮影校正、合成視点、太陽の割当、露出を
 
 | 入力・部品 | 上流・固定版 | ライセンスと対象 |
 |---|---|---|
-| GS-IR | 上流 [e5a030b3957c11bb70d893cbb74835065d87ee72](https://github.com/lzhnb/GS-IR/tree/e5a030b3957c11bb70d893cbb74835065d87ee72)。fork [Motoki0705/GS-IR](https://github.com/Motoki0705/GS-IR) の作業branch `tennis-lab-i2710`、[e5b6ed7373d7e3b9ba048cd19c22beefff6f8c6d](https://github.com/Motoki0705/GS-IR/tree/e5b6ed7373d7e3b9ba048cd19c22beefff6f8c6d) | ルートMIT。Inria由来のrasterizer・KNNとcamera/renderの非商用通知、PBR pluginのNVIDIA通知を保持。対象ファイルの機械可読一覧は [vendor.json](vendor.json)。 |
+| GS-IR | 上流 [e5a030b3957c11bb70d893cbb74835065d87ee72](https://github.com/lzhnb/GS-IR/tree/e5a030b3957c11bb70d893cbb74835065d87ee72)。fork [Motoki0705/GS-IR](https://github.com/Motoki0705/GS-IR) の作業branch `tennis-lab-i2710`、[238a3bd63d238008a3dd6f0e245fc5023a338f45](https://github.com/Motoki0705/GS-IR/tree/238a3bd63d238008a3dd6f0e245fc5023a338f45) | ルートMIT。Inria由来のrasterizer・KNNとcamera/renderの非商用通知、PBR pluginのNVIDIA通知を保持。対象ファイルの機械可読一覧は [vendor.json](vendor.json)。 |
 | nvdiffrast | 上流v0.4.0 [253ac4fcea7de5f396371124af597e6cc957bfae](https://github.com/NVlabs/nvdiffrast/tree/253ac4fcea7de5f396371124af597e6cc957bfae)。上流版を固定 | NVIDIA Source Code License (1-Way Commercial)。CUDAのtorch pluginとcubemap textureを使う。 |
 
 - `scene/cameras.py`、`gaussian_renderer/__init__.py`、`tennis_s1/inputs.py` は、SfM exportのCOLMAP PINHOLE完全Kと明示splitを読む。取得順序は `captured-splits.json`、合成視点は `cameras/*.json` を使う。学習はNHT world座標のままで、撮影camera半径はGaussianの学習率とdensificationだけに使う。
@@ -17,6 +17,8 @@ GS-IRを使い、B00の撮影校正、合成視点、太陽の割当、露出を
 - `pbr/renderutils/setup.py` と `ops.py` はnvdiffrec由来のCUDA pluginをwheelにし、キューでのJITビルドを避ける。`simple-knn` と `gs-ir` 拡張を同じ独立環境へ導入する。
 
 ## 実行と検証
+
+CUDA 13の初回ビルドは、rasterizerの実装ヘッダで `std::uintptr_t` と固定幅整数型を解決できず停止した。forkで `<cstdint>` を明示し、CUDAヘッダを含む単独のC++17構文確認が通った。
 
 実行前提はRTX 5060 Ti、WSL2、CUDA Toolkit 13.0、Python 3.11.15、torch 2.9.1+cu130、torchvision 0.24.1+cu130。独立環境、wheel、拡張キャッシュをキャンペーンの `vendor/gsir/` へ置く。`build.sh` はCPUローカルjobで `env`、`wheels` の順に実行する。`wheels` にforkの完全HEADを渡す。ロックと各wheelのSHA-256、g++、nvcc、torchと5個のnative sm_120バイナリを照合する。`make_request.py pin` で実行環境を確定する。
 
