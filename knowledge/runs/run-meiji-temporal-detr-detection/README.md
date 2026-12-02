@@ -75,7 +75,7 @@ printf -v paired_payload '%q ' "${paired_job[@]}"
 
 Use the same output folder and unchanged plan to resume failed cases. The suite retains the original queue job ID on each successful case. An interrupted run can therefore produce a suite with several job IDs. The Pareto command requires a single job selection and records exclusions from the other jobs. Use a fresh output folder to measure a complete comparison group together.
 
-The eight archived controls used 390.19 s of synchronized step wall and 47.33 s to load. Their CUDA event intervals total 193.11 s. Applying the TAQ and MeMOTR PT16 planning ranges below to 1,678 temporal inputs each gives a combined estimate of about 10.6–14.2 minutes for the ten-condition load and measurement work, plus temporal model loading, decoding, process startup and telemetry. One repeat per contended case can add up to another pass. Each eligible TRT16 condition adds 0.28 minutes per 10 ms of per-frame latency plus initialization. TensorRT build and parity are prior jobs. [Control traces](baseline-speed-results.json)
+The eight archived controls used 390.19 s of synchronized step wall and 47.33 s to load. Their CUDA event intervals total 193.11 s. With the two standard PT16 temporal models, the current projection for the ten load and measurement stages is about 14.5–16.3 minutes. Decoding, process startup and telemetry add wall time. One repeat per contended case can add up to another pass. The tested TRT16 plans did not qualify for these timing comparisons. [Control traces](baseline-speed-results.json) · [GPU qualification](TRT16.md#qualification-results)
 
 ### Pareto and crossing review
 
@@ -100,13 +100,15 @@ Each condition runs in a fresh process. The three TAQ-MOTR and four MeMOTR PT16 
 
 | Condition | Source stride | History setting |
 | --- | ---: | --- |
-| `taq-pt16-stride1`, `taq-trt16-stride1` | 1 | Official `qpn_interact_max_state=1` |
+| `taq-pt16-stride1` | 1 | Official `qpn_interact_max_state=1` |
 | `taq-pt16-stride2` | 2 | Official `qpn_interact_max_state=1` |
 | `taq-pt16-qpn-minus1` | 1 | `qpn_interact_max_state=-1` |
-| `memotr-pt16-stride1`, `memotr-trt16-stride1` | 1 | Official `long_memory_lambda=0.01` |
+| `memotr-pt16-stride1` | 1 | Official `long_memory_lambda=0.01` |
 | `memotr-pt16-stride2` | 2 | Official `long_memory_lambda=0.01` |
 | `memotr-pt16-memory-0` | 1 | `long_memory_lambda=0` |
 | `memotr-pt16-memory-0.04` | 1 | `long_memory_lambda=0.04` |
+| `taq-trt16-stride1` | 1 | Official history, qualification stopped on a nonfinite valid decoder logit |
+| `memotr-trt16-stride1` | 1 | Official history, BBox and score parity thresholds failed |
 | ARUDet PT16/TRT16 | — | 公開資産なし・未実測 |
 | MotionDETR PT16/TRT16 | — | 公開資産なし・未実測 |
 
@@ -149,15 +151,13 @@ Reuse `speed-manifest.json` from the single-frame suite as `$out/speed-inputs.js
 
 ### Resource estimates
 
-The PT estimates extrapolate the planning ranges in [TRT16.md](TRT16.md) and exclude initialization, video decoding and CPU scoring. Stride 2 skips model calls and still decodes intervening display frames. Output sizes extrapolate the archived CPU FP32 six-frame smoke JSON representation for the three prediction files. State size and the number of active track rows can change across clips and history settings.
+PT16 projections multiply the mean and P95 of the synchronized steps after the first frame by the remaining input count and add the observed model load and first step once per condition. Predictions and sidecar sizes use bytes per scoring image and input frame from the complete 369-frame GPU smoke archive. I/O, CPU scoring and telemetry add wall time. State allocations and row counts can vary by camera, clip and history setting. Stride 2 still decodes intervening display frames. [Measured inputs and exact projections](gpu-qualification-results.json)
 
-| Condition(s) | Accuracy GPU time | Speed GPU time | PT16 planning VRAM | Prediction output |
+| Condition(s) | Projected accuracy time (min) | Projected temporal speed time (min) | NVML increase observed in PT16 smoke (GiB) | Projected predictions and sidecar (MiB) |
 | --- | ---: | ---: | ---: | ---: |
-| TAQ-MOTR PT16 stride 1, standard or HQG perturbation | 10.2–21.6 min each | 1.3–2.7 min each | 1–3 GiB | ~410 MiB each |
-| TAQ-MOTR PT16 stride 2 | 5.1–10.8 min | — | 1–3 GiB | ~272 MiB |
-| MeMOTR PT16 stride 1, standard or either memory perturbation | 17.1–34.1 min each | 2.1–4.2 min each | 1.5–4.5 GiB | ~575 MiB each |
-| MeMOTR PT16 stride 2 | 8.6–17.1 min | — | 1.5–4.5 GiB | ~383 MiB |
-| TAQ-MOTR TRT16 stride 1 | 13,656 steps plus 2–8 min estimated one-time build | 1,678 steps | Measure device peak in smoke | ~410 MiB plus plans |
-| MeMOTR TRT16 stride 1 | 13,656 steps plus 3–12 min estimated one-time build | 1,678 steps | Measure device peak in smoke | ~575 MiB plus plans |
+| TAQ-MOTR PT16 stride 1, standard or HQG perturbation | 26.8–35.6 each | 3.7–4.7 each | 0.79 | 413 each |
+| TAQ-MOTR PT16 stride 2 | 13.6–18.0 | — | 0.79 | 274 |
+| MeMOTR PT16 stride 1, standard or either memory perturbation | 26.6–32.6 each | 3.5–4.3 each | 0.88 | 503 each |
+| MeMOTR PT16 stride 2 | 13.5–16.5 | — | 0.88 | 334 |
 
-Scale the TRT16 inference time by the smoke latencies after parity, allowing 2.28 minutes for every 10 ms per input for accuracy and 0.28 minutes for speed. Each prepared FP16 ONNX variant occupies ~106–107 MiB. Plan storage is estimated at 0.1–0.25 GiB per model. PT16 checkpoint storage is 188 MiB for TAQ-MOTR and 576 MiB for MeMOTR, shared across conditions. A speed receipt needs under 1 MiB of local output and short predecoding uses ~2.26 GiB of host image storage.
+The seven planned PT16 accuracy runs project to about 2.7–3.4 hours of load and adapter work and about 2.87 GiB for predictions and sidecars. The measured VRAM figures are sampled device-wide increases on one camera series. The checkpoints occupy 188 MiB for TAQ-MOTR and 576 MiB for MeMOTR, shared across conditions. A speed receipt needs under 1 MiB of local output and short predecoding uses about 2.26 GiB of host image storage. TRT16 full-cohort projections are unavailable after the failed qualifications. [TRT16 timings and plan sizes](TRT16.md#trt16)

@@ -40,7 +40,7 @@ For a delegated worker, put the payload in a shell script in worktree outputs an
 
 The receipt includes shape, dtype and max/P95 absolute differences for the same slot order of all valid raw rows, native track rows, query/ref/memory tensors, output embeddings and discrete state per frame. It requires finite values and exact reset replay of the candidate. Raw detection parity uses score `≥0.50`; native track parity uses the complete officially filtered output. Both use the shared IoU P05 `≥0.98`, score error P95 `≤0.01`, and separate missing/extra fractions `≤0.01`. The CPU comparison also checks floating track state with `atol=0.002`, `rtol=0.005` and records low-score raw outliers for inspection. TRT16 retains the shared output thresholds, exact native IDs and discrete state, the observed float-state differences, and the SHA-256 of each engine plan. The full-cohort runner requires a passing PT16/TRT16 receipt from at least six frames with matching source, graph and plan hashes. [Shared detection parity rules](../../../src/utils/inference_parity.py)
 
-The CPU run on cam0 frames 0–5 passed the shared thresholds for both models and reproduced the full candidate trace after reset. TAQ had a raw order swap at frame 1 between slots 170 and 171, both with scores around 0.014. The maximum absolute coordinate difference in the original slot order was 150.3301 px. Matching those two slots to each other gave a maximum difference of 0.00110 px. The native track IDs and all admitted detections matched. This window covers empty input state and populated track state. A real crossing interval remains to be checked.
+The CPU run on cam0 frames 0–5 passed the shared thresholds for both models and reproduced the full candidate trace after reset. TAQ had a raw order swap at frame 1 between slots 170 and 171, both with scores around 0.014. The maximum absolute coordinate difference in the original slot order was 150.3301 px. Matching those two slots to each other gave a maximum difference of 0.00110 px. The native track IDs and all admitted detections matched. This window covers empty input state and populated track state.
 
 ## GPU qualification
 
@@ -81,4 +81,39 @@ for model_id in taq-motr-mix memotr; do
 done
 ```
 
-PT16 planning ranges are 1–3 GiB and 45–95 ms/frame for TAQ, and 1.5–4.5 GiB and 75–150 ms/frame for MeMOTR. The TensorRT build uses an exclusive reservation. Its planning ranges are 2–8 minutes for TAQ and 3–12 minutes for MeMOTR, including MeMOTR's separate memory engine. Allow roughly 0.1–0.25 GiB of plans per model. The job timeouts total 58 minutes before shutdown grace. Exact resource estimates for the whole cohort depend on the qualification results.
+The job timeouts total 58 minutes before shutdown grace. The queue reserves an exclusive slot for each model's TensorRT build and parity attempt.
+
+## Qualification results
+
+The four jobs ran on 2026-12-02 JST at `e2e549e6bbfd7f403c8c5add01c41bad944ba162` with RTX 5060 Ti, driver 621.24, Torch 2.13.0+cu130, OpenCV 5.0.0 and TensorRT 10.14.1.48.post1. The evidence index records job IDs, artifact locations and SHA-256 values for the logs, receipts, predictions, traces, exports and engine plans. [Evidence index](gpu-qualification-results.json)
+
+### PT16
+
+Both PT16 jobs completed with finite decoder and native track rows. Reopening both streams and scoring against the frozen 185 images reproduced the saved score receipts. The subset contains 740 eligible player boxes. The smoke Recall at IoU 0.50 / 0.75 uses decoder scores ≥0.50. [Score and timing receipts](gpu-qualification-results.json)
+
+| Model | Load / first step (s) | Synchronized step P50 / P95 (ms) | NVML peak increase / torch peak reserved (MiB) | Smoke Recall@0.50 / @0.75 (%) |
+| --- | ---: | ---: | ---: | ---: |
+| TAQ-MOTR Mix | 6.03 / 18.51 | 109.67 / 155.99 | 810.64 / 758 | 98.11 / 32.30 |
+| MeMOTR | 7.79 / 9.43 | 112.04 / 143.27 | 904.64 / 852 | 22.30 / 9.05 |
+
+On frames 0–11, the CUDA FP32 reference and PT16 each met the shared thresholds. The observed native ID arrays agreed at every frame. The raw and native track comparisons each had zero missing or extra boxes. [Precision receipts](gpu-qualification-results.json)
+
+| Model and output | Matched boxes | IoU P05 | Coordinate absolute error P95 (px) | Score absolute error P95 |
+| --- | ---: | ---: | ---: | ---: |
+| TAQ-MOTR raw score ≥0.50 | 111 | 0.998857 | 0.0235 | 0.000582 |
+| TAQ-MOTR native tracks | 108 | 0.998959 | 0.0237 | 0.000536 |
+| MeMOTR raw score ≥0.50 | 12 | 0.994368 | 0.1556 | 0.000191 |
+| MeMOTR native tracks | 12 | 0.994368 | 0.1556 | 0.000191 |
+
+### TRT16
+
+All three `plugin-fp16` engines built with the 1 GiB tactic workspace. The build receipts verified the plans against the fixed ONNX exports. The wall measurements include the full build command's measured stages, with separate rows for the MeMOTR frame and memory plans. [Build receipts and full plan SHA-256 values](gpu-qualification-results.json)
+
+| Model | Build wall (s) | NVML peak increase during build (MiB) | Plan size (MiB) | Crossing-window result |
+| --- | ---: | ---: | ---: | --- |
+| TAQ-MOTR Mix | 654.72 | 720.64 | 129.12 | A valid decoder query produced a nonfinite logit. The capture stopped before producing a TRT16 comparison or reset replay. |
+| MeMOTR | 357.05 | 956.93 | 124.43 | The finite 61-frame capture replayed exactly after reset. Native IDs agreed. Both streams failed the BBox and score thresholds. |
+
+The TAQ failure receipt identifies the decoder output check. The source frame and the distinction between NaN and infinity were not captured. Its 61-frame PT16 reference was finite. MeMOTR matched 60 boxes per stream with zero missing or extra boxes. Across the window, both streams had IoU P05 0.949135 and score absolute error P95 0.021995 against limits of 0.98 and 0.01. Coordinate absolute error P95 was 1.1748 px. The score error P95 was 0.001879 during the crossing and 0.039798 in frames 299–310. The long-memory absolute difference had P95 0.05756 and maximum 0.45626 in the recorded slot order. [Failure receipt and interval distributions](gpu-qualification-results.json)
+
+The full-cohort gate requires a passing engine-specific parity receipt. These two TRT16 attempts stopped at qualification. Paired speed and Pareto results remain pending.
