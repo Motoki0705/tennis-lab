@@ -20,7 +20,11 @@ The first recall column uses each adapter's saved score policy. DINO uses a 0.30
 
 ![Detection recall vs synchronized stage wall P50 at both IoU thresholds](comparison/pareto-detection.png)
 
-Both Co-DINO weights extend the high-recall end at IoU 0.50 and 0.75. Swin-L takes 11.70× the stage wall P50 of ECDet-L O365. ViT-L gains another 0.11 and 0.92 percentage points over Swin-L on the saved score policies, with 1.94× the P50. The frontier requires matched accuracy and timing, and passing shared parity for every TRT16 point. For example, RF-DETR-L TRT16 has historical benchmark measurements and shared parity failure at IoU P05 0.9620. Its measured row remains in the table. [Figure and frontier membership](comparison/comparison-evidence.json) · [Published RF-DETR parity evidence](../run-meiji-player-model-comparison/README.md#accuracy-and-speed-comparison)
+Both Co-DINO PT16 weights extend the high-recall end at IoU 0.50 and 0.75. Swin-L takes 11.70× the stage wall P50 of ECDet-L O365. ViT-L gains another 0.11 and 0.92 percentage points over Swin-L on the saved score policies, with 1.94× the P50. The frontier requires matched accuracy and timing, and passing shared parity for every TRT16 point. The open triangles show the two Co-DINO TRT16 diagnostic measurements that failed parity and sit outside the frontier. RF-DETR-L TRT16 also has historical measurements and shared parity failure at IoU P05 0.9620. Its measured row remains in the table. [Figure and frontier membership](comparison/comparison-evidence.json) · [Published RF-DETR parity evidence](../run-meiji-player-model-comparison/README.md#accuracy-and-speed-comparison)
+
+Swin-L TRT16 stage wall P50 was 47.1% higher than PT16. Its model GPU P50 also rose from 553.18 to 804.49 ms/image. ViT-L TRT16 reduced stage wall P50 by 15.6%, with model GPU P50 falling from 1,134.40 to 922.45 ms/image. Both builds used 4 GiB of tactic workspace and each fused the graph into a single Myelin node. The build logs and end-to-end timing leave the contribution of individual operations unmeasured. [Build logs](trt-4gib-qualification-evidence.json) · [Timing receipts](comparison/trt16-full-cohort-evidence.json)
+
+On all person rows, Swin-L and ViT-L TRT16 matched PT16 with IoU P05 of 0.77117 and 0.70471. At score ≥0.50 the missing and extra fractions fell from 9.33–10.25% to 0.07–0.20%, with score differences within the shared limit. IoU P05 still failed at 0.94160 and 0.94665 against the 0.98 threshold. Both models also lost 0.28–0.30 percentage points in common-score Recall@0.75. The substantial reduction in unmatched rows shows a score-dependent contribution. The remaining high-score localization discrepancy establishes a conversion parity failure for these plans. Its precise operator is unidentified. [Pair counts and thresholds](comparison/trt16-full-cohort-evidence.json) · [Parity interpretation](CODINO.md#full-cohort-measurement-after-failed-parity)
 
 ## Scene and temporal diagnostics
 
@@ -30,17 +34,19 @@ At score ≥0.50, ECDet-L and the two Co-DINO weights reached 1,573, 1,749 and 1
 
 A miss run follows the same eligible player, clip and camera across adjacent listed evaluation frames at most two source frames apart. Missing eligibility breaks the run and censors the duration. P95 and maximum below count observed evaluation samples, including censored runs. The source is nominally 59.94 fps and most scoring intervals span two source frames. The report retains completed runs and recovery duration separately.
 
-| PT16 at score ≥0.50 | Miss runs | Observed length P95 / max (scoring samples) | Distinct box matches on 1,069 overlapping pairs | Merged-box suspicions | Duplicate candidates |
+| Condition at score ≥0.50 | Miss runs | Observed length P95 / max (scoring samples) | Distinct box matches on 1,069 overlapping pairs | Merged-box suspicions | Duplicate candidates |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| DINO Swin-L | 241 | 20.0 / 66 | 494 | 457 | 4 |
-| RF-DETR-L | 216 | 15.5 / 85 | 503 | 403 | 1 |
-| ECDet-L O365 | 200 | 17.15 / 93 | 523 | 399 | 12 |
-| ECDet-X O365 | 192 | 15.0 / 93 | 565 | 358 | 3 |
-| RT-DETRv4-L | 243 | 17.8 / 55 | 517 | 412 | 13 |
-| Co-DINO Swin-L | 152 | 14.45 / 49 | 688 | 266 | 0 |
-| Co-DINO ViT-L | 146 | 12.5 / 45 | 726 | 232 | 0 |
+| DINO Swin-L PT16 | 241 | 20.0 / 66 | 494 | 457 | 4 |
+| RF-DETR-L PT16 | 216 | 15.5 / 85 | 503 | 403 | 1 |
+| ECDet-L O365 PT16 | 200 | 17.15 / 93 | 523 | 399 | 12 |
+| ECDet-X O365 PT16 | 192 | 15.0 / 93 | 565 | 358 | 3 |
+| RT-DETRv4-L PT16 | 243 | 17.8 / 55 | 517 | 412 | 13 |
+| Co-DINO Swin-L PT16 | 152 | 14.45 / 49 | 688 | 266 | 0 |
+| Co-DINO Swin-L TRT16, diagnostic | 158 | 14.15 / 50 | 689 | 264 | 0 |
+| Co-DINO ViT-L PT16 | 146 | 12.5 / 45 | 726 | 232 | 0 |
+| Co-DINO ViT-L TRT16, diagnostic | 149 | 12.2 / 45 | 735 | 227 | 0 |
 
-Merged-box suspicions are overlapping pairs without distinct assignments where one candidate covers at least 70% of each reference and has IoU ≥0.50 with their enclosing box. Distinct matches on the 521 crossing-pair observations were 215 for ECDet-L, 312 for Swin-L and 333 for ViT-L. The shared duplicate rule counts additional unassigned boxes with IoU ≥0.50 to exactly one matched player. A separate split probe flags a missed reference when two disjoint candidates each lie at least 80% within it, each covers 15% to below 50% of it, their summed coverage is at least 50%, and neither candidate has IoU ≥0.50 to any eligible reference. That split rule yielded zero flags across the ten conditions at the common score. All counts use only the available reference and thresholds. [Per-condition temporal and geometry evidence](comparison/comparison-evidence.json)
+Merged-box suspicions are overlapping pairs without distinct assignments where one candidate covers at least 70% of each reference and has IoU ≥0.50 with their enclosing box. Distinct matches on the 521 crossing-pair observations were 215 for ECDet-L, 312 for Swin-L and 333 for ViT-L with PT16. The shared duplicate rule counts additional unassigned boxes with IoU ≥0.50 to exactly one matched player. A separate split probe flags a missed reference when two disjoint candidates each lie at least 80% within it, each covers 15% to below 50% of it, their summed coverage is at least 50%, and neither candidate has IoU ≥0.50 to any eligible reference. That split rule yielded zero flags across the twelve conditions at the common score. All counts use only the available reference and thresholds. [Per-condition temporal and geometry evidence](comparison/comparison-evidence.json)
 
 ## Paired overlays
 
@@ -63,7 +69,7 @@ Co-DINO Swin-L is the first offline high-recall candidate to test in the frozen 
 
 ## CPU reproduction
 
-The script reads the exact #2707 evaluator from Git at commit `e32943fe9033e9a4b11445e5dc8c4374fa0f9f73` and verifies its SHA-256. The object is on the published #2707 branch. It also verifies the old table and evidence, raw prediction and score receipts, and the source media used in each overlay. Recomputed overall recalls match the archived receipts for both score policies on ten conditions. Choose a fresh output directory for `OUT`.
+The script reads the exact #2707 evaluator from Git at commit `e32943fe9033e9a4b11445e5dc8c4374fa0f9f73` and verifies its SHA-256. The object is on the published #2707 branch. It verifies the old table and evidence, raw prediction and score receipts, and the source media used in each overlay. Recomputed overall recalls match the archived receipts for both score policies on twelve conditions. Choose a fresh output directory for `OUT`.
 
 ```bash
 run=knowledge/runs/run-meiji-codetr-dinov3-detection
@@ -76,4 +82,6 @@ export PYTHONPATH=. CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 OPENBLAS_NUM_THREA
   --codino-artifacts "$codino" --queue-artifacts "$main/.training_queue" --output "$OUT"
 ```
 
-The verified CPU command took 51.07 seconds while the related tests ran in parallel. The evidence index retains the generators, table, diagnostics and figure SHA-256 values, plus frame, video and crop identities for each overlay. [Comparison evidence](comparison/comparison-evidence.json)
+CPU job `20261202T044254Z_b8ecf3520f4b_codino-trt16-full-cohort-compare` completed all twelve conditions at `b14791bb530ee8c7bb65f3cb89d82da8845f104c` with exit 0 in 93.394 seconds. The completion SHA-256 is `bc9df5699ce57b28597ab3c29776e2b174a6707d0fab64cb30c9f1ba8adcf23d`. The log SHA-256 is `9c748cf6dd6c97fe6951cfc732f3460143c646bd95621bdfd4ceb36c35519e01`. The final export re-rendered the chart annotations and two table status labels from the verified results. The evidence index retains the generators, metrics, table and figure SHA-256 values, plus the frame, video and crop identities for each overlay. [Comparison evidence](comparison/comparison-evidence.json)
+
+The branch's diff from the `main` merge base `4001a1ec8bf45e0c5a5e5d440931a64668f204ef` is confined to this run and its CPU tests. The comparison revalidated the published table and evidence SHA-256 values. The experiment uses the existing evaluation and speed contracts without edits to their code or to the production pipeline. [Published source hashes](comparison/comparison-evidence.json)

@@ -55,7 +55,7 @@ BASELINES = (
 )
 CODINO = ("codino-swin-l", "codino-vit-l")
 DINO_V3 = "dinov3-vit7b16-de"
-DINO_V3_MISSING = "RTX 5060 Ti VRAM capacity; option B (2026-12-02)"
+DINO_V3_MISSING = "RTX 5060 Ti VRAM capacity (option B, 2026-12-02)"
 TRT_DIAGNOSTIC = "parity_failed_diagnostic"
 TRT_JOB = "0-8203828407297690898_2026-12-02T00-33-12-702309101Z_730933_i2702-codino-trt16-full-diagnostic-b1"
 TRT_EXECUTION_HEAD = "6dcc5406bbd611567545b7079d2951f98f3a938e"
@@ -243,7 +243,7 @@ def codi_rows(stage: dict[str, Any], trt: dict[str, Any]) -> list[dict[str, Any]
                 "conversion": "plan built (4 GiB workspace)",
                 "parity": "failed",
                 "parity_scope": "4-image qualification and full-cohort PT16/TRT16",
-                "pareto_exclusion_reason": "TensorRT parity failed; measured diagnostic point",
+                "pareto_exclusion_reason": "TensorRT parity failed (measured diagnostic point)",
             }
         )
     for backend in ("pt16", "trt16"):
@@ -296,10 +296,10 @@ def plot(output: Path, rows: list[dict[str, Any]]) -> dict[str, list[str]]:
         "ecdet-l-o365/pt16": ("ECDet-L O365", (7, 6)),
         "ecdet-x-o365/pt16": ("ECDet-X O365", (7, -13)),
         "dino-swin-l/pt16": ("DINO Swin-L", (6, 7)),
-        "codino-swin-l/pt16": ("Swin-L", (-8, -14)),
-        "codino-vit-l/pt16": ("ViT-L", (-25, 8)),
-        "codino-swin-l/trt16": ("Swin-L TRT16", (-7, -16)),
-        "codino-vit-l/trt16": ("ViT-L TRT16", (12, 2)),
+        "codino-swin-l/pt16": ("Swin-L", (-35, -18)),
+        "codino-vit-l/pt16": ("ViT-L", (-5, 9)),
+        "codino-swin-l/trt16": ("Swin-L TRT16", (-4, -31)),
+        "codino-vit-l/trt16": ("ViT-L TRT16", (-6, 16)),
     }
     frontiers = {}
     for axis, metric, threshold in zip(
@@ -348,12 +348,26 @@ def plot(output: Path, rows: list[dict[str, Any]]) -> dict[str, list[str]]:
             case = prior.condition_id(row)
             if (diagnostic or case in frontier) and case in labels:
                 short, offset = labels[case]
+                style = (
+                    {
+                        "ha": "right",
+                        "color": "#64417a",
+                        "arrowprops": {
+                            "arrowstyle": "-",
+                            "color": "#64417a",
+                            "linewidth": 0.8,
+                        },
+                    }
+                    if diagnostic
+                    else {}
+                )
                 axis.annotate(
                     short,
                     (latency, recall),
                     xytext=offset,
                     textcoords="offset points",
                     fontsize=9,
+                    **style,
                 )
         axis.set(
             xscale="log",

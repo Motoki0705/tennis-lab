@@ -6,7 +6,7 @@
 
 ## Co-DINO
 
-Swin-L and ViT-L PT16 scored 99.04% / 49.00% and 99.14% / 49.93% Recall@0.50 / @0.75 on the full cohort. B=1 stage wall P50 was 618.92 and 1,200.13 ms/image. Both TRT16 builds passed at 4 GiB of workspace and failed the four-image PT16 parity check. The Swin-L and ViT-L TRT16 diagnostic points measured 910.62 and 1,013.35 ms/image stage wall P50. [Results and reproduction commands](CODINO.md) · [PT16 evidence](stage1-evidence.json) · [4 GiB builds and parity evidence](trt-4gib-qualification-evidence.json)
+Swin-L and ViT-L PT16 scored 99.04% / 49.00% and 99.14% / 49.93% Recall@0.50 / @0.75 on the full cohort. B=1 stage wall P50 was 618.92 and 1,200.13 ms/image. Their TRT16 plans built at 4 GiB and measured 910.62 and 1,013.35 ms/image. Full-cohort parity still failed at score ≥0.50, with IoU P05 of 0.94160 and 0.94665 against the 0.98 threshold. The two TRT16 points are recorded as diagnostics outside the frontier. [Results and reproduction commands](CODINO.md) · [PT16 evidence](stage1-evidence.json) · [4 GiB builds](trt-4gib-qualification-evidence.json) · [Full-cohort TRT16 evidence](comparison/trt16-full-cohort-evidence.json)
 
 ## DINOv3
 

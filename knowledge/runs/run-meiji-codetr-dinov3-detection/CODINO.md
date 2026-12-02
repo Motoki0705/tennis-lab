@@ -27,7 +27,7 @@ Objects365 describes its dataset as academic use and publishes distinct terms fo
 - OpenCV loads uint8 BGR. The single-scale test transform caps the long side at 2,048 and the short side at 1,280, preserves aspect ratio, and rounds each axis. Convert to RGB, normalize with mean `[123.675, 116.28, 103.53]` and standard deviation `[58.395, 57.12, 57.375]`, then zero-pad the normalized image to divisor 32. Batches use the maximum padded canvas and preserve each image's valid region. A 1,920 × 1,080 Meiji image becomes 2,048 × 1,152.
 - The query head uses five feature levels and 80 foreground labels. The `detr` evaluation path uses the backbone, neck and query head. ATSS, RPN and RoI heads are included in the checkpoint parameter count. Training initializers and the Swin optimizer state are unused in inference. The ViT-L EMA hook saves the smoothed weights at the ordinary model keys and the unsmoothed backup at `ema_*`.
 - The final decoder layer uses global sigmoid top-k across queries and classes. The NMS-enabled Swin config takes top 900 before Soft-NMS and keeps up to 300 afterwards. ViT-L takes top 1,500 and keeps up to 1,000. Official MMCV uses class-aware linear Soft-NMS with IoU 0.8, minimum decayed score 0.001 and offset 0. The adapter retains COCO person label 0 (category ID 1) after the all-class cap, with native pixel `xyxy` and the decayed scores. The comparison fixes the official output rows as the model-specific condition and uses the existing scorer for the common 0.50 cutoff. The Meiji reference has partial labels, so precision and AP are N/A.
-- PT16 uses CUDA autocast with the native MMCV 1.5 deformable attention kernel at an explicit FP32 accumulation boundary. The CPU reference and ONNX trace use MMCV's PyTorch GridSample path. ONNX exports only final logits and normalized `cxcywh`. Soft-NMS runs through the same MMCV CPU kernel for both backends. The export fixes Meiji spatial size and compiles B=1 and B=2 independently. TRT16 measurement requires a passed common-detection parity receipt against PT16 for that plan and batch, including reversed image order.
+- PT16 uses CUDA autocast with the native MMCV 1.5 deformable attention kernel at an explicit FP32 accumulation boundary. The CPU reference and ONNX trace use MMCV's PyTorch GridSample path. ONNX exports only final logits and normalized `cxcywh`. Soft-NMS runs through the same MMCV CPU kernel for both backends. The export fixes Meiji spatial size and compiles B=1 and B=2 independently. The standard TRT16 measurement path requires passed detection and reverse-order parity for the exact plan and batch. The diagnostic path requires an explicit failed receipt.
 
 [Official query decoding](https://github.com/Sense-X/Co-DETR/blob/26653521e47157fdd819e764b4bb949057ea9f3b/projects/models/co_deformable_detr_head.py) · [Co-DETR test path](https://github.com/Sense-X/Co-DETR/blob/26653521e47157fdd819e764b4bb949057ea9f3b/projects/models/co_detr.py) · [MMCV Soft-NMS](https://github.com/open-mmlab/mmcv/blob/235c0253ab8806a2a2ee6954b4258a95358497ac/mmcv/ops/nms.py)
 
@@ -131,7 +131,7 @@ enqueue cuda-precision-b1 precision-parity \
   --inputs "$speed_inputs" --output "$result/precision-parity-b1.json"
 ```
 
-Use the matching passed parity receipt from the 4 GiB qualification for TRT16 accuracy and speed. Batch 2 remains unmeasured. The comparison prioritizes the B=1 main conditions, and ViT-L's dense attention matrix alone doubles from 2.53 to 5.06 GiB in FP16 at B=2.
+The standard TRT16 accuracy and speed commands below require a matching passed parity receipt. The two 4 GiB plans used the diagnostic commands in the results section. Batch 2 remains unmeasured. The comparison prioritizes the B=1 main conditions, and ViT-L's dense attention matrix alone doubles from 2.53 to 5.06 GiB in FP16 at B=2. [Diagnostic commands and results](#full-cohort-measurement-after-failed-parity)
 
 ```bash
 qualified="$result/trt-workspace-4gib"
@@ -249,7 +249,7 @@ TensorRT `10.14.1.48.post1` returned Error Code 10 for `ForeignNode[graph_input_
 | ViT-L | 1 | 1,770,403,184 | 137.68 | 4.849 | 28.131 / 6.692 | `not_run` |
 | ViT-L | 2 | 2,844,145,008 | 166.31 | 4.947 | 28.564 / 6.567 | `not_run` |
 
-Each retry's logged request rose by exactly 1 GiB with the cap. Both retries stayed below the sampled 14 GiB device guard and above the host RAM guard thresholds. All four builds failed before plan publication, and the parity invocations stopped at the missing-plan check. Both TRT16 full-cohort and timing entries are unmeasured. ViT-L also emitted an FP16 layer normalization warning during both builds.
+Each retry's logged request rose by exactly 1 GiB with the cap. Both retries stayed below the sampled 14 GiB device guard and above the host RAM guard thresholds. All four builds failed before plan publication, and the parity invocations stopped at the missing-plan check. The 1–2 GiB attempts yielded no full-cohort or timing measurements. ViT-L also emitted an FP16 layer normalization warning during both builds.
 
 #### Builder diagnostics
 
@@ -329,7 +329,20 @@ Both builds published plans at 4 GiB, so the 1–2 GiB planner failure no longer
 
 #### Full-cohort measurement after failed parity
 
-The explicit `--parity-failed-diagnostic` flag takes the failed `--parity` receipt for the exact B=1 TRT16 plan, model, weights and fixed timing inputs. Accuracy and speed save `measurement_status: parity_failed_diagnostic` with the original comparison status and receipt hash. The ordinary TRT16 accuracy and speed commands continue to require passed parity. The diagnostic full-cohort accuracy records device memory before load, after load and after each image. Speed uses the baseline timing protocol's sampled NVML peak. Both use fresh processes and retain the four-image parity evidence for interpretation. The full-cohort comparison will apply the shared criteria to all saved rows and to rows with score ≥0.50. [Protocol and precedent](../run-meiji-player-model-comparison/README.md)
+The explicit `--parity-failed-diagnostic` flag takes the failed `--parity` receipt for the exact B=1 TRT16 plan, model, weights and fixed timing inputs. Accuracy and speed save `measurement_status: parity_failed_diagnostic` with the original comparison status and receipt hash. The diagnostic full-cohort accuracy records device memory before load, after load and after each image. Speed uses the baseline timing protocol's sampled NVML peak. Both use fresh processes and retain the four-image parity evidence for interpretation. [Protocol and precedent](../run-meiji-player-model-comparison/README.md)
+
+Both diagnostic accuracy processes completed all 6,844 images. Device peak sampled during accuracy was 3,798.54 MiB for Swin-L and 3,912.09 MiB for ViT-L. In the speed process the peaks were 3,683.44 and 3,923.02 MiB, with deltas of 3,270.00 and 3,509.58 MiB above the corresponding pre-load samples. The full conditions table uses the speed-process delta and stage wall percentiles. [Accuracy and latency comparison](COMPARISON.md#accuracy-and-latency) · [Timing and peak memory receipts](comparison/trt16-full-cohort-evidence.json)
+
+The full-cohort comparator used PT16 as the reference on the same 6,844 images. It matched boxes one-to-one within each image at IoU ≥0.50. Missing and extra fractions use PT16 and TRT16 row counts respectively. Each score ≥0.50 comparison filters both sets before matching. [Shared comparator](../../../src/utils/inference_benchmark.md#出力のparity) · [Full-cohort evidence](comparison/trt16-full-cohort-evidence.json)
+
+| Model | Person rows | Matched / PT16 rows | IoU P05 | Absolute score diff P95 | Missing / extra (%) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Swin-L | All | 413,260 / 460,470 | 0.77117 | 0.01108 | 10.253 / 10.119 |
+| Swin-L | Score ≥0.50 | 43,152 / 43,240 | 0.94160 | 0.00737 | 0.204 / 0.148 |
+| ViT-L | All | 1,267,195 / 1,397,610 | 0.70471 | 0.00769 | 9.331 / 9.461 |
+| ViT-L | Score ≥0.50 | 43,128 / 43,159 | 0.94665 | 0.00969 | 0.072 / 0.111 |
+
+Filtering reduced both missing and extra fractions below 1%, and both score differences met the 0.01 limit. The high-score box coordinates still differed enough for IoU P05 to fall below the 0.98 threshold in both plans. This establishes a conversion parity failure with residual localization differences at the common score. Low-score row instability explains part of the full-set discrepancy. The stage-level evidence leaves the responsible operation unidentified, and the four-image reverse check passed. Both plans are measured diagnostic points outside the Pareto frontier. [Full-cohort evidence](comparison/trt16-full-cohort-evidence.json) · [Reverse-order receipts](trt-4gib-qualification-evidence.json)
 
 ```bash
 full="$PWD/outputs/tennis_scene/evaluate/co-detr-dinov3/full-v1"

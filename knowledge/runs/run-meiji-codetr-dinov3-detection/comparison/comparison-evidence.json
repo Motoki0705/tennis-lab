@@ -28,8 +28,8 @@
   "generators": [
     {
       "path": "compare.py",
-      "bytes": 28042,
-      "sha256": "ebcf7c46cbd22e8bcf3160fdb90bc231bee9f77c675ccc5949913c2a5c37ca33"
+      "bytes": 38305,
+      "sha256": "71921373045d49c1dc7a70c6c73fa08ce956aa8c1f20f86a8c042600c0eaec9e"
     },
     {
       "path": "comparison_overlays.py",
@@ -40,18 +40,23 @@
   "outputs": [
     {
       "path": "conditions.csv",
-      "bytes": 10261,
-      "sha256": "ba952a9ff5f9d797f69260ebb7269aa88882671168b04a3935dd3e914e444b3e"
+      "bytes": 10806,
+      "sha256": "0a14e0f0cd6d4f5e8ae2f9401238ae92020180b721ac44a350fed80e94e5b9d3"
     },
     {
       "path": "diagnostics.csv",
-      "bytes": 64628,
-      "sha256": "99fbbacab7632b0d173ff989dff3ec67dbf7c2103bb7cdacfabe219dcb978387"
+      "bytes": 77764,
+      "sha256": "83ef9800ba26895596e130771d44c1138aa439eebde40d247e75cf6fa5d6ffff"
     },
     {
       "path": "pareto-detection.png",
-      "bytes": 94588,
-      "sha256": "82622f063fc6ae205de6dac02f88e29958dc0fdaa25126a253ee3046c591596d"
+      "bytes": 110990,
+      "sha256": "69c8a754ce589d883ebfdcc6f703aa0cd9cbe985ce538db2a7a36fa854f83470"
+    },
+    {
+      "path": "trt16-full-cohort-evidence.json",
+      "bytes": 20238,
+      "sha256": "ef5e4d5e59152bd8ca1b11e5d81c1046f91eabc78443236781583ff19ac3edb2"
     }
   ],
   "pareto_frontiers": {
@@ -6040,6 +6045,1202 @@
             "overlap_pairs": 1069,
             "distinct_matches": 726,
             "merged_suspicions": 232,
+            "split_suspected_players": 0
+          }
+        }
+      }
+    },
+    "codino-swin-l/trt16": {
+      "prediction": {
+        "path": "codino-swin-l/trt16-parity-failed-diagnostic/predictions.jsonl",
+        "bytes": 43929552,
+        "sha256": "d57050a081353dc128d8c303870e75c357038d4ecee34a9bbe643beee8fb4d13"
+      },
+      "accuracy": {
+        "path": "codino-swin-l/trt16-parity-failed-diagnostic/accuracy.json",
+        "bytes": 235912,
+        "sha256": "f75b2f49addb493feade622b268b8fcd5035b72517d1654156d2afc1c88336bf"
+      },
+      "modes": {
+        "published_rows": {
+          "recall": {
+            "0.50": 0.9906759019637692,
+            "0.75": 0.48770741360937736
+          },
+          "matched_iou_histogram": {
+            "bin_edges": [
+              0.5,
+              0.55,
+              0.6,
+              0.65,
+              0.7,
+              0.75,
+              0.8,
+              0.8500000000000001,
+              0.9,
+              0.95,
+              1.0
+            ],
+            "counts": [
+              393,
+              1064,
+              2317,
+              4023,
+              5419,
+              5291,
+              4125,
+              2431,
+              880,
+              88
+            ],
+            "missing": 245
+          },
+          "miss_runs_by_first_miss_stratum": {
+            "overall": {
+              "all_runs": 96,
+              "completed": 90,
+              "left_censored": 2,
+              "right_censored": 4,
+              "observed_scoring_samples_all_runs": {
+                "count": 96,
+                "mean": 2.5520833333333335,
+                "median": 2.0,
+                "p95": 6.0,
+                "max": 14.0
+              },
+              "missed_scoring_samples": {
+                "count": 90,
+                "mean": 2.6333333333333333,
+                "median": 2.0,
+                "p95": 6.0,
+                "max": 14.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 90,
+                "mean": 0.08786555555555563,
+                "median": 0.06673333333333337,
+                "p95": 0.2002000000000006,
+                "max": 0.4671333333333334
+              }
+            },
+            "small": {
+              "all_runs": 60,
+              "completed": 58,
+              "left_censored": 1,
+              "right_censored": 1,
+              "observed_scoring_samples_all_runs": {
+                "count": 60,
+                "mean": 2.55,
+                "median": 2.0,
+                "p95": 6.0,
+                "max": 14.0
+              },
+              "missed_scoring_samples": {
+                "count": 58,
+                "mean": 2.5689655172413794,
+                "median": 2.0,
+                "p95": 6.0,
+                "max": 14.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 58,
+                "mean": 0.08571781609195411,
+                "median": 0.06673333333333353,
+                "p95": 0.2002000000000006,
+                "max": 0.4671333333333334
+              }
+            },
+            "medium": {
+              "all_runs": 26,
+              "completed": 24,
+              "left_censored": 0,
+              "right_censored": 2,
+              "observed_scoring_samples_all_runs": {
+                "count": 26,
+                "mean": 2.4615384615384617,
+                "median": 1.0,
+                "p95": 5.75,
+                "max": 13.0
+              },
+              "missed_scoring_samples": {
+                "count": 24,
+                "mean": 2.5833333333333335,
+                "median": 1.0,
+                "p95": 5.849999999999998,
+                "max": 13.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 24,
+                "mean": 0.0861972222222223,
+                "median": 0.03336666666666677,
+                "p95": 0.1951950000000005,
+                "max": 0.4337666666666671
+              }
+            },
+            "large": {
+              "all_runs": 10,
+              "completed": 8,
+              "left_censored": 1,
+              "right_censored": 1,
+              "observed_scoring_samples_all_runs": {
+                "count": 10,
+                "mean": 2.8,
+                "median": 2.5,
+                "p95": 5.649999999999997,
+                "max": 7.0
+              },
+              "missed_scoring_samples": {
+                "count": 8,
+                "mean": 3.25,
+                "median": 3.5,
+                "p95": 5.949999999999998,
+                "max": 7.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 8,
+                "mean": 0.10844166666666671,
+                "median": 0.11678333333333302,
+                "p95": 0.1985316666666669,
+                "max": 0.23356666666666692
+              }
+            },
+            "overlap": {
+              "all_runs": 31,
+              "completed": 30,
+              "left_censored": 1,
+              "right_censored": 0,
+              "observed_scoring_samples_all_runs": {
+                "count": 31,
+                "mean": 2.3225806451612905,
+                "median": 1.0,
+                "p95": 8.5,
+                "max": 14.0
+              },
+              "missed_scoring_samples": {
+                "count": 30,
+                "mean": 2.3333333333333335,
+                "median": 1.0,
+                "p95": 8.749999999999986,
+                "max": 14.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 30,
+                "mean": 0.07785555555555555,
+                "median": 0.03336666666666677,
+                "p95": 0.2919583333333328,
+                "max": 0.4671333333333334
+              }
+            },
+            "likely_occlusion": {
+              "all_runs": 21,
+              "completed": 21,
+              "left_censored": 0,
+              "right_censored": 0,
+              "observed_scoring_samples_all_runs": {
+                "count": 21,
+                "mean": 2.142857142857143,
+                "median": 1.0,
+                "p95": 6.0,
+                "max": 11.0
+              },
+              "missed_scoring_samples": {
+                "count": 21,
+                "mean": 2.142857142857143,
+                "median": 1.0,
+                "p95": 6.0,
+                "max": 11.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 21,
+                "mean": 0.07150000000000008,
+                "median": 0.03336666666666677,
+                "p95": 0.20019999999999993,
+                "max": 0.3670333333333333
+              }
+            },
+            "image_edge": {
+              "all_runs": 0,
+              "completed": 0,
+              "left_censored": 0,
+              "right_censored": 0,
+              "observed_scoring_samples_all_runs": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              },
+              "missed_scoring_samples": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              }
+            },
+            "crossing": {
+              "all_runs": 16,
+              "completed": 16,
+              "left_censored": 0,
+              "right_censored": 0,
+              "observed_scoring_samples_all_runs": {
+                "count": 16,
+                "mean": 1.4375,
+                "median": 1.0,
+                "p95": 3.0,
+                "max": 3.0
+              },
+              "missed_scoring_samples": {
+                "count": 16,
+                "mean": 1.4375,
+                "median": 1.0,
+                "p95": 3.0,
+                "max": 3.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 16,
+                "mean": 0.047964583333333366,
+                "median": 0.03336666666666677,
+                "p95": 0.10009999999999986,
+                "max": 0.10010000000000119
+              }
+            }
+          },
+          "crossing": {
+            "episodes": 24,
+            "pair_samples": 521,
+            "independent_box_pair_samples": 499,
+            "independent_box_rate": 0.9577735124760077,
+            "merged_pair_samples": 15,
+            "merged_candidates_within_pair_samples": 15
+          },
+          "duplicates": {
+            "candidates": 2395,
+            "matched_players_with_duplicate_candidates": 2125,
+            "matched_players": 26031,
+            "matched_player_rate": 0.08163343705581806
+          }
+        },
+        "score_ge_0_50": {
+          "recall": {
+            "0.50": 0.9746536763586543,
+            "0.75": 0.4752245395037296
+          },
+          "matched_iou_histogram": {
+            "bin_edges": [
+              0.5,
+              0.55,
+              0.6,
+              0.65,
+              0.7,
+              0.75,
+              0.8,
+              0.8500000000000001,
+              0.9,
+              0.95,
+              1.0
+            ],
+            "counts": [
+              405,
+              1073,
+              2293,
+              4003,
+              5349,
+              5167,
+              4014,
+              2368,
+              855,
+              83
+            ],
+            "missing": 666
+          },
+          "miss_runs_by_first_miss_stratum": {
+            "overall": {
+              "all_runs": 158,
+              "completed": 143,
+              "left_censored": 6,
+              "right_censored": 9,
+              "observed_scoring_samples_all_runs": {
+                "count": 158,
+                "mean": 4.215189873417722,
+                "median": 2.0,
+                "p95": 14.150000000000006,
+                "max": 50.0
+              },
+              "missed_scoring_samples": {
+                "count": 143,
+                "mean": 4.0,
+                "median": 2.0,
+                "p95": 12.800000000000011,
+                "max": 50.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 143,
+                "mean": 0.13335000000000008,
+                "median": 0.06673333333333353,
+                "p95": 0.4270933333333341,
+                "max": 1.6683333333333334
+              }
+            },
+            "small": {
+              "all_runs": 114,
+              "completed": 106,
+              "left_censored": 3,
+              "right_censored": 5,
+              "observed_scoring_samples_all_runs": {
+                "count": 114,
+                "mean": 4.517543859649122,
+                "median": 2.0,
+                "p95": 15.0,
+                "max": 50.0
+              },
+              "missed_scoring_samples": {
+                "count": 106,
+                "mean": 4.216981132075472,
+                "median": 2.0,
+                "p95": 14.75,
+                "max": 50.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 106,
+                "mean": 0.14054921383647806,
+                "median": 0.06673333333333353,
+                "p95": 0.47964583333333277,
+                "max": 1.6683333333333334
+              }
+            },
+            "medium": {
+              "all_runs": 35,
+              "completed": 30,
+              "left_censored": 2,
+              "right_censored": 3,
+              "observed_scoring_samples_all_runs": {
+                "count": 35,
+                "mean": 3.342857142857143,
+                "median": 2.0,
+                "p95": 10.199999999999989,
+                "max": 16.0
+              },
+              "missed_scoring_samples": {
+                "count": 30,
+                "mean": 3.1333333333333333,
+                "median": 2.0,
+                "p95": 7.6499999999999915,
+                "max": 13.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 30,
+                "mean": 0.10454888888888893,
+                "median": 0.06673333333333353,
+                "p95": 0.255255,
+                "max": 0.4337666666666671
+              }
+            },
+            "large": {
+              "all_runs": 9,
+              "completed": 7,
+              "left_censored": 1,
+              "right_censored": 1,
+              "observed_scoring_samples_all_runs": {
+                "count": 9,
+                "mean": 3.7777777777777777,
+                "median": 4.0,
+                "p95": 8.2,
+                "max": 9.0
+              },
+              "missed_scoring_samples": {
+                "count": 7,
+                "mean": 4.428571428571429,
+                "median": 4.0,
+                "p95": 8.399999999999999,
+                "max": 9.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 7,
+                "mean": 0.14776666666666685,
+                "median": 0.13346666666666707,
+                "p95": 0.28028000000000003,
+                "max": 0.3003
+              }
+            },
+            "overlap": {
+              "all_runs": 58,
+              "completed": 52,
+              "left_censored": 3,
+              "right_censored": 3,
+              "observed_scoring_samples_all_runs": {
+                "count": 58,
+                "mean": 6.224137931034483,
+                "median": 3.0,
+                "p95": 19.94999999999998,
+                "max": 45.0
+              },
+              "missed_scoring_samples": {
+                "count": 52,
+                "mean": 5.423076923076923,
+                "median": 3.0,
+                "p95": 16.349999999999987,
+                "max": 41.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 52,
+                "mean": 0.18062916666666667,
+                "median": 0.10009999999999941,
+                "p95": 0.5455449999999994,
+                "max": 1.368033333333333
+              }
+            },
+            "likely_occlusion": {
+              "all_runs": 23,
+              "completed": 20,
+              "left_censored": 1,
+              "right_censored": 2,
+              "observed_scoring_samples_all_runs": {
+                "count": 23,
+                "mean": 9.73913043478261,
+                "median": 5.0,
+                "p95": 39.999999999999986,
+                "max": 45.0
+              },
+              "missed_scoring_samples": {
+                "count": 20,
+                "mean": 8.4,
+                "median": 4.0,
+                "p95": 31.500000000000007,
+                "max": 41.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 20,
+                "mean": 0.2794458333333335,
+                "median": 0.13346666666666662,
+                "p95": 1.0510500000000007,
+                "max": 1.368033333333333
+              }
+            },
+            "image_edge": {
+              "all_runs": 0,
+              "completed": 0,
+              "left_censored": 0,
+              "right_censored": 0,
+              "observed_scoring_samples_all_runs": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              },
+              "missed_scoring_samples": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              }
+            },
+            "crossing": {
+              "all_runs": 41,
+              "completed": 40,
+              "left_censored": 0,
+              "right_censored": 1,
+              "observed_scoring_samples_all_runs": {
+                "count": 41,
+                "mean": 5.414634146341464,
+                "median": 3.0,
+                "p95": 15.0,
+                "max": 41.0
+              },
+              "missed_scoring_samples": {
+                "count": 40,
+                "mean": 5.425,
+                "median": 3.0,
+                "p95": 15.149999999999991,
+                "max": 41.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 40,
+                "mean": 0.1805970833333334,
+                "median": 0.10009999999999963,
+                "p95": 0.5055049999999994,
+                "max": 1.368033333333333
+              }
+            }
+          },
+          "crossing": {
+            "episodes": 24,
+            "pair_samples": 521,
+            "independent_box_pair_samples": 310,
+            "independent_box_rate": 0.5950095969289827,
+            "merged_pair_samples": 146,
+            "merged_candidates_within_pair_samples": 146
+          },
+          "duplicates": {
+            "candidates": 0,
+            "matched_players_with_duplicate_candidates": 0,
+            "matched_players": 25610,
+            "matched_player_rate": 0.0
+          },
+          "occlusion_recovery": {
+            "partial_occlusion": {
+              "opportunities": 60,
+              "right_censored": 1,
+              "seconds_to_hit": {
+                "count": 59,
+                "mean": 0.042415254237288064,
+                "median": 0.0,
+                "p95": 0.20353666666666523,
+                "max": 0.6673333333333336
+              }
+            },
+            "insufficient_in_image": {
+              "opportunities": 3,
+              "right_censored": 0,
+              "seconds_to_hit": {
+                "count": 3,
+                "mean": 0.0,
+                "median": 0.0,
+                "p95": 0.0,
+                "max": 0.0
+              }
+            },
+            "out_of_view": {
+              "opportunities": 0,
+              "right_censored": 0,
+              "seconds_to_hit": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              }
+            },
+            "occluded": {
+              "opportunities": 0,
+              "right_censored": 0,
+              "seconds_to_hit": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              }
+            }
+          },
+          "overlap_and_split": {
+            "overlap_pairs": 1069,
+            "distinct_matches": 689,
+            "merged_suspicions": 264,
+            "split_suspected_players": 0
+          }
+        }
+      }
+    },
+    "codino-vit-l/trt16": {
+      "prediction": {
+        "path": "codino-vit-l/trt16-parity-failed-diagnostic/predictions.jsonl",
+        "bytes": 132398880,
+        "sha256": "d78fd33fd243570f33343327dd8c6d6fb518e11106fe5693d2f56d5175f0b0fb"
+      },
+      "accuracy": {
+        "path": "codino-vit-l/trt16-parity-failed-diagnostic/accuracy.json",
+        "bytes": 235708,
+        "sha256": "0a9b4450fb2823fd0f71e1281a6f9e21d52464a4ec6ce7ceb63fc2d355b7011f"
+      },
+      "modes": {
+        "published_rows": {
+          "recall": {
+            "0.50": 0.9917034556249048,
+            "0.75": 0.49684122393058305
+          },
+          "matched_iou_histogram": {
+            "bin_edges": [
+              0.5,
+              0.55,
+              0.6,
+              0.65,
+              0.7,
+              0.75,
+              0.8,
+              0.8500000000000001,
+              0.9,
+              0.95,
+              1.0
+            ],
+            "counts": [
+              369,
+              988,
+              2319,
+              4035,
+              5293,
+              5468,
+              4097,
+              2492,
+              914,
+              83
+            ],
+            "missing": 218
+          },
+          "miss_runs_by_first_miss_stratum": {
+            "overall": {
+              "all_runs": 85,
+              "completed": 78,
+              "left_censored": 1,
+              "right_censored": 6,
+              "observed_scoring_samples_all_runs": {
+                "count": 85,
+                "mean": 2.5647058823529414,
+                "median": 2.0,
+                "p95": 7.0,
+                "max": 10.0
+              },
+              "missed_scoring_samples": {
+                "count": 78,
+                "mean": 2.6666666666666665,
+                "median": 2.0,
+                "p95": 7.0,
+                "max": 10.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 78,
+                "mean": 0.08897777777777795,
+                "median": 0.06673333333333287,
+                "p95": 0.23356666666666692,
+                "max": 0.3336666666666668
+              }
+            },
+            "small": {
+              "all_runs": 54,
+              "completed": 52,
+              "left_censored": 0,
+              "right_censored": 2,
+              "observed_scoring_samples_all_runs": {
+                "count": 54,
+                "mean": 2.5,
+                "median": 1.0,
+                "p95": 7.0,
+                "max": 9.0
+              },
+              "missed_scoring_samples": {
+                "count": 52,
+                "mean": 2.5384615384615383,
+                "median": 1.0,
+                "p95": 7.0,
+                "max": 9.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 52,
+                "mean": 0.0847000000000002,
+                "median": 0.03336666666666854,
+                "p95": 0.23356666666666692,
+                "max": 0.3003
+              }
+            },
+            "medium": {
+              "all_runs": 21,
+              "completed": 18,
+              "left_censored": 0,
+              "right_censored": 3,
+              "observed_scoring_samples_all_runs": {
+                "count": 21,
+                "mean": 2.5714285714285716,
+                "median": 2.0,
+                "p95": 5.0,
+                "max": 10.0
+              },
+              "missed_scoring_samples": {
+                "count": 18,
+                "mean": 2.7777777777777777,
+                "median": 2.0,
+                "p95": 5.749999999999993,
+                "max": 10.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 18,
+                "mean": 0.09268518518518525,
+                "median": 0.06673333333333287,
+                "p95": 0.19185833333333355,
+                "max": 0.3336666666666668
+              }
+            },
+            "large": {
+              "all_runs": 10,
+              "completed": 8,
+              "left_censored": 1,
+              "right_censored": 1,
+              "observed_scoring_samples_all_runs": {
+                "count": 10,
+                "mean": 2.9,
+                "median": 3.0,
+                "p95": 5.649999999999997,
+                "max": 7.0
+              },
+              "missed_scoring_samples": {
+                "count": 8,
+                "mean": 3.25,
+                "median": 4.0,
+                "p95": 5.949999999999998,
+                "max": 7.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 8,
+                "mean": 0.10844166666666685,
+                "median": 0.13346666666666673,
+                "p95": 0.1985316666666669,
+                "max": 0.23356666666666692
+              }
+            },
+            "overlap": {
+              "all_runs": 24,
+              "completed": 24,
+              "left_censored": 0,
+              "right_censored": 0,
+              "observed_scoring_samples_all_runs": {
+                "count": 24,
+                "mean": 2.3333333333333335,
+                "median": 1.0,
+                "p95": 7.0,
+                "max": 9.0
+              },
+              "missed_scoring_samples": {
+                "count": 24,
+                "mean": 2.3333333333333335,
+                "median": 1.0,
+                "p95": 7.0,
+                "max": 9.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 24,
+                "mean": 0.0778555555555558,
+                "median": 0.03336666666666677,
+                "p95": 0.23356666666666687,
+                "max": 0.3003
+              }
+            },
+            "likely_occlusion": {
+              "all_runs": 15,
+              "completed": 15,
+              "left_censored": 0,
+              "right_censored": 0,
+              "observed_scoring_samples_all_runs": {
+                "count": 15,
+                "mean": 2.8666666666666667,
+                "median": 2.0,
+                "p95": 7.599999999999998,
+                "max": 9.0
+              },
+              "missed_scoring_samples": {
+                "count": 15,
+                "mean": 2.8666666666666667,
+                "median": 2.0,
+                "p95": 7.599999999999998,
+                "max": 9.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 15,
+                "mean": 0.09565111111111145,
+                "median": 0.06673333333333337,
+                "p95": 0.2535866666666668,
+                "max": 0.3003
+              }
+            },
+            "image_edge": {
+              "all_runs": 0,
+              "completed": 0,
+              "left_censored": 0,
+              "right_censored": 0,
+              "observed_scoring_samples_all_runs": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              },
+              "missed_scoring_samples": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              }
+            },
+            "crossing": {
+              "all_runs": 11,
+              "completed": 11,
+              "left_censored": 0,
+              "right_censored": 0,
+              "observed_scoring_samples_all_runs": {
+                "count": 11,
+                "mean": 2.090909090909091,
+                "median": 1.0,
+                "p95": 6.0,
+                "max": 9.0
+              },
+              "missed_scoring_samples": {
+                "count": 11,
+                "mean": 2.090909090909091,
+                "median": 1.0,
+                "p95": 6.0,
+                "max": 9.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 11,
+                "mean": 0.06976666666666716,
+                "median": 0.03336666666666677,
+                "p95": 0.20019999999999993,
+                "max": 0.3003
+              }
+            }
+          },
+          "crossing": {
+            "episodes": 24,
+            "pair_samples": 521,
+            "independent_box_pair_samples": 498,
+            "independent_box_rate": 0.9558541266794626,
+            "merged_pair_samples": 22,
+            "merged_candidates_within_pair_samples": 24
+          },
+          "duplicates": {
+            "candidates": 5299,
+            "matched_players_with_duplicate_candidates": 4661,
+            "matched_players": 26058,
+            "matched_player_rate": 0.17887021260265562
+          }
+        },
+        "score_ge_0_50": {
+          "recall": {
+            "0.50": 0.977431876998021,
+            "0.75": 0.4841680621099102
+          },
+          "matched_iou_histogram": {
+            "bin_edges": [
+              0.5,
+              0.55,
+              0.6,
+              0.65,
+              0.7,
+              0.75,
+              0.8,
+              0.8500000000000001,
+              0.9,
+              0.95,
+              1.0
+            ],
+            "counts": [
+              361,
+              1042,
+              2373,
+              3981,
+              5204,
+              5310,
+              3994,
+              2437,
+              898,
+              83
+            ],
+            "missing": 593
+          },
+          "miss_runs_by_first_miss_stratum": {
+            "overall": {
+              "all_runs": 149,
+              "completed": 135,
+              "left_censored": 5,
+              "right_censored": 9,
+              "observed_scoring_samples_all_runs": {
+                "count": 149,
+                "mean": 3.9798657718120807,
+                "median": 2.0,
+                "p95": 12.199999999999989,
+                "max": 45.0
+              },
+              "missed_scoring_samples": {
+                "count": 135,
+                "mean": 3.8074074074074074,
+                "median": 2.0,
+                "p95": 11.599999999999994,
+                "max": 39.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 135,
+                "mean": 0.12691691358024698,
+                "median": 0.06673333333333353,
+                "p95": 0.38705333333333314,
+                "max": 1.3013
+              }
+            },
+            "small": {
+              "all_runs": 109,
+              "completed": 100,
+              "left_censored": 4,
+              "right_censored": 5,
+              "observed_scoring_samples_all_runs": {
+                "count": 109,
+                "mean": 4.339449541284404,
+                "median": 2.0,
+                "p95": 13.599999999999994,
+                "max": 45.0
+              },
+              "missed_scoring_samples": {
+                "count": 100,
+                "mean": 4.03,
+                "median": 2.0,
+                "p95": 13.049999999999997,
+                "max": 39.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 100,
+                "mean": 0.1343008333333334,
+                "median": 0.06673333333333353,
+                "p95": 0.43460083333333366,
+                "max": 1.3013
+              }
+            },
+            "medium": {
+              "all_runs": 29,
+              "completed": 26,
+              "left_censored": 0,
+              "right_censored": 3,
+              "observed_scoring_samples_all_runs": {
+                "count": 29,
+                "mean": 2.9310344827586206,
+                "median": 2.0,
+                "p95": 6.799999999999994,
+                "max": 11.0
+              },
+              "missed_scoring_samples": {
+                "count": 26,
+                "mean": 3.0384615384615383,
+                "median": 2.0,
+                "p95": 7.25,
+                "max": 11.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 26,
+                "mean": 0.10138333333333341,
+                "median": 0.06673333333333353,
+                "p95": 0.24190833333333356,
+                "max": 0.36703333333333354
+              }
+            },
+            "large": {
+              "all_runs": 11,
+              "completed": 9,
+              "left_censored": 1,
+              "right_censored": 1,
+              "observed_scoring_samples_all_runs": {
+                "count": 11,
+                "mean": 3.1818181818181817,
+                "median": 2.0,
+                "p95": 8.0,
+                "max": 9.0
+              },
+              "missed_scoring_samples": {
+                "count": 9,
+                "mean": 3.5555555555555554,
+                "median": 4.0,
+                "p95": 8.2,
+                "max": 9.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 9,
+                "mean": 0.11863703703703715,
+                "median": 0.13346666666666662,
+                "p95": 0.2736066666666668,
+                "max": 0.3003
+              }
+            },
+            "overlap": {
+              "all_runs": 58,
+              "completed": 53,
+              "left_censored": 2,
+              "right_censored": 3,
+              "observed_scoring_samples_all_runs": {
+                "count": 58,
+                "mean": 6.0,
+                "median": 3.0,
+                "p95": 18.699999999999974,
+                "max": 45.0
+              },
+              "missed_scoring_samples": {
+                "count": 53,
+                "mean": 5.377358490566038,
+                "median": 2.0,
+                "p95": 16.0,
+                "max": 39.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 53,
+                "mean": 0.17910974842767302,
+                "median": 0.06673333333333531,
+                "p95": 0.5338666666666666,
+                "max": 1.3013
+              }
+            },
+            "likely_occlusion": {
+              "all_runs": 27,
+              "completed": 24,
+              "left_censored": 1,
+              "right_censored": 2,
+              "observed_scoring_samples_all_runs": {
+                "count": 27,
+                "mean": 9.481481481481481,
+                "median": 6.0,
+                "p95": 37.5,
+                "max": 45.0
+              },
+              "missed_scoring_samples": {
+                "count": 24,
+                "mean": 8.375,
+                "median": 6.0,
+                "p95": 31.29999999999996,
+                "max": 39.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 24,
+                "mean": 0.27875069444444445,
+                "median": 0.20020000000000016,
+                "p95": 1.0443766666666652,
+                "max": 1.3013
+              }
+            },
+            "image_edge": {
+              "all_runs": 0,
+              "completed": 0,
+              "left_censored": 0,
+              "right_censored": 0,
+              "observed_scoring_samples_all_runs": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              },
+              "missed_scoring_samples": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              }
+            },
+            "crossing": {
+              "all_runs": 38,
+              "completed": 37,
+              "left_censored": 0,
+              "right_censored": 1,
+              "observed_scoring_samples_all_runs": {
+                "count": 38,
+                "mean": 5.026315789473684,
+                "median": 3.0,
+                "p95": 13.149999999999999,
+                "max": 39.0
+              },
+              "missed_scoring_samples": {
+                "count": 37,
+                "mean": 5.054054054054054,
+                "median": 3.0,
+                "p95": 13.199999999999996,
+                "max": 39.0
+              },
+              "seconds_first_miss_to_next_hit": {
+                "count": 37,
+                "mean": 0.16818603603603605,
+                "median": 0.10009999999999764,
+                "p95": 0.4371033333333336,
+                "max": 1.3013
+              }
+            }
+          },
+          "crossing": {
+            "episodes": 24,
+            "pair_samples": 521,
+            "independent_box_pair_samples": 339,
+            "independent_box_rate": 0.6506717850287908,
+            "merged_pair_samples": 135,
+            "merged_candidates_within_pair_samples": 135
+          },
+          "duplicates": {
+            "candidates": 0,
+            "matched_players_with_duplicate_candidates": 0,
+            "matched_players": 25683,
+            "matched_player_rate": 0.0
+          },
+          "occlusion_recovery": {
+            "partial_occlusion": {
+              "opportunities": 60,
+              "right_censored": 1,
+              "seconds_to_hit": {
+                "count": 59,
+                "mean": 0.034497740112994335,
+                "median": 0.0,
+                "p95": 0.1768433333333329,
+                "max": 0.3336666666666659
+              }
+            },
+            "insufficient_in_image": {
+              "opportunities": 3,
+              "right_censored": 0,
+              "seconds_to_hit": {
+                "count": 3,
+                "mean": 0.0,
+                "median": 0.0,
+                "p95": 0.0,
+                "max": 0.0
+              }
+            },
+            "out_of_view": {
+              "opportunities": 0,
+              "right_censored": 0,
+              "seconds_to_hit": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              }
+            },
+            "occluded": {
+              "opportunities": 0,
+              "right_censored": 0,
+              "seconds_to_hit": {
+                "count": 0,
+                "mean": null,
+                "median": null,
+                "p95": null,
+                "max": null
+              }
+            }
+          },
+          "overlap_and_split": {
+            "overlap_pairs": 1069,
+            "distinct_matches": 735,
+            "merged_suspicions": 227,
             "split_suspected_players": 0
           }
         }
