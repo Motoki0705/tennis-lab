@@ -121,7 +121,9 @@ class WideDownloads:
 
     def download_counts(self) -> tuple[int, int]:
         accounted = sum(
-            load_json(path)["bytes_read"] for path in self.ledger.glob("*.json")
+            max(record["bytes_read"], record.get("charged_bytes", 0))
+            for path in self.ledger.glob("*.json")
+            if (record := load_json(path))
         )
         stored = sum(
             path.lstat().st_size for path in self.root.rglob("*") if path.is_file()
@@ -222,6 +224,13 @@ class WideDownloads:
                     if validate is not None:
                         temporary.flush()
                         validate(Path(temporary.name))
+                except TimeoutError as error:
+                    receipt.update(
+                        status="held",
+                        reason=str(error),
+                        reason_code="timeout",
+                        charged_bytes=spec.max_bytes,
+                    )
                 except (OSError, HTTPException, ValueError) as error:
                     receipt.update(status="held", reason=str(error))
                 else:

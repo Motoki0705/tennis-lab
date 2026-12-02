@@ -123,6 +123,31 @@ def dump_files(
     return files
 
 
+def _fetch_archive(
+    downloads: WideDownloads, source: SourceCandidate, spec: BlobSpec
+) -> Blob:
+    result = downloads.read(source, spec)
+    for attempt in (1, 2):
+        # Restart a transport timeout only. Denials and rate-limit responses
+        # remain decisions from Collector and preserve the host's cooldown.
+        if not (
+            result.receipt["status"] == "held"
+            and result.receipt["robots"]["verdict"] == "allow"
+            and (
+                result.receipt.get("reason_code") == "timeout"
+                or result.receipt.get("reason") == "The read operation timed out"
+            )
+        ):
+            break
+        result = downloads.read(
+            SourceCandidate.model_validate(
+                source.model_dump() | {"id": f"{source.id}-retry-{attempt}"}
+            ),
+            spec,
+        )
+    return result
+
+
 def read_dump_archive(
     downloads: WideDownloads,
     language: Language,
@@ -131,8 +156,8 @@ def read_dump_archive(
     checked_at: datetime,
 ) -> tuple[Path, str]:
     if file.size <= _ARCHIVE_PART_BYTES:
-        blob = downloads.read(
-            wiki_source(language, file.name, key, checked_at), file.spec()
+        blob = _fetch_archive(
+            downloads, wiki_source(language, file.name, key, checked_at), file.spec()
         )
         return _required(blob), str(blob.receipt["sha256"])
 
@@ -154,13 +179,13 @@ def read_dump_archive(
         end = min(start + _ARCHIVE_PART_BYTES, file.size)
         source = wiki_source(language, file.name, f"{key}-part-{start}", checked_at)
         spec = BlobSpec(end - start, ARCHIVE_TYPES, file.size, byte_range=(start, end))
-        blob = downloads.read(source, spec)
+        blob = _fetch_archive(downloads, source, spec)
         payload = _required(blob)
         tag = blob.receipt.get("etag")
         if not tag or (archive_tag is not None and tag != archive_tag):
             raise WikiUnavailable(f"archive validator changed: {file.name}")
         archive_tag = tag
-        parts.append((source.id, payload, blob.receipt["sha256"]))
+        parts.append((payload.stem, payload, blob.receipt["sha256"]))
 
     digest = sha256()
     publisher_digest = sha1(usedforsecurity=False)
@@ -528,7 +553,7 @@ def collect_wikipedia(
     for number, item in enumerate(frame["ranges"], start=1):
         start, end = item["start"], item["end"]
         source = wiki_source(language, archive.name, f"range-{start}", checked_at)
-        blob = downloads.read(source, range_spec(archive.size, start, end))
+        blob = _fetch_archive(downloads, source, range_spec(archive.size, start, end))
         payload = _required(blob)
         current_tag = blob.receipt.get("etag")
         if not current_tag or (archive_tag is not None and archive_tag != current_tag):
@@ -554,7 +579,7 @@ def collect_wikipedia(
                 "revision_id": article.revision_id,
                 "timestamp": article.timestamp,
                 "attribution_url": article.attribution_url,
-                "artifact": source.id,
+                "artifact": payload.stem,
                 "artifact_sha256": blob.receipt["sha256"],
                 "english_title": frame["english_titles"].get(str(page_id)),
             }
