@@ -27,7 +27,7 @@ case "$stage" in
              --config "$fixture/$effect.json" --domain "$fixture/domain.json"
              --points "$fixture/points.ply" --mesh-path "$fixture/mesh.ply"
              --output-dir "$results/$stage" --seed 42
-             --device-memory-GB "${W2_MPM_DEVICE_MEMORY_GB:-2.0}")
+             --device-memory-GB "${W2_MPM_DEVICE_MEMORY_GB:-4.0}")
     if [[ ${W2_MPM_RESUME:-0} == 1 ]]; then command+=(--resume); fi
     ;;
   sds-small-rain|sds-small-fog)
@@ -68,7 +68,7 @@ case "$stage" in
     command=("$root/vendor/2dgs/venv/bin/python" "$run_dir/torch_entry.py"
              "$root/vendor/2dgs/source/render.py" --source_path "$inputs"
              --model_path "$results/b00-2dgs-100" --iteration 100 --data_device cpu
-             --skip_train --skip_test --voxel_size 0.004 --sdf_trunc 0.02
+             --skip_train --skip_test --stream_tsdf --voxel_size 0.004 --sdf_trunc 0.02
              --depth_trunc "$depth")
     ;;
   *) printf 'Unknown smoke stage %s\n' "$stage" >&2; exit 2 ;;

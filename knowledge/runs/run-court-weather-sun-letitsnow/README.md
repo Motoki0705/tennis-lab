@@ -26,7 +26,7 @@ exclusive queue reservations with a 15-minute timeout per smoke job.
 | Source | Upstream revision | Fork branch and revision | License and changed files |
 | --- | --- | --- | --- |
 | Let it Snow! | `dd02634adf2f6d6a847c1861729f6f221876ec34` | [`tennis-lab-i2710`](https://github.com/Motoki0705/let-it-snow/tree/tennis-lab-i2710), [`0eb08d9de999a0d7bef2cbbf101e374949cee320`](https://github.com/Motoki0705/let-it-snow/commit/0eb08d9de999a0d7bef2cbbf101e374949cee320) | MIT at root. Inria noncommercial research and evaluation terms for the bundled rasterizer and `simple-knn`. Taichi Elements upstream MIT. The table below and [vendor.json](vendor.json) list the fork changes. |
-| 2D Gaussian Splatting | `f3e3b9fa67bbd1c75e05167ff37391d8dab2a678` | [`tennis-lab-i2710`](https://github.com/Motoki0705/2d-gaussian-splatting/tree/tennis-lab-i2710), [`8090c099d990b87ac2311d81fe0ad96e848513c2`](https://github.com/Motoki0705/2d-gaussian-splatting/commit/8090c099d990b87ac2311d81fe0ad96e848513c2) | Inria noncommercial research and evaluation terms. `scene/cameras.py`, `scene/dataset_readers.py`, `utils/camera_utils.py` carry the COLMAP principal point into the renderer and TSDF camera projection. `.gitmodules` and the surfel gitlink pin the CUDA 13 build fix. `simple-knn` uses the upstream gitlink recorded in [vendor.json](vendor.json). |
+| 2D Gaussian Splatting | `f3e3b9fa67bbd1c75e05167ff37391d8dab2a678` | [`tennis-lab-i2710`](https://github.com/Motoki0705/2d-gaussian-splatting/tree/tennis-lab-i2710), [`00d16ae5e9b2e25d8d71f0658cc53260bdda77c6`](https://github.com/Motoki0705/2d-gaussian-splatting/commit/00d16ae5e9b2e25d8d71f0658cc53260bdda77c6) | Inria noncommercial research and evaluation terms. `scene/cameras.py`, `scene/dataset_readers.py`, `utils/camera_utils.py` carry the COLMAP principal point into the renderer and TSDF camera projection. `render.py` and `utils/mesh_utils.py` fuse one RGB-D view at a time in bounded mesh-only mode to lower host memory. `.gitmodules` and the surfel gitlink pin the CUDA 13 build fix. `simple-knn` uses the upstream gitlink recorded in [vendor.json](vendor.json). |
 | 2DGS surfel rasterizer | `e0ed0207b3e0669960cfad70852200a4a5847f61` | [`tennis-lab-i2710`](https://github.com/Motoki0705/diff-surfel-rasterization/tree/tennis-lab-i2710), [`72b0edd385d823f99b1733ec56eeda5ed763320e`](https://github.com/Motoki0705/diff-surfel-rasterization/commit/72b0edd385d823f99b1733ec56eeda5ed763320e) | Inria noncommercial research and evaluation terms. `cuda_rasterizer/rasterizer_impl.h` includes `<cstdint>` for the fixed-width types used during CUDA 13 compilation. |
 | CogVideoX-2B | [`1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01`](https://huggingface.co/zai-org/CogVideoX-2b/tree/1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01) | Z.ai model in the standard Hugging Face cache | Apache-2.0. The model and T5 weights stay frozen. The pinned safetensors total 12.83 GiB. |
 
@@ -98,6 +98,8 @@ The successful builds used GCC 13.3.0 and CUDA 13.0.88. `cuobjdump --list-elf`
 showed four native `sm_120` images in each rasterizer and two in each
 `simple-knn` wheel. The committed lockfiles keep the resolved dependencies
 and hashes from the builds and omit the generated host-specific command header.
+The 2DGS wheels below were built at `8090c099d990b87ac2311d81fe0ad96e848513c2`.
+Both extension gitlinks are identical at the TSDF streaming commit.
 
 | Environment | Dependency lock and SHA-256 | Wheel SHA-256 |
 | --- | --- | --- |
@@ -129,7 +131,8 @@ with the scoped path. The third pair started the Taichi CUDA backend and hit
 adding 81 stationary particles. The assertion refers to Taichi's 2 GiB pool.
 The sampled GPU total was 2.49 GiB. Both jobs exited 134 before tick 0, so they
 produced no track manifest. `W2_MPM_RESUME=1` retries the same input and seed.
-Set `W2_MPM_DEVICE_MEMORY_GB=4.0` for the next pool size.
+Both retries completed all 16 ticks with a 4 GiB pool, now the fixture default.
+`W2_MPM_DEVICE_MEMORY_GB` overrides the reservation.
 [Taichi 1.7.4 driver loader](https://github.com/taichi-dev/taichi/blob/v1.7.4/taichi/rhi/cuda/cuda_driver.cpp#L108)
 
 | GPU diagnostic | Result | Queue wall | Torch allocated / reserved MiB | NVML total sampled peak MiB | Peak process RSS MiB |
@@ -142,8 +145,11 @@ Set `W2_MPM_DEVICE_MEMORY_GB=4.0` for the next pool size.
 | Fog MPM, 2 GiB pool | CUDA started. The pool assertion aborted particle registration. | 6.041 s | — | 2,545.438 | 304.816 sampled |
 | B00 3DGS, first 100 iterations | 429 train captures at 959×539. PLY has 217,407 finite Gaussian records. | 60.467 s | 611.430 / 954.000 | 1,590.105 | 5,657.707 |
 | B00 2DGS, first 100 iterations | Same captures and Gaussian count. PLY parameters were finite. | 46.030 s | 560.781 / 916.000 | 1,433.008 | 5,552.125 |
+| Rain MPM, 4 GiB pool | All 16 ticks. Final active count 320. Last eight ticks took 0.167–0.197 s each. | 26.841 s | — | 4,599.008 | 379.703 sampled |
+| Fog MPM, 4 GiB pool | All 16 ticks. Final active count 320. Last eight ticks took 0.111–0.233 s each. | 24.817 s | — | 4,604.082 | 373.910 sampled |
+| B00 TSDF, cached RGB-D | All 429 views fused. Guard stopped during mesh extraction at 1.73 GiB host memory available and 8.0 GiB system swap used. | 146.922 s | — | 1,235.008 | 29,900.043 sampled |
 
-Total queue occupancy for ten attempts was 143.866 seconds (0.03996 GPU hours),
+Total queue occupancy for thirteen attempts was 342.446 seconds (0.09512 GPU hours),
 measured from log creation to terminal publication. NVML samples GPU-wide use
 every two seconds. Peak system-wide swap for the B00 static runs was 3.647 GiB.
 With warm progress-bar rates of 11.44 and 10.34 iterations/s, B00 3DGS and 2DGS
@@ -153,8 +159,15 @@ were 54.423 s and 41.449 s including startup. Each ran 99 optimizer steps over
 warm rates by 30k iterations gives an early-stage scenario of 0.73 h for 3DGS
 and 0.81 h for 2DGS before TSDF. Densified training and the remaining stages
 need measurements for a local cost range. Under this static scenario, the
-2.5 h allocation would leave at most about 1.65 s per update averaged over
+2.5 h allocation would leave at most about 1.56 s per update averaged over
 the two SDS runs, before counting TSDF, track preparation and rollout.
+
+Each successful 4 GiB fixture produced 63,552 bytes of per-tick arrays and a
+65,372-byte restart checkpoint. The actual SDS track reader verified all 16
+hashes, active IDs, previous-tick correspondences and finite velocities per
+effect. The manifest SHA-256 values are
+`ff8598b82f5807905ca54b96a15f700bca030555029c9f8e8ac04bad94c0cdaa` (rain) and
+`825f370db85e603b45d815dc50c93b4527fa8d64024e813f28f7eb3e2240c78d` (fog).
 
 | B00 diagnostic artifact | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -166,6 +179,10 @@ the two SDS runs, before counting TSDF, track preparation and rollout.
 `b00-tsdf-100` uses the short 2DGS checkpoint to measure diagnostic meshing.
 The voxel and signed-distance truncation are 0.004 and 0.02 in scene units.
 Use 5.587 scene units for depth truncation (80 m at the pinned B00 scale).
+The retry streams RGB-D through the same Open3D fusion in the same view order,
+and releases capture RGB tensors before fusion. A two-view CPU Open3D fixture
+with an alpha mask gave exact agreement with cached fusion for 4,500 vertices,
+8,732 triangles and all vertex colors.
 Mesh fidelity and the production truncation remain open until the proxy QA.
 
 Each smoke stage uses an exclusive shared-queue allocation and a 14-minute
