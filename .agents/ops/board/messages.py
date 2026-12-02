@@ -10,17 +10,18 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
-from herdr_labels.service import registry
 from lib.identity import PARENT_ENGINES
 
-from .access import as_parent, as_participant, parent_state
+from .access import as_parent, as_participant, parent_state, registry
 from .delivery import Notifiers, dispatch
 from .errors import BoardError, QuestionAlreadyAnswered
-from .names import Assignment, load_names, resolve_name, timestamp
+from .membership import assignment_owners, reference, require_name
+from .names import by_id, load_names, resolve_name, timestamp
 from .participants import HUMAN, Human, Participant
 from .prose import without_code
 from .questions import Details
 from .records import (
+    PostProjection,
     human_question,
     post_row,
     post_view,
@@ -28,8 +29,8 @@ from .records import (
     require_thread_participant,
 )
 from .safety import MAX_BODY_LENGTH, MAX_SUBJECT_LENGTH, public, text, truncate
-from .service import _assigned, _reference, _runtime_states
-from .storage import Store, directory
+from .service import _runtime_states
+from .storage import Store, directory, session_schema
 
 # A word/email/path prefix prevents an @ token from becoming a board mention.
 MENTION = re.compile(r"(?<![\w@.+/\-])@([A-Za-z]+)(?![\w@\-])", re.ASCII)
@@ -44,18 +45,25 @@ def _mentions(body: str) -> list[str]:
     )
 
 
-def _recipient(assignment: Participant, parents: Mapping[str, Any]) -> str:
+def _recipient(
+    connection: sqlite3.Connection, assignment: Participant, parents: Mapping[str, Any]
+) -> str:
     if isinstance(assignment, Human):
         return "available"
-    owner = parents.get(f"{assignment.repo}#{assignment.parent}")
-    if assignment.retired_at is not None or (owner and owner["status"] == "ended"):
+    if assignment.retired_at is not None:
         raise BoardError("recipient name is retired")
-    if owner is None:
-        raise BoardError("recipient has no registered parent")
+    owners = assignment_owners(connection, parents, assignment)
+    if not owners:
+        raise BoardError("recipient has no registered assignment or is retired")
+    owner = next(iter(owners.values()))
     engine = owner["session"].partition(":")[0]
     if engine not in PARENT_ENGINES:
         raise BoardError("invalid recipient engine identity")
-    return "pending" if owner["status"] == "active" else "held"
+    return (
+        "pending"
+        if any(row["status"] == "active" for row in owners.values())
+        else "held"
+    )
 
 
 def _destinations(
@@ -71,24 +79,15 @@ def _destinations(
         if original["sender_assignment_id"] is None:
             assignment: Participant = HUMAN
         else:
-            row = connection.execute(
-                "SELECT * FROM name_assignments WHERE id=?",
-                (original["sender_assignment_id"],),
-            ).fetchone()
-            assignment = Assignment(*row)
-        _recipient(assignment, parents)  # Never re-resolve a historical author by name.
+            assignment = by_id(connection, original["sender_assignment_id"])
         destinations[assignment.id] = assignment
     broadcast = any(value.casefold() == "all" for value in to)
     for value in to:
         if value.casefold() == "all":
-            for key, owner in sorted(parents.items()):
-                if owner["status"] == "active" and (
-                    live_sessions is not None and owner["session"] in live_sessions
-                ):
-                    repo, parent = _reference(key)
-                    if (repo, parent) != (sender.repo, sender.parent):
-                        assignment = _assigned(connection, repo, parent)
-                        destinations[assignment.id] = assignment
+            for identity in sorted(live_sessions or ()):
+                assignment = require_name(connection, parents, identity)
+                if assignment.id != sender.id:
+                    destinations[assignment.id] = assignment
         else:
             assignment = (
                 HUMAN
@@ -97,7 +96,6 @@ def _destinations(
             )
             if assignment.id == sender.id:
                 raise BoardError("sender cannot be a recipient")
-            _recipient(assignment, parents)
             destinations[assignment.id] = assignment
     if not destinations:
         raise BoardError("post requires at least one recipient")
@@ -132,9 +130,11 @@ def _mark_read(
     )
 
 
-def _created(env: Mapping[str, str], post_id: str) -> dict[str, Any]:
+def _created(
+    env: Mapping[str, str], post_id: str, project_post: PostProjection
+) -> dict[str, Any]:
     with parent_state(env) as parents, Store(directory(env)).read() as connection:
-        result = {"post": post_view(connection, post_id)}
+        result = {"post": project_post(connection, post_id)}
         public(result, parents, env)
         return result
 
@@ -145,6 +145,26 @@ def _active_owners(parents: Mapping[str, Any]) -> dict[str, tuple[str, int]]:
         for key, row in parents.items()
         if row["status"] == "active"
     }
+
+
+def _question_reference(
+    connection: sqlite3.Connection,
+    sender: Participant,
+    parents: Mapping[str, Any],
+    parent: int,
+) -> tuple[str, int]:
+    if isinstance(sender, Human):
+        raise BoardError("question subject requires an assigned session")
+    matches = [
+        (repo, number)
+        for key, owner in assignment_owners(connection, parents, sender).items()
+        if owner["status"] == "active"
+        for repo, number in (reference(key),)
+        if number == parent
+    ]
+    if len(matches) != 1:
+        raise BoardError("question subject must identify one assigned parent")
+    return matches[0]
 
 
 def _create(
@@ -160,6 +180,8 @@ def _create(
     human: bool,
     question_action: Literal["ask", "resolve"] | None = None,
     question_details: Details | None = None,
+    question_parent: int | None = None,
+    project_post: PostProjection = post_view,
 ) -> dict[str, Any]:
     if notifiers is not None and set(notifiers) - {"claude", "codex"}:
         raise BoardError("unknown board notification engine")
@@ -220,6 +242,18 @@ def _create(
                 raise BoardError("combined question text is too long")
         elif question_details is not None:
             raise BoardError("question details require a question addressed to human")
+        target = None
+        if question_parent is not None:
+            if (
+                kind != "question"
+                or type(question_parent) is not int
+                or question_parent < 1
+            ):
+                raise BoardError(
+                    "question parent requires a positive issue number for a question"
+                )
+            target = _question_reference(connection, sender, parents, question_parent)
+        sessions = session_schema(connection)
         post_id, stamp = _identity(
             connection, now if now is not None else datetime.now(UTC)
         )
@@ -230,8 +264,8 @@ def _create(
                 stamp,
                 sender.id,
                 sender.name,
-                sender.repo,
-                sender.parent,
+                None if sessions else sender.repo,
+                None if sessions else sender.parent,
                 kind,
                 int(broadcast),
                 subject,
@@ -245,8 +279,13 @@ def _create(
                 "INSERT INTO question_details(post_id,operation,options,while_waiting) VALUES(?,?,?,?)",
                 (post_id, *fields),
             )
+        if sessions and target is not None:
+            connection.execute(
+                "INSERT INTO question_subjects(post_id,repo,parent) VALUES(?,?,?)",
+                (post_id, *target),
+            )
         for recipient in recipients:
-            state = _recipient(recipient, parents)
+            state = _recipient(connection, recipient, parents)
             recipient_key = "human" if recipient.id is None else str(recipient.id)
             key = hashlib.sha256(
                 f"board:{post_id}:{recipient_key}".encode()
@@ -257,8 +296,8 @@ def _create(
                     post_id,
                     recipient.id,
                     recipient.name,
-                    recipient.repo,
-                    recipient.parent,
+                    None if sessions else recipient.repo,
+                    None if sessions else recipient.parent,
                 ),
             )
             connection.execute(
@@ -285,7 +324,7 @@ def _create(
     dispatch(env, notifiers if notifiers is not None else {}, post_id=post_id)
     from .display import posted
 
-    return posted(env, _created(env, post_id))
+    return posted(env, _created(env, post_id, project_post))
 
 
 def post(
@@ -299,6 +338,8 @@ def post(
     now: datetime | None = None,
     human: bool = False,
     question_details: Details | None = None,
+    question_parent: int | None = None,
+    project_post: PostProjection = post_view,
 ) -> dict[str, Any]:
     if kind not in {"info", "question", "request"}:
         raise BoardError("invalid board post kind")
@@ -313,6 +354,8 @@ def post(
         now=now,
         human=human,
         question_details=question_details,
+        question_parent=question_parent,
+        project_post=project_post,
     )
 
 
@@ -325,6 +368,7 @@ def reply(
     notifiers: Notifiers | None = None,
     now: datetime | None = None,
     human: bool = False,
+    project_post: PostProjection = post_view,
 ) -> dict[str, Any]:
     return _create(
         env,
@@ -336,6 +380,7 @@ def reply(
         notifiers=notifiers,
         now=now,
         human=human,
+        project_post=project_post,
     )
 
 
@@ -346,6 +391,7 @@ def ask_human(
     operation: str,
     options: str,
     while_waiting: str,
+    question_parent: int | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     return _create(
@@ -360,6 +406,7 @@ def ask_human(
         human=False,
         question_action="ask",
         question_details=Details(operation, options, while_waiting),
+        question_parent=question_parent,
     )
 
 
@@ -385,13 +432,17 @@ def resolve_human(
 
 
 def read(
-    env: Mapping[str, str], post_id: str, *, human: bool = False
+    env: Mapping[str, str],
+    post_id: str,
+    *,
+    human: bool = False,
+    project_post: PostProjection = post_view,
 ) -> dict[str, Any]:
     with as_participant(env, human=human, write=True) as (connection, caller, parents):
         row = post_row(connection, post_id)
         require_participant(connection, row, caller.id)
         _mark_read(connection, post_id, caller.id, timestamp(datetime.now(UTC)))
-        result = {"post": post_view(connection, post_id)}
+        result = {"post": project_post(connection, post_id)}
         public(result, parents, env)
     if human:
         return result

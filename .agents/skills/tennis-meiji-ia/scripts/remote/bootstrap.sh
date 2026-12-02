@@ -13,19 +13,25 @@ repo_url="${TENNIS_MEIJI_IA_REPO_URL:-https://github.com/Motoki0705/tennis-lab.g
 checkout="$root/checkout"
 downloads="$root/cache/downloads"
 job_manifest="$root/cache/job-artifacts.sha256"
+environment_commit="$root/cache/environment-commit"
+environment_inputs="$root/cache/environment-inputs"
 
 # Guard managed paths before creating files or invoking installers.
 [[ "$root" == /* && "$root" != / && "$(realpath -m -- "$root")" == "$root" ]] ||
     fail "root must be an absolute, resolved directory"
 for path in .bootstrap.lock checkout checkout/.git checkout/third_party checkout/third_party/DINO \
     checkout/third_party/dinov3 checkout/outputs checkout/outputs/dino_extension \
-    venv data runs cache cache/{tmp,downloads,config,share,state,uv,huggingface,torch,torch_extensions,triton,cuda,matplotlib,extension-path,job-artifacts.sha256} \
+    venv data runs cache cache/{tmp,downloads,config,share,state,uv,huggingface,torch,torch_extensions,triton,cuda,matplotlib,extension-path,environment-commit,environment-inputs,job-artifacts.sha256} \
     opt opt/{bin,bin/uv,bin/ninja,cuda,python,system,system/bin,uv-tools}; do
     [[ ! -L "$root/$path" ]] || fail "managed path is a symlink: $path"
 done
 mkdir -p -- "$downloads" "$root"/{cache/tmp,opt/bin,data,runs}
 exec {lock_fd}>> "$root/.bootstrap.lock"
 flock -n "$lock_fd" || fail "another bootstrap already holds this root"
+if [[ -e "$environment_commit" ]]; then
+    [[ -f "$environment_commit" && "$(< "$environment_commit")" == "$commit" ]] ||
+        fail "root was bootstrapped for a different commit; use a separate root for $commit"
+fi
 stage="$(mktemp -d "$root/cache/tmp/bootstrap.XXXXXXXX")"
 trap 'rm -rf -- "$stage"' EXIT
 
@@ -60,6 +66,14 @@ checkout_status="$(git --no-optional-locks -C "$checkout" status --porcelain --i
 
 export TENNIS_MEIJI_IA_ROOT="$root"
 remote_scripts="$checkout/.agents/skills/tennis-meiji-ia/scripts/remote"
+[[ -f "$remote_scripts/environment_inputs.py" ]] || fail "use a commit that includes the environment input contract"
+entry=${BASH_SOURCE[0]:-}
+if [[ -z "$entry" || "$(realpath -m -- "$entry")" != "$remote_scripts/bootstrap.sh" ]]; then
+    # stdin and other launchers only obtain the checkout. Run its pinned builder.
+    flock -u "$lock_fd"
+    bash "$remote_scripts/bootstrap.sh" "$commit"
+    exit
+fi
 source "$remote_scripts/env.sh" --bootstrap
 [[ -x "$CC" && -x "$CXX" ]] || fail "RHEL 8 GCC Toolset 11 is required"
 if [[ -e "$job_manifest" ]]; then
@@ -184,5 +198,10 @@ write_text_atomic(checkout.parent / "cache/extension-path", f"{extension}\n")
 PY
 stage_log "record job artifact checksums"
 source "$remote_scripts/env.sh" --record > "$stage/job-artifacts.sha256"
+python3 -Es "$remote_scripts/environment_inputs.py" "$checkout" "$commit" > "$stage/environment-inputs"
+[[ -s "$stage/environment-inputs" ]] || fail "could not record the environment input tree"
+printf '%s\n' "$commit" > "$stage/environment-commit"
+mv -T -- "$stage/environment-commit" "$environment_commit"
+mv -T -- "$stage/environment-inputs" "$environment_inputs"
 mv -T -- "$stage/job-artifacts.sha256" "$job_manifest"
 stage_log "environment ready for $commit"

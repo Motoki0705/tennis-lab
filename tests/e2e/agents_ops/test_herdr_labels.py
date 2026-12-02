@@ -845,13 +845,20 @@ def test_parent_cli_name_and_unread_follow_handoff_and_ended(
         "CODEX_THREAD_ID": "new-parent" if engine == "codex" else "",
     }
     accepted = json.loads(
-        p.cli("handoff", "--accept", "--note-file", p.note(), extra=new_extra).stdout
+        p.cli(
+            "handoff",
+            "--accept",
+            "--note-file",
+            p.note(),
+            "--summary",
+            "受領者の要約",
+            extra=new_extra,
+        ).stdout
     )
     assert accepted["board_sync"]["name"] == name
     pane = labels.read()["panes"]["w1:p2"]
-    # The summary belongs to the parent record, so the successor shows it too.
-    assert pane["display_agent"] == f"{name} · 親の要約"
-    assert pane["tokens"]["tl_topic"] == "親の要約"
+    assert pane["display_agent"] == f"{name} · 受領者の要約"
+    assert pane["tokens"]["tl_topic"] == "受領者の要約"
     assert pane["tokens"]["tl_name"] == name
     assert pane["tokens"]["tl_inbox_label"] == "未読:1"
     inbox = messages.inbox({**p.env, **new_extra}, unread=True)["posts"]
@@ -1132,17 +1139,29 @@ def test_parent_assignment_reuses_saved_summary(
     transition: str,
 ) -> None:
     p, store = parent_env, parent_store
+    receiver = "claude:private-session-a-unique"
     with store.locked():
         store.parents["o/r#1"] = {
-            "session": "claude:private-session-a-unique"
-            if transition == "register"
-            else "claude:old-parent",
+            "session": receiver if transition == "register" else "claude:old-parent",
             "status": "released" if transition == "register" else "handoff_pending",
             "generation": 3,
             "tasks": {},
             "reviews": [],
-            "display_summary": "保存済みの要約",
+            "display_summary": "保存済みの要約"
+            if transition == "register"
+            else "前任の要約",
         }
+        if transition == "accept":
+            key = hashlib.sha256(json.dumps(receiver).encode()).hexdigest()
+            store.write_json(
+                store.directory / "sessions" / f"{key}.json",
+                {
+                    "version": 1,
+                    "mode": "manual",
+                    "display_summary": "保存済みの要約",
+                    "updated_at": "2026-11-30T04:05:06Z",
+                },
+            )
         store.save()
         if version == 2:
             store.migrate()

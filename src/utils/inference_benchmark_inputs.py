@@ -16,6 +16,7 @@ from src.utils.inference_benchmark import BenchmarkProtocol
 __all__ = [
     "PinnedBenchmarkInputs",
     "TimingSchedule",
+    "read_pinned_bytes",
     "read_pinned_json",
     "timed_batch_sha256",
 ]
@@ -24,12 +25,16 @@ _Row = dict[str, Any]
 _Ids = tuple[tuple[str, ...], ...]
 
 
-def read_pinned_json(path: Path, expected_sha256: str) -> Any:
+def read_pinned_bytes(path: Path, expected_sha256: str) -> bytes:
     content = path.read_bytes()
     actual = sha256(content).hexdigest()
     if actual != expected_sha256:
         raise ValueError(f"SHA-256 mismatch at {path}: {actual} != {expected_sha256}")
-    return json.loads(content)
+    return content
+
+
+def read_pinned_json(path: Path, expected_sha256: str) -> Any:
+    return json.loads(read_pinned_bytes(path, expected_sha256))
 
 
 def timed_batch_sha256(batches: _Ids, repetitions: int) -> str:

@@ -61,6 +61,7 @@ def check_summary() -> list[str]:
         base / "Papers/README.md",
         *sorted((base / "docs").rglob("*.md")),
         *sorted((base / "reports").glob("*.md")),
+        *sorted((base / "research").rglob("*.md")),
     ]
     for document in maintained:
         if document.is_file():

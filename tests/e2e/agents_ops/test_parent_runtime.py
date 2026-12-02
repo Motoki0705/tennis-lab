@@ -144,6 +144,8 @@ def test_handoff_rebinds_or_invalidates_owner_runtime(
     cli(
         "handoff",
         "--accept",
+        "--summary",
+        "受領した担当",
         "--note-file",
         env.note(),
         native=new_runtime,

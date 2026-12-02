@@ -195,11 +195,16 @@ def prepare_store(
     inputs: FrozenInputs,
     legacy_index: Path,
     settings: dict[str, Any],
+    *,
+    code_commit: str | None = None,
 ) -> PreparedClip:
     store = ClipStore(root, json_value(source), memory_entries=0)
     identity = {"recipe": RECIPE, "pins": inputs.pins, "adapter_settings": settings}
     ref = store.active(INPUT_NODE)
     if ref is None or ref.execution_key != document_digest(identity):
+        provenance = {"origin": "import", "recipe": RECIPE}
+        if code_commit is not None:
+            provenance["code_commit"] = code_commit
         ref = store.publish(
             INPUT_NODE,
             inputs,
@@ -208,7 +213,7 @@ def prepare_store(
             version=1,
             identity=identity,
             dependencies={},
-            provenance={"origin": "import", "recipe": RECIPE},
+            provenance=provenance,
         )
     return PreparedClip(
         source, store, ref, inputs.pins, inputs.people.sides, legacy_index

@@ -8,6 +8,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import selectors
 import signal
 import subprocess
@@ -30,7 +31,12 @@ from agent_events import (
     parse_json,
 )
 from agent_output import OutputSchema
-from agent_settings import command, resolve, session_contract
+from agent_settings import (
+    RESEARCH_KNOWLEDGE_PROFILE,
+    command,
+    resolve,
+    session_contract,
+)
 from decision_logs.capture import RETRIEVAL_ENV, RUNTIME_ENV  # noqa: E402
 from decision_logs.observations import runtime_record  # noqa: E402
 from opsproc import (
@@ -353,10 +359,10 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
     if previous:
         prior_settings = previous["contract"]["settings"]
         if (
-            agent == prior_settings["agent"] == "codex"
+            agent == prior_settings["agent"]
             and args.profile == prior_settings["profile"]
         ):
-            if args.profile is None:
+            if args.profile is None and agent == "codex":
                 saved_model = prior_settings["selected"]["model"]
                 if not isinstance(saved_model, str) or not saved_model:
                     raise ValueError("saved worker model is missing or invalid")
@@ -391,6 +397,10 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
     )
     home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))).resolve()
     branch = branch_at(cwd, bool(args.task_id))
+    if args.profile == RESEARCH_KNOWLEDGE_PROFILE and (branch is not None or read_dirs):
+        raise ValueError(
+            "research_knowledge requires a non-Git input directory and no --read-dir"
+        )
     if args.branch is not None and args.branch != branch:
         raise ValueError("selected branch differs from the worktree branch")
     contract = {
@@ -414,6 +424,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         if args.mode != "read-only" or (agent, args.profile) not in {
             ("codex", "review"),
             ("codex", "ops_scout"),
+            ("claude", "review"),
             ("claude", "ops_report"),
         }:
             raise ValueError("MCP config requires a read-only review/audit profile")
@@ -619,6 +630,29 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
                 schema_path,
                 mcp_path,
             )
+            if args.profile == RESEARCH_KNOWLEDGE_PROFILE:
+                # Older CLIs can silently ignore an unknown --settings key.
+                try:
+                    version = subprocess.run(
+                        [cmd[0], "--version"],
+                        cwd=cwd,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                        timeout=10,
+                    )
+                except subprocess.SubprocessError as exc:
+                    raise ValueError(
+                        "cannot verify Claude Code version for research_knowledge"
+                    ) from exc
+                match = re.fullmatch(
+                    r"(\d+)\.(\d+)\.(\d+) \(Claude Code\)", version.stdout.strip()
+                )
+                if match is None or tuple(map(int, match.groups())) < (2, 1, 333):
+                    raise ValueError(
+                        "research_knowledge requires Claude Code 2.1.333 or later"
+                    )
             write_json(
                 run_dir / "invocation.json",
                 {

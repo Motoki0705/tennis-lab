@@ -23,6 +23,16 @@ from .storage import (
 )
 
 
+def _with_record_identity(
+    registration: dict[str, Any], record: dict[str, Any]
+) -> dict[str, Any]:
+    return {
+        **registration,
+        "id": record["id"],
+        "admin_identity": record["admin_identity"],
+    }
+
+
 class Cleaner:
     def __init__(
         self,
@@ -61,7 +71,7 @@ class Cleaner:
                 None,
             )
             if previous is not None:
-                row.update(id=previous["id"], admin_identity=previous["admin_identity"])
+                row = _with_record_identity(row, previous)
             key = row["id"]
             if state.records.get(key, {}).get("phase") in {
                 "deleted",
@@ -182,7 +192,10 @@ class Cleaner:
                     "worktree registration disappeared before expiry intent"
                 )
             row.update(
-                live, quarantine=str(quarantine), phase="stopping", decided_at=utc(now)
+                _with_record_identity(live, row),
+                quarantine=str(quarantine),
+                phase="stopping",
+                decided_at=utc(now),
             )
             state.save()
             state.log(row, decided_at=utc(now), phase="intent", deleted=False)

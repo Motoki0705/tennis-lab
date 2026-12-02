@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -25,6 +26,7 @@ from src.tennis_scene.player_identity.sidecars import (
 from src.tennis_scene.player_identity_schema import (
     PLAYER_IDENTITY_STATUSES,
     PlayerIdentityRow,
+    validate_identity_digest,
 )
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
 from src.utils.checksum import dual_sha256
@@ -55,20 +57,28 @@ def _row(position: int, link: PlayerLink) -> PlayerIdentityRow:
 
 
 def write_identity_outputs(directory: Path, result: LinkingResult, config: PlayerIdentityLinkingConfig, *,
-                           base_manifest_sha256: str) -> IdentitySidecarDigests:
+                           base_manifest_sha256: str,
+                           tracking_sha256: str | None = None,
+                           identity_inputs_sha256: str | None = None) -> IdentitySidecarDigests:
+    validate_identity_digest(base_manifest_sha256, location="base_manifest_sha256")
+    provenance: dict[str, str] = {}
+    if tracking_sha256 is not None or identity_inputs_sha256 is not None:
+        validate_identity_digest(tracking_sha256, location="tracking_sha256")
+        validate_identity_digest(identity_inputs_sha256, location="identity_inputs_sha256")
+        assert tracking_sha256 is not None and identity_inputs_sha256 is not None
+        provenance = {
+            "source": "auto_link", "tracking_sha256": tracking_sha256,
+            "identity_inputs_sha256": identity_inputs_sha256,
+        }
     common = {
         "schema_version": 1, "identity_scope": result.gallery.identity_scope,
         "registry_version": result.gallery.registry_version, "registry_ids": list(result.gallery.registry_ids),
     }
     registry_path, links_path, gallery_path = (directory / name for name in (REGISTRY_FILE, LINKS_FILE, GALLERY_FILE))
-    write_json_atomic(registry_path, {"schema": IDENTITY_REGISTRY_SCHEMA, **common})
-    write_json_atomic(gallery_path, result.gallery.document())
+    write_json_atomic(registry_path, {"schema": IDENTITY_REGISTRY_SCHEMA, **common, **provenance})
+    write_json_atomic(gallery_path, {**result.gallery.document(), **provenance})
     registry_digest, gallery_digest = dual_sha256(registry_path), dual_sha256(gallery_path)
-    settings = json_value(config)
-    settings.pop("external_registry")
     window = config.scope_mode == WINDOW_CLUSTERING
-    if not window:
-        settings.update(min_score=config.min_score, min_margin=config.min_margin)
     write_json_atomic(links_path, {
         "schema": PLAYER_IDENTITY_LINKS_SCHEMA, **common,
         "source": "auto_link", "method": f"player_identity_linking/{config.encoder}/{config.scope_mode}",
@@ -76,7 +86,8 @@ def write_identity_outputs(directory: Path, result: LinkingResult, config: Playe
         "identity_registry_sha256": registry_digest, "base_manifest_sha256": base_manifest_sha256,
         "identity_gallery_sha256": gallery_digest,
         "feature_identity": result.gallery.feature_identity, "anchor_clip_id": result.anchor_clip_id,
-        "settings": settings,
+        "settings": identity_link_settings(config),
+        **provenance,
         "decision_scores_sha256": document_digest(result.links),
         "links": [{"clip_id": clip, **_row(p, item)}
                   for clip, decisions in result.links.items() for p, item in enumerate(decisions)],
@@ -84,6 +95,15 @@ def write_identity_outputs(directory: Path, result: LinkingResult, config: Playe
     digests = IdentitySidecarDigests(registry_digest, dual_sha256(links_path), gallery_digest)
     digests.open(directory)
     return digests
+
+
+def identity_link_settings(config: PlayerIdentityLinkingConfig) -> dict[str, Any]:
+    """The complete settings recorded in the standard links document."""
+    settings: dict[str, Any] = json_value(config)
+    settings.pop("external_registry")
+    if config.scope_mode != WINDOW_CLUSTERING:
+        settings.update(min_score=config.min_score, min_margin=config.min_margin)
+    return settings
 
 
 def write_pipeline_identity_outputs(

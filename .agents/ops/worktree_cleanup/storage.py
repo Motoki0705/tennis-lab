@@ -123,26 +123,33 @@ class State:
     def __init__(self, directory: Path, repo: Path) -> None:
         self.directory = directory
         self.path = directory / "worktrees.json"
+        self._repo = str(repo)
         self.data: dict[str, Any] = (
             read_json(self.path)
             if self.path.exists()
             else {
                 "schema_version": 2,
-                "repo": str(repo),
+                "repo": self._repo,
                 "records": {},
             }
         )
+        self._validate(self.data)
+
+    def _validate(self, data: object) -> None:
         if (
-            set(self.data) != {"schema_version", "repo", "records"}
-            or type(self.data["schema_version"]) is not int
-            or self.data["schema_version"] not in {1, 2}
-            or self.data["repo"] != str(repo)
-            or not isinstance(self.data["records"], dict)
+            not isinstance(data, dict)
+            or data.keys() != {"schema_version", "repo", "records"}
+            or type(data["schema_version"]) is not int
+            or data["schema_version"] not in {1, 2}
+            or data["repo"] != self._repo
+            or not isinstance(data["records"], dict)
         ):
             raise CleanupError("unknown, malformed or foreign worktree state")
-        for key, row in self.records.items():
+        for key, row in data["records"].items():
+            error = f"malformed worktree record: {key}"
             if (
                 not isinstance(row, dict)
+                or not isinstance(key, str)
                 or re.fullmatch(r"[0-9a-f]{64}", key) is None
                 or row.get("id") != key
                 or not isinstance(row.get("path"), str)
@@ -155,10 +162,9 @@ class State:
                 )
                 or type(row.get("created_at_ns")) is not int
                 or row["created_at_ns"] < 0
-                or row.get("source") not in {"birth_time", "first_observed"}
-                or row.get("created_at") != utc(row["created_at_ns"])
+                or row.get("source") not in ("birth_time", "first_observed")
                 or row.get("phase")
-                not in {
+                not in (
                     "observed",
                     "stopping",
                     "quarantined",
@@ -167,9 +173,15 @@ class State:
                     "absent",
                     "superseded",
                     "quarantine_conflict",
-                }
+                )
             ):
-                raise CleanupError(f"malformed worktree record: {key}")
+                raise CleanupError(error)
+            try:
+                created_at = utc(row["created_at_ns"])
+            except (OSError, OverflowError, ValueError) as exc:
+                raise CleanupError(error) from exc
+            if row.get("created_at") != created_at:
+                raise CleanupError(error)
 
     @property
     def records(self) -> dict[str, Any]:
@@ -177,6 +189,7 @@ class State:
         return records
 
     def save(self) -> None:
+        self._validate(self.data)
         write_json(self.path, self.data)
 
     def log(self, row: dict[str, Any], **fields: Any) -> None:

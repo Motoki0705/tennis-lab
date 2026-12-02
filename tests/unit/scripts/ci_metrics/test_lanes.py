@@ -64,8 +64,8 @@ DEPENDENCY_CHANGES = {
     "dsh-runtime": ("tools/dsh/runner.py", "tools/dsh/package-lock.json"),
     "agent-skills": (
         ".agents/skills/codex-scheduled-followup/scripts/cli_heartbeat.py",
-        ".agents/skills/research-loop/scripts/lit_search.py",
-        ".github/ISSUE_TEMPLATE/05_research_cycle.md",
+        ".agents/skills/research-session/scripts/lit_search.py",
+        ".github/ISSUE_TEMPLATE/04_research_theme.md",
     ),
     "drive-cli": (".agents/skills/tennis-drive/scripts/drive.py",),
     "synthetic-publication": (
