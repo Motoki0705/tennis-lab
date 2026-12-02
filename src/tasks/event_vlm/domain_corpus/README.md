@@ -42,13 +42,13 @@ HTMLは `main` / `[role=main]`、`article`、`body` の順に選ぶ。出版者�
 
 ## 出典付き教材とN版・M版
 
-`curation_jobs` は収集manifestと選定のSHA-256、確認した原資料グループ、評価資産の一覧を計画JSONから読む。収集版の原文を照合し、標準抽出を再実行する。OCR済み資料は収集時の原文・正規化本文のSHA-256を照合する。定型行を取り除き、保持した章節とsplitを `clean-manifest.json` に固定してから、trainの章節を領域別に渡す。
+`scripts.analysis.curate_domain_corpus` は収集manifestと選定のSHA-256、確認した原資料グループ、評価資産の一覧を計画JSONから読む。収集版の原文を照合し、標準抽出を再実行する。OCR済み資料は収集時の原文・正規化本文のSHA-256を照合する。定型行を取り除き、保持した章節とsplitを `clean-manifest.json` に固定してから、trainの章節を領域別に渡す。
 
 ```bash
-.venv/bin/python -m src.tasks.event_vlm.domain_corpus.curation_jobs prepare --plan "$CORPUS_PLAN"
-.venv/bin/python -m src.tasks.event_vlm.domain_corpus.curation_jobs pilot --plan "$CORPUS_PLAN" --hub-cache "$TENNIS_VLM_HUB_CACHE"
-.venv/bin/python -m src.tasks.event_vlm.domain_corpus.curation_jobs remaining --plan "$CORPUS_PLAN"
-.venv/bin/python -m src.tasks.event_vlm.domain_corpus.curation_jobs release --plan "$CORPUS_PLAN" --hub-cache "$TENNIS_VLM_HUB_CACHE"
+.venv/bin/python -m scripts.analysis.curate_domain_corpus prepare --plan "$CORPUS_PLAN"
+.venv/bin/python -m scripts.analysis.curate_domain_corpus pilot --plan "$CORPUS_PLAN" --hub-cache "$TENNIS_VLM_HUB_CACHE"
+.venv/bin/python -m scripts.analysis.curate_domain_corpus remaining --plan "$CORPUS_PLAN"
+.venv/bin/python -m scripts.analysis.curate_domain_corpus release --plan "$CORPUS_PLAN" --hub-cache "$TENNIS_VLM_HUB_CACHE"
 ```
 
 pilotとremainingは共通ランナーで領域ごとに候補を作り、別のセッションで候補文・知識項目・原文の章節を検査する。pilotの除外率と確認済み知識ID当たりの使用量を計測してからremainingを起動する。長時間処理はローカルジョブとして実行できる。実行記録、審査結果、除外一覧と本文は所有者専用の `.private/<version>/` に保存する。
