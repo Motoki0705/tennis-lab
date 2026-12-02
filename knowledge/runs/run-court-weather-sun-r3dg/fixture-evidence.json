@@ -1,0 +1,117 @@
+{
+  "schema": "court_weather_sun_r3dg_fixture_evidence_v1",
+  "tennis_lab_commit": "d0405bbab0d49c51ed5a8e477a1eb499cf162925",
+  "fork_commit": "d4ac220d4b7fce20d617a5d82c736937e0096a68",
+  "request_sha256": "d7a78cefebd06ab7092115bdd7576e79b4438bbe88cdb0f0997b2cab6cb0f85c",
+  "queue": [
+    {
+      "job_id": "0-8203823813468814225_2026-12-02T01-49-46-531185774Z_2238968_i2710-r3dg-fixture-v1.job",
+      "state": "failed",
+      "exit_code": 1,
+      "tennis_lab_commit": "1184e08724c664c527cb13b02dc8344994895df3",
+      "queue_wall_seconds": 21.409953969,
+      "error": "nvidia-smi was absent from the queue service PATH"
+    },
+    {
+      "job_id": "0-8203811981222991150_2026-12-02T05-06-58-777008849Z_2958464_i2710-r3dg-fixture-v2.job",
+      "state": "done",
+      "queue_wall_seconds": 47.07017567
+    }
+  ],
+  "wall_definition": "Queue log creation through terminal publication",
+  "metrics": {
+    "stage": "fixture",
+    "gaussians": 950,
+    "wall_seconds": 23.192381385997578,
+    "step_wall_seconds": [],
+    "step_cuda_event_seconds": [],
+    "peak_allocated_bytes": 27603456,
+    "peak_reserved_bytes": 44040192,
+    "sampled_peak_device_bytes": 1339817984,
+    "nvidia_smi_start_mib": 148,
+    "nvidia_smi_end_mib": 293,
+    "host_max_rss_bytes": 2089177088,
+    "output_bytes": 2653847,
+    "checkpoint": "fixture-material.pt"
+  },
+  "checks": {
+    "post_and_panel": [
+      {
+        "sign": 1,
+        "expected_m": 1.0,
+        "endpoints_m": [
+          1.065000057220459,
+          1.0700000524520874
+        ],
+        "post_visibility": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0
+          ]
+        ],
+        "panel_visibility": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0
+          ]
+        ]
+      },
+      {
+        "sign": -1,
+        "expected_m": 1.0,
+        "endpoints_m": [
+          1.0750000476837158,
+          1.0700000524520874
+        ],
+        "post_visibility": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0
+          ]
+        ],
+        "panel_visibility": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            1.0
+          ]
+        ]
+      }
+    ],
+    "noncentral_projected_pixel": [
+      54.567649841308594,
+      40.173526763916016
+    ],
+    "brdf_gradient_max": [
+      6.94310074322857e-05,
+      9.607148967916146e-06,
+      5.046000296715647e-05,
+      0.0009312262991443276
+    ],
+    "max_direct_linear_increment": 0.32332223653793335,
+    "chunked_brdf_max_abs_error": 0.0,
+    "same_stage_checkpoint": true,
+    "geometry_sha256": "8a708d1c839814233450ef2ef44c68bb65ca78161a0b625d7a9f2e831f46bca6"
+  },
+  "file_sha256": {
+    "fixture-checks.json": "bdbddb5afee7b3d99e3cf4a1be3f786139dbfd19a3331c5bc0b2cecca3765346",
+    "fixture-metrics.json": "b2f14af43cf91359746b423c4443e5f55551e953936daa8bc977e7f958acb226",
+    "fixture-linear.npz": "bd9d73a494b966f5add27b318d5fdb58036538c3cb84235de01d3497943d52c6",
+    "fixture-material.pt": "9e87a49177d4aebfc166c5ed9ab26b38b1a85a455bf36983ccf068837329c4d1"
+  }
+}

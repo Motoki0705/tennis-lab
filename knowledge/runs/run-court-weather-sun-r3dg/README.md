@@ -58,6 +58,7 @@ Prepare requests from the read-only sun and foundation output roots. Set `SUN` t
 
 ```bash
 export PYTHONPATH=knowledge/runs/run-court-weather-sun-r3dg:knowledge/runs/run-court-weather-sun-scene:.
+export PYTHONDONTWRITEBYTECODE=1
 .venv/bin/python knowledge/runs/run-court-weather-sun-r3dg/prepare_run.py \
   --output "$vendor/requests/fixture.json" fixture
 .venv/bin/python knowledge/runs/run-court-weather-sun-r3dg/prepare_run.py \
@@ -75,10 +76,13 @@ Measure geometry, visibility and material in independent jobs using the full req
 | Stage | Seconds per step or stage | Peak VRAM | Disk |
 |---|---:|---:|---:|
 | Analytic fixture attempt 1 | 21.4 s queue wall, stopped before rendering | No nvidia-smi samples | 41 bytes |
-| B00 geometry and 64-direction bake | Pending fixture | Pending | Pending |
-| B00 material fitting and 4 render views | Pending fixture | Pending | Pending |
+| Analytic fixture attempt 2 | 23.19 s stage, 47.07 s queue wall | 26.32/42.00 MiB Torch allocated/reserved, 293 MiB nvidia-smi, 1.248 GiB CUDA device total used | 2,653,847 bytes |
+| B00 geometry and 64-direction bake | Pending B00 smoke | Pending | Pending |
+| B00 material fitting and 4 render views | Pending B00 smoke | Pending | Pending |
 
-The first fixture queue job `0-8203823813468814225_2026-12-02T01-49-46-531185774Z_2238968_i2710-r3dg-fixture-v1.job` ran against tennis-lab `1184e08724c664c527cb13b02dc8344994895df3`. Its queue log records exit 1 during VRAM initialization because the service PATH omitted the WSL driver binary `nvidia-smi`. The 21.4 s charge runs from queue log creation to terminal publication. The next attempt uses the explicit WSL binary directory.
+The first fixture queue job `0-8203823813468814225_2026-12-02T01-49-46-531185774Z_2238968_i2710-r3dg-fixture-v1.job` ran against tennis-lab `1184e08724c664c527cb13b02dc8344994895df3`. Its queue log records exit 1 during VRAM initialization because the service PATH omitted the WSL driver binary `nvidia-smi`. The 21.4 s charge runs from queue log creation to terminal publication. The retry used the explicit WSL binary directory and finished. Across both jobs S2 occupied 68.48 s (0.0190 GPU hours). See [fixture evidence](fixture-evidence.json) for both job IDs and output hashes.
+
+The 96×74 fixture used 950 Gaussians. A one-metre post under 45° light has an ideal one-metre shadow. The finite-width Gaussian post put the thresholded endpoints at 1.065–1.075 m and reversed their direction with the sun. Both disk samples returned 0 behind each occluder and 1 for the lit probes. The off-centre camera projected to (54.567650, 40.173527) px. Chunked and unchunked BRDF images had zero maximum absolute difference and their gradients matched the fixture tolerance. Material resume matched the uninterrupted step and preserved the frozen geometry hash. The maximum linear RGB increment from the disk was 0.323322. Peak host RSS was 1.946 GiB. The two GPU memory APIs measure different scopes under WSL and both readings are retained.
 
 For a production preparation, split geometry and material training at measured checkpoint intervals with each queue job below one hour. Bake geometry visibility once. Reuse caches across views and irradiance levels. Start that preparation only if the measured estimate including all trials, the 32-view QA and 1,024 planned images fits S2's 1.5 GPU-hour share. Keep the 13 GiB total GPU limit. The run's current scope ends with 32-view QA and decision evidence. Production image generation belongs to the integration step.
 
