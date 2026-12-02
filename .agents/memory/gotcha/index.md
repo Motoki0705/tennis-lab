@@ -13,6 +13,7 @@
 - [codex-scheduled-followupのtimerは登録時のcli_heartbeat.pyを絶対パスで参照する](codex-followup-timer-script-path.md)
 - [注釈workerは途中終了条件が曖昧だとレビューを早く打ち切ることがある](codex-worker-defers-without-numeric-budget.md)
 - [アイドル中のColab VMが回収され、取得済みの入力が消えた](colab-idle-vm-reclaimed.md)
+- [create-childは子specの依存関係節にある#番号を先行子として検査する](create-child-dependency-section-numbers.md)
 - [.gitignore の汎用パターン（lib/, runs/, *.json）が新しいディレクトリを黙って無視する](gitignore-generic-rules-hide-new-paths.md)
 - [記録専用PRの比較を更新するときは、開き直しでなくmainを取り込む](knowledge-pr-stale-test-merge.md)
 - [NHTのsubmodule checkoutが古いと学習・描画で古いコードを使うことがある](main-submodule-checkout-lags-pointer.md)

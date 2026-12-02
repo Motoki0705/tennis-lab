@@ -42,6 +42,7 @@
 - codex-followupのtimerは作成時のスクリプトを絶対パスで参照する。timerが動いている間はそのcheckoutの変更や削除に注意する。
 - Codex注釈workerに曖昧な途中終了条件を渡すと短時間で止まった例がある。作業範囲・時間上限・終了条件を具体化する。
 - Colabでは修正待ち約1.4時間で割当が消え、VMに取得していた入力を取り直した例がある。
+- create-childは子specの「依存関係」節の#番号を先行子とみなす。既存の子でない番号（他親のissueなど）があると拒否されるので、その節には番号を書かない。
 - 汎用のignore規則で新しいlib・runs・JSONが一括stageから抜けることがある。git check-ignoreで確認する。
 - 記録専用PRを開き直しても同じbaseのtest merge SHAがずれる場合がある。比較の修復が必要ならmainを取り込み、新HEADで実行証拠を更新する。
 - NHTのgitlinkと実checkoutのずれは実行版に影響する。submodule内の未追跡設定を整理する前にsceneの参照を確かめる。
