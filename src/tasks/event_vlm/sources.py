@@ -291,18 +291,19 @@ def _read_v4_clip(root: Path, row: Mapping[str, Any], split: Split) -> V4Clip:
     )
 
 
-def read_v4(root: Path) -> tuple[MeijiBenchmark, tuple[V4Clip, ...]]:
+def read_v4(
+    root: Path, *, split: Split | None = None
+) -> tuple[MeijiBenchmark, tuple[V4Clip, ...]]:
     benchmark = MeijiBenchmark.load(root.resolve(), V4_MANIFEST_SHA256)
     splits: dict[str, Split] = {
-        clip_id: split
-        for split in get_args(Split)
-        for clip_id in benchmark.splits[split]
+        clip_id: role for role in get_args(Split) for clip_id in benchmark.splits[role]
     }
     clips = tuple(
         _read_v4_clip(benchmark.root, row, splits[clip_id])
         for clip_id, row in sorted(benchmark.clips.items())
+        if split is None or splits[clip_id] == split
     )
     require_disjoint_splits(span for clip in clips for span in clip.source_spans)
-    if sum(len(clip.events) for clip in clips) != 620:
+    if split is None and sum(len(clip.events) for clip in clips) != 620:
         raise ValueError("V4 must supply all 620 adopted events")
     return benchmark, clips

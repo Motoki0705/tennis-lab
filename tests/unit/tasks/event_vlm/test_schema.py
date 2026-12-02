@@ -14,6 +14,7 @@ from src.tasks.event_vlm.inputs import (
 from src.tasks.event_vlm.schema import (
     Asset,
     Candidate,
+    ExcludedContact,
     FrameClock,
     GroundTruth,
     Observation,
@@ -199,8 +200,8 @@ def test_window_derivation_anchors_the_target_and_bounds_context() -> None:
         (None, None),
         ("order", "Temporal order"),
         ("clock", "outside its declared input"),
-        ("aux_evidence", "evidence visible"),
-        ("val", "train audit"),
+        ("aux_observation", "observations, temporal order and evidence"),
+        ("val", "requires the train split"),
     ],
 )
 def test_teacher_bound_to_the_shared_input_and_split(
@@ -230,10 +231,12 @@ def test_teacher_bound_to_the_shared_input_and_split(
         ),
         Observation(
             observation_id="swing",
-            relative_frame=1,
-            relative_time_s=float(Fraction(1_001, 60_000)),
+            relative_frame=1 if issue == "aux_observation" else 0,
+            relative_time_s=float(Fraction(1_001, 60_000))
+            if issue == "aux_observation"
+            else 0.0,
             camera_id="cam1",
-            context="teacher_only",
+            context="teacher_only" if issue == "aux_observation" else "shared",
             text="The racket continues below shoulder level.",
         ),
     )
@@ -249,7 +252,7 @@ def test_teacher_bound_to_the_shared_input_and_split(
             temporal_order=("swing", "baseline")
             if issue == "order"
             else ("baseline", "swing"),
-            evidence=("swing",) if issue == "aux_evidence" else ("baseline",),
+            evidence=("baseline",),
             teacher_model="teacher",
             teacher_model_version="example-revision",
             prompt_sha256=DIGEST,
@@ -266,4 +269,138 @@ def test_teacher_bound_to_the_shared_input_and_split(
         )
         restored = Teacher.model_validate_json(teacher.model_dump_json())
         assert restored == teacher
+        if issue == "aux_observation":
+            validate_teacher(restored, candidate, shared, extra)
         validate_teacher(restored, candidate, shared, extra, for_training=True)
+
+
+@pytest.mark.parametrize(
+    ("case", "message"),
+    [
+        ("confirmed_serve_no_event", "agree with the candidate GT"),
+        ("uncertain_volley_resolved", "Uncertain GT requires an unresolved teacher"),
+        ("outside_point_bounce_no_event", "requires confirmed GT or a covered FP"),
+        ("other_kind_near_exclusion", "requires confirmed GT or a covered FP"),
+        ("covered_fp_no_event", None),
+    ],
+)
+def test_training_teacher_requires_a_label_consistent_with_contact_evidence(
+    case: str, message: str | None
+) -> None:
+    original, window = _candidate_and_window()
+    teacher_label = {"status": "no_event", "kind": None, "subtype": None}
+    extra_fields: dict[str, object] = {}
+    if case == "confirmed_serve_no_event":
+        clip, frame, token = "clip_000", 132, "oracle_gt/e001"
+        label_data = ("e001", "shot", "serve_overhead", "certain")
+    elif case == "uncertain_volley_resolved":
+        clip, frame, token = "clip_067", 421, "oracle_gt/e008"
+        label_data = ("e008", "shot", "volley_forehand", "uncertain")
+        teacher_label = {
+            "status": "resolved",
+            "kind": "shot",
+            "subtype": "volley_forehand",
+        }
+    elif case == "outside_point_bounce_no_event":
+        clip, frame, token = "clip_000", 348, "upstream_pred/348-bounce"
+        label_data = None
+        extra_fields = {
+            "ignored_reason": "excluded_v4_contact",
+            "excluded_event_id": "e008",
+            "nearby_excluded_contacts": (
+                ExcludedContact(event_id="e008", original_frame=349, old_kind="bounce"),
+            ),
+        }
+    else:
+        clip, frame, token = "clip_011", 1078, "upstream_pred/1078-shot"
+        label_data = None
+        if case == "other_kind_near_exclusion":
+            extra_fields["nearby_excluded_contacts"] = (
+                ExcludedContact(event_id="e028", original_frame=1077, old_kind="net"),
+            )
+    clip_id = f"video_000/{clip}"
+    candidate_id = f"{clip_id}/{token}"
+    source_clock = window.camera_views[0].source_clock
+    payload = {
+        **original.model_dump(),
+        "clip_id": clip_id,
+        "candidate_id": candidate_id,
+        "original_frame": frame,
+        "camera_views": (
+            TargetView(
+                camera_id="cam1",
+                pts=source_clock.pts(frame),
+                time_base=source_clock.time_base,
+            ),
+        ),
+        "annotation_coverage": True,
+    }
+    if label_data is not None:
+        event_id, kind, subtype, status = label_data
+        payload["ground_truth"] = GroundTruth(
+            event_id=event_id,
+            original_frame=frame,
+            kind=kind,
+            subtype=subtype,
+            annotation_status=status,
+        )
+    else:
+        payload.update(
+            source="upstream_pred",
+            ground_truth=None,
+            score_clip_outcome="fp",
+            upstream=UpstreamPeak(kind=token.split("-")[1], coverage=True, score=0.8),
+            match="unscored" if "ignored_reason" in extra_fields else "fp",
+            **extra_fields,
+        )
+    candidate = Candidate.model_validate(payload)
+    window = window.model_copy(
+        update={
+            "clip_id": clip_id,
+            "candidate_id": candidate_id,
+            "target_frame": frame,
+            "source_start": frame,
+            "source_stop": frame + 1,
+            "clip_frames": frame + 2,
+        }
+    )
+    shared = derive_input(
+        window,
+        InputSettings(
+            before_s=0.0, after_s=0.0, sample_fps=(8, 1), camera_ids=("cam1",)
+        ),
+    )
+    teacher = Teacher.model_validate(
+        {
+            **teacher_label,
+            "rationale": "An audited interpretation of the target.",
+            "candidate_id": candidate_id,
+            "split": "train",
+            "prompt_sha256": DIGEST,
+            "input_sha256": shared.sha256,
+            "teacher_model": "teacher",
+            "teacher_model_version": "v1",
+            "generated_at": datetime(2026, 1, 1, tzinfo=UTC),
+            "input_tokens": 30,
+            "output_tokens": 10,
+            "elapsed_s": 1.0,
+            "label_source": candidate.source,
+            "label_conditioned": True,
+            "audit_status": "accepted",
+            "audit_reason": "Audited sample",
+            "observations": (
+                Observation(
+                    observation_id="target",
+                    relative_frame=0,
+                    relative_time_s=0.0,
+                    camera_id="cam1",
+                    text="The target frame is visible.",
+                ),
+            ),
+            "temporal_order": ("target",),
+            "evidence": ("target",),
+        }
+    )
+    validate_teacher(teacher, candidate, shared)
+    with pytest.raises(ValueError, match=message) if message else nullcontext():
+        validate_teacher(teacher, candidate, shared, for_training=True)

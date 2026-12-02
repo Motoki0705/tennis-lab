@@ -30,6 +30,7 @@ from src.tasks.event_vlm.schema import (
     Teacher,
     Window,
     WindowView,
+    require_training_split,
 )
 from src.tasks.event_vlm.sources import within
 from src.utils.data.verification import file_version
@@ -200,17 +201,43 @@ def validate_teacher(
             raise ValueError(
                 f"Observation is outside its declared input: {observation.observation_id}"
             )
-    if for_training and (
-        candidate.split != "train"
-        or teacher.audit_status != "accepted"
-        or any(
-            o.context == "teacher_only" and o.observation_id in teacher.evidence
-            for o in teacher.observations
-        )
+    if for_training:
+        require_training_split(candidate.split)
+        if teacher.audit_status != "accepted":
+            raise ValueError("SFT requires an accepted audit")
+        if any(o.context == "teacher_only" for o in teacher.observations):
+            raise ValueError(
+                "SFT observations, temporal order and evidence must use shared input"
+            )
+        _validate_training_decision(teacher, candidate)
+
+
+def _validate_training_decision(teacher: Teacher, candidate: Candidate) -> None:
+    if teacher.status == "unresolved":
+        return
+    truth = candidate.ground_truth
+    if truth is not None:
+        if truth.annotation_status == "uncertain":
+            raise ValueError("Uncertain GT requires an unresolved teacher")
+        if candidate.match == "timing_shift":
+            raise ValueError("A timing-shifted contact requires an unresolved teacher")
+        if (teacher.kind, teacher.subtype) != (truth.kind, truth.subtype):
+            raise ValueError(
+                "SFT teacher kind/subtype must agree with the candidate GT"
+            )
+        return
+    if (
+        teacher.status == "no_event"
+        and candidate.match == "fp"
+        and candidate.score_clip_outcome == "fp"
+        and candidate.annotation_coverage is True
+        and not candidate.nearby_gt_event_ids
+        and not candidate.nearby_excluded_contacts
     ):
-        raise ValueError(
-            "SFT requires a train audit and evidence visible in the shared input"
-        )
+        return
+    raise ValueError(
+        "SFT requires confirmed GT or a covered FP without nearby annotations"
+    )
 
 
 def validate_prediction(
@@ -265,7 +292,8 @@ def iter_model_frames(
 def render_frame_sheets(
     plan: InputPlan, dataset: Path, output: Path
 ) -> tuple[Asset, ...]:
-    """Write PNG pages from the exact RGB frames exposed by iter_model_frames."""
+    """Write train PNG pages from the exact RGB frames exposed by iter_model_frames."""
+    require_training_split(plan.window.split)
     if output.exists():
         raise FileExistsError(output)
     font = ImageFont.load_default()

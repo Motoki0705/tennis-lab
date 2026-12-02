@@ -2,7 +2,12 @@ from pathlib import Path
 
 import pytest
 
+from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm import __main__ as cli
+from src.tasks.event_vlm.dataset import DATASET_SCHEMA, find_window
+from src.tasks.event_vlm.inputs import InputSettings, derive_input, render_frame_sheets
+from src.tasks.event_vlm.schema import Asset, FrameClock, Split, Window, WindowView
+from src.utils.io import write_json_atomic
 
 
 def test_generate_resolves_project_relative_paths_before_dispatch(
@@ -90,3 +95,77 @@ def test_replay_validates_archived_inputs_before_dispatch(
     archived.mkdir()
     cli.main(args)
     assert calls == [(prepared, checkpoint, archived, output)]
+
+
+@pytest.mark.parametrize("split", ["val", "test"])
+def test_teacher_sheet_rejects_held_out_windows_before_decoding(
+    tmp_path: Path, split: Split
+) -> None:
+    candidate_id = "video_000/clip_043/upstream_pred/242-shot"
+    clock = FrameClock(time_base=(1, 60_000), first_pts=0, pts_step=1001)
+    media = Asset(path="cam0.mp4", sha256="a" * 64)
+    window = Window(
+        candidate_id=candidate_id,
+        clip_id="video_000/clip_043",
+        split=split,
+        original_fps=(60_000, 1001),
+        clip_frames=300,
+        source_start=220,
+        source_stop=260,
+        target_frame=242,
+        camera_views=(
+            WindowView(
+                camera_id="cam0",
+                source=media,
+                video=media,
+                source_clock=clock,
+                window_clock=clock,
+                size=(1920, 1080),
+            ),
+        ),
+    )
+    windows = tmp_path / "windows.jsonl"
+    windows.write_text(window.model_dump_json() + "\n", encoding="utf-8")
+    manifest = tmp_path / "manifest.json"
+    write_json_atomic(
+        manifest,
+        {
+            "schema_version": DATASET_SCHEMA,
+            "records": [{"path": windows.name, "sha256": sha256_file(windows)}],
+        },
+    )
+    pin = sha256_file(manifest)
+    output = tmp_path / "output"
+    with pytest.raises(ValueError, match=f"requires the train split, received {split}"):
+        cli.main(
+            [
+                "sheet",
+                "--dataset",
+                str(tmp_path),
+                "--manifest-sha256",
+                pin,
+                "--candidate-id",
+                candidate_id,
+                "--view",
+                "cam0",
+                "--before-s",
+                "0",
+                "--after-s",
+                "0",
+                "--fps",
+                "8",
+                "--output",
+                str(output),
+            ]
+        )
+    evaluation_window = find_window(tmp_path, pin, candidate_id, for_training=False)
+    assert evaluation_window == window
+    plan = derive_input(
+        evaluation_window,
+        InputSettings(
+            before_s=0.0, after_s=0.0, sample_fps=(8, 1), camera_ids=("cam0",)
+        ),
+    )
+    with pytest.raises(ValueError, match=f"requires the train split, received {split}"):
+        render_frame_sheets(plan, tmp_path, output)
+    assert not output.exists()

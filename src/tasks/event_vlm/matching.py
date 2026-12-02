@@ -2,24 +2,30 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, cast, get_args
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import linear_sum_assignment
 
 from src.tasks.ball_refiner_3d.events import EVENT_CLASSES
-from src.tasks.ball_refiner_3d.inference.segmentation import pick_class_event_frames
-from src.tasks.ball_refiner_3d.post_training.labels import MATCH_TOLERANCE, Annotations
+from src.tasks.ball_refiner_3d.post_training.labels import (
+    MATCH_TOLERANCE,
+    Annotations,
+    Event,
+)
+from src.tasks.ball_refiner_3d.post_training.scoring import score_clip
 from src.tasks.event_vlm.schema import (
     DIAGNOSTIC_TOLERANCE,
+    ExcludedContact,
     GroundTruth,
     IgnoredReason,
     Outcome,
+    ScoreClipOutcome,
 )
-from src.utils.physics.ball.events import match_event_pairs
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,10 +33,13 @@ class PeakMatch:
     frame: int
     kind: str
     score: float
+    score_clip_outcome: ScoreClipOutcome
     outcome: Outcome = "fp"
     label: GroundTruth | None = None
     ignored_reason: IgnoredReason | None = None
     excluded_event_id: str | None = None
+    nearby_gt_event_ids: tuple[str, ...] = ()
+    nearby_excluded_contacts: tuple[ExcludedContact, ...] = ()
 
 
 def _diagnose(
@@ -69,102 +78,125 @@ def _diagnose(
     return used
 
 
-def _unscored(
-    frame: int,
-    channel: int,
-    coverage: NDArray[np.bool_],
-    uncertain: NDArray[np.bool_],
-    excluded: Sequence[Mapping[str, Any]],
-) -> tuple[IgnoredReason | None, str | None]:
-    near = min(
-        (e for e in excluded if abs(e["frame"] - frame) <= MATCH_TOLERANCE),
-        key=lambda e: (abs(e["frame"] - frame), e["frame"], e["id"]),
-        default=None,
-    )
-    if near is not None:
-        return "excluded_v4_contact", near["id"]
-    if not coverage[frame]:
-        return "outside_coverage", None
-    if uncertain[frame, channel]:
-        return "near_uncertain", None
-    return None, None
-
-
 def match_clip(
     probability: NDArray[np.float32],
     labels: Sequence[GroundTruth],
     coverage: NDArray[np.bool_],
     excluded: Sequence[Mapping[str, Any]],
+    *,
+    fps: float,
 ) -> tuple[list[PeakMatch], tuple[GroundTruth, ...]]:
-    """Return one record per peak and a separate list of every unmatched positive."""
-    if probability.shape != (len(coverage), len(EVENT_CLASSES)):
-        raise ValueError("Scores and annotation coverage must use the same clip grid")
-    # Use the existing uncertain and unknown-frame masks on the V4 vocabulary.
-    uncertain = Annotations.from_document(
-        {
-            "frames": len(coverage),
-            "unlabelable": [],
-            "events": [
-                {
-                    "frame": e.original_frame,
-                    "kind": e.kind,
-                    "status": e.annotation_status,
-                }
-                for e in labels
-            ],
-        }
-    ).ignored_near_uncertain()
+    """Record the original score first, then diagnose eligible unmatched peaks."""
     labels = tuple(sorted(labels, key=lambda e: (e.original_frame, e.event_id)))
-    positives = tuple(
-        e
-        for e in labels
-        if e.annotation_status != "uncertain" and e.kind in EVENT_CLASSES
+    by_key = {(event.kind, event.original_frame): event for event in labels}
+    annotations = Annotations(
+        tuple(
+            Event(
+                e.original_frame,
+                e.kind,
+                e.annotation_status,
+                e.old_in_point is not False,
+                e.subtype,
+            )
+            for e in labels
+            if e.kind in EVENT_CLASSES
+        ),
+        coverage,
+        tuple(e.original_frame for e in labels if e.kind == "unknown"),
     )
-    matches = []
-    found: set[str] = set()
-    peaks = pick_class_event_frames(probability)
-    for channel, (kind, proposed) in enumerate(peaks.items()):
-        by_frame = {e.original_frame: e for e in positives if e.kind == kind}
-        pairs = match_event_pairs(
-            proposed, np.asarray(list(by_frame), dtype=np.int64), MATCH_TOLERANCE
+    excluded_contacts = tuple(
+        ExcludedContact(
+            event_id=e["id"], original_frame=e["frame"], old_kind=e["old_kind"]
         )
-        by_peak = {int(peak): by_frame[int(frame)] for peak, frame in pairs}
-        used = tuple(by_peak.values())
-        found.update(label.event_id for label in used)
-        for value in proposed:
-            frame = int(value)
-            peak = PeakMatch(frame, kind, float(probability[frame, channel]))
-            if frame in by_peak:
-                matches.append(replace(peak, outcome="tp", label=by_peak[frame]))
-                continue
-            reason, excluded_id = _unscored(
-                frame, channel, coverage, uncertain, excluded
+        for e in excluded
+    )
+    matches: list[PeakMatch] = []
+    missed: list[GroundTruth] = []
+    matched_by_kind: dict[str, list[GroundTruth]] = defaultdict(list)
+    for decision in score_clip(probability, annotations, fps):
+        label = (
+            None
+            if decision.label is None
+            else by_key[decision.kind, decision.label["frame"]]
+        )
+        frame = decision.prediction_frame
+        if frame is None:
+            if decision.outcome == "fn" and label is not None:
+                missed.append(label)
+            continue
+        if decision.probability is None or decision.outcome not in get_args(
+            ScoreClipOutcome
+        ):
+            raise ValueError(f"Unexpected score_clip prediction outcome: {decision}")
+        baseline = cast(ScoreClipOutcome, decision.outcome)
+        nearby = tuple(
+            sorted(
+                (
+                    e
+                    for e in excluded_contacts
+                    if abs(e.original_frame - frame) <= MATCH_TOLERANCE
+                ),
+                key=lambda e: (
+                    abs(e.original_frame - frame),
+                    e.original_frame,
+                    e.event_id,
+                ),
             )
-            if reason is not None:
-                matches.append(
-                    replace(
-                        peak,
-                        outcome="unscored",
-                        ignored_reason=reason,
-                        excluded_event_id=excluded_id,
-                    )
-                )
-                continue
-            duplicate = min(
-                (e for e in used if abs(e.original_frame - frame) <= MATCH_TOLERANCE),
-                key=lambda e: (abs(e.original_frame - frame), e.original_frame),
-                default=None,
-            )
-            matches.append(
-                peak
-                if duplicate is None
-                else replace(peak, outcome="duplicate", label=duplicate)
-            )
-    missed = tuple(label for label in positives if label.event_id not in found)
+        )
+        peak = PeakMatch(
+            frame,
+            decision.kind,
+            decision.probability,
+            baseline,
+            label=label,
+            nearby_gt_event_ids=tuple(
+                e.event_id
+                for e in labels
+                if abs(e.original_frame - frame) <= MATCH_TOLERANCE
+            ),
+            nearby_excluded_contacts=nearby,
+        )
+        if baseline == "tp":
+            assert label is not None
+            matched_by_kind[decision.kind].append(label)
+            peak = replace(peak, outcome="tp")
+        elif baseline in ("outside_coverage", "near_uncertain"):
+            peak = replace(peak, outcome="unscored", ignored_reason=baseline)
+        matches.append(peak)
+
+    for i, peak in enumerate(matches):
+        if peak.outcome != "fp":
+            continue
+        duplicate = min(
+            (
+                e
+                for e in matched_by_kind[peak.kind]
+                if abs(e.original_frame - peak.frame) <= MATCH_TOLERANCE
+            ),
+            key=lambda e: (abs(e.original_frame - peak.frame), e.original_frame),
+            default=None,
+        )
+        if duplicate is not None:
+            matches[i] = replace(peak, outcome="duplicate", label=duplicate)
+
+    missed.sort(key=lambda e: (e.original_frame, e.event_id))
     used_by_wrong_kind = _diagnose(matches, missed, "misclassified")
     _diagnose(
         matches,
         [e for e in missed if e.event_id not in used_by_wrong_kind],
         "timing_shift",
     )
-    return sorted(matches, key=lambda peak: (peak.frame, peak.kind)), missed
+    for i, peak in enumerate(matches):
+        if peak.outcome != "fp":
+            continue
+        contact = next(
+            (e for e in peak.nearby_excluded_contacts if e.old_kind == peak.kind), None
+        )
+        if contact is not None:
+            matches[i] = replace(
+                peak,
+                outcome="unscored",
+                ignored_reason="excluded_v4_contact",
+                excluded_event_id=contact.event_id,
+            )
+    return sorted(matches, key=lambda peak: (peak.frame, peak.kind)), tuple(missed)

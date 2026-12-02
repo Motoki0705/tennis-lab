@@ -29,6 +29,7 @@ Split = Literal["train", "val", "test"]
 Source = Literal["oracle_gt", "upstream_pred", "web_annotation"]
 Outcome = Literal["tp", "misclassified", "fp", "duplicate", "timing_shift", "unscored"]
 IgnoredReason = Literal["outside_coverage", "near_uncertain", "excluded_v4_contact"]
+ScoreClipOutcome = Literal["tp", "fp", "outside_coverage", "near_uncertain"]
 ContactStatus = Literal["resolved", "unresolved", "no_event"]
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 Nonempty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -48,6 +49,11 @@ _SUBTYPES = {
 def check_contact(kind: str, subtype: str) -> None:
     if subtype not in _SUBTYPES.get(kind, ()):
         raise ValueError(f"Illegal contact kind/subtype: {kind}/{subtype}")
+
+
+def require_training_split(split: Split) -> None:
+    if split != "train":
+        raise ValueError(f"Training input requires the train split, received {split}")
 
 
 class Record(BaseModel):
@@ -126,6 +132,19 @@ class UpstreamPeak(Record):
         return kind
 
 
+class ExcludedContact(Record):
+    event_id: Nonempty
+    original_frame: NonNegativeInt
+    old_kind: Nonempty
+
+    @field_validator("old_kind")
+    @classmethod
+    def source_class(cls, kind: str) -> str:
+        if kind not in _SUBTYPES:
+            raise ValueError(f"Illegal excluded contact kind: {kind}")
+        return kind
+
+
 class Candidate(Record):
     schema_version: Literal["event_vlm.candidate.v1"] = "event_vlm.candidate.v1"
     clip_id: Nonempty
@@ -139,8 +158,11 @@ class Candidate(Record):
     upstream: UpstreamPeak | None = None
     ground_truth: GroundTruth | None = None
     match: Outcome | None = None
+    score_clip_outcome: ScoreClipOutcome | None = None
     ignored_reason: IgnoredReason | None = None
     excluded_event_id: Nonempty | None = None
+    nearby_gt_event_ids: tuple[Nonempty, ...] = ()
+    nearby_excluded_contacts: tuple[ExcludedContact, ...] = ()
 
     @model_validator(mode="after")
     def check_source(self) -> Self:
@@ -153,6 +175,9 @@ class Candidate(Record):
             if (
                 self.upstream is not None
                 or self.match is not None
+                or self.score_clip_outcome is not None
+                or self.nearby_gt_event_ids
+                or self.nearby_excluded_contacts
                 or truth is None
                 or truth.original_frame != self.original_frame
             ):
@@ -197,7 +222,29 @@ class Candidate(Record):
             self.ignored_reason == "excluded_v4_contact"
         ):
             raise ValueError("An excluded contact must reference its annotation ID")
+        if self.score_clip_outcome is not None and self.upstream is not None:
+            self._check_score_clip_outcome(self.upstream.kind)
         return self
+
+    def _check_score_clip_outcome(self, kind: str) -> None:
+        if self.match == "tp":
+            expected = "tp"
+        elif self.ignored_reason in ("outside_coverage", "near_uncertain"):
+            expected = self.ignored_reason
+        else:
+            expected = "fp"
+        if self.score_clip_outcome != expected:
+            raise ValueError("V4 disposition disagrees with the score_clip outcome")
+        if self.excluded_event_id is not None and not any(
+            e.event_id == self.excluded_event_id and e.old_kind == kind
+            for e in self.nearby_excluded_contacts
+        ):
+            raise ValueError("V4 exclusion requires a nearby contact of the same kind")
+        if any(
+            abs(e.original_frame - self.original_frame) > MATCH_TOLERANCE
+            for e in self.nearby_excluded_contacts
+        ):
+            raise ValueError("Excluded contact falls outside the nearby frame range")
 
 
 class WindowView(Record):

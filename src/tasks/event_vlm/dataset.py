@@ -33,6 +33,7 @@ from src.tasks.event_vlm.schema import (
     Split,
     UpstreamPeak,
     Window,
+    require_training_split,
 )
 from src.tasks.event_vlm.sources import (
     V4_FPS,
@@ -102,7 +103,11 @@ def _make_clip(
         fps=V4_FPS[0] / V4_FPS[1],
     )
     peaks, missed = match_clip(
-        probability, clip.events, clip.coverage, clip.evidence["excluded_events"]
+        probability,
+        clip.events,
+        clip.coverage,
+        clip.evidence["excluded_events"],
+        fps=V4_FPS[0] / V4_FPS[1],
     )
     upstream = tuple(
         Candidate(
@@ -117,8 +122,11 @@ def _make_clip(
             upstream=UpstreamPeak(kind=peak.kind, score=peak.score, coverage=True),
             ground_truth=peak.label,
             match=peak.outcome,
+            score_clip_outcome=peak.score_clip_outcome,
             ignored_reason=peak.ignored_reason,
             excluded_event_id=peak.excluded_event_id,
+            nearby_gt_event_ids=peak.nearby_gt_event_ids,
+            nearby_excluded_contacts=peak.nearby_excluded_contacts,
         )
         for peak in peaks
     )
@@ -181,7 +189,9 @@ def _matching_report(
         for candidate in item.candidates:
             if candidate.match is not None:
                 assert candidate.upstream is not None
+                assert candidate.score_clip_outcome is not None
                 totals[candidate.match] += 1
+                totals[f"score_clip_{candidate.score_clip_outcome}"] += 1
                 if candidate.ignored_reason is not None:
                     totals[candidate.ignored_reason] += 1
                 decisions.append(
@@ -192,9 +202,15 @@ def _matching_report(
                         "frame": candidate.original_frame,
                         "upstream": candidate.upstream.model_dump(mode="json"),
                         "outcome": candidate.match,
+                        "score_clip_outcome": candidate.score_clip_outcome,
                         "ignored_reason": candidate.ignored_reason,
                         "annotation_coverage": candidate.annotation_coverage,
                         "excluded_event_id": candidate.excluded_event_id,
+                        "nearby_gt_event_ids": candidate.nearby_gt_event_ids,
+                        "nearby_excluded_contacts": [
+                            e.model_dump(mode="json")
+                            for e in candidate.nearby_excluded_contacts
+                        ],
                         "gt_event_id": None
                         if candidate.ground_truth is None
                         else candidate.ground_truth.event_id,
@@ -241,6 +257,13 @@ def _matching_report(
             "false_positive_share_of_scorable_predictions": fp / scorable
             if scorable
             else None,
+            "score_clip": {
+                **{
+                    kind: totals[f"score_clip_{kind}"]
+                    for kind in ("tp", "fp", "outside_coverage", "near_uncertain")
+                },
+                "fn": totals["fn"],
+            },
             "upstream_train_examples_seen_by_detector": split == "train",
         }
     return {
@@ -259,6 +282,7 @@ def _write_version(
     upstream: Asset,
     selected_ids: tuple[str, ...],
     commit: str,
+    train_context: dict[str, object],
 ) -> None:
     candidates = [c for item in clips for c in item.candidates]
     windows = [w for item in clips for w in item.windows]
@@ -276,11 +300,7 @@ def _write_version(
         for path in (candidate_path, window_path)
     ]
     index.append(_json_asset(stage, "matches.json", matches))
-    index.append(
-        _json_asset(
-            stage, "context.json", context_report([item.clip for item in clips])
-        )
-    )
+    index.append(_json_asset(stage, "context.json", train_context))
     index.extend(item.annotation for item in clips)
     media = {
         view.video.path: view.video.sha256
@@ -381,6 +401,7 @@ def generate_dataset(
     if workers < 1:
         raise ValueError("Workers must be positive")
     benchmark, clips = read_v4(benchmark_root)
+    train_context = context_report([clip for clip in clips if clip.split == "train"])
     upstream = _load_upstream_manifest(
         prediction_manifest, prediction_sha256, benchmark.splits
     )
@@ -415,7 +436,7 @@ def generate_dataset(
                     f"{index}/{len(clips)} {result.clip.clip_id} windows={len(result.windows)}",
                     flush=True,
                 )
-        _write_version(stage, results, staged_manifest, selected, commit)
+        _write_version(stage, results, staged_manifest, selected, commit, train_context)
         stage.rename(output)
     manifest = output / "manifest.json"
     digest: str = sha256_file(manifest)
@@ -423,7 +444,9 @@ def generate_dataset(
     return digest
 
 
-def find_window(dataset: Path, manifest_sha256: str, candidate_id: str) -> Window:
+def find_window(
+    dataset: Path, manifest_sha256: str, candidate_id: str, *, for_training: bool = True
+) -> Window:
     manifest = read_pinned_json(dataset / "manifest.json", manifest_sha256)
     if manifest["schema_version"] != DATASET_SCHEMA:
         raise ValueError("Unsupported Event VLM dataset manifest")
@@ -436,5 +459,7 @@ def find_window(dataset: Path, manifest_sha256: str, candidate_id: str) -> Windo
         for line in source:
             window: Window = Window.model_validate_json(line)
             if window.candidate_id == candidate_id:
+                if for_training:
+                    require_training_split(window.split)
                 return window
     raise ValueError(f"Candidate has no window in this dataset: {candidate_id}")

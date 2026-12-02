@@ -15,19 +15,21 @@
 
 最大窓は候補の前 **2秒**、後 **3秒**。秒を元FPSでフレームへ換算して切り下げ、候補を含む半開区間にする。先頭・末尾はclip境界で切り、各候補の元フレームを保存する。
 
-固定V4の隔たりを `context` コマンドで計測した。下表は元フレーム単位。分位点は並び替え後の添字を切り下げた値で、中央値は2点の平均を許す。
+窓長の選定には固定V4のtrain 47クリップ・414イベントを使った。`context` コマンドはこのsplitの注釈だけを読み込む。下表は元フレーム単位。分位点は並び替え後の添字を切り下げた値で、中央値は2点の平均を許す。
 
-| 観測区間 | n | 中央値 | p90 | 最大 |
+| trainの観測区間 | n | 中央値 | p90 | 最大 |
 | --- | ---: | ---: | ---: | ---: |
-| 採用された隣接イベント間 | 551 | 41 | 91 | 829 |
-| サーブ注釈の確認区間の前方 | 94 | 18 | 18 | 383 |
-| サーブから次のネット接触またはバウンド | 94 | 43 | 82 | 91 |
-| ネット接触の直前の打球から接触 | 31 | 24 | 43 | 56 |
-| ネット接触から次に注釈されたバウンド候補 | 31 | 23 | 30 | 80 |
-| ネット注釈の確認区間の後方 | 31 | 80 | 500 | 927 |
-| サービスレットから次のサーブ | 4 | 494 | 500 | 909 |
+| 採用された隣接イベント間 | 367 | 40 | 84 | 829 |
+| サーブ注釈の確認区間の前方 | 60 | 18 | 18 | 26 |
+| サーブから次のネット接触またはバウンド | 60 | 43 | 83 | 89 |
+| ネット接触の直前の打球から接触 | 21 | 24 | 43 | 52 |
+| ネット接触から次に注釈されたバウンド候補 | 21 | 24 | 30 | 80 |
+| ネット注釈の確認区間の後方 | 21 | 68 | 120 | 927 |
+| サービスレットから次のサーブ | 2 | 704.5 | 500 | 909 |
 
-次のバウンド候補には元注釈の除外記録も含めた。各事例の由来は `context.json` に残る。cam2・cam3 の実映像を12フレーム間隔で確認した範囲では、clip_000 f132 の上手サーブは f60付近から立ち位置を変え f96付近でトスに入り、clip_023 f395 は f323–347付近で構えに入った。clip_039 f613 の下手サーブでは f541付近から前傾し f565付近でラケットを後方に伸ばした。前2秒は約1.2秒前の動作と打球前の姿勢を含む。後3秒は着地までの間隔を含み、短い入力で映る返球・構えの解除も比較できる。クリップ境界による欠けや、サービスレット4件の打ち直しなど5秒窓を越える根拠が必要な場合は `unresolved` を使える。
+次のバウンド候補にはV4の除外記録も含めた。由来は `context.json` に残る。前2秒は119フレームで、trainの隣接接触間隔のp95（101フレーム）までを含む。cam2・cam3のtrain映像を12フレーム間隔で確認した。clip_000 f132の上手サーブはf60付近で立ち位置を変え、f96付近でトスに入った。clip_039 f613の下手サーブはf541付近に前傾し、f565付近にラケットを後方へ伸ばした。前2秒は両例の約1.2秒前の準備を含む。
+
+後3秒は179フレームで、trainの次のバウンド候補の最大80フレームを含み、ネット接触21件中19件で注釈の後方確認区間を収める。残るtrainのサービスレット2件の次のサーブは接触から500・909フレーム後にあり、再試行の確認が必要なら `unresolved` を使える。クリップ境界では利用できる元映像の範囲まで含める。
 
 各視点の固定入力バイトと元フレーム／PTSを確認する。H.264の固定設定で窓の開始フレームを独立デコード可能にして、同じclip・視点を一度だけエンコードする。出力MP4はフレームを間引かず、各窓のPTSを0にそろえる。同じclipで範囲が完全に一致する候補は映像ファイルを共有する。窓フレーム `k` の元フレームは `source_start + k`。対応するPTSはそれぞれの `first_pts + frame * pts_step` で求め、時刻へ変換するときは対応する time base を使う。
 
@@ -35,9 +37,11 @@
 
 coverage-r2 Shared seed 42 は [#2712](https://github.com/Motoki0705/tennis-lab/issues/2712) の L 対照を使う。公開済みtest 11本のピークを再現し、train・valを含む69本を同じ重みと全長特徴で推論する。V4の47/11/11 splitに揃え、clip内の近接窓と各視点を同じsplitへ置く。元収録のclip時間範囲とカメラごとの物理フレーム範囲も照合する。
 
-確率0.5以上、同クラスのピーク間隔3フレーム。clip・kind別に±2フレーム以内で一致数最大、時刻差最小の対応を採る。certain/probable の既知接触は判定不能区間でも一次照合に使う。未照合ピークは coverage 外、uncertain近傍（当該kind）、unknown近傍（全kind）、V4除外注釈の前後2フレーム（全kind）を `unscored` とする。除外注釈の証拠とIDは保持し、ポイント外の接触も学習用の非接触ラベルから区別できる。
+確率0.5以上、同クラスのピーク間隔3フレーム。共通の `score_clip` で元フレーム±2のクラス別1対1照合を行い、結果を `score_clip_outcome` に記録する。certain/probableの既知接触はcoverageにかかわらず一次照合する。共通採点でcoverage外、uncertain近傍（当該kind）、unknown近傍（全kind）となったピークは `unscored` を保持する。
 
-残りは同kind・±2フレームの照合済みGTへ重なる `duplicate`、未照合GTへの別kind・±2フレームの `misclassified`、同kind・3〜5フレームの `timing_shift` の順に調べ、残りを `fp` とする。誤分類と時刻ずれの参照も1対1で、一次照合に失敗した既知接触はFN一覧に残る。split別の偽陽性割合は `(misclassified + duplicate + timing_shift + fp) / (tp + misclassified + duplicate + timing_shift + fp)`。trainの予測は検出器が学習に使ったクリップ上の値である。候補の `upstream.coverage` は検出器の評価フレームを表し、注釈の判定可否は `annotation_coverage` に記録する。
+共通採点のFPには順に、同kind・±2フレームで照合済みGTに重なる `duplicate`、未照合GTへの別kind・±2フレームの `misclassified`、同kind・3〜5フレームの `timing_shift` を付ける。誤分類と時刻ずれの参照も1対1で、一次照合に失敗した既知接触はFN一覧に残る。残ったFPのうち、V4の同kind除外注釈から±2フレームにある候補には `excluded_v4_contact` を付けてV4の集計から外す。その他のFPには `fp` を付ける。近傍の採用注釈IDと除外注釈のID・元kind・フレームを候補に記録し、除外理由は `labels/` からたどれる。
+
+`matches.json` は共通採点とV4の候補診断を記録する。V4の非TP割合は `(misclassified + duplicate + timing_shift + fp) / (tp + misclassified + duplicate + timing_shift + fp)`。trainは検出器が学習に使ったクリップ上の値である。候補の `upstream.coverage` は検出器の評価フレームを表し、注釈の判定可否は `annotation_coverage` に記録する。
 
 ## VLM入力と教師
 
@@ -45,7 +49,11 @@ coverage-r2 Shared seed 42 は [#2712](https://github.com/Motoki0705/tennis-lab/
 
 候補・窓・教師・予測はそれぞれ `schema_version` を持つ。`schema.py` のPydanticモデルが `model_validate_json` と `model_json_schema` を提供し、kind/subtype の語彙を [ball_event_labels.py](../../tennis_scene/ball_event_labels.py) から検証する。`resolved` は合法なペアを持ち、既存の `unknown/unknown` は接触として扱う。`unresolved` と `no_event` のkind/subtypeは null。VLM予測の `stream_event` は候補時刻を維持した `ball_event_predictions.v1` の解決済みイベントを返す。
 
-`Teacher` は観測ID・視点・相対フレームと秒、時間順、判別に使った観測ID、説明、判定、生成・監査来歴を持つ。学習側に渡した入力のhashを `input_sha256` に、追加観測用に切り出した入力のhashを `teacher_context_sha256` に記録する。後者は `InputSettings(context="teacher_only")` を明示し、各観測にも同じ区分を付ける。`validate_teacher(..., for_training=True)` は train・採用監査・共有入力内の証拠を要求する。判別理由が見える事実だけを参照するかは監査で確認する。
+`find_window` の既定と `sheet`・`render_frame_sheets` はtrain専用で、val/testは描画前に拒否する。VLM評価で窓を参照する場合は `find_window(..., for_training=False)` と `derive_input`・`iter_model_frames` を使う。
+
+`Teacher` は観測ID・視点・相対フレームと秒、時間順、判別に使った観測ID、説明、判定、生成・監査来歴を持つ。学習側に渡した入力のhashを `input_sha256` に、追加観測用に切り出した入力のhashを `teacher_context_sha256` に記録する。追加観測は `InputSettings(context="teacher_only")` と観測の `context` で明示する。
+
+`validate_teacher(..., for_training=True)` はtrainと採用監査を要求し、観測・時系列・判別根拠を実際の共有入力の視点・フレーム・設定に限定する。確定判定は既知GTのkind/subtypeに一致する必要がある。uncertainのGT・時刻ずれ・除外注釈に基づく通常判定は `unresolved` とする。`no_event` の採用対象は、coverage内の共通採点FPかつ候補診断FPで、近傍に採用・除外注釈がない候補。ポイント外の接触は除外注釈の来歴を保持して保留する。GTの疑義は #3142 の `label_issue` に記録する。
 
 [`sources.from_web_annotation`](sources.py) は `meiji_event_labels.v2` と同じ `clip_id/fps/frames/events/unlabelable` を受け取る。実メディアで確認した視点ごとの `SourceView` と元動画単位で決めたsplitを渡すと、`web_annotation` の候補を返す。公開版のschema名が異なる場合は `label_schema` にその名前を渡す。
 
@@ -54,7 +62,7 @@ coverage-r2 Shared seed 42 は [#2712](https://github.com/Motoki0705/tennis-lab/
 次のコマンドはリポジトリのルートから実行する。CLIの相対パスはリポジトリのルートを基準にする。`PREDICTION_MANIFEST` は [固定重みのリプレイ](upstream.py) の出力にある `manifest.json`。`PREDICTION_SHA256` には保存済みのSHA-256を指定する。リプレイを再実行する場合は共有training queue経由で `.venv/bin/python -m src.tasks.event_vlm replay --help` にある引数と保存済みパスを使う。
 
 ```bash
-WINDOW_DATA=data/event_vlm/meiji-v4-short-windows-v1
+WINDOW_DATA=data/event_vlm/meiji-v4-short-windows-v2
 .venv/bin/python -m src.tasks.event_vlm context
 .venv/bin/python -m src.tasks.event_vlm generate \
   --prediction-manifest "$PREDICTION_MANIFEST" \

@@ -25,6 +25,8 @@ def _distribution(frames: list[int]) -> dict[str, int | float]:
 
 
 def context_report(clips: Sequence[V4Clip]) -> dict[str, object]:
+    if not clips or any(clip.split != "train" for clip in clips):
+        raise ValueError("Window selection context requires train clips")
     samples: dict[str, list[int]] = defaultdict(list)
     cases: list[dict[str, Any]] = []
     for clip in clips:
@@ -96,6 +98,9 @@ def context_report(clips: Sequence[V4Clip]) -> dict[str, object]:
     return {
         "schema_version": "event_vlm.context_measurement.v1",
         "benchmark_manifest_sha256": V4_MANIFEST_SHA256,
+        "split": "train",
+        "clip_count": len(clips),
+        "event_count": sum(len(clip.events) for clip in clips),
         "fps": V4_FPS,
         "distributions_native_frames": {
             key: _distribution(values) for key, values in samples.items()

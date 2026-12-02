@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     context.add_argument("--benchmark", default=V4_ROOT, type=Path)
     sheet = commands.add_parser(
-        "sheet", help="render the declared VLM input as PNG pages"
+        "sheet", help="render the declared VLM input of a train candidate as PNG pages"
     )
     sheet.add_argument("--dataset", required=True, type=Path)
     sheet.add_argument("--manifest-sha256", required=True)
@@ -182,7 +182,7 @@ def main(argv: list[str] | None = None) -> None:
         parser.error(str(exc))
 
     if args.command == "context":
-        _, clips = read_v4(paths.declared("benchmark").path)
+        _, clips = read_v4(paths.declared("benchmark").path, split="train")
         print(
             json.dumps(
                 context_report(clips), ensure_ascii=False, sort_keys=True, indent=2

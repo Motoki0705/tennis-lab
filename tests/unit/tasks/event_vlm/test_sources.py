@@ -1,9 +1,18 @@
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
+
+import numpy as np
 import pytest
 
-from src.tasks.event_vlm.schema import Asset, FrameClock
+from src.tasks.event_vlm import sources
+from src.tasks.event_vlm.context import context_report
+from src.tasks.event_vlm.schema import Asset, FrameClock, GroundTruth, Split
 from src.tasks.event_vlm.sources import (
     SourceSpan,
     SourceView,
+    V4Clip,
     from_web_annotation,
     require_disjoint_splits,
 )
@@ -69,3 +78,79 @@ def test_web_adapter_uses_the_shared_annotation_fields_and_native_pts() -> None:
             frames=49,
             camera_views=(view,),
         )
+
+
+def test_window_selection_reads_only_training_annotation_documents(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    benchmark = SimpleNamespace(
+        root=tmp_path,
+        splits={"train": ["train-clip"], "val": ["val-clip"], "test": ["test-clip"]},
+        clips={
+            key: {"clip_id": key} for key in ("train-clip", "val-clip", "test-clip")
+        },
+    )
+    monkeypatch.setattr(sources.MeijiBenchmark, "load", lambda *_args: benchmark)
+    asset = Asset(path="clip.json", sha256="a" * 64)
+    opened: list[str] = []
+
+    def read_clip(_root: Path, row: dict[str, str], split: Split) -> V4Clip:
+        opened.append(row["clip_id"])
+        events = (
+            GroundTruth(
+                event_id="serve",
+                original_frame=42,
+                kind="shot",
+                subtype="serve_overhead",
+                annotation_status="certain",
+            ),
+            GroundTruth(
+                event_id="bounce",
+                original_frame=66,
+                kind="bounce",
+                subtype="bounce",
+                annotation_status="certain",
+            ),
+        )
+        return V4Clip(
+            row["clip_id"],
+            split,
+            100,
+            (),
+            asset,
+            asset,
+            asset,
+            events,
+            np.ones(100, dtype=bool),
+            {
+                "events": [
+                    {
+                        "id": "serve",
+                        "frame": 42,
+                        "kind": "shot",
+                        "subtype": "serve_overhead",
+                        "frame_window_checked": [25, 57],
+                    },
+                    {
+                        "id": "bounce",
+                        "frame": 66,
+                        "kind": "bounce",
+                        "subtype": "bounce",
+                    },
+                ]
+            },
+            (),
+        )
+
+    monkeypatch.setattr(sources, "_read_v4_clip", read_clip)
+    _, training = sources.read_v4(tmp_path, split="train")
+    assert opened == ["train-clip"]
+    measured = context_report(training)
+    assert (measured["split"], measured["event_count"]) == ("train", 2)
+    gaps = cast(
+        dict[str, dict[str, int | float]], measured["distributions_native_frames"]
+    )
+    assert gaps["adjacent_events"]["max"] == 24
+    assert gaps["serve_checked_before"]["max"] == 17
+    with pytest.raises(ValueError, match="requires train clips"):
+        context_report((*training, replace(training[0], split="val")))

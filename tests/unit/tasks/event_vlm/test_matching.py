@@ -32,7 +32,17 @@ def test_class_specific_matching_is_one_to_one_and_leaves_diagnostic_fns() -> No
     coverage: NDArray[np.bool_] = np.ones(90, dtype=bool)
     coverage[[12, 71]] = False
     matches, false_negatives = match_clip(
-        probability, labels, coverage, [{"id": "e50", "frame": 50}]
+        probability,
+        labels,
+        coverage,
+        [
+            {"id": "e30-outside", "frame": 30, "old_kind": "shot"},
+            {"id": "e35-outside", "frame": 35, "old_kind": "bounce"},
+            {"id": "e50", "frame": 50, "old_kind": "net"},
+            {"id": "e60", "frame": 60, "old_kind": "bounce"},
+            {"id": "e71", "frame": 71, "old_kind": "net"},
+        ],
+        fps=60,
     )
     assert [
         (
@@ -57,3 +67,25 @@ def test_class_specific_matching_is_one_to_one_and_leaves_diagnostic_fns() -> No
         (79, "unscored", None, "near_uncertain", None),
     ]
     assert [label.event_id for label in false_negatives] == ["e30", "e39"]
+    by_frame = {peak.frame: peak for peak in matches}
+    assert [
+        by_frame[frame].score_clip_outcome for frame in (12, 30, 35, 51, 60, 71, 76)
+    ] == [
+        "tp",
+        "fp",
+        "fp",
+        "fp",
+        "fp",
+        "outside_coverage",
+        "near_uncertain",
+    ]
+    assert {
+        frame: tuple(e.event_id for e in by_frame[frame].nearby_excluded_contacts)
+        for frame in (30, 35, 51, 60, 71)
+    } == {
+        30: ("e30-outside",),
+        35: ("e35-outside",),
+        51: ("e50",),
+        60: ("e60",),
+        71: ("e71",),
+    }
