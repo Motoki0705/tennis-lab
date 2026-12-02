@@ -1,6 +1,6 @@
 # Meiji 4-camera detector comparison and temporal diagnostics
 
-The comparison uses 6,844 images from six Meiji clips and 26,276 eligible player boxes. The existing table supplies the original latency, memory, conversion and parity results. The added PT16 rows use the Co-DINO stage 1 receipts. Both Co-DINO TRT16 rows have unmeasured recall and latency after the 1 and 2 GiB build attempts. DINOv3 7B exceeds the local RTX 5060 Ti capacity. The human decision on alternate hardware is pending. [Existing table](../run-meiji-player-model-comparison/conditions.csv) · [Co-DINO stage 1](stage1-evidence.json) · [TRT16 evidence](trt-diagnostic-evidence.json) · [DINOv3 capacity evidence](DINOV3.md)
+The comparison uses 6,844 images from six Meiji clips and 26,276 eligible player boxes. The existing table supplies the original latency, memory, conversion and parity results. The added PT16 rows use the Co-DINO stage 1 receipts. The current table records the 1 and 2 GiB attempts. Both Co-DINO plans subsequently built at 4 GiB and failed the four-image parity check, so their recall and latency will be reported as diagnostic measurements. DINOv3 7B exceeds the local RTX 5060 Ti capacity. The human decision on alternate hardware is pending. [Existing table](../run-meiji-player-model-comparison/conditions.csv) · [Co-DINO stage 1](stage1-evidence.json) · [4 GiB plans and parity evidence](trt-4gib-qualification-evidence.json) · [DINOv3 capacity evidence](DINOV3.md)
 
 ## Accuracy and latency
 

@@ -320,6 +320,25 @@ bash "$queue" add "$command" --name i2702-codino-trt16-qualify-4gib-b1 --resourc
   --provider codex --session "$CODEX_SESSION_ID" --issue 2702
 ```
 
+Both builds published plans at 4 GiB, so the 1–2 GiB planner failure no longer blocked these exports. The two plans used the same B=1 ONNX hashes as the prior attempts. The job exited 1 because both four-image, all-person-row comparisons failed the shared criteria. Both TRT16 reverse-order checks passed with zero missing and extra boxes, IoU P05 of 1.0, and zero coordinate and score differences at P95. The recorded `criteria.reference` string is a fixed label from the shared comparator. The cross-backend reference was CUDA PT16, and the order check compared TRT16 with itself. [Plans, raw receipts, logs and reference metadata](trt-4gib-qualification-evidence.json)
+
+| Model | Build wall (s) | Build NVML peak (GiB) | PT16→TRT16 IoU P05 | Absolute score difference P95 | Missing / extra (%) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Swin-L | 195.72 | 4.716 | 0.77856 | 0.01148 | 8.12 / 11.84 |
+| ViT-L | 162.57 | 4.859 | 0.70909 | 0.01066 | 10.95 / 10.07 |
+
+#### Full-cohort measurement after failed parity
+
+The explicit `--parity-failed-diagnostic` flag takes the failed `--parity` receipt for the exact B=1 TRT16 plan, model, weights and fixed timing inputs. Accuracy and speed save `measurement_status: parity_failed_diagnostic` with the original comparison status and receipt hash. The ordinary TRT16 accuracy and speed commands continue to require passed parity. The diagnostic full-cohort accuracy records device memory before load, after load and after each image. Speed uses the baseline timing protocol's sampled NVML peak. Both use fresh processes and retain the four-image parity evidence for interpretation. The full-cohort comparison will apply the shared criteria to all saved rows and to rows with score ≥0.50. [Protocol and precedent](../run-meiji-player-model-comparison/README.md)
+
+```bash
+full="$PWD/outputs/tennis_scene/evaluate/co-detr-dinov3/full-v1"
+printf -v command '%q ' env "CODINO_ASSETS=$CODINO_ASSETS" \
+  bash "$run/codino_trt16_diagnostic.sh" "$full" "$speed_inputs"
+bash "$queue" add "$command" --name i2702-codino-trt16-full-diagnostic-b1 --resource all \
+  --provider codex --session "$CODEX_SESSION_ID" --issue 2702
+```
+
 ### Limited CUDA FP32/PT16 comparison
 
 Swin-L completed all 96 images in each precision under the same native CUDA MMCV attention path. The common comparator found a difference in IoU and row coverage even with the CUDA attention implementation held fixed. At score ≥0.50, all 612 reference rows matched with an absolute coordinate difference P95 of 0.359 pixels. IoU P05 remained below the shared 0.98 threshold. [Shared comparator contract](../../../src/utils/inference_benchmark.md#出力のparity)

@@ -9,6 +9,7 @@ import subprocess
 import sys
 from contextlib import contextmanager
 from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -178,11 +179,184 @@ def test_trt16_measurements_reject_wrong_or_failed_parity_receipt(
     path = tmp_path / "parity.json"
     path.write_text(json.dumps(receipt))
     args = SimpleNamespace(
-        backend=adapter.Backend.TRT16, engine_dir=tmp_path, parity=path
+        backend=adapter.Backend.TRT16,
+        engine_dir=tmp_path,
+        parity=path,
+        parity_failed_diagnostic=False,
     )
 
     with pytest.raises(ValueError, match="parity"):
         adapter._require_parity(args, assets, 1)
+
+
+@pytest.mark.parametrize(
+    ("changed", "allowed"),
+    [
+        ("none", True),
+        ("different_plan", False),
+        ("missing_comparison", False),
+        ("invalid_rows", False),
+        ("passed", False),
+        ("pt16", False),
+    ],
+)
+def test_failed_parity_diagnostic_binds_receipt_to_trt16_plan(
+    adapter, tmp_path, changed, allowed
+):
+    assets = adapter.Assets("codino-swin-l", tmp_path, tmp_path / "checkpoint.pth")
+    (tmp_path / adapter.PLAN_FILE).write_bytes(b"plan")
+    receipt = adapter._parity_identity(assets, tmp_path, 1)
+    receipt.update(
+        status="failed",
+        pt16_vs_trt16={"passed": False, "metrics": {"checked_ids": 4, "iou_p05": 0.8}},
+        reordered_trt16={"passed": True, "metrics": {"checked_ids": 4, "iou_p05": 1.0}},
+        sha256="0" * 64,
+    )
+    if changed == "different_plan":
+        receipt["engine_sha256"] = "0" * 64
+    if changed == "missing_comparison":
+        del receipt["pt16_vs_trt16"]
+    if changed == "invalid_rows":
+        receipt["pt16_vs_trt16"]["metrics"]["invalid"] = True
+    if changed == "passed":
+        receipt["status"] = "passed"
+    raw = json.dumps(receipt).encode()
+    path = tmp_path / "parity.json"
+    path.write_bytes(raw)
+    args = SimpleNamespace(
+        backend=adapter.Backend.PT16 if changed == "pt16" else adapter.Backend.TRT16,
+        engine_dir=tmp_path,
+        parity=path,
+        parity_failed_diagnostic=True,
+    )
+    if allowed:
+        actual = adapter._require_parity(args, assets, 1)
+        assert actual["status"] == "failed"
+        assert actual["measurement_status"] == "parity_failed_diagnostic"
+        assert actual["sha256"] == sha256(raw).hexdigest()
+        assert actual["reference_backend"] == "PT16"
+    else:
+        with pytest.raises(ValueError, match="parity"):
+            adapter._require_parity(args, assets, 1)
+
+
+def test_diagnostic_accuracy_records_failed_parity_and_nvml_peak(
+    adapter, tmp_path, monkeypatch
+):
+    from src.tennis_scene.evaluation.player_pose.scoring import FrameKey, Predictions
+
+    monkeypatch.syspath_prepend(str(RUN.parent / "run-meiji-player-model-comparison"))
+    parity = {
+        "status": "failed",
+        "measurement_status": "parity_failed_diagnostic",
+        "sha256": "a" * 64,
+        "reference_backend": "PT16",
+    }
+    cohort = {
+        "benchmark_id": "fixed-cohort",
+        "clips": [
+            {
+                "clip_id": "video/clip",
+                "evaluation_frames": [4, 8],
+                "source_videos": [{"camera_id": "cam0"}],
+            }
+        ],
+    }
+    frames = [FrameKey("video/clip", "cam0", frame) for frame in (4, 8)]
+    prediction = Predictions(np.array([[0, 0, 2, 1]]), np.array([0.6]))
+
+    @contextmanager
+    def nvml(_device):
+        samples = iter([100, 200, 260, 240])
+        yield lambda: next(samples)
+
+    @contextmanager
+    def reader(_path):
+        yield SimpleNamespace(read=lambda _frame: np.zeros((2, 3, 3), dtype=np.uint8))
+
+    for name, value in {
+        "_require_parity": lambda *_args: parity,
+        "_cohort": lambda *_args: cohort,
+        "load_reference_frames": lambda *_args, **_kwargs: frames,
+        "load_detector": lambda *_args: lambda _images: [prediction],
+        "pinned_file": lambda *_args: tmp_path / "video.mp4",
+        "score_players": lambda _reference, rows: {"images": len(rows)},
+        "_runtime": lambda _device: {},
+        "_nvml_memory": nvml,
+        "RandomAccessVideoReader": reader,
+        "NATIVE_HW": (2, 3),
+    }.items():
+        monkeypatch.setitem(adapter._accuracy.__globals__, name, value)
+    monkeypatch.setitem(sys.modules, "tensorrt", SimpleNamespace(__version__="fixture"))
+    args = SimpleNamespace(
+        backend=adapter.Backend.TRT16,
+        engine_dir=tmp_path,
+        parity_failed_diagnostic=True,
+        source=tmp_path,
+        benchmark=tmp_path,
+        output=tmp_path / "diagnostic",
+    )
+    assets = adapter.Assets("codino-swin-l", tmp_path, tmp_path / "weights.pth")
+    adapter._accuracy(args, assets, torch.device("cuda:0"))
+
+    report = json.loads((args.output / "accuracy.json").read_bytes())
+    assert report["measurement_status"] == "parity_failed_diagnostic"
+    assert report["parity_status"] == "failed"
+    assert report["trt16_vs_pt16_probe"] == parity
+    assert report["nvml_used_bytes"] == {
+        "before_load": 100,
+        "after_load": 200,
+        "peak_sampled": 260,
+        "peak_delta": 160,
+        "samples": 4,
+    }
+    assert report["score"] == {"images": 2}
+    assert (
+        report["predictions_sha256"]
+        == sha256((args.output / "predictions.jsonl").read_bytes()).hexdigest()
+    )
+
+
+def test_diagnostic_speed_keeps_probe_with_timing_settings(
+    adapter, tmp_path, monkeypatch
+):
+    from dataclasses import asdict
+
+    parity = {
+        "status": "failed",
+        "measurement_status": "parity_failed_diagnostic",
+        "sha256": "c" * 64,
+        "reference_backend": "PT16",
+    }
+    schedule = SimpleNamespace(timed_ids_sha256="d" * 64, protocol=object())
+
+    def benchmark(case, _batches, _adapters, *, protocol, **_kwargs):
+        assert protocol is schedule.protocol
+        return SimpleNamespace(failure=None, to_dict=lambda: {"case": asdict(case)})
+
+    for name, value in {
+        "_require_parity": lambda *_args: parity,
+        "_batches": lambda *_args: ([], schedule),
+        "benchmark": benchmark,
+    }.items():
+        monkeypatch.setitem(adapter._speed.__globals__, name, value)
+    args = SimpleNamespace(
+        backend=adapter.Backend.TRT16,
+        engine_dir=tmp_path,
+        parity_failed_diagnostic=True,
+        batch_size=1,
+        inputs=tmp_path,
+        inputs_sha256=adapter.SPEED_SHA256,
+        conversion=[],
+        parity_not_evaluated_reason=adapter.PT32_NOT_MEASURED,
+        output=tmp_path / "diagnostic",
+    )
+    assets = adapter.Assets("codino-swin-l", tmp_path, tmp_path / "weights.pth")
+    adapter._speed(args, assets, torch.device("cuda:0"))
+
+    report = json.loads((args.output / "speed-b1.json").read_bytes())
+    assert report["measurement_status"] == "parity_failed_diagnostic"
+    assert report["case"]["settings"]["trt16_vs_pt16_probe"] == parity
 
 
 def test_accuracy_parser_rejects_pt32(adapter):

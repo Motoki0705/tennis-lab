@@ -83,6 +83,7 @@ TIMING_PATH = (
     / "run-person-model-speed-baseline/timing-protocol.json"
 )
 PT32_NOT_MEASURED = "PT32計測はスコープ外（ユーザー判断 2026-11-25）"
+PARITY_FAILED_DIAGNOSTIC = "parity_failed_diagnostic"
 IMAGE_SCALE = (2048, 1280)  # (long edge maximum, short edge maximum)
 PAD_DIVISOR = 32
 MEAN = (123.675, 116.28, 103.53)
@@ -113,6 +114,7 @@ CUDA_ALLOCATOR_LIMIT = 12 * GIB
 DEVICE_MEMORY_LIMIT = 14 * GIB
 BUILD_SAMPLE_SECONDS = 0.5
 DIAGNOSTIC_BUILD_SECONDS = 14 * 60
+PARITY_PROBE_IMAGES = 4
 PRECISION_IMAGES = 96
 COMMON_SCORE = 0.50
 
@@ -946,24 +948,46 @@ def _require_parity(
     args: argparse.Namespace, assets: Assets, batch: int
 ) -> dict[str, Any] | None:
     if args.backend is Backend.PT16:
-        if args.parity is not None:
+        if args.parity is not None or args.parity_failed_diagnostic:
             raise ValueError("--parity is a TRT16 vs PT16 receipt")
         return None
     if args.engine_dir is None or args.parity is None:
         raise ValueError(
-            "TRT16 measurements require --engine-dir and a passed --parity receipt"
+            "TRT16 measurements require --engine-dir and an explicit --parity receipt"
         )
-    receipt = json.loads(args.parity.read_bytes())
+    raw = args.parity.read_bytes()
+    receipt = json.loads(raw)
     if any(
         receipt.get(key) != value
         for key, value in _parity_identity(assets, args.engine_dir, batch).items()
     ):
         raise ValueError("TRT16 parity receipt belongs to a different condition")
-    if receipt.get("status") != "passed":
+    if args.parity_failed_diagnostic:
+        comparisons = [
+            receipt.get(kind) for kind in ("pt16_vs_trt16", "reordered_trt16")
+        ]
+        if (
+            batch != 1
+            or receipt.get("status") != "failed"
+            or not all(
+                isinstance(result, dict)
+                and type(result.get("passed")) is bool
+                and isinstance(metrics := result.get("metrics"), dict)
+                and metrics.get("checked_ids") == PARITY_PROBE_IMAGES
+                and not metrics.get("invalid")
+                for result in comparisons
+            )
+            or all(result["passed"] for result in comparisons)
+        ):
+            raise ValueError(
+                "The TRT16 diagnostic requires a completed failed B=1 parity probe"
+            )
+        receipt["measurement_status"] = PARITY_FAILED_DIAGNOSTIC
+    elif receipt.get("status") != "passed":
         raise ValueError(
             "TRT16 conversion did not pass detection and image-order parity"
         )
-    return {"sha256": dual_sha256(args.parity), **receipt}
+    return {**receipt, "sha256": sha256(raw).hexdigest(), "reference_backend": "PT16"}
 
 
 def _require_new(path: Path) -> None:
@@ -988,34 +1012,66 @@ def _accuracy(args: argparse.Namespace, assets: Assets, device: torch.device) ->
         args.backend.value.lower(),
         False,
     )
-    detector = load_detector(assets, args.backend, device, args.engine_dir)
     predictions = {}
-    for clip in manifest["clips"]:
-        for video in clip["source_videos"]:
-            camera = video["camera_id"]
-            media = pinned_file(args.source, video)
-            print(
-                f"{assets.model_id} {args.backend} {clip['clip_id']} {camera}",
-                flush=True,
-            )
-            with RandomAccessVideoReader(media) as reader:
-                for frame_id in clip["evaluation_frames"]:
-                    frame = reader.read(frame_id)
-                    if frame.shape != (*NATIVE_HW, 3):
-                        raise ValueError(
-                            f"Unexpected Meiji native size: {media}, frame {frame_id}"
-                        )
-                    (row,) = detector([frame])
-                    predictions[FrameKey(clip["clip_id"], camera, frame_id)] = row
+    samples = []
+    with (
+        _nvml_memory(device) if args.parity_failed_diagnostic else nullcontext(None)
+    ) as used:
+        if used is not None:
+            samples.append(used())
+            _check_device_memory(samples[-1])
+        detector = load_detector(assets, args.backend, device, args.engine_dir)
+        if used is not None:
+            samples.append(used())
+            _check_device_memory(samples[-1])
+        for clip in manifest["clips"]:
+            for video in clip["source_videos"]:
+                camera = video["camera_id"]
+                media = pinned_file(args.source, video)
+                print(
+                    f"{assets.model_id} {args.backend} {clip['clip_id']} {camera}",
+                    flush=True,
+                )
+                with RandomAccessVideoReader(media) as reader:
+                    for frame_id in clip["evaluation_frames"]:
+                        frame = reader.read(frame_id)
+                        if frame.shape != (*NATIVE_HW, 3):
+                            raise ValueError(
+                                f"Unexpected Meiji native size: {media}, frame {frame_id}"
+                            )
+                        (row,) = detector([frame])
+                        if used is not None:
+                            samples.append(used())
+                            _check_device_memory(samples[-1])
+                        predictions[FrameKey(clip["clip_id"], camera, frame_id)] = row
     write_predictions(path, header, predictions, expected_frames=references)
+    runtime = {**_runtime(device), "batch_size": 1}
+    if args.backend is Backend.TRT16:
+        runtime.update(
+            mmcv_msda="TensorRT ONNX GridSample",
+            tensorrt=import_module("tensorrt").__version__,
+        )
+    diagnostic = {}
+    if samples:
+        diagnostic = {
+            "measurement_status": PARITY_FAILED_DIAGNOSTIC,
+            "nvml_used_bytes": {
+                "before_load": samples[0],
+                "after_load": samples[1],
+                "peak_sampled": max(samples),
+                "peak_delta": max(samples) - samples[0],
+                "samples": len(samples),
+            },
+        }
     write_json_atomic(
         receipt,
         {
             **_condition(assets),
+            **diagnostic,
             "condition": header.as_json(),
-            "runtime": {**_runtime(device), "batch_size": 1},
+            "runtime": runtime,
             "predictions_sha256": dual_sha256(path),
-            "parity_status": "passed" if parity else "not_evaluated",
+            "parity_status": parity["status"] if parity else "not_evaluated",
             "parity_not_evaluated_reason": None
             if parity
             else args.parity_not_evaluated_reason,
@@ -1103,7 +1159,10 @@ def _speed(args: argparse.Namespace, assets: Assets, device: torch.device) -> No
         conversion=tuple(map(_conversion, args.conversion)),
         parity_not_evaluated_reason=args.parity_not_evaluated_reason,
     )
-    write_json_atomic(path, report.to_dict())
+    payload = report.to_dict()
+    if args.parity_failed_diagnostic:
+        payload["measurement_status"] = PARITY_FAILED_DIAGNOSTIC
+    write_json_atomic(path, payload)
     if report.failure is not None:
         raise SystemExit(report.failure.message)
 
@@ -1125,9 +1184,12 @@ def _parity(args: argparse.Namespace, assets: Assets, device: torch.device) -> N
             },
         )
         raise SystemExit(f"No Co-DINO TensorRT engine to compare. See {args.output}")
-    batches, _ = _batches(args.inputs, args.inputs_sha256, args.batch_size, limit=4)
+    batches, _ = _batches(
+        args.inputs, args.inputs_sha256, args.batch_size, limit=PARITY_PROBE_IMAGES
+    )
     receipt = _parity_identity(assets, args.engine_dir, args.batch_size)
     receipt["job_id"] = os.getenv("TENNIS_RUN_ID")
+    receipt["reference_backend"] = "PT16"
     receipt["ids"] = [key for batch in batches for key in batch.ids]
 
     try:
@@ -1455,6 +1517,11 @@ def _parser() -> argparse.ArgumentParser:
         modes[mode].add_argument("--output", type=Path, required=True)
     for mode in ("accuracy", "speed"):
         modes[mode].add_argument("--parity", type=Path)
+        modes[mode].add_argument(
+            "--parity-failed-diagnostic",
+            action="store_true",
+            help="Measure this B=1 TRT16 plan as a diagnostic using its failed --parity receipt",
+        )
         modes[mode].add_argument(
             "--parity-not-evaluated-reason",
             choices=(PT32_NOT_MEASURED,),
