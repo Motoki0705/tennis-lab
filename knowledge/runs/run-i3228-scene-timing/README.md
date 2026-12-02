@@ -70,3 +70,24 @@ tl parent-local-jobs start --name i3228-host-replay --cpu-slots 4 --memory-mib 9
     bash "$bundle/measure-host.sh" "$I2363" "$V6_WORK" "$I2444_CANDIDATES" \
     outputs/i3228-cpu/measurements-v1 "$PY_SPY" outputs/i3228-cpu/host-v2 host-only
 ```
+
+再計測 `20261202T143853Z_2fb87341f794_i3228-host-replay` は終了値0。7本の全98ノードのモデル前後記録と `host.raw`（8,426サンプル、採取エラー0）を `host-v2` に保存した。`host-v1` からは7本の公開・進捗の生データ、標準・多視点・公開の3本のnative profileを使う。
+
+## 集計と模擬の再現
+
+計測は `condition.json` のmainと同じ `src`・`third_party`・`uv.lock` で実行する。新しいcheckoutで再実行するときは、測定版のsourceとこのrun bundleを用意する。作業量とGPU時間の既存記録は `gpu-estimates.json` に収めた。短い試験では `clip_027` の16フレームのヤコビアン比較と、同じclipの1 cameraの資産再利用を測った。
+
+```bash
+export CUDA_VISIBLE_DEVICES=''
+export PYTHONPATH=.
+export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2
+bundle=knowledge/runs/run-i3228-scene-timing
+.venv/bin/python -B "$bundle/probe.py" --i2363 "$I2363" \
+    --output outputs/i3228-cpu/probes/triangulation.json triangulation
+.venv/bin/python -B "$bundle/probe.py" --i2363 "$I2363" \
+    --output outputs/i3228-cpu/probes/selection.json selection
+.venv/bin/python -B "$bundle/analyze.py" --input outputs/i3228-cpu \
+    --probes outputs/i3228-cpu/probes --output outputs/i3228-cpu/analysis-final
+```
+
+生のCPU計時・進捗・native profileはworktreeのoutputsに置く。jobのログは上記の各local job IDから参照できる。集計では完了JSON、CUDA状態、clipの集合、モデル別の件数を検証する。 [レポートと順位表](report.md) · [CPU実測と短い追加試験](cpu-results.json) · [関数の集計](profiles.json) · [模擬](schedule-results.json)

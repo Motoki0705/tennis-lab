@@ -119,7 +119,7 @@ def task_graph(
     active_clips: int = 4,
     bandwidth: float = 16.0,
     speedups: dict[str, float] | None = None,
-    selection_compute_scale: float = 1.0,
+    compute_scales: dict[str, float] | None = None,
 ) -> dict[str, Task]:
     """Build stage dependencies for either standard alone or standard then multiview."""
     if scenario not in {"kernel", "span", "transfer", "prefetch", "async"}:
@@ -161,8 +161,8 @@ def task_graph(
             measure = standard[stage]
             write_time = measure["progress"]["wall_s"] / 2
             work = measure["service"]["wall_s"] - 2 * write_time
-            if stage == "player_selection":
-                work -= measure["compute"]["wall_s"] * (1 - selection_compute_scale)
+            if compute_scales and stage in compute_scales:
+                work -= measure["compute"]["wall_s"] * (1 - compute_scales[stage])
             start = progress_task(stage, "begin", write_time, parents)
             finish = add(stage, work, (start,))
             return progress_task(stage, "end", write_time, (finish,))
@@ -307,9 +307,7 @@ def task_graph(
     return tasks
 
 
-def workload(
-    clips, estimates, *, selection_compute_scale: float = 1.0
-) -> dict[str, Any]:
+def workload(clips, estimates, *, measured_scales=None) -> dict[str, Any]:
     grouped = {}
     for multiview in (False, True):
         label = "standard_then_multiview" if multiview else "standard"
@@ -397,16 +395,16 @@ def workload(
         graph = task_graph(descending, estimates, **args, scenario="async")
         windows, _ = schedule(graph, 4)
         sensitivities["longest_first"] = max(end for _, end in windows.values())
-        if selection_compute_scale != 1:
+        for stage, ratio in (measured_scales or {}).items():
             graph = task_graph(
                 clips,
                 estimates,
                 **args,
                 scenario="async",
-                selection_compute_scale=selection_compute_scale,
+                compute_scales={stage: ratio},
             )
             windows, _ = schedule(graph, 4)
-            sensitivities["selection_cached_assets"] = max(
+            sensitivities[f"{stage}_measured_probe"] = max(
                 end for _, end in windows.values()
             )
         grouped[label] = {

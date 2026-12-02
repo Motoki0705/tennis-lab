@@ -543,7 +543,7 @@ def main() -> None:
     for group, targets in PROFILE_TARGETS.items():
         version = "host-v2" if group == "host" else "host-v1"
         profiles[group] = profile_file(args.input / version / f"{group}.raw", targets)
-    selection_compute_scale = 1.0
+    measured_scales = {}
     if args.probes is not None:
         probes = {
             name: load(args.probes / f"{name}.json")
@@ -553,12 +553,13 @@ def main() -> None:
             require_cpu(probe)
         result["probes"] = probes
         measured = probes["selection"]["measurements"]
-        selection_compute_scale = (
-            measured["reused"]["wall_s"] / measured["first"]["wall_s"]
-        )
-    schedules = workload(
-        result["clips"], estimates, selection_compute_scale=selection_compute_scale
-    )
+        trig = probes["triangulation"]["median_thread_cpu_s"]
+        measured_scales = {
+            "player_selection": measured["reused"]["wall_s"]
+            / measured["first"]["wall_s"],
+            "player_triangulation": trig["analytic"] / trig["finite_diff"],
+        }
+    schedules = workload(result["clips"], estimates, measured_scales=measured_scales)
     args.output.mkdir(parents=True, exist_ok=True)
     for name, value in (
         ("cpu-results", result),
