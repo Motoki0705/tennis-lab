@@ -53,6 +53,7 @@ data/blcs/
 data/blcs_fixed_8
 data/demo/
 data/tennis/
+data/tennis_domain_corpus/
 data/tracknetv5_processed/
 data/AthletePose3D/
 data/dino_ssl/

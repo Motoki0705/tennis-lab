@@ -400,7 +400,16 @@ def test_agy_parent_register_handoff_and_release_use_the_current_root(
         )
         assert tui.lock(OTHER)
         _value(
-            _parent(parent_env, tui, "handoff", "--accept", *args, conversation=OTHER)
+            _parent(
+                parent_env,
+                tui,
+                "handoff",
+                "--accept",
+                "--summary",
+                "引継ぎ後の担当",
+                *args,
+                conversation=OTHER,
+            )
         )
         record = (
             parent_env.root
@@ -766,9 +775,11 @@ def test_agy_display_move_needs_the_lock_and_a_confirmed_vacancy(
         assert panes["w1:p2"]["tokens"]["tl_issue"] == "#1"
 
 
+@pytest.mark.parametrize("version", [7, 8])
 def test_agy_board_routes_unread_without_sending_or_reading_it(
     parent_env: ParentEnv,
     labels: Labels,
+    version: int,
 ) -> None:
     p = parent_env
     with foreground(p.root / "agy-home") as tui:
@@ -777,6 +788,20 @@ def test_agy_board_routes_unread_without_sending_or_reading_it(
         env = _place(p, labels, tui)
         _value(_parent(p, tui, "register", "--summary", "試験の担当", env=env))
         _value(p.cli("register", parent="2"))
+        if version == 8:
+            access = importlib.import_module("board.access")
+            storage = importlib.import_module("board.storage")
+            state = importlib.import_module("parent.state")
+            directory = storage.directory(env)
+            storage.Store(directory).migrate_sessions(access.registry(env))
+            registry = state.Store(directory.parent / "parent-sessions")
+            with registry.locked():
+                first = registry.parents["o/r#1"]
+                second = {**first, "tasks": {}, "reviews": []}
+                for row in (first, second):
+                    state.confirm_owner_mode(row, "manual")
+                registry.parents["o/r#7"] = second
+                registry.save()
 
         def board(*args: str) -> dict[str, Any]:
             return _value(tui.run("-m:board", *args, env=env, cwd=p.repo))
@@ -784,7 +809,11 @@ def test_agy_board_routes_unread_without_sending_or_reading_it(
         def peer(*args: str) -> dict[str, Any]:
             return _value(run_board(p.env, *args))
 
-        name = board("whoami")["name"]
+        caller = board("whoami")
+        name = caller["name"]
+        assert [row["parent"] for row in caller["parents"]] == (
+            [1, 7] if version == 8 else [1]
+        )
         roster = board("agents")["agents"]
         assert [(row["name"], row["engine"], row["state"]) for row in roster] == [
             (name, "agy", "idle")

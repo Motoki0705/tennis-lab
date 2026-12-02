@@ -25,6 +25,7 @@ from src.tennis_scene.player_identity.sidecars import (
 from src.tennis_scene.player_identity_schema import (
     PLAYER_IDENTITY_STATUSES,
     PlayerIdentityRow,
+    validate_identity_digest,
 )
 from src.tennis_scene.schema import SceneResult, validate_scene_result_arrays
 from src.utils.checksum import dual_sha256
@@ -55,14 +56,26 @@ def _row(position: int, link: PlayerLink) -> PlayerIdentityRow:
 
 
 def write_identity_outputs(directory: Path, result: LinkingResult, config: PlayerIdentityLinkingConfig, *,
-                           base_manifest_sha256: str) -> IdentitySidecarDigests:
+                           base_manifest_sha256: str,
+                           tracking_sha256: str | None = None,
+                           identity_inputs_sha256: str | None = None) -> IdentitySidecarDigests:
+    validate_identity_digest(base_manifest_sha256, location="base_manifest_sha256")
+    provenance: dict[str, str] = {}
+    if tracking_sha256 is not None or identity_inputs_sha256 is not None:
+        validate_identity_digest(tracking_sha256, location="tracking_sha256")
+        validate_identity_digest(identity_inputs_sha256, location="identity_inputs_sha256")
+        assert tracking_sha256 is not None and identity_inputs_sha256 is not None
+        provenance = {
+            "source": "auto_link", "tracking_sha256": tracking_sha256,
+            "identity_inputs_sha256": identity_inputs_sha256,
+        }
     common = {
         "schema_version": 1, "identity_scope": result.gallery.identity_scope,
         "registry_version": result.gallery.registry_version, "registry_ids": list(result.gallery.registry_ids),
     }
     registry_path, links_path, gallery_path = (directory / name for name in (REGISTRY_FILE, LINKS_FILE, GALLERY_FILE))
-    write_json_atomic(registry_path, {"schema": IDENTITY_REGISTRY_SCHEMA, **common})
-    write_json_atomic(gallery_path, result.gallery.document())
+    write_json_atomic(registry_path, {"schema": IDENTITY_REGISTRY_SCHEMA, **common, **provenance})
+    write_json_atomic(gallery_path, {**result.gallery.document(), **provenance})
     registry_digest, gallery_digest = dual_sha256(registry_path), dual_sha256(gallery_path)
     settings = json_value(config)
     settings.pop("external_registry")
@@ -77,6 +90,7 @@ def write_identity_outputs(directory: Path, result: LinkingResult, config: Playe
         "identity_gallery_sha256": gallery_digest,
         "feature_identity": result.gallery.feature_identity, "anchor_clip_id": result.anchor_clip_id,
         "settings": settings,
+        **provenance,
         "decision_scores_sha256": document_digest(result.links),
         "links": [{"clip_id": clip, **_row(p, item)}
                   for clip, decisions in result.links.items() for p, item in enumerate(decisions)],

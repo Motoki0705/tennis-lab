@@ -39,7 +39,7 @@ before its first node; retired topics take no new nodes.
 
 ## Record or correct evidence
 
-For queue runs, Colab jobs, historical logs, manual runs/groups, and papers, use
+For queue runs, Colab jobs, meiji-ia runs, historical logs, manual runs/groups, and papers, use
 [record.md](references/record.md). It contains the commands and evidence guidance.
 Run/group documents are drafts: fill findings before validation. Papers require
 a primary source URL, summary and human adoption reason at registration and

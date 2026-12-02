@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import subprocess
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Mapping
 from contextlib import suppress
 from dataclasses import dataclass
@@ -21,18 +21,18 @@ from herdr_labels.coordination import (
     read_record,
     state_root,
 )
-from herdr_labels.service import registry
 from lib.agent_events import parse_json
 from lib.agy_session import AgyTui
+from parent.policy import ACTIVE
 from worker_status.records import claude_messages, tail, timed_text, timestamp
 from worker_status.safety import Guard
 
+from .access import registry
 from .errors import BoardError
 from .safety import public, truncate
 from .service import STATES, _runtime_state
 
 PRIVATE_KEYS = ("pane_id", "terminal_id", "cwd", "foreground_cwd")
-LIVE = {"active", "handoff_pending"}
 SESSION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}")
 
 
@@ -316,8 +316,8 @@ def sessions(env: Mapping[str, str]) -> dict[str, Any]:
 
     A parent joins one agent when its confirmed owner record (herdr_labels) or
     Herdr's native session reference identifies exactly one terminal. The same
-    session open in several terminals, disagreeing sources, or one agent claimed
-    by several parents are reported as ambiguous instead of choosing one. Titles,
+    session open in several terminals, disagreeing sources, or one terminal claimed
+    by several sessions are reported as ambiguous instead of choosing one. Titles,
     focus and working directories are never used for joining.
 
     The result is private to the server process: `parents[*].index` points into
@@ -341,11 +341,11 @@ def sessions(env: Mapping[str, str]) -> dict[str, Any]:
         if len(set(keys)) != len(keys):
             raise ValueError("duplicate Herdr terminal")
         root = state_root(env) / "herdr-labels"
-        matches: dict[str, dict[str, Any]] = {}
-        for key, row in sorted(parents.items()):
-            if row["status"] not in LIVE:
-                continue
-            identity = row["session"]
+        assignments = {
+            key: row for key, row in sorted(parents.items()) if row["status"] in ACTIVE
+        }
+        observed: dict[str, dict[str, Any]] = {}
+        for identity in dict.fromkeys(row["session"] for row in assignments.values()):
             engine, _, session = identity.partition(":")
             owned: set[int] = set()
             record = read_record(root / "owners" / f"{owner_token(identity)}.json")
@@ -393,28 +393,27 @@ def sessions(env: Mapping[str, str]) -> dict[str, Any]:
                 )
             else:
                 status, method, index_ = "absent", None, None
-            matches[key] = {
+            observed[identity] = {
                 "status": status,
                 "method": method,
                 "index": index_,
-                "generation": row["generation"],
-                "assignment": row["status"],
             }
-        claimed = Counter(
-            m["index"] for m in matches.values() if m["index"] is not None
-        )
-        for match in matches.values():
-            if match["index"] is not None and claimed[match["index"]] > 1:
+        claimed: dict[int, set[str]] = defaultdict(set)
+        for identity, match in observed.items():
+            if match["index"] is not None:
+                claimed[match["index"]].add(identity)
+        for match in observed.values():
+            if match["index"] is not None and len(claimed[match["index"]]) > 1:
                 match.update(status="ambiguous", method=None, index=None)
         session_ids = {
             row_key: session_id
             for row_key, session_id in zip(keys, native, strict=True)
             if session_id is not None
         }
-        for key, match in matches.items():
+        for identity, match in observed.items():
             if match["index"] is not None:
                 row_key = keys[match["index"]]
-                session_ids[row_key] = parents[key]["session"].partition(":")[2]
+                session_ids[row_key] = identity.partition(":")[2]
         for (server, agent), row_key in zip(located, keys, strict=True):
             if agent.get("agent") != "agy" or row_key in session_ids:
                 continue
@@ -432,7 +431,14 @@ def sessions(env: Mapping[str, str]) -> dict[str, Any]:
         return {
             "observed_at": datetime.now(UTC).isoformat(),
             "sessions": public_rows,
-            "parents": matches,
+            "parents": {
+                key: {
+                    **observed[row["session"]],
+                    "generation": row["generation"],
+                    "assignment": row["status"],
+                }
+                for key, row in assignments.items()
+            },
             "session_ids": session_ids,
             "private": private,
         }

@@ -27,10 +27,13 @@ knowledge/
     papers/cite-<identity digest>.md  # 文献・参考文献ごとの判断（未読の参照先も含む）
     searches/search-<slug>.md         # 探索条件と世代・問題箇所への参照
   reports/                           # 複数ノードにまたがる結果レポート
+  research/<slug>/                    # 研究ごとの作業記録
   runs/<run-id>/                     # 小さな再現性bundle・指標・図・削除記録
   run-storage-exceptions.json        # 既存bundleの固定例外（自動追加しない）
   webui/
 ```
+
+研究の作業記録の書式とひな形は [research-session](../../.agents/skills/research-session/references/records.md) を参照する。
 
 タスクは小文字snake_caseの**拡張可能なトピック**。`plcs` / `blcs` / `court_detection` / `ball_detection` に限定しない。合成データ生成、統合、独立した研究クラスタも追加できる。新しいトピックは[タスク登録簿](#レジストリ)に1件追加してから最初のノードを登録する。ノードは主目的となる1タスクに置き、タスク横断の関係はparents / relations / membersで表す。同じノード・論文を複製しない。issueは分類階層ではなく検索用メタデータ。
 

@@ -35,6 +35,9 @@ class Parser(argparse.ArgumentParser):
 
 def _question_arguments(parser: argparse.ArgumentParser, *, required: bool) -> None:
     parser.add_argument(
+        "--parent", type=int, help="optional subject issue owned by the session"
+    )
+    parser.add_argument(
         "--operation", required=required, help="operation requiring an answer"
     )
     parser.add_argument(
@@ -68,9 +71,11 @@ def main(argv: list[str] | None = None) -> int:
         resolving.add_argument("--source", required=True)
         resolving.add_argument("--body-file", required=True)
         renaming = commands.add_parser(
-            "rename", help="explicitly rename a registered parent"
+            "rename", help="explicitly rename a registered board session"
         )
-        renaming.add_argument("--parent", type=int, required=True)
+        target = renaming.add_mutually_exclusive_group(required=True)
+        target.add_argument("--current", help="current board name")
+        target.add_argument("--parent", type=int, help="legacy issue selector")
         renaming.add_argument("--name")
         posting = commands.add_parser("post", help="append a post to board names")
         posting.add_argument(
@@ -154,6 +159,7 @@ def main(argv: list[str] | None = None) -> int:
                     body=body,
                     notifiers=configured(env),
                     question_details=details,
+                    question_parent=args.parent,
                 )
             elif args.command == "reply":
                 result = messages.reply(
@@ -174,11 +180,14 @@ def main(argv: list[str] | None = None) -> int:
                 operation=args.operation,
                 options=args.options,
                 while_waiting=args.while_waiting,
+                question_parent=args.parent,
             )
         elif args.command == "questions":
             result = questions.pending(env)
         elif args.command == "rename":
-            result = rename(env, parent=args.parent, name=args.name)
+            result = rename(
+                env, current=args.current, parent=args.parent, name=args.name
+            )
         elif args.command == "read":
             result = messages.read(env, args.post_id)
         elif args.command == "thread":

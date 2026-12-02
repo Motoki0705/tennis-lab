@@ -8,11 +8,10 @@ from pathlib import Path
 from typing import Any
 
 from herdr_labels.coordination import owner_token
-from herdr_labels.service import registry
 from parent.state import Store
 
 from . import notifiers, receivers
-from .access import ownership_fence
+from .access import ownership_fence, registry
 from .delivery import Notification, NotificationResult, notification_result
 from .errors import BoardError
 from .storage import directory

@@ -2,11 +2,11 @@
 """Validate the knowledge library under ``knowledge/``.
 
 Checks node frontmatter, graph edges, the registries (tasks, relation types,
-deployed checkpoints), papers and run storage. ``--check-summary`` adds the
-narrative documents. ``--base-ref`` adds the rules that judge a change against
-its Git base: immutable identities, deletion records, metadata of added nodes
-and, with ``--check-summary``, the summary review declarations. Exits non-zero
-on any error so it can gate CI and commits.
+deployed checkpoints), papers, run storage and research record file types.
+``--check-summary`` adds the narrative documents. ``--base-ref`` checks immutable
+identities, deletion records, metadata of added nodes and, with ``--check-summary``,
+summary review declarations against the Git base. Exits non-zero on any error
+so it can gate CI and commits.
 
 Usage:
     .venv/bin/python .agents/skills/knowledge-control/scripts/kg_validate.py --check-summary --base-ref origin/main
@@ -48,6 +48,14 @@ def main() -> int:
             res.errors.extend(validate_library(load_citations(), papers))
         res.errors.extend(validate_registry(nodes, papers))
         res.errors.extend(validate_runs(directory.parent, nodes, args.base_ref))
+        research = directory.parent / "research"
+        if research.is_symlink() or (research.exists() and not research.is_dir()):
+            raise ValueError(f"{research}: research storage must be a directory")
+        for path in sorted(research.rglob("*")):
+            if path.is_symlink() or (
+                not path.is_dir() and (not path.is_file() or not path.name.endswith(".md"))
+            ):
+                res.errors.append(f"{path}: research storage only allows regular Markdown (.md) files")
         if args.check_summary:
             res.errors.extend(check_summary())
         if args.base_ref:

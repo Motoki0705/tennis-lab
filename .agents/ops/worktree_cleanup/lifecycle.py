@@ -16,6 +16,7 @@ from typing import Any
 from dispatcher.runtime import Runtime, alive, gate
 from dispatcher.supervisor import Supervisor, event, managed
 from parent.manual_workers import run_directory, worker_runs
+from parent.state import set_assignment_status
 from runtime.context import code_root, ops_root
 
 from . import processes, references
@@ -50,9 +51,19 @@ class Stopper:
         task_id: str | None = None,
         branch: str | None = None,
     ) -> None:
-        record = read_json(directory / "result.json")
-        self.check_contract(record, root, task_id, branch)
+        result_file = directory / "result.json"
+        self.check_contract(read_json(result_file), root, task_id, branch)
         runtime = Runtime(runner)
+        try:
+            proof = runtime.inspect(directory)
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            # Status failure still requires a stop if the saved contract matches.
+            proof = None
+        record = read_json(result_file) if proof is None else proof["record"]
+        self.check_contract(record, root, task_id, branch)
+        if proof is not None and runtime.ended(proof):
+            return
+
         proof = runtime.inspect(directory, stop=True)
         deadline = time.monotonic() + self.timeout
         while not runtime.ended(proof):
@@ -143,7 +154,8 @@ class Stopper:
                         "result": "stop_requested",
                     }
                     # This is forced release, never successful completion.
-                    row["status"] = "released"
+                    if row["status"] != "released":
+                        set_assignment_status(row, "released")
                     if dispatch:
                         dispatch.update(
                             phase="stopped",

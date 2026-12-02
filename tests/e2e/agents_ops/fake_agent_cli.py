@@ -20,6 +20,10 @@ def emit(value: dict[str, Any]) -> None:
 
 def main() -> None:
     args = sys.argv[1:]
+    agent = Path(sys.argv[0]).name
+    if agent == "claude" and args == ["--version"]:
+        print(os.environ.get("FAKE_CLAUDE_VERSION", "2.1.333 (Claude Code)"))
+        return
     if os.environ.get("FAKE_INVOCATIONS"):
         with Path(os.environ["FAKE_INVOCATIONS"]).open("a") as calls:
             calls.write(json.dumps(args) + "\n")
@@ -37,7 +41,6 @@ def main() -> None:
         Path(os.environ["FAKE_ENV"]).write_text(
             json.dumps({k: v for k, v in os.environ.items() if k in keys})
         )
-    agent = Path(sys.argv[0]).name
     scenario = os.environ.get("FAKE_SCENARIO", "success")
     if scenario == "signal_before_session":
         os.kill(os.getpid(), signal.SIGTERM)

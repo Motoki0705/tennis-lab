@@ -22,6 +22,80 @@
 - **`tensor_utils.py`**: `clone_tensor_dict()`、`to_numpy()`、`masked_mean()`、`normalize_padding_mask()`、`flatten_time_to_batch()`/`restore_time_from_batch()`。テンソル辞書の複製、NumPy 変換、mask 付き集約、(B,C,T,H,W)↔(B·T,C,H,W) の変形。
 - **[`artifact_store/`](artifact_store/README.md)**: taskやLightningに依存しないlocal artifact treeの永続化契約。`RcloneSnapshotStore`は世代を上書きせずサイズ・hashを照合し、receiptで固定した世代を復元する。credentialは呼び出し側が安全なfileとして渡し、失敗時のbackend fallbackは行わない。
 
+### Tennis match rules
+
+Use `ScoringRules` in [tennis_rules.py](tennis_rules.py) to select a pinned
+competition profile and scoring format. Each profile lists the source and
+clause for game, match, service, let and change-of-ends rules.
+
+| Profile | Scoring formats |
+| --- | --- |
+| `jsta-2021.v1` | Three-, five-, seven- or nine-game matches, or best of three or five sets using one of those game counts per set. Games use advantage scoring and a seven-point final game at the last equal game count. [JSTA competition rules](https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=10) |
+| `itf-2026.v1` | Best of three or five six-game sets with advantage or no-ad games. Choose how the final set ends, including a seven- or ten-point tie-break replacing that set. A one-tie-break game match is available for the Appendix VIII format. ITF options include the Appendix VI change of ends and no-let service. [ITF Rules of Tennis, 2026](https://www.itftennis.com/media/7221/2026-rules-of-tennis-english.pdf) |
+
+Clip Studio and analytics accept an optional `version` in stored scoring
+rules. An explicit version must be registered for the recorded sport. Records
+without a version use the fixed legacy mapping in `standard_rule_profile`
+(`soft_tennis` to `jsta-2021.v1`, `tennis` to `itf-2026.v1`). Saving an
+existing Clip Studio project preserves whether the version was recorded.
+Unknown fields in a rules record are invalid.
+
+[tennis_match.py](tennis_match.py) adds singles or doubles and initial
+conditions through `MatchSetup`. For example, Meiji 4cam uses
+`ScoringRules.soft_tennis(9)`, doubles, the opening team A, and team A on
+the positive court end.
+
+```python
+from src.utils.tennis_match import (
+    InitialCondition, MatchSetup, PointWon, initial_states, point_context, transition,
+)
+from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_scoring import ScoreCount
+
+setup = MatchSetup(
+    ScoringRules.soft_tennis(9), "doubles", (InitialCondition(ScoreCount(), "A", 1),)
+)
+for before in initial_states(setup):
+    context = point_context(setup, before)
+    result = transition(setup, before, PointWon("A"), observed_end=context.court_end)
+```
+
+- `InitialCondition` describes one possible score. Supply several entries when
+  the score is uncertain, including any correlated choices for each entry. A
+  missing opening team, team A end or applicable player slot expands to the
+  available alternatives. The opening team is for the current set or game
+  match. The court end is for the first point being reconstructed. Player slots
+  0 and 1 identify the two teammates. In a regular JSTA doubles game only the
+  serving team's slot applies. Use zero or omit the slot of the receiving team.
+  If the opening team is unknown, a known player slot keeps only the service
+  orders in which that slot is valid.
+- `MatchState` carries the canonical A/B point, game and set counts, opening
+  service order, team A's end, and the service attempt and replay index.
+  `point_context` derives the individual server, serving end, service court
+  and game kind. Its point phase preserves the information removed by deuce
+  normalization. A mid-game initial count can admit several phases. Supply
+  `point_phase` only when the phase is known.
+- `transition` accepts a point winner, an adjudicated service call, or a
+  whole-point let. Use `Serve("net_in")` for an otherwise legal serve that
+  touched the net. A service let repeats the same attempt. A point let during
+  live play starts the point again on first serve. An exhausted service loses
+  the point. Observed individual server, end and service court are optional
+  constraints and conflicting values raise `ValueError`.
+- A transition reports whether the point, game, set or match ended. It returns a
+  state for each legal next choice, including a new doubles service order or
+  the court selected for a no-ad deciding point. The last score is terminal.
+  The contract models scheduled play, so umpire corrections to service order,
+  retirement and mixed-doubles receiving eligibility require additional inputs.
+- The JSTA clauses establish the score of a long match. The service and end
+  assignment across a nonterminal set boundary requires confirmation.
+  `advance_point` computes the score there, and the full transition raises
+  `UnverifiedRule`. A new set may start from independently supplied hypotheses.
+
+Clip Studio and analytics decode their stored scoring fields to the same pinned
+profiles. They use the score, team service and end-change projections in
+[tennis_scoring.py](tennis_scoring.py). Use `MatchSetup` for individual service
+order, initial-state candidates and the documented competition options.
+
 ### `configuration/`
 - **`cli.py`**: 明示されたselectorで操作を選ぶ。literalな委譲先mapを`discovery.py`が再帰的に追跡し、全ての終端のschema/path validatorをcatalogと監査へ結び付ける。未知・動的・循環する経路は検証済みとして扱わない。
 - **`paths.py` / `schema.py` / `contracts.py`**: `PathRole`・`PathResolver`・`RuntimePathRoots`、strict schema、typed adapter inspection の正本。設定値や path role の暗黙補完は行わない。

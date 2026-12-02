@@ -43,7 +43,6 @@ from src.utils.configuration import (
     RuntimePathRoots,
 )
 from src.utils.paths import PROJECT_ROOT
-from src.utils.tennis_scoring import SoftTennisRules
 
 MODES: tuple[InputMode, ...] = get_args(InputMode)
 MEIJI_PROJECTS_SHA256 = (
@@ -118,9 +117,7 @@ def _evaluate(
     )
     profile = resolve_profile(
         dataset_id=release.dataset_id,
-        sport_type="soft_tennis"
-        if isinstance(video.match.rules, SoftTennisRules)
-        else "tennis",
+        sport_type=video.match.rules.sport,
     )
     manifest = manifest_rows(benchmark)
     splits = (

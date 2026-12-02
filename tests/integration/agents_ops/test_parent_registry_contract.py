@@ -33,6 +33,11 @@ def record(session: str) -> dict[str, Any]:
     }
 
 
+def confirmed(row: dict[str, Any], mode: str = "manual") -> dict[str, Any]:
+    owner = {key: row[key] for key in ("session", "status", "generation")}
+    return row | {"owner_mode": mode, "assignment_binding": owner}
+
+
 def write(path: Path, payload: Any) -> None:
     path.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
@@ -78,6 +83,65 @@ def test_saved_state_and_legacy_migration(
     assert state.Store(tmp_path).read_data() == {"version": 2, "parents": rows}
 
 
+@pytest.mark.parametrize("version", [1, 2])
+def test_manual_session_saves_and_loads_multiple_active_parents(
+    state: Any, tmp_path: Path, version: int
+) -> None:
+    first = confirmed(record("manual-owner"))
+    second = confirmed(first | {"generation": 2})
+    if version == 1:
+        write(tmp_path / "registry.json", {"version": 1, "parents": {"o/r#1": first}})
+    else:
+        split(tmp_path, {"o/r#1": first})
+    with state.Store(tmp_path).locked() as store:
+        store.parents["o/r#2"] = second
+        store.save()
+    expected = {"o/r#1": first, "o/r#2": second}
+    with state.Store(tmp_path).snapshot() as store:
+        assert dict(store.parents) == expected
+        assert store.ownership_index()["o/r#2"] == {
+            "session": "manual-owner",
+            "generation": 2,
+            "status": "active",
+        }
+    if version == 2:
+        assert json.loads(store.path.read_bytes())["parents"]["o/r#2"] == {
+            "session": "manual-owner",
+            "generation": 2,
+            "status": "active",
+        }
+
+
+def test_autonomous_session_cannot_save_a_second_active_parent(
+    state: Any, tmp_path: Path
+) -> None:
+    autonomous = confirmed(record("autonomous-owner"), "autonomous")
+    split(tmp_path, {"o/r#1": autonomous})
+    with state.Store(tmp_path).locked() as store:
+        store.parents["o/r#2"] = autonomous
+        with pytest.raises(state.RegistryStateError, match="multiple active parents"):
+            store.save()
+    assert state.Store(tmp_path).read_data()["parents"] == {"o/r#1": autonomous}
+
+
+def test_stale_manual_mode_does_not_admit_a_duplicate_session(
+    state: Any, tmp_path: Path
+) -> None:
+    binding = {"session": "manual-owner", "status": "active", "generation": 1}
+    row = record("manual-owner") | {
+        "owner_mode": "manual",
+        "assignment_binding": binding,
+    }
+    # A legacy writer advanced the generation without knowing assignment_binding.
+    first = row | {"generation": 2}
+    split(tmp_path, {"o/r#1": first})
+    with state.Store(tmp_path).locked() as store:
+        store.parents["o/r#2"] = row
+        with pytest.raises(state.RegistryStateError, match="multiple active parents"):
+            store.save()
+    assert state.Store(tmp_path).read_data()["parents"] == {"o/r#1": first}
+
+
 @pytest.mark.parametrize(
     ("damage", "reason"),
     [
@@ -87,6 +151,7 @@ def test_saved_state_and_legacy_migration(
         ("missing record", "registry_record_missing"),
         ("different owner", "registry_mismatch"),
         ("duplicate session", "registry_format"),
+        ("autonomous duplicate", "registry_format"),
         ("alias collision", "registry_format"),
     ],
 )
@@ -96,6 +161,9 @@ def test_rejects_invalid_state(
     rows = {"O/R#1": record("owner")}
     if damage == "duplicate session":
         rows["o/r#2"] = record("owner") | {"status": "handoff_pending"}
+    elif damage == "autonomous duplicate":
+        rows["O/R#1"] = confirmed(rows["O/R#1"])
+        rows["o/r#2"] = confirmed(record("owner"), "autonomous")
     elif damage == "alias collision":
         rows["o/r#1"] = record("another")
     files = split(tmp_path, rows)
@@ -139,22 +207,122 @@ def test_focused_observation_preserves_live_edit_on_identical_replace(
 def test_peer_cannot_claim_the_session_of_an_unsaved_parent(
     state: Any, tmp_path: Path
 ) -> None:
-    split(tmp_path, {"o/r#1": record("owner"), "o/r#2": record("peer")})
+    split(
+        tmp_path,
+        {
+            "o/r#1": confirmed(record("owner"), "autonomous"),
+            "o/r#2": confirmed(record("peer")),
+        },
+    )
     with state.Store(tmp_path).locked() as first:
         first.focus("o/r#1")
-        first.parents["o/r#1"]["session"] = "same"
+        first.parents["o/r#1"] = confirmed(
+            first.parents["o/r#1"] | {"session": "same"}, "autonomous"
+        )
         with (
             pytest.raises(state.RegistryConflict, match="same session"),
             first.unlocked_read(),
             state.Store(tmp_path).locked() as second,
         ):
-            second.parents["o/r#2"]["session"] = "same"
+            second.parents["o/r#2"] = confirmed(
+                second.parents["o/r#2"] | {"session": "same"}
+            )
             second.save()
         with pytest.raises(state.RegistryConflict):
             first.save()
     with state.Store(tmp_path).snapshot() as store:
         assert store.parents["o/r#1"]["session"] == "owner"
         assert store.parents["o/r#2"]["session"] == "same"
+
+
+def test_revalidation_merges_a_second_manual_assignment(
+    state: Any, tmp_path: Path
+) -> None:
+    first_row = confirmed(record("first"))
+    split(tmp_path, {"o/r#1": first_row, "o/r#2": record("peer")})
+    with state.Store(tmp_path).locked() as first:
+        first.focus("o/r#1")
+        first.parents["o/r#1"] = confirmed(first_row | {"session": "same"})
+        with first.unlocked_read(), state.Store(tmp_path).locked() as second:
+            second.parents["o/r#2"] = confirmed(
+                record("same") | {"status": "handoff_pending"}
+            )
+            second.save()
+        first.save()
+    with state.Store(tmp_path).snapshot() as store:
+        assert store.parents["o/r#1"] == confirmed(first_row | {"session": "same"})
+        assert store.parents["o/r#2"]["session"] == "same"
+        assert store.parents["o/r#2"]["status"] == "handoff_pending"
+
+
+def test_revalidation_rejects_competing_sessions_for_the_same_parent(
+    state: Any, tmp_path: Path
+) -> None:
+    original = record("prior") | {"owner_mode": "manual", "status": "released"}
+    split(tmp_path, {"o/r#1": original})
+    with state.Store(tmp_path).locked() as first:
+        first.focus("o/r#1")
+        first.parents["o/r#1"].update(session="first", status="active", generation=2)
+        with (
+            pytest.raises(state.RegistryConflict, match="registry changed"),
+            first.unlocked_read(),
+            state.Store(tmp_path).locked() as second,
+        ):
+            second.parents["o/r#1"].update(
+                session="second", status="active", generation=2
+            )
+            second.save()
+        with pytest.raises(state.RegistryConflict):
+            first.save()
+    record_on_disk = state.Store(tmp_path).read_record("o/r#1")
+    assert record_on_disk == original | {
+        "session": "second",
+        "status": "active",
+        "generation": 2,
+    }
+
+
+@pytest.mark.parametrize("change", ["new_assignment", "generation", "unrelated"])
+def test_assignment_listing_checks_ownership_after_unlocked_history_reads(
+    state: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    assignments = importlib.import_module("parent.assignments")
+    stamp = "2026-11-30T01:02:03Z"
+    original = confirmed(record("manual-owner") | {"assignment_updated_at": stamp})
+    split(tmp_path, {"o/r#1": original, "o/r#3": record("unrelated")})
+    store = state.Store(tmp_path)
+
+    def history(_gh: Any, parent: int, _login: str) -> Any:
+        assert parent == 1
+        with (tmp_path / "registry.lock").open("r+") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(lock, fcntl.LOCK_UN)
+        with state.Store(tmp_path).locked() as other:
+            if change == "new_assignment":
+                other.parents["o/r#2"] = original
+            elif change == "generation":
+                other.parents["o/r#1"]["generation"] += 1
+            else:
+                other.parents["o/r#3"]["generation"] += 1
+            other.save()
+        return assignments.History((), (), [], [], None)
+
+    monkeypatch.setattr(assignments.GitHub, "authenticated_login", lambda _: "operator")
+    monkeypatch.setattr(assignments.GitHub, "record_history", history)
+    if change == "unrelated":
+        assert assignments.list_assignments(store, "manual-owner") == [
+            {
+                "repo": "o/r",
+                "parent": 1,
+                "status": "active",
+                "phase": "assigned",
+                "assignment_updated_at": stamp,
+                "assignment_updated_at_source": "registry",
+            }
+        ]
+    else:
+        with pytest.raises(state.RegistryConflict, match="assignments changed"):
+            assignments.list_assignments(store, "manual-owner")
 
 
 def test_index_and_target_lookup_do_not_parse_an_unrelated_record(

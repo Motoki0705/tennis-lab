@@ -31,7 +31,7 @@ PRのHEAD、現在のマージ先、GitHubのテスト用マージコミット�
 全履歴の取得済みリポジトリで、両親を照合し、分岐点からHEADまでとマージ先からテスト用マージコミットまでの
 全差分を調べる。renameの両端と削除を含む。`Scope.records_only` と `Scope.reason` を返し、範囲外の変更や
 比較を確定できない場合は理由付きで通常CIを選ぶ。対象は `knowledge/nodes/`、`runs/`、`Papers/`、
-`citation_map/`、`reports/` の通常ファイルと `knowledge/summary.md`。`.sequence` とrun同梱の再現スクリプトも含む。
+`citation_map/`、`reports/`、`research/` の通常ファイルと `knowledge/summary.md`。`.sequence` とrun同梱の再現スクリプトも含む。
 
 記録専用の `pull_request` では、`Knowledge library` の `knowledge` がテスト用マージコミットを検査する。
 `kg_validate.py --check-summary --base-ref <base_sha>` は構造・連番・履歴・保存規則を、`kg_repro_paths.py` は

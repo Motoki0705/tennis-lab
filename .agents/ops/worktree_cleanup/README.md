@@ -42,6 +42,8 @@ filesystem ID・inode・birth time、管理ディレクトリのUUID、
 atomicに作り、birth timeが取れずinodeが再利用されてもUUIDの不一致で再作成を識別する。
 UUIDは個体の識別だけに使い、作成日時の根拠にはしない。管理ディレクトリと実体のFDを保持し、
 gitdirの対応とパスの個体も再照合する。symlink・不正なUUIDは推測で置き換えず失敗とする。
+削除の全phaseで記録IDと管理ディレクトリのidentityは保存済みの値を維持する。
+読込時と同じ検査を保存前にも行い、保存keyと記録IDの不一致などは既存stateの置き換え前に失敗とする。
 
 filesystem IDは、開いたFDへの `fstatfs` が返すext4のUUID由来 `f_fsid` を使う。
 WSLの再起動でblock deviceの並びと `st_dev` が変わっても同じIDで追跡する。
@@ -94,8 +96,9 @@ registry更新は行わない。実際の停止・隔離後の参照消失・削
 ## 停止と再実行
 
 [lifecycle.py](lifecycle.py) がローカルの親registry・共通ランナー・training queueを連携する。
-対象の委任は `stopped` にして新規起動を止め、共通ランナーのstop/statusで
+対象の委任は `stopped` にして新規起動を止め、共通ランナーで
 terminal result・`cleanup_complete`・runner/CLI/groupの消滅を確認してから `worker_ended` を記録する。
+最初の `status` で終了と回収を確認できたrunはその照合だけで停止済みと扱い、未確認のrunには `stop` を送る。
 共通ランナー導入前など、`worker_runs` 自体がない旧委任は新規起動を止めたうえで、
 管理job・観測済みnative子孫の停止と、その委任のworktreeへのローカル参照不在を確認してから終了扱いにする。
 `worktree_expiry.termination.source=local_process_absence` と確認UTCを残す。runner証拠や別マシンの
