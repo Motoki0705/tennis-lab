@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+import os
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from hashlib import file_digest, sha256
+from io import BufferedReader
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, BinaryIO, TypeVar
 
 from src.tennis_scene.ball_events.annotation import (
     ANNOTATION_SCHEMA_FILENAME_V2,
@@ -65,9 +69,16 @@ class FileChecks:
 
     digests: dict[tuple[int, ...], str] = field(default_factory=dict)
 
-    def check(self, path: Path, expected: str) -> None:
+    @contextmanager
+    def open(self, path: Path, expected: str) -> Iterator[BinaryIO]:
+        """Verify and expose the same open file, including on a cache hit."""
+        with path.open("rb") as stream:
+            self._check_open(stream, path, expected)
+            yield stream
+
+    def _check_open(self, stream: BufferedReader, path: Path, expected: str) -> None:
         def identity() -> tuple[int, ...]:
-            stat = path.stat()
+            stat = os.fstat(stream.fileno())
             return (
                 stat.st_dev,
                 stat.st_ino,
@@ -78,12 +89,17 @@ class FileChecks:
 
         key = identity()
         if key not in self.digests:
-            actual = sha256_file(path)
+            actual = file_digest(stream, "sha256").hexdigest()
             if identity() != key:
                 raise ValueError(f"File changed while reading its SHA-256: {path}")
             self.digests[key] = actual
         if self.digests[key] != expected:
             raise ValueError(f"SHA-256 mismatch: {path}")
+        stream.seek(0)
+
+    def check(self, path: Path, expected: str) -> None:
+        with self.open(path, expected):
+            pass
 
 
 @dataclass(frozen=True)
@@ -302,11 +318,14 @@ class FixedInputs:
             if selection is None or row["clip_id"] in selection
         ]
 
-    def release_file(self, reference: dict[str, Any]) -> Path:
+    def _release_path(self, reference: dict[str, Any]) -> Path:
         relative = Path(reference["path"])
         if self.v5.files.get(relative) != reference["sha256"]:
             raise ValueError(f"v5 manifest and SHA256SUMS disagree: {relative}")
-        path = regular_file(self.v5.root, relative)
+        return regular_file(self.v5.root, relative)
+
+    def release_file(self, reference: dict[str, Any]) -> Path:
+        path = self._release_path(reference)
         self.checks.check(path, reference["sha256"])
         return path
 
@@ -319,12 +338,18 @@ class FixedInputs:
         except (OSError, KeyError, TypeError, ValueError) as error:
             raise ValueError(f"{key}: {error}") from error
 
+    def _clip_documents(
+        self, row: dict[str, Any]
+    ) -> tuple[Path, Path, dict[str, Any], dict[str, Any]]:
+        index_path = self._release_path(row["scene"])
+        clip_json = self._release_path(row["clip_json"])
+        index = read_pinned_json(index_path, row["scene"]["sha256"])
+        metadata = read_pinned_json(clip_json, row["clip_json"]["sha256"])
+        self.v5.clip_paths(row, documents=(index, metadata))
+        return index_path, clip_json, index, metadata
+
     def _read_clip(self, row: dict[str, Any], *, verify_upstream: bool) -> FixedClip:
-        index_path = self.release_file(row["scene"])
-        clip_json = self.release_file(row["clip_json"])
-        self.v5.clip_paths(row)
-        index = json.loads(index_path.read_bytes())
-        metadata = json.loads(clip_json.read_bytes())
+        index_path, clip_json, index, metadata = self._clip_documents(row)
         source_key = row["scene"]["source_sha256"]
         if document_digest(index["source"]) != source_key:
             raise ValueError("v5 source identity mismatch")

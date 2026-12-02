@@ -125,7 +125,10 @@ def _check_inputs(
     clips = {}
     for row in rows:
         clip = inputs.read_clip(row)
-        ball = member_hashes(clip.archive, BALL_FIELDS)
+        with inputs.checks.open(
+            clip.archive, row["exports"]["scene/scene"]["sha256"]
+        ) as archive:
+            ball = member_hashes(archive, BALL_FIELDS)
         if ball.keys() != set(BALL_FIELDS):
             raise ValueError(f"{clip.key}: expected five fixed v5 ball arrays")
         clips[clip.key] = {

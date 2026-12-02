@@ -11,14 +11,20 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
-from typing import Any
+from typing import Any, BinaryIO
 from zipfile import ZipFile
 
 import numpy as np
 
 from src.tennis_scene.archive import load_scene_result
 from src.tennis_scene.ball_event_schema import BALL_EVENT_FIELDS
+from src.tennis_scene.ball_events.annotation import (
+    ANNOTATION_SCHEMA_FILENAME_V2,
+    MEIJI_V3_MANIFEST_SHA256,
+    annotation_path,
+)
 from src.tennis_scene.ball_events.meiji_benchmark import (
+    ANNOTATION_SCHEMA_V2_SHA256,
     CLIP_IDS,
     SPLIT_SIZES,
     V4_MANIFEST_SHA256,
@@ -33,6 +39,7 @@ from src.tennis_scene.meiji_v6.identity import (
 )
 from src.tennis_scene.meiji_v6.inputs import (
     MANIFEST,
+    PROGRESS_SHA256,
     SUMS,
     V5_MANIFEST_SHA256,
     V5_SUMS_SHA256,
@@ -48,17 +55,21 @@ from src.tennis_scene.meiji_v6.reconstruction import (
     ASSEMBLY_RECEIPT,
     PLACEMENT,
     SCENE_NODES,
+    TRACKING,
     _input_pins,
     _recorded_reference,
+    body_implementations,
     body_store,
     configure_body,
     placement_overrides,
     track_store,
     verified_track,
     verify_body_lineage,
+    verify_current_body_keys,
     verify_observed,
     work_path,
 )
+from src.tennis_scene.multiview_scene.configuration import MultiviewSceneConfig
 from src.tennis_scene.multiview_scene.inputs import INPUT_NODE, FrozenInputs
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EVENT_DETECTION,
@@ -80,9 +91,10 @@ from src.tennis_scene.player_identity.meiji_benchmark import LINKS_PATH, REGISTR
 from src.tennis_scene.player_identity.tracking_sidecars import tracking_pins
 from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_FIELDS
 from src.tennis_scene.visualization.review.store import StoreReader
-from src.utils.inference_benchmark_inputs import read_pinned_json
+from src.utils.inference_benchmark_inputs import read_pinned_bytes, read_pinned_json
 from src.utils.inference_recording import InferenceRecorder, recording_context, span
 from src.utils.io import json_value, write_json_atomic
+from src.utils.paths import PROJECT_ROOT
 
 BALL_FIELDS = ("ball_uv", "ball_vis", "ball_3d", "ball_3d_valid", "ball_rejection_code")
 
@@ -93,7 +105,7 @@ class ParityError(ValueError):
         self.differences = differences
 
 
-def member_hashes(archive: Path, fields: tuple[str, ...]) -> dict[str, str]:
+def member_hashes(archive: Path | BinaryIO, fields: tuple[str, ...]) -> dict[str, str]:
     with ZipFile(archive) as stream:
         members = stream.namelist()
         if len(set(members)) != len(members):
@@ -121,7 +133,7 @@ def _event_keys(
 
 def verify_ball_events(
     clip: str,
-    base: Path,
+    base: Path | BinaryIO,
     archive: Path,
     before: dict[str, Any],
     after: dict[str, Any],
@@ -189,6 +201,8 @@ def _body_clips(
     rows: list[dict[str, Any]],
     work: Path,
     receipt: dict[str, Any],
+    config: MultiviewSceneConfig,
+    implementations: dict[str, str],
 ) -> list[ReleaseClip]:
     clips = []
     for row in rows:
@@ -209,7 +223,7 @@ def _body_clips(
         components = verify_body_lineage(
             store,
             _input_pins(clip, tracking),
-            receipt["body_implementation_sha256"],
+            implementations,
             SCENE_NODES,
             checks=inputs.checks,
             expected={
@@ -217,6 +231,7 @@ def _body_clips(
                 for node in SCENE_NODES
             },
         )
+        verify_current_body_keys(clip, store, components, config, implementations)
         if (
             components[PLACEMENT].descriptor["identity"]["settings"]["placement"]
             != receipt["placement"]
@@ -238,6 +253,34 @@ def _media(record: ReleaseClip) -> list[dict[str, Any]]:
     return [record.clip.row["clip_json"], *record.clip.row["cameras"]]
 
 
+def _snapshot_annotations(
+    inputs: FixedInputs, clips: list[ReleaseClip], destination: Path
+) -> EventDetectionConfig:
+    manifest = destination / "manifest.json"
+    manifest.write_bytes(
+        read_pinned_bytes(inputs.annotation_manifest, MEIJI_V3_MANIFEST_SHA256)
+    )
+    schema = ANNOTATION_SCHEMA_FILENAME_V2
+    (destination / schema).write_bytes(
+        read_pinned_bytes(inputs.annotation_dir / schema, ANNOTATION_SCHEMA_V2_SHA256)
+    )
+    for record in clips:
+        clip = record.clip
+        relative = annotation_path(destination, clip.source.clip_id)
+        relative.parent.mkdir(parents=True, exist_ok=True)
+        relative.write_bytes(
+            read_pinned_bytes(
+                annotation_path(inputs.annotation_dir, clip.source.clip_id),
+                clip.row["ball_events"]["annotation_sha256"],
+            )
+        )
+    return EventDetectionConfig(
+        "annotation",
+        annotation_directory=destination,
+        annotation_benchmark_manifest=manifest,
+    )
+
+
 def _stage_assembly(
     staging: Path, inputs: FixedInputs, v4: BenchmarkInputs, record: ReleaseClip
 ) -> Path:
@@ -253,22 +296,25 @@ def _stage_assembly(
         target.hardlink_to(source)
     target_root: Path = staging / record.clip.index.relative_to(inputs.v5.root).parent
     target_root.mkdir()
-    shutil.copyfile(record.store.index_path, target_root / "scene.json")
+    write_json_atomic(target_root / "scene.json", record.store.document)
     for artifact in (*record.components.values(), record.track):
         ref = artifact.reference
         target = target_root / ref["path"]
         target.parent.mkdir(parents=True)
         shutil.copyfile(regular_file(artifact.directory, target.name), target)
-        for name in artifact.descriptor["arrays"]:
+        inputs.checks.check(target, ref["sha256"])
+        for name, declaration in artifact.descriptor["arrays"].items():
             shutil.copyfile(
                 regular_file(artifact.directory, name), target.parent / name
             )
+            inputs.checks.check(target.parent / name, declaration["sha256"])
     for kind in ("scene", "metadata"):
         ref = record.store.document["exports"]["scene"]["files"][kind]
         source = regular_file(record.store.root, ref["path"])
         target = target_root / ref["path"]
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
+        inputs.checks.check(target, ref["sha256"])
     return target_root
 
 
@@ -318,6 +364,7 @@ def _verify_clip(
     record: ReleaseClip,
     gt: ReleaseAnnotations | None,
     digests: dict[Path, str],
+    assembly_commit: str,
 ) -> tuple[dict[str, Any], set[Path]]:
     clip = record.clip
     index_rel = clip.index.relative_to(inputs.v5.root)
@@ -364,19 +411,27 @@ def _verify_clip(
     if (
         settings["method"] != "annotation"
         or settings["annotation_sha256"] != clip.row["ball_events"]["annotation_sha256"]
+        or settings["annotation_schema_sha256"] != ANNOTATION_SCHEMA_V2_SHA256
+        or settings["annotation_benchmark_sha256"] != MEIJI_V3_MANIFEST_SHA256
+        or provenance["annotation_schema_sha256"] != ANNOTATION_SCHEMA_V2_SHA256
+        or provenance["annotation_benchmark_sha256"] != MEIJI_V3_MANIFEST_SHA256
+        or provenance["code_commit"] != assembly_commit
         or provenance["source_v1_annotation_sha256"]
         != clip.row["ball_events"]["source_v1_annotation_sha256"]
     ):
         raise ValueError(
             f"{clip.key}: generated events do not use the fixed v4 annotation"
         )
-    parity = verify_ball_events(
-        clip.key,
-        clip.archive,
-        archive,
-        clip.events.descriptor["payload"]["event_evidence"],
-        event.descriptor["payload"]["event_evidence"],
-    )
+    with inputs.checks.open(
+        clip.archive, clip.row["exports"]["scene/scene"]["sha256"]
+    ) as base:
+        parity = verify_ball_events(
+            clip.key,
+            base,
+            archive,
+            clip.events.descriptor["payload"]["event_evidence"],
+            event.descriptor["payload"]["event_evidence"],
+        )
     if parity["events"] != clip.row["ball_events"]["events"]:
         raise ValueError(
             f"{clip.key}: event counts disagree with the fixed v5 manifest"
@@ -457,6 +512,13 @@ def _verify_clip(
             "all_four_placed_ratio": all_placed / scene.num_frames,
         },
         "tracking": track_ref,
+        "body_stages": {
+            node: {
+                "execution_key": artifact.reference["execution_key"],
+                "code_commit": artifact.descriptor["provenance"]["code_commit"],
+            }
+            for node, artifact in record.components.items()
+        },
         "multiview_scene_inputs": record.components[INPUT_NODE].reference,
         "upstream": {
             **{
@@ -483,6 +545,8 @@ def _manifest(
     profile: str,
     digests: dict[Path, str],
     root: Path,
+    assembly_commit: str,
+    implementations: dict[str, str],
 ) -> dict[str, Any]:
     by_clip = {row["clip_id"]: row for row in rows}
     pilot = gt is None
@@ -525,8 +589,8 @@ def _manifest(
         },
         "provenance": {
             "method": "annotation",
-            "code_commit": receipt["commit"],
-            "body_implementation_sha256": receipt["body_implementation_sha256"],
+            "code_commit": assembly_commit,
+            "body_implementations": implementations,
             "progress_sha256": receipt["progress_sha256"],
             "tracking_config": receipt["tracking_config"],
             "placement": {
@@ -573,11 +637,8 @@ def build_release(
         )
     if gt is None and output != work / "release":
         raise ValueError("Pilot release must use the work store")
-    placement = json_value(
-        configure_body(
-            inputs.progress["pipeline_config_yaml"], overrides
-        ).player_placement
-    )
+    config = configure_body(inputs.progress["pipeline_config_yaml"], overrides)
+    placement = json_value(config.player_placement)
     v4 = BenchmarkInputs.read_v4(v4_root)
     if any(
         inputs.v5.manifest["splits"][name]["clip_ids"]
@@ -590,6 +651,8 @@ def build_release(
     if (
         receipt["status"] != "complete"
         or receipt["v5_manifest_sha256"] != V5_MANIFEST_SHA256
+        or receipt["progress_sha256"] != PROGRESS_SHA256
+        or receipt["tracking_config"] != json_value(TRACKING)
         or receipt["placement_profile"] != profile
         or receipt["placement"] != placement
         or set(receipt["clips"]) != set(keys)
@@ -597,7 +660,8 @@ def build_release(
         raise ValueError(
             "Body build receipt does not cover this V6 clip selection and placement profile"
         )
-    clips = _body_clips(inputs, rows, work, receipt)
+    implementations = body_implementations(PROJECT_ROOT / "src")
+    clips = _body_clips(inputs, rows, work, receipt, config, implementations)
     if gt is not None:
         gt.verify_tracking(
             tracking_pins(
@@ -616,6 +680,7 @@ def build_release(
         root: Path,
         *,
         create: bool,
+        assembly_commit: str,
         annotations: ReleaseAnnotations | None = None,
     ) -> dict[str, Any]:
         results = []
@@ -632,6 +697,7 @@ def build_release(
             for path, digest in digests.items():
                 inputs.checks.check(regular_file(root, path), digest)
             existing = read_pinned_json(regular_file(root, MANIFEST), digests[MANIFEST])
+            assembly_commit = existing["provenance"]["code_commit"]
             if gt is not None:
                 annotations = ReleaseAnnotations.read(
                     root, gt, existing["player_identities"]
@@ -643,7 +709,9 @@ def build_release(
         )
         for clip in clips:
             try:
-                row, paths = _verify_clip(root, inputs, v4, clip, annotations, digests)
+                row, paths = _verify_clip(
+                    root, inputs, v4, clip, annotations, digests, assembly_commit
+                )
             except ParityError as error:
                 failures[clip.clip.key] = error.differences
                 continue
@@ -674,7 +742,15 @@ def build_release(
         if set(digests) != (expected if create else expected | {MANIFEST}):
             raise ValueError("Release has missing or unexpected files")
         manifest = _manifest(
-            inputs, results, receipt, annotations, profile, digests, root
+            inputs,
+            results,
+            receipt,
+            annotations,
+            profile,
+            digests,
+            root,
+            assembly_commit,
+            implementations,
         )
         if create:
             write_json_atomic(root / MANIFEST, manifest)
@@ -693,20 +769,19 @@ def build_release(
         return manifest
 
     if output.exists():
-        manifest = verify(output, create=False)
+        manifest = verify(output, create=False, assembly_commit=source_commit())
         status = "verified"
     else:
-        config = EventDetectionConfig(
-            "annotation",
-            annotation_directory=inputs.annotation_dir,
-            annotation_benchmark_manifest=inputs.annotation_manifest,
-        )
         commit = source_commit()
         code_identity = document_digest({"code_commit": commit, "method": "annotation"})
         recording = work_path(work, "release.recording.json")
-        with TemporaryDirectory(
-            prefix=f".{output.name}-", dir=output.parent
-        ) as directory:
+        with (
+            TemporaryDirectory(
+                prefix=f".{output.name}-", dir=output.parent
+            ) as directory,
+            TemporaryDirectory(prefix=".annotations-", dir=work) as snapshots,
+        ):
+            config = _snapshot_annotations(inputs, clips, Path(snapshots))
             staging = Path(directory)
             annotations = None if gt is None else ReleaseAnnotations.write(staging, gt)
             with InferenceRecorder(
@@ -733,7 +808,12 @@ def build_release(
                             )
                         (destination / ".scene.lock").unlink()
                     timing[clip.clip.key] = perf_counter() - start
-                manifest = verify(staging, create=True, annotations=annotations)
+                manifest = verify(
+                    staging,
+                    create=True,
+                    assembly_commit=commit,
+                    annotations=annotations,
+                )
             measurements = json.loads(recording.read_bytes())
             if measurements["status"] != "complete":
                 raise ValueError(

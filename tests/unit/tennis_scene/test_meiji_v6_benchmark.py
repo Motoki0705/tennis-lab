@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from io import BufferedReader
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -13,7 +15,7 @@ from src.tennis_scene.archive import save_scene_result
 from src.tennis_scene.ball_events.meiji_benchmark import CLIP_IDS, BenchmarkInputs
 from src.tennis_scene.evaluation.ball3d.loco_reference import load_meiji_benchmark
 from src.tennis_scene.meiji_v6 import __main__ as cli
-from src.tennis_scene.meiji_v6 import reconstruction
+from src.tennis_scene.meiji_v6 import reconstruction, release
 from src.tennis_scene.meiji_v6.identity import (
     TRACKING_ANNOTATION_PATH,
     GroundTruth,
@@ -45,10 +47,15 @@ from src.tennis_scene.multiview_tracking.schema import NODE as TRACK_NODE
 from src.tennis_scene.multiview_tracking.schema import SCHEMA as TRACK_SCHEMA
 from src.tennis_scene.multiview_tracking.schema import VERSION as TRACK_VERSION
 from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRModule
-from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesModule
+from src.tennis_scene.pipeline.components.body.hmr2_features import (
+    HMR2FeaturesInput,
+    HMR2FeaturesModule,
+    HMR2FeaturesOutput,
+)
 from src.tennis_scene.pipeline.contracts import ClipSource, SourceVideo
 from src.tennis_scene.pipeline.runtime.execution_plan import ExecutionPlan
-from src.tennis_scene.pipeline.runtime.inference_runtime import ModelSpec
+from src.tennis_scene.pipeline.runtime.inference_runtime import ModelBorrower, ModelSpec
+from src.tennis_scene.pipeline.storage import codec, scene_index
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.player_identity.descriptors import ClipAppearance
@@ -152,6 +159,179 @@ def test_v6_rechecks_video_bytes_even_after_a_successful_read(tmp_path: Path) ->
         inputs.release_file(ref)
 
 
+@pytest.mark.parametrize("changed", ("scene", "clip_json"))
+def test_v6_clip_documents_parse_checked_bytes_after_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    root = tmp_path / "videos/video_000/clips/clip_062"
+    scene, metadata = root / "scene/scene.json", root / "clip.json"
+    video = SourceVideo("cam0", root / "media/cam0.mp4", "a" * 64, 1, 30, 640, 360)
+    write_json_atomic(
+        scene,
+        {
+            "source": ClipSource(CLIP, (video,)),
+            "source_sha256": "b" * 64,
+            "exports": {"scene": {"files": {}}},
+        },
+    )
+    write_json_atomic(
+        metadata,
+        {
+            "clip_id": CLIP,
+            "fps": 30,
+            "num_frames": 1,
+            "width": 640,
+            "height": 360,
+            "camera_ids": ["cam0"],
+        },
+    )
+    files = {
+        path.relative_to(tmp_path): sha256_file(path) for path in (scene, metadata)
+    }
+    files[video.path.relative_to(tmp_path)] = video.sha256
+    row: dict[str, Any] = {
+        "clip_id": CLIP,
+        "fps": 30,
+        "frames": 1,
+        "cameras": [
+            {
+                "camera_id": "cam0",
+                "path": video.path.relative_to(tmp_path).as_posix(),
+                "sha256": video.sha256,
+            }
+        ],
+        **{
+            key: {
+                "path": path.relative_to(tmp_path).as_posix(),
+                "sha256": files[path.relative_to(tmp_path)],
+            }
+            for key, path in (("scene", scene), ("clip_json", metadata))
+        },
+    }
+    row["scene"]["source_sha256"] = "b" * 64
+    inputs = FixedInputs(
+        BenchmarkInputs(tmp_path, {}, files),
+        {},
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        tmp_path,
+        {},
+        FileChecks(),
+    )
+    target = {"scene": scene, "clip_json": metadata}[changed]
+    original_read = Path.read_bytes
+
+    def replace_after_read(path: Path) -> bytes:
+        content = original_read(path)
+        if path == target:
+            path.with_name("different.json").write_bytes(b'{"different": true}')
+            path.with_name("different.json").replace(path)
+        return content
+
+    monkeypatch.setattr(Path, "read_bytes", replace_after_read)
+    _, _, index, clip = inputs._clip_documents(row)
+    assert index["source"]["clip_id"] == clip["clip_id"] == CLIP
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        inputs._clip_documents(row)
+
+
+def test_component_descriptor_and_array_consume_verified_open_content(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = ClipStore(tmp_path, {"clip_id": CLIP})
+    expected = np.asfortranarray(np.arange(6).reshape(2, 3))
+    ref = _publish(store, "fixed", {"fixture": True}, {"rows": expected})
+    path = tmp_path / ref.path
+    descriptor_hash = scene_index.sha256
+    array_hash = codec.file_digest
+
+    def replace_descriptor(content: bytes) -> Any:
+        replacement = path.with_name("changed.json")
+        replacement.write_bytes(b'{"changed": true}')
+        replacement.replace(path)
+        return descriptor_hash(content)
+
+    def replace_array(stream: BufferedReader, algorithm: str) -> Any:
+        digest = array_hash(stream, algorithm)
+        mapped = Path(stream.name)
+        replacement = mapped.with_name("changed.npy")
+        np.save(replacement, np.full_like(expected, -1))
+        replacement.replace(mapped)
+        return digest
+
+    monkeypatch.setattr(scene_index, "sha256", replace_descriptor)
+    monkeypatch.setattr(codec, "file_digest", replace_array)
+    actual = store.load(ref, ArtifactCodec(Any))["rows"]
+    assert isinstance(actual, np.memmap)
+    assert actual.flags.f_contiguous
+    np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("changed", ("before", "during"))
+def test_v6_hmr2_rejects_replaced_video_before_artifact_is_returned(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: str
+) -> None:
+    path = tmp_path / "cam0.mp4"
+    path.write_bytes(b"pinned")
+    source = ClipSource(
+        CLIP, (SourceVideo("cam0", path, sha256_file(path), 1, 30, 640, 360),)
+    )
+    called = []
+
+    def replace() -> None:
+        replacement = path.with_name("changed.mp4")
+        replacement.write_bytes(b"forged")
+        replacement.replace(path)
+
+    def compute(*_args: Any) -> HMR2FeaturesOutput:
+        called.append(True)
+        replace()
+        return HMR2FeaturesOutput(CLIP, ())
+
+    monkeypatch.setattr(HMR2FeaturesModule, "process_with_models", compute)
+    if changed == "before":
+        replace()
+    module = reconstruction.PinnedHMR2(cast(Any, None))
+    with pytest.raises(ValueError, match="SHA-256 mismatch:.*cam0.mp4"):
+        module.process_with_models(
+            cast(HMR2FeaturesInput, SimpleNamespace(source=source)),
+            cast(ModelBorrower, None),
+        )
+    assert bool(called) == (changed == "during")
+
+
+def test_v6_event_snapshot_copies_the_pinned_schema_bytes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    schema = tmp_path / release.ANNOTATION_SCHEMA_FILENAME_V2
+    schema.write_bytes(b'{"schema": 2}')
+    manifest = tmp_path / "manifest.json"
+    manifest.write_bytes(b"original manifest")
+    schema_digest = sha256_file(schema)
+    monkeypatch.setattr(release, "ANNOTATION_SCHEMA_V2_SHA256", schema_digest)
+    monkeypatch.setattr(release, "MEIJI_V3_MANIFEST_SHA256", sha256_file(manifest))
+    inputs = cast(
+        FixedInputs,
+        SimpleNamespace(annotation_dir=tmp_path, annotation_manifest=manifest),
+    )
+    original_read = release.read_pinned_bytes
+
+    def replace_after_check(path: Path, digest: str) -> bytes:
+        verified = original_read(path, digest)
+        if path == schema:
+            path.write_bytes(b'{"schema": 1}')
+        return verified
+
+    monkeypatch.setattr(release, "read_pinned_bytes", replace_after_check)
+    snapshot = tmp_path / "snapshot"
+    snapshot.mkdir()
+    release._snapshot_annotations(inputs, [], snapshot)
+    assert sha256_file(snapshot / schema.name) == schema_digest
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        release._snapshot_annotations(inputs, [], snapshot)
+
+
 def test_v6_checks_legacy_index_digest_before_decoding_journal_snapshot(
     tmp_path: Path,
 ) -> None:
@@ -184,7 +364,7 @@ def test_v6_checks_cached_reference_before_decoding_descriptor(tmp_path: Path) -
         verify_body_lineage(
             StoreReader(store.index_path),
             {},
-            "i" * 64,
+            {INPUT_NODE: "i" * 64},
             (INPUT_NODE,),
             checks=FileChecks(),
             expected={INPUT_NODE: {**json_value(ref), "sha256": "0" * 64}},
@@ -245,7 +425,7 @@ def test_v6_rejects_old_tracking_lineage_even_with_intact_array_hashes(
         verify_body_lineage(
             StoreReader(store.index_path),
             expected,
-            implementation,
+            dict.fromkeys(PRECOMPUTE_NODES, implementation),
             PRECOMPUTE_NODES,
             checks=FileChecks(),
         )
@@ -303,14 +483,18 @@ def test_v6_place_loads_gpu_execution_keys_without_binding_gpu_models(
     monkeypatch.setattr(recipe, "file_identity", file_identity)
     monkeypatch.setattr(reconstruction, "file_identity", file_identity)
 
-    # Publish reference identities through the original GPU execution recipe.
-    gpu = reconstruction._execution(prepared, config, implementation, "run")
+    # Publish reference identities using the CPU prepare and GPU plans.
+    implementations = dict.fromkeys(reconstruction.SCENE_NODES, implementation)
+    prepare = reconstruction._execution(prepared, config, implementations, "prepare")
+    prepare_plan = ExecutionPlan([prepare])
+    prepare_plan.references[(CLIP, INPUT_NODE)] = imported
+    gpu = reconstruction._execution(prepared, config, implementations, "run")
     gpu_plan = ExecutionPlan([gpu])
     gpu_plan.references[(CLIP, INPUT_NODE)] = imported
     caches = {}
     for node in gpu.nodes[1:4]:
         key = (CLIP, node.name)
-        decision = gpu_plan.decide(key)
+        decision = (prepare_plan if node.name == VIEWS else gpu_plan).decide(key)
         ref = store.publish(
             node.name,
             {},
@@ -335,8 +519,8 @@ def test_v6_place_loads_gpu_execution_keys_without_binding_gpu_models(
 
     monkeypatch.setattr(HMR2FeaturesModule, "model_specs", reject_gpu_setup)
     monkeypatch.setattr(GVHMRModule, "model_specs", reject_gpu_setup)
-    placement = reconstruction._placement_execution(
-        prepared, config, implementation, caches
+    placement = reconstruction._execution(
+        prepared, config, implementations, "place", caches
     )
     plan = ExecutionPlan([placement])
     for node in placement.nodes[:4]:
@@ -349,6 +533,21 @@ def test_v6_place_loads_gpu_execution_keys_without_binding_gpu_models(
     assert placement.nodes[-2].settings == gpu.nodes[-2].settings
     assert placement.nodes[-2].settings["models"]["body"]["device"] == "cpu"
     assert placement.scene_node == gpu.scene_node == "scene_assembly"
+
+    # The same GPU receipt/artifacts are stale under a changed checkout key.
+    stale = {**implementations, HMR2: "2" * 64}
+    release_plan = ExecutionPlan(
+        [reconstruction._execution(prepared, config, stale, "verify", caches)]
+    )
+    for stage in (INPUT_NODE, VIEWS):
+        key = (CLIP, stage)
+        reference = release_plan.decide(key).reference
+        assert reference is not None
+        release_plan.references[key] = reference
+    with pytest.raises(
+        ValueError, match="Loaded component identity changed: hmr2_features"
+    ):
+        release_plan.decide((CLIP, HMR2))
 
 
 @pytest.mark.parametrize(
@@ -423,17 +622,19 @@ def test_v6_validates_placement_override_with_the_runtime_schema(
         configure_body(payload, {"unrecognized_option": 800})
 
 
-def test_v6_body_source_key_ignores_separate_event_vlm_sources(tmp_path: Path) -> None:
+def test_v6_placement_source_does_not_change_gpu_stage_keys(tmp_path: Path) -> None:
     placement = tmp_path / "tennis_scene/pipeline/components/body/body_placement.py"
     placement.parent.mkdir(parents=True)
     placement.write_text("DEFAULT_SOLVER = 200\n")
-    original = reconstruction.body_source_files(tmp_path)
+    original = reconstruction.body_implementations(tmp_path)
     unrelated = tmp_path / "tasks/event_vlm/vlm_inputs/processors.py"
     unrelated.parent.mkdir(parents=True)
     unrelated.write_text("MEDIA_TOKEN = '<image>'\n")
-    assert reconstruction.body_source_files(tmp_path) == original
+    assert reconstruction.body_implementations(tmp_path) == original
     placement.write_text("DEFAULT_SOLVER = 800\n")
-    assert reconstruction.body_source_files(tmp_path) != original
+    updated = reconstruction.body_implementations(tmp_path)
+    assert updated[reconstruction.PLACEMENT] != original[reconstruction.PLACEMENT]
+    assert all(updated[stage] == original[stage] for stage in PRECOMPUTE_NODES)
 
 
 def _identity_document() -> dict[str, Any]:

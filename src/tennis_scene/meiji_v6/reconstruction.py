@@ -6,6 +6,7 @@ import json
 import os
 from collections.abc import Mapping
 from dataclasses import asdict, fields, replace
+from inspect import getsource
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -31,32 +32,47 @@ from src.tennis_scene.multiview_scene.inputs import (
     assemble_players,
 )
 from src.tennis_scene.multiview_scene.recipe import (
+    CheckedViews,
+    FrozenInput,
     PlacementInputs,
     PreparedClip,
     SceneInputs,
     TrackedScene,
+    ViewInputs,
     adapter_settings,
     body_placement_bindings,
-    make_clip_execution,
     prepare_store,
 )
 from src.tennis_scene.multiview_tracking.reprojection_inputs import (
     load_reprojection_views,
 )
 from src.tennis_scene.multiview_tracking.schema import NODE as TRACK_NODE
-from src.tennis_scene.multiview_tracking.schema import TrackingConfig
-from src.tennis_scene.multiview_tracking.storage import publish_tracks, read_tracks
+from src.tennis_scene.multiview_tracking.schema import PoseTracks, TrackingConfig
+from src.tennis_scene.multiview_tracking.storage import publish_tracks
 from src.tennis_scene.multiview_tracking.tracking import track_with_diagnostics
 from src.tennis_scene.pipeline.components.body.body_placement import BodyPlacementModule
+from src.tennis_scene.pipeline.components.body.body_view_selection import (
+    BodyViewSelectionModule,
+)
 from src.tennis_scene.pipeline.components.body.gvhmr import GVHMRModule
-from src.tennis_scene.pipeline.components.body.hmr2_features import HMR2FeaturesModule
+from src.tennis_scene.pipeline.components.body.hmr2_features import (
+    HMR2FeaturesInput,
+    HMR2FeaturesModule,
+    HMR2FeaturesOutput,
+)
 from src.tennis_scene.pipeline.components.people.person_detection import (
     PersonDetectionOutput,
 )
 from src.tennis_scene.pipeline.components.people.person_features import (
     PersonPoseFeaturesOutput,
 )
-from src.tennis_scene.pipeline.contracts import Component, InputAssembler, InputPort
+from src.tennis_scene.pipeline.contracts import (
+    AssemblyContext,
+    ClipSource,
+    Component,
+    InputAssembler,
+    InputPort,
+)
 from src.tennis_scene.pipeline.input_assembly.body import (
     GVHMRInputAssembler,
     HMR2FeaturesInputAssembler,
@@ -71,8 +87,15 @@ from src.tennis_scene.pipeline.runtime.execution_plan import (
     ComponentNode,
     ExecutionPlan,
 )
-from src.tennis_scene.pipeline.runtime.inference_runtime import model_identities
-from src.tennis_scene.pipeline.runtime.model_assets import file_identity
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
+    ModelBorrower,
+    model_identities,
+)
+from src.tennis_scene.pipeline.runtime.model_assets import (
+    ModelAssetSnapshot,
+    file_identity,
+)
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
@@ -137,6 +160,8 @@ def body_source_files(source: Path) -> dict[str, str]:
         "tennis_scene/player_identity/",
         "tennis_scene/analytics/",
         "tennis_scene/evaluation/",
+        "tennis_scene/pipeline/components/events/",
+        "tennis_scene/pipeline/imports/",
     )
     consumer_files = {
         "tennis_scene/scripts/build_meiji_tracking_identity.py",
@@ -146,6 +171,79 @@ def body_source_files(source: Path) -> dict[str, str]:
         name: digest
         for name, digest in source_digests(source).items()
         if not name.startswith(consumer_paths) and name not in consumer_files
+    }
+
+
+def body_implementations(source: Path) -> dict[str, str]:
+    """Bind shared helpers and the code that supplies each stage's inputs."""
+    functions = {
+        INPUT_NODE: (
+            _bind_players,
+            _input_pins,
+            _input_node,
+            prepare_store,
+            adapter_settings,
+            FrozenInput,
+        ),
+        VIEWS: (_view_node, CheckedViews, ViewInputs),
+        HMR2: (
+            _hmr2_node,
+            PinnedHMR2,
+            _verify_video_inputs,
+            FileChecks,
+            HMR2FeaturesInputAssembler,
+        ),
+        GVHMR: (_gvhmr_node, GVHMRInputAssembler),
+        PLACEMENT: (_placement_node, _cpu_placement, PlacementInputs),
+        ASSEMBLY: (_scene_node, TrackedScene, SceneInputs),
+    }
+    dedicated = {
+        INPUT_NODE: ("tennis_scene/multiview_scene/inputs.py",),
+        VIEWS: ("tennis_scene/pipeline/components/body/body_view_selection.py",),
+        HMR2: ("tennis_scene/pipeline/components/body/hmr2_features.py",),
+        GVHMR: ("tennis_scene/pipeline/components/body/gvhmr.py",),
+        PLACEMENT: (
+            "tennis_scene/motion_alignment/",
+            "tennis_scene/pipeline/components/body/body_placement.py",
+            "tennis_scene/pipeline/components/body/reconstruction.py",
+        ),
+        ASSEMBLY: (
+            "tennis_scene/pipeline/components/scene/",
+            "tennis_scene/pipeline/input_assembly/scene.py",
+            "tennis_scene/pipeline/storage/scene_export.py",
+        ),
+    }
+    split_files = (
+        "tennis_scene/multiview_scene/recipe.py",
+        "tennis_scene/pipeline/input_assembly/body.py",
+    )
+    sources = body_source_files(source)
+    staged = {
+        node: {
+            name: digest
+            for name, digest in sources.items()
+            if name.startswith(prefixes)
+        }
+        for node, prefixes in dedicated.items()
+    }
+    shared = {
+        name: digest
+        for name, digest in sources.items()
+        if name not in split_files
+        and not any(name in files for files in staged.values())
+    }
+    return {
+        node: document_digest(
+            {
+                "shared": shared,
+                "sources": staged[node],
+                "builder": {
+                    function.__qualname__: getsource(function)
+                    for function in (*members, _node)
+                },
+            }
+        )
+        for node, members in functions.items()
     }
 
 
@@ -213,13 +311,17 @@ def verified_track(
     provenance = track.descriptor["provenance"]
     if (
         provenance["frame_pose_candidates"] != clip.candidate.reference
+        or track.descriptor["identity"]["implementation"]
+        != document_digest(
+            source_digests(PROJECT_ROOT / "src/tennis_scene/multiview_tracking")
+        )
         or provenance["config"] != json_value(TRACKING)
         or provenance.get("observation_reassignment", {}).get("reprojection_evidence")
         != "provided"
         or "appearance" in provenance
     ):
         raise ValueError(
-            f"{clip.key}: tracking does not use the pinned candidates and T2 settings"
+            f"{clip.key}: tracking does not use the pinned candidates and current T2 implementation/settings"
         )
     return track
 
@@ -231,7 +333,6 @@ def _input_pins(clip: FixedClip, track: PinnedArtifact) -> dict[str, Any]:
 def _bind_players(
     clip: FixedClip,
     track: PinnedArtifact,
-    track_root: Path,
     config: MultiviewSceneConfig,
 ) -> FrozenInputs:
     def read_observation(node: str) -> PinnedArtifact:
@@ -243,9 +344,7 @@ def _bind_players(
         )
 
     old = clip.frozen.load(FrozenInputs)
-    tracks = read_tracks(
-        track_root, expected_artifact_id=track.reference["artifact_id"]
-    )
+    tracks = track.load(PoseTracks)
     detections = tuple(
         read_observation(f"person_detection/{cam}").load(PersonDetectionOutput)
         for cam in clip.source.camera_ids
@@ -270,7 +369,7 @@ def _bind_players(
 def verify_body_lineage(
     store: StoreReader,
     expected_pins: Mapping[str, Any],
-    implementation: str,
+    implementations: Mapping[str, str],
     nodes: tuple[str, ...],
     *,
     checks: FileChecks,
@@ -308,17 +407,19 @@ def verify_body_lineage(
                 or identity.get("pins") != expected_pins
                 or descriptor["payload"].get("pins") != expected_pins
                 or identity.get("adapter_settings", {}).get("implementation")
-                != implementation
+                != implementations[node]
             ):
                 raise ValueError(
-                    "Body inputs do not use the expected T2 tracking and adapter"
+                    "Body inputs do not use the expected T2 tracking and adapter. Run prepare."
                 )
         elif (
             descriptor["provenance"].get("origin") != "component"
-            or identity.get("implementation") != implementation
+            or identity.get("implementation") != implementations[node]
             or identity.get("dependencies") != deps
         ):
-            raise ValueError(f"{node} implementation or execution lineage has changed")
+            raise ValueError(
+                f"{node} implementation or execution lineage has changed. Rerun its producing stage."
+            )
         artifacts[node] = artifact
     return artifacts
 
@@ -335,10 +436,10 @@ def _load_prepared(
     clip: FixedClip,
     root: Path,
     track: PinnedArtifact,
-    implementation: str,
+    implementations: Mapping[str, str],
     checks: FileChecks,
     *,
-    require_views: bool,
+    required: tuple[str, ...],
     expected: Mapping[str, Any] | None = None,
 ) -> tuple[PreparedClip, dict[str, PinnedArtifact]]:
     store = StoreReader(root / "scene.json")
@@ -346,8 +447,6 @@ def _load_prepared(
     if store.source_sha256 != pins["source_sha256"]:
         raise ValueError(f"{clip.key}: body inputs belong to a different source clip")
     adopted = tuple(node for node in SCENE_NODES if node in store.references)
-    if INPUT_NODE not in adopted or (require_views and VIEWS not in adopted):
-        raise ValueError(f"{clip.key}: run prepare before executing the body stages")
     if adopted != SCENE_NODES[: len(adopted)] or set(store.references) != set(adopted):
         raise ValueError(
             f"{clip.key}: body store contains an incomplete or foreign component lineage"
@@ -355,7 +454,7 @@ def _load_prepared(
     if expected is not None and not expected.keys() <= store.references.keys():
         raise ValueError(f"{clip.key}: missing recorded GPU body components")
     artifacts = verify_body_lineage(
-        store, pins, implementation, adopted, checks=checks, expected=expected
+        store, pins, implementations, required, checks=checks, expected=expected
     )
     inputs = artifacts[INPUT_NODE].load(FrozenInputs)
     prepared = PreparedClip(
@@ -396,103 +495,235 @@ def _cpu_placement(
     return component
 
 
-def _placement_execution(
-    prepared: PreparedClip,
+def _verify_video_inputs(source: ClipSource) -> None:
+    checks = FileChecks()
+    for video in source.videos:
+        checks.check(video.path, video.sha256)
+
+
+class PinnedHMR2(HMR2FeaturesModule):
+    def process_with_models(
+        self, inputs: HMR2FeaturesInput, models: ModelBorrower
+    ) -> HMR2FeaturesOutput:
+        _verify_video_inputs(inputs.source)
+        result = super().process_with_models(inputs, models)
+        _verify_video_inputs(inputs.source)
+        return result
+
+    def batch_adapter(self) -> None:
+        # Keep both checks around the entire decoder and inference lifetime.
+        return None
+
+
+def _input_node(
+    clip: PreparedClip, config: MultiviewSceneConfig, implementation: str
+) -> ComponentNode:
+    component = FrozenInput()
+    return ComponentNode(
+        INPUT_NODE,
+        component,
+        component.io,
+        ViewInputs(),
+        {},
+        AssemblyContext(clip.source),
+        {},
+        implementation,
+        source="load",
+        required_import_identity={
+            "recipe": RECIPE,
+            "pins": clip.pins,
+            "adapter_settings": adapter_settings(config, implementation),
+        },
+    )
+
+
+def _node(
+    clip: PreparedClip,
+    component: Component[Any, Any],
+    assembler: InputAssembler[Any],
+    implementation: str,
+    settings: Mapping[str, Any],
+    *,
+    after: tuple[str, ...] = (),
+    cached_settings: Mapping[str, Any] | None = None,
+) -> ComponentNode:
+    name = component.io.name
+    if cached_settings is None:
+        specs = (
+            component.model_specs() if isinstance(component, InferenceComponent) else {}
+        )
+        settings = json_value(
+            {
+                **settings,
+                "recipe": RECIPE,
+                "models": model_identities(specs, file_identity),
+            }
+        )
+    else:
+        # GPU model declarations originate in the queue. Validate their actual
+        # assets before recomputing the execution key on a CPU-only host.
+        ModelAssetSnapshot.capture(cached_settings).assert_unchanged()
+        settings = cached_settings
+    return ComponentNode(
+        name,
+        component,
+        component.io,
+        assembler,
+        BODY_BINDINGS[name],
+        AssemblyContext(clip.source),
+        settings,
+        implementation,
+        source="load" if cached_settings is not None else "execute",
+        after_components=after,
+        component_origin_only=True,
+    )
+
+
+def _view_node(
+    clip: PreparedClip, config: MultiviewSceneConfig, implementation: str
+) -> ComponentNode:
+    view_type = (
+        BodyViewSelectionModule if "missing_player_slots" in clip.pins else CheckedViews
+    )
+    views = view_type(clip.source.camera_ids, max_frames=config.sampling_max_frames)
+    views.io = replace(views.io, inputs={"tracked": InputPort(INPUT_NODE)})
+    return _node(
+        clip,
+        views,
+        ViewInputs(),
+        implementation,
+        {"max_frames": config.sampling_max_frames},
+    )
+
+
+def _hmr2_node(
+    clip: PreparedClip,
     config: MultiviewSceneConfig,
     implementation: str,
-    cached: Mapping[str, PinnedArtifact],
-) -> ClipExecution:
-    """Use recorded GPU model identities without binding a local TensorRT runtime."""
-    execution = make_clip_execution(prepared, config, implementation, prepare_only=True)
-    imported, views = execution.nodes
-    nodes = [imported, replace(views, source="load", component_origin_only=True)]
-
-    def add(
-        component: Component[Any, Any],
-        assembler: InputAssembler[Any],
-        settings: Mapping[str, Any],
-        *,
-        source: str = "execute",
-        after: tuple[str, ...] = (),
-    ) -> None:
-        name = component.io.name
-        nodes.append(
-            ComponentNode(
-                name,
-                component,
-                component.io,
-                assembler,
-                BODY_BINDINGS[name],
-                imported.context,
-                settings,
-                implementation,
-                source=source,
-                after_components=after,
-                component_origin_only=True,
-            )
-        )
-
-    add(
-        HMR2FeaturesModule(config.people),
+    cached_settings: Mapping[str, Any] | None,
+) -> ComponentNode:
+    return _node(
+        clip,
+        PinnedHMR2(config.people),
         HMR2FeaturesInputAssembler(),
-        cached[HMR2].descriptor["identity"]["settings"],
-        source="load",
+        implementation,
+        {},
+        cached_settings=cached_settings,
     )
-    add(
+
+
+def _gvhmr_node(
+    clip: PreparedClip,
+    config: MultiviewSceneConfig,
+    implementation: str,
+    cached_settings: Mapping[str, Any] | None,
+) -> ComponentNode:
+    return _node(
+        clip,
         GVHMRModule(config.people),
         GVHMRInputAssembler(),
-        cached[GVHMR].descriptor["identity"]["settings"],
-        source="load",
+        implementation,
+        {},
         after=(HMR2,),
+        cached_settings=cached_settings,
     )
-    placement = _cpu_placement(prepared, config)
-    add(
-        placement,
+
+
+def _placement_node(
+    clip: PreparedClip, config: MultiviewSceneConfig, implementation: str
+) -> ComponentNode:
+    return _node(
+        clip,
+        _cpu_placement(clip, config),
         PlacementInputs(),
+        implementation,
         {
-            "recipe": RECIPE,
-            "placement": json_value(config.player_placement),
+            "placement": config.player_placement,
             "reprojection_px": config.player_reprojection_px,
-            "models": model_identities(placement.model_specs(), file_identity),
         },
         after=(GVHMR,),
     )
-    scene = TrackedScene(prepared.source, prepared.ref, prepared.pins, prepared.sides)
-    add(scene, SceneInputs(), {"recipe": RECIPE, "models": {}})
-    return replace(execution, nodes=nodes, scene_node=scene.io.name)
+
+
+def _scene_node(clip: PreparedClip, implementation: str) -> ComponentNode:
+    scene = TrackedScene(clip.source, clip.ref, clip.pins, clip.sides)
+    return _node(clip, scene, SceneInputs(), implementation, {})
 
 
 def _execution(
     prepared: PreparedClip,
     config: MultiviewSceneConfig,
-    implementation: str,
+    implementations: Mapping[str, str],
     phase: str,
+    cached: Mapping[str, PinnedArtifact] | None = None,
 ) -> ClipExecution:
-    result = make_clip_execution(
-        prepared, config, implementation, prepare_only=phase == "prepare"
-    )
-    nodes = []
-    for node in result.nodes:
-        if phase == "precompute" and node.name not in PRECOMPUTE_NODES:
-            continue
-        if node.name == PLACEMENT:
-            component = _cpu_placement(prepared, config)
-            node = replace(
-                node,
-                component=component,
-                settings={
-                    **node.settings,
-                    "models": model_identities(component.model_specs(), file_identity),
-                },
+    def gpu_settings(name: str) -> Mapping[str, Any] | None:
+        return (
+            None if cached is None else cached[name].descriptor["identity"]["settings"]
+        )
+
+    views = _view_node(prepared, config, implementations[VIEWS])
+    nodes = [
+        _input_node(prepared, config, implementations[INPUT_NODE]),
+        views if phase == "prepare" else replace(views, source="load"),
+    ]
+    if phase != "prepare":
+        nodes.extend(
+            (
+                _hmr2_node(prepared, config, implementations[HMR2], gpu_settings(HMR2)),
+                _gvhmr_node(
+                    prepared, config, implementations[GVHMR], gpu_settings(GVHMR)
+                ),
             )
-        if node.name != INPUT_NODE:
-            node = replace(node, component_origin_only=True)
-        nodes.append(node)
-    return replace(
-        result,
-        nodes=nodes,
-        scene_node=None if phase == "precompute" else result.scene_node,
+        )
+    scene_node = None
+    if phase in ("run", "place", "verify"):
+        nodes.extend(
+            (
+                _placement_node(prepared, config, implementations[PLACEMENT]),
+                _scene_node(prepared, implementations[ASSEMBLY]),
+            )
+        )
+        scene_node = ASSEMBLY
+    if phase == "verify":
+        nodes = [replace(node, source="load") for node in nodes]
+    return ClipExecution(
+        prepared.source.clip_id, nodes, prepared.store, scene_node=scene_node
     )
+
+
+def verify_current_body_keys(
+    clip: FixedClip,
+    store: StoreReader,
+    components: Mapping[str, PinnedArtifact],
+    config: MultiviewSceneConfig,
+    implementations: Mapping[str, str],
+) -> None:
+    imported = components[INPUT_NODE]
+    frozen = imported.load(FrozenInputs)
+    prepared = PreparedClip(
+        clip.source,
+        ClipStore(store.root, store.source, memory_entries=0),
+        ArtifactRef(**imported.reference),
+        frozen.pins,
+        frozen.people.sides,
+        clip.index,
+    )
+    plan = ExecutionPlan(
+        [_execution(prepared, config, implementations, "verify", components)]
+    )
+    for key in plan.order:
+        node = key[1]
+        try:
+            decision = plan.decide(key)
+        except (OSError, ValueError) as error:
+            raise ValueError(
+                f"{clip.key}: {node} must be regenerated: {error}"
+            ) from error
+        reference = decision.reference
+        if reference is None or json_value(reference) != components[node].reference:
+            raise ValueError(f"{clip.key}: {node} changed during release verification")
+        plan.references[key] = reference
 
 
 def verify_observed(clip: str, inputs: FrozenInputs, scene: SceneResult) -> None:
@@ -523,11 +754,12 @@ def _inventory(root: Path, artifact: PinnedArtifact, work: Path) -> dict[str, An
         },
         "dependencies": artifact.descriptor["dependencies"],
         "implementation": artifact.descriptor["identity"].get("implementation"),
+        "code_commit": artifact.descriptor["provenance"].get("code_commit"),
     }
 
 
 def _recorded_body_cache(
-    work: Path, keys: set[str], implementation: str
+    work: Path, keys: set[str], implementations: Mapping[str, str]
 ) -> dict[str, dict[str, Any]]:
     records: dict[str, dict[str, Any]] = {}
     for phase in ("precompute", "run"):
@@ -540,7 +772,6 @@ def _recorded_body_cache(
             "status": "complete",
             "progress_sha256": PROGRESS_SHA256,
             "v5_manifest_sha256": V5_MANIFEST_SHA256,
-            "body_implementation_sha256": implementation,
             "tracking_config": json_value(TRACKING),
         }
         if (
@@ -549,8 +780,15 @@ def _recorded_body_cache(
             or not isinstance(receipt.get("queue_job"), str)
             or not receipt["queue_job"]
             or not isinstance(receipt.get("clips"), dict)
+            or any(
+                receipt.get("body_implementations", {}).get(node)
+                != implementations[node]
+                for node in PRECOMPUTE_NODES
+            )
         ):
-            raise ValueError(f"Incompatible GPU body cache receipt: {path.name}")
+            raise ValueError(
+                f"Incompatible GPU body cache receipt: {path.name}. Rerun prepare or precompute for the changed stages."
+            )
         for key in keys.intersection(receipt["clips"]):
             records.setdefault(key, receipt["clips"][key])
         if keys == records.keys():
@@ -574,9 +812,9 @@ def run_phase(
     ):
         raise ValueError(f"Run {phase} through the shared training queue")
     config = configure_body(inputs.progress["pipeline_config_yaml"], overrides)
-    implementation = document_digest(body_source_files(PROJECT_ROOT / "src"))
+    implementations = body_implementations(PROJECT_ROOT / "src")
     precomputed = (
-        _recorded_body_cache(work, {row["clip_id"] for row in rows}, implementation)
+        _recorded_body_cache(work, {row["clip_id"] for row in rows}, implementations)
         if phase == "place"
         else None
     )
@@ -623,19 +861,20 @@ def run_phase(
             track = verified_track(clip, root, inputs.checks, expected=expected_track)
             tracking[key] = track
             cached: dict[str, PinnedArtifact] = {}
-            if phase == "prepare" and not _has_component(body, INPUT_NODE):
+            if phase == "prepare":
                 start = perf_counter()
                 with (
                     recording_context(clip_id=key),
                     span("preprocess", operation="bind_player_observations"),
                 ):
-                    frozen = _bind_players(clip, track, root, config)
+                    frozen = _bind_players(clip, track, config)
                     prepared = prepare_store(
                         body,
                         clip.source,
                         frozen,
                         clip.index,
-                        adapter_settings(config, implementation),
+                        adapter_settings(config, implementations[INPUT_NODE]),
+                        code_commit=commit,
                     )
                 timing[key]["bind_players_seconds"] = perf_counter() - start
             else:
@@ -643,9 +882,11 @@ def run_phase(
                     clip,
                     body,
                     track,
-                    implementation,
+                    implementations,
                     inputs.checks,
-                    require_views=phase != "prepare",
+                    required=PRECOMPUTE_NODES
+                    if recorded is not None
+                    else (INPUT_NODE, VIEWS),
                     expected=None
                     if recorded is None
                     else {
@@ -656,7 +897,7 @@ def run_phase(
                     },
                 )
             if recorded is None:
-                execution = _execution(prepared, config, implementation, phase)
+                execution = _execution(prepared, config, implementations, phase)
             else:
                 for node in PRECOMPUTE_NODES:
                     if (
@@ -666,14 +907,12 @@ def run_phase(
                         raise ValueError(
                             f"{key}: {node} differs from the recorded GPU body cache"
                         )
-                execution = _placement_execution(
-                    prepared, config, implementation, cached
-                )
+                execution = _execution(prepared, config, implementations, phase, cached)
             executions.append(execution)
             print(f"{key} {phase} bound T2 {track.reference['sha256']}", flush=True)
 
         plan = ExecutionPlan(executions)
-        executor = PlanExecutor(plan)
+        executor = PlanExecutor(plan, code_commit=commit)
 
         def finalize(key: str) -> None:
             clip = clips[key]
@@ -703,7 +942,7 @@ def run_phase(
         artifacts = verify_body_lineage(
             store,
             _input_pins(clip, track),
-            implementation,
+            implementations,
             wanted,
             checks=inputs.checks,
         )
@@ -737,7 +976,7 @@ def run_phase(
         "status": "complete",
         "phase": phase,
         "commit": commit,
-        "body_implementation_sha256": implementation,
+        "body_implementations": {node: implementations[node] for node in wanted},
         "tracking_config": json_value(TRACKING),
         "placement_profile": profile,
         "placement": json_value(config.player_placement),

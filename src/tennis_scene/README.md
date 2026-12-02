@@ -403,6 +403,10 @@ pilot=(
 GPU 段の先行計算には `precompute` を使います。`place` は `precompute.json` または `run.json` に記録された
 GPU 成果物を照合して読み込み、CPU で配置と組立を実行します。
 段階ごとの記録に処理時間・メモリと、対象クリップ、設定、成果物の SHA-256 を保存します。
+HMR2 は映像を使う直前と処理を終えた直後に固定 SHA-256 を照合します。この二回の照合の間だけ映像が
+入れ替わり元に戻った場合は、検出できません。
+`release` は現在のコードと固定入力から身体各段の実行キーを検証します。実行キーが変わった段から
+再計算してください。manifest は身体成果物の生成時の commit と公開物を組み立てた commit を記録します。
 
 ```bash
 .venv/bin/python -m src.tennis_scene.meiji_v6 release "${inputs[@]}" "${pilot[@]}"
