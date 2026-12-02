@@ -46,7 +46,7 @@
       "upstream_commit": "f3e3b9fa67bbd1c75e05167ff37391d8dab2a678",
       "fork_url": "https://github.com/Motoki0705/2d-gaussian-splatting",
       "branch": "tennis-lab-i2710",
-      "commit": "00d16ae5e9b2e25d8d71f0658cc53260bdda77c6",
+      "commit": "4fa2e12c1a3c8ea7443a4eb2478db2e495ac7438",
       "license": "Inria noncommercial research and evaluation terms",
       "changed_paths": [
         ".gitmodules",
@@ -55,6 +55,7 @@
         "scene/dataset_readers.py",
         "utils/camera_utils.py",
         "utils/mesh_utils.py",
+        "utils/tsdf_region.py",
         "submodules/diff-surfel-rasterization"
       ],
       "unchanged_submodules": [

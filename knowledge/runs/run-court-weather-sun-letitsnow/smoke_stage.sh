@@ -9,6 +9,13 @@ fixture="$root/w2-smoke-fixture"
 results="$root/w2-smoke-results"
 letitsnow="$root/vendor/letitsnow"
 adapter_python="$PWD/.venv/bin/python"
+rss_limit=8
+memory_max=10
+seconds=${W2_SMOKE_SECONDS:-840}
+if [[ ! "$seconds" =~ ^[0-9]+$ ]] || (( seconds < 1 || seconds > 840 )); then
+  printf 'Expected a smoke deadline from 1 to 840 seconds\n' >&2
+  exit 2
+fi
 
 case "$stage" in
   static-3dgs|static-2dgs)
@@ -31,6 +38,8 @@ case "$stage" in
     if [[ ${W2_MPM_RESUME:-0} == 1 ]]; then command+=(--resume); fi
     ;;
   sds-small-rain|sds-small-fog)
+    rss_limit=18
+    memory_max=18
     effect=${stage#sds-small-}
     command=("$letitsnow/venv/bin/python" "$run_dir/torch_entry.py" "$letitsnow/source/optimize.py"
              --fixed-weather --config "$fixture/$effect.json" --bg_path ""
@@ -40,6 +49,8 @@ case "$stage" in
              --offload model --compare-cfg --vae-checkpoint --vae-slicing)
     ;;
   sds-full-rain|sds-full-fog)
+    rss_limit=18
+    memory_max=18
     effect=${stage#sds-full-}
     full_inputs=${W2_B00_SMOKE_INPUT:?Set the pinned B00 tracks and views directory}
     clip=${W2_B00_LATE_TICK:?Set the measured representative late start tick}
@@ -62,16 +73,20 @@ case "$stage" in
              --iterations 100 --test_iterations 0 --save_iterations 100 --checkpoint_iterations 100
              "${optional[@]}")
     ;;
-  b00-tsdf-100)
+  b00-tsdf-common)
     inputs=${W2_B00_STATIC_INPUT:?Set the pinned train-only B00 COLMAP directory}
-    depth=${W2_B00_TSDF_DEPTH_TRUNC:?Set the diagnostic truncation in scene units}
+    plan=${W2_B00_TSDF_PLAN:?Set the registered common-box TSDF plan}
     command=("$root/vendor/2dgs/venv/bin/python" "$run_dir/torch_entry.py"
              "$root/vendor/2dgs/source/render.py" --source_path "$inputs"
              --model_path "$results/b00-2dgs-100" --iteration 100 --data_device cpu
-             --skip_train --skip_test --stream_tsdf --voxel_size 0.004 --sdf_trunc 0.02
-             --depth_trunc "$depth")
+             --skip_train --skip_test --stream_tsdf --tsdf_plan "$plan"
+             --mesh_output "$results/$stage")
     ;;
   *) printf 'Unknown smoke stage %s\n' "$stage" >&2; exit 2 ;;
 esac
-exec "$adapter_python" "$run_dir/gpu_guard.py" --seconds 840 \
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+exec systemd-run --user --scope --collect --quiet \
+  -p "MemoryMax=${memory_max}G" -p MemorySwapMax=0 -- \
+  "$adapter_python" "$run_dir/gpu_guard.py" --seconds "$seconds" \
+  --rss-limit-gib "$rss_limit" --memory-max-gib "$memory_max" \
   --report "$results/$stage.${TENNIS_RUN_ID:?queue job ID required}.jsonl" -- "${command[@]}"

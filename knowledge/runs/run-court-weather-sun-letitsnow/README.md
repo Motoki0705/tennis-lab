@@ -26,7 +26,7 @@ exclusive queue reservations with a 15-minute timeout per smoke job.
 | Source | Upstream revision | Fork branch and revision | License and changed files |
 | --- | --- | --- | --- |
 | Let it Snow! | `dd02634adf2f6d6a847c1861729f6f221876ec34` | [`tennis-lab-i2710`](https://github.com/Motoki0705/let-it-snow/tree/tennis-lab-i2710), [`dc8a036bd11227944ae030ac4c531cefae6e1c5b`](https://github.com/Motoki0705/let-it-snow/commit/dc8a036bd11227944ae030ac4c531cefae6e1c5b) | MIT at root. Inria noncommercial research and evaluation terms for the bundled rasterizer and `simple-knn`. Taichi Elements upstream MIT. The table below and [vendor.json](vendor.json) list the fork changes. |
-| 2D Gaussian Splatting | `f3e3b9fa67bbd1c75e05167ff37391d8dab2a678` | [`tennis-lab-i2710`](https://github.com/Motoki0705/2d-gaussian-splatting/tree/tennis-lab-i2710), [`00d16ae5e9b2e25d8d71f0658cc53260bdda77c6`](https://github.com/Motoki0705/2d-gaussian-splatting/commit/00d16ae5e9b2e25d8d71f0658cc53260bdda77c6) | Inria noncommercial research and evaluation terms. `scene/cameras.py`, `scene/dataset_readers.py`, `utils/camera_utils.py` carry the COLMAP principal point into the renderer and TSDF camera projection. `render.py` and `utils/mesh_utils.py` fuse one RGB-D view at a time in bounded mesh-only mode to lower host memory. `.gitmodules` and the surfel gitlink pin the CUDA 13 build fix. `simple-knn` uses the upstream gitlink recorded in [vendor.json](vendor.json). |
+| 2D Gaussian Splatting | `f3e3b9fa67bbd1c75e05167ff37391d8dab2a678` | [`tennis-lab-i2710`](https://github.com/Motoki0705/2d-gaussian-splatting/tree/tennis-lab-i2710), [`4fa2e12c1a3c8ea7443a4eb2478db2e495ac7438`](https://github.com/Motoki0705/2d-gaussian-splatting/commit/4fa2e12c1a3c8ea7443a4eb2478db2e495ac7438) | Inria noncommercial research and evaluation terms. `scene/cameras.py`, `scene/dataset_readers.py`, `utils/camera_utils.py` carry the COLMAP principal point into the renderer and TSDF camera projection. `render.py`, `utils/mesh_utils.py` and `utils/tsdf_region.py` stream RGB-D inside the registered court-space box and count the Open3D block indices before extracting the mesh. `.gitmodules` and the surfel gitlink pin the CUDA 13 build fix. `simple-knn` uses the upstream gitlink recorded in [vendor.json](vendor.json). |
 | 2DGS surfel rasterizer | `e0ed0207b3e0669960cfad70852200a4a5847f61` | [`tennis-lab-i2710`](https://github.com/Motoki0705/diff-surfel-rasterization/tree/tennis-lab-i2710), [`72b0edd385d823f99b1733ec56eeda5ed763320e`](https://github.com/Motoki0705/diff-surfel-rasterization/commit/72b0edd385d823f99b1733ec56eeda5ed763320e) | Inria noncommercial research and evaluation terms. `cuda_rasterizer/rasterizer_impl.h` includes `<cstdint>` for the fixed-width types used during CUDA 13 compilation. |
 | CogVideoX-2B | [`1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01`](https://huggingface.co/zai-org/CogVideoX-2b/tree/1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01) | Z.ai model in the standard Hugging Face cache | Apache-2.0. The model and T5 weights stay frozen. The pinned safetensors total 12.83 GiB. |
 
@@ -245,12 +245,38 @@ This gives 3.30–5.46 GiB at 30 m, 5.08–8.16 GiB at 40 m and 8.01–11.62 GiB
 extrapolation. At 40 m only 414 of the 429 cameras put every compact-box corner
 within the depth cap. A pre-fusion court-space mask with a block-count check
 gives a separate spatial bound while preserving all compact-box depths at
-45 m. A further GPU attempt requires a parent-selected proxy region and voxel
-edge and an enforced host-memory limit. The 8 GiB TSDF option can use a user
-cgroup scope with `MemoryMax=8G` and `MemorySwapMax=0`.
+45 m.
 
-Each smoke stage uses an exclusive shared-queue allocation and a 14-minute
-process deadline. The wrapper records NVML total usage, nvidia-smi snapshots,
+### Registered common-box TSDF
+
+The parent selected the exact W1 weather box derived by `scene_geometry()`.
+In court-000 metre coordinates its minimum is `(-23.408125, -18.710775, 0)`
+and maximum is `(10.140393, 18.721036, 9.499944)`. The modeled RSS with 0.004
+scene-unit voxels is 13.10 GiB, so the registered recipe uses 0.005 (7.16 cm).
+The exact shared box without a below-floor extension bounds the grid at
+15,504 blocks and gives 7.68 GiB in the sizing model. Adding 0.5 m below the
+floor raises that estimate to 8.15 GiB. In the 429 pinned captures the greatest
+box-corner depth is 3.234851 NHT units (46.32 m). The recipe uses 46.4 m
+(3.240488 NHT units) and an SDF band of 0.02 NHT units.
+
+The plan is derived with [prepare_tsdf.py](prepare_tsdf.py), using the W1 and
+common run directories on `PYTHONPATH`. It pins the 429-view COLMAP poses and
+2DGS iteration-100 PLY. The resulting `b00-tsdf-plan.json` SHA-256 is
+`a7587ddd25ec86c8fdcc8cd0e01f8d037a917eb6b167d2333997d4fcbff501a9`.
+The `b00-tsdf-common` smoke stage masks depth before RGB-D creation and counts
+the union of the blocks Open3D touches from its stride-4 depth samples and
+SDF band. A CPU plane fixture with the same path fused 32 blocks and yielded
+1,599 vertices and 3,040 triangles inside the test box. The stage writes
+`w2-smoke-results/b00-tsdf-common/fuse_post.ply` in NHT world coordinates and
+`receipt.json` with its digest and block count. The W1 run owns the shared
+`court_weather_sun_proxy_v1` export. Mesh QA on the 32 calibration views is
+pending the common-box run.
+
+Each smoke stage uses an exclusive shared-queue allocation and a process
+deadline of at most 14 minutes. Non-SDS stages use a verified cgroup
+`MemoryMax=10G`, an 8 GiB process RSS guard and disabled cgroup swap. The
+CogVideoX stages use `MemoryMax=18G`. The wrapper records the cgroup peak
+and memory events, NVML total usage, nvidia-smi snapshots,
 Torch allocated/reserved, RSS, swap, and wall seconds. It applies a Torch
 allocation limit with one GiB for external allocations and watches the 13 GiB
 WSL boundary. The first stage tests each
@@ -285,7 +311,7 @@ Set `I2710_LETITSNOW_SOURCE` to the pinned checkout and run from the repository
 root.
 
 ```bash
-export PYTHONPATH=knowledge/runs/run-court-weather-sun-letitsnow:knowledge/runs/run-court-weather-sun-generation:.
+export PYTHONPATH=knowledge/runs/run-court-weather-sun-letitsnow:knowledge/runs/run-court-weather-sun-weatheredit:knowledge/runs/run-court-weather-sun-generation:.
 export CUDA_VISIBLE_DEVICES=''
 .venv/bin/python -B -m pytest -q -n 0 --durations=10 \
   knowledge/runs/run-court-weather-sun-letitsnow \

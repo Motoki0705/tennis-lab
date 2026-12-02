@@ -85,10 +85,26 @@ def stop_tree(process: subprocess.Popen) -> None:
         process.wait(timeout=5)
 
 
-def monitor(command: list[str], report: Path, seconds: int) -> int:
+def bounded_cgroup(expected_memory_bytes: int) -> Path:
+    membership = Path("/proc/self/cgroup").read_text().splitlines()
+    (group,) = (
+        line.removeprefix("0::") for line in membership if line.startswith("0::")
+    )
+    directory = Path("/sys/fs/cgroup") / Path(group).relative_to("/")
+    if (directory / "memory.max").read_text().strip() != str(expected_memory_bytes) or (
+        directory / "memory.swap.max"
+    ).read_text().strip() != "0":
+        raise RuntimeError("Expected the stage's bounded cgroup with swap disabled")
+    return directory
+
+
+def monitor(
+    command: list[str], report: Path, seconds: int, rss_limit: int, memory_limit: int
+) -> int:
     run = os.environ.get("TENNIS_RUN_ID")
     if not run:
         raise RuntimeError("Launch GPU workloads through the shared training queue")
+    cgroup = bounded_cgroup(memory_limit)
     nvml = NVML()
     used, total = nvml.memory()
     smi_baseline, _ = smi_memory()
@@ -123,6 +139,9 @@ def monitor(command: list[str], report: Path, seconds: int) -> int:
                         "baseline_bytes": used,
                         "total_bytes": total,
                         "torch_limit_bytes": torch_limit,
+                        "host_rss_limit_bytes": rss_limit,
+                        "cgroup_memory_max_bytes": memory_limit,
+                        "cgroup_swap_max_bytes": 0,
                     }
                 )
                 + "\n"
@@ -160,9 +179,16 @@ def monitor(command: list[str], report: Path, seconds: int) -> int:
                         + "\n"
                     )
                     log.flush()
-                    if used >= cap or info.available < 2 * GIB or elapsed >= seconds:
+                    if (
+                        used >= cap
+                        or rss >= rss_limit
+                        or info.available < 2 * GIB
+                        or elapsed >= seconds
+                    ):
                         if used >= cap:
                             reason = "gpu_memory_ceiling"
+                        elif rss >= rss_limit:
+                            reason = "host_process_rss_ceiling"
                         elif info.available < 2 * GIB:
                             reason = "host_memory_headroom"
                         else:
@@ -184,6 +210,18 @@ def monitor(command: list[str], report: Path, seconds: int) -> int:
                             "peak_rss_bytes": max_rss,
                             "peak_system_swap_bytes": max_swap,
                             "min_host_available_bytes": min_host,
+                            "cgroup_memory_peak_bytes": int(
+                                (cgroup / "memory.peak").read_text()
+                            ),
+                            "cgroup_memory_events": dict(
+                                (key, int(value))
+                                for key, value in (
+                                    line.split()
+                                    for line in (cgroup / "memory.events")
+                                    .read_text()
+                                    .splitlines()
+                                )
+                            ),
                             "nvidia_smi_end_bytes": smi_memory()[0],
                         }
                     )
@@ -202,11 +240,21 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--report", type=Path, required=True)
     p.add_argument("--seconds", type=int, default=840)
+    p.add_argument("--rss-limit-gib", type=int, choices=(8, 18), default=8)
+    p.add_argument("--memory-max-gib", type=int, choices=(10, 18), default=10)
     p.add_argument("command", nargs=argparse.REMAINDER)
     a = p.parse_args()
     if not a.command or a.command[0] != "--" or not 0 < a.seconds <= 3500:
         p.error("Use a bounded deadline and -- followed by the command")
-    raise SystemExit(monitor(a.command[1:], a.report, a.seconds))
+    raise SystemExit(
+        monitor(
+            a.command[1:],
+            a.report,
+            a.seconds,
+            a.rss_limit_gib * GIB,
+            a.memory_max_gib * GIB,
+        )
+    )
 
 
 if __name__ == "__main__":
