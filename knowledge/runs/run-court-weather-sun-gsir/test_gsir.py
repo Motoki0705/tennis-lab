@@ -9,13 +9,32 @@ import numpy as np
 import pytest
 from check_relighting import match_intersection, run_qa, validate_arrays
 from numpy.typing import NDArray
-from run_gsir import check_request, publish_images, sha256
+from run_gsir import check_request, publish_images, sha256, vendor_environment
 
 
 def _json(path: Path, data: object) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data), encoding="utf-8")
     return sha256(path)
+
+
+def test_queue_environment_resolves_wsl_driver_tools(tmp_path: Path) -> None:
+    queue_env = {
+        "PATH": "/usr/bin:/bin",
+        "LD_LIBRARY_PATH": "/queue/lib",
+        "PYTHONPATH": "/queue/python",
+        "CUDA_VISIBLE_DEVICES": "0",
+    }
+
+    actual = vendor_environment(tmp_path, queue_env)
+
+    assert actual["PATH"] == "/usr/lib/wsl/lib:/usr/bin:/bin"
+    assert actual["LD_LIBRARY_PATH"] == "/usr/lib/wsl/lib:/queue/lib"
+    assert actual["CUDA_VISIBLE_DEVICES"] == queue_env["CUDA_VISIBLE_DEVICES"]
+    assert actual["TORCH_EXTENSIONS_DIR"] == str(tmp_path / "torch_extensions")
+    assert actual["GSIR_REQUIRE_COMPILED_PBR"] == "1"
+    assert "PYTHONPATH" not in actual
+    assert queue_env["PATH"] == "/usr/bin:/bin"
 
 
 def test_checks_frozen_view_assignments_and_camera_hash(tmp_path: Path) -> None:

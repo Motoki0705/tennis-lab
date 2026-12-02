@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import Any
@@ -18,6 +19,19 @@ import numpy as np
 RUN_DIR = Path(__file__).resolve().parent
 sys.path[:0] = [str(RUN_DIR.parents[2]), str(RUN_DIR.parent / "run-court-weather-sun-scene")]
 from lighting import encode_linear_jpeg  # noqa: E402
+
+
+def vendor_environment(vendor: Path, inherited: Mapping[str, str]) -> dict[str, str]:
+    """Keep the queue GPU selection and expose the WSL driver utilities."""
+
+    driver = "/usr/lib/wsl/lib"
+    env = dict(inherited)
+    env.pop("PYTHONPATH", None)
+    env["PATH"] = os.pathsep.join((driver, inherited.get("PATH") or os.defpath))
+    env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, (driver, inherited.get("LD_LIBRARY_PATH"))))
+    env["GSIR_REQUIRE_COMPILED_PBR"] = "1"
+    env["TORCH_EXTENSIONS_DIR"] = str(vendor / "torch_extensions")
+    return env
 
 
 def sha256(path: Path) -> str:
@@ -178,14 +192,7 @@ def execute(args: argparse.Namespace) -> None:
     checkout, nvdiffrast, python = verify_runtime(args.vendor, expected)
     if request["config"]["runtime_lock_sha256"] != sha256(args.pin):
         raise ValueError("The request must pin the environment and all native wheels")
-    # The standalone Python inherits the queue's GPU visibility. Only vendor paths are added.
-    env = dict(os.environ)
-    env.pop("PYTHONPATH", None)
-    env["GSIR_REQUIRE_COMPILED_PBR"] = "1"
-    env["LD_LIBRARY_PATH"] = "/usr/lib/wsl/lib" + (
-        f":{env['LD_LIBRARY_PATH']}" if env.get("LD_LIBRARY_PATH") else ""
-    )
-    env["TORCH_EXTENSIONS_DIR"] = str(args.vendor / "torch_extensions")
+    env = vendor_environment(args.vendor, os.environ)
     script = [
         python, "-m", "tennis_s1", "--request", args.request, "--sha256",
         args.request_sha256, "--metrics", args.metrics,

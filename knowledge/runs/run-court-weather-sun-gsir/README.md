@@ -34,6 +34,8 @@ CUDA 13の初回ビルドは、rasterizerの実装ヘッダで `std::uintptr_t` 
       --request-sha256 "$request_sha256" --metrics "$attempt/metrics.jsonl" \
       --receipt "$attempt/receipt.json"
 
+初回のfixtureは、共有キューのPATHでWSLの `nvidia-smi` が見つからず、測定開始前に終了した。起動時に `/usr/lib/wsl/lib` を子プロセスのPATHに追加し、キューが指定したGPU可視性を引き継ぐ。
+
 メトリクスにCUDAイベント間の秒、段階の壁時間、torchのallocated/reservedピーク、nvidia-smiで1秒ごとに観測したカード全体の使用メモリ最大値、host RSS、Gaussian数を保存する。時間・容量の予算判定にはqueueの壁時間と出力bytesも使う。GPU総使用量の上限は13 GiB。失敗試行を含めてS1の割当1.5 GPU時間に計上する。
 
 | 段階 | CPU確認時点の計測状態 | 本番費用を求める方法 |
@@ -44,7 +46,7 @@ CUDA 13の初回ビルドは、rasterizerの実装ヘッダで `std::uintptr_t` 
 | 32視点QA・1,024枚の生成 | GPU未計測 | 方向数別に影map構築時間と画像当たりの時間を取り、重複方向のmapを1回ずつ加算する。JPEG変換の時間とbytesも別測定する。 |
 | CUDAピーク・ディスク | GPU未計測 | 初期設計では合計約67分から295分超の幅があり、90分枠への適合は現段階で不明。 |
 
-CPUテストは割当・ファイルhashの照合、共有表示変換、既知の投影ずれ、影の欠測の4件。以下は共通CPU exportと設計で選んだノードを含む実行例。
+CPUテストは割当・ファイルhashの照合、共有表示変換、既知の投影ずれ、影の欠測、キュー起動環境の5件。以下は共通CPU exportと設計で選んだノードを含む実行例。
 
     run=knowledge/runs/run-court-weather-sun-gsir
     PYTHONPATH="$run:knowledge/runs/run-court-weather-sun-scene:." .venv/bin/python -m pytest -q -n 0 \
