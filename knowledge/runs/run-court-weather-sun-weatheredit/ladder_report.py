@@ -1,4 +1,4 @@
-"""Summarize a W1 intensity sweep and plot attenuation and visibility by step."""
+"""Summarize a W1 intensity sweep and plot visibility and rendering costs."""
 
 from __future__ import annotations
 
@@ -82,7 +82,7 @@ def summarize(calibration: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def draw(summary: dict[str, Any], destination: Path) -> None:
+def draw(summary: dict[str, Any], output: Path) -> None:
     import matplotlib
 
     matplotlib.use("Agg")
@@ -125,15 +125,72 @@ def draw(summary: dict[str, Any], destination: Path) -> None:
             ylabel="1 − transmission",
             ylim=(-0.025, 1.025),
         )
-        visibility.set(title=f"{effect.title()} visibility", ylabel="Fraction of A0")
+        visibility.set(
+            title=f"{effect.title()} visibility",
+            ylabel="Fraction of A0",
+            ylim=(-0.025, None),
+        )
         for axis in (attenuation, visibility):
             axis.set_xticks(x, ticks, fontsize=8)
             axis.grid(axis="y", alpha=0.3)
             axis.legend(fontsize=8, loc="best")
     figure.suptitle(
-        "B00 W1 calibration · particles and opacity exponent k\nSolid lines: medians · Dashed lines: p95"
+        "B00 W1 calibration · particles and opacity exponent k\n"
+        "Attenuation p50 (solid) and p95 (dashed)"
     )
-    figure.savefig(destination, dpi=140)
+    figure.savefig(output / "ladder.png", dpi=140)
+    plt.close(figure)
+
+    figure, (tiles, memory, timing) = plt.subplots(
+        1, 3, figsize=(11, 3.7), layout="constrained"
+    )
+    for effect, color in (("rain", "tab:blue"), ("fog", "tab:orange")):
+        steps = [step for step in summary["steps"].values() if step["effect"] == effect]
+        counts = [step["count"] for step in steps]
+        tiles.plot(
+            counts,
+            [s["tile_overlaps_max"] for s in steps],
+            "o-",
+            color=color,
+            label=effect.title(),
+        )
+        memory.plot(
+            counts,
+            [s["gpu_used_mib_max_sampled"] for s in steps],
+            "o-",
+            color=color,
+            label=f"{effect.title()} GPU",
+        )
+        memory.plot(
+            counts,
+            [s["host_peak_rss_bytes"] / 2**20 for s in steps],
+            "s--",
+            color=color,
+            label=f"{effect.title()} vendor RSS",
+        )
+        timing.plot(
+            counts,
+            [s["render_compose_ms_p50"] for s in steps],
+            "o-",
+            color=color,
+            label=f"{effect.title()} render + JPEG",
+        )
+        timing.plot(
+            counts,
+            [s["cuda_ms_p50"] for s in steps],
+            "s--",
+            color=color,
+            label=f"{effect.title()} CUDA",
+        )
+    tiles.set(title="Gaussian–tile overlaps", ylabel="Stage maximum", yscale="log")
+    memory.set(title="GPU and host memory", ylabel="Stage peak (MiB)", ylim=(0, None))
+    timing.set(title="Rendering time", ylabel="Median ms per frame", yscale="log")
+    for axis in (tiles, memory, timing):
+        axis.set(xscale="log", xlabel="Particles")
+        axis.grid(axis="y", alpha=0.3)
+        axis.legend(fontsize=8, loc="best")
+    figure.suptitle("B00 W1 calibration · rendering costs")
+    figure.savefig(output / "ladder-costs.png", dpi=140)
     plt.close(figure)
 
 
@@ -145,7 +202,7 @@ def main() -> None:
     summary = summarize(read_json(args.calibration))
     args.output.mkdir(parents=True, exist_ok=False)
     save_json_atomic(summary, args.output / "ladder-summary.json")
-    draw(summary, args.output / "ladder.png")
+    draw(summary, args.output)
 
 
 if __name__ == "__main__":
