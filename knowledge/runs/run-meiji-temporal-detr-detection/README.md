@@ -2,6 +2,8 @@
 
 Compare candidate temporal detectors with the published single-frame controls on the fixed Meiji player reference. All conditions use the same 6,844 scoring images, 26,276 eligible player boxes and native-pixel IoU assignment. The reference uses placed SMPL projections and labels selected players. Recall and geometry diagnostics describe agreement with this partial reference. Precision, AP, standard HOTA and IDF1 are unavailable. [Study scope](https://github.com/Motoki0705/tennis-lab/issues/2707) · [Reference and diagnostics](../../../src/tennis_scene/evaluation/player_pose/README.md)
 
+The measured PT16 study includes seven temporal accuracy conditions, ten single-frame accuracy controls, and twelve same-job timing conditions. [Results and limits](RESULTS.md) · [Receipts and artifact hashes](pt16/record.json)
+
 ## Inputs and decisions
 
 - `protocol.py` pins both manifests, the 24 sources, the original eight single-frame conditions and the analysis thresholds. The two Co-DINO accuracy conditions are pinned in `baseline_inputs.py`. Stride 1 consumes all 13,656 display frames, independently for each clip and camera. Stride 2 is a PT16 sensitivity condition that consumes exactly the 6,844 planned scoring images at nominal 29.97 fps. The published grid changes phase at 500→501 in clips 004 and 028. Report the ordered source indices and use their true per-frame timing. All six clips start at scoring frame zero. Actual external warm-up is zero source frames.
@@ -99,13 +101,18 @@ Pass a temporal `accuracy.json` with `--temporal` to include its raw common-scor
 
 ### Full PT16 comparison
 
-Set `production` and `queue` to the job output root and the shared training queue directory. Set `jobs` to a JSON object mapping the seven PT16 condition names and `paired` to their queue filenames ending in `.job`. Set `analysis` to a fresh destination. This CPU command verifies all queue snapshots and prediction streams, replays the fixed matches, and computes the bootstraps against the strongest single-frame control in each stratum and IoU. It also compares each sensitivity condition with its own standard setting. When a run has zero eligible timings, the Pareto report preserves the measurements and exclusion reasons and leaves the frontier empty.
+Set `production` and `queue` to the job output root and the shared training queue directory. Set `analysis` to a fresh destination. The CPU command verifies the queue snapshots and prediction streams, replays the fixed matches, and computes the bootstraps against the strongest single-frame control in each stratum and IoU. It also compares each sensitivity condition with its own standard setting. The Pareto output keeps the timing and exclusion reason for each measured condition.
 
 ```bash
-.venv/bin/python -B "$run/compare_pt16.py" --cohort "$bench/multiview-player-evaluation-v1" \
+export CUDA_VISIBLE_DEVICES='' MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+mkdir -p "$analysis"
+jq -n --slurpfile evidence "$run/pt16/pt16-evidence.json" --slurpfile timing "$run/pt16/pareto.json" \
+  '$evidence[0].cases | map_values(.job_id) | .paired = $timing[0].queue.job_id' > "$analysis/jobs.json"
+
+.venv/bin/python -B -u "$run/compare_pt16.py" --cohort "$bench/multiview-player-evaluation-v1" \
   --source "$bench/multiview-v1" --artifacts "$artifacts" --codino "$out/codino-stage1" \
   --baselines "$out/codino-comparison-v1/baselines.json" --production "$production" \
-  --queue "$queue" --jobs "$jobs" --output "$analysis"
+  --queue "$queue" --jobs "$analysis/jobs.json" --output "$analysis/comparison"
 
 for clip in 004 028; do
   .venv/bin/python -B "$run/render_overlay.py" --cohort "$bench/multiview-player-evaluation-v1" \
@@ -115,6 +122,8 @@ for clip in 004 028; do
     --sequence "$production/accuracy/memotr-pt16-stride1/sequence"
 done
 ```
+
+The published bootstrap files contain the two score-policy objects from the original `bootstrap.json`. The published CSV uses LF line endings. [Original and published SHA-256](pt16/record.json)
 
 ## Sequential conditions
 

@@ -116,4 +116,4 @@ All three `plugin-fp16` engines built with the 1 GiB tactic workspace. The build
 
 The TAQ failure receipt identifies the decoder output check. The source frame and the distinction between NaN and infinity were not captured. Its 61-frame PT16 reference was finite. MeMOTR matched 60 boxes per stream with zero missing or extra boxes. Across the window, both streams had IoU P05 0.949135 and score absolute error P95 0.021995 against limits of 0.98 and 0.01. Coordinate absolute error P95 was 1.1748 px. The score error P95 was 0.001879 during the crossing and 0.039798 in frames 299–310. The long-memory absolute difference had P95 0.05756 and maximum 0.45626 in the recorded slot order. [Failure receipt and interval distributions](gpu-qualification-results.json)
 
-The full-cohort gate requires a passing engine-specific parity receipt. These two TRT16 attempts stopped at qualification. Paired speed and Pareto results remain pending.
+The full-cohort gate requires a passing engine-specific parity receipt. These two TRT16 attempts stopped at qualification. [Full-cohort PT16 results and timing exclusions](RESULTS.md)
