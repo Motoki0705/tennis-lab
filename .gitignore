@@ -48,6 +48,7 @@ data/smplh/
 data/smplx/
 .codex-runs/
 data/plcs/
+data/event_vlm/
 data/blcs/
 data/blcs_fixed_8
 data/demo/
