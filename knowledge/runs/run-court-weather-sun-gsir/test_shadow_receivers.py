@@ -2,7 +2,7 @@
 
 import numpy as np
 from make_request import benchmark_render_views
-from shadow_receivers import camera_ground, rectangle
+from shadow_receivers import camera_ground, rectangle, weather_box_m
 
 
 def test_ground_frustum_uses_outer_pixel_edges_and_exact_intrinsics() -> None:
@@ -29,6 +29,12 @@ def test_horizon_clips_to_finite_ground_and_discards_behind_camera() -> None:
     domain = rectangle(np.array([-3.0, -2.0]), np.array([3.0, 4.0]))
     ground = camera_ground(camera, np.eye(4), domain)
     np.testing.assert_allclose(sorted(map(tuple, ground)), [(-2, 4), (-1, 2), (1, 2), (2, 4)])
+
+
+def test_weather_box_uses_court_floor_and_tallest_camera() -> None:
+    corners = np.array([[-20.0, 1.0, -0.15], [4.0, 10.0, 0.2]])
+    centers = np.array([[2.0, -12.0, -1.0], [7.0, 2.0, 3.5]])
+    np.testing.assert_allclose(weather_box_m(corners, centers), [[-23, -15, -0.15], [10, 13, 9.5]])
 
 
 def test_timing_views_keep_every_sun_and_each_original_assignment() -> None:

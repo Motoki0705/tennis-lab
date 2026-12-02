@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ $# != 8 || -z "${TENNIS_RUN_ID:-}" ]]; then
-    printf 'Run through the training queue: benchmark.sh PHASE CAMPAIGN PIN RECEIVERS ATTEMPT YOUNG_GEOMETRY SCENE_SHA256 LIGHTING_SHA256\n' >&2
+if [[ $# -lt 8 || $# -gt 9 || -z "${TENNIS_RUN_ID:-}" ]]; then
+    printf 'Run through the training queue: benchmark.sh PHASE CAMPAIGN PIN RECEIVERS ATTEMPT PARENT_GEOMETRY SCENE_SHA256 LIGHTING_SHA256 [PARENT_PIN]\n' >&2
     exit 2
 fi
 phase=$1
@@ -61,6 +61,24 @@ case "$phase" in
             --material "$material" --bake "$volume" --shadow-receivers "$receivers" --edited-timing
         run_stage control-render relight "$attempt/control-render/images" \
             --material "$material" --bake "$volume" --shadow-receivers "$receivers"
+        ;;
+    box-first)
+        prior_dir=$(dirname -- "$young")
+        test -s "$prior_dir/receipt.json"
+        run_stage geometry-4500 geometry "$attempt/geometry-4500/geometry.pt" \
+            --benchmark-geometry-limit 7000 --stop-after-step 4500 --resume "$young" \
+            --extend-from-request "$prior_dir/request.json" --extend-from-pin "${9:?Set the original 2000-step runtime pin}"
+        run_stage shadow-box-2000 shadow_probe "$attempt/shadow-box-2000/probe.json" \
+            --geometry "$young" --shadow-receivers "$receivers"
+        ;;
+    box-second)
+        test -s "$attempt/geometry-4500/receipt.json"
+        test -s "$attempt/shadow-box-2000/receipt.json"
+        mature="$attempt/geometry-7000/geometry.pt"
+        run_stage geometry-7000 geometry "$mature" \
+            --benchmark-geometry-limit 7000 --resume "$attempt/geometry-4500/geometry.pt"
+        run_stage shadow-box-7000 shadow_probe "$attempt/shadow-box-7000/probe.json" \
+            --benchmark-geometry-limit 7000 --geometry "$mature" --shadow-receivers "$receivers"
         ;;
     *)
         printf 'Unknown benchmark phase: %s\n' "$phase" >&2

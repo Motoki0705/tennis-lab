@@ -6,7 +6,7 @@ GS-IRを使い、B00の撮影校正、合成視点、太陽の割当、露出を
 
 | 入力・部品 | 上流・固定版 | ライセンスと対象 |
 |---|---|---|
-| GS-IR | 上流 [e5a030b3957c11bb70d893cbb74835065d87ee72](https://github.com/lzhnb/GS-IR/tree/e5a030b3957c11bb70d893cbb74835065d87ee72)。fork [Motoki0705/GS-IR](https://github.com/Motoki0705/GS-IR) の作業branch `tennis-lab-i2710`、[0a265ef341e47b842b63c5fb47c31d17729e2844](https://github.com/Motoki0705/GS-IR/tree/0a265ef341e47b842b63c5fb47c31d17729e2844) | ルートMIT。Inria由来のrasterizer・KNNとcamera/renderの非商用通知、PBR pluginのNVIDIA通知を保持。対象ファイルの機械可読一覧は [vendor.json](vendor.json)。 |
+| GS-IR | 上流 [e5a030b3957c11bb70d893cbb74835065d87ee72](https://github.com/lzhnb/GS-IR/tree/e5a030b3957c11bb70d893cbb74835065d87ee72)。fork [Motoki0705/GS-IR](https://github.com/Motoki0705/GS-IR) の作業branch `tennis-lab-i2710`、[b5f4034a8eb8b8a7ee30d02e73c600d4c5fffc1a](https://github.com/Motoki0705/GS-IR/tree/b5f4034a8eb8b8a7ee30d02e73c600d4c5fffc1a) | ルートMIT。Inria由来のrasterizer・KNNとcamera/renderの非商用通知、PBR pluginのNVIDIA通知を保持。対象ファイルの機械可読一覧は [vendor.json](vendor.json)。 |
 | nvdiffrast | 上流v0.4.0 [253ac4fcea7de5f396371124af597e6cc957bfae](https://github.com/NVlabs/nvdiffrast/tree/253ac4fcea7de5f396371124af597e6cc957bfae)。上流版を固定 | NVIDIA Source Code License (1-Way Commercial)。CUDAのtorch pluginとcubemap textureを使う。 |
 
 - `scene/cameras.py`、`gaussian_renderer/__init__.py`、`tennis_s1/inputs.py` は、SfM exportのCOLMAP PINHOLE完全Kと明示splitを読む。取得順序は `captured-splits.json`、合成視点は `cameras/*.json` を使う。学習はNHT world座標のままで、撮影camera半径はGaussianの学習率とdensificationだけに使う。
@@ -14,6 +14,7 @@ GS-IRを使い、B00の撮影校正、合成視点、太陽の割当、露出を
 - `tennis_s1/bake.py` は立方格子のうち、AABBに入るGaussianから得た8隣接セルを決定順で処理する。範囲ごとに既存の6面合成とSH射影を使い、セル順、geometry、bake設定が一致する範囲を全件揃えてからdilation・結合する。法線の受光位置はcamera-zと完全Kから復元する。
 - `tennis_s1/optics.py` と同梱rasterizerは太陽方向を向く平行投影と正射影の共分散を使う。影mapは累積opacity 0.5に最初に達したzと、有効なcasterの有無を保存する。同じ円盤方向の強度3段・複数視点でmapを使い回す。map外の受光点は直射ゼロで、coverageをQAに残す。
 - コート・周辺地面の影mapは、固定32視錐台とアラインメント済み地面の交差、および採択済みコートから範囲を決める。地平線をまたぐ視錐台を既存SfMの地面点の軸別p01–p99で有限化し、コートは必ず含める。holdout位置誤差のp95を地面の上下に加え、太陽方向へ伸ばした正射影範囲に裾が重なるGaussianを残す。範囲は同じ光線方向の全視点・全強度で共通。
+- 直射の遮蔽に使うGaussianは、共通天候箱に中心が入るものに限る。箱は `court-000` のメートル座標で最小 `(-23.408, -18.711, 0.000)`、最大 `(10.140, 18.721, 9.500)`。両コートと固定のtrain・calibration・stress視点から求め、WeatherEditの `scene_geometry()` と上下限・座標変換が絶対誤差1e-12以内で一致した。箱外の建物等による投影影は欠ける。 [共通天候箱の定義](https://github.com/Motoki0705/tennis-lab/blob/a9812893b62f79ddd0b1a4a938f7d876eb5f2609/knowledge/runs/run-court-weather-sun-weatheredit/adapter.py)
 - `tennis_s1/relight.py` と `pbr/shade.py` はD65の共通天空をcubemapとGS-IRのmips/BRDF LUTに接続する。編集時はbakeの幾何visibilityを使い、撮影照明で学習した間接項を除く。直射は固定太陽円盤の各サンプルについて、立体角、GGXとdiffuse、cosine、可視判定を合成する。PBRによるno-editは学習時のcubemap・irradianceも含める。SH対照は学習画像と同じsRGB符号化。太陽出力とPBR対照はlinear RGBを共通の露出、輝度Reinhard、sRGB OETF、JPEG q95に通す。
 - `pbr/renderutils/setup.py` と `ops.py` はnvdiffrec由来のCUDA pluginをwheelにし、キューでのJITビルドを避ける。`simple-knn` と `gs-ir` 拡張を同じ独立環境へ導入する。
 
@@ -27,6 +28,7 @@ CUDA 13の初回ビルドは、rasterizerの実装ヘッダで `std::uintptr_t` 
 - `--mode smoke` はB00の撮影trainから固定した間隔で4枚と、calibrationから4カメラを選ぶ。`geometry`（16更新）、`bake`（4³格子）、`bake_join`、`material`（8更新）、`relight` を段階ごとに実行する。`bake_probe` は同じgeometryで64³格子・256pxの6面・SH射影を最大32セル試す。専用の計測結果として扱い、低解像度bakeとは結合しない。各段階を15分以内のjobで計測する。
 - `--mode production` の初期値はnative 959×539、全429 train、30k＋10kと64³ AO格子。`--stop-after-step`、`--start`、`--limit` で再開できる。分割点はsmokeの上限見積もりから、初期学習、bakeの連続範囲、材質、QAまで、共有queueの各jobに約60分の上限を取る。制作済みのバッチ結果から予算を再集計して次へ進む。
 - `benchmark.sh` は全429撮影画像を使う定常速度計測。30k＋10kのschedulerで、geometry 1,000更新を保存し2,000へ再開する。AOの本番格子は空間順の範囲を5つ計測する。材質200更新は完成した小格子を使い、native 22 stress視点とQA用4校正視点を計時する。影map計測は固定1024 px・16方向のまま。入力を再生成できるよう受光範囲を `shadow_receivers.py` で作成し、SHA-256で固定する。
+- `benchmark.sh box-first` と `box-second` で2,000更新checkpointを4,500、7,000まで延長し、opacityリセットと大小判定付きpruneを通過する。元request・checkpoint・wheel・撮影順・optimizerと乱数を照合する。変更するのは計測の停止点と実行コードの固定版。各checkpointに4方位×高度45°・75°の校正8視点を提示し、受光側の範囲を保ってcasterの天候箱だけを切り替える。
 - `check_relighting.py` は固定の検査表と入力hashを読み、A0に対するSH・PBRの交点移動のp50/p95/maxと欠測、光量ごとの可視・直射・天空、旧影のalbedo/sky-only/直射の対、色・露出のROI統計を記録する。32視点の検査表は、A0を参照して交点、柱・柵の床面ROI、旧影候補、色参照を選定してから固定する。交点許容差は長辺512でp95 2px。欠測とcoverage不足を残し、失敗IDには同じIDで再試行する。no-edit画像はQAに保持する。
 
 短時間計測の `smoke.sh` はキューの1件でfixtureを実行し、receiptの出力まで通った場合に実B00の6段階を順に実行する。各段階に独立のメトリクスとreceiptを残す。キューへの投入時に全体へ14分のtimeoutを設定する。
@@ -84,7 +86,28 @@ SfMの地面点68,651点から有限な地面範囲を作り、holdout誤差p95�
 | 初回densification直後 | 99 | 215,670 | 0.1057 / 0.1135 / 0.1239 |
 | 1,000更新から再開後 | 950 | 203,089 | 0.0875 / 0.0972 / 0.1138 |
 
-geometryと影の切り分けの実行HEADは `66efaed9dad231f1aecbe468d1b7fd6e38808b13`。GPUキュー占有は378.21秒。4段階の出力とrequest・metricsのSHA-256を照合した。ピークはカード全体2,857 MiB、Torch allocated 958,028,288 bytes、reserved 2,738,880,512 bytes、host RSS 2,131,544 KiB。AO、材質、キャッシュ再利用描画を同じ2,000更新checkpointで計測する。
+geometryと影の切り分けの実行HEADは `66efaed9dad231f1aecbe468d1b7fd6e38808b13`、appearanceの実行HEADは `0dc8b65e1a02a02a9c4b6c29e53a1f3bc00d3648`。GPUキュー占有はそれぞれ378.21秒と295.95秒。11段階のreceipt、43出力、34 JPEG、requestとmetricsのSHA-256を照合した。従前のスモークを含む累計は985.46秒。 [測定値・queue ID・出力hash](timing-evidence.json)
+
+| 段階と定常サンプル | p10 / p50 / p90 秒/単位 | 段階の壁時間 | GPUピーク | 出力 |
+|---|---:|---:|---:|---:|
+| AO本番設定 64³・256 px、16更新、600セル・全39,509セル | 0.0075 / 0.0098 / 0.0253 | 30.25秒 | 589 MiB | 56,825 B |
+| AO本番設定 64³・256 px、2,000更新、600セル・全38,816セル | 0.0071 / 0.0099 / 0.0231 | 16.89秒 | 577 MiB | 56,825 B |
+| 材質分解200更新、最初の20更新を除く | 0.1668 / 0.2018 / 0.2966 | 62.20秒 | 1,409 MiB | 211.01 MB |
+| 方向別の影map 16枚、初回を除く11方向群 | 0.1171 / 0.1873 / 0.2519 | 編集描画と合算 | 4,529 MiB | メモリ内で再利用 |
+| 編集描画22視点、最初の1視点を除く | 0.2097 / 0.2302 / 0.5191 | 16.07秒 | 4,529 MiB | 136.47 MB |
+| no-edit対照込み4視点、最初の1視点を除く | 0.6786 / 0.7039 / 0.7775 | 8.99秒 | 2,095 MiB | 188.16 MB |
+
+AOは640セルずつ実行し、離れた5区間の先頭8セルを除いた。表のp10/p50/p90欄には区間p10の最小・p50の中央値・p90の最大を使う。材質の計時は 4³ AO格子と206,501 Gaussian。キャッシュ生成と編集描画は箱追加前の同じgeometryで計時した。4視点のlinear RGBは天空＋直射と一致した。高度75°の1視点は501,737画素で直射が正となった。ほかの3視点は全画素で直射ゼロで、高度75°の直射はコート面のQA成立と区別する。最大のTorch allocatedは958,028,288 B、reservedは4,492,099,584 B、host RSSは2,131,544 KiBだった。
+
+### 本番の残り費用
+
+| 定常速度の採り方 | geometry | AO | 材質 | 描画＋QA＋map | 残り合計 GPU時間 p10 / p50 / p90 |
+|---|---:|---:|---:|---:|---:|
+| 初回densification前 | 0.95 / 1.04 / 1.14 | 0.08 / 0.11 / 0.28 | 0.46 / 0.56 / 0.82 | 0.07 / 0.07 / 0.16 | **1.56 / 1.78 / 2.40** |
+| 初回densification直後 | 0.88 / 0.95 / 1.03 | 0.08 / 0.11 / 0.25 | 0.46 / 0.56 / 0.82 | 0.07 / 0.07 / 0.16 | **1.49 / 1.69 / 2.26** |
+| 1,000更新から再開後 | 0.73 / 0.81 / 0.95 | 0.08 / 0.11 / 0.25 | 0.46 / 0.56 / 0.82 | 0.07 / 0.07 / 0.16 | **1.34 / 1.55 / 2.18** |
+
+本番の新規geometry 30,000更新、native AO 1回、材質10,000更新、編集1,024枚、QA32枚へ単位時間を掛けた。編集とQAのそれぞれで12方向群を構築し、初回の壁時間と残り11群の定常速度を加えた。起動、checkpoint分割とJPEG変換の待ちは別途かかる。本番密度とnative AOでの材質速度は未測定。計測後半を採った中央値1.55時間に既消費0.27時間を加えると、暫定配分1.5時間を超える。
 
 CPUテストは割当・ファイルhashの照合、共有表示変換、既知の投影ずれ、影の欠測、キュー起動環境、wheelの再利用判定の6件。以下は共通CPU exportと設計で選んだノードを含む実行例。
 

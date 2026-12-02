@@ -120,7 +120,7 @@ def check_request(request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
             raise ValueError("A relighting request changed the frozen assignments")
         if Path(request["lights"]) != lighting / "lights":
             raise ValueError("Relighting must read the pinned light bundle")
-        for light in {light for _, light in pairs} | set(request.get("net_probe_lights", [])):
+        for light in {light for _, light in pairs}:
             name = f"lights/{light}.json"
             check_file(lighting / name, light_input["files"][name])
         shadow = request.get("shadow", {})
@@ -138,6 +138,8 @@ def check_request(request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
                 or footprint["sparse_ground_sha256"] != scene_input["files"]["sparse/0/points3D.txt"]
             ):
                 raise ValueError("Ground footprint belongs to a different frozen scene")
+            if (stage == "shadow_probe" or config["mode"] == "production") and "weather_box" not in footprint:
+                raise ValueError("The receiver footprint must declare the shared weather box")
     return scene_input, light_input
 
 
@@ -177,6 +179,35 @@ def verify_runtime(vendor: Path, expected: dict[str, Any]) -> tuple[Path, Path, 
     for name, sha in expected["build"]["wheels"].items():
         check_file(wheel_dir / name, sha)
     return checkout, nvdiffrast, env / ".venv/bin/python"
+
+
+def check_benchmark_extension(
+    request: dict[str, Any], checkout: Path, runtime: dict[str, Any]
+) -> None:
+    extension = request.get("extend_resume")
+    if extension is None:
+        return
+    previous_request = Path(extension["request"]["path"])
+    previous_runtime = Path(extension["runtime"]["path"])
+    check_file(previous_request, extension["request"]["sha256"])
+    check_file(previous_runtime, extension["runtime"]["sha256"])
+    prior = read_json(previous_request, "tennis_s1_request_v1")
+    pin = read_json(previous_runtime, "tennis_s1_runtime_v1")
+    if (
+        prior["stage"] != "geometry"
+        or prior["config"]["mode"] != "benchmark"
+        or prior["output"] != request["resume"]["path"]
+        or prior["config"]["runtime_lock_sha256"] != extension["runtime"]["sha256"]
+        or pin["build"] != runtime["build"]
+        or pin["nvdiffrast"] != runtime["nvdiffrast"]
+        or {k: v for k, v in pin["gsir"].items() if k != "commit"}
+        != {k: v for k, v in runtime["gsir"].items() if k != "commit"}
+    ):
+        raise ValueError("Benchmark extension must preserve the build and start from the pinned prior geometry")
+    subprocess.run(
+        ["git", "-C", checkout, "merge-base", "--is-ancestor", pin["gsir"]["commit"], runtime["gsir"]["commit"]],
+        check=True,
+    )
 
 
 def publish_images(
@@ -231,6 +262,7 @@ def execute(args: argparse.Namespace) -> None:
     checkout, nvdiffrast, python = verify_runtime(args.vendor, expected)
     if request["config"]["runtime_lock_sha256"] != sha256(args.pin):
         raise ValueError("The request must pin the environment and all native wheels")
+    check_benchmark_extension(request, checkout, expected)
     env = vendor_environment(args.vendor, os.environ)
     script = [
         python, "-m", "tennis_s1", "--request", args.request, "--sha256",

@@ -60,6 +60,19 @@ def benchmark_render_views(assigned: list[dict[str, Any]]) -> list[dict[str, Any
     return chosen
 
 
+def shadow_comparison_views(assigned: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep the prior 45°/75° probes and add one frozen view per remaining angle."""
+    previous = [assigned[i * (len(assigned) - 1) // 3] for i in range(4)]
+    eligible = (row for row in (*previous, *assigned) if "-e45-" in row["light_id"] or "-e75-" in row["light_id"])
+    chosen: dict[str, dict[str, Any]] = {}
+    for row in eligible:
+        chosen.setdefault(row["light_id"].rsplit("-i", 1)[0], row)
+    if len(chosen) != 8:
+        raise ValueError("Shadow comparison requires all eight 45°/75° angle pairs")
+    ids = {row["base_sample_id"] for row in chosen.values()}
+    return [row for row in assigned if row["base_sample_id"] in ids]
+
+
 def request(args: argparse.Namespace) -> None:
     scene = args.campaign / "scene"
     light_root = args.campaign / "lighting"
@@ -107,7 +120,7 @@ def request(args: argparse.Namespace) -> None:
         },
     }
     if benchmark:
-        config["benchmark_limits"] = {"geometry": 2000, "material": 200}
+        config["benchmark_limits"] = {"geometry": args.benchmark_geometry_limit, "material": 200}
     output = Path(args.output)
     value: dict[str, Any] = {
         "schema": "tennis_s1_request_v1",
@@ -123,6 +136,13 @@ def request(args: argparse.Namespace) -> None:
         value["stop_after_step"] = limit if args.stop_after_step is None else args.stop_after_step
         if args.resume:
             value["resume"] = reference(args.resume)
+    if args.extend_from_request or args.extend_from_pin:
+        if not (benchmark and stage == "geometry" and args.resume and args.extend_from_request and args.extend_from_pin):
+            raise ValueError("Geometry extension requires a benchmark resume, prior request and prior pin")
+        value["extend_resume"] = {
+            "request": reference(args.extend_from_request),
+            "runtime": reference(args.extend_from_pin),
+        }
     if stage in ("material", "bake", "bake_probe", "bake_join", "shadow_probe"):
         if args.geometry is None:
             raise ValueError("Supply a completed geometry checkpoint")
@@ -155,6 +175,8 @@ def request(args: argparse.Namespace) -> None:
             ]
         elif split == "stress":
             views = benchmark_render_views(assigned)
+        elif stage == "shadow_probe":
+            views = shadow_comparison_views(assigned)
         elif mode == "smoke" or benchmark:
             views = [assigned[i * (len(assigned) - 1) // 3] for i in range(4)]
         else:
@@ -175,10 +197,8 @@ def request(args: argparse.Namespace) -> None:
             value["shadow"]["receiver_plan"] = reference(args.shadow_receivers)
         if (benchmark or production) and not args.shadow_receivers:
             raise ValueError("Provide the frozen calibration receiver footprint")
-    if stage == "shadow_probe":
-        if not benchmark:
-            raise ValueError("Shadow hypothesis probes use benchmark mode")
-        value["net_probe_lights"] = ["a090-e45-i100", "a270-e45-i100"]
+    if stage == "shadow_probe" and not benchmark:
+        raise ValueError("Shadow hypothesis probes use benchmark mode")
     write_json(args.request, value)
 
 
@@ -204,6 +224,9 @@ def main() -> None:
         build.add_argument(f"--{flag}", type=Path)
     build.add_argument("--chunks", nargs="+", type=Path)
     build.add_argument("--stop-after-step", type=int)
+    build.add_argument("--benchmark-geometry-limit", type=int, choices=(2000, 7000), default=2000)
+    build.add_argument("--extend-from-request", type=Path)
+    build.add_argument("--extend-from-pin", type=Path)
     build.add_argument("--start", type=int, default=0)
     build.add_argument("--limit", type=int, default=32)
     build.add_argument("--shadow-receivers", type=Path)

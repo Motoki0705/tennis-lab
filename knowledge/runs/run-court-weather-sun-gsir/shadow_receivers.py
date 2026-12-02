@@ -22,6 +22,11 @@ from src.utils.schema.court import (
 
 Float64: TypeAlias = NDArray[np.float64]
 SCHEMA = "tennis_s1_shadow_receivers_v1"
+WEATHER_BOX_SOURCE = {
+    "commit": "a9812893b62f79ddd0b1a4a938f7d876eb5f2609",
+    "path": "knowledge/runs/run-court-weather-sun-weatheredit/adapter.py",
+    "function": "scene_geometry",
+}
 
 
 def rectangle(low: Float64, high: Float64) -> Float64:
@@ -59,6 +64,17 @@ def camera_ground(camera: dict[str, Any], nht_from_court: Float64, domain: Float
     return clipped
 
 
+def weather_box_m(corners_m: Float64, centers_m: Float64) -> Float64:
+    """Apply WeatherEdit's apron and height rule to aligned court and camera points."""
+    support = np.concatenate((corners_m, centers_m))
+    low, high = support.min(axis=0), support.max(axis=0)
+    low[:2] -= 3.0
+    high[:2] += 3.0
+    low[2] = min(0.0, float(corners_m[:, 2].min()))
+    high[2] = max(8.0, float(high[2]) + 6.0)
+    return cast(Float64, np.stack((low, high)))
+
+
 def prepare(scene_root: Path, scene_sha: str) -> dict[str, Any]:
     scene_path = scene_root / "scene-manifest.json"
     check_file(scene_path, scene_sha)
@@ -80,16 +96,25 @@ def prepare(scene_root: Path, scene_sha: str) -> dict[str, Any]:
         raise ValueError("Shadow bounds require the frozen 32 calibration frusta")
     alignment = load_alignment(Path(scene["inputs"]["scene_root"]), views["scene"])
     court = alignment.layout.court(SUN_REFERENCE_COURT)
-    nht_from_court = alignment.metric_adapter.nht_matrix() @ court.scene_from_court.matrix()
+    nht_from_metric = alignment.metric_adapter.nht_matrix()
+    nht_from_court = nht_from_metric @ court.scene_from_court.matrix()
     court_from_nht = np.linalg.inv(nht_from_court)
     plane_error = float(court.holdout_metrics["q95_error_m"])
     size = np.array([HALF_DOUBLES_WIDTH, HALF_LENGTH])
     play = rectangle(-size, size)
     play_xyz = np.column_stack((play, np.zeros(len(play))))
-    court_outlines = []
+    all_court_corners = []
     for local_court in alignment.layout.courts:
-        target = court.court_from_scene.matrix() @ local_court.scene_from_court.matrix()
-        court_outlines.append((play_xyz @ target[:3, :3].T + target[:3, 3])[:, :2])
+        target = court_from_nht @ (nht_from_metric @ local_court.scene_from_court.matrix())
+        all_court_corners.append(play_xyz @ target[:3, :3].T + target[:3, 3])
+    corners = np.concatenate(all_court_corners)
+    camera_centers = np.asarray([
+        np.asarray(row["camera_to_nht_scene"]).reshape(4, 4)[:3, 3]
+        for role in ("train", "calibration", "stress")
+        for row in views["samples"][role]
+    ])
+    box = weather_box_m(corners, camera_centers @ court_from_nht[:3, :3].T + court_from_nht[:3, 3])
+    court_ground = corners[:, :2]
 
     # All B00 frusta cross the horizon. Use the central 98% of the pinned ground
     # support per axis so an isolated SfM point cannot enlarge the shadow map.
@@ -99,10 +124,10 @@ def prepare(scene_root: Path, scene_sha: str) -> dict[str, Any]:
     if len(on_ground) < 100:
         raise ValueError("The aligned ground lacks sparse point support")
     percentiles = np.percentile(on_ground, [1, 99], axis=0)
-    finite_ground = np.vstack((percentiles, *court_outlines))
+    finite_ground = np.vstack((percentiles, court_ground))
     domain = rectangle(finite_ground.min(0), finite_ground.max(0))
     frusta = [camera_ground(c, nht_from_court, domain) for c in cameras["cameras"]]
-    ground = np.vstack((*court_outlines, *frusta))
+    ground = np.vstack((court_ground, *frusta))
     # Keep the geometric alignment uncertainty on each side of the ground plane.
     prism = np.vstack([np.column_stack((ground, np.full(len(ground), z))) for z in (-plane_error, plane_error)])
     receivers = prism @ nht_from_court[:3, :3].T + nht_from_court[:3, 3]
@@ -115,6 +140,12 @@ def prepare(scene_root: Path, scene_sha: str) -> dict[str, Any]:
         "sparse_ground_sha256": scene["files"][points_key],
         "alignment_sha256": views["scene"]["alignment"]["sha256"],
         "nht_from_reference_court": nht_from_court.tolist(),
+        "weather_box": {
+            "reference_court": SUN_REFERENCE_COURT,
+            "minimum_m": box[0].tolist(),
+            "maximum_m": box[1].tolist(),
+            "source": WEATHER_BOX_SOURCE,
+        },
         "receivers_nht": receivers.tolist(),
         "playable_half_extent_m": size.tolist(),
         "ground_clip_m": [domain.min(0).tolist(), domain.max(0).tolist()],
