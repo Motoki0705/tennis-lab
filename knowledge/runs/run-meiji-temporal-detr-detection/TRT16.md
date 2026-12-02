@@ -147,4 +147,24 @@ Both candidates keep the pinned MSDA v2 plugin, learned state update, input capa
 | TAQ-MOTR Mix | `/decoder/decoder/layers.0/` including self-attention, cross-attention projections, and FFN | First invalid detection-query outputs appear at this layer in the original plan. |
 | MeMOTR | `/model/transformer/encoder/layers.0/self_attn/` through `/model/transformer/encoder/layers.5/self_attn/` including value, offset, attention-weight and output projections and their intermediate edges | The discrepancy is already present at the first encoder sampler, and the same precision boundaries recur in all six encoder samplers. |
 
-[queue_trt_precision.sh](queue_trt_precision.sh) takes the trial number, model, assets, media root, output root, clean HEAD and the explicit list of ONNX region prefixes. It builds with the original 1 GiB workspace and runs both backends on source frames 250–310, with an exact repeat after reset for TRT16. It writes the resulting build, trace, and shared parity receipts. The trial keeps the qualification thresholds and leaves a distinct output directory per model and attempt. Trial 2 depends on the measured result of trial 1.
+[queue_trt_precision.sh](queue_trt_precision.sh) takes the trial number, model, assets, media root, output root, clean HEAD and the explicit list of ONNX region prefixes. It builds with the original 1 GiB workspace and runs both backends on source frames 250–310, with an exact repeat after reset for TRT16. It writes the resulting build, trace, and shared parity receipts. The trial keeps the qualification thresholds and leaves a distinct output directory per model and attempt.
+
+Both trial 1 plans built at `7ce74a6be8007facec99932fdc2d193d673810fd`. The job outputs are under `outputs/temporal-trt-precision-7ce74a6be8007facec99932fdc2d193d673810fd/attempt-1/<model>/`. The frame exports promoted 12 TAQ operators and 24 MeMOTR operators and bypassed 106 and 134 internal cast pairs respectively.
+
+| Model | Build wall (s) | Device-wide NVML peak delta during build (MiB) | Frame plan SHA-256 | Qualification |
+| --- | ---: | ---: | --- | --- |
+| TAQ-MOTR Mix | 774.50 | 816.64 | `e713f341c92957a9e61dcf481e749c668f46a97d2ec0616dd5f5426e13a28955` | Nonfinite valid decoder logits at source frame 250. The PT16 reference completed all 61 frames. |
+| MeMOTR | 588.21 | 965.07 | `6c688573646d1a0409fbea5affce92725a141a7995b275b91e50a52883649d22` | Finite on all 61 frames with exact reset replay and native IDs. Both comparison streams had IoU P05 0.954676, absolute score error P95 0.029488, and coordinate error P95 1.1748 px. The IoU and score gates failed. |
+
+The MeMOTR memory plan SHA-256 is `f40aa02f5077ea59b82b8cca136ae1f529241d2e0b980553de09127b441b96c2`. Each MeMOTR stream matched 60 boxes with zero missing or extra. The long-memory absolute difference had P95 0.06295 and maximum 0.72974 in native slot order.
+
+### Precision-only trial 2
+
+Trial 1 retained FP16 round trips on edges entering the promoted regions. In TAQ, the first decoder layer still consumes reference coordinates through a downcast and upcast at the parent decoder's `Slice_5` output. The parent also produces the HQG detection seeds. In MeMOTR, the first encoder sampler receives the reference grid through a downcast and upcast at encoder `Mul_16`, even though the projection and location add inside attention run in FP32. The later decoder attention outputs also had measurable divergence in the diagnostic trace.
+
+| Model | Trial 2 FP32 region | Covered boundary |
+| --- | --- | --- |
+| TAQ-MOTR Mix | `/decoder/` | HQG, reference and mask preparation, and all decoder layers and heads. This keeps the detection seeds and reference updates in the same FP32 region as decoder layer 0. Backbone and image encoder retain mixed precision. |
+| MeMOTR | `/model/transformer/` | Valid ratios and encoder reference grid, encoder and decoder attention, and iterative reference refinement. The backbone, input projections, and prediction heads retain mixed precision. |
+
+The second trial uses the same plugin, capacity and crossing qualification. If valid decoder logits are nonfinite, the job replays that same failed plan to record the source frame and the NaN and infinity counts. Trial 2 is the final repair attempt per model.

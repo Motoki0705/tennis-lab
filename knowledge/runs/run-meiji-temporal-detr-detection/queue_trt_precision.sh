@@ -54,6 +54,16 @@ common=(--assets "$assets" --model "$model" --clip video_000/clip_004 --camera c
     --start 250 --count 61)
 "${verify[@]}" capture "${common[@]}" --backend pt16 --out "$out/pt16.npz"
 if ! "${verify[@]}" capture "${common[@]}" --backend trt16 --graphs "$graphs" --out "$out/trt16.npz" --repeat; then
+    if [[ -f "$out/trt16.failure.json" ]] && jq -e \
+        '.error.message | contains("Decoder produced a nonfinite logit for a valid query")' \
+        "$out/trt16.failure.json" >/dev/null; then
+        # Count and classify invalid logits on the same failed plan.
+        plans=$(jq -ec '.graphs | map_values(.plan_sha256)' "$out/build.json")
+        "$py" -B -u "$run/diagnose_temporal_trt.py" replay \
+            --model "$model" --assets "$assets" --graphs "$graphs" \
+            --media "$source/videos/video_000/clip_004/media/cam3.mp4" \
+            --out "$out" --plan-sha256 "$plans" --sample-frames 250
+    fi
     test -s "$out/trt16.npz" && test -s "$out/trt16.json" || exit 1
 fi
 "${verify[@]}" compare --reference "$out/pt16.npz" --candidate "$out/trt16.npz" --receipt "$out/parity.json"
