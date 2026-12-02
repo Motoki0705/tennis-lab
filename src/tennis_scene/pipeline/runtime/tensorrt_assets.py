@@ -23,7 +23,7 @@ class TensorRTModel:
     batch_multiplier: int = 1
     fixed_batch: bool = False
 
-    def bind(self, root: Path, *, device: str, batch_size: int) -> EngineBundle:
+    def bind(self, root: Path, *, device: str, batch_size: int, require_environment: bool = True) -> EngineBundle:
         def digest(path: Path) -> str:
             return str(file_identity(path)["sha256"])
 
@@ -40,9 +40,10 @@ class TensorRTModel:
             profile.require(
                 (self.batch_multiplier * batch_size, *profile.optimum[1:]), tensor=name
             )
-        bundle.require_environment(
-            engine_environment(resolve_device(device), tensorrt_module())
-        )
+        if require_environment:
+            bundle.require_environment(
+                engine_environment(resolve_device(device), tensorrt_module())
+            )
         return bundle
 
 
