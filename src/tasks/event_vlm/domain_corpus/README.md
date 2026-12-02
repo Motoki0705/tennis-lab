@@ -32,11 +32,40 @@ else:
 
 HTMLは `main` / `[role=main]`、`article`、`body` の順に選ぶ。出版者のページ構造に合わせて `extract(store, record.id, html_selector="...")` で範囲を限定できる。指定したセレクタが見つからなければエラーになる。PDFは文字層を使ってページ番号を保持する。取得後に、題名・本文量・節構成・図表・版を原文と照合する。
 
+収集監査CLIは、可視版の `collection-manifest.json` の `clean_sha256` を使って、未選定分を含む非公開cleanファイルの一覧とバイト単位のSHA-256を照合する。固定版の訂正は新しい版IDで記録する。規則セルの選定では補助資料にも適用範囲と分類を付ける。一般の公式根拠とその独立補助資料を出典数に数え、大会限定・版未確定・部分根拠・分類漏れの理由を監査結果に残す。
+
 ## 重複検査とshard
 
 - `dedup.scan_duplicates(documents)` と `scope="section"` で文書・節を検査する。`representatives` は保持対象、`exact` は完全一致の来歴、`review` はMinHashまたは長い一致部分の候補。`MinHashProfile` を言語別に指定し、使用値を版に残す。審査で置換可能と確認した近似対は `confirmed={除去するUnitRef: 保持するUnitRef}` に直接対応を指定する。
 - `store.save_knowledge(item)` は `KnowledgeItem` の出典IDが取得済みであることを確認する。元のURLは `store.source(citation.source_id).url`、具体箇所は `citation.locator`。
 - `training.validate_training_rows(rows, store.sources(), assignments)` に版の全行を渡し、shardをまたぐ完全一致本文、グループ、派生元のsplitを検査する。`assignments` は出典IDを `SourceAssignment` に結ぶ。確認後にsplit単位で分け、`training.write_shard(store, filename, rows, assignments)` でJSONLまたはParquetに保存する。既存shardと同じ名前を指定するとエラーになる。
+
+## 出典付き教材とN版・M版
+
+`scripts.analysis.curate_domain_corpus` には収集版名、収集manifestと選定の両SHA-256を渡す。計画JSONの固定値と実ファイルを照合し、欠落や不一致があれば停止する。標準抽出を再実行し、OCR済み資料は収集時の原文・正規化本文のSHA-256を照合する。定型行を取り除き、章節とsplitを `clean-manifest.json` に固定してからtrainの章節を領域別に渡す。
+
+```bash
+corpus_input=(
+  --plan "$CORPUS_PLAN"
+  --source-version "$CORPUS_SOURCE_VERSION"
+  --selection-sha256 "$CORPUS_SELECTION_SHA256"
+  --collection-manifest-sha256 "$CORPUS_COLLECTION_SHA256"
+)
+.venv/bin/python -m scripts.analysis.curate_domain_corpus prepare "${corpus_input[@]}"
+.venv/bin/python -m scripts.analysis.curate_domain_corpus pilot "${corpus_input[@]}" --hub-cache "$TENNIS_VLM_HUB_CACHE"
+.venv/bin/python -m scripts.analysis.curate_domain_corpus remaining "${corpus_input[@]}"
+.venv/bin/python -m scripts.analysis.curate_domain_corpus release "${corpus_input[@]}" --hub-cache "$TENNIS_VLM_HUB_CACHE"
+```
+
+pilotとremainingは領域ごとに候補を作り、別のセッションで検査する。共通ランナーの `corpus_curation` を含む世代が必要。workerの作業ディレクトリへtrain packetと設計正本を置き、検査役にだけ候補を加える。読み取りをそのディレクトリとCLI・OSの動作に必要な範囲に限定する。Codex CLI 0.172.0の開発版ランナーで、内側の検査用ファイルの読み取りが成功し、外側の読み取りが拒否されることを実測した。この設定は過去の収録済みセッションには遡及しない。 [共通ランナー](../../../../.agents/ops/lib/README.md) · [Codexの権限設定](https://learn.chatgpt.com/docs/permissions)
+
+pilotの除外率と知識ID当たりの使用量を計測してからremainingを起動する。並列起動前に計画JSONの `worker_reservations` を各起動分確保し、終了後に実測の累計で上限を再判定する。生成・検査の使用量には旧版の試行を含め、調整セッションの使用量は別に記録する。長時間処理はローカルジョブを使う。
+
+収集版を差し替える場合は別の出力版で計画を固定する。`pilot_predecessor` と `review_predecessor` に版とclean manifestのSHA-256を指定すると、旧版の採用判断を固定済みの抽出SHA-256、原資料グループのsplit、現行版の出典と章節に照合する。採用した知識項目・教材文の由来に旧版のclean manifestと生成・審査の実行IDを保存する。照合ログ、審査結果、除外一覧と本文は所有者専用の `.private/<version>/` に保存する。
+
+releaseは自然文の抜粋と合成の各文を引用節に結び、審査が `pass` の場合も競技・規則版・大会や研究の適用範囲を検査する。評価資料のGTと教師説明は8文字以上の完全一致を調べ、dev/testの本文はcleanと同じ言語別のn-gram基準で照合する。引用したtrainの節に由来する一致は許可し、その裏付けのない一致は除外に記録する。
+
+N版は原文由来のみ。M版はN版の全原資料グループを維持し、Qwen3.5-4B本文tokenで自然文80%・合成20%になる章節のうち、本文tokenが最大の組を選ぶ。shardのSHA-256、採用行・文の出典と保持した条件・例外のID、4 tokenizerの本文token数と知識密度をmanifestに記録する。採択前に必要条件・例外の台帳を `curation/retention-ledger.json` に固定する。台帳とshardのSHA-256を照合し、保存したmanifestから保持率を再計算できる。台帳が出典全体を網羅するかは #3149 で標本検査する。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
 
 ## Codex実行の費用記録
 

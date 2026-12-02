@@ -56,7 +56,9 @@ coverage-r2 Shared seed 42 は [#2712](https://github.com/Motoki0705/tennis-lab/
 
 `validate_teacher(..., for_training=True)` はtrainと採用監査を要求し、観測・時系列・判別根拠を実際の共有入力の視点・フレーム・設定に限定する。確定判定は既知GTのkind/subtypeに一致する必要がある。uncertainのGT・時刻ずれ・除外注釈に基づく通常判定は `unresolved` とする。`no_event` の採用対象は、coverage内の共通採点FPかつ候補診断FPで、近傍に採用・除外注釈がない候補。ポイント外の接触は除外注釈の来歴を保持して保留する。GTの疑義は #3142 の `label_issue` に記録する。
 
-[`sources.from_web_annotation`](sources.py) は `meiji_event_labels.v2` と同じ `clip_id/fps/frames/events/unlabelable` を受け取る。実メディアで確認した視点ごとの `SourceView` と元動画単位で決めたsplitを渡すと、`web_annotation` の候補を返す。公開版のschema名が異なる場合は `label_schema` にその名前を渡す。
+[`sources.from_web_annotation`](sources.py) は[公開済みWeb部分版](web_events/README.md#publish-a-stopped-campaign)のrootとmanifestのSHA-256を受け取る。指定したsplitの用途・行・ラベル本文を照合してから `web_annotation` の候補を返す。testは `evaluation_only` で、学習の入口では拒否する。
+
+Webの `SourceView` には準備台帳の表示順PTSと最終フレームの表示時間を `PresentationClock` で渡す。`inspect_view(..., presentation_clock=...)` で元映像のPTSと照合する。`presentation_span` は保存PTSで窓の境界を決め、`materialize_view` は同じPTS差分と表示時間を保ったまま窓の先頭を0にそろえる。`derive_input` はPTSに基づいてサンプリングし、実際に選んだフレームの相対時刻を返す。
 
 ## 生成と検証
 

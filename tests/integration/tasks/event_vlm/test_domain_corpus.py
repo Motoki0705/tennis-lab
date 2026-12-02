@@ -17,9 +17,29 @@ import pytest
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
+from scripts.analysis.audit_domain_corpus_pilot import (
+    CollectionStage,
+    SectionEvidence,
+    SourceSelection,
+    audit_pilot,
+)
 from src.tasks.event_vlm.domain_corpus import store as corpus_storage
 from src.tasks.event_vlm.domain_corpus.collector import Collector, Response
-from src.tasks.event_vlm.domain_corpus.dedup import scan_duplicates
+from src.tasks.event_vlm.domain_corpus.curation_records import (
+    Draft,
+    ItemCheck,
+    Lesson,
+    Review,
+    Sentence,
+    SentenceCheck,
+)
+from src.tasks.event_vlm.domain_corpus.curation_release import apply_review
+from src.tasks.event_vlm.domain_corpus.dedup import HoldoutIndex, scan_duplicates
+from src.tasks.event_vlm.domain_corpus.evaluation_exclusion import (
+    EvaluationIndex,
+    TrainingExclusion,
+    load_meiji_evaluation,
+)
 from src.tasks.event_vlm.domain_corpus.extract import extract
 from src.tasks.event_vlm.domain_corpus.schemas import (
     Citation,
@@ -47,6 +67,102 @@ _HTML_BODY = (
     b"<div id='boundary'><h2>Boundaries</h2>"
     b"<p>Ball contact before the first bounce.</p></div></main></body></html>"
 )
+
+
+@pytest.mark.parametrize("meiji", [False, True], ids=["fixture", "meiji-v4"])
+def test_training_admission_rejects_short_gt_and_misattributed_holdout(
+    meiji: bool,
+) -> None:
+    short = "Contact is hidden."
+    if meiji:
+        plan_path = (
+            Path(__file__).resolve().parents[4]
+            / "knowledge/runs/run-i3146-tennis-domain-corpus-curation/plan.json"
+        )
+        root = plan_path.parents[3]
+        plan = json.loads(plan_path.read_text())
+        manifest = root / plan["meiji_manifest"]
+        gt_dirs = [root / path for path in plan["meiji_gt_dirs"]]
+        teachers = [root / path for path in plan["meiji_teacher_files"]]
+        if not all(path.exists() for path in (manifest, *gt_dirs, *teachers)):
+            pytest.skip("local Meiji v4 evaluation assets are unavailable")
+        evaluation = load_meiji_evaluation(manifest, gt_dirs, teachers)
+        shorts = [phrase for phrase in evaluation.texts if 8 <= len(phrase) < 32]
+        assert shorts
+        assert len(evaluation.text_matches(shorts)) == len(shorts)
+        short = min(shorts, key=len)
+    else:
+        evaluation = EvaluationIndex(
+            frozenset(), frozenset(), (short.casefold(),), {}, 1, 0
+        )
+
+    held_passage = "The racket face remained open throughout the high backhand volley."
+    screen = TrainingExclusion(evaluation, HoldoutIndex([("en", held_passage)]))
+    citation = Citation(source_id="train-guide", locator="section:0")
+    grounded = Citation(source_id=citation.source_id, locator="section:1")
+    item = KnowledgeItem(
+        id="volley",
+        rule_version=None,
+        sport="tennis",
+        language="en",
+        definition="After the approach, the player intercepts the ball in the air.",
+        topic_path=("technique", "volley", "timing"),
+        citations=(citation, grounded),
+    )
+    packet = {
+        "train_sources": {
+            citation.source_id: {
+                "sport": item.sport,
+                "language": item.language,
+                "evidence": {},
+                "held_rule_locators": [],
+                "sections": {
+                    citation.locator: {"text": item.definition},
+                    grounded.locator: {"text": f"Observation. {short}"},
+                },
+            },
+        },
+    }
+    candidates = ((short, citation), (held_passage, citation), (short, grounded))
+    lesson = Lesson(
+        id="observations",
+        kind="faq",
+        language=item.language,
+        anchor_id=item.id,
+        sentences=tuple(
+            Sentence(text=value, citations=(source,), knowledge_ids=(item.id,))
+            for value, source in candidates
+        ),
+    )
+    review = Review(
+        items=(ItemCheck(key="volley.en", status="pass", reason="source checked"),),
+        sections=(),
+        sentences=tuple(
+            SentenceCheck(
+                lesson_id=lesson.id,
+                number=number,
+                status="pass",
+                reason="claimed support",
+            )
+            for number in range(1, len(candidates) + 1)
+        ),
+    )
+
+    result = apply_review(
+        "technique",
+        packet,
+        Draft(items=(item,), lessons=(lesson,)),
+        review,
+        evidence={},
+        screen=screen,
+    )
+
+    assert result.approved_sentences == 1
+    assert {
+        entry["sentence"]: entry["reason"]
+        for entry in result.exclusions
+        if entry["layer"] == "synthetic"
+    } == {1: "evaluation_text_exact", 2: "holdout_text_exact"}
 
 
 def _candidate(source_id: str = "rules", /, **updates: object) -> SourceCandidate:
@@ -102,6 +218,349 @@ class OfflineHTTP:
 @pytest.fixture
 def store(tmp_path: Path) -> CorpusStore:
     return CorpusStore("v1", root=tmp_path / "corpus", create=True)
+
+
+def _pin_clean_documents(store: CorpusStore) -> None:
+    manifest = {
+        "schema_version": "domain_corpus.collection_manifest.v1",
+        "version": store.registry_dir.parent.name,
+        "clean_sha256": {
+            path.stem: sha256(path.read_bytes()).hexdigest()
+            for path in (store.training_dir.parent / "clean").glob("*.json")
+        },
+    }
+    (store.registry_dir.parent / "collection-manifest.json").write_text(
+        json.dumps(manifest)
+    )
+
+
+def test_pilot_counts_source_families_and_requires_official_scope(
+    store: CorpusStore,
+) -> None:
+    sections = {
+        "english": ("en", b"Net contact", "rule-family"),
+        "translation": ("ja", b"Japanese translation", "rule-family"),
+        "explainer": ("en", b"Rally procedure", "other-family"),
+    }
+    selection = {}
+    for source_id, (language, body, group_id) in sections.items():
+        http = OfflineHTTP(
+            document=Response(
+                200, {"content-type": "text/html"}, b"<main>" + body + b"</main>"
+            )
+        )
+        http.collector(store).collect(_candidate(source_id, language=language))
+        extract(store, source_id)
+        selection[source_id] = SourceSelection(
+            group_id=group_id,
+            kind="official_explainer",
+            sections={"section:0": ("rules", "boundaries")},
+            evidence={
+                "net_in": SectionEvidence(
+                    locators=("section:0",),
+                    official_scope="Ordinary rally, as an independent comparison",
+                    rule_qualification="supporting",
+                ),
+                "service_let": SectionEvidence(
+                    locators=("section:0",),
+                    official_scope="Example federation, 2026 singles",
+                    rule_qualification="target_rules",
+                ),
+            },
+        )
+    _pin_clean_documents(store)
+
+    report = audit_pilot(store, selection, lambda value: len(value.split()))
+
+    assert report["selected_independent_sources"] == 2
+    assert report["selected_sections"] == 3
+    assert report["selected_tokens"] == 6
+    assert report["training_files"] == 0
+    coverage = report["coverage"]
+    assert isinstance(coverage, list) and len(coverage) == 34
+    by_cell = {(row["sport"], row["cell"]): row for row in coverage}
+    assert by_cell["tennis", "net_in"]["source_groups"] == [
+        "other-family",
+        "rule-family",
+    ]
+    assert not by_cell["tennis", "net_in"]["source_floor_met"]
+    assert by_cell["tennis", "service_let"]["source_floor_met"]
+    assert not by_cell["soft_tennis", "service_let"]["source_floor_met"]
+    breakdown = report["domain_language_kind"]
+    assert isinstance(breakdown, list)
+    rules = [row for row in breakdown if row["domain"] == "rules"]
+    assert [
+        (row["language"], row["independent_sources"], row["selected_tokens"])
+        for row in rules
+    ] == [
+        ("en", 2, 4),
+        ("ja", 1, 2),
+    ]
+
+
+def test_expansion_keeps_competition_and_unconfirmed_rule_evidence_scoped(
+    store: CorpusStore,
+) -> None:
+    local = OfflineHTTP()
+    local.collector(store).collect(_candidate("campus"))
+    extract(store, "campus")
+    general = OfflineHTTP(
+        document=Response(
+            200, {"content-type": "text/html"}, b"<main>Standard route.</main>"
+        )
+    )
+    general.collector(store).collect(_candidate("federation"))
+    extract(store, "federation")
+    selections = {
+        "campus": SourceSelection(
+            group_id="campus",
+            kind="official_rules",
+            sections={"section:1#rules": ("rules",)},
+            evidence={
+                "service_let": SectionEvidence(
+                    locators=("section:1#rules",),
+                    official_scope="2026 campus tournament",
+                    rule_qualification="competition_limited",
+                ),
+            },
+        ),
+        "federation": SourceSelection(
+            group_id="federation",
+            kind="official_explainer",
+            sections={"section:0": ("rules",)},
+            evidence={
+                "service_let": SectionEvidence(
+                    locators=("section:0",),
+                    official_scope="National association guide, date unconfirmed",
+                    rule_qualification="edition_unconfirmed",
+                ),
+            },
+        ),
+    }
+    _pin_clean_documents(store)
+
+    def hard_let() -> dict[str, object]:
+        coverage = audit_pilot(store, selections, len, stage="expansion")["coverage"]
+        assert isinstance(coverage, list)
+        return next(
+            row
+            for row in coverage
+            if (row["sport"], row["cell"]) == ("tennis", "service_let")
+        )
+
+    result = hard_let()
+    assert result["status"] == "edition_unconfirmed"
+    assert result["source_groups"] == []
+    assert not result["source_floor_met"]
+    assert result["competition_limited_sources"] == {"campus": "2026 campus tournament"}
+    assert result["edition_unconfirmed_sources"] == {
+        "federation": "National association guide, date unconfirmed"
+    }
+
+    selections["federation"].evidence["service_let"] = SectionEvidence(
+        locators=("section:0",), official_scope="National association 2026 standard"
+    )
+    result = hard_let()
+    assert result["status"] == "insufficient"
+    assert result["unclassified_rule_sources"] == {
+        "federation": "missing rule_qualification"
+    }
+
+    selections["federation"].evidence["service_let"] = SectionEvidence(
+        locators=("section:0",),
+        official_scope="Regular net-top let, with no post or strap cases",
+        rule_qualification="partial",
+    )
+    result = hard_let()
+    assert result["status"] == "insufficient"
+    assert result["source_groups"] == []
+    assert result["partial_rule_sources"] == {
+        "federation": "Regular net-top let, with no post or strap cases"
+    }
+
+    selections["federation"].evidence["service_let"] = SectionEvidence(
+        locators=("section:0",),
+        official_scope="National association 2026 standard",
+        rule_qualification="target_rules",
+    )
+    result = hard_let()
+    assert result["status"] == "met"
+    assert result["source_groups"] == ["federation"]
+    assert result["official_scope_source_ids"] == ["federation"]
+    assert result["competition_limited_sources"] == {"campus": "2026 campus tournament"}
+
+
+@pytest.mark.parametrize("stage", ["pilot", "expansion"])
+def test_audit_keeps_unclassified_rule_evidence_out_of_general_count(
+    store: CorpusStore, stage: CollectionStage
+) -> None:
+    OfflineHTTP().collector(store).collect(_candidate("campus"))
+    extract(store, "campus")
+    OfflineHTTP(
+        document=Response(
+            200, {"content-type": "text/html"}, b"<main>Rally rule.</main>"
+        )
+    ).collector(store).collect(_candidate("federation"))
+    extract(store, "federation")
+    _pin_clean_documents(store)
+    selection = {
+        "campus": SourceSelection(
+            group_id="campus",
+            kind="official_rules",
+            sections={"section:1#rules": ("rules",)},
+            evidence={"net_in": SectionEvidence(locators=("section:1#rules",))},
+        ),
+        "federation": SourceSelection(
+            group_id="federation",
+            kind="official_explainer",
+            sections={"section:0": ("rules",)},
+            evidence={
+                "net_in": SectionEvidence(
+                    locators=("section:0",),
+                    official_scope="National association, general hard tennis",
+                    rule_qualification="target_rules",
+                )
+            },
+        ),
+    }
+
+    coverage = audit_pilot(store, selection, len, stage=stage)["coverage"]
+
+    assert isinstance(coverage, list)
+    cell = next(
+        row for row in coverage if (row["sport"], row["cell"]) == ("tennis", "net_in")
+    )
+    assert cell["source_groups"] == ["federation"]
+    assert cell["status"] == "insufficient"
+    assert cell["unclassified_rule_sources"] == {
+        "campus": "missing official_scope, rule_qualification"
+    }
+
+
+def test_collection_audit_rejects_same_token_clean_change(store: CorpusStore) -> None:
+    OfflineHTTP(
+        document=Response(
+            200, {"content-type": "text/html"}, b"<main>Place the serve left.</main>"
+        )
+    ).collector(store).collect(_candidate())
+    document = extract(store, "rules")
+    _pin_clean_documents(store)
+    selection = {
+        "rules": SourceSelection(
+            group_id="rules",
+            kind="coaching_manual",
+            sections={"section:0": ("technique",)},
+        )
+    }
+
+    def word_count(text: str) -> int:
+        return len(text.split())
+
+    assert audit_pilot(store, selection, word_count)["selected_tokens"] == 4
+    changed = "Place the serve right."
+    assert word_count(document.text) == word_count(changed)
+    store.save_clean(
+        document.model_copy(
+            update={
+                "sections": (
+                    document.sections[0].model_copy(update={"text": changed}),
+                ),
+                "content_hash": sha256(changed.encode()).hexdigest(),
+            }
+        )
+    )
+    assert store.load_clean("rules").text == changed
+
+    with pytest.raises(ValueError, match="clean manifest SHA-256 mismatch for rules"):
+        audit_pilot(store, selection, word_count)
+
+
+@pytest.mark.parametrize(
+    ("fault", "message"),
+    [
+        ("corrupt", "clean manifest SHA-256 mismatch for reference"),
+        ("missing", "private clean layer and manifest differ"),
+    ],
+)
+def test_collection_audit_rejects_unselected_clean_damage(
+    store: CorpusStore, fault: str, message: str
+) -> None:
+    OfflineHTTP().collector(store).collect(_candidate("reference"))
+    extract(store, "reference")
+    _pin_clean_documents(store)
+    selection = {
+        "reference": SourceSelection(
+            group_id="reference", kind="official_rules", note="Unselected comparison."
+        )
+    }
+    report = audit_pilot(store, selection, len)
+    assert report["selected_sections"] == 0
+    assert report["verified_clean_documents"] == 1
+    path = store.training_dir.parent / "clean" / "reference.json"
+    if fault == "missing":
+        path.unlink()
+    else:
+        path.write_bytes(b"{")
+
+    with pytest.raises(ValueError, match=message):
+        audit_pilot(store, selection, len)
+
+
+def test_expansion_audit_uses_expanded_token_limit(store: CorpusStore) -> None:
+    OfflineHTTP().collector(store).collect(_candidate("rules"))
+    extract(store, "rules")
+    selections = {
+        "rules": SourceSelection(
+            group_id="rules",
+            kind="official_rules",
+            sections={"section:1#rules": ("rules",)},
+        ),
+    }
+    _pin_clean_documents(store)
+    with pytest.raises(ValueError, match="pilot budget exceeded"):
+        audit_pilot(store, selections, lambda _: 400_000)
+    report = audit_pilot(store, selections, lambda _: 400_000, stage="expansion")
+    assert report["selected_tokens"] == 400_000
+    with pytest.raises(ValueError, match="expansion budget exceeded"):
+        audit_pilot(store, selections, lambda _: 400_001, stage="expansion")
+
+
+@pytest.mark.parametrize(
+    ("fault", "expect"),
+    [
+        ("held_selection", "blocked source entered"),
+        ("wrong_locator", "invalid section selection"),
+        ("training", "training layer must be empty"),
+        ("orphan_raw", "private raw layer and acquired registry artifacts differ"),
+    ],
+)
+def test_pilot_checks_payload_isolation(
+    store: CorpusStore, fault: str, expect: str
+) -> None:
+    collector = OfflineHTTP().collector(store)
+    collector.collect(_candidate("held", terms_status="unknown"))
+    collector.collect(_candidate("acquired"))
+    document = extract(store, "acquired")
+    _pin_clean_documents(store)
+    selection = {
+        "held": SourceSelection(group_id="held", kind="glossary"),
+        "acquired": SourceSelection(
+            group_id="acquired",
+            kind="official_rules",
+            sections={document.sections[0].locator: ("rules",)},
+        ),
+    }
+    if fault == "held_selection":
+        selection["held"].sections["section:0"] = ("terminology",)
+    elif fault == "wrong_locator":
+        selection["acquired"].sections["not-in-source"] = ("rules",)
+    elif fault == "training":
+        (store.training_dir / "train.jsonl").touch()
+    elif fault == "orphan_raw":
+        (store.training_dir.parent / "raw" / "orphan.html").touch()
+
+    with pytest.raises(ValueError, match=expect):
+        audit_pilot(store, selection, len)
 
 
 @pytest.mark.parametrize(
@@ -365,7 +824,11 @@ def test_html_round_trip_pins_raw_and_selects_main_over_recommendations(
     with pytest.raises(ValueError, match="selector is missing"):
         extract(store, source.id, html_selector="#does-not-exist")
 
+    dry_run = extract(store, source.id, persist=False)
+    with pytest.raises(FileNotFoundError):
+        store.load_clean(source.id)
     document = extract(store, source.id)
+    assert document == dry_run
     assert [section.locator for section in document.sections] == [
         "section:1#rules",
         "section:2#boundary",

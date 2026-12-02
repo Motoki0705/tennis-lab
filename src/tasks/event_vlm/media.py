@@ -13,9 +13,22 @@ from av.video.frame import PictureType, VideoFrame
 from av.video.stream import VideoStream
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file, verify_file
-from src.tasks.event_vlm.schema import Asset, FrameClock, Ratio, Size, WindowView
+from src.tasks.base.annotation.media import (
+    Timeline,
+    decode_range,
+    encode_video,
+    probe_video,
+)
+from src.tasks.event_vlm.schema import (
+    Asset,
+    FrameClock,
+    PresentationClock,
+    Ratio,
+    Size,
+    WindowView,
+)
 from src.tasks.event_vlm.sources import SourceView, within
-from src.utils.data.verification import file_version
+from src.utils.data.verification import FileVersion, file_version
 
 ENCODER = {
     "preset": "veryfast",
@@ -67,10 +80,38 @@ def inspect_view(
     fps: Ratio,
     size: Size,
     frames: int,
+    *,
+    presentation_clock: PresentationClock | None = None,
 ) -> SourceView:
-    with av.open(str(within(root, video.path))) as container:
+    path = within(root, video.path)
+    if presentation_clock is not None:
+        _verified_timeline(path, presentation_clock, size, frames)
+        return SourceView(camera_id, video, presentation_clock, size)
+    with av.open(str(path)) as container:
         clock = video_clock(_video_stream(container), fps, size, frames)
     return SourceView(camera_id, video, clock, size)
+
+
+def _decoded_clock(timeline: Timeline) -> PresentationClock:
+    return PresentationClock(
+        time_base=_fraction_pair(timeline.time_base),
+        frame_pts=timeline.pts,
+        last_duration=timeline.durations[-1],
+    )
+
+
+def _verified_timeline(
+    path: Path, expected: PresentationClock, size: Size, frames: int
+) -> Timeline:
+    timeline = probe_video(path)
+    if (timeline.width, timeline.height, len(timeline.pts)) != (
+        *size,
+        frames,
+    ) or not expected.same_timing(_decoded_clock(timeline)):
+        raise ValueError(
+            f"Decoded media disagrees with the declared presentation clock: {path}"
+        )
+    return timeline
 
 
 def _pts_index(frame: VideoFrame, clock: FrameClock, size: Size) -> int:
@@ -90,6 +131,7 @@ def _pts_index(frame: VideoFrame, clock: FrameClock, size: Size) -> int:
 def _encode_cut_points(
     source: Path,
     view: SourceView,
+    source_clock: FrameClock,
     fps: Ratio,
     frames: int,
     spans: tuple[Span, ...],
@@ -107,7 +149,7 @@ def _encode_cut_points(
         ) as writer,
     ):
         source_stream = _video_stream(reader)
-        if video_clock(source_stream, fps, view.size, frames) != view.clock:
+        if video_clock(source_stream, fps, view.size, frames) != source_clock:
             raise ValueError("Source PTS changed between inspection and encoding")
         stream = writer.add_stream(
             "libx264", rate=Fraction(*fps), options=ENCODER.copy()
@@ -127,7 +169,7 @@ def _encode_cut_points(
             stream.codec_context.sample_aspect_ratio = source_stream.sample_aspect_ratio
         count = 0
         for index, frame in enumerate(reader.decode(source_stream)):
-            if _pts_index(frame, view.clock, view.size) != index:
+            if _pts_index(frame, source_clock, view.size) != index:
                 raise ValueError(
                     f"Source frame/PTS discontinuity in {source} at {index}"
                 )
@@ -196,6 +238,68 @@ def _remux(
     return clock
 
 
+def _window_path(
+    output: Path, clip_id: str, view: SourceView, start: int, stop: int
+) -> Path:
+    return output / "media" / clip_id / f"{start}-{stop}" / f"{view.camera_id}.mp4"
+
+
+def _window_view(
+    root: Path, path: Path, view: SourceView, clock: FrameClock | PresentationClock
+) -> WindowView:
+    return WindowView(
+        camera_id=view.camera_id,
+        source=view.video,
+        source_clock=view.clock,
+        size=view.size,
+        video=Asset(path=path.relative_to(root).as_posix(), sha256=sha256_file(path)),
+        window_clock=clock,
+    )
+
+
+def _presentation_windows(
+    source: Path,
+    output: Path,
+    clip_id: str,
+    view: SourceView,
+    clock: PresentationClock,
+    fps: Ratio,
+    frames: int,
+    spans: tuple[Span, ...],
+    version: FileVersion,
+) -> dict[Span, WindowView]:
+    timeline = _verified_timeline(source, clock, view.size, frames)
+    windows = {}
+    with TemporaryDirectory(dir=output, prefix=".encode-pts-") as directory:
+        staged = Path(directory) / "window.mp4"
+        for start, stop in spans:
+            expected = clock.window(start, stop)
+            decoded = decode_range(source, timeline, start, stop)
+            encode_video(
+                staged,
+                width=view.size[0],
+                height=view.size[1],
+                time_base=Fraction(*clock.time_base),
+                rate=Fraction(*fps),
+                frames=(
+                    (frame, expected.pts(index), expected.duration(index))
+                    for index, frame in enumerate(decoded)
+                ),
+                crf=int(ENCODER["crf"]),
+                preset=ENCODER["preset"],
+            )
+            actual = _verified_timeline(staged, expected, view.size, stop - start)
+            if file_version(source) != version:
+                raise ValueError(f"Media changed while decoding {view.video.path}")
+            path = _window_path(output, clip_id, view, start, stop)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            staged.replace(path)
+            windows[start, stop] = _window_view(
+                output, path, view, _decoded_clock(actual)
+            )
+    return windows
+
+
 def materialize_view(
     input_root: Path,
     output_root: Path,
@@ -205,7 +309,7 @@ def materialize_view(
     frames: int,
     spans: Iterable[Span],
 ) -> dict[Span, WindowView]:
-    """Encode this camera once and use its IDR frames to cut the requested spans."""
+    """Cut native spans with independently decodable starts and preserved PTS."""
     unique = tuple(sorted(set(spans)))
     if not unique or any(not 0 <= start < stop <= frames for start, stop in unique):
         raise ValueError("Require nonempty native windows within the clip")
@@ -214,35 +318,24 @@ def materialize_view(
     verify_file(source, view.video.sha256)
     if file_version(source) != version:
         raise ValueError(f"Media changed while verifying {view.video.path}")
+    clock = view.clock
+    if isinstance(clock, PresentationClock):
+        return _presentation_windows(
+            source, output_root, clip_id, view, clock, fps, frames, unique, version
+        )
     windows = {}
     with TemporaryDirectory(dir=output_root, prefix=".encode-") as directory:
         temporary = Path(directory) / "cut-points.mp4"
-        _encode_cut_points(source, view, fps, frames, unique, temporary)
+        _encode_cut_points(source, view, clock, fps, frames, unique, temporary)
         if file_version(source) != version:
             raise ValueError(f"Media changed while decoding {view.video.path}")
         origin = unique[0][0]
         for start, stop in unique:
-            path = (
-                output_root
-                / "media"
-                / clip_id
-                / f"{start}-{stop}"
-                / f"{view.camera_id}.mp4"
-            )
-            clock = _remux(
+            path = _window_path(output_root, clip_id, view, start, stop)
+            window_clock = _remux(
                 temporary, path, start - origin, stop - start, fps, view.size
             )
-            windows[start, stop] = WindowView(
-                camera_id=view.camera_id,
-                source=view.video,
-                source_clock=view.clock,
-                size=view.size,
-                video=Asset(
-                    path=path.relative_to(output_root).as_posix(),
-                    sha256=sha256_file(path),
-                ),
-                window_clock=clock,
-            )
+            windows[start, stop] = _window_view(output_root, path, view, window_clock)
     return windows
 
 
@@ -254,6 +347,17 @@ def iter_selected_frames(
     indices: tuple[int, ...],
 ) -> Generator[VideoFrame, None, None]:
     """Decode the selected original-grid offsets from the saved window."""
+    if isinstance(view.window_clock, PresentationClock):
+        if not indices or tuple(sorted(set(indices))) != indices:
+            raise ValueError("Selected presentation frames must be sorted and unique")
+        timeline = _verified_timeline(path, view.window_clock, view.size, total_frames)
+        wanted_indices = set(indices)
+        for index, frame in enumerate(
+            decode_range(path, timeline, indices[0], indices[-1] + 1), start=indices[0]
+        ):
+            if index in wanted_indices:
+                yield frame
+        return
     with av.open(str(path)) as reader:
         stream = _video_stream(reader)
         clock = video_clock(stream, fps, view.size, total_frames)

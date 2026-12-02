@@ -1,0 +1,5 @@
+Co-DINO第1段の結果と証拠を含む `7f9ad8c30cc8740a8a1e90cfe79631ccede7a467` をpushしました。規約テスト121件が成功し、CI起動とPR本文の実行証拠を確認しました。 [PR #3197](https://github.com/Motoki0705/tennis-lab/pull/3197)
+
+共有queueが空いていることを確認し、Swin-LとViT-LのTRT build・parityを計4件、専有枠で登録しました。照合済みのB=1 ONNXを使い、workspaceを2 GiBに設定しました。TRT16の全件精度・速度は、parityの結果を受けて判断します。
+
+PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203834137104940380_2026-12-01T22-57-42-895059619Z_17900_i2702-codino-swin-l-trt-build-b1-ws2.job","0-8203834136953920219_2026-12-01T22-57-43-046079780Z_17937_i2702-codino-swin-l-trt-parity-b1-ws2.job","0-8203834136799571889_2026-12-01T22-57-43-200428110Z_17976_i2702-codino-vit-l-trt-build-b1-ws2.job","0-8203834136630852451_2026-12-01T22-57-43-369147548Z_18121_i2702-codino-vit-l-trt-parity-b1-ws2.job"]}}

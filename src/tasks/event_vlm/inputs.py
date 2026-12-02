@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from bisect import bisect_left, bisect_right
 from collections.abc import Generator
 from contextlib import ExitStack, closing
 from dataclasses import dataclass
@@ -24,6 +25,7 @@ from src.tasks.event_vlm.schema import (
     Candidate,
     Nonempty,
     Prediction,
+    PresentationClock,
     Ratio,
     Record,
     Size,
@@ -66,6 +68,49 @@ def bounded_span(
     return max(0, target - before), min(clip_frames, target + after + 1)
 
 
+def presentation_span(
+    clock: PresentationClock, target: int, before_s: float, after_s: float
+) -> tuple[int, int]:
+    """Return the native frames whose presentation starts lie within the context."""
+    if min(before_s, after_s) < 0:
+        raise ValueError("Window context must be nonnegative")
+    anchor = clock.pts(target)
+    base = Fraction(*clock.time_base)
+    return (
+        bisect_left(clock.frame_pts, anchor - Fraction(str(before_s)) / base),
+        bisect_right(clock.frame_pts, anchor + Fraction(str(after_s)) / base),
+    )
+
+
+def _sample_presentation(
+    clock: PresentationClock,
+    target: int,
+    start: int,
+    stop: int,
+    settings: InputSettings,
+) -> tuple[int, ...]:
+    anchor = clock.pts(target)
+    rate = Fraction(*settings.sample_fps)
+    base = Fraction(*clock.time_base)
+    step = 1 / (base * rate)
+    first = max(
+        Fraction(clock.first_pts - anchor), -Fraction(str(settings.before_s)) / base
+    )
+    last = min(
+        Fraction(clock.frame_pts[-1] - anchor), Fraction(str(settings.after_s)) / base
+    )
+    selected = set()
+    for index in range(math.ceil(first / step), math.floor(last / step) + 1):
+        wanted = anchor + index * step
+        right = bisect_left(clock.frame_pts, wanted, start, stop)
+        if right > start and (
+            right == stop or wanted - clock.pts(right - 1) <= clock.pts(right) - wanted
+        ):
+            right -= 1
+        selected.add(right)
+    return tuple(sorted(selected))
+
+
 @dataclass(frozen=True, slots=True)
 class InputPlan:
     window: Window
@@ -74,6 +119,10 @@ class InputPlan:
     source_frames: tuple[int, ...]
 
     def relative_time(self, source_frame: int) -> Fraction:
+        clock = self.views[0].source_clock
+        if isinstance(clock, PresentationClock):
+            delta = clock.pts(source_frame) - clock.pts(self.window.target_frame)
+            return Fraction(delta) * Fraction(*clock.time_base)
         return Fraction(source_frame - self.window.target_frame) / Fraction(
             *self.window.original_fps
         )
@@ -132,6 +181,20 @@ def derive_input(window: Window, settings: InputSettings) -> InputPlan:
     if stride < 1:
         raise ValueError("Input FPS cannot exceed original FPS")
     target = window.target_frame
+    views = tuple(available[camera_id] for camera_id in camera_ids)
+    clock = views[0].source_clock
+    if isinstance(clock, PresentationClock):
+        start, stop = presentation_span(
+            clock, target, settings.before_s, settings.after_s
+        )
+        if not window.source_start <= start < stop <= window.source_stop:
+            raise ValueError("Input context exceeds the saved window")
+        return InputPlan(
+            window,
+            settings,
+            views,
+            _sample_presentation(clock, target, start, stop, settings),
+        )
     start, stop = bounded_span(
         target,
         window.clip_frames,
@@ -149,7 +212,7 @@ def derive_input(window: Window, settings: InputSettings) -> InputPlan:
     return InputPlan(
         window,
         settings,
-        tuple(available[camera_id] for camera_id in camera_ids),
+        views,
         tuple(frame for frame in selected if start <= frame < stop),
     )
 

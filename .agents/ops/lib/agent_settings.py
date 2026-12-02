@@ -117,6 +117,8 @@ def resolve(
         "read-only",
     ):
         raise ValueError("research_knowledge requires read-only Claude")
+    if profile == "corpus_curation" and (agent, mode) != ("codex", "read-only"):
+        raise ValueError("corpus_curation requires read-only Codex")
     prefix = (profile.upper() + "_" if profile else "") + agent.upper() + "_"
 
     def pin(name: str) -> str:
@@ -294,7 +296,11 @@ def command(
                 "--safe-mode",
                 "--settings",
                 json.dumps(
-                    {"permissions": {"blockFileToolReadsOutsideWorkingDirectories": True}}
+                    {
+                        "permissions": {
+                            "blockFileToolReadsOutsideWorkingDirectories": True
+                        }
+                    }
                 ),
             ]
         for directory in read_dirs:
@@ -330,9 +336,9 @@ def command(
         return cmd
     # WSL drvfs CODEX_HOME cannot host the daemon's Unix socket. Keep the
     # supported CLI feature override on both initial and resumed invocations.
-    memory_autodream = settings["profile"] == "memory_autodream"
+    isolated_read = settings["profile"] in {"memory_autodream", "corpus_curation"}
     cmd = ["codex", "--disable", "daemon_auto_start", "exec", "--cd", str(cwd)]
-    if mode == "read-only" and not memory_autodream:
+    if mode == "read-only" and not isolated_read:
         cmd += ["--sandbox", "read-only"]
     if session:
         cmd += ["resume"]
@@ -388,14 +394,16 @@ def command(
                     cmd += ["-c", f"mcp_servers.{name}.{key}=" + json.dumps(value)]
     if settings["profile"] == "review":
         cmd += ["-c", "web_search=" + json.dumps(settings["web_search"])]
-    if memory_autodream:
+    if isolated_read:
+        profile = settings["profile"]
         if session or read_dirs:
+            location = "checkout" if profile == "memory_autodream" else "input directory"
             raise ValueError(
-                "memory_autodream requires a fresh turn with only the pinned checkout"
+                f"{profile} requires a fresh turn with only the pinned {location}"
             )
         executable = shutil.which("codex")
         if executable is None:
-            raise ValueError("memory_autodream requires the Codex CLI")
+            raise ValueError(f"{profile} requires the Codex CLI")
         # The sandbox re-execs the CLI. Grant the exact executable, not its host home.
         cmd[0] = str(Path(executable).resolve(strict=True))
         roots = ", ".join(
@@ -408,9 +416,9 @@ def command(
             "--ignore-rules",
             "--strict-config",
             "-c",
-            'default_permissions="memory_autodream"',
+            f'default_permissions="{profile}"',
             "-c",
-            f"permissions={{memory_autodream={{filesystem={{{roots}}},network={{enabled=false}}}}}}",
+            f"permissions={{{profile}={{filesystem={{{roots}}},network={{enabled=false}}}}}}",
             "-c",
             'approval_policy="never"',
             "-c",
@@ -435,6 +443,7 @@ def command(
         "ops_scout",
         "issue_judgement",
         "memory_autodream",
+        "corpus_curation",
     }:
         cmd += ["--disable", "multi_agent"]
     if session:

@@ -236,12 +236,17 @@ class KnowledgeItem(CorpusRecord):
     topic_path: tuple[NonEmpty, NonEmpty, NonEmpty]
     label_links: tuple[NonEmpty, ...] = ()
     definition: NonEmpty
+    scope: NonEmpty | None = None
     conditions: tuple[NonEmpty, ...] = ()
     camera_evidence: tuple[NonEmpty, ...] = ()
+    auxiliary_evidence: tuple[NonEmpty, ...] = ()
     sequence: tuple[NonEmpty, ...] = ()
     contrasts: tuple[NonEmpty, ...] = ()
+    positive_examples: tuple[NonEmpty, ...] = ()
+    negative_examples: tuple[NonEmpty, ...] = ()
     exceptions: tuple[NonEmpty, ...] = ()
     indeterminate_when: tuple[NonEmpty, ...] = ()
+    sport_differences: tuple[NonEmpty, ...] = ()
     citations: Annotated[tuple[Citation, ...], Field(min_length=1)]
 
     def model_post_init(self, context: Any) -> None:
