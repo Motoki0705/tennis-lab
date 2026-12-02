@@ -17,6 +17,7 @@ from environment_inputs import input_tree
 from probes import LABEL, RUN_ID, TERMINAL, host_root, run_text
 from records import (
     OUTPUT_DIRECTORY,
+    SOURCE_DIRECTORY,
     drive_uri,
     lease,
     rclone_args,
@@ -104,7 +105,7 @@ def submit(root, args):
                               ".agents/skills/tennis-drive/references/manifest-pins.json"):
         raise ValueError("--input requires a commit containing the tennis-drive manifest pins")
     run = create_run(root)
-    source, record, control = (run / path for path in ("src", "record", "control"))
+    source, record, control = (run / path for path in (SOURCE_DIRECTORY, "record", "control"))
     for directory in (record, control, run / OUTPUT_DIRECTORY):
         directory.mkdir()
     (record / "command.sh").write_text(
@@ -175,8 +176,12 @@ def cleanup(root, run_id):
         )
         if remote != status:
             raise ValueError("Drive has no matching terminal record")
-        if (run / "src").exists():
-            git(root / "checkout", "worktree", "remove", "--force", str(run / "src"))
+        # Older runs used "src" before the project-relative path collision was fixed.
+        sources = [run / name for name in (SOURCE_DIRECTORY, "src") if (run / name).exists()]
+        if len(sources) > 1:
+            raise ValueError("run has multiple worktree directories")
+        if sources:
+            git(root / "checkout", "worktree", "remove", "--force", str(sources[0]))
     print(json.dumps({"run_id": run_id, "source_removed": True}))
 
 

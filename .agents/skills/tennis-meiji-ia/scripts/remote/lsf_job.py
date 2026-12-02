@@ -26,6 +26,7 @@ from probes import (
 )
 from records import (
     OUTPUT_DIRECTORY,
+    SOURCE_DIRECTORY,
     drive_uri,
     lease,
     rclone_args,
@@ -79,7 +80,7 @@ class Job:
     def __init__(self, root, run_id):
         self.root = root
         self.run = root / "runs" / run_id
-        self.source = self.run / "src"
+        self.source = self.run / SOURCE_DIRECTORY
         self.record = self.run / "record"
         self.status_path = self.record / "status.json"
         self.scratch = None

@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from src.utils.configuration import PathResolver, PathRole, RuntimePathRoots
+
 REPO = Path(__file__).resolve().parents[3]
 REMOTE = Path(".agents/skills/tennis-meiji-ia/scripts/remote")
 DRIVE = Path(".agents/skills/tennis-drive")
@@ -377,7 +379,24 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
         "-q", "gpu", "-gpu", "num=1:mode=exclusive_process:j_exclusive=yes", "-n", "8",
         "-R", "span[hosts=1] rusage[mem=65536]", "-J", "tl-" + run.name,
     ]
-    assert git(run / "src", "rev-parse", "HEAD") == host.commit
+    worktrees = git(host.root / "checkout", "worktree", "list", "--porcelain")
+    worktree_paths = [Path(line.removeprefix("worktree ")) for line in worktrees.splitlines() if line.startswith("worktree ")]
+    source, = (path for path in worktree_paths if path.parent == run)
+    roots = RuntimePathRoots.from_mapping(
+        {
+            "project_root": ".",
+            "data_root": "data",
+            "checkpoint_root": "ckpt",
+            "artifact_root": "outputs",
+            "output_root": "outputs",
+            "cache_root": ".cache",
+            "external_asset_root": "third_party",
+        },
+        repository_root=source,
+    )
+    assert PathResolver(roots).resolve(PathRole.PROJECT, "src/__init__.py").is_file()
+    assert source == run / "checkout"
+    assert git(source, "rev-parse", "HEAD") == host.commit
     (host.root / "checkout/src/__init__.py").write_text('VERSION = "edited"\n')
     result = host.call(*host.job_args(), TEST_SCENARIO="transient")
     assert result.returncode == 0, result.stderr
@@ -395,7 +414,20 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
     assert not list((host.root.parent / "local").glob("*/*"))
     result = host.call("bash", str(REPO / REMOTE / "cleanup.sh"), reply["run_id"])
     assert result.returncode == 0, result.stderr
-    assert not (run / "src").exists()
+    assert not source.exists()
+    assert (run / "record/status.json").is_file()
+
+
+def test_cleanup_also_accepts_the_legacy_src_worktree(host: Host) -> None:
+    reply, run = host.submit(command=("true",))
+    result = host.call(*host.job_args())
+    assert result.returncode == 0, result.stderr
+    legacy = run / "src"
+    git(host.root / "checkout", "worktree", "move", str(run / "checkout"), str(legacy))
+
+    result = host.call("bash", str(REPO / REMOTE / "cleanup.sh"), reply["run_id"])
+    assert result.returncode == 0, result.stderr
+    assert not legacy.exists()
     assert (run / "record/status.json").is_file()
 
 

@@ -20,7 +20,8 @@ bash "$remote_scripts/submit.sh" --session "$session" --commit "$commit" \
 明記する。LSF の資源申告は CPU 既定 8、上限 16、メモリ既定 64 GiB。
 LSF の実メモリ制限は今回のサーバー設定では強制されないため、申告に収める。
 run ID は `YYYYMMDDTHHMMSSZ-<4桁hex>`。投入時の JSON に LSF ID と運用記録先が返る。
-`runs/<run-id>/src` に detached worktree と submodule を置き、コマンドをそのディレクトリで起動する。
+`runs/<run-id>/checkout` に detached worktree と submodule を置き、コマンドをそのディレクトリで起動する。
+worktree 名を `checkout` にすることで、プロジェクト相対の `src/…` を設定から解決できる。
 共有 venv を利用し、run のソースを `PYTHONPATH` の先頭へ置く。通常の `python` と
 `python -m` を使い、`cd` した場合もこの環境変数を引き継ぐ。
 
@@ -112,5 +113,6 @@ Drive の保存状態に応じた復旧は [復旧手順](recovery.md) を参照
 
 必要な成果物は [tennis-drive](../../tennis-drive/SKILL.md) で照合して回収する。
 終端の `status.json` が Drive と一致したら、SSH 上で `bash "$remote_scripts/cleanup.sh" "$run_id"`
-を実行する。削除対象は run の detached worktree。サーバー側の保存が確認できなければ
+を実行する。削除対象は run の detached worktree。旧配置の `runs/<run-id>/src` も扱う。
+サーバー側の保存が確認できなければ
 ログや checkpoint を先に回収する。
