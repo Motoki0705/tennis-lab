@@ -1,0 +1,4468 @@
+{
+  "schema": "tennis_s1_caster_box_profiles_v1",
+  "source_receipts": "caster-box-evidence.json",
+  "profiles_by_geometry_step": {
+    "2000": {
+      "a270-e75-i125": {
+        "unbounded": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.865806
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.24490556120872498,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8449055552482605
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.844906
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.865806
+                ]
+              ]
+            }
+          ],
+          "post_profiles_cpu_center_only": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                1.8369701987210297e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                1.8369701987210297e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                1.8369701987210297e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                1.8369701987210297e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                1.8369701987210297e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                1.8369701987210297e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            }
+          ]
+        },
+        "weather_box": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.865806
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.24490556120872498,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8449055552482605
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.844906
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.865806
+                ]
+              ]
+            }
+          ],
+          "post_profiles_cpu_center_only": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                1.8369701987210297e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                1.8369701987210297e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                1.8369701987210297e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                1.8369701987210297e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                1.8369701987210297e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                1.8369701987210297e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      "a090-e45-i075": {
+        "unbounded": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.9139999151229858,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5139999389648438
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.514
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            }
+          ],
+          "post_profiles_cpu_center_only": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            }
+          ]
+        },
+        "weather_box": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.9139999151229858,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5139999389648438
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.514
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            }
+          ],
+          "post_profiles_cpu_center_only": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      "a270-e45-i100": {
+        "unbounded": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.9139999151229858,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5139999389648438
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.514
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            }
+          ],
+          "post_profiles_cpu_center_only": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                1.83697019872103e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                1.83697019872103e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                1.83697019872103e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                1.83697019872103e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                1.83697019872103e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                1.83697019872103e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            }
+          ]
+        },
+        "weather_box": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.9139999151229858,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5139999389648438
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.514
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            }
+          ],
+          "post_profiles_cpu_center_only": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                1.83697019872103e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                1.83697019872103e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                1.83697019872103e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                1.83697019872103e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                1.83697019872103e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000000000003,
+              "unit_shadow_vector_xy": [
+                1.83697019872103e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                1.6700000000000004
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      "a090-e75-i075": {
+        "unbounded": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.865806
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.24490556120872498,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8449055552482605
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.844906
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.865806
+                ]
+              ]
+            }
+          ],
+          "post_profiles_cpu_center_only": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            }
+          ]
+        },
+        "weather_box": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.865806
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.24490556120872498,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8449055552482605
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.844906
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.865806
+                ]
+              ]
+            }
+          ],
+          "post_profiles_cpu_center_only": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.28670563590130127,
+              "unit_shadow_vector_xy": [
+                -6.123233995736766e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6,
+                0.8867056359013012
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "4500": {
+      "a270-e75-i125": {
+        "unbounded": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.865806
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.24490556120872498,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8449055552482605
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.844906
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.865806
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            }
+          ]
+        },
+        "weather_box": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.123613,
+                  0.371096
+                ],
+                [
+                  0.453548,
+                  0.453548
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.24490556120872498,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8449055552482605
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.536785
+                ],
+                [
+                  -0.130406,
+                  0.402403
+                ],
+                [
+                  0.447557,
+                  0.447557
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.068645,
+                  0.306967
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.126113,
+                  0.682284
+                ],
+                [
+                  0.728743,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.107529,
+                  0.775203
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.20974,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.191156
+                ],
+                [
+                  -0.023902,
+                  0.282731
+                ],
+                [
+                  0.329191,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      "a090-e45-i075": {
+        "unbounded": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.9139999151229858,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5139999389648438
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.998712
+                ],
+                [
+                  1.223325,
+                  1.395087
+                ],
+                [
+                  1.421512,
+                  1.421512
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            }
+          ]
+        },
+        "weather_box": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.052,
+                  0.2768
+                ],
+                [
+                  0.6741,
+                  1.0851
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.9139999151229858,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5139999389648438
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.203625,
+                  -0.150775
+                ],
+                [
+                  0.020987,
+                  0.998712
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.189,
+                  0.3042
+                ],
+                [
+                  0.8933,
+                  0.9892
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  0.081,
+                  0.222875
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.557438,
+                  -0.529063
+                ],
+                [
+                  0.02425,
+                  1.15925
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.443938
+                ],
+                [
+                  -0.302063,
+                  -0.131813
+                ],
+                [
+                  0.010063,
+                  0.180313
+                ],
+                [
+                  0.308,
+                  0.747813
+                ],
+                [
+                  0.847125,
+                  1.017375
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.046687,
+                  0.25125
+                ],
+                [
+                  0.8755,
+                  1.088313
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.2595,
+                  1.116688
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.520813
+                ],
+                [
+                  0.676875,
+                  0.903875
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      "a270-e45-i100": {
+        "unbounded": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.9139999151229858,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5139999389648438
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.514
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            }
+          ]
+        },
+        "weather_box": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.0794,
+                  0.4001
+                ],
+                [
+                  0.4275,
+                  1.044
+                ],
+                [
+                  1.2769,
+                  1.4139
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.9139999151229858,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5139999389648438
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.454663
+                ],
+                [
+                  -0.1772,
+                  0.906225
+                ],
+                [
+                  1.104412,
+                  1.315812
+                ],
+                [
+                  1.395087,
+                  1.514
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.0246,
+                  0.3727
+                ],
+                [
+                  0.633,
+                  0.6467
+                ],
+                [
+                  0.7426,
+                  0.9344
+                ],
+                [
+                  1.5783,
+                  1.5783
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.046687,
+                  0.02425
+                ],
+                [
+                  0.336375,
+                  0.350563
+                ],
+                [
+                  0.847125,
+                  0.989
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.0325,
+                  1.15925
+                ],
+                [
+                  1.584875,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.004125,
+                  0.166125
+                ],
+                [
+                  0.279625,
+                  0.81875
+                ],
+                [
+                  0.918063,
+                  1.130875
+                ],
+                [
+                  1.570688,
+                  1.655813
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.287875
+                ],
+                [
+                  -0.20275,
+                  0.336375
+                ],
+                [
+                  0.776188,
+                  1.570688
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.31625
+                ],
+                [
+                  -0.046687,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.109375
+                ],
+                [
+                  0.435688,
+                  0.832938
+                ],
+                [
+                  0.918063,
+                  1.67
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      "a090-e75-i075": {
+        "unbounded": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.352645,
+                  -0.352645
+                ],
+                [
+                  -0.105291,
+                  0.380258
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.24490556120872498,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8449055552482605
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.844906
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.233549,
+                  0.32529
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.191156,
+                  0.236272
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.507081
+                ],
+                [
+                  -0.479205,
+                  -0.469913
+                ],
+                [
+                  -0.367702,
+                  0.338483
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.40487
+                ],
+                [
+                  -0.367702,
+                  -0.098237
+                ],
+                [
+                  -0.033193,
+                  0.319899
+                ],
+                [
+                  0.830954,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.581416,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            }
+          ]
+        },
+        "weather_box": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.105291,
+                  0.380258
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.24490556120872498,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8449055552482605
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.166528,
+                  0.35725
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.233549,
+                  0.32529
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  0.022558,
+                  0.236272
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.070361,
+                  0.338483
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.488497
+                ],
+                [
+                  -0.367702,
+                  -0.181864
+                ],
+                [
+                  -0.033193,
+                  0.282731
+                ],
+                [
+                  0.830954,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.061069,
+                  0.738035
+                ],
+                [
+                  0.821662,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.042485,
+                  0.719451
+                ],
+                [
+                  0.840246,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  0.059726,
+                  0.886706
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "7000": {
+      "a270-e75-i125": {
+        "unbounded": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.865806
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.24490556120872498,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8449055552482605
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.844906
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.865806
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            }
+          ]
+        },
+        "weather_box": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.123613,
+                  0.334451
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.24490556120872498,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8449055552482605
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.455509
+                ],
+                [
+                  -0.247804,
+                  0.35725
+                ],
+                [
+                  0.447557,
+                  0.519802
+                ],
+                [
+                  0.601078,
+                  0.709446
+                ],
+                [
+                  0.799752,
+                  0.844906
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.032,
+                  0.270322
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.088945,
+                  0.022558
+                ],
+                [
+                  0.775203,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.070361,
+                  0.347775
+                ],
+                [
+                  0.589365,
+                  0.775203
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.525665,
+                  -0.451329
+                ],
+                [
+                  -0.042485,
+                  0.747327
+                ],
+                [
+                  0.849538,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.144696
+                ],
+                [
+                  -0.051777,
+                  0.087601
+                ],
+                [
+                  0.134061,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      "a090-e45-i075": {
+        "unbounded": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.9139999151229858,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5139999389648438
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.514
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            }
+          ]
+        },
+        "weather_box": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.052,
+                  0.3179
+                ],
+                [
+                  0.6741,
+                  1.0851
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.9139999151229858,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5139999389648438
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.0715
+                ],
+                [
+                  -0.031863,
+                  -0.031863
+                ],
+                [
+                  0.047412,
+                  1.514
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.1753,
+                  -0.1616
+                ],
+                [
+                  -0.1342,
+                  0.2631
+                ],
+                [
+                  0.3042,
+                  0.3042
+                ],
+                [
+                  0.6193,
+                  0.6878
+                ],
+                [
+                  0.77,
+                  1.0303
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  0.038438,
+                  0.222875
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.500688
+                ],
+                [
+                  -0.103438,
+                  -0.103438
+                ],
+                [
+                  0.02425,
+                  1.15925
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.443938
+                ],
+                [
+                  -0.31625,
+                  -0.060875
+                ],
+                [
+                  -0.0325,
+                  0.02425
+                ],
+                [
+                  0.081,
+                  0.13775
+                ],
+                [
+                  0.350563,
+                  0.747813
+                ],
+                [
+                  0.81875,
+                  1.059938
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.004125,
+                  0.208688
+                ],
+                [
+                  0.918063,
+                  1.088313
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.415563,
+                  0.464063
+                ],
+                [
+                  0.549188,
+                  0.733625
+                ],
+                [
+                  0.804563,
+                  1.074125
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.407313
+                ],
+                [
+                  0.719438,
+                  0.903875
+                ],
+                [
+                  1.443,
+                  1.67
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      "a270-e45-i100": {
+        "unbounded": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.9139999151229858,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5139999389648438
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.514
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.592
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  1.67
+                ]
+              ]
+            }
+          ]
+        },
+        "weather_box": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.1068,
+                  1.044
+                ],
+                [
+                  1.2632,
+                  1.4139
+                ],
+                [
+                  1.5372,
+                  1.592
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.9139999151229858,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5139999389648438
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.415025
+                ],
+                [
+                  -0.296113,
+                  -0.137563
+                ],
+                [
+                  -0.097925,
+                  1.236537
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.9920000433921814,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.5920000076293945
+              ],
+              "shadow_intervals_m": [
+                [
+                  0.0028,
+                  0.4138
+                ],
+                [
+                  0.6193,
+                  0.9344
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.046687,
+                  0.066813
+                ],
+                [
+                  0.889688,
+                  1.031563
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.0325,
+                  1.15925
+                ],
+                [
+                  1.584875,
+                  1.641625
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.500688,
+                  -0.4865
+                ],
+                [
+                  0.066813,
+                  0.25125
+                ],
+                [
+                  0.279625,
+                  0.81875
+                ],
+                [
+                  0.946438,
+                  1.414625
+                ],
+                [
+                  1.5565,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.358813
+                ],
+                [
+                  0.010063,
+                  0.279625
+                ],
+                [
+                  0.776188,
+                  0.776188
+                ],
+                [
+                  0.81875,
+                  1.528125
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.31625
+                ],
+                [
+                  -0.046687,
+                  0.166125
+                ],
+                [
+                  0.222875,
+                  1.286938
+                ],
+                [
+                  1.400438,
+                  1.67
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "unit_shadow_vector_xy": [
+                1.8369701465288538e-16,
+                1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.443938,
+                  0.066813
+                ],
+                [
+                  0.47825,
+                  0.790375
+                ],
+                [
+                  0.918063,
+                  1.67
+                ]
+              ]
+            }
+          ]
+        }
+      },
+      "a090-e75-i075": {
+        "unbounded": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.151097,
+                  0.416903
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.24490556120872498,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8449055552482605
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.844906
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.196903,
+                  0.371096
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.849538
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.803078
+                ],
+                [
+                  0.849538,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.339827
+                ],
+                [
+                  -0.135405,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.534957,
+                  -0.525665
+                ],
+                [
+                  -0.507081,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.40487,
+                  0.886706
+                ]
+              ]
+            }
+          ]
+        },
+        "weather_box": {
+          "net_and_post_profiles": [
+            {
+              "x_m": -2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.151097,
+                  0.343612
+                ]
+              ]
+            },
+            {
+              "x_m": 0.0,
+              "expected_length_m": 0.24490556120872498,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8449055552482605
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.338111
+                ],
+                [
+                  -0.311019,
+                  -0.18459
+                ],
+                [
+                  -0.130406,
+                  0.35725
+                ],
+                [
+                  0.411434,
+                  0.510771
+                ],
+                [
+                  0.754599,
+                  0.844906
+                ]
+              ]
+            },
+            {
+              "x_m": 2.7425,
+              "expected_length_m": 0.26580560207366943,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8658056259155273
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.196903,
+                  0.371096
+                ]
+              ]
+            },
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  0.022558,
+                  0.199104
+                ]
+              ]
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.544249
+                ],
+                [
+                  -0.033193,
+                  0.338483
+                ]
+              ]
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.6,
+                  -0.488497
+                ],
+                [
+                  -0.414162,
+                  -0.135405
+                ],
+                [
+                  -0.01461,
+                  0.282731
+                ],
+                [
+                  0.505737,
+                  0.515029
+                ],
+                [
+                  0.793787,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.098237,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.423454,
+                  0.886706
+                ]
+              ]
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "unit_shadow_vector_xy": [
+                -6.123234262925839e-17,
+                -1.0
+              ],
+              "scanned_range_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "shadow_intervals_m": [
+                [
+                  -0.023902,
+                  0.886706
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}
