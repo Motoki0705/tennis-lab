@@ -44,6 +44,16 @@ document. Prefer clear coverage of conditions over token targets; keep the JSON
 within a single answer. Avoid repeating the same phrasing between documents.
 The domain target for Qwen body tokens is advisory. No special/chat delimiters.
 
+Draft from the evidence outward. Find the passage that establishes each idea
+before choosing its examples or observation fields. Leave an optional array
+empty where support is absent. Keep an anchor focused on one idea. For a
+study, retain the sport, sample, task and measured endpoint that constrain
+the claim. A study definition does not establish that its markers would be
+visible from a different camera. If a lead sentence or comparison row were
+removed, each remaining sentence must still identify the relevant sport,
+scope and conditions. Explain a positive example and a near alternative
+separately and state which observation justifies each conclusion.
+
 For a rule-dependent item, supply the organization, confirmed edition OR the
 named edition/scope of a qualified official explainer, and applicable
 competition mode in the item and its lessons. LSU is 2025 LSU UREC intramural
@@ -63,6 +73,13 @@ contract in src/tasks/event_vlm/domain_corpus/DESIGN.md if needed. No network,
 Git, file edits, sources outside the packet, eval data, or new explanations.
 Independently inspect the source passages for each decision. Re-read them in
 chunks as needed. Do not assume a claim is valid because it sounds familiar.
+
+Use the rule scope that the cited source actually establishes. Distinguish a
+confirmed competition rules edition, a claim expressly limited to what a named
+official explainer snapshot says in the verified scope, and an unconfirmed
+edition. A scoped explainer can support only a statement about its own example
+or explanation. Hold an asserted general rule when its applicable edition or
+competition mode is unknown, even if the source describes a similar behavior.
 
 Return one JSON object, without Markdown fences. Top-level keys:
 - "items": exactly one object for every candidate item. Key is the

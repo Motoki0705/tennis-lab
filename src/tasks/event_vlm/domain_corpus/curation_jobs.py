@@ -219,19 +219,30 @@ def _worker(
 
 
 def cost_receipts(
-    work: Path, ids: tuple[str, ...] = (), batches: Sequence[str] | None = None
+    work: Path,
+    ids: tuple[str, ...] = (),
+    batches: Sequence[str] | None = None,
+    *,
+    include_coordination: bool = False,
 ) -> dict[str, Any]:
-    costs = [
-        load_codex_run_cost(path)
+    paths = [
+        path
         for path in work.glob("runs/*/*/result.json")
         if batches is None or path.parent.parent.name in batches
     ]
+    coordination = work / "coordinator-receipt-paths.json"
+    if include_coordination and coordination.is_file():
+        for value in load_json(coordination):
+            path = Path(value)
+            if path.is_file() and load_json(path)["result"] != "running":
+                paths.append(path)
+    costs = [load_codex_run_cost(path) for path in paths]
     report: dict[str, Any] = summarize_codex_cost(costs, ids)
     return report
 
 
 def _check_budget(work: Path) -> None:
-    used = cost_receipts(work)["token_totals"]
+    used = cost_receipts(work, include_coordination=True)["token_totals"]
     if any(used[key] is None or used[key] >= limit for key, limit in _LIMITS.items()):
         raise RuntimeError(
             f"corpus generation budget exhausted or usage missing: {used}"
@@ -352,6 +363,10 @@ def main() -> None:
     finally:
         report = cost_receipts(work)
         write_json_atomic(work / "worker-costs.json", report)
+        write_json_atomic(
+            work / "cost-with-coordination.json",
+            cost_receipts(work, include_coordination=True),
+        )
         print(
             json.dumps(
                 {"invocations": report["invocation_count"], **report["token_totals"]}
