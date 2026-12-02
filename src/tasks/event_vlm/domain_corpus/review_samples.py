@@ -6,14 +6,16 @@ from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+
+from pydantic import Field
 
 from src.utils.io import load_json
 
 from .curation_records import Draft, Lesson, Review, Sentence
 from .curation_release import _load_review_records, _render_lesson, item_key
-from .review_release import Release, checked_json, digest_text
-from .schemas import Citation, KnowledgeItem, Language, Sport
+from .review_release import Release, checked_json, digest_text, read_worker_record
+from .schemas import Citation, Identifier, KnowledgeItem, Language, Sport
 from .store import validate_id
 
 Disposition = Literal["admitted", "excluded", "held", "composition"]
@@ -34,6 +36,8 @@ class Claim:
     disposition: Disposition = "admitted"
     reason: str | None = None
     mixtures: tuple[str, ...] = ()
+    contrast_labels: tuple[str, ...] = ()
+    changed_fact: str | None = None
 
     def anchor(self) -> dict[str, Any]:
         return {
@@ -67,6 +71,20 @@ def _sentence_body(sentence: Sentence) -> str:
     return f"{sentence.cue}\n{text}" if sentence.cue else text
 
 
+class SourceFirstSentence(Sentence):
+    positive_labels: tuple[Identifier, ...] | None = None
+    contrast_labels: tuple[Identifier, ...] = ()
+    changed_fact: Identifier | None = None
+
+
+class SourceFirstLesson(Lesson):
+    sentences: Annotated[tuple[SourceFirstSentence, ...], Field(min_length=1)]
+
+
+class SourceFirstDraft(Draft):
+    lessons: tuple[SourceFirstLesson, ...]
+
+
 @dataclass(frozen=True)
 class History:
     lessons: dict[str, Lesson]
@@ -85,7 +103,17 @@ def load_history(release: Release) -> History:
         packet: dict[str, Any]
         draft: Draft
         review: Review
-        packet, draft, review, evidence = _load_review_records(prior, batch)
+        if release.is_v2:
+            packet, draft, review, evidence = _load_review_records(
+                prior,
+                batch,
+                draft_reader=lambda path: read_worker_record(path, SourceFirstDraft),
+                review_reader=lambda path: read_worker_record(
+                    path, Review, extra="ignore"
+                ),
+            )
+        else:
+            packet, draft, review, evidence = _load_review_records(prior, batch)
         if any(
             receipt[key] != evidence[key]
             for key in (
@@ -168,15 +196,10 @@ def admitted_claims(release: Release, history: History) -> dict[str, Claim]:
                     "synthetic", row.id, str(number), line["text_sha256"]
                 )
                 ids = tuple(line["knowledge_ids"])
-                result[claim_id] = Claim(
-                    id=claim_id,
-                    kind="synthetic",
-                    sport=row.sport,
-                    language=row.language,
-                    text=body,
-                    citations=cites,
-                    row=row.id,
-                    labels=tuple(
+                labels = (
+                    tuple(line["positive_labels"])
+                    if release.is_v2
+                    else tuple(
                         sorted(
                             {
                                 label
@@ -186,10 +209,24 @@ def admitted_claims(release: Release, history: History) -> dict[str, Claim]:
                                 ].label_links
                             }
                         )
-                    ),
+                    )
+                )
+                result[claim_id] = Claim(
+                    id=claim_id,
+                    kind="synthetic",
+                    sport=row.sport,
+                    language=row.language,
+                    text=body,
+                    citations=cites,
+                    row=row.id,
+                    labels=labels,
                     knowledge_ids=ids,
                     context=row.text,
                     mixtures=(name,),
+                    contrast_labels=tuple(line["contrast_labels"])
+                    if release.is_v2
+                    else (),
+                    changed_fact=line["changed_fact"] if release.is_v2 else None,
                 )
     return result
 
@@ -271,6 +308,7 @@ def _exclusion_claim(
     item = history.items[f"{lesson.anchor_id}.{lesson.language}"]
     sentence = lesson.sentences[number - 1]
     body = _sentence_body(sentence)
+    source_first = sentence if isinstance(sentence, SourceFirstSentence) else None
     return Claim(
         _claim_id("synthetic", lesson_id, str(number), digest_text(body)),
         "synthetic",
@@ -279,12 +317,14 @@ def _exclusion_claim(
         body,
         sentence.citations,
         lesson_id,
-        item.label_links,
+        (source_first.positive_labels or ()) if source_first else item.label_links,
         sentence.knowledge_ids,
         disposition="held"
         if history.sentences.get((lesson_id, number)) == "hold"
         else "excluded",
         reason=reason,
+        contrast_labels=source_first.contrast_labels if source_first else (),
+        changed_fact=source_first.changed_fact if source_first else None,
     )
 
 
@@ -442,7 +482,8 @@ def align_fixed(
     possible = [
         c
         for c in covered
-        if c.row == anchor["row"]
+        if c.id == anchor["id"]
+        or c.row == anchor["row"]
         or set(c.knowledge_ids).intersection(anchor["knowledge_ids"])
     ]
     if explicit is not None:
@@ -510,11 +551,43 @@ def _judge_case(
         "text": claim.text,
         "lesson_context": claim.context,
         "label_links": claim.labels,
+        **(
+            {
+                "contrast_label_links": claim.contrast_labels,
+                "changed_fact": claim.changed_fact,
+            }
+            if release.is_v2 and claim.kind == "synthetic"
+            else {}
+        ),
         "citations": [c.model_dump() for c in claim.citations],
         "sources": sources,
         "baseline_text": baseline_text,
         "alignment": status,
     }
+
+
+def synthetic_census(
+    admitted: Mapping[str, Claim],
+    fixed_matched: Mapping[str, Claim],
+    expected: Mapping[str, int],
+) -> list[tuple[Claim, str]]:
+    reviews = {claim.id: key for key, claim in fixed_matched.items()}
+    if len(reviews) != len(fixed_matched):
+        raise ValueError("multiple fixed claims align with the same revised case")
+    examples = sorted(
+        (claim for claim in admitted.values() if claim.kind == "synthetic"),
+        key=lambda claim: (claim.knowledge_ids, claim.row, claim.id),
+    )
+    by_family = Counter(key for claim in examples for key in claim.knowledge_ids)
+    if (
+        by_family != expected
+        or len(by_family) > 30
+        or any(not claim.knowledge_ids for claim in examples)
+    ):
+        raise ValueError(
+            "saved synthetic examples disagree with the initial family census"
+        )
+    return [(claim, reviews.get(claim.id, claim.id)) for claim in examples]
 
 
 def prepare_samples(
@@ -577,11 +650,13 @@ def prepare_samples(
                     "alignment": status,
                 }
             )
+    reserved = {entry["baseline"]["id"] for entry in fixed} | {
+        claim.id for claim in fixed_matched.values()
+    }
     remaining = {
         key: tags[key]
         for key in all_claims
-        if key not in earlier_fresh
-        and key not in {value.id for value in fixed_matched.values()}
+        if key not in earlier_fresh and key not in reserved
     }
     # Cover every unversioned rule locator and the small mixture-policy group.
     mandatory = [
@@ -616,6 +691,14 @@ def prepare_samples(
     cases.update(
         {key: _judge_case(key, all_claims[key], release, "new", None) for key in new}
     )
+    census = []
+    if release.is_v2:
+        for claim, review_id in synthetic_census(
+            admitted, fixed_matched, release.layout["synthetic_family_examples"]
+        ):
+            census.append({**claim.anchor(), "review_id": review_id})
+            if review_id not in cases:
+                cases[review_id] = _judge_case(review_id, claim, release, "new", None)
     cited_sources = {
         cite["source_id"] for case in cases.values() for cite in case["citations"]
     }
@@ -636,6 +719,7 @@ def prepare_samples(
         "fresh": [all_claims[key].anchor() for key in new],
         "pilot": pilot,
         **({"earlier_fresh_ids": sorted(earlier_fresh)} if fixed_from else {}),
+        **({"synthetic_census": census} if release.is_v2 else {}),
         "strata": {
             key: tags[fixed_matched[key].id if key in fixed_matched else key]
             for key in cases

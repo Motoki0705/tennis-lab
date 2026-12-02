@@ -30,6 +30,7 @@ from src.tasks.event_vlm.domain_corpus.review_release import (
     REQUIRED_CELLS,
     Release,
     _coverage_cells,
+    _load_mixture,
     load_release,
 )
 from src.tasks.event_vlm.domain_corpus.review_results import (
@@ -39,8 +40,17 @@ from src.tasks.event_vlm.domain_corpus.review_results import (
     _inventory,
     compare_reviews,
 )
-from src.tasks.event_vlm.domain_corpus.review_samples import Claim, align_fixed, pick
-from src.tasks.event_vlm.domain_corpus.schemas import Citation
+from src.tasks.event_vlm.domain_corpus.review_samples import (
+    Claim,
+    align_fixed,
+    pick,
+    synthetic_census,
+)
+from src.tasks.event_vlm.domain_corpus.schemas import (
+    Citation,
+    TrainingManifest,
+    TrainingRow,
+)
 
 
 def _claim() -> Claim:
@@ -213,9 +223,20 @@ def test_pinned_v2_cell_reference_is_shared_without_prior_scores(
     tmp_path: Path,
 ) -> None:
     project = Path(__file__).resolve().parents[5]
-    lock = project / "knowledge/runs/run-i3149-domain-corpus-review/rubric-v2-lock.json"
+    bundle = project / "knowledge/runs/run-i3149-domain-corpus-review"
+    frozen = tmp_path / "frozen-design.md"
+    frozen.write_text("A historical design retained by its hash.\n")
+    lock_data = json.loads((bundle / "rubric-v2-lock.json").read_text())
+    lock_data["design_sha256"] = sha256(frozen.read_bytes()).hexdigest()
+    lock = tmp_path / "rubric-v2-lock.json"
+    lock.write_text(json.dumps(lock_data))
+    for member in ("addendum", "cell_reference"):
+        name = lock_data[member]["name"]
+        (tmp_path / name).write_bytes((bundle / name).read_bytes())
     expected = sha256(lock.read_bytes()).hexdigest()
-    rubric = load_rubric(project, lock, expected)
+    with pytest.raises(ValueError, match="DESIGN.md differs"):
+        load_rubric(project, lock, expected)
+    rubric = load_rubric(project, lock, expected, design_path=frozen)
     ref = json.loads(rubric.files["CELL_REFERENCE.json"])
     cells = {(row["sport"], row["cell"]): row for row in ref["cells"]}
     assert cells["tennis", "bounce"]["source_floor_met"] == {"N": False, "M": False}
@@ -261,6 +282,97 @@ def test_fresh_cases_still_get_judged_when_fixed_cases_are_missing() -> None:
         {"pilot": [], "fixed": [], "fresh": [{"id": k} for k in fresh]}
     )
     assert groups == {"pilot": fresh[:12], "batch-01": fresh[12:]}
+
+
+def test_synthetic_census_reuses_fixed_and_fresh_scores_for_each_family() -> None:
+    agreed = _claim()
+    shared = replace(agreed, id="shared", knowledge_ids=("volley", "timing"))
+    later = replace(agreed, id="additional", knowledge_ids=("timing",))
+    admitted = {claim.id: claim for claim in (agreed, shared, later)}
+    family_sizes = {"volley": 2, "timing": 2}
+    census = synthetic_census(admitted, {"anchor": agreed}, family_sizes)
+    assert {claim.id: review_id for claim, review_id in census} == {
+        "original": "anchor",
+        "shared": "shared",
+        "additional": "additional",
+    }
+    samples = {
+        "pilot": ["anchor"],
+        "fixed": [{"baseline": {"id": "anchor"}, "current": agreed.anchor()}],
+        "fresh": [{"id": "shared"}],
+        "synthetic_census": [{"review_id": review_id} for _, review_id in census],
+    }
+    assert planned_batches(samples) == {
+        "pilot": ["anchor", "shared"],
+        "batch-01": ["additional"],
+    }
+    with pytest.raises(ValueError, match="family census"):
+        synthetic_census(admitted, {}, {"volley": 2, "timing": 1})
+
+
+def test_v2_mixture_rejects_shard_admission_from_another_audit_level(
+    tmp_path: Path,
+) -> None:
+    directory = tmp_path / "training"
+    directory.mkdir()
+    current = []
+    shards: dict[str, dict[str, Any]] = {}
+    source_text = "The ball reaches the court before contact."
+    for kind, layer in (("natural", "verified_knowledge"), ("synthetic", "synthetic")):
+        row = TrainingRow.model_validate(
+            {
+                "id": kind,
+                "text": source_text,
+                "source_ids": ("source",),
+                "sport": "tennis",
+                "language": "en",
+                "topic_path": ("tennis", "stroke", "bounce"),
+                "data_type": kind,
+                "license": "fixture",
+                "quality_status": "approved",
+                "content_hash": sha256(source_text.encode()).hexdigest(),
+                "split": "train",
+                "admission_layer": layer,
+                "audit_level": "full_gate",
+            }
+        )
+        file = directory / f"{kind}.jsonl"
+        file.write_text(row.model_dump_json() + "\n")
+        shards[file.name] = {
+            "sha256": sha256(file.read_bytes()).hexdigest(),
+            "split": "train",
+            "row_admissions": {
+                row.id: {"admission_layer": layer, "audit_level": "full_gate"}
+            },
+        }
+        current.append(row)
+    training_manifest = {
+        "schema_version": "domain_corpus.training.v2",
+        "version": "revision",
+        "shards": shards,
+        "audit_artifacts_sha256": {"retention-ledger": "0" * 64},
+    }
+    mixture = {
+        "schema_version": "domain_corpus.mixture.v2",
+        "mixture": "M",
+        "split": "train",
+        "shards": {file: row["sha256"] for file, row in shards.items()},
+        "row_provenance": {
+            row.id: {"content_hash": row.content_hash, "source_ids": ["source"]}
+            for row in current
+        },
+    }
+    verified = _load_mixture(
+        tmp_path, "M", mixture, TrainingManifest.model_validate(training_manifest)
+    )
+    assert verified.rows == tuple(current)
+    shards["synthetic.jsonl"]["row_admissions"]["synthetic"]["audit_level"] = (
+        "group_sampled"
+    )
+    with pytest.raises(ValueError, match="unexpected row admission"):
+        _load_mixture(
+            tmp_path, "M", mixture, TrainingManifest.model_validate(training_manifest)
+        )
 
 
 def _comparison_report(version: str, *, before: bool) -> dict[str, Any]:

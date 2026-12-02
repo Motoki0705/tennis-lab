@@ -38,8 +38,10 @@ def main() -> None:
     parser.add_argument("--version", required=True)
     parser.add_argument("--pins", type=Path, required=True)
     parser.add_argument("--round-dir", required=True)
+    parser.add_argument("--review-root", type=Path)
     parser.add_argument("--rubric-lock", type=Path)
     parser.add_argument("--rubric-lock-sha256")
+    parser.add_argument("--rubric-design", type=Path)
     stages = parser.add_subparsers(dest="command", required=True)
     measure = stages.add_parser("measure")
     measure.add_argument("--hub-cache", type=Path, required=True)
@@ -72,13 +74,26 @@ def main() -> None:
     args = parser.parse_args()
     if bool(args.rubric_lock) != bool(args.rubric_lock_sha256):
         parser.error("--rubric-lock and --rubric-lock-sha256 must be supplied together")
+    if args.rubric_design and not args.rubric_lock:
+        parser.error("--rubric-design requires a rubric lock")
     rubric = (
-        load_rubric(PROJECT, args.rubric_lock, args.rubric_lock_sha256)
+        load_rubric(
+            PROJECT,
+            args.rubric_lock,
+            args.rubric_lock_sha256,
+            design_path=args.rubric_design,
+        )
         if args.rubric_lock
         else None
     )
     release = load_release(args.root.resolve(), args.version, load_json(args.pins))
-    work = release.private / validate_id(args.round_dir)
+    if release.is_v2 and args.review_root is None:
+        parser.error("v2 reviews require --review-root outside the input corpus")
+    if args.review_root and args.review_root.resolve().is_relative_to(
+        args.root.resolve()
+    ):
+        parser.error("--review-root must be outside the input corpus")
+    work = (args.review_root or release.private) / validate_id(args.round_dir)
     if not work.name.startswith("review-"):
         parser.error("--round-dir must start with review-")
     work.mkdir(mode=0o700, exist_ok=True)
@@ -102,7 +117,7 @@ def main() -> None:
             fixed_from=args.fixed_from,
             successors=load_json(args.successors) if args.successors else {},
         )
-        gate = release.training["evaluation_gate"]
+        gate = release.layout["evaluation_gate"]
         evidence["evaluation_reference"] = {
             "known_evaluation_asset_count": release.clean["evaluation_exclusion"][
                 "asset_hash_count"

@@ -17,9 +17,9 @@ from typing import Any, Literal
 from src.utils.io import load_json, write_json_atomic
 
 from .costs import load_codex_run_cost, summarize_codex_cost
-from .curation_jobs import _read_worker_output, check_token_budget, publish_json
+from .curation_jobs import check_token_budget, publish_json
 from .evaluation_exclusion import file_hash
-from .review_release import MIXTURES, REQUIRED_CELLS, checked_json
+from .review_release import MIXTURES, REQUIRED_CELLS, checked_json, read_worker_record
 from .schemas import Citation, CorpusRecord, Identifier, NonEmpty
 from .store import exclusive_file, validate_id
 
@@ -162,9 +162,15 @@ class ReviewRubric:
 
 
 def load_rubric(
-    project: Path, lock_path: Path | None = None, lock_sha256: str | None = None
+    project: Path,
+    lock_path: Path | None = None,
+    lock_sha256: str | None = None,
+    *,
+    design_path: Path | None = None,
 ) -> ReviewRubric:
-    design = (project / "src/tasks/event_vlm/domain_corpus/DESIGN.md").read_bytes()
+    design = (
+        design_path or project / "src/tasks/event_vlm/domain_corpus/DESIGN.md"
+    ).read_bytes()
     if lock_path is None and lock_sha256 is None:
         return ReviewRubric(
             RUBRIC, {"DESIGN.md": design, "prompt.txt": PROMPT.encode()}
@@ -220,7 +226,7 @@ def judge_cost(work: Path, *, snapshot: bool = False) -> dict[str, Any]:
 def _read_pair_member(
     directory: Path, expected: set[str], *, rubric_id: str
 ) -> dict[str, Vote]:
-    votes = _read_worker_output(directory / "final.md", Judgments).cases
+    votes = read_worker_record(directory / "final.md", Judgments).cases
     by_id = {vote.id: vote for vote in votes}
     if len(votes) != len(by_id) or by_id.keys() != expected:
         raise ValueError(
@@ -331,6 +337,17 @@ def _prepare_batch(
     batch.mkdir(mode=0o700, parents=True, exist_ok=True)
     cases = [evidence["cases"][key] for key in ids]
     sources = {cite["source_id"] for case in cases for cite in case["citations"]}
+    label_evidence = (
+        {
+            "synthetic_label_fields": {
+                "label_links": "Claimed positive V4 labels for the specific example.",
+                "contrast_label_links": "Claimed V4 comparisons and their distinction from the positive examples.",
+                "changed_fact": "Identifier of the observation or condition used to construct the contrast, when supplied.",
+            }
+        }
+        if any("contrast_label_links" in case for case in cases)
+        else {}
+    )
     publish_json(
         batch / "packet.json",
         {
@@ -340,6 +357,7 @@ def _prepare_batch(
                 key: evidence["primary_source_sections"][key] for key in sorted(sources)
             },
             "evaluation_reference": evidence["evaluation_reference"],
+            **label_evidence,
         },
     )
     for name, content in rubric.files.items():
@@ -375,6 +393,12 @@ def planned_batches(samples: dict[str, Any]) -> dict[str, list[str]]:
     ]
     later = [key for key in present if key not in pilot]
     later += [key for key in fresh if key not in pilot]
+    seen = set(pilot + later)
+    for case in samples.get("synthetic_census", []):
+        key = case["review_id"]
+        if key not in seen:
+            later.append(key)
+            seen.add(key)
     groups = {"pilot": pilot} if pilot else {}
     for start in range(0, len(later), 12):
         groups[f"batch-{start // 12 + 1:02d}"] = later[start : start + 12]

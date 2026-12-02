@@ -7,7 +7,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, TypeVar
 
 from src.tennis_scene.ball_event_labels import EVENT_SUBTYPES_V4
 from src.utils.io import load_json, read_jsonl
@@ -20,17 +20,23 @@ from .schemas import (
     Citation,
     CleanDocument,
     CleanSection,
+    CorpusRecord,
     KnowledgeItem,
     SourceAssignment,
     SourceRecord,
+    TrainingManifest,
     TrainingRow,
+    TrainingRowV1,
 )
 from .store import CorpusStore, validate_id
+from .training import validate_training_rows
 
 MIXTURES = ("N", "M")
 MANIFESTS = tuple(
     f"{name}-manifest.json" for name in ("clean", "knowledge", "training", "n", "m")
 )
+RELEASE_MANIFEST = "release-manifest.json"
+Record = TypeVar("Record", bound=CorpusRecord)
 SPORTS = ("tennis", "soft_tennis")
 LANGUAGES = ("en", "ja")
 REQUIRED_CELLS = frozenset(
@@ -52,17 +58,27 @@ def checked_json(path: Path, expected: str) -> Any:
     return load_json(path)
 
 
+def read_worker_record(
+    path: Path, model: type[Record], *, extra: Literal["ignore"] | None = None
+) -> Record:
+    body = path.read_text().strip()
+    if body.startswith("```json\n") and body.endswith("\n```"):
+        body = body.removeprefix("```json\n").removesuffix("\n```")
+    result: Record = model.model_validate_json(body, extra=extra)
+    return result
+
+
 @dataclass(frozen=True)
 class Mixture:
     manifest: dict[str, Any]
-    rows: tuple[TrainingRow, ...]
+    rows: tuple[TrainingRowV1, ...]
 
     @property
     def provenance(self) -> dict[str, Any]:
         records: dict[str, Any] = self.manifest["row_provenance"]
         return records
 
-    def row_citations(self, row: TrainingRow) -> set[Citation]:
+    def row_citations(self, row: TrainingRowV1) -> set[Citation]:
         trace = self.provenance[row.id]
         if row.data_type == "natural":
             return {
@@ -84,7 +100,7 @@ class Release:
     pins: dict[str, str]
     clean: dict[str, Any]
     knowledge: dict[str, Any]
-    training: dict[str, Any]
+    layout: dict[str, Any]
     assignments: dict[str, SourceAssignment]
     sources: dict[str, SourceRecord]
     clean_documents: dict[str, CleanDocument]
@@ -95,13 +111,60 @@ class Release:
     selection: dict[str, Any]
     mixtures: dict[str, Mixture]
 
+    @property
+    def is_v2(self) -> bool:
+        return RELEASE_MANIFEST in self.pins
 
-def _load_mixture(private: Path, name: str, manifest: dict[str, Any]) -> Mixture:
-    shard = manifest["shard"]
-    path = private / "training" / validate_id(shard["name"])
-    if file_hash(path) != shard["sha256"] or manifest["mixture"] != name:
-        raise ValueError(f"unexpected {name} training shard")
-    rows = tuple(TrainingRow.model_validate(row) for row in read_jsonl(path))
+
+def _load_mixture(
+    private: Path,
+    name: str,
+    manifest: dict[str, Any],
+    training: TrainingManifest | None,
+) -> Mixture:
+    format_version = "v2" if training else "v1"
+    if manifest["schema_version"] != f"domain_corpus.mixture.{format_version}" or (
+        manifest["mixture"] != name or manifest["split"] != "train"
+    ):
+        raise ValueError(f"unexpected {name} mixture manifest")
+    rows: list[TrainingRowV1] = []
+    if training is None:
+        shard = manifest["shard"]
+        selected = {shard["name"]: shard["sha256"]}
+    else:
+        selected = manifest["shards"]
+    for filename, digest in selected.items():
+        path = private / "training" / validate_id(filename)
+        if path.suffix != ".jsonl" or file_hash(path) != digest:
+            raise ValueError(f"unexpected {name} training shard: {filename}")
+        if training is None:
+            rows.extend(TrainingRowV1.model_validate(row) for row in read_jsonl(path))
+        else:
+            spec = training.shards[filename]
+            stored_rows = [TrainingRow.model_validate(row) for row in read_jsonl(path)]
+            if (
+                spec.sha256 != digest
+                or spec.split != "train"
+                or {row.id for row in stored_rows} != spec.row_admissions.keys()
+            ):
+                raise ValueError(f"training manifest disagrees with shard: {filename}")
+            for row in stored_rows:
+                expected = (
+                    "synthetic"
+                    if row.data_type == "synthetic"
+                    else "verified_knowledge"
+                )
+                admission = spec.row_admissions[row.id]
+                if (
+                    row.admission_layer != expected
+                    or row.audit_level != "full_gate"
+                    or row.admission_layer != admission.admission_layer
+                    or row.audit_level != admission.audit_level
+                ):
+                    raise ValueError(
+                        f"unexpected row admission for independent review: {row.id}"
+                    )
+            rows.extend(stored_rows)
     provenance = manifest["row_provenance"]
     if len(rows) != len(provenance) or {row.id for row in rows} != provenance.keys():
         raise ValueError(f"{name} training row IDs differ from their provenance")
@@ -115,29 +178,43 @@ def _load_mixture(private: Path, name: str, manifest: dict[str, Any]) -> Mixture
             or (name == "N" and row.data_type != "natural")
         ):
             raise ValueError(f"invalid {name} training row provenance: {row.id}")
-    return Mixture(manifest=manifest, rows=rows)
+    return Mixture(manifest=manifest, rows=tuple(rows))
 
 
 def load_release(root: Path, version: str, pins: Mapping[str, str]) -> Release:
     """Check the supplied manifest hashes before accessing any corpus payload."""
     visible = root / validate_id(version)
-    if pins.keys() != set(MANIFESTS):
-        raise ValueError("five pinned release manifest hashes are required")
+    if pins.keys() not in (set(MANIFESTS), {*MANIFESTS, RELEASE_MANIFEST}):
+        raise ValueError("expected all five v1 or six v2 pinned manifest hashes")
     clean, knowledge, training, n, m = (
         checked_json(visible / name, pins[name]) for name in MANIFESTS
     )
-    if any(body["version"] != version for body in (clean, knowledge, training, n, m)):
+    v2 = RELEASE_MANIFEST in pins
+    layout = (
+        checked_json(visible / RELEASE_MANIFEST, pins[RELEASE_MANIFEST])
+        if v2
+        else training
+    )
+    if any(
+        body["version"] != version
+        for body in (clean, knowledge, training, n, m, layout)
+    ):
         raise ValueError("release manifest version mismatch")
-    if training["manifest_sha256"] != {
-        name: pins[name] for name in MANIFESTS if name != "training-manifest.json"
+    if training["schema_version"] != f"domain_corpus.training.v{2 if v2 else 1}" or (
+        v2 and layout["schema_version"] != "domain_corpus.release.v2"
+    ):
+        raise ValueError("pinned manifest set disagrees with the release schema")
+    if layout["manifest_sha256"] != {
+        name: pins[name] for name in MANIFESTS if v2 or name != "training-manifest.json"
     }:
-        raise ValueError("training manifest refers to different release manifests")
+        raise ValueError("release layout refers to different manifests")
+    training_v2 = TrainingManifest.model_validate(training) if v2 else None
 
     store = CorpusStore(version, root=root)
     private = root / ".private" / version
     work = private / "curation"
-    collection_path = root / validate_id(training["input_version"])
-    inputs = training["input_hashes"]
+    collection_path = root / validate_id(layout["input_version"])
+    inputs = layout["input_hashes"]
     upstream = checked_json(
         collection_path / "collection-manifest.json", inputs["collection-manifest.json"]
     )
@@ -163,7 +240,7 @@ def load_release(root: Path, version: str, pins: Mapping[str, str]) -> Release:
     }
     documents = {
         key: store.load_clean(key, expected_sha256=digest)
-        for key, digest in training["reference_clean_files_sha256"].items()
+        for key, digest in layout["reference_clean_files_sha256"].items()
     }
     if documents.keys() != clean["clean_sources"].keys() or any(
         doc.content_hash != clean["clean_sources"][key]["content_sha256"]
@@ -184,14 +261,33 @@ def load_release(root: Path, version: str, pins: Mapping[str, str]) -> Release:
         raise ValueError("knowledge manifest does not match saved knowledge IDs")
 
     ledger_hash = knowledge["retention_ledger_sha256"]
+    if training_v2 is not None:
+        artifacts = training_v2.audit_artifacts_sha256
+        if (
+            any(
+                artifacts[key] != digest
+                for key, digest in (
+                    ("retention-ledger", ledger_hash),
+                    ("exclusions", knowledge["private_exclusions_sha256"]),
+                    ("knowledge-manifest", pins["knowledge-manifest.json"]),
+                )
+            )
+            or set(training_v2.shards) != n["shards"].keys() | m["shards"].keys()
+        ):
+            raise ValueError(
+                "v2 training manifest disagrees with release audit artifacts or shards"
+            )
     ledger = checked_json(work / "retention-ledger.json", ledger_hash)
     exclusions = checked_json(
         work / "exclusions.json", knowledge["private_exclusions_sha256"]
     )
     mixtures = {
-        name: _load_mixture(private, name, manifest)
+        name: _load_mixture(private, name, manifest, training_v2)
         for name, manifest in zip(MIXTURES, (n, m), strict=True)
     }
+    if v2:
+        for mixture in mixtures.values():
+            validate_training_rows(mixture.rows, sources, assignments)
     if any(
         m.manifest["retention_ledger_sha256"] != ledger_hash for m in mixtures.values()
     ):
@@ -204,7 +300,7 @@ def load_release(root: Path, version: str, pins: Mapping[str, str]) -> Release:
         pins=dict(pins),
         clean=clean,
         knowledge=knowledge,
-        training=training,
+        layout=layout,
         assignments=assignments,
         sources=sources,
         clean_documents=documents,
@@ -284,7 +380,7 @@ def _coverage_cells(release: Release, citations: set[Citation]) -> dict[str, Any
 def _totals(
     release: Release,
     mixture: Mixture,
-    rows: Iterable[TrainingRow],
+    rows: Iterable[TrainingRowV1],
     tokens: Mapping[str, int],
 ) -> dict[str, Any]:
     scoped = tuple(rows)
@@ -360,6 +456,14 @@ def measure_release(release: Release, tokenizer: BodyTokenizer) -> dict[str, Any
             or total["knowledge_ids"] != recorded["verified_knowledge_ids"]
         ):
             raise ValueError(f"{name} saved totals do not match the release contents")
+        retention = retention_counts(release.ledger, rows, mixture.provenance)
+        if release.is_v2:
+            retention.update(
+                unit="source-inventoried condition or exception",
+                unverified_source_locator_count=release.ledger[
+                    "unverified_source_locator_count"
+                ],
+            )
         result[name] = {
             "total": total,
             "synthetic_token_share": ratio(
@@ -394,9 +498,7 @@ def measure_release(release: Release, tokenizer: BodyTokenizer) -> dict[str, Any
             },
             "required_cells": _coverage_cells(release, citations),
             "redundancy": _redundancy(mixture),
-            "recorded_retention": retention_counts(
-                release.ledger, rows, mixture.provenance
-            ),
+            "recorded_retention": retention,
         }
     return {
         "release": release.version,

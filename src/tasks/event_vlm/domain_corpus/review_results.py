@@ -63,7 +63,7 @@ def _ledger_with_text(release: Release) -> dict[str, Any]:
     }
     evidence = {}
     for key, entry in release.ledger["facts"].items():
-        statement = statements[key]
+        statement = entry["statement"] if release.is_v2 else statements[key]
         if digest_text(statement) != entry["statement_sha256"]:
             raise ValueError(f"ledger statement changed after release: {key}")
         evidence[key] = {**entry, "statement": statement}
@@ -288,6 +288,8 @@ def summarize_review(
     anchors = {
         item["baseline"]["id"]: item["current"] for item in fixed if item["current"]
     } | {item["id"]: item for item in fresh}
+    census = {item["review_id"]: item for item in sample.get("synthetic_census", [])}
+    all_anchors = census | anchors
     admitted = {
         key for key, anchor in anchors.items() if anchor["disposition"] == "admitted"
     }
@@ -327,6 +329,37 @@ def summarize_review(
                 for key, d in decisions.items()
             },
         }
+    if "synthetic_census" in sample:
+        families: dict[str, set[str]] = {}
+        for key, case in census.items():
+            for family in case["knowledge_ids"]:
+                families.setdefault(family, set()).add(key)
+        reviewed = census.keys() & decisions.keys()
+        supplemental["synthetic_census"] = {
+            "examples": len(census),
+            "adjudicated_examples": len(reviewed),
+            "families": len(families),
+            "adjudicated_families": sum(keys <= reviewed for keys in families.values()),
+            "pending_examples": sorted(census.keys() - reviewed),
+            "gates": _gate_counts(census, decisions),
+            "all_gates_pass": sum(
+                all(gate == "pass" for gate in decisions[key].vote.gates.values())
+                for key in reviewed
+            ),
+            "all_source_facts_retained": sum(
+                decisions[key].vote.source_inventory_complete
+                and all(
+                    fact.retained == "pass" for fact in decisions[key].vote.source_facts
+                )
+                for key in reviewed
+            ),
+            "score_distribution": {
+                axis: dict(
+                    Counter(str(decisions[key].vote.scores[axis]) for key in reviewed)
+                )
+                for axis in AXES
+            },
+        }
     return {
         "rubric": ballots["rubric"],
         "rubric_sha256": ballots["rubric_sha256"],
@@ -340,30 +373,16 @@ def summarize_review(
         },
         "agreement": ballots["comparison"],
         "adjudication": outcomes,
-        "unadjudicated_cases": sorted(anchors.keys() - decisions.keys()),
-        "gates_admitted": {
-            gate: {
-                status: sum(
-                    (
-                        decisions[key].vote.gates[gate]
-                        if key in decisions
-                        else "unverified"
-                    )
-                    == status
-                    for key in admitted
-                )
-                for status in ("pass", "fail", "unverified")
-            }
-            for gate in GATES
-        },
+        "unadjudicated_cases": sorted(all_anchors.keys() - decisions.keys()),
+        "gates_admitted": _gate_counts(admitted, decisions),
         "critical_admitted_cases": {
             key: {
                 "reason": d.vote.critical_reason,
-                "citations": anchors[key]["citations"],
-                "mixtures": anchors[key]["mixtures"],
+                "citations": all_anchors[key]["citations"],
+                "mixtures": all_anchors[key]["mixtures"],
             }
             for key, d in decisions.items()
-            if key in admitted and d.vote.critical_reason
+            if (key in admitted or key in census) and d.vote.critical_reason
         },
         "synthetic_scores": {
             "admitted_sampled": sum(
@@ -380,6 +399,23 @@ def summarize_review(
         "corpus_filter_errors": _filter_errors(anchors, decisions),
         "source_ledger_completeness": _inventory(packets["cases"], decisions),
         **supplemental,
+    }
+
+
+def _gate_counts(
+    cases: Iterable[str], decisions: Mapping[str, Decision]
+) -> dict[str, Any]:
+    keys = tuple(cases)
+    return {
+        gate: {
+            status: sum(
+                (decisions[key].vote.gates[gate] if key in decisions else "unverified")
+                == status
+                for key in keys
+            )
+            for status in ("pass", "fail", "unverified")
+        }
+        for gate in GATES
     }
 
 

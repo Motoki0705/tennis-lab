@@ -92,7 +92,11 @@ review_input=(--version "$CORPUS_VERSION" --pins "$MANIFEST_PINS" --round-dir "$
 
 同一版の再採点は、既存の `samples.json`、`case-packets.json`、`fixed-anchors.json`、`release-metrics.json` を同じ版の別の所有者専用ディレクトリに複製する。元の標本SHA-256で `judge`、`collect`、`report` を実行し、一次資料で裁定する。`compare --kind rubric --snapshot "$SNAPSHOT" --report-sha256 "$REPORT_SHA" --baseline-report "$V1_REPORT" --baseline-sha256 "$V1_REPORT_SHA"` で同一標本の判定と評点を比較する。
 
-改修版では5 manifestの固定値を変更し、`measure` と `sample --fixed-from "$BASELINE_SAMPLES" --fixed-from-sha256 "$BASELINE_SAMPLE_SHA" --seed "$REVISION_SEED"` を実行する。存続または変更した固定ケースを出典箇所と主張で照合し、改修後に別の24件を層化抽出する。rubric v2で採点・裁定し、`compare --kind revision` に旧版のv2レポートと両レポートのSHA-256を渡す。集計はrubric・固定標本・tokenizerの一致と追加標本の非重複を確認し、固定の正確性の変化、必須ゲートの回帰、重大欠陥、coverage、密度、冗長性、合成評点を記録する。個別裁定では新規標本に同じ種類の欠陥が残っていないかも確認する。
+改修版では対象のmanifestを固定し、`measure` と `sample --fixed-from "$BASELINE_SAMPLES" --fixed-from-sha256 "$BASELINE_SAMPLE_SHA" --seed "$REVISION_SEED"` を実行する。存続または変更した固定ケースを出典箇所と主張で照合し、改修後に別の24件を層化抽出する。rubric v2で採点・裁定し、`compare --kind revision` に旧版のv2レポートと両レポートのSHA-256を渡す。集計はrubric・固定標本・tokenizerの一致と追加標本の非重複を確認し、固定の正確性の変化、必須ゲートの回帰、重大欠陥、coverage、密度、冗長性、合成評点を記録する。個別裁定では新規標本に同じ種類の欠陥が残っていないかも確認する。
+
+`domain_corpus.training.v2` の版は `release-manifest.json` を含む6 manifestを固定する。`--root` には保存元、`--review-root` には保存元の外にあるレビュー専用ディレクトリを渡す。`verified_knowledge` と `synthetic` の `full_gate` を学習manifest・shard・来歴で照合する。各合成例の正例と対照ラベルを判定役に渡し、固定・新規標本と重なる例は同じ独立票を使って全数を集計する。複数親を持つ例は各親系列に数え、例としては1件に数える。
+
+現行DESIGN.mdの変更後に固定したrubricを再利用する場合は、以前のDESIGN.mdを `--rubric-design` に渡す。rubric v2の原本はコミット `d6984977ecc42b7d1461728f849c79f1c25a1a2b` の `src/tasks/event_vlm/domain_corpus/DESIGN.md` から取得できる。CLIでlock内のSHA-256と照合する。
 
 ## Codex実行の費用記録
 
