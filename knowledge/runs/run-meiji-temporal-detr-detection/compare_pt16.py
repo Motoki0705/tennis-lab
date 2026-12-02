@@ -7,7 +7,7 @@ import csv
 import json
 import subprocess
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from hashlib import sha256
 from pathlib import Path
@@ -69,7 +69,12 @@ def _pin(root: Path, path: Path, digest: str | None = None) -> dict[str, Any]:
 
 
 def _queue_job(
-    queue: Path, job_id: str, directory: Path, resource: str
+    queue: Path,
+    job_id: str,
+    directory: Path,
+    resource: str,
+    *,
+    execution_head: str = EXECUTION_HEAD,
 ) -> dict[str, Any]:
     name = job_id.removesuffix(".job")
     repro = queue / "repro" / name
@@ -78,7 +83,7 @@ def _queue_job(
         not (queue / "done" / job_id).is_file()
         or snapshot["run_id"] != name
         or str(snapshot["issue"]) != "2707"
-        or snapshot["commit"] != EXECUTION_HEAD
+        or snapshot["commit"] != execution_head
         or snapshot["resource"] != resource
         or any(
             (repro / f).stat().st_size for f in ("git_status.txt", "uncommitted.patch")
@@ -138,15 +143,26 @@ def _controls(
 
 
 def _read_temporal(
-    reference: TemporalReference, args: argparse.Namespace, jobs: Mapping[str, str]
+    reference: TemporalReference,
+    args: argparse.Namespace,
+    jobs: Mapping[str, str],
+    *,
+    names: Sequence[str] = tuple(PT16),
+    execution_head: str = EXECUTION_HEAD,
 ) -> tuple[dict[str, dict[str, DetectionEvaluation]], dict[str, Any]]:
     series = open_series(args.cohort, args.source)
-    plans = {stride: media_plan(series, stride) for stride in (1, 2)}
+    plans = {
+        stride: media_plan(series, stride)
+        for stride in {CONDITIONS[name].stride for name in names}
+    }
     modes: dict[str, dict[str, DetectionEvaluation]] = {mode: {} for mode in MODES}
     evidence = {}
-    for name, condition in PT16.items():
+    for name in names:
+        condition = CONDITIONS[name]
         root = args.production / "accuracy" / name
-        job = _queue_job(args.queue, jobs[name], root, "half")
+        job = _queue_job(
+            args.queue, jobs[name], root, "half", execution_head=execution_head
+        )
         archive = read_condition(
             root / "sequence", expected_frames=set(reference.frames)
         )
@@ -169,9 +185,11 @@ def _read_temporal(
             or score["temporal_policy"] != json_value(asdict(TEMPORAL_POLICY))
             or held["settings"]["condition"] != name
             or held["input"] != plans[condition.stride]
-            or held["provenance"]["execution_head"] != EXECUTION_HEAD
+            or held["model_id"] != condition.model
+            or held["backend"] != condition.backend
+            or held["provenance"]["execution_head"] != execution_head
             or held["provenance"]["execution_tracked_changes"]
-            or score["scoring_execution"]["execution_head"] != EXECUTION_HEAD
+            or score["scoring_execution"]["execution_head"] != execution_head
             or score["scoring_execution"]["execution_tracked_changes"]
             or score["sequence_receipt_sha256"] != sequence_pin["sha256"]
             or usage["exit_code"] != 0
@@ -219,6 +237,11 @@ def _read_temporal(
                 },
             },
         }
+        if condition.backend == "trt16":
+            evidence[name]["backend_assets"] = {
+                key: held["provenance"][key]
+                for key in ("engine_plan_sha256", "parity_receipt_sha256", "export")
+            }
         print(f"Replayed {name} and verified its three archive hashes", flush=True)
     return modes, evidence
 

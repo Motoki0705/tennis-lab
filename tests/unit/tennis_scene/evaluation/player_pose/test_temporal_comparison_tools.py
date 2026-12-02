@@ -30,6 +30,7 @@ def tools(monkeypatch):
                 "baseline_inputs",
                 "codino_speed",
                 "compare_pt16",
+                "compare_trt16",
                 "paired_speed",
                 "pareto",
                 "protocol",
@@ -251,6 +252,36 @@ def test_query_audit_separates_low_score_from_missing_geometry(tools):
     assert counts["references_with_only_low_score_query"] == 1
     assert counts["common_0.50"] == 1
     assert counts["official_0.50"] == 0
+
+
+def test_trt16_backend_difference_uses_paired_clusters_at_each_iou(tools):
+    reference = SimpleNamespace(
+        times=np.arange(4),
+        groups={"overall": np.ones(4, dtype=bool)},
+        cluster_rows={
+            ("clip1", "cam0", 0): np.array([0, 1]),
+            ("clip2", "cam0", 0): np.array([2, 3]),
+        },
+    )
+    pt16 = SimpleNamespace(hits=np.array([[1, 0], [0, 0], [1, 0], [0, 0]], dtype=bool))
+    trt16 = SimpleNamespace(hits=np.array([[1, 1], [0, 0], [1, 1], [0, 0]], dtype=bool))
+    result = tools.compare_trt16.paired_differences(
+        reference, {"trt16": trt16}, {"pt16": pt16}, ("overall",)
+    )
+    overall = result["strata"]["overall"]
+    assert overall["clusters"] == 2
+    by_iou = overall["recall_by_iou"]
+    assert by_iou["0.50"]["baseline"] == by_iou["0.75"]["baseline"] == "pt16"
+    assert by_iou["0.50"]["conditions"]["trt16"] == {
+        "difference_pp": 0.0,
+        "interval_95_pp": [0.0, 0.0],
+        "judgement": "equivalent",
+    }
+    assert by_iou["0.75"]["conditions"]["trt16"] == {
+        "difference_pp": 50.0,
+        "interval_95_pp": [50.0, 50.0],
+        "judgement": "superior",
+    }
 
 
 def test_steady_cpu_load_checks_the_window_and_retains_legacy_decision(tools):
