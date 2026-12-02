@@ -11,10 +11,11 @@ from pathlib import Path
 from typing import Literal
 
 import tokenizers
-from pydantic import Field
+from pydantic import BaseModel, Field
 
 from src.tasks.event_vlm.domain_corpus.schemas import (
     CorpusRecord,
+    Digest,
     Identifier,
     NonEmpty,
     Sport,
@@ -33,6 +34,11 @@ LIMITS: dict[CollectionStage, tuple[int, int | None, int]] = {
 SPORTS: tuple[Sport, ...] = ("soft_tennis", "tennis")
 SINGLE_SOURCE_CELLS = {"serve_underhand", "volley_center", "service_let", "unknown"}
 RULE_CELLS = {"service_let", "net_in", "net_fault", "bounce", "rules_progress"}
+RULE_EXCLUSION_KEYS = {
+    "competition_limited": "competition_limited_sources",
+    "edition_unconfirmed": "edition_unconfirmed_sources",
+    "partial": "partial_rule_sources",
+}
 CELL_MINIMUM = {
     cell: 1 if cell in SINGLE_SOURCE_CELLS else 2
     for cell in (
@@ -67,9 +73,17 @@ SourceKind = Literal[
 
 class SectionEvidence(CorpusRecord):
     locators: tuple[NonEmpty, ...] = Field(min_length=1)
+    # This scope also applies to supplementary evidence in a rule cell.
     official_scope: NonEmpty | None = None
     rule_qualification: (
-        Literal["target_rules", "competition_limited", "edition_unconfirmed"] | None
+        Literal[
+            "target_rules",
+            "supporting",
+            "competition_limited",
+            "edition_unconfirmed",
+            "partial",
+        ]
+        | None
     ) = None
 
 
@@ -79,6 +93,30 @@ class SourceSelection(CorpusRecord):
     sections: dict[NonEmpty, tuple[Domain, ...]] = Field(default_factory=dict)
     evidence: dict[str, SectionEvidence] = Field(default_factory=dict)
     note: NonEmpty | None = None
+
+
+class CollectionManifest(BaseModel):
+    """Fields read from the metadata-only collection manifest during an audit."""
+
+    schema_version: Literal["domain_corpus.collection_manifest.v1"]
+    version: Identifier
+    clean_sha256: dict[Identifier, Digest]
+
+
+def _rule_scope_exclusion(evidence: SectionEvidence) -> tuple[str, str] | None:
+    missing = [
+        name
+        for name in ("official_scope", "rule_qualification")
+        if getattr(evidence, name) is None
+    ]
+    if missing:
+        return "unclassified_rule_sources", f"missing {', '.join(missing)}"
+    assert evidence.official_scope is not None
+    assert evidence.rule_qualification is not None
+    bucket = RULE_EXCLUSION_KEYS.get(evidence.rule_qualification)
+    if bucket:
+        return bucket, evidence.official_scope
+    return None
 
 
 def audit_pilot(
@@ -103,6 +141,13 @@ def audit_pilot(
     if training.is_symlink() or (training.exists() and any(training.iterdir())):
         raise ValueError("training layer must be empty during collection")
 
+    manifest_path = visible_version / "collection-manifest.json"
+    if manifest_path.is_symlink() or not manifest_path.is_file():
+        raise ValueError("collection manifest must be a regular file")
+    manifest = CollectionManifest.model_validate_json(manifest_path.read_bytes())
+    if manifest.version != visible_version.name:
+        raise ValueError("collection manifest version differs from the store")
+
     raw_files: set[str] = set()
     acquired_groups: set[str] = set()
     group_by_hash: dict[str, str] = {}
@@ -114,14 +159,27 @@ def audit_pilot(
     tokens_by_axis: Counter[tuple[str, ...]] = Counter()
     groups_by_cell: dict[tuple[Sport, str], set[str]] = defaultdict(set)
     official_by_cell: dict[tuple[Sport, str], set[str]] = defaultdict(set)
-    competition_by_cell: dict[tuple[Sport, str], dict[str, str]] = defaultdict(dict)
-    unconfirmed_by_cell: dict[tuple[Sport, str], dict[str, str]] = defaultdict(dict)
+    rule_exclusions: dict[tuple[Sport, str], dict[str, dict[str, str]]] = defaultdict(
+        lambda: defaultdict(dict)
+    )
 
     clean_ids = set()
     for path in (private_version / "clean").iterdir():
-        if path.is_symlink() or path.suffix != ".json" or path.stem not in registry:
+        if (
+            path.is_symlink()
+            or not path.is_file()
+            or path.suffix != ".json"
+            or path.stem not in registry
+        ):
             raise ValueError(f"unexpected private clean artifact: {path.name}")
         clean_ids.add(path.stem)
+    if clean_ids != manifest.clean_sha256.keys():
+        missing = sorted(manifest.clean_sha256.keys() - clean_ids)
+        extra = sorted(clean_ids - manifest.clean_sha256.keys())
+        raise ValueError(
+            f"private clean layer and manifest differ: missing={missing}, extra={extra}"
+        )
+
     for source_id, source in registry.items():
         selection = selections[source_id]
         if source.status in {"held", "excluded"}:
@@ -144,27 +202,34 @@ def audit_pilot(
             raise ValueError(
                 f"identical raw sources have different groups: {source_id}"
             )
+        document = None
+        if source_id in clean_ids:
+            document = store.load_clean(
+                source_id, expected_sha256=manifest.clean_sha256[source_id]
+            )
+            if (
+                document.raw_hash != source.raw.content_hash
+                or document.sport != source.sport
+                or document.language != source.language
+                or document.edition != source.edition
+                or document.effective_year != source.effective_year
+            ):
+                raise ValueError(f"clean provenance differs from registry: {source_id}")
+            if (
+                group_by_hash.setdefault(document.content_hash, selection.group_id)
+                != selection.group_id
+            ):
+                raise ValueError(
+                    f"identical documents have different groups: {source_id}"
+                )
         if not selection.sections:
             if not selection.note or selection.evidence:
                 raise ValueError(
                     f"acquired source needs a reason for zero selected sections: {source_id}"
                 )
             continue
-
-        document = store.load_clean(source_id)
-        if (
-            document.raw_hash != source.raw.content_hash
-            or document.sport != source.sport
-            or document.language != source.language
-            or document.edition != source.edition
-            or document.effective_year != source.effective_year
-        ):
-            raise ValueError(f"clean provenance differs from registry: {source_id}")
-        if (
-            group_by_hash.setdefault(document.content_hash, selection.group_id)
-            != selection.group_id
-        ):
-            raise ValueError(f"identical documents have different groups: {source_id}")
+        if document is None:
+            raise ValueError(f"selected source has no clean document: {source_id}")
 
         sections = {section.locator: section.text for section in document.sections}
         sections_by_source[source_id] = {}
@@ -197,33 +262,22 @@ def audit_pilot(
             ):
                 raise ValueError(f"invalid cell evidence: {source_id} {cell}")
             key = (source.sport, cell)
-            qualification = evidence.rule_qualification
-            if qualification and (
-                cell not in RULE_CELLS or not evidence.official_scope
-            ):
+            if cell in RULE_CELLS:
+                exclusion = _rule_scope_exclusion(evidence)
+                if exclusion is not None:
+                    bucket, reason = exclusion
+                    rule_exclusions[key][bucket][source_id] = reason
+                    continue
+                if evidence.rule_qualification == "target_rules":
+                    if selection.kind not in {"official_rules", "official_explainer"}:
+                        raise ValueError(
+                            f"non-official source classified as target rules: {source_id}"
+                        )
+                    official_by_cell[key].add(source_id)
+            elif evidence.official_scope or evidence.rule_qualification:
                 raise ValueError(
-                    f"rule qualification requires a scoped rule cell: {source_id} {cell}"
+                    f"rule scope used in non-rule cell: {source_id} {cell}"
                 )
-            if evidence.official_scope:
-                if selection.kind not in {"official_rules", "official_explainer"}:
-                    raise ValueError(
-                        f"non-official source provided official scope: {source_id}"
-                    )
-                if (
-                    stage == "expansion"
-                    and cell in RULE_CELLS
-                    and qualification is None
-                ):
-                    raise ValueError(
-                        f"classify the official scope for {source_id} {cell}"
-                    )
-                if qualification == "competition_limited":
-                    competition_by_cell[key][source_id] = evidence.official_scope
-                    continue
-                if qualification == "edition_unconfirmed":
-                    unconfirmed_by_cell[key][source_id] = evidence.official_scope
-                    continue
-                official_by_cell[key].add(source_id)
             groups_by_cell[key].add(selection.group_id)
 
     if {path.name for path in (private_version / "raw").iterdir()} != raw_files:
@@ -244,31 +298,37 @@ def audit_pilot(
             official = sorted(official_by_cell[key])
             has_required_basis = cell not in RULE_CELLS or bool(official)
             met = len(groups) >= minimum and has_required_basis
-            row = {
-                "sport": sport,
-                "cell": cell,
-                "minimum_independent_sources": minimum,
-                "source_groups": groups,
-                "official_scope_required": cell in RULE_CELLS,
-                "official_scope_source_ids": official,
-                "source_floor_met": met,
-            }
-            if stage == "expansion":
-                unconfirmed = unconfirmed_by_cell[key]
-                status = "insufficient"
-                if met:
-                    status = "met"
-                elif unconfirmed and not has_required_basis:
-                    status = "edition_unconfirmed"
-                row.update(
-                    status=status,
-                    competition_limited_sources=competition_by_cell[key],
-                    edition_unconfirmed_sources=unconfirmed,
-                )
-            coverage.append(row)
+            excluded = rule_exclusions[key]
+            unconfirmed = excluded.get("edition_unconfirmed_sources", {})
+            status = "insufficient"
+            if met:
+                status = "met"
+            elif unconfirmed and not has_required_basis:
+                status = "edition_unconfirmed"
+            coverage.append(
+                {
+                    "sport": sport,
+                    "cell": cell,
+                    "minimum_independent_sources": minimum,
+                    "source_groups": groups,
+                    "official_scope_required": cell in RULE_CELLS,
+                    "official_scope_source_ids": official,
+                    "source_floor_met": met,
+                    "status": status,
+                    "competition_limited_sources": excluded.get(
+                        "competition_limited_sources", {}
+                    ),
+                    "edition_unconfirmed_sources": unconfirmed,
+                    "partial_rule_sources": excluded.get("partial_rule_sources", {}),
+                    "unclassified_rule_sources": excluded.get(
+                        "unclassified_rule_sources", {}
+                    ),
+                }
+            )
 
     return {
         "acquired_independent_sources": len(acquired_groups),
+        "verified_clean_documents": len(clean_ids),
         "selected_independent_sources": len(selected_groups),
         "selected_sections": selected_sections,
         "selected_tokens": selected_tokens,
