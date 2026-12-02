@@ -18,4 +18,10 @@ native ID を camera-local の `int64` ID として `person_tracks` v7 に写し
 
 #2636 が保存した `004/cam3 f282` と `028/cam3 f641` は、二人を同じ box が囲み、片方の独立 box が途切れた時点。実験時は4視点の元媒体と校正・選別・対応設定を固定して、元の停止を再現してから、検出置換と検出＋追跡置換を個別に比較する。独立 box と ID の前後、各選手の選別残存、各4人の同一性と2視点以上での観測、停止段と理由、三角測量の有効観測数と再投影誤差を確認する。停止した多数の clip には選別や対応の別の要因もあるため、この2区間は局所仮説の検証対象。 [#2636 の事象](../run-meiji-stopped-clip-observations/events.json) · [停止理由と再生](../run-meiji-stopped-clip-observations/README.md)
 
-この段階ではコード契約の照合と、保存済み DINO TRT16 の score ≥0.50 による連続25フレームの確認を行った。両動画で中心の元フレームと参照／検出パネルを目視照合した。作業出力 `overlays/004-cam3.mp4` は SHA-256 `a9c786dc98b3c28f73ad661a64a409429d62ce8590ba2fa33edc2074957a28fb`、`overlays/028-cam3.mp4` は `ce4ded24ef9e3d99d10dc8e4d992d9e41dfea9f7e5835ab30c36a65732356534`。native 側の4パネルは出力形式を CPU fixture で確認し、実モデルの描画と下流差替え実験は推論の結果待ち。 [overlay の再現](README.md#pareto-and-crossing-review)
+## 固定6 clipの結果と採用判断
+
+両経路を既存のartifact契約に接続するには、上記の変換と特徴の計算が必要。共通 score ≥0.50 の全体 R50/R75 はTAQ PT16が75.96%/17.46%、MeMOTR TRT16が21.11%/7.54%、Co-DINO ViT-L PT16が97.71%/48.72%だった。交差での独立boxはnative trackのTAQが220/521、MeMOTR TRT16が25/521、Co-DINOの検出が333/521。MeMOTR TRT16のID一貫性90.93%は対応済み5,546点についての値で、欠測を含む3D観測の維持は評価していない。 [精度と時系列診断](RESULTS.md)
+
+連続入力の適格wall P50はTAQ PT16 87.38、MeMOTR TRT16 68.69、RF-DETR-L TRT16 26.34 ms/frame。RF-DETR-L TRT16は全体R50・R75と小人物R50も両時系列モデルを上回った。MeMOTRのTRT16化はPT16比で速度とVRAMを改善した。今回の精度と速度の組み合わせには、標準の検出器やtrackerをTAQ・MeMOTRへ置き換える根拠が得られなかった。 [同一jobのPareto・VRAM](followup/pareto.json)
+
+004/cam3と028/cam3の連続25フレームを、疑似BBox、Co-DINO、TAQ PT16、MeMOTR PT16・TRT16の出力で比較した。中心フレームでMeMOTR TRT16はPT16と同じ選手の欠測を残した。ここまでにartifact契約、2D出力と時刻、局所IDを照合した。4視点のpose・選手選別・対応から3Dまでの置換検証は未実施。 [2区間の動画の保存先とSHA-256](followup/evidence.json)

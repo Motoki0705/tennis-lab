@@ -216,4 +216,4 @@ PYTHONPATH="$PWD:$run" "$assets/temporal-adapter-venv/bin/python" -B -u "$run/ru
   --condition memotr-trt16-stride1 --graphs "$graphs" --parity "$parity"
 ```
 
-Use the same two paths for `paired_speed.py --trt16 memotr-trt16-stride1 "$graphs" "$parity"`. The crossing-window qualification leaves full-cohort correctness, speed and Pareto placement to those measurements. [Timing protocol](README.md)
+Use the same two paths for `paired_speed.py --trt16 memotr-trt16-stride1 "$graphs" "$parity"`. The full-cohort run completed and the speed repeat used those same plans. [Full-cohort scores and paired timing](RESULTS.md) · [Matched plan and queue receipts](followup/evidence.json)

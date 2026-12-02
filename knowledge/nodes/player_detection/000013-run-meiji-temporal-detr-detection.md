@@ -4,7 +4,7 @@ type: run
 task: player_detection
 sequence: 13
 recorded_at: '2026-12-02'
-title: Meiji 4camの時系列人物検出・追跡 PT16 比較
+title: Meiji 4camの時系列人物検出・追跡比較
 issue: 2707
 provider: codex
 date: '2026-12-02'
@@ -16,7 +16,7 @@ config:
   source_manifest_sha256: b9a33f87ac980c55ebc285c9a5a6f5edd657687be920aea2e14857c1ee845a45
   speed_manifest_sha256: b5de3c75e59b62db8f222efab05b2ea94a789a894d6d357b24378a422144b4b2
   gpu: NVIDIA GeForce RTX 5060 Ti
-  temporal_backend: pt16
+  temporal_backends: [pt16, trt16]
   image_batch: 1
   lookahead_source_frames: 0
   scoring_track_origin: current_decoder
@@ -30,17 +30,21 @@ metrics:
   input_series: 24
   stride1_frames: 13656
   stride2_frames: 6844
-  temporal_accuracy_conditions: 7
+  temporal_accuracy_conditions: 8
   single_frame_accuracy_controls: 10
-  same_job_speed_conditions: 12
-  same_job_pareto_eligible_conditions: 0
+  same_job_speed_conditions: 13
+  same_job_pareto_eligible_conditions: 12
+  same_job_cuda_event_conditions: 13
   common_score_raw_recall:
     codino_vit_l_pt16: {recall_50: 0.977051, recall_75: 0.487175, small_recall_50: 0.964891}
     taq_pt16_stride1: {recall_50: 0.759552, recall_75: 0.174608, small_recall_50: 0.856639}
     memotr_pt16_stride1: {recall_50: 0.210801, recall_75: 0.075925, small_recall_50: 0.195049}
+    memotr_trt16_stride1: {recall_50: 0.211067, recall_75: 0.075392, small_recall_50: 0.195124}
 repro:
   commit: e8ed73318e3850ca9ac7e7d8d76ab8d77ef1d493
   gpu_execution_commit: 6227a0b9a5e9028a3792fa9acfd458b8aa106893
+  followup_gpu_execution_commit: bc1ca04bbf7678d91fee76ef695f2eb3ed1d2da7
+  followup_cpu_analysis_commit: 086d35c62ae5e09fcd4a0bfdd0b758fb8c1e9ca6
   command: >-
     env PYTHONPATH=. CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
     MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
@@ -51,10 +55,10 @@ repro:
     --queue "$queue" --jobs "$analysis/jobs.json" --output "$analysis/comparison"
 artifacts:
   run_dir: knowledge/runs/run-meiji-temporal-detr-detection
-  evidence: knowledge/runs/run-meiji-temporal-detr-detection/pt16/pt16-evidence.json
-  comparison: knowledge/runs/run-meiji-temporal-detr-detection/pt16/comparison.csv
-  timing: knowledge/runs/run-meiji-temporal-detr-detection/pt16/pareto.json
-  record: knowledge/runs/run-meiji-temporal-detr-detection/pt16/record.json
+  pt16_evidence: knowledge/runs/run-meiji-temporal-detr-detection/pt16/pt16-evidence.json
+  evidence: knowledge/runs/run-meiji-temporal-detr-detection/followup/evidence.json
+  comparison: knowledge/runs/run-meiji-temporal-detr-detection/RESULTS.md
+  timing: knowledge/runs/run-meiji-temporal-detr-detection/followup/pareto.json
 parents:
 - run-meiji-multiview-player-evaluation
 - run-meiji-player-model-comparison
@@ -70,8 +74,8 @@ tags:
 
 ## 考察
 
-固定Meiji 4camの6 clipで、TAQ-MOTR MixとMeMOTRのPT16全7条件が、公式出力と共通 score ≥0.50 の全体 Recall@0.50・@0.75で最良の単フレーム対照に劣後した。共通閾値の標準 decoder R50はTAQ 75.96%、MeMOTR 21.08%、Co-DINO ViT-L 97.71%。TAQのQPN −1は同じ重みの標準設定に対し共通閾値で +8.63 ppだった。遮蔽候補ではTAQの一部を保留とした。配置済みSMPLからの部分参照に対する一致度で、学習データやbackbone等の違いも含む。 [全体・難例・設定感度](../../runs/run-meiji-temporal-detr-detection/RESULTS.md)
+固定Meiji 4camの6 clipで、TAQ-MOTR MixとMeMOTRのPT16全7条件とMeMOTR TRT16は、公式出力と共通 score ≥0.50 の全体 Recall@0.50・@0.75で最良の単フレーム対照に劣後した。共通閾値の標準 decoder R50はTAQ PT16 75.96%、MeMOTR TRT16 21.11%、Co-DINO ViT-L PT16 97.71%。MeMOTRのTRT16化ではR50が同等、R75が0.053 pp劣後した。TAQのQPN −1は標準に対して共通R50が +8.63 pp、遮蔽候補の一部は単フレーム対照に対して保留。配置済みSMPLの部分参照に対する一致度で、学習データ・backboneなどの違いを含む。 [全体・難例・設定感度](../../runs/run-meiji-temporal-detr-detection/RESULTS.md)
 
-交差時の独立boxは共通閾値の標準native trackでTAQ 220/521、MeMOTR 24/521、Co-DINO ViT-Lの単フレーム出力は333/521。trackのID診断は対応済み観測と遷移に限った。代表2区間の6面動画はハッシュ付きで保存した。 [時間診断とID](../../runs/run-meiji-temporal-detr-detection/RESULTS.md#欠測交差id) · [代表区間の記録](../../runs/run-meiji-temporal-detr-detection/pt16/record.json)
+交差時の独立boxは共通閾値の標準native trackでTAQ PT16 220/521、MeMOTR TRT16 25/521、Co-DINO ViT-Lの単フレーム出力は333/521。trackのID診断は対応済み観測と遷移に限った。代表2区間の8面動画はハッシュ付きで保存した。 [時間診断とID](../../runs/run-meiji-temporal-detr-detection/RESULTS.md#欠測交差id) · [代表区間の記録](../../runs/run-meiji-temporal-detr-detection/followup/evidence.json)
 
-速度計測は同一の排他GPU jobで全12条件を完走した。再計測後も外部CPU負荷が続き、Paretoの適格点は0件。本比較のPT16結果から、TAQ・MeMOTRを優先の検出器置換候補には加えない。時系列TRT16の全件、下流の3D再構成、CPU負荷を抑えた速度比較は未確認。 [速度・残件](../../runs/run-meiji-temporal-detr-detection/RESULTS.md#同一-queue-job-の速度とvram) · [既存候補と現状判断](../../summary.md#人物player_detectionperson_trackingplayer_association)
+速度再計測は排他GPU jobの13条件中12条件が外部CPU負荷の新基準に適格だった。MeMOTR TRT16は適格wall P50 68.69 ms、TAQ PT16は87.38 ms。stage wallとCUDA eventの両Paretoで単フレーム対照に劣後し、TAQ・MeMOTRを優先の置換候補に加える根拠は得られなかった。TAQ TRT16はparity不合格、Co-DINO ViT-Lのwallは共有負荷下の参考値。下流の3D再構成は未実施。 [速度・残件](../../runs/run-meiji-temporal-detr-detection/RESULTS.md#同一-queue-job-の速度とvram) · [既存候補と現状判断](../../summary.md#人物player_detectionperson_trackingplayer_association)

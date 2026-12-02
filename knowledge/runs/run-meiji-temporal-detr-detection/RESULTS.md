@@ -1,6 +1,6 @@
-# Meiji 4cam 時系列人物検出の PT16 結果
+# Meiji 4cam 時系列人物検出の比較結果
 
-共通6 clipでは、TAQ-MOTR Mix と MeMOTR の PT16 全7条件が、native decoder と native track の両方で最良の単フレーム対照を全体 Recall@0.50・@0.75 で下回った。TAQ の QPN 設定を変えると共通 score ≥0.50 の decoder Recall@0.50 は 75.96% から 84.59% に改善した。この条件も最良対照の 97.71% を下回った。速度12条件は全件再測定し、外部 CPU 負荷が続いたため Pareto の適格点は0件だった。 [全条件表](pt16/comparison.csv) · [速度の診断](pt16/pareto.json)
+共通6 clipでは、TAQ-MOTR Mix と MeMOTR のPT16全7条件とMeMOTR TRT16が、native decoder と native track の両方で最良の単フレーム対照を全体 Recall@0.50・@0.75 で下回った。両時系列モデルの標準設定は、連続映像の適格な stage wall と CUDA event のどちらの Pareto でも単フレーム対照に劣後した。 [PT16の全条件表](pt16/comparison.csv) · [MeMOTRのbackend比較](followup/accuracy.csv) · [再計測のPareto](followup/pareto.json)
 
 ## 採点条件
 
@@ -10,14 +10,16 @@
 
 保存済み全 query を使った追試では、Recall@0.50 は TAQ 98.26%、MeMOTR 43.47%。TAQでは箱がある参照の低scoreが主な欠測要因で、MeMOTRでは箱の位置とscoreの両方に差があった。媒体・reset・時刻・公式前処理の照合では評価配線の不整合は見つからなかった。 [低 Recall の確認と24系列の結果](RECALL_AUDIT.md)
 
-| PT16 標準 stride 1 と Co-DINO 対照 | 出力 | 公式 R50 / R75 / 小人物 R50 (%) | score ≥0.50 R50 / R75 / 小人物 R50 (%) |
+| 標準 stride 1 と Co-DINO 対照 | 出力 | 公式 R50 / R75 / 小人物 R50 (%) | score ≥0.50 R50 / R75 / 小人物 R50 (%) |
 | --- | --- | ---: | ---: |
 | Co-DINO Swin-L | 単フレーム | 99.04 / 49.00 / 98.78 | 97.51 / 47.80 / 96.31 |
 | Co-DINO ViT-L | 単フレーム | 99.14 / 49.93 / 98.96 | 97.71 / 48.72 / 96.49 |
 | TAQ-MOTR Mix | decoder | 74.89 / 17.10 / 84.38 | 75.96 / 17.46 / 85.66 |
 | TAQ-MOTR Mix | native track | 75.56 / 17.26 / 85.64 | 75.56 / 17.26 / 85.64 |
-| MeMOTR | decoder | 21.08 / 7.59 / 19.50 | 21.08 / 7.59 / 19.50 |
-| MeMOTR | native track | 21.08 / 7.59 / 19.50 | 21.08 / 7.59 / 19.50 |
+| MeMOTR PT16 | decoder | 21.08 / 7.59 / 19.50 | 21.08 / 7.59 / 19.50 |
+| MeMOTR PT16 | native track | 21.08 / 7.59 / 19.50 | 21.08 / 7.59 / 19.50 |
+| MeMOTR TRT16 | decoder | 21.11 / 7.54 / 19.51 | 21.11 / 7.54 / 19.51 |
+| MeMOTR TRT16 | native track | 21.11 / 7.54 / 19.51 | 21.11 / 7.54 / 19.51 |
 
 既存8条件と Co-DINO 2条件から、層と IoU ごとに pooled Recall 最大の対照を固定した。clip × camera × player をペアで10,000回再標本化し、95%区間を判断 `5f3d845b62f4462cbda7d1cee9764733` の順序で判定した。公式出力では7条件の decoder・native track が、両 IoU の全体と全難例層で劣後だった。共通閾値も全体で全条件が劣後だった。難例では TAQ の一部の遮蔽・交差・重なりが保留で、優位・同等は0件だった。 [公式の区間と判定](pt16/bootstrap-official.json) · [共通閾値の区間と判定](pt16/bootstrap-score-ge-0.50.json)
 
@@ -33,6 +35,18 @@
 
 全体 decoder の共通閾値で、R50 の95%区間は TAQ [−30.64, −13.99] pp、MeMOTR [−82.20, −70.61] pp。R75 では TAQ [−35.95, −26.94] pp、MeMOTR [−45.96, −36.32] pp だった。TAQ 標準の遮蔽候補 R50 は [−14.21, +24.47] pp で保留。QPN −1 の遮蔽候補 R50 は +17.03 pp、95%区間 [−4.50, +33.06] pp で保留だった。 [共通閾値の区間と判定](pt16/bootstrap-score-ge-0.50.json)
 
+## MeMOTR TRT16 の全件比較
+
+FP32 transformer・memory update のengineで13,656連続フレームを推論し、6,844画像・26,276参照を再採点した。公式閾値と共通閾値、decoderと観測されたnative trackで全体Recallは一致し、R50は5,546/26,276、R75は1,981/26,276だった。PT16に比べ、それぞれ7件増と14件減。matched IoUの中央値は0.7082、R50での欠測率は78.89%。 [同一母集団の採点表](followup/accuracy.csv)
+
+| 比較対象 | 閾値 | 全体 R50 差 [95%区間] (pp) | 全体 R75 差 [95%区間] (pp) |
+| --- | --- | ---: | ---: |
+| 最良単フレーム（Co-DINO ViT-L PT16） | 公式 | −78.04 [−83.58, −72.03]・劣後 | −42.39 [−47.21, −37.58]・劣後 |
+| 最良単フレーム（Co-DINO ViT-L PT16） | 共通 | −76.60 [−82.18, −70.56]・劣後 | −41.18 [−46.02, −36.38]・劣後 |
+| MeMOTR PT16標準 | 公式・共通 | +0.027 [−0.023, +0.092]・同等 | −0.053 [−0.111, −0.008]・劣後 |
+
+公式・共通ともdecoderとnative trackで同じ判定だった。単フレーム対照には全11層・両IoUで劣後。共通R50の差は小人物 −76.98 pp、交差 −52.50 pp、遮蔽候補 −29.73 pp、高速運動 −68.44 pp。PT16との全体R75差は小さいが、95%区間の上限が0未満なので事前の判定順で劣後となる。小人物R50はPT16と同等、交差R50は +0.67 pp [0.00, +1.67] で保留。 [層別の対照選択とpaired cluster bootstrap全結果](followup/bootstrap.json)
+
 ## 欠測・交差・ID
 
 | 標準条件、共通 score ≥0.50 | 完結／左／右打切り欠測run | 完結run P95 採点点数／初回欠測からhitまで (秒) | 遮蔽復帰 打切り／60、完結 P95 (秒) | 交差 独立box／521 | 統合候補ありの交差点／重複対応 |
@@ -40,18 +54,20 @@
 | Co-DINO ViT-L | 131 / 6 / 9 | 12.0 / 0.400 | 1 / 60、0.177 | 333 | 139 / 0 |
 | TAQ decoder | 209 / 17 / 34 | 29.6 / 0.988 | 15 / 60、0.254 | 220 | 44 / 87 |
 | TAQ native track | 178 / 31 / 35 | 15.2 / 0.506 | 17 / 60、0.197 | 220 | 36 / 84 |
-| MeMOTR decoder・native track | 332 / 112 / 95 | 26.6 / 0.888 | 39 / 60、3.170 | 24 | 340 / 7 |
+| MeMOTR PT16 decoder・native track | 332 / 112 / 95 | 26.6 / 0.888 | 39 / 60、3.170 | 24 | 340 / 7 |
+| MeMOTR TRT16 decoder・native track | 334 / 112 / 95 | 25.8 / 0.861 | 39 / 60、3.170 | 25 | 346 / 7 |
 
 公式出力での独立boxは、Co-DINO ViT-L 497/521、TAQ decoder 157/521、TAQ native track 220/521、MeMOTR両出力 24/521。完結欠測runの復帰P95は順に0.234、0.485、0.506、0.888秒。Co-DINO ViT-Lの重複対応は公式出力で4,729、共通閾値で0だった。 [公式出力と共通閾値の時間診断](pt16/comparison.csv)
 
-欠測runと復帰遅延は適格な採点点で算出し、採点区間の端で打ち切った。遮蔽復帰のP95には完結例を使い、各条件の打切り数を併記した。全条件で native frame ごとの欠測長と物理的な再出現からの遅延は N/A。BBox 残差は疑似BBoxの時間変化を差し引いた。Co-DINO ViT-L と TAQ decoder 両方が対応した 19,440 遷移で、中心残差 P95 は Co-DINO 0.030、TAQ 0.032（疑似BBox高単位）。MeMOTR と Co-DINO の共通 5,136 遷移では Co-DINO 0.027、MeMOTR 0.057。幅・高さの対数比残差と両者共通の分母も保存した。 [全条件の時間診断](pt16/comparison.csv) · [共通遷移での残差](pt16/bootstrap-score-ge-0.50.json)
+欠測runと復帰遅延は適格な採点点で算出し、採点区間の端で打ち切った。遮蔽復帰のP95には完結例を使い、各条件の打切り数を併記した。全条件で native frame ごとの欠測長と物理的な再出現からの遅延は N/A。BBox 残差は疑似BBoxの時間変化を差し引いた。Co-DINO ViT-L と TAQ decoder 両方が対応した 19,440 遷移で、中心残差 P95 は Co-DINO 0.030、TAQ 0.032（疑似BBox高単位）。MeMOTR と Co-DINO の共通 5,136 遷移では Co-DINO 0.027、MeMOTR 0.057。幅・高さの対数比残差と両者共通の分母も保存した。 [PT16の時間診断](pt16/comparison.csv) · [MeMOTRの時間・ID診断](followup/accuracy.csv) · [共通遷移での残差](pt16/bootstrap-score-ge-0.50.json)
 
 | 標準の native track | ID switch／連続対応遷移 | 断片化／ID付き対応間隔 | ID付き対応点 | ID一貫性 |
 | --- | ---: | ---: | ---: | ---: |
 | TAQ-MOTR Mix | 15 / 19,580 | 178 / 19,758 | 19,855 | 99.25% |
-| MeMOTR | 3 / 5,150 | 332 / 5,482 | 5,539 | 90.74% |
+| MeMOTR PT16 | 3 / 5,150 | 332 / 5,482 | 5,539 | 90.74% |
+| MeMOTR TRT16 | 3 / 5,155 | 334 / 5,489 | 5,546 | 90.93% |
 
-ID一貫性の分子は clip・camera・選手ごとに最頻の native ID が付いた対応点数の合計。今回の全7条件で、出力された native track 行は当該フレームの decoder 由来だった。保持・予測・由来不明の行は観測から除く契約で採点した。ID診断は対応済みの点と遷移を分母に使う。 [ID診断と観測の内訳](pt16/comparison.csv) · [由来別の全件件数](pt16/pt16-evidence.json)
+ID一貫性の分子は clip・camera・選手ごとに最頻の native ID が付いた対応点数の合計。実測した全8条件で、出力された native track 行は当該フレームの decoder 由来だった。保持・予測・由来不明の行は観測から除く契約で採点した。ID診断は対応済みの点と遷移を分母に使う。 [ID診断と観測の内訳](pt16/comparison.csv) · [由来別の全件件数](pt16/pt16-evidence.json)
 
 ## 推論時の設定感度
 
@@ -67,37 +83,54 @@ TAQ QPN −1 は標準と比べ、共通 decoder R50 が +8.63 pp [1.77, 15.98] 
 
 ## 同一 queue job の速度とVRAM
 
-RTX 5060 Tiを `--resource all` で予約し、12条件を1プロセスずつ切り替えた。共通の3連続区間で各30 warm-upと100定常フレームを測定した。計測境界は前処理から同期完了までで、時系列モデルは host 側の ID 管理と lifecycle 更新を含む。1論理コア以上の外部CPU使用が2回連続して観測された場合に1回再測定する事前規則を適用した。12条件×2試行の全てで外部CPU負荷が持続した。全2,136サンプルの外部負荷中央値は3.26論理コアで、記録上は `python` が最大だった。プロセス名だけでは個別jobの特定はできない。 [測定手順](README.md#same-job-speed-comparison) · [試行別のログ・receipt と負荷判定](pt16/pareto.json)
+RTX 5060 Tiを `--resource all` で予約し、13条件を正順と逆順で各1巡した。各試行は共通の3連続区間で90 warm-upと300定常フレーム。計測境界は前処理から同期完了までで、時系列モデルではhostのID管理とlifecycleも含む。CUDA eventはlearned frame・memoryまたはTRT engineを計測する。
 
-| 条件 | 定常 wall P50 / P95 (ms/frame) | NVML peak増分 (GiB) | lookahead (source frame) |
-| --- | ---: | ---: | ---: |
-| DINO Swin-L PT16 | 206.91 / 268.63 | 2.35 | 0 |
-| DINO Swin-L TRT16 | 125.78 / 151.84 | 0.96 | 0 |
-| RF-DETR-L PT16 | 65.78 / 106.05 | 0.36 | 0 |
-| RF-DETR-L TRT16 | 39.48 / 78.75 | 0.14 | 0 |
-| ECDet-L O365 PT16 | 90.27 / 140.71 | 0.32 | 0 |
-| ECDet-X O365 PT16 | 83.13 / 132.98 | 0.42 | 0 |
-| RT-DETRv4-L PT16 | 76.69 / 111.13 | 0.33 | 0 |
-| RT-DETRv4-X PT16 | 102.50 / 151.33 | 0.56 | 0 |
-| Co-DINO Swin-L PT16 | 672.37 / 813.61 | 4.56 | 0 |
-| Co-DINO ViT-L PT16 | 1,331.64 / 1,496.92 | 10.05 | 0 |
-| TAQ-MOTR Mix PT16 | 138.37 / 204.04 | 0.78 | 0 |
-| MeMOTR PT16 | 136.64 / 211.78 | 0.87 | 0 |
+新基準（定常区間の外部CPU負荷中央値 ≤2論理コア）では21/26試行・12/13条件が適格だった。旧基準では24試行が負荷あり、2試行はGPUプロセス一覧を取得できず判定不能で、適格0件だった。preflightの待ちは計23分50秒。Co-DINO ViT-Lは正順のpreflightがquiet、逆順が5分でtimeoutし、実測中の外部CPU使用量は順に中央値/P95が3.71/8.01と3.50/7.78コアだった。両巡のwallは共有負荷下の参考値。 [新旧両基準・負荷・各巡の値](followup/timing-passes.csv)
 
-TAQ と MeMOTR のモデル初期化は6.26秒と7.94秒。長系列 028/cam3 の reset 開始から最初の出力までは266.42 msと188.24 ms、デコード込み1,288フレーム全体は191.44秒と181.54秒。先頭30フレーム以降の NVML 増分はサンプリング上両方とも0 bytes、Torch allocated の変化は29,184 bytesと15,872 bytesだった。全件精度7条件の実測 wall は1条件20.4〜70.5分、最大プロセスRSSは2.49 GiB、保存した予測と採点の合計は3.04 GB。 [精度ジョブの実測](pt16/pt16-evidence.json) · [長系列と計測の詳細](pt16/pareto.json)
+| 条件 | 新／旧適格試行数 | Stage wall P50 / P95 (ms/frame) | CUDA event P50 / P95 (ms/frame) | NVML peak増分 (GiB) | 初回のwall P50・参考 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| DINO Swin-L PT16 | 2/2・0/2 | 175.14 / 199.43 | 151.90 / 172.15 | 2.352 | 206.91 |
+| DINO Swin-L TRT16 | 2/2・0/2 | 116.69 / 136.69 | 75.33 / 76.11 | 0.972 | 125.78 |
+| RF-DETR-L PT16 | 1/2・0/2 | 45.85 / 65.29 | 24.52 / 36.48 | 0.359 | 65.78 |
+| RF-DETR-L TRT16 | 2/2・0/2 | 26.34 / 35.23 | 4.30 / 11.10 | 0.139 | 39.48 |
+| ECDet-L O365 PT16 | 2/2・0/2 | 58.04 / 80.18 | 31.55 / 52.44 | 0.318 | 90.27 |
+| ECDet-X O365 PT16 | 2/2・0/2 | 65.24 / 92.04 | 36.72 / 61.84 | 0.422 | 83.13 |
+| RT-DETRv4-L PT16 | 2/2・0/2 | 59.54 / 74.53 | 34.51 / 48.41 | 0.330 | 76.69 |
+| RT-DETRv4-X PT16 | 2/2・0/2 | 65.02 / 87.59 | 40.26 / 60.81 | 0.557 | 102.50 |
+| Co-DINO Swin-L PT16 | 2/2・0/2 | 621.46 / 694.63 | 553.57 / 565.90 | 4.561 | 672.37 |
+| Co-DINO ViT-L PT16 | 0/2・0/2 | 1,217.96 / 1,314.69（共有負荷下） | 1,152.68 / 1,230.51 | 10.047 | 1,331.64 |
+| TAQ-MOTR Mix PT16 | 2/2・0/2 | 87.38 / 114.86 | 60.95 / 82.17 | 0.783 | 138.37 |
+| MeMOTR PT16 | 1/2・0/2 | 95.09 / 112.74 | 82.87 / 100.25 | 0.873 | 136.64 |
+| MeMOTR TRT16 | 1/2・0/2 | 68.69 / 75.51 | 48.10 / 50.25 | 0.535 | — |
+| TAQ-MOTR Mix TRT16 | — | TRT16 parity 不合格（2回の修正後も IoU P05 0.975） | — | — | — |
 
-三つの Recall 指標と連続入力 P50 の Pareto は、事前の負荷基準を満たした点だけを使う。`no_eligible_pairs` のため各 frontier は空。表と図の速度は外部負荷のある診断値で、速度の優劣は保留。固定96画像の計時は全条件表の別列に保存した。比較を成立させるには、ホストのCPU負荷を抑えた時間帯に全条件を同一 queue job で再計測する。 [速度と Recall の診断図](pt16/paired-speed-recall.png) · [Pareto の出力](pt16/pareto.json)
+全測定条件のlookaheadは0。NVMLは両試行の短区間で観測した最大増分。stage wallは適格な試行の定常フレームを、CUDA eventは両試行の定常フレームをプールした。初回値は負荷があった同一動画測定の参照列。固定96画像の速度は引き続きPT16比較表の別列にある。 [条件別の精度・速度・VRAM・試行 receipt](followup/pareto.json) · [初回結果](pt16/pareto.json)
+
+正順から逆順へのP50変化は、ECDet-X O365 PT16でwall +14.47%、CUDA event +21.28%と最大だった（wall 59.71→68.34 ms/frame）。両巡とも新基準を満たし、外部CPU負荷中央値は1.85→1.08コア。他の条件のP50変化はwallで絶対値6%未満、CUDA eventで9%未満。絶対値10%以上のP95変化は、stage wallではECDet-L +12.29%とRT-DETRv4-X −10.61%、CUDA eventではECDet-L +19.72%、ECDet-X +10.30%、RT-DETRv4-L −13.83%、RT-DETRv4-X −14.38%。順序、GPU状態、CPUによる起動タイミングの影響はこの測定では切り分けていない。 [各巡のP50・P95と差](followup/timing-passes.csv)
+
+長系列028/cam3の1,288フレームは、TAQ PT16で106.65〜121.30秒、MeMOTR PT16で128.18〜134.10秒、MeMOTR TRT16で78.31〜80.32秒。モデル初期化は順に5.01〜12.82、7.14〜9.35、12.49〜14.07秒。reset開始から最初の出力は120.14〜135.93、139.88〜170.38、112.43〜118.80 ms。30フレーム目以降のNVML増分は全てサンプリング上0 bytesだった。 [各巡の長系列とメモリ](followup/pareto.json)
+
+### 精度と速度の Pareto
+
+| 速度軸 | 同時に評価した精度軸 | Joint frontier |
+| --- | --- | --- |
+| 適格な stage wall のP50 | 全体 R50・R75、小人物 R50 | RF-DETR-L TRT16、RF-DETR-L PT16、ECDet-X O365 PT16、DINO Swin-L TRT16、DINO Swin-L PT16、Co-DINO Swin-L PT16 |
+| 両試行の CUDA event のP50 | 全体 R50・R75、小人物 R50 | 上記6条件とCo-DINO ViT-L PT16 |
+
+TAQ PT16およびMeMOTR PT16・TRT16の標準設定は両frontierの外にある。RF-DETR-L TRT16は新基準のwall P50が26.34 ms/frameで、3つのRecallも全て上回った。MeMOTRのTRT16化でstage wall P50は95.09から68.69 ms/frame、CUDA event P50は82.87から48.10 ms/frameに下がった。stage wallはbackend間で適格になった巡が異なる。 [3指標別のfrontierとVRAM](followup/pareto.json) · [比較図](followup/paired-repeat-frontiers.png)
 
 ## Overlay と下流評価
 
-004/cam3 の source frame 270–294 と 028/cam3 の629–653を、疑似BBox・Co-DINO ViT-L・両時系列モデルの decoder と native track の6面にした。各25連続フレーム、H.264、1920×1620、1/4速。中心282と641の表示では、コート手前右の選手に Co-DINO がBBoxを出し、両時系列モデルは該当箇所にBBoxを出していなかった。単フレーム予測が保存されていない採点外フレームは画面内にその旨を表示する。映像は worktree の outputs に保存した。 [004 の receipt](pt16/overlay-004-cam3.json) · [028 の receipt](pt16/overlay-028-cam3.json) · [出力先と動画 SHA-256](pt16/record.json)
+004/cam3 の source frame 270–294 と028/cam3 の629–653を、疑似BBox・Co-DINO ViT-L・TAQ PT16・MeMOTR PT16およびTRT16のdecoder／native trackの8面で比較した。各25連続フレーム、H.264、1920×2160、1/4速。中心282・641では、Co-DINOは手前右の選手を検出し、3つの時系列設定は共通閾値を満たすBBoxを出していなかった。単フレーム予測が保存されていない採点外フレームは画面内に表示した。 [004のreceipt](followup/overlay-004-cam3.json) · [028のreceipt](followup/overlay-028-cam3.json) · [動画の保存先とSHA-256](followup/evidence.json)
 
 下流の候補は、同じ pose・選手選別・3D入力の下で、decoder のBBoxを既存 tracker に渡す構成と native track の camera-local ID を使う構成。標準のカメラ間対応には引き続き pose・選手選別・外観特徴が必要。#2636 の停止例への接続と3Dの検証は未実施。 [下流の入出力契約](TENNIS_SCENE.md)
 
 ## 未測定条件と再現
 
-- TAQ は TRT16 parity 不合格（2回の修正後も IoU P05 0.975）。MeMOTR は FP32 transformer を使った最終試行で61フレームの parity に合格した。全件採点と新しい速度測定は別実行で扱う。 [構築・parity の証拠](TRT16.md#precision-only-trial-2)
+- TAQ は TRT16 parity 不合格（2回の修正後も IoU P05 0.975）。MeMOTR は FP32 transformer を使った最終試行で61フレームの parity に合格した。全件採点・速度再計測は完了した。 [構築・parity の証拠](TRT16.md#precision-only-trial-2)
 - Co-DINO TRT16 は「parity不合格・診断点」。DINOv3 7B は「RTX 5060 Ti では実行不能（VRAM超過）」。 [#2702 の結果](../../nodes/player_detection/000012-run-meiji-codetr-dinov3-detection.md)
 - ARUDet、MotionDETR は「公開資産なし・未実測」。 [調査した公開先と確認日](ASSETS.md)
 
-GPU実行は `6227a0b9a5e9028a3792fa9acfd458b8aa106893`、CPU再採点と動画生成は `e8ed73318e3850ca9ac7e7d8d76ab8d77ef1d493`。精度7 job と速度1 job が完了した。CPU再採点は全条件の予測・sidecarを再読込して archive hash と採点結果を照合した。予測、実行ログ、公式重み、映像は元の outputs と共有 queue に保管し、集計・出典・ハッシュを登録した。 [実行手順](README.md#full-pt16-comparison) · [予測・receipt・ログの SHA-256](pt16/pt16-evidence.json) · [集計と動画の SHA-256](pt16/record.json)
+TRT16全件と速度再計測は `bc1ca04bbf7678d91fee76ef695f2eb3ed1d2da7`。全件の raw・track・sidecarをSHA-256で照合し、PT16とTRT16の固定参照への採点をCPUで再現した。 [再計測の実行証拠](followup/evidence.json) · [再現手順](README.md#repeat-evidence-reproduction)
+
+初回PT16のGPU実行は `6227a0b9a5e9028a3792fa9acfd458b8aa106893`、CPU再採点と動画生成は `e8ed73318e3850ca9ac7e7d8d76ab8d77ef1d493`。精度7 job と速度1 job が完了した。CPU再採点は全条件の予測・sidecarを再読込して archive hash と採点結果を照合した。予測、実行ログ、公式重み、映像は元の outputs と共有 queue に保管し、集計・出典・ハッシュを登録した。 [実行手順](README.md#full-pt16-comparison) · [予測・receipt・ログの SHA-256](pt16/pt16-evidence.json) · [集計と動画の SHA-256](pt16/record.json)

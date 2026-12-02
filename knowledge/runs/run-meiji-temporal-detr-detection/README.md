@@ -2,7 +2,7 @@
 
 Compare candidate temporal detectors with the published single-frame controls on the fixed Meiji player reference. All conditions use the same 6,844 scoring images, 26,276 eligible player boxes and native-pixel IoU assignment. The reference uses placed SMPL projections and labels selected players. Recall and geometry diagnostics describe agreement with this partial reference. Precision, AP, standard HOTA and IDF1 are unavailable. [Study scope](https://github.com/Motoki0705/tennis-lab/issues/2707) · [Reference and diagnostics](../../../src/tennis_scene/evaluation/player_pose/README.md)
 
-The measured PT16 study includes seven temporal accuracy conditions, ten single-frame accuracy controls, and twelve same-job timing conditions. [Results and limits](RESULTS.md) · [Receipts and artifact hashes](pt16/record.json)
+The fixed-cohort study covers seven PT16 temporal conditions, one qualified MeMOTR TRT16 condition and ten single-frame accuracy controls. The same-job speed repeat measured thirteen conditions. [Results and limits](RESULTS.md) · [Receipts and artifact hashes](followup/evidence.json)
 
 ## Inputs and decisions
 
@@ -108,7 +108,7 @@ printf -v paired_payload '%q ' "${paired_repeat[@]}"
 
 ### Pareto and crossing review
 
-`pareto.py` uses common score ≥0.50 Recall@0.50, Recall@0.75 and small-person Recall@0.50. It calculates one speed frontier per metric and the joint frontier. Speed is median synchronized wall time per frame across the 300 steady samples of one queue job. The archived continuous-control option produces a smoke result. [Pareto script](pareto.py)
+`pareto.py` uses common score ≥0.50 Recall@0.50, Recall@0.75 and small-person Recall@0.50. It calculates one speed frontier per metric and the joint frontier. The first suite uses median synchronized wall time for 300 steady samples. The repeat pools eligible stage-wall samples and calculates a second frontier from both rounds' CUDA events. Both use one queue job at a time. The archived continuous-control option produces a smoke result. [Pareto script](pareto.py)
 
 ```bash
 .venv/bin/python -B "$run/pareto.py" --baselines "$out/codino-comparison-v1/baselines.json" \
@@ -148,6 +148,37 @@ done
 ```
 
 The published bootstrap files contain the two score-policy objects from the original `bootstrap.json`. The published CSV uses LF line endings. [Original and published SHA-256](pt16/record.json)
+
+### Repeat evidence reproduction
+
+Use the PT16 and follow-up GPU output roots as `production` and `followup`. The latter includes `jobs.json` with the qualified MeMOTR accuracy job ID and the paired speed job ID, both with their `.job` suffixes, plus the GPU execution HEAD. These values and artifact hashes are recorded in the [follow-up evidence](followup/evidence.json). Set `analysis` to a new directory and use the same cohort, source, archived control and queue roots as above.
+
+```bash
+export CUDA_VISIBLE_DEVICES='' MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1 MPLBACKEND=Agg
+.venv/bin/python -B -u "$run/compare_trt16.py" --cohort "$bench/multiview-player-evaluation-v1" \
+  --source "$bench/multiview-v1" --artifacts "$artifacts" --codino "$out/codino-stage1" \
+  --baselines "$out/codino-comparison-v1/baselines.json" --production "$production" \
+  --followup "$followup" --pt16-evidence "$run/pt16/pt16-evidence.json" \
+  --queue "$queue" --output "$analysis/accuracy"
+
+.venv/bin/python -B "$run/pareto.py" --paired-suite "$followup/paired/suite.json" \
+  --baselines "$out/codino-comparison-v1/baselines.json" \
+  --temporal "$production/accuracy/taq-pt16-stride1/accuracy.json" \
+  --temporal "$production/accuracy/memotr-pt16-stride1/accuracy.json" \
+  --temporal "$followup/accuracy/memotr-trt16-stride1/accuracy.json" \
+  --output "$analysis/pareto-repeat.json"
+.venv/bin/python -B "$run/speed_repeat_report.py" --repeat "$analysis/pareto-repeat.json" \
+  --previous "$run/pt16/pareto.json" --output "$analysis/timing"
+
+for clip in 004 028; do
+  .venv/bin/python -B "$run/render_overlay.py" --cohort "$bench/multiview-player-evaluation-v1" \
+    --source "$bench/multiview-v1" --artifacts "$artifacts" --codino "$out/codino-stage1" \
+    --control codino-vit-l/pt16 --clip "$clip" --output "$analysis/overlay/$clip-cam3.mp4" \
+    --sequence "$production/accuracy/taq-pt16-stride1/sequence" \
+    --sequence "$production/accuracy/memotr-pt16-stride1/sequence" \
+    --sequence "$followup/accuracy/memotr-trt16-stride1/sequence"
+done
+```
 
 ## Sequential conditions
 
