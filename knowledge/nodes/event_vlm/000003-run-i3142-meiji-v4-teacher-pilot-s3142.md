@@ -53,7 +53,7 @@ metrics:
   attempt_elapsed_seconds: 44145.75
   active_wall_seconds: 6722.65
 repro:
-  commit: b0ce79195cebac2e677ca2d1fdeae065138a9e51
+  commit: 6ac7fb07a430d5a66df60ae7bdd31096e78693a9
   command: >-
     .venv/bin/python -m src.tasks.event_vlm.teacher verify
     --dataset data/event_vlm/meiji-v4-short-windows-v2
@@ -61,7 +61,8 @@ repro:
     --scope pilot
 artifacts:
   output_dir: data/event_vlm/meiji-v4-teachers-v1/pilot
-  release_manifest_sha256: 9e2fb68c4c152b203bc77a63d7a57e402eadfcafeb2ffc29d1e647d85bb78e40
+  release_manifest_sha256: 499db5885181260a488b9082e2656a9c109e5fc0c99be9db85e43e03107f2c3f
+  completed_attempts_sha256: 6daf1dbe05775e9f736870fdec52f4ec0120c022e5139e9b66c4bb4a6d7b2cea
   report_sha256: c0893e3438a513bcd5103389c0faa1259e4dfd04de4d2e4c7c99801e4a156800
 parents:
 - run-i2733-meiji-event-labels-v4
@@ -138,8 +139,14 @@ pilotの候補層別の裁定率・再生成率、全件時の監査枠、初回
 
 各層のpilotは1〜3候補で、同じ注釈を参照するoracleと上流候補もある。市況や課金額に換算せず、観測できた使用量だけを外挿した。タイムアウト試行の未計測トークン、他campaignとの同時稼働、入力やpromptの変更で試算は動く。19.70時間と29.99時間は稼働率の異なる2条件の試算。
 
-## 次の判断材料
+## pilotで確定した範囲
 
-サービスレットの再サーブはV4 trainの2イベントで500・909フレーム後にあり、候補前2秒・後3秒の裁定入力でも確認できなかった。サーブ再試行を教師の根拠として使うには、共有入力または判定契約を見直す必要がある。FP 2件ではプレーヤーの歩行だけで `no_event` を推定し、監査が球の折り返しを指摘した。次のprompt比較では対象前後の球の軌道を根拠に要求し、打球の左右やポイント境界が見えない場合は `unresolved` とする条件を明確にする。[窓長の根拠](../../../src/tasks/event_vlm/README.md#最大窓の前後長)
+サービスレットの再サーブはV4 trainの2イベントで500・909フレーム後にあり、候補前2秒・後3秒の裁定入力でも確認できなかった。サーブ再試行を教師の根拠として使うには、共有入力または判定契約を見直す必要がある。FP 2件ではプレーヤーの歩行だけで `no_event` を推定し、監査が球の折り返しを指摘した。球の前後の軌道、打球の左右、ポイント境界を判別できるかどうかが、採用の制約になった。[窓長の根拠](../../../src/tasks/event_vlm/README.md#最大窓の前後長)
 
-現設定を採る場合の並列数は、429がなかった実測値の10を推奨する。全件投入の判断には上の費用と、サービスレット・センターボレーで採用がなかった点を使う。親Issueで全件と共有入力を決める段階のため、研究サマリーの判断は維持する。
+2026-12-02に人間は教師生成を40候補のpilotで終了し、採用22件を版付き教師として確定した。全件費用の外挿はこの判断時の資料として残す。研究サマリーは標準構成についての既存判断を引き継ぐ。[判断の記録](https://github.com/Motoki0705/tennis-lab/issues/3142#issuecomment-7340053817)
+
+## 正式レビュー後の公開層
+
+元の生成・監査をまとめた commit は `b0ce79195cebac2e677ca2d1fdeae065138a9e51`。レビュー後は保存済みの完了イベントと応答を使い、固定窓から描き直したシートと照合してローカルで再構築した。再構築の commit は `d8c893a5e85c1636642affa1a3e69d56879642e5`、公開先での照合は上記の `repro.commit`。
+
+公開層は `event_vlm.teacher_release.v2`。採用22行の生成・監査の試行IDと応答SHA-256、保存済み応答112件を参照できる。検証では40候補・22教師・113試行が一致した。教師本文・試行台帳・集計は旧層とバイト一致し、採否と使用量の実測はここに記載した値を引き継ぐ。旧manifestのSHA-256は `9e2fb68c4c152b203bc77a63d7a57e402eadfcafeb2ffc29d1e647d85bb78e40`。manifestの版と来歴を追加したファイル目録の変更により、再構築後のハッシュは上記の値になった。[正式レビューを反映した実装PR](https://github.com/Motoki0705/tennis-lab/pull/3244)
