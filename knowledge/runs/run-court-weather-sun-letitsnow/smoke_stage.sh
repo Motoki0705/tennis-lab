@@ -60,11 +60,16 @@ case "$stage" in
     effect=${stage#sds-full-}
     full_inputs=${W2_B00_SMOKE_INPUT:?Set the pinned B00 tracks and views directory}
     clip=${W2_B00_LATE_TICK:?Set the measured representative late start tick}
-    if (( clip < 250 )); then printf 'Expected a late B00 tick\n' >&2; exit 2; fi
-    if [[ ! -s "$full_inputs/sds-inputs/views.json" ]]; then
-      printf 'Missing the completed B00 NHT capture cache\n' >&2
-      exit 2
+    if [[ "$clip" != 250 ]]; then printf 'Expected the registered late B00 tick\n' >&2; exit 2; fi
+    receipt_sha=${W2_B00_CAPTURE_RECEIPT_SHA:?Set the receipt SHA emitted by the NHT cache job}
+    export PYTHONPATH="$letitsnow/source:$PWD"
+    export HF_HUB_OFFLINE=1
+    if [[ ${W2_PREFLIGHT:-0} == 1 ]]; then
+      "$letitsnow/venv/bin/python" "$run_dir/verify_sds_inputs.py" "$full_inputs" "$receipt_sha" \
+        --preflight "$effect" "$clip" "$results"
+      exec "$letitsnow/venv/bin/python" "$letitsnow/source/optimize.py" --fixed-weather --help
     fi
+    "$adapter_python" "$run_dir/verify_sds_inputs.py" "$full_inputs" "$receipt_sha"
     command=("$letitsnow/venv/bin/python" "$run_dir/torch_entry.py" "$letitsnow/source/optimize.py"
              --fixed-weather --config "$full_inputs/$effect.json" --bg_path ""
              --tracks "$full_inputs/mpm-$effect" --views "$full_inputs/sds-inputs/views.json"
@@ -104,6 +109,9 @@ case "$stage" in
              --output "$inputs/sds-inputs" --near 0.01 --far 10000000000 --smoke-views 4
              --qa-views "${W2_B00_QA_VIEWS:?Set the frozen view manifest directory}"
              --qa-anchors "${W2_B00_QA_ANCHORS:?Set the frozen QA anchors}")
+    if [[ ${W2_PREFLIGHT:-0} == 1 ]]; then
+      exec "${command[@]}" --validate-only
+    fi
     ;;
   *) printf 'Unknown smoke stage %s\n' "$stage" >&2; exit 2 ;;
 esac

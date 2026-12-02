@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -7,7 +9,11 @@ import pytest
 from mesh_qa import measure, plane_z
 from prepare_b00_mpm import b00_domain
 from prepare_inputs import VIEW_SHA
-from prepare_sds_views import render_executable
+from prepare_sds_views import capture_view, render_executable, validate_render_ids
+from verify_sds_inputs import CACHE_SCHEMA, checked_views
+
+from src.synthetic_data_generation.dataset.court.assets import file_sha256
+from src.synthetic_data_generation.scene_contract import RigidTransform, SceneCamera
 
 
 def test_late_probe_preserves_floor_and_inverts_the_north_axis() -> None:
@@ -48,3 +54,58 @@ def test_mesh_qa_counts_misses_before_computing_paired_depth_statistics() -> Non
 def test_public_nht_command_keeps_path_and_path_lookup_distinct() -> None:
     assert render_executable("nht-render") == "nht-render"
     assert render_executable("/local/bin/nht-render") == Path("/local/bin/nht-render")
+
+
+def test_resized_capture_uses_disjoint_nht_request_id() -> None:
+    pose = np.eye(4)
+    pose[:3, 3] = [0.2, -0.4, 1.0]
+    captured = SceneCamera(
+        "frame_000042",
+        42,
+        16,
+        6,
+        (12.0, 0.0, 6.0, 0.0, 10.0, 1.0, 0.0, 0.0, 1.0),
+        RigidTransform.from_matrix(pose),
+        "/scene/frame_000042.jpg",
+    )
+    request, row = capture_view(captured, 8, 8, 0.01, 10.0)
+
+    validate_render_ids([request], (captured,))
+    with pytest.raises(ValueError, match="collide with observed IDs"):
+        validate_render_ids(
+            [replace(request, camera_id=captured.camera_id)], (captured,)
+        )
+    assert (request.camera_id, row["nht_camera_id"], row["id"]) == (
+        "w2-sds-frame_000042",
+        "w2-sds-frame_000042",
+        "frame_000042",
+    )
+    assert (request.width, request.height, row["support"]) == (8, 3, [0, 2, 8, 5])
+    assert request.intrinsics[:6] == (6.0, 0.0, 2.75, 0.0, 5.0, 0.25)
+    assert row["K"][5] == 2.25
+    np.testing.assert_array_equal(request.camera_to_scene.matrix(), pose)
+
+
+def test_sds_rejects_a_replaced_capture_manifest(tmp_path: Path) -> None:
+    reference = tmp_path / "qa-reference" / "manifest.json"
+    reference.parent.mkdir()
+    reference.write_text('{"rows": []}')
+    views = tmp_path / "views.json"
+    views.write_text('{"views": []}')
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text(
+        json.dumps(
+            {
+                "schema": CACHE_SCHEMA,
+                "capture_view_count": 4,
+                "calibration_view_count": 32,
+                "views_sha256": file_sha256(views),
+                "qa_reference_sha256": file_sha256(reference),
+            }
+        )
+    )
+    producer_sha = file_sha256(receipt)
+    assert checked_views(tmp_path, producer_sha) == views
+    views.write_text('{"views": ["replacement"]}')
+    with pytest.raises(ValueError, match="SHA-256 mismatch.*views.json"):
+        checked_views(tmp_path, producer_sha)

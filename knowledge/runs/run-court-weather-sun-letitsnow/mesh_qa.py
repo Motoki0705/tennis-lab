@@ -13,6 +13,7 @@ import numpy as np
 from adapter import camera_rays, scene_geometry
 from frozen_views import FrozenViews
 from prepare_inputs import SCENE_SHA, VIEW_SHA, read_pin
+from qa_anchors import ANCHOR_SCHEMA
 from qa_metrics import _read_masks
 
 from src.synthetic_data_generation.dataset.court.assets import file_sha256
@@ -83,6 +84,17 @@ def court_reference(
     return floor, net, net_direction
 
 
+def read_qa_anchors(path: Path, ids: list[str]) -> list[dict[str, Any]]:
+    anchors = json.loads(path.read_text())
+    if (
+        anchors["schema"] != ANCHOR_SCHEMA
+        or anchors["view_manifest_sha256"] != VIEW_SHA
+        or [view["base_sample_id"] for view in anchors["views"]] != ids
+    ):
+        raise ValueError("QA masks must cover the same pinned calibration views")
+    return anchors["views"]
+
+
 def qa(args: argparse.Namespace) -> None:
     views = FrozenViews.read(args.inputs, VIEW_SHA)
     rows = views.calibration()
@@ -91,15 +103,13 @@ def qa(args: argparse.Namespace) -> None:
     scale = geometry["nht_scene_units_per_metre"]
     near, far = geometry["near_z"], geometry["far_z"]
     mesh = read_pin(args.mesh, args.mesh_sha256)
-    anchors = json.loads(args.anchors.read_text())
+    anchors = read_qa_anchors(args.anchors, ids)
     refs = json.loads((args.references / "manifest.json").read_text())
     if (
-        anchors["view_manifest_sha256"] != VIEW_SHA
-        or refs["schema"] != "w2_mesh_qa_nht_expected_z_v1"
+        refs["schema"] != "w2_mesh_qa_nht_expected_z_v1"
         or refs["view_manifest_sha256"] != VIEW_SHA
         or refs["scene_manifest_sha256"] != SCENE_SHA
         or (refs["near"], refs["far"]) != (near, far)
-        or [view["base_sample_id"] for view in anchors["views"]] != ids
         or [view["id"] for view in refs["rows"]] != ids
     ):
         raise ValueError("QA references and masks must cover the same pinned 32 views")
@@ -134,9 +144,7 @@ def qa(args: argparse.Namespace) -> None:
             ],
             check=True,
         )
-        for view, anchor, ref in zip(
-            planned, anchors["views"], refs["rows"], strict=True
-        ):
+        for view, anchor, ref in zip(planned, anchors, refs["rows"], strict=True):
             masks = _read_masks(args.anchors.parent, anchor)
             shape = (view["height"], view["width"])
             rays = camera_rays(

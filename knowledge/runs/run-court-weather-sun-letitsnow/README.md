@@ -318,13 +318,32 @@ plane, and against expected Z in fixed net, post and fence ROIs. These checks
 use the 100-iteration diagnostic mesh. The NHT expected Z in these comparisons
 is a reference statistic for QA. [Public NHT depth contract](../../../src/synthetic_data_generation/rendering/nht/README.md)
 
-The NHT CLI adapter now converts a user-supplied absolute executable path to
-`Path`, while the literal command name uses the public PATH-lookup form. The
-full-shape SDS probes use batch CFG, VAE block checkpointing and CPU storage
-for saved autograd activations. This keeps the same frozen weights, dtype,
-input frames and loss while changing tensor residency. The QA summary is
-written after the NHT cache is published, so valid capture inputs stay
-available if the mesh comparison fails.
+The NHT CLI adapter converts a user-supplied absolute executable path to
+`Path`. The literal command name uses the public PATH-lookup form. The
+resized captures use `w2-sds-<observed-id>` for the arbitrary-camera request.
+The capture manifest records the mapping back to the original capture IDs.
+The public client derives expected source and size from the observed scene
+inventory for IDs in that inventory. The first resized capture previously
+reused its observed ID, so the batch was rejected at the `request_source`
+check. The adapter checks every request ID against all 491 observed IDs and
+validates the same CLI arguments in the CPU preflight. The 32 calibration
+requests use their original frozen IDs.
+
+Before submitting a full-shape SDS job, run `smoke_stage.sh` with
+`W2_PREFLIGHT=1`, `W2_B00_LATE_TICK=250`, and `W2_B00_CAPTURE_RECEIPT_SHA`
+from the NHT job's `b00_nht_cache_published` log event. The preflight reads
+the four fixed backgrounds and proxy arrays, the nine late MPM ticks and
+the T5 cache with the actual SDS readers on CPU. The job checks the same
+receipt and its two manifest hashes at launch. The full-shape probes use
+batch CFG, VAE block checkpointing and CPU storage for saved autograd
+activations. The mesh QA summary follows atomic publication of the capture
+cache.
+
+The prior NHT attempt `i2710-w2-b00-nht-qa-v2` occupied 62.213 s and peaked
+at 2.40 GiB total VRAM. The two dependent SDS launches found no cache and
+occupied 1.855 s in the queue before exiting without GPU initialization.
+Total exclusive queue occupancy through those attempts was **1,376.393 s
+(0.38233 GPU hours)**, measured from log creation through queue completion.
 
 Each smoke stage uses an exclusive shared-queue allocation and a process
 deadline of at most 14 minutes. Non-SDS stages use a verified cgroup
