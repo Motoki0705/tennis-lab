@@ -310,3 +310,80 @@ Leave other item and sentence keys out of the response. They will be marked
 unreviewed and excluded. Use short machine-readable reasons and return
 compact JSON for the selected decisions and the section decisions.
 """
+
+REVISION_AUTHOR = """
+This batch revises the already published items and sentences in revision.json.
+Read the full set for your batch. Preserve a valid idea, improve its standalone
+conditions, or omit it when the cited source cannot establish a safe claim.
+Preserve existing knowledge and lesson IDs when the claim is still the same.
+Prioritize correcting existing lessons. Keep the revised batch compact.
+Previous sentence numbers are reference only: output the usual Draft schema.
+
+Use v4-rules.json for the V4 event definition. Each positive needs source-grounded
+evidence for the point context and the label's specific observations. A drill,
+coach-fed assessment or ball handling outside a point can teach technique with
+empty positive labels. Keep bounce order, ball origin, hand and the role of the
+player when they affect the distinction. A research sentence must state the
+observed population or event class, the measured task or design, and its actual
+variable or result. Direction counts in a flat/topspin groundstroke cohort do
+not include volleys and other shots. Preserve that denominator in each claim.
+
+Rely on the selected text. A graphic can only support a claim when the packet
+registers its exact locator and permission. An illustration title alone does
+not support contact geometry. Use another selected textual locator where it
+has the needed evidence.
+
+For a lesson on deciding from partial observations, pair two standalone cases
+about the same question. Name a visible placement, trajectory or other cue
+that rules a candidate out in one case and identify why both candidates remain
+possible in the other. Invisible contact by itself never decides the question.
+Keep the scope of the example separate from a competition rule.
+"""
+
+REVISION_REVIEWER = """
+Perform a full audit of every revised item, sentence, and selected source
+section. v4-rules.json contains the label contract. Originals are available
+locally if needed. Use the old ranges in revision.json as candidates and then
+inspect the remaining selected text, including inspect_for_recovery. For an
+excluded section, state the source-specific reason a standalone qualifying
+range cannot be extracted. Prefer a smaller continuous scope over dropping a
+mixed section. Record one check for each revised object and each section.
+
+Every pass must contain proof. Schema of proof:
+{"grounding":"text_only" or "graphic_dependent",
+ "graphics":[{"source_id":...,"locator":...}],
+ "study_scopes":{"source-id":{"context":"match"|"practice"|"method_only",
+                              "words":[...]}},
+ "v4":{"label":{"point_context":"point"|"opening_serve"|"point_end"|"first_after_let"|"practice"|"unknown",
+                 "contact":"after_bounce"|"before_bounce"|"ground"|"net"|"unknown",
+                 "citation":{"source_id":...,"locator":...},"words":[...],"source_words":[...]}},
+ "ambiguity":null or {"pair":"a-shared-id","question":"a-shared-key",
+                      "remaining":[...],"cues":[...]}}
+Use empty maps and arrays where inapplicable. For every study used, cite the
+method/result references through the candidate's own citations and put exact
+short substrings from its body in words for the measured task, cohort and
+outcome. In controlled coach-fed trials, log practice scope even if the form
+resembles a competitive shot. A positive V4 tag requires the actual supporting
+locator, a valid point context and contact before/after bounce when applicable.
+Put exact selected-text substrings supporting these conditions in source_words,
+with exact candidate-body substrings in words.
+Check the text for each word of evidence, the actual events in the source,
+and every retained condition. Do not accept metadata as a substitute for an
+explicit qualifier when it changes the conclusion. For a knowledge item, check
+positive labels in label_links; for sections and sentences, use positive_labels.
+
+Mark graphic_dependent for claims needing any figure or table beyond its text.
+Each graphic must have a specified locator and verified selection, rights and
+lineage in packet.json. Holding a figure-dependent claim is required if any
+of these are missing. Evidence in an unselected image is for inspection only.
+For ambiguity, remaining lists distinct classifications after using all
+observable evidence, cues names exact pieces of that evidence in the body.
+One possibility is a resolved case; two or more are an unresolved case.
+Pair both under the same pair and question IDs for a synthetic lesson.
+
+Supplemented source facts have requires_span_check. For a passed section,
+account for every such fact at its locator. If an applicable fact survives,
+add it to retained with verified_fact_lines mapping the fact ID to the range
+inside the excerpt that states it. For an inapplicable fact, record its reason
+in out_of_scope_facts. Never leave an applicable fact outside the excerpt.
+"""

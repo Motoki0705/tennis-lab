@@ -21,6 +21,8 @@ from .curation_prompt import (
     FOCUSED_REVIEWER,
     INVENTORY,
     REVIEWER,
+    REVISION_AUTHOR,
+    REVISION_REVIEWER,
     SOURCE_FIRST_AUTHOR,
     SOURCE_FIRST_REVIEWER,
 )
@@ -219,6 +221,28 @@ def make_packets(
             policy["retention_ledger_sha256"] = file_hash(
                 work / "retention-ledger.json"
             )
+            if "revision" in plan:
+                policy["revision_sha256"] = file_hash(work / f"revision-{batch}.json")
+                policy["v4_rules_sha256"] = file_hash(work / "v4-rules.json")
+                for key, source in sources.items():
+                    source["study_constraints"] = plan.get("study_constraints", {}).get(
+                        key, ()
+                    )
+                    graphics = plan.get("approved_graphics", {}).get(key)
+                    if graphics:
+                        raw = collection.sources[key].raw
+                        if raw is None or any(
+                            entry["raw_sha256"] != raw.content_hash
+                            or not entry["permission_evidence"]
+                            or entry["selected_locator"] not in source["sections"]
+                            for entry in graphics.values()
+                        ):
+                            raise ValueError(
+                                f"graphic audit is outside the fixed source selection: {key}"
+                            )
+                        source.update(
+                            raw_sha256=raw.content_hash, approved_graphics=graphics
+                        )
         publish_json(
             path,
             {
@@ -328,8 +352,12 @@ def _worker(
         "inventory": INVENTORY,
         "baseline": BASELINE_RETENTION,
     }[role]
-    if role in {"author", "review"} and "retention_ledger_sha256" in load_json(packet):
+    packet_input = load_json(packet)
+    if role in {"author", "review"} and "retention_ledger_sha256" in packet_input:
         prompt += SOURCE_FIRST_AUTHOR if role == "author" else SOURCE_FIRST_REVIEWER
+    revised = role in {"author", "review"} and "revision_sha256" in packet_input
+    if revised:
+        prompt += REVISION_AUTHOR if role == "author" else REVISION_REVIEWER
     prompt += "\nInput packet: packet.json\n"
     candidate = None
     if role == "review":
@@ -358,7 +386,19 @@ def _worker(
                 write_json_atomic(
                     staged / "excerpts.json", excerpt_options(load_json(packet))
                 )
-        if role == "inventory":
+        if revised:
+            for name, origin, key in (
+                ("revision.json", work / f"revision-{batch}.json", "revision_sha256"),
+                ("v4-rules.json", work / "v4-rules.json", "v4_rules_sha256"),
+            ):
+                if file_hash(origin) != packet_input[key]:
+                    raise ValueError(f"revision input changed: {origin.name}")
+                copyfile(origin, staged / name)
+            if role == "review" and not focused_review:
+                write_json_atomic(
+                    staged / "excerpts.json", excerpt_options(packet_input)
+                )
+        if role == "inventory" or (revised and role == "review"):
             store = CorpusStore(work.parent.name, root=work.parents[2])
             freeze_originals(store, load_json(packet), staged / "originals")
         command = [
@@ -436,8 +476,17 @@ def _check_budget(
     work: Path, reservation: Mapping[str, int] | None = None, *, invocations: int = 0
 ) -> None:
     plan_path = work / "plan.json"
-    revised = plan_path.is_file() and "source_inventory" in load_json(plan_path)
+    plan = load_json(plan_path) if plan_path.is_file() else {}
+    revised = "source_inventory" in plan
     limits = _INVENTORY_LIMITS if revised else _LIMITS
+    configured = plan.get("source_inventory", {}).get("token_limits")
+    if configured is not None:
+        if configured.keys() != limits.keys() or any(
+            type(value) is not int or not 0 < value <= limits[key]
+            for key, value in configured.items()
+        ):
+            raise ValueError("invalid source inventory token limits")
+        limits = configured
     check_token_budget(
         work / "budget-status.json",
         limits,

@@ -7,6 +7,7 @@ from typing import Annotated, Literal, TypeVar
 
 from pydantic import Field, TypeAdapter
 
+from .claim_audit import ClaimProof
 from .schemas import (
     Citation,
     CorpusRecord,
@@ -63,6 +64,7 @@ class ClaimCheck(Finding):
     scope_kind: ClaimScope | None = None
     retained: tuple[NonEmpty, ...] = ()
     required_facts: tuple[Identifier, ...] = ()
+    proof: ClaimProof | None = None
 
 
 class ItemCheck(ClaimCheck):
@@ -76,6 +78,8 @@ class SectionCheck(ClaimCheck):
     lines: tuple[int, int] | None = None
     knowledge_ids: tuple[Identifier, ...] = ()
     positive_labels: tuple[Identifier, ...] | None = None
+    verified_fact_lines: dict[Identifier, tuple[int, int]] = Field(default_factory=dict)
+    out_of_scope_facts: dict[Identifier, NonEmpty] = Field(default_factory=dict)
 
 
 class SentenceCheck(ClaimCheck):

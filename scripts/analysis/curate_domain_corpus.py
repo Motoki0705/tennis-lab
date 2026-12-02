@@ -147,7 +147,16 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "phase",
-        choices=("prepare", "inventory", "pilot", "remaining", "release", "baseline"),
+        choices=(
+            "prepare",
+            "inventory",
+            "pilot",
+            "remaining",
+            "release",
+            "baseline",
+            "revise-author",
+            "revise-review",
+        ),
     )
     parser.add_argument("--plan", required=True, type=Path)
     parser.add_argument("--source-version", required=True)
@@ -155,6 +164,7 @@ def main() -> None:
     parser.add_argument("--collection-manifest-sha256", required=True)
     parser.add_argument("--hub-cache", type=Path)
     parser.add_argument("--baseline-pins", type=Path)
+    parser.add_argument("--revision-evidence", type=Path)
     parser.add_argument("--exclude-unreviewed-batches", action="store_true")
     parser.add_argument("--parallel", type=int, default=3)
     parser.add_argument("--focused-review", type=int, metavar="RESERVED_OUTPUT_TOKENS")
@@ -193,6 +203,21 @@ def main() -> None:
             retry=args.retry,
         )
         return
+    if args.phase in {"revise-author", "revise-review"} and "revision" not in plan:
+        parser.error("revision phases require a pinned prior release")
+    if args.phase == "revise-author":
+        from src.tasks.event_vlm.domain_corpus.curation_revision import prepare_revision
+
+        if args.revision_evidence is None:
+            parser.error(
+                "--revision-evidence is required to fix the prior adjudication"
+            )
+        prepare_revision(
+            store,
+            plan,
+            args.revision_evidence,
+            project / "knowledge/runs/run-i2733-meiji-event-labels-v4/README.md",
+        )
     if "source_inventory" in plan:
         path = work / "retention-ledger.json"
         if (
@@ -201,6 +226,29 @@ def main() -> None:
         ):
             raise ValueError("source inventory ledger changed after it was fixed")
         make_packets(store, collection, plan, ledger=load_json(path))
+    if args.phase in {"revise-author", "revise-review"}:
+        try:
+            run_batches(
+                project,
+                work,
+                list(plan["batches"]),
+                parallel=args.parallel,
+                retry=args.retry,
+                reservations=plan["worker_reservations"],
+                roles=(args.phase.removeprefix("revise-"),),
+            )
+        finally:
+            report = cost_receipts(work)
+            write_json_atomic(work / "worker-costs.json", report)
+            print(
+                json.dumps(
+                    {
+                        "invocations": report["invocation_count"],
+                        **report["token_totals"],
+                    }
+                )
+            )
+        return
     if args.phase == "baseline":
         from src.tasks.event_vlm.domain_corpus.curation_baseline import (
             measure_baseline_retention,

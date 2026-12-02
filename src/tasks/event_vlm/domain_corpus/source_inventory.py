@@ -95,7 +95,7 @@ def excerpt_requirements(
     needed = {
         key
         for key, fact in inventory["facts"].items()
-        if _intersects(lines, fact["trigger"])
+        if fact["trigger"] is not None and _intersects(lines, fact["trigger"])
     }
     for key in needed:
         span = inventory["facts"][key]["explicit"]

@@ -17,6 +17,7 @@ from src.tasks.event_vlm.vlm_inputs.processors import MODEL_SPECS
 from src.tennis_scene.ball_event_labels import EVENT_SUBTYPES_V4
 from src.utils.io import load_json
 
+from .claim_audit import ClaimProof, claim_proof_failure
 from .curation_coverage import eligible_cell_locators, source_floor_report
 from .curation_jobs import (
     cost_receipts,
@@ -27,7 +28,15 @@ from .curation_jobs import (
     read_draft,
     read_review,
 )
-from .curation_records import ClaimCheck, Draft, Finding, Lesson, LessonFormat, Review
+from .curation_records import (
+    ClaimCheck,
+    Draft,
+    Finding,
+    Lesson,
+    LessonFormat,
+    Review,
+    SectionCheck,
+)
 from .curation_scope import (
     attributed_heading,
     claim_scope_failure,
@@ -120,6 +129,7 @@ class ReviewedSentence:
     contrast_labels: tuple[str, ...] = ()
     changed_fact: str | None = None
     parent_source_ids: tuple[str, ...] = ()
+    proof: ClaimProof | None = None
 
 
 @dataclass(frozen=True)
@@ -138,6 +148,7 @@ class ApprovedMaterial:
     attribution_heading: str | None = None
     positive_labels: tuple[str, ...] | None = None
     draft_lesson: Lesson | None = None
+    proof: ClaimProof | None = None
 
     @property
     def reviewed_citations(self) -> tuple[tuple[int, tuple[Citation, ...]], ...]:
@@ -275,6 +286,34 @@ def _known_positive_labels(
     }
 
 
+def _natural_fact_failure(
+    check: SectionCheck,
+    section: Mapping[str, Any],
+    lines: tuple[int, int],
+    needed: set[str],
+) -> str | None:
+    facts = section["inventory"]["facts"]
+    retained = set(check.retained)
+    supplemental = {
+        key for key, value in facts.items() if value.get("requires_span_check")
+    }
+    scoped = set(check.out_of_scope_facts)
+    attested = set(check.verified_fact_lines)
+    if (
+        attested | scoped != supplemental
+        or attested & scoped
+        or attested != retained & supplemental
+    ):
+        return "supplemented_source_fact_not_accounted_for"
+    if not needed <= retained or any(
+        (span := check.verified_fact_lines.get(key, facts[key]["explicit"])) is None
+        or not (span[0] <= span[1] and contains(lines, span))
+        for key in retained
+    ):
+        return "excerpt_fact_not_verified_in_preserved_text"
+    return None
+
+
 def _render_lesson(lesson: Lesson, accepted: list[int]) -> str:
     sentences = [lesson.sentences[index - 1] for index in accepted]
     if lesson.kind == "comparison":
@@ -305,6 +344,7 @@ def apply_review(
 ) -> ReviewedBatch:
     sources = packet["train_sources"]
     source_first = "retention_ledger_sha256" in packet
+    revision = "revision_sha256" in packet
     unqualified = packet.get("unqualified_rule_cells", {})
     sections = {
         (source_id, locator): section
@@ -372,6 +412,19 @@ def apply_review(
                 sport=item.sport,
                 labels=set(item.label_links),
                 has_rule_version=item.rule_version is not None,
+            )
+        if (
+            revision
+            and failure is None
+            and review_item
+            and review_item.status == "pass"
+        ):
+            failure = claim_proof_failure(
+                _item_claim_text(item),
+                review_item.proof,
+                item.citations,
+                set(item.label_links),
+                sources,
             )
         if review_item is None or review_item.status != "pass" or failure:
             exclusions.append(
@@ -447,15 +500,8 @@ def apply_review(
             natural_retained = set(check.retained)
             if reason is None:
                 reason = _inventory_fact_failure(check, citations, sections)
-            if reason is None and (
-                not needed <= natural_retained
-                or any(
-                    (span := section["inventory"]["facts"][key]["explicit"]) is None
-                    or not contains(excerpt_lines, span)
-                    for key in natural_retained
-                )
-            ):
-                reason = "excerpt_fact_not_verified_in_preserved_text"
+            if reason is None:
+                reason = _natural_fact_failure(check, section, excerpt_lines, needed)
             if reason is None and not _known_positive_labels(
                 check.positive_labels, equivalent_items
             ):
@@ -473,6 +519,14 @@ def apply_review(
                         item.rule_version for item in equivalent_items
                     ),
                     natural=True,
+                )
+            if revision and reason is None:
+                reason = claim_proof_failure(
+                    text,
+                    check.proof,
+                    citations,
+                    set(check.positive_labels or ()),
+                    sources,
                 )
         if (
             reason is None
@@ -517,6 +571,7 @@ def apply_review(
                 excerpt_lines=check.lines,
                 attribution_heading=heading,
                 positive_labels=check.positive_labels if source_first else None,
+                proof=check.proof if revision else None,
             )
         )
 
@@ -596,6 +651,10 @@ def apply_review(
                             has_rule_version=any(
                                 item.rule_version for item in linked_by_citation
                             ),
+                        )
+                    if revision and scope_failure is None:
+                        scope_failure = claim_proof_failure(
+                            text, check.proof, sentence.citations, positive, sources
                         )
                 if (
                     scope_failure is None
@@ -678,6 +737,7 @@ def apply_review(
                     sentence.contrast_labels if source_first else (),
                     sentence.changed_fact if source_first else None,
                     tuple(sorted(sentence_parents)),
+                    check.proof if revision else None,
                 )
             )
         if indices and anchor is not None:
@@ -1427,6 +1487,14 @@ def _row_provenance(row: MeasuredRow, origin: Mapping[str, str]) -> dict[str, An
                 changed_fact=line.changed_fact,
                 parent_source_ids=line.parent_source_ids,
             )
+            if line.proof is not None:
+                trace["claim_proof_sha256"] = sha256(
+                    line.proof.model_dump_json().encode()
+                ).hexdigest()
+    if material.proof is not None:
+        result["claim_proof_sha256"] = sha256(
+            material.proof.model_dump_json().encode()
+        ).hexdigest()
     return result
 
 
@@ -1442,43 +1510,95 @@ def _material_citations(material: ApprovedMaterial) -> tuple[Citation, ...]:
     )
 
 
+def _paired_examples(
+    row: ApprovedMaterial, exclusions: list[dict[str, Any]]
+) -> list[tuple[ReviewedSentence, ...]]:
+    pairs: dict[tuple[str, str], list[ReviewedSentence]] = defaultdict(list)
+    groups: list[tuple[ReviewedSentence, ...]] = []
+    for line in row.reviewed_sentences:
+        ambiguity = line.proof.ambiguity if line.proof else None
+        if ambiguity is None:
+            groups.append((line,))
+        else:
+            pairs[ambiguity.pair, ambiguity.question].append(line)
+    for lines in pairs.values():
+        evidence = [
+            ambiguity
+            for line in lines
+            if line.proof and (ambiguity := line.proof.ambiguity) is not None
+        ]
+        if len(evidence) == 2:
+            resolved, unresolved = sorted(
+                evidence, key=lambda item: len(item.remaining)
+            )
+            if (
+                len(resolved.remaining) == 1
+                and set(resolved.remaining) < set(unresolved.remaining)
+                and set(resolved.cues) != set(unresolved.cues)
+                and set(lines[0].citations).intersection(lines[1].citations)
+            ):
+                groups.append(tuple(lines))
+                continue
+        exclusions.extend(
+            {
+                "layer": "synthetic",
+                "lesson_id": row.id,
+                "sentence": line.number,
+                "reason": "missing_supported_observation_contrast",
+            }
+            for line in lines
+        )
+    return groups
+
+
 def select_initial_lessons(
     candidates: Sequence[ApprovedMaterial], exclusions: list[dict[str, Any]]
 ) -> list[ApprovedMaterial]:
     """Count each standalone reviewed example against every knowledge family it uses."""
     ordered = sorted(
-        ((row.id, line) for row in candidates for line in row.reviewed_sentences),
-        key=lambda entry: (entry[1].changed_fact is None, entry[0], entry[1].number),
+        (
+            (row.id, group)
+            for row in candidates
+            for group in _paired_examples(row, exclusions)
+        ),
+        key=lambda entry: (
+            all(line.changed_fact is None for line in entry[1]),
+            entry[0],
+            entry[1][0].number,
+        ),
     )
     counts: Counter[str] = Counter()
-    seen = set()
+    seen: set[str] = set()
     included: dict[str, list[ReviewedSentence]] = defaultdict(list)
-    for row_id, line in ordered:
-        families = set(line.knowledge_ids)
-        if not families or not line.parent_source_ids:
-            raise ValueError(
-                f"reviewed example lacks verified parents: {row_id}/{line.number}"
-            )
+    for row_id, group in ordered:
+        if any(not line.knowledge_ids or not line.parent_source_ids for line in group):
+            raise ValueError(f"reviewed example lacks verified parents: {row_id}")
+        families = Counter(key for line in group for key in set(line.knowledge_ids))
+        digests = {line.text_sha256 for line in group}
         reason = None
-        if line.text_sha256 in seen:
+        if len(digests) != len(group) or digests & seen:
             reason = "repeated_reviewed_example"
-        elif len(counts.keys() | families) > _MAX_INITIAL_FAMILIES:
+        elif len(counts.keys() | families.keys()) > _MAX_INITIAL_FAMILIES:
             reason = "synthetic_parent_family_limit"
-        elif any(counts[key] >= _MAX_INITIAL_EXAMPLES for key in families):
+        elif any(
+            counts[key] + count > _MAX_INITIAL_EXAMPLES
+            for key, count in families.items()
+        ):
             reason = "synthetic_parent_example_limit"
         if reason:
-            exclusions.append(
+            exclusions.extend(
                 {
                     "layer": "synthetic",
                     "lesson_id": row_id,
                     "sentence": line.number,
                     "reason": reason,
                 }
+                for line in group
             )
             continue
         counts.update(families)
-        seen.add(line.text_sha256)
-        included[row_id].append(line)
+        seen.update(digests)
+        included[row_id].extend(group)
 
     result = []
     for material in candidates:
@@ -1557,6 +1677,49 @@ def _legacy_mixtures(
     }
 
 
+def _release_claim_audit(
+    natural: Sequence[MeasuredRow],
+    synthetic: Sequence[MeasuredRow],
+    sources: Mapping[str, SourceRecord],
+) -> dict[str, Any]:
+    """Save individual gate evidence after source, split and evaluation checks."""
+    natural_audits = {}
+    for measured in natural:
+        row = measured.row
+        material = measured.material
+        proof = material.proof
+        source = sources[material.source_ids[0]]
+        if proof is None or source.raw is None or row.split != "train":
+            raise ValueError(f"missing full gate evidence for {row.id}")
+        natural_audits[row.id] = {
+            "content_sha256": row.content_hash,
+            "locator": material.natural_locator,
+            "excerpt_lines": material.excerpt_lines,
+            "source_id": source.id,
+            "raw_sha256": source.raw.content_hash,
+            "gates": {
+                "rights_provenance": "pass",
+                "evaluation_exclusion": "pass",
+                "split": "pass",
+                "sport_edition": "pass",
+                "source_support": "pass",
+                "personal_information": "pass",
+            },
+            "proof": proof.model_dump(mode="json"),
+        }
+    lessons = {}
+    for row in synthetic:
+        proofs = {}
+        for line in row.material.reviewed_sentences:
+            if line.proof is None:
+                raise ValueError(
+                    f"missing revised sentence proof: {row.row.id}/{line.number}"
+                )
+            proofs[str(line.number)] = line.proof.model_dump(mode="json")
+        lessons[row.row.id] = proofs
+    return {"natural": natural_audits, "synthetic": lessons}
+
+
 def publish_release(
     store: CorpusStore,
     batches: Sequence[str],
@@ -1571,7 +1734,9 @@ def publish_release(
     visible = store.registry_dir.parent
     clean_path = visible / "clean-manifest.json"
     clean = load_json(clean_path)
-    source_first = "source_inventory" in load_json(work / "plan.json")
+    plan = load_json(work / "plan.json")
+    source_first = "source_inventory" in plan
+    revision = "revision" in plan
     if allow_missing_reviews and not source_first:
         raise ValueError(
             "releasing with unreviewed exclusions requires a source inventory"
@@ -1738,6 +1903,11 @@ def publish_release(
         inputs["retention-ledger.json"] = ledger_hash
     with exclusive_file(work / "publish.lock"):
         publish_json(work / "exclusions.json", exclusions)
+        if revision:
+            publish_json(
+                work / "claim-audit.json",
+                _release_claim_audit(natural, synthetic, sources),
+            )
         cost_path = visible / "cost-curation.json"
         publish_json(cost_path, cost_receipts(work, verified_ids))
 
@@ -1836,6 +2006,11 @@ def publish_release(
                     "retention-ledger": ledger_hash,
                     "knowledge-manifest": placed[knowledge_path.name],
                     "exclusions": file_hash(work / "exclusions.json"),
+                    **(
+                        {"claim-audit": file_hash(work / "claim-audit.json")}
+                        if revision
+                        else {}
+                    ),
                     **{
                         f"review-{batch}": entry["review_sha256"]
                         for batch, entry in evidence.items()

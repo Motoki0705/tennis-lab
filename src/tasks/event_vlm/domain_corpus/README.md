@@ -90,6 +90,8 @@ releaseは自然文の抜粋と合成の各文を引用節に結び、審査が 
 
 残りの全件審査の予約が上限に収まらない場合は、`remaining --focused-review <出力tokenの見積予約> --parallel 1` で未審査バッチを再開できる。固定台帳に照合できる抜粋候補を示し、全章節と、判別に寄与する知識・教材の一部を審査する。確認対象から外れた知識・文は `unreviewed` で除外する。予約前と終了後に計画の共通上限を照合する。
 
+既存版を再審査する場合は、別の版IDを指定し、計画の `revision` で元のmanifest、独立裁定、V4定義を固定する。`revise-author --revision-evidence <独立裁定の保存先>` が台帳の欠落と元版の採用教材を照合し、`revise-review` が各改稿と選定範囲を点検する。出典の本文と候補の両方からV4のポイント範囲・打球前の接地を示す。図表に依存する場合は選定済みlocator・原文SHA-256・利用根拠の照合が必要。研究本文の調査対象・試験条件と計測範囲、保留を支える観測を確認する。出力した各自然行のゲートと合成文の証拠は非公開の `curation/claim-audit.json` に置く。 [V4の採用条件](../../../../knowledge/runs/run-i2733-meiji-event-labels-v4/README.md)
+
 棚卸しを使う新版は `TrainingRow` と `domain_corpus.training.v2` を使う。Nは全ゲートを通った自然抜粋のshardを参照し、Mは同じ自然shardと合成shardを参照する。合成の各文を独立した例とし、親の知識IDごとに数える。複数の知識IDを結ぶ例は各親系列で1件。初回は30系列まで、各系列は3例まで受け入れ、観測条件を変えた対比例を優先する。4 tokenizerで計数した合成比率は実測値を記録する。 [用途別の受入](DESIGN.md#用途別の受入)
 
 `release-manifest.json` は層別受入の `training-manifest.json` と各版のmanifestをSHA-256で結ぶ。N・Mのmanifestにはshard、採用行・文の出典、保持した条件・例外のID、知識密度を記録する。台帳と参照する全shardを照合して保持率を再計算できる。費用上限で未審査のバッチが残った場合は、`release --exclude-unreviewed-batches` で該当草稿を `unreviewed` として除外する。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
