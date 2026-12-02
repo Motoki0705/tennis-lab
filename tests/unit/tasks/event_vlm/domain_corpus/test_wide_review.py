@@ -10,6 +10,7 @@ from src.tasks.event_vlm.domain_corpus.wide_review import (
     _check_budget,
     _check_judgments,
     _check_packet,
+    _original_fields,
 )
 
 
@@ -65,3 +66,24 @@ def test_audit_budget_is_cumulative_and_charged_before_dispatch() -> None:
         )
     with pytest.raises(ValueError, match="measured=None"):
         _check_budget({"token_totals": measured | {"output_tokens": None}}, reserve)
+
+
+def test_source_edits_preserve_the_original_and_all_inline_qualifiers() -> None:
+    first = (
+        "The test was performed in the competition venue under the study's protocol. "
+    )
+    focus = "ボールを打つ。"
+    rest = " The measured outcome covered every repetition in the recorded study. " * 5
+    text = first + focus + rest
+    original = first + "ボールを[[右手で]]打つ。" + rest + "<ref>source</ref>"
+    assert _original_fields(text, text) == {"original_edits": []}
+    assert _original_fields(text, None) == {"original": None}
+    edits = _original_fields(text, original)["original_edits"]
+    reconstructed = text
+    for edit in reversed(edits):
+        reconstructed = (
+            reconstructed[: edit["start"]]
+            + edit["original"]
+            + reconstructed[edit["end"] :]
+        )
+    assert reconstructed == original

@@ -211,6 +211,9 @@ def score_audit(
             if set(judgments[section]["findings"]) != set(rechecks[section]["findings"])
         )
         disputed = set(disagreements) | set(disputed_findings)
+        candidate_disputes = sorted(
+            disputed & {section for rows in included.values() for section in rows}
+        )
         disagreeing_groups = {
             group
             for cohort in (included, excluded)
@@ -226,8 +229,7 @@ def score_audit(
             and defects == 0
             and risk_checked == len(mandatory)
             and risks == 0
-            and not disagreements
-            and not disputed_findings
+            and not candidate_disputes
         )
         layers[name] = {
             "population": layer["candidate_groups"],
@@ -259,6 +261,7 @@ def score_audit(
             ),
             "recheck_outcome_disagreements": disagreements,
             "recheck_finding_disagreements": disputed_findings,
+            "candidate_disagreements": candidate_disputes,
             "accepted": accepted,
         }
     if all_sections != judgments.keys() or independent_sections != rechecks.keys():
@@ -269,6 +272,65 @@ def score_audit(
         "layers": layers,
         "accepted": all(layers[name]["accepted"] for name in STRATA),
     }
+
+
+def comparison_can_advance(report: Mapping[str, Any], population_sha256: str) -> bool:
+    if (
+        report["stage"] != "comparison"
+        or report["population_sha256"] != population_sha256
+    ):
+        return False
+    layers = (report["layers"][name] for name in STRATA)
+    return all(
+        layer["population"] > 0
+        and layer["sampled"] > 0
+        and layer["determinate"] == layer["sampled"]
+        and not layer["major_groups"]
+        and layer["required_determinate"] == layer["required_groups"]
+        and not layer["required_major_groups"]
+        and not layer["candidate_disagreements"]
+        for layer in layers
+    )
+
+
+def train_yield(
+    population: Mapping[str, Any],
+    draw: Mapping[str, Any],
+    report: Mapping[str, Any],
+    judgments: Mapping[str, Mapping[str, Any]],
+    rechecks: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Distinguish observed passing groups from layer-level acceptance."""
+    candidates: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for row in population["sections"]:
+        if row["disposition"] == "candidate" and row["split"] == "train":
+            layer = f"{row['sport']}.{row['language']}"
+            candidates[layer][row["group_id"]] += row["tokens"]
+    result = {}
+    for name in STRATA:
+        layer = report["layers"][name]
+        pool = candidates[name]
+        checked = draw["layers"][name]["sections"]["candidate"]
+        passed = {
+            group
+            for group, sections in checked.items()
+            if group in pool
+            and all(
+                judgments[section]["outcome"] == "pass"
+                and rechecks.get(section, {}).get("outcome", "pass") == "pass"
+                for section in sections
+            )
+        }
+        total = sum(pool.values())
+        result[name] = {
+            "candidate_train_groups": len(pool),
+            "candidate_train_tokens": total,
+            "observed_pass_train_groups": len(passed),
+            "observed_pass_train_tokens": sum(pool[group] for group in passed),
+            "accepted_train_groups": len(pool) if layer["accepted"] else 0,
+            "accepted_train_tokens": total if layer["accepted"] else 0,
+        }
+    return result
 
 
 def main() -> None:

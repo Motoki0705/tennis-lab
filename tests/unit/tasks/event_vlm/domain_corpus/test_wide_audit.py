@@ -3,8 +3,11 @@ from __future__ import annotations
 import pytest
 
 from src.tasks.event_vlm.domain_corpus.wide_audit import (
+    STRATA,
     audit_draw,
+    comparison_can_advance,
     score_audit,
+    train_yield,
     upper_bound,
 )
 from src.tasks.event_vlm.domain_corpus.wide_pilot import _hold_above_budget
@@ -59,6 +62,32 @@ def test_group_draw_freezes_censuses_and_keeps_every_section() -> None:
     assert len(layer["excluded_sample_groups"]) == 24
     assert len(layer["recheck_groups"]) == 9
     assert draw["layers"]["soft_tennis.ja"]["comparison_groups"] == ["soft-ja"]
+
+
+def test_passing_a_comparison_is_distinct_from_accepting_its_train_rows() -> None:
+    digest = "a" * 64
+    sections = []
+    for layer in STRATA:
+        sport, language = layer.split(".")
+        sections.append(_row(layer, layer, sport=sport, language=language))
+    sections.append(_row("dev-section", "dev-original", split="dev"))
+    judgments = {row["id"]: {"outcome": "pass", "findings": []} for row in sections}
+    for stage in ("comparison", "acceptance"):
+        draw = audit_draw(sections, digest, stage)
+        rechecks = {
+            sid: judgments[sid]
+            for value in draw["layers"].values()
+            for group in value["recheck_groups"]
+            for sid in value["sections"]["candidate"][group]
+        }
+        score = score_audit(draw, judgments, rechecks)
+        evidence = train_yield({"sections": sections}, draw, score, judgments, rechecks)
+        assert comparison_can_advance(score, digest) == (stage == "comparison")
+        assert all(row["observed_pass_train_tokens"] == 11 for row in evidence.values())
+        assert {row["accepted_train_tokens"] for row in evidence.values()} == (
+            {11} if stage == "acceptance" else {0}
+        )
+    assert not comparison_can_advance(score, "b" * 64)
 
 
 def test_audit_counts_one_group_defect_and_reports_interreview_disagreement() -> None:
