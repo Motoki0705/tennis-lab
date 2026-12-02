@@ -1,0 +1,143 @@
+# B00 Let it Snow! weather generation
+
+This run implements derived W2 for the noncommercial research ablation in
+[#2710](https://github.com/Motoki0705/tennis-lab/issues/2710). The rain and fog
+pipelines use the upstream MPM solver and moving neural dynamics with
+CogVideoX-2B Video-SDS. The ground transform comes from the accepted court-000
+alignment. The [scene export](https://github.com/Motoki0705/tennis-lab/pull/3193) and
+[weather generation contract](../run-court-weather-sun-generation/README.md)
+define the inputs and common output layers.
+
+## Verification design
+
+| Contract | Failure | Smallest check |
+| --- | --- | --- |
+| Court-000 origin and y-up axes map to the fixed NHT world, and full K survives letterboxing and raster sampling | Transposed rotation, doubled scale or half-pixel error | Run-local CPU checks of asymmetric points and known pixel centers. Reuse `test_metric_scene_boundary.py::test_captured_and_planned_cameras_round_trip_at_nht_boundary`. GPU static raster smoke checks pixel support and gradients. |
+| Train capture split and exact edited IDs/teachers survive the filesystem boundary | A held-out capture or another sample's RGB is consumed | Small run-local manifest and hash fixtures. Reuse the common frozen view and shard tests. |
+| Track IDs preserve correct previous positions and birth velocity, and collision IDs never enter the visible rain layer | Position matched by row and a newly emitted particle starts at origin | Vendor CPU tests with nonconsecutive IDs. Rain/foam suppression is checked on the collision tick. Paired MPM continuation smoke checks persisted state. |
+| Recurrent physics losses and Video-SDS reach moving parameters for both effects | Invalid gradient, silent GradScaler skip, or missing optimizer schedule and RNG on resume | Small GPU clips, then both effects at 9 frames, 720×480 and representative late ticks. Check actual parameter change and the next update after resuming. |
+| Weather RGB uses the same display-linear, depth-gated composition as W1 | Hidden rain behind a surface contributes or alpha gradients omit transmittance | Use the common `test_composite.py` nodes. GPU fixture has particles in front of and behind a planar proxy and compares opacity gradients to finite differences. |
+
+CPU fixtures are small and target at most a few seconds per case. GPU tests use
+exclusive queue reservations with a 15-minute timeout per smoke job.
+
+## Sources and changes
+
+| Source | Upstream revision | Fork branch and revision | License and changed files |
+| --- | --- | --- | --- |
+| Let it Snow! | `dd02634adf2f6d6a847c1861729f6f221876ec34` | [`tennis-lab-i2710`](https://github.com/Motoki0705/let-it-snow/tree/tennis-lab-i2710), [`a93704bafd8c5c87101862eca61cb1fb8029f7d7`](https://github.com/Motoki0705/let-it-snow/commit/a93704bafd8c5c87101862eca61cb1fb8029f7d7) | MIT at root. Inria noncommercial research and evaluation terms for the bundled rasterizer and `simple-knn`. Taichi Elements upstream MIT. The table below and [vendor.json](vendor.json) list the fork changes. |
+| 2D Gaussian Splatting | `f3e3b9fa67bbd1c75e05167ff37391d8dab2a678` | [`tennis-lab-i2710`](https://github.com/Motoki0705/2d-gaussian-splatting/tree/tennis-lab-i2710), [`80b68359a0cc656c81dcad01cc21785b32511d69`](https://github.com/Motoki0705/2d-gaussian-splatting/commit/80b68359a0cc656c81dcad01cc21785b32511d69) | Inria noncommercial research and evaluation terms. `scene/cameras.py`, `scene/dataset_readers.py`, `utils/camera_utils.py` carry the COLMAP principal point into the renderer and TSDF camera projection. The surfel rasterizer and `simple-knn` use the upstream gitlinks recorded in [vendor.json](vendor.json). |
+| CogVideoX-2B | [`1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01`](https://huggingface.co/zai-org/CogVideoX-2b/tree/1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01) | Z.ai model in the standard Hugging Face cache | Apache-2.0. The model and T5 weights stay frozen. The pinned safetensors total 12.83 GiB. |
+
+| Let it Snow! files | Derived-W2 change and relation to the public implementation |
+| --- | --- |
+| `scene/dataset_readers.py`, `scene/cameras.py`, `utils/camera_utils.py`, `weather_camera.py` | Use full PINHOLE intrinsics. The new camera manifest carries NHT camera-to-world, native size, application rectangle, and clip bounds. The CUDA projection puts integer samples at pixel centers. The SDS raster preserves B00 aspect and principal point within a 720×480 padded clip. |
+| `weather_io.py`, `configs/rain.json`, `effects/{rain_effect,fog_effect,moving_weather,__init__}.py`, `models/gaussian_matrices.py` | Validate nested `appearance` fields and normalize scalar scales to three components. Use the public `GaussianMatrices` network and regularizers for both effects. Join trajectories by ID, reset births to their first observed position with zero initial displacement and detach state between ticks, as in the public optimizer. Compact per-tick active rows avoid allocating recurrent state for all historically emitted particles. The rain prompt omits wetting. Retired IDs stay in the MPM ledger and receive zero visible opacity. The fixed path has no `gm_fallen` branch for either effect. Use `--bg_path ""`. Legacy raw fog is available as a diagnostic. |
+| `simulate.py`, `weather_simulate.py` | Use the public MPM solver and emission defaults with seeded NumPy and Taichi, an explicit CUDA pool and per-tick mmap arrays for active and retired IDs. For the registered domain, derive the floor from court-000 in the tennis-lab adapter and set its grid height to `0.05`. Keep the official rain stopping rule and track IDs. Horizontal fog uses an inside-domain rule because a near-zero vertical displacement is normal for fog. Snapshot particle, plasticity and affine fields, solver time and emission RNG for resumption. |
+| `optimize.py`, `weather_optimize.py`, `weather_state.py`, `guidance/{cogvideox_guidance,fixed_weather}.py` | Run 9 frames at 720×480 and 1,000 optimizer updates, Adam `1e-4` with cosine, guidance `100`, and timestep range `20..980` annealed to upper bound `740`. The absolute update counter fixes the schedule across segments. Save optimizer, scheduler, scaler, RNG and timestep. Use the public BF16 CogVideoX weights and FP16 autocast. Encode T5 on CPU once per prompt and cache the result. Component and sequential transformer offload are exclusive. An optional VAE checkpoint wrapper carries the temporal convolution caches explicitly during recomputation. The bounded raster backward replays each detached recurrent frame against the SDS RGB gradient and the same adaptive physics and appearance losses. |
+| `submodules/diff-gaussian-rasterization/{rasterize_points.*,cuda_rasterizer/{auxiliary.h,forward.*,backward.*,rasterizer.h,rasterizer_impl.cu},diff_gaussian_rasterization/__init__.py}` | Opt-in center camera-Z clipping before the first TSDF proxy hit. The shader accumulates display-linear premultiplied particle RGB and exposes differentiable transmittance for the frozen NHT background. Legacy static rendering retains its previous output tuple. The renderer treats a mesh miss as open in the proxy. Net holes and missing proxy geometry need real-view QA. |
+| `render.py`, `weather_render.py` | Group arbitrary cameras by episode and tick. Roll out state once per tick in order, share it across cameras, and use the learned moving weights across authorized episode seeds with the same appearance prior. A completed SDS checkpoint is required for QA or publication. The inference process imports no CogVideoX. |
+
+The method and fixed SDS settings follow the paper's motion prior and Video-SDS
+sections. Dry-background composition, shared TSDF visibility, moving-only fog
+and dropping the visually fallen particles are derived choices. The 0.004
+solver step is in normalized MPM coordinates. The manifest's weather tick is
+an index into the output, with no physical speed or rainfall claim. [Paper and supplement](https://arxiv.org/html/2504.05296v4#S8.SS1)
+
+## Setup and run boundary
+
+Use the two separate Python 3.11.17 environments. `build_vendor.sh` resolves
+independent hash locks, syncs Torch `2.9.1+cu130` and torchvision `0.24.1+cu130`,
+then builds the pinned CUDA wheels with `CUDA_HOME=/usr/local/cuda-13.0` and
+`TORCH_CUDA_ARCH_LIST=12.0`. The build receipt records commits, compiler and
+Torch versions, lock and wheel SHA-256, and `cuobjdump` native `sm_120` output.
+Diffusers `0.30.3`, Transformers `4.46.3` and Taichi `1.7.4` are requested.
+The worktree's `outputs/.../vendor/letitsnow` and `vendor/2dgs` may be links
+from E: to managed ext4 working directories on D:. Place the source, venv,
+wheel output and extension cache together on D:. The existing project `.venv`
+provides the file-boundary adapter and NHT public client.
+
+```bash
+bash knowledge/runs/run-court-weather-sun-letitsnow/build_vendor.sh letitsnow
+bash knowledge/runs/run-court-weather-sun-letitsnow/build_vendor.sh 2dgs
+```
+
+Download the fixed Hugging Face revision once using `snapshot_download` in the
+standard cache. Subsequent jobs set `HF_HUB_OFFLINE=1`. Use `prepare_inputs.py`
+with the frozen scene manifest, accepted alignment and agreed weather bounds.
+It builds a COLMAP directory whose image entries match the 429 training
+captures. The shared source manifest and 62 held-out captures stay read-only.
+Mesh inputs for MPM and raycast must be in the same NHT world.
+
+`prepare_sds_views.py` pairs the captured train cameras with dry NHT RGB
+rendered through the public CLI and separate mesh raycasts of first-hit Z.
+The padded region is excluded from the weather layer. It belongs to neither
+a calibration nor a training camera from the frozen JPEG pool.
+
+For generated JPEGs, `shard_adapter.py` reads the common W2 request or all 32
+calibration rows. It verifies the selected weather and camera payload against
+the frozen manifest, uses common `composite_weather` on the verified A0 RGB,
+and passes the resulting JPEG set to the shared shard publisher. Its settings
+JSON uses `court_fixed_weather_settings_v1` and holds `view_manifest_sha256`,
+`proxy_mesh` as a file pin, `near`, `far`, `opacity_strength` keyed by effect
+then weak/medium, and `episodes` keyed by frozen `clip_id`. Each episode holds
+`effect`, `particle_seed` and a `tracks` directory pinned by its manifest hash.
+The checkpoint inventory uses `court_fixed_weather_checkpoints_v1` and maps
+`effects` to `config` and `checkpoint` file pins. A file pin has `path` and
+`sha256`. A track is simulated with the assigned seed, using the same fixed
+effect configuration as the trained checkpoint.
+
+## Smoke and cost ledger
+
+CPU validation used 9 new cases, 4 existing composition cases and the
+existing metric-scene camera boundary case. All 14 passed in 0.85 seconds.
+The slowest test was the 0.14-second resume check. The actual B00 staging check
+verified 429 capture image hashes and emitted `images.txt` SHA-256
+`53107dda7119fcd61c66831f5bbc730e7199243a8bc71a92c29b0df8042676cd`.
+Bounds used for this staging check are provisional. The production region and
+weather strength multipliers require the common weather calibration.
+
+GPU consumption recorded so far is 0 GPU hours. CUDA wheels and the model
+cache are being prepared. Each smoke stage uses an exclusive shared-queue
+allocation and a 14-minute process deadline. The wrapper records NVML total
+usage, nvidia-smi snapshots, Torch allocated/reserved, RSS, swap, and wall
+seconds. It applies a Torch allocation limit with one GiB for external
+allocations and watches the 13 GiB WSL boundary. The first stage tests each
+static extension and the independent rain/fog Taichi fixtures. Then each
+small-SDS run executes 3 updates and compares batch and sequential CFG on the
+first update. Full-shape probes require a real B00 NHT RGB/proxy cache and late
+MPM ticks with measured particle counts. [Smoke driver](smoke_stage.sh)
+
+| Stage | GPU hours from the design's hypothetical rates | Required local measurements |
+| --- | --- | --- |
+| Static 3DGS 30k | 0.33–1.00 | seconds/update at warmed/densified shape, peak, PLY and checkpoint bytes |
+| 2DGS 30k and TSDF | 0.58–1.75 | seconds/update and separate mesh time, peak, TSDF and PLY bytes |
+| Rain MPM 500 ticks | 0.03–0.17 | seconds/tick at the live late count, warm compilation, peak and track bytes |
+| Fog MPM 500 ticks | 0.08–0.42 | same measurements at the larger live count |
+| Rain Video-SDS 1,000 updates | 0.83–1.67 | late-clip seconds/update, allocated/reserved and total VRAM, host RSS/swap |
+| Fog Video-SDS 1,000 updates | 0.83–1.67 | late-clip seconds/update, allocated/reserved and total VRAM, host RSS/swap |
+| Rollout and capture-cache preparation | Pending | seconds/episode and capture, peak and cache bytes |
+| Still images, 512 each | 0.10–0.58 | seconds/image and peak at 959×539, JPEG bytes and proxy hit QA |
+
+The hypothetical subtotal is 2.8–7.3 GPU hours before rollout, capture cache,
+smoke and per-episode track preparation. Measurements must establish the
+revised estimate before committing any preparation against the 2.5 GPU-hour
+W2 allocation and the combined 6 GPU-hour allowance. If measured cost fits,
+split static training and MPM at saved checkpoints, run TSDF and RGB cache as
+separate jobs, split Video-SDS at optimizer updates and render the 32 fixed QA
+views. Preparation jobs are limited to roughly one hour each. The four-method
+QA decision gates the 1,024 training renders.
+
+## Run-local CPU tests
+
+Set `I2710_LETITSNOW_SOURCE` to the pinned checkout and run from the repository
+root.
+
+```bash
+export PYTHONPATH=knowledge/runs/run-court-weather-sun-letitsnow:knowledge/runs/run-court-weather-sun-generation:.
+export CUDA_VISIBLE_DEVICES=''
+.venv/bin/python -m pytest -q -n 0 --durations=10 \
+  knowledge/runs/run-court-weather-sun-letitsnow \
+  knowledge/runs/run-court-weather-sun-generation/test_composite.py \
+  tests/unit/synthetic_data_generation/dataset/court/test_metric_scene_boundary.py::test_captured_and_planned_cameras_round_trip_at_nht_boundary
+```
