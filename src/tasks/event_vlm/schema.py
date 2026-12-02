@@ -391,11 +391,10 @@ class Window(Record):
             raise ValueError("Window and candidate identity, views or PTS disagree")
 
 
-class ContactDecision(Record):
+class ContactLabel(Record):
     status: ContactStatus
     kind: Nonempty | None = None
     subtype: Nonempty | None = None
-    rationale: Nonempty
 
     @model_validator(mode="after")
     def check_status(self) -> Self:
@@ -406,6 +405,10 @@ class ContactDecision(Record):
         elif self.kind is not None or self.subtype is not None:
             raise ValueError("Only resolved contacts carry a kind and subtype")
         return self
+
+
+class ContactDecision(ContactLabel):
+    rationale: Nonempty
 
 
 class Observation(Record):
