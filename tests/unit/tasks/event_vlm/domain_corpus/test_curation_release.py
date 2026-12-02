@@ -20,6 +20,7 @@ from src.tasks.event_vlm.domain_corpus.curation_release import (
     choose_mixture,
     reconcile_review,
 )
+from src.tasks.event_vlm.domain_corpus.curation_scope import claim_scope_failure
 from src.tasks.event_vlm.domain_corpus.schemas import (
     Citation,
     KnowledgeItem,
@@ -312,3 +313,140 @@ def test_revised_collection_scope_gates_apply_even_to_passed_review(
     assert [e["reason"] for e in result.exclusions if e["layer"] == "knowledge"] == (
         [] if expected_reason is None else [expected_reason]
     )
+
+
+def test_wrong_pass_cannot_admit_partial_rule_or_jalali_unknown() -> None:
+    partial = Citation(source_id="partial", locator="section:2")
+    jalali = Citation(source_id="jalali", locator="section:2")
+    texts = (
+        "All net-touching tennis serves are replayed.",
+        "In tennis you cannot tell contact if the forehand direction is hidden.",
+    )
+    source = {
+        "sport": "tennis",
+        "language": "en",
+        "held_rule_locators": [],
+        "evidence": {},
+    }
+    packet = {
+        "unqualified_rule_cells": {"tennis": ["service_let"]},
+        "train_sources": {
+            "guide": source
+            | {"sections": {"section:2": {"text": "Reference on contact timing."}}},
+            "partial": source
+            | {
+                "sections": {"section:2": {"text": texts[0]}},
+                "evidence": {
+                    "service_let": {
+                        "locators": ["section:2"],
+                        "rule_qualification": "partial",
+                    }
+                },
+            },
+            "jalali": source
+            | {
+                "sections": {"section:2": {"text": texts[1]}},
+                "scope_limit": {"excluded_label_links": ["unknown"]},
+            },
+        },
+    }
+    item = KnowledgeItem(
+        id="boundary",
+        sport="tennis",
+        language="en",
+        rule_version=None,
+        topic_path=("boundaries", "contact", "visibility"),
+        label_links=("unknown",),
+        definition="The visual evidence may be incomplete.",
+        citations=(_CITE,),
+    )
+    lesson = Lesson(
+        id="chapter-1",
+        kind="chapter",
+        language="en",
+        anchor_id=item.id,
+        sentences=tuple(
+            Sentence(text=text, citations=(citation, _CITE), knowledge_ids=(item.id,))
+            for text, citation in zip(texts, (partial, jalali), strict=True)
+        ),
+    )
+    review = Review(
+        items=(
+            ItemCheck(key="boundary.en", status="pass", reason="supported by guide"),
+        ),
+        sections=tuple(
+            SectionCheck(
+                source_id=c.source_id,
+                locator=c.locator,
+                status="pass",
+                reason="mistaken pass",
+                topic_path=item.topic_path,
+            )
+            for c in (partial, jalali)
+        ),
+        sentences=tuple(
+            SentenceCheck(
+                lesson_id=lesson.id,
+                number=number,
+                status="pass",
+                reason="mistaken pass",
+            )
+            for number in (1, 2)
+        ),
+    )
+    result = apply_review(
+        "rules", packet, Draft(items=(item,), lessons=(lesson,)), review, evidence={}
+    )
+    assert not result.natural
+    assert not result.synthetic
+    for layer in ("natural", "synthetic"):
+        assert {
+            record["reason"]
+            for record in result.exclusions
+            if record["layer"] == layer and record["reason"] != "unreviewed"
+        } == {
+            "claim_lacks_qualified_rule_evidence",
+            "label_beyond_collection_source_scope",
+        }
+
+
+def test_rule_claim_requires_the_cited_edition() -> None:
+    statement = "The service let is replayed."
+    item = KnowledgeItem(
+        id="let",
+        sport="tennis",
+        language="en",
+        rule_version=RuleVersion(organization="Example Federation", edition="2025"),
+        scope="Example Federation standard competition",
+        topic_path=("rules", "serve", "let"),
+        label_links=("service_let",),
+        definition=statement,
+        citations=(_CITE,),
+    )
+    guide = {
+        "sport": "tennis",
+        "publisher": "Example Federation",
+        "edition": "2026",
+        "evidence": {
+            "service_let": {
+                "locators": [_CITE.locator],
+                "rule_qualification": "target_rules",
+            },
+        },
+    }
+    for edition, expected in (
+        ("2026", "rule_version_or_scope_mismatch"),
+        ("2025", None),
+    ):
+        assert (
+            claim_scope_failure(
+                statement,
+                (_CITE,),
+                (item,),
+                rule_topic=True,
+                sport="tennis",
+                sources={_CITE.source_id: guide | {"edition": edition}},
+                unqualified_cells={},
+            )
+            == expected
+        )

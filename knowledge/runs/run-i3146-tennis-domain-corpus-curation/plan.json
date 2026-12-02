@@ -1,7 +1,7 @@
 {
   "source_version": "expanded-3145-v2",
   "selection_sha256": "40126d482f3137d4096cc344f8f91a07adcec2224e175cbd583a93ecb681defe",
-  "version": "curated-3146-v2",
+  "version": "curated-3146-v2-r1",
   "meiji_manifest": "data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4/manifest.json",
   "meiji_gt_dirs": [
     "data/tennis_multiview/processed/meiji_4cam/dataset/videos/video_000/clip_000-068_ball_events",
@@ -116,7 +116,41 @@
       "description": "Restricted to predictions of forehand ball direction from pre-contact evidence in the published temporal masking study, with video end at contact. The authors did not test detection of contact or classification of event kind. This is not evidence for the tennis unknown cell.",
       "excluded_label_links": [
         "unknown"
+      ],
+      "required_terms": [
+        [
+          "forehand",
+          "フォアハンド"
+        ],
+        [
+          "direction",
+          "方向"
+        ],
+        [
+          "before contact",
+          "pre-contact",
+          "prior to contact",
+          "before racket",
+          "before racquet",
+          "接触前"
+        ]
       ]
+    }
+  },
+  "review_predecessor": {
+    "version": "curated-3146-v2",
+    "clean_manifest_sha256": "fd2447d7b2b9f6eeada7ff34d97eda3b85b0ab84214ed8206807b4ac9e49fdd7"
+  },
+  "worker_reservations": {
+    "author": {
+      "input_tokens": 396802,
+      "uncached_input_tokens": 87674,
+      "output_tokens": 36902
+    },
+    "review": {
+      "input_tokens": 826852,
+      "uncached_input_tokens": 100614,
+      "output_tokens": 38126
     }
   }
 }

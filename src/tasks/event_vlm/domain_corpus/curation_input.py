@@ -33,7 +33,7 @@ class Collection:
 
 
 def load_collection(
-    store: CorpusStore, expected_selection: str, expected_manifest: str | None = None
+    store: CorpusStore, expected_selection: str, expected_manifest: str
 ) -> Collection:
     visible = store.registry_dir.parent
     selection_path = visible / "collection-selection.json"
@@ -41,9 +41,11 @@ def load_collection(
         raise ValueError("collection selection does not match the pinned SHA-256")
     manifest_path = visible / "collection-manifest.json"
     manifest_digest = file_hash(manifest_path)
-    if expected_manifest and manifest_digest != expected_manifest:
+    if manifest_digest != expected_manifest:
         raise ValueError("collection manifest does not match the pinned SHA-256")
     manifest = load_json(manifest_path)
+    if manifest["version"] != visible.name:
+        raise ValueError("collection manifest version differs from its directory")
     hashes = {
         name: file_hash(visible / name)
         for name in (
@@ -390,7 +392,10 @@ def prepare_clean(
             sections.extend(
                 (source_id, section) for section in extracted[source_id].sections
             )
-    text_matches = evaluation.text_matches([section.text for _, section in sections])
+    text_matches = evaluation.text_matches(
+        [section.text for _, section in sections],
+        min_exact_chars=32,
+    )
     blocked.update(sections[idx][0] for idx in text_matches)
     assignments = assign_sources(collection, dev_groups, test_groups, blocked)
     confirmed = {
@@ -448,7 +453,9 @@ def prepare_clean(
     }
     if (
         load_collection(
-            collection.store, collection.hashes["collection-selection.json"]
+            collection.store,
+            collection.hashes["collection-selection.json"],
+            collection.hashes["collection-manifest.json"],
         ).hashes
         != collection.hashes
     ):

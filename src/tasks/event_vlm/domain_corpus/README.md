@@ -42,20 +42,30 @@ HTMLは `main` / `[role=main]`、`article`、`body` の順に選ぶ。出版者�
 
 ## 出典付き教材とN版・M版
 
-`scripts.analysis.curate_domain_corpus` は収集manifestと選定のSHA-256、確認した原資料グループ、評価資産の一覧を計画JSONから読む。収集版の原文を照合し、標準抽出を再実行する。OCR済み資料は収集時の原文・正規化本文のSHA-256を照合する。定型行を取り除き、保持した章節とsplitを `clean-manifest.json` に固定してから、trainの章節を領域別に渡す。
+`scripts.analysis.curate_domain_corpus` には収集版名、収集manifestと選定の両SHA-256を渡す。計画JSONの固定値と実ファイルを照合し、欠落や不一致があれば停止する。標準抽出を再実行し、OCR済み資料は収集時の原文・正規化本文のSHA-256を照合する。定型行を取り除き、章節とsplitを `clean-manifest.json` に固定してからtrainの章節を領域別に渡す。
 
 ```bash
-.venv/bin/python -m scripts.analysis.curate_domain_corpus prepare --plan "$CORPUS_PLAN"
-.venv/bin/python -m scripts.analysis.curate_domain_corpus pilot --plan "$CORPUS_PLAN" --hub-cache "$TENNIS_VLM_HUB_CACHE"
-.venv/bin/python -m scripts.analysis.curate_domain_corpus remaining --plan "$CORPUS_PLAN"
-.venv/bin/python -m scripts.analysis.curate_domain_corpus release --plan "$CORPUS_PLAN" --hub-cache "$TENNIS_VLM_HUB_CACHE"
+corpus_input=(
+  --plan "$CORPUS_PLAN"
+  --source-version "$CORPUS_SOURCE_VERSION"
+  --selection-sha256 "$CORPUS_SELECTION_SHA256"
+  --collection-manifest-sha256 "$CORPUS_COLLECTION_SHA256"
+)
+.venv/bin/python -m scripts.analysis.curate_domain_corpus prepare "${corpus_input[@]}"
+.venv/bin/python -m scripts.analysis.curate_domain_corpus pilot "${corpus_input[@]}" --hub-cache "$TENNIS_VLM_HUB_CACHE"
+.venv/bin/python -m scripts.analysis.curate_domain_corpus remaining "${corpus_input[@]}"
+.venv/bin/python -m scripts.analysis.curate_domain_corpus release "${corpus_input[@]}" --hub-cache "$TENNIS_VLM_HUB_CACHE"
 ```
 
-pilotとremainingは共通ランナーで領域ごとに候補を作り、別のセッションで候補文・知識項目・原文の章節を検査する。pilotの除外率と確認済み知識ID当たりの使用量を計測してからremainingを起動する。長時間処理はローカルジョブとして実行できる。実行記録、審査結果、除外一覧と本文は所有者専用の `.private/<version>/` に保存する。
+pilotとremainingは領域ごとに候補を作り、別のセッションで検査する。共通ランナーの `corpus_curation` を含む世代が必要。workerの作業ディレクトリへtrain packetと設計正本を置き、検査役にだけ候補を加える。読み取りをそのディレクトリとCLI・OSの動作に必要な範囲に限定する。Codex CLI 0.172.0の開発版ランナーで、内側の検査用ファイルの読み取りが成功し、外側の読み取りが拒否されることを実測した。この設定は過去の収録済みセッションには遡及しない。 [共通ランナー](../../../../.agents/ops/lib/README.md) · [Codexの権限設定](https://learn.chatgpt.com/docs/permissions)
 
-収集版を差し替える場合は別の出力版で計画を固定する。`pilot_predecessor` を指定すると、旧版で採用済みの候補を新版の章節・台帳・適用範囲に再照合する。参照できなくなった章節と候補は再照合ログに記録する。費用の累計には旧版の試行も含める。
+pilotの除外率と知識ID当たりの使用量を計測してからremainingを起動する。並列起動前に計画JSONの `worker_reservations` を各起動分確保し、終了後に実測の累計で上限を再判定する。生成・検査の使用量には旧版の試行を含め、調整セッションの使用量は別に記録する。長時間処理はローカルジョブを使う。
 
-releaseは固定した候補と審査を再生する。証拠と照合できた知識項目、原文の範囲、合成教材の文を採用する。N版は原文由来のみ。M版はN版の全原資料グループを維持し、Qwen3.5-4B本文tokenで自然文80%・合成20%になる章節のうち、本文tokenが最大の組を選ぶ。両版のshardのSHA-256、出典と採用文の対応、4 tokenizerの本文token数、知識密度と条件・例外の保持率を可視版のmanifestに記録する。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
+収集版を差し替える場合は別の出力版で計画を固定する。`pilot_predecessor` と `review_predecessor` に版とclean manifestのSHA-256を指定すると、旧版の採用判断を固定済みの抽出SHA-256、原資料グループのsplit、現行版の出典と章節に照合する。採用した知識項目・教材文の由来に旧版のclean manifestと生成・審査の実行IDを保存する。照合ログ、審査結果、除外一覧と本文は所有者専用の `.private/<version>/` に保存する。
+
+releaseは自然文の抜粋と合成の各文を引用節に結び、審査が `pass` の場合も競技・規則版・大会や研究の適用範囲を検査する。評価資料のGTと教師説明は8文字以上の完全一致を調べ、dev/testの本文はcleanと同じ言語別のn-gram基準で照合する。引用したtrainの節に由来する一致は許可し、その裏付けのない一致は除外に記録する。
+
+N版は原文由来のみ。M版はN版の全原資料グループを維持し、Qwen3.5-4B本文tokenで自然文80%・合成20%になる章節のうち、本文tokenが最大の組を選ぶ。shardのSHA-256、採用行・文の出典と保持した条件・例外のID、4 tokenizerの本文token数と知識密度をmanifestに記録する。採択前に必要条件・例外の台帳を `curation/retention-ledger.json` に固定する。台帳とshardのSHA-256を照合し、保存したmanifestから保持率を再計算できる。台帳が出典全体を網羅するかは #3149 で標本検査する。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
 
 ## Codex実行の費用記録
 

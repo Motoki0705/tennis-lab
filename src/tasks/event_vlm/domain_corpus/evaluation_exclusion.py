@@ -6,13 +6,15 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from hashlib import file_digest, sha256
 from pathlib import Path
 
 from src.utils.io import load_json, read_jsonl
 
+from .dedup import HoldoutIndex
 from .extract import normalize_text
-from .schemas import SourceRecord
+from .schemas import Language, SourceRecord
 
 _TEXT_FIELDS = {
     "content",
@@ -49,10 +51,14 @@ def _text_values(value: object, *, text_field: bool = False) -> Iterator[str]:
         yield from _sentences(value)
 
 
-def _sentences(text: str) -> Iterator[str]:
+def _normalized(text: str) -> str:
+    return " ".join(normalize_text(text).casefold().split())
+
+
+def _sentences(text: str, min_chars: int = 8) -> Iterator[str]:
     for sentence in _SENTENCES.split(normalize_text(text).casefold()):
         folded = " ".join(sentence.split())
-        if len(folded) >= 32:
+        if len(folded) >= min_chars:
             yield folded
 
 
@@ -81,34 +87,71 @@ class EvaluationIndex:
         normalized = text.lower().replace("%2f", "/")
         return any(clip in normalized for clip in self.clip_ids)
 
-    def text_matches(self, texts: Sequence[str]) -> dict[int, str]:
-        """Return exact/near match classes for candidate passages, without GT text."""
+    @cached_property
+    def _near_index(self) -> tuple[dict[str, set[int]], list[set[str]]]:
         index: dict[str, set[int]] = defaultdict(set)
         expected = [_shingles(text) for text in self.texts]
         for idx, grams in enumerate(expected):
-            for gram in grams:
-                index[gram].add(idx)
+            if len(self.texts[idx]) >= 32:
+                for gram in grams:
+                    index[gram].add(idx)
+        return index, expected
+
+    def text_matches(
+        self,
+        texts: Sequence[str],
+        *,
+        cited_texts: Sequence[Sequence[str]] | None = None,
+        min_exact_chars: int = 8,
+    ) -> dict[int, str]:
+        """Find evaluation text that cannot be traced to the cited source passages."""
+        if cited_texts is not None and len(cited_texts) != len(texts):
+            raise ValueError("supply cited passages for each candidate")
+        index, expected = self._near_index
         matches = {}
         for idx, text in enumerate(texts):
             if self.mentions_clip(text):
                 matches[idx] = "evaluation_clip_id"
                 continue
-            normalized = " ".join(normalize_text(text).casefold().split())
-            if any(value in normalized for value in self.texts):
+            cited = tuple(
+                _normalized(body)
+                for body in (cited_texts[idx] if cited_texts is not None else ())
+            )
+            normalized = _normalized(text)
+            if any(
+                len(value) >= min_exact_chars
+                and value in normalized
+                and all(value not in body for body in cited)
+                for value in self.texts
+            ):
                 matches[idx] = "evaluation_text_exact"
                 continue
-            for sentence in _sentences(text):
+            for sentence in _sentences(text, 32):
                 grams = _shingles(sentence)
                 shared = Counter(
                     expected_id for gram in grams for expected_id in index.get(gram, ())
                 )
                 if any(
                     common / max(len(grams), len(expected[expected_id])) >= _THRESHOLD
+                    and all(self.texts[expected_id] not in body for body in cited)
                     for expected_id, common in shared.items()
                 ):
                     matches[idx] = "evaluation_text_near"
                     break
         return matches
+
+
+@dataclass(frozen=True)
+class TrainingExclusion:
+    evaluation: EvaluationIndex
+    holdout: HoldoutIndex
+
+    def match(
+        self, text: str, language: Language, cited_texts: Sequence[str]
+    ) -> str | None:
+        return self.evaluation.text_matches((text,), cited_texts=(cited_texts,)).get(
+            0
+        ) or self.holdout.unsupported_overlap(text, language, cited_texts)
 
 
 def load_meiji_evaluation(

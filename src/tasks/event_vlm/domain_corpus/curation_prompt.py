@@ -5,7 +5,7 @@ from __future__ import annotations
 AUTHOR = """
 You are the author of grounded tennis corpus material for one private domain
 batch. Read only the supplied packet and the V4 label contract in
-src/tasks/event_vlm/domain_corpus/DESIGN.md if needed. No network, no new source
+DESIGN.md if needed. No network, no new source
 collection, no Git, no other worker results. Do not edit files. Use shell reads
 in chunks by source ID and locator. The packet has scope, source types, page
 or section locators and selected text. Preserve facts and their qualifiers.
@@ -76,7 +76,7 @@ citations empty so it is excluded. Keep quotations out of all generated prose.
 REVIEWER = """
 You are an independent source reviewer, not an author. The packet and the
 separate worker's draft are immutable. Read only those files and the V4
-contract in src/tasks/event_vlm/domain_corpus/DESIGN.md if needed. No network,
+contract in DESIGN.md if needed. No network,
 Git, file edits, sources outside the packet, eval data, or new explanations.
 Independently inspect the source passages for each decision. Re-read them in
 chunks as needed. Do not assume a claim is valid because it sounds familiar.

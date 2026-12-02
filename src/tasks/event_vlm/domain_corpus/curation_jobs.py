@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from shutil import copyfile
+from tempfile import TemporaryDirectory
 from typing import Any, TypeVar
 
 from pydantic import TypeAdapter
@@ -35,11 +37,11 @@ def private_work_dir(store: CorpusStore) -> Path:
     return result
 
 
-def pilot_predecessor(work: Path) -> Path | None:
+def evidence_predecessor(work: Path, purpose: str) -> Path | None:
     plan_path = work / "plan.json"
     if not plan_path.is_file():
         return None
-    reference = load_json(plan_path).get("pilot_predecessor")
+    reference = load_json(plan_path).get(purpose)
     if reference is None:
         return None
     version: str = validate_id(reference["version"])
@@ -49,11 +51,15 @@ def pilot_predecessor(work: Path) -> Path | None:
         or file_hash(root / version / "clean-manifest.json")
         != reference["clean_manifest_sha256"]
     ):
-        raise ValueError("predecessor pilot clean manifest does not match the plan")
+        raise ValueError("predecessor clean manifest does not match the plan")
     predecessor = root / ".private" / version / "curation"
-    if not (predecessor / "pilot-metrics.json").is_file():
-        raise ValueError("predecessor pilot is incomplete")
+    if not predecessor.is_dir():
+        raise ValueError("predecessor evidence is incomplete")
     return predecessor
+
+
+def pilot_predecessor(work: Path) -> Path | None:
+    return evidence_predecessor(work, "pilot_predecessor")
 
 
 def publish_json(path: Path, value: Any) -> None:
@@ -180,6 +186,32 @@ def read_review(path: Path) -> Review:
     return _read_worker_output(path, Review)
 
 
+def _attempts(base: Path, role: str) -> list[Path]:
+    return sorted(path for path in base.glob(f"{role}-*") if path.is_dir())
+
+
+def _completed_attempt(base: Path, role: str, retry: bool) -> Path | None:
+    runs = _attempts(base, role)
+    if not runs:
+        return None
+    previous = runs[-1]
+    if not (previous / "result.json").is_file():
+        raise RuntimeError(f"unterminated corpus worker: {base.name}/{previous.name}")
+    result = load_codex_run_cost(previous / "result.json")
+    if result.result == "completed":
+        try:
+            (read_draft if role == "author" else read_review)(previous / "final.md")
+            return previous
+        except ValueError:
+            if not retry:
+                raise
+    elif not retry:
+        raise RuntimeError(
+            f"previous corpus worker failed: {base.name}/{previous.name}"
+        )
+    return None
+
+
 def _worker(
     project: Path,
     work: Path,
@@ -191,28 +223,15 @@ def _worker(
     base = work / "runs" / batch
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
     read = read_draft if role == "author" else read_review
-    runs = sorted(base.glob(f"{role}-*"))
-    if runs:
-        previous = runs[-1]
-        if not (previous / "result.json").is_file():
-            raise RuntimeError(f"unterminated corpus worker: {batch}/{previous.name}")
-        result = load_codex_run_cost(previous / "result.json")
-        if result.result == "completed":
-            try:
-                read(previous / "final.md")
-                return previous
-            except ValueError:
-                if not retry:
-                    raise
-        elif not retry:
-            raise RuntimeError(
-                f"previous corpus worker failed: {batch}/{previous.name}"
-            )
-    attempt = base / f"{role}-{len(runs) + 1:02d}"
+    previous = _completed_attempt(base, role, retry)
+    if previous is not None:
+        return previous
+    attempt = base / f"{role}-{len(_attempts(base, role)) + 1:02d}"
     packet = work / f"packet-{batch}.json"
     draft_pointer = base / "author.json"
     prompt = AUTHOR if role == "author" else REVIEWER
-    prompt += f"\nInput packet: {packet}\n"
+    prompt += "\nInput packet: packet.json\n"
+    candidate = None
     if role == "review":
         author = load_json(draft_pointer)
         candidate = base / validate_id(author["directory"]) / "final.md"
@@ -221,27 +240,34 @@ def _worker(
             or file_hash(packet) != author["packet_sha256"]
         ):
             raise ValueError(f"review inputs changed: {batch}")
-        prompt += f"Independent worker draft: {candidate}\n"
+        prompt += "Independent worker draft: draft.json\n"
     prompt_path = base / f"{attempt.name}.txt"
     prompt_path.write_text(prompt, encoding="utf-8")
-    command = [
-        str(project / ".agents/ops/lib/agent_exec.sh"),
-        "--role",
-        "implementation",
-        "--mode",
-        "read-only",
-        "--cwd",
-        str(project),
-        "--read-dir",
-        str(work),
-        "--task-id",
-        f"tennis-corpus-{batch}-{role}",
-        "--run-dir",
-        str(attempt),
-        "--prompt-file",
-        str(prompt_path),
-    ]
-    process = subprocess.run(command, capture_output=True, text=True, check=False)
+    with TemporaryDirectory(prefix="input-", dir=base) as directory:
+        staged = Path(directory)
+        copyfile(packet, staged / "packet.json")
+        copyfile(
+            project / "src/tasks/event_vlm/domain_corpus/DESIGN.md",
+            staged / "DESIGN.md",
+        )
+        if candidate is not None:
+            copyfile(candidate, staged / "draft.json")
+        command = [
+            str(project / ".agents/ops/lib/agent_exec.sh"),
+            "--agent",
+            "codex",
+            "--profile",
+            "corpus_curation",
+            "--mode",
+            "read-only",
+            "--cwd",
+            directory,
+            "--run-dir",
+            str(attempt),
+            "--prompt-file",
+            str(prompt_path),
+        ]
+        process = subprocess.run(command, capture_output=True, text=True, check=False)
     (base / f"{attempt.name}.stdout").write_text(process.stdout, encoding="utf-8")
     (base / f"{attempt.name}.stderr").write_text(process.stderr, encoding="utf-8")
     if process.returncode:
@@ -252,68 +278,129 @@ def _worker(
     return attempt
 
 
+def _work_with_predecessors(work: Path) -> tuple[Path, ...]:
+    return (
+        work,
+        *dict.fromkeys(
+            parent
+            for phase in ("pilot_predecessor", "review_predecessor")
+            if (parent := evidence_predecessor(work, phase)) is not None
+        ),
+    )
+
+
 def cost_receipts(
     work: Path,
     ids: tuple[str, ...] = (),
     batches: Sequence[str] | None = None,
-    *,
-    include_coordination: bool = False,
 ) -> dict[str, Any]:
-    predecessor = pilot_predecessor(work)
-    versions = (work, predecessor) if predecessor else (work,)
-    paths: list[Path] = []
-    for version in versions:
-        paths.extend(
-            path
-            for path in version.glob("runs/*/*/result.json")
-            if batches is None or path.parent.parent.name in batches
-        )
-        coordination = version / "coordinator-receipt-paths.json"
-        if include_coordination and coordination.is_file():
-            for value in load_json(coordination):
-                path = Path(value)
-                if path.is_file() and load_json(path)["result"] != "running":
-                    paths.append(path)
-    costs = [load_codex_run_cost(path) for path in paths]
-    report: dict[str, Any] = summarize_codex_cost(costs, ids)
+    paths = [
+        path
+        for version in _work_with_predecessors(work)
+        for path in version.glob("runs/*/*/result.json")
+        if batches is None or path.parent.parent.name in batches
+    ]
+    report: dict[str, Any] = summarize_codex_cost(
+        (load_codex_run_cost(path) for path in paths),
+        ids,
+    )
     return report
 
 
-def _check_budget(work: Path) -> None:
-    used = cost_receipts(work, include_coordination=True)["token_totals"]
-    if any(used[key] is None or used[key] >= limit for key, limit in _LIMITS.items()):
+def coordination_receipts(work: Path) -> dict[str, Any]:
+    paths = set()
+    for version in _work_with_predecessors(work):
+        receipts = version / "coordinator-receipt-paths.json"
+        if receipts.is_file():
+            for value in load_json(receipts):
+                path = Path(value)
+                if path.is_file() and load_json(path)["result"] != "running":
+                    paths.add(path)
+    report: dict[str, Any] = summarize_codex_cost(
+        (load_codex_run_cost(path) for path in paths),
+        (),
+    )
+    return report
+
+
+def _check_budget(
+    work: Path, reservation: Mapping[str, int] | None = None, *, invocations: int = 0
+) -> None:
+    used = cost_receipts(work)["token_totals"]
+    reserved = {key: 0 for key in _LIMITS}
+    if invocations:
+        if (
+            reservation is None
+            or set(reservation) != set(_LIMITS)
+            or any(
+                type(value) is not int or value <= 0 for value in reservation.values()
+            )
+        ):
+            raise ValueError(
+                "positive token reservations are required for every new invocation"
+            )
+        reserved = {key: value * invocations for key, value in reservation.items()}
+    reached = any(
+        used[key] is None or used[key] >= limit or used[key] + reserved[key] > limit
+        for key, limit in _LIMITS.items()
+    )
+    write_json_atomic(
+        work / "budget-status.json",
+        {
+            "status": "limit_reached" if reached else "within_limits",
+            "limits": _LIMITS,
+            "observed": used,
+            "reservation": reserved,
+        },
+    )
+    if reached:
         raise RuntimeError(
-            f"corpus generation budget exhausted or usage missing: {used}"
+            "corpus token limit reached or required usage/reservation unavailable"
         )
 
 
 def run_batches(
-    project: Path, work: Path, batches: list[str], *, parallel: int, retry: bool
+    project: Path,
+    work: Path,
+    batches: list[str],
+    *,
+    parallel: int,
+    retry: bool,
+    reservations: Mapping[str, Mapping[str, int]],
 ) -> None:
     if not 1 <= parallel <= 8:
         raise ValueError("curation parallelism must be between 1 and 8")
     with exclusive_file(work / "jobs.lock"):
         for role in ("author", "review"):
             for start in range(0, len(batches), parallel):
-                _check_budget(work)
                 wave = batches[start : start + parallel]
-                with ThreadPoolExecutor(max_workers=parallel) as pool:
-                    futures = [
-                        pool.submit(_worker, project, work, batch, role, retry=retry)
-                        for batch in wave
-                    ]
-                    for batch, task in zip(wave, futures, strict=True):
-                        attempt = task.result()
-                        base = attempt.parent
-                        packet = work / f"packet-{batch}.json"
-                        pointer = {
-                            "directory": attempt.name,
-                            "sha256": file_hash(attempt / "final.md"),
-                            "packet_sha256": file_hash(packet),
-                        }
-                        if role == "review":
-                            pointer["draft_sha256"] = load_json(base / "author.json")[
-                                "sha256"
-                            ]
-                        publish_json(base / f"{role}.json", pointer)
-                        print(f"{batch}: {role} saved", flush=True)
+                pending = sum(
+                    _completed_attempt(work / "runs" / batch, role, retry) is None
+                    for batch in wave
+                )
+                _check_budget(work, reservations.get(role), invocations=pending)
+                try:
+                    with ThreadPoolExecutor(max_workers=parallel) as pool:
+                        futures = [
+                            pool.submit(
+                                _worker, project, work, batch, role, retry=retry
+                            )
+                            for batch in wave
+                        ]
+                        for batch, task in zip(wave, futures, strict=True):
+                            attempt = task.result()
+                            base = attempt.parent
+                            packet = work / f"packet-{batch}.json"
+                            pointer = {
+                                "directory": attempt.name,
+                                "sha256": file_hash(attempt / "final.md"),
+                                "packet_sha256": file_hash(packet),
+                            }
+                            if role == "review":
+                                pointer["draft_sha256"] = load_json(
+                                    base / "author.json"
+                                )["sha256"]
+                            publish_json(base / f"{role}.json", pointer)
+                            print(f"{batch}: {role} saved", flush=True)
+                finally:
+                    _check_budget(work)

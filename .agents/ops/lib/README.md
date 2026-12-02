@@ -421,11 +421,12 @@ timer・systemd操作やagent起動は含まない。
 
 - プロファイルなし: 完全な役割既定値 → タスクの `--model` / `--effort` の順。
   overrideがあっても不足・不正な既定設定を許容しない。
-- `--profile review` / `ops_report` / `ops_scout` / `issue_judgement` / `memory_autodream` はプロファイルの固定値を使う。
+- `--profile review` / `ops_report` / `ops_scout` / `issue_judgement` / `memory_autodream` / `corpus_curation` はプロファイルの固定値を使う。
   `--model` / `--effort` / `--role` との併用を拒否する。
   reviewだけは下記の専用選択入力を受け付ける。他profileの設定・引数・継続契約は変えない。
   `ops_report` はClaude親、`ops_scout` はCodex調査子、`issue_judgement` はCodex着手判定に対応する。
   `memory_autodream` は一時展開した `main` を読み取り専用で参照して統合計画を返す。
+  `corpus_curation` は固定したコーパス入力ディレクトリを読み取り専用で参照する新規Codexターンを起動する。 [コーパス整備](../../../src/tasks/event_vlm/domain_corpus/README.md#出典付き教材とn版m版)
 - configは隣の `agents.conf`。明示設定は `--config-file FILE`。内容はリテラルな
   `NAME=value` とコメントだけで、shellとして評価しない。環境変数の同名pinは読まない。
   CLI自身のmodel/effort/service tier設定より明示引数を優先し、実効値も別途照合する。

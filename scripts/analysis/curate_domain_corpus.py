@@ -14,6 +14,7 @@ from src.tasks.event_vlm.domain_corpus.curation_input import (
     prepare_clean,
 )
 from src.tasks.event_vlm.domain_corpus.curation_jobs import (
+    coordination_receipts,
     cost_receipts,
     make_packets,
     pilot_predecessor,
@@ -31,14 +32,28 @@ from src.utils.io import load_json, write_json_atomic
 
 
 def _prepare(
-    project: Path, plan_path: Path
+    project: Path,
+    plan_path: Path,
+    *,
+    source_version: str,
+    selection_sha256: str,
+    collection_manifest_sha256: str,
 ) -> tuple[CorpusStore, dict[str, Any], Collection, EvaluationIndex]:
     plan = load_json(plan_path)
+    expected = {
+        "source_version": source_version,
+        "selection_sha256": selection_sha256,
+        "collection_manifest_sha256": collection_manifest_sha256,
+    }
+    if any(plan.get(key) != value for key, value in expected.items()):
+        raise ValueError(
+            "the CLI and plan must pin the same collection version and both SHA-256 values"
+        )
     root = project / "data/tennis_domain_corpus"
     collection = load_collection(
-        CorpusStore(plan["source_version"], root=root),
-        plan["selection_sha256"],
-        plan.get("collection_manifest_sha256"),
+        CorpusStore(source_version, root=root),
+        selection_sha256,
+        collection_manifest_sha256,
     )
     evaluation = load_meiji_evaluation(
         project / plan["meiji_manifest"],
@@ -63,6 +78,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("phase", choices=("prepare", "pilot", "remaining", "release"))
     parser.add_argument("--plan", required=True, type=Path)
+    parser.add_argument("--source-version", required=True)
+    parser.add_argument("--selection-sha256", required=True)
+    parser.add_argument("--collection-manifest-sha256", required=True)
     parser.add_argument("--hub-cache", type=Path)
     parser.add_argument("--parallel", type=int, default=3)
     parser.add_argument(
@@ -71,7 +89,13 @@ def main() -> None:
     args = parser.parse_args()
     os.umask(0o077)
     project = Path.cwd()
-    store, plan, collection, evaluation = _prepare(project, args.plan)
+    store, plan, collection, evaluation = _prepare(
+        project,
+        args.plan,
+        source_version=args.source_version,
+        selection_sha256=args.selection_sha256,
+        collection_manifest_sha256=args.collection_manifest_sha256,
+    )
     work = private_work_dir(store)
     if args.phase == "prepare":
         print(
@@ -115,13 +139,20 @@ def main() -> None:
         else [batch for batch in plan["batches"] if batch not in pilot]
     )
     try:
-        run_batches(project, work, batches, parallel=args.parallel, retry=args.retry)
+        run_batches(
+            project,
+            work,
+            batches,
+            parallel=args.parallel,
+            retry=args.retry,
+            reservations=plan["worker_reservations"],
+        )
     finally:
         report = cost_receipts(work)
         write_json_atomic(work / "worker-costs.json", report)
         write_json_atomic(
-            work / "cost-with-coordination.json",
-            cost_receipts(work, include_coordination=True),
+            work / "cost-coordination.json",
+            coordination_receipts(work),
         )
         print(
             json.dumps(
