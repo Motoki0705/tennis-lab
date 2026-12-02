@@ -7,11 +7,11 @@ B00のA0画像にWeatherEditの雨・霧の粒子を重ねる。W1の対象は�
 | 項目 | 固定値 |
 | --- | --- |
 | 上流 | [`Jumponthemoon/WeatherEdit` `bd7f10e11e58f5292a8d621b276b02c3fecd056c`](https://github.com/Jumponthemoon/WeatherEdit/tree/bd7f10e11e58f5292a8d621b276b02c3fecd056c) |
-| fork | [`Motoki0705/WeatherEdit`](https://github.com/Motoki0705/WeatherEdit) の `tennis-lab-i2710`、[`a1305796a93e06fa31514845c0169fa49dafd3d3`](https://github.com/Motoki0705/WeatherEdit/commit/a1305796a93e06fa31514845c0169fa49dafd3d3) |
+| fork | [`Motoki0705/WeatherEdit`](https://github.com/Motoki0705/WeatherEdit) の `tennis-lab-i2710`、[`3fc81fb78de7528894e6fc508cdd8506afbcbf5e`](https://github.com/Motoki0705/WeatherEdit/commit/3fc81fb78de7528894e6fc508cdd8506afbcbf5e) |
 | ライセンス | ルートはAcademic Public License 1.0、`General_Scene`と同梱rasterizerはInria/MPIIの研究用ライセンス。各本文のパスとSHA-256は [`vendor.json`](vendor.json)。 [非商用研究としての利用承認](https://github.com/Motoki0705/tennis-lab/issues/2710#issuecomment-7330748577) |
 | `General_Scene/court_weather_particles.py` | 公開の `weather_config.json` と `GaussianParticle` の分布・SH0・回転角・速度に、厳格な設定検査、メートル座標、絶対tick、安定した各seedの乱数列を追加 |
 | `General_Scene/court_weather_render.py` | 任意のOpenCV K・pose・near/farを受け、公開のGaussian rasterizerからカメラZで遮蔽されたpremultiplied RGBと透過率を出力。各viewのbinning・GPU・ディスクの計測を記録 |
-| 同梱 `diff-gaussian-rasterization` | `ext.cpp`、`rasterize_points.{cu,h}`、`cuda_rasterizer/{forward.{cu,h},rasterizer.h,rasterizer_impl.cu}` に専用のforward入口。一般の描画入口とbackwardを共有する。独立forkの必要なgitlinkは無く、7ファイルを同じforkで管理 |
+| 同梱 `diff-gaussian-rasterization` | `ext.cpp`、`rasterize_points.{cu,h}`、`cuda_rasterizer/{forward.{cu,h},rasterizer.h,rasterizer_impl.cu}` に専用のforward入口。一般の描画入口とbackwardを共有する。CUDA 13で必要な `<cstdint>` を `cuda_rasterizer/rasterizer_impl.h` に追加。8ファイルを同じforkで管理 |
 
 公開版の乱数分布に対し、scale下限を元の単位で `0.0001`、opacityを `[0,1]` に制限する。元コードのscaleの3層分けは後ろ2つが空sliceになるため、確認した実効分布を採用した。PCG64のstateは `(particle_seed, kind, strength)` から初期化し、絶対 `time_tick` における位置を箱の長さで剰余計算する。落下の折り返しは余剰距離を保持し、視点・shard境界・再試行の順序から独立する。公式の `[+X,+Y,+Z]` はコートの `[+X,-Z,+Y]` に対応し、位置・速度・Gaussianのquaternionに同じ右手系変換を掛ける。
 
@@ -39,6 +39,8 @@ NHTのA0 JPEGを表示sRGBと仮定し、sRGB逆伝達関数で線形作業空�
 
 fork・venv・wheelはext4上の `outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/W1/` に置く。CUDA toolkitは13.0.88、ホストコンパイラはg++ 13.3.0。独立uv環境の対象はPython 3.11、torch `2.9.1+cu130`、torchvision `0.24.1+cu130`。 `build.sh` は `CUDA_VISIBLE_DEVICES=''`、`TORCH_CUDA_ARCH_LIST=12.0` とbuild isolation解除でwheelを作り、CUDAを使わず拡張のロードと `cuobjdump --list-elf` の `sm_120` を検査する。`requirements.lock`、wheel、拡張、`weather_config.json` のSHA-256と環境の版を `build.json` に記録する。
 
+初回のnvccは `rasterizer_impl.h` で `std::uintptr_t`、`uint32_t`、`uint64_t` の宣言が見つからず終了コード2で停止した。宣言元のヘッダを直接includeし、同じuv環境とCUDA toolkitで再ビルドする。
+
 ```bash
 w1=knowledge/runs/run-court-weather-sun-weatheredit
 shared=knowledge/runs/run-court-weather-sun-generation
@@ -48,8 +50,8 @@ vendor_root=$(realpath "$campaign/vendor/W1")
 export PYTHONPATH="$w1:$shared:$vendor_root/WeatherEdit/General_Scene:."
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 .venv/bin/python -m pytest -q -n 0 "$w1" "$shared"
 
-tl parent-local-jobs start --name i2710-w1-wheel -- bash "$w1/build.sh" \
-  "$vendor_root" a1305796a93e06fa31514845c0169fa49dafd3d3
+tl parent-local-jobs start --name i2710-w1-wheel --cpu-slots 2 --memory-mib 6144 \
+  -- bash "$w1/build.sh" "$vendor_root" 3fc81fb78de7528894e6fc508cdd8506afbcbf5e
 ```
 
 GPU作業は共有training queueの`all`を使う。`smoke.py` に `--inputs` のprimaryの凍結フォルダ、`--scene-root data/synthetic_data_generation/scenes/B00`、`--anchors "$campaign/qa-reference"`、`--vendor-root`、`--output` を渡す。小型fixture、密な霧の2視点、残りの候補試行の順に実行する。候補は凍結したkindとstrengthの組ごとに先頭4視点を選び、2設定それぞれを雨8・霧8視点で比較する。既知平面では4視点の非対称Kと前後の粒子、near/far、遮蔽物なしの対照、同じtickの状態hashを検査する。
@@ -65,7 +67,7 @@ GPU作業は共有training queueの`all`を使う。`smoke.py` に `--inputs` �
 
 | 段階 | 状態 | 計測する値 |
 | --- | --- | --- |
-| 独立環境・native wheel | CPUのリソース割当待ち | wheelとlockのSHA-256、CUDA・torch・compiler、native ELF |
+| 独立環境・native wheel | 環境準備済み、CUDA 13のヘッダ修正後に再ビルド中 | wheelとlockのSHA-256、CUDA・torch・compiler、native ELF |
 | 既知平面・4視点、小規模な雨／霧 | GPU実測待ち | 位置誤差、遮蔽、粒子stateのhash、CUDA時間・VRAM |
 | B00の70万粒×2視点と候補校正16視点 | GPU実測待ち | CUDA ms/枚、シーン全体のGPU使用量、torchのalloc/reserved、host RSS、tile overlap、JPEG・生の粒子層のbytes |
 | 正式な32視点QA | 検証済みの共通遮蔽proxy待ち | 交点変位と欠測、マスク別finite・黒穴・クリップ、輝度・ΔE00、距離別の天候強度 |
