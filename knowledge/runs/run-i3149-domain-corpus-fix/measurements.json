@@ -1,0 +1,64 @@
+{
+  "baseline_retention": {
+    "m": {
+      "counts": {
+        "conditions": 208,
+        "exceptions": 78
+      },
+      "matched_reviewed_synthetic_sentences": 26,
+      "synthetic_sentences": 115
+    },
+    "n": {
+      "counts": {
+        "conditions": 202,
+        "exceptions": 78
+      },
+      "matched_reviewed_synthetic_sentences": 0,
+      "synthetic_sentences": 0
+    }
+  },
+  "candidate_decisions": {
+    "knowledge": {
+      "admitted": {
+        "count": 36,
+        "qwen_body_tokens": 9112
+      },
+      "rejected": {
+        "count": 23,
+        "qwen_body_tokens": 5419
+      },
+      "unreviewed": {
+        "count": 9,
+        "qwen_body_tokens": 1861
+      }
+    },
+    "natural": {
+      "admitted": {
+        "count": 45,
+        "qwen_body_tokens": 6897
+      },
+      "held_at_input": {
+        "count": 5,
+        "qwen_body_tokens": 3154
+      },
+      "rejected": {
+        "count": 59,
+        "qwen_body_tokens": 18880
+      }
+    },
+    "synthetic": {
+      "admitted": {
+        "count": 76,
+        "qwen_body_tokens": 3696
+      },
+      "rejected": {
+        "count": 147,
+        "qwen_body_tokens": 7279
+      },
+      "unreviewed": {
+        "count": 45,
+        "qwen_body_tokens": 1995
+      }
+    }
+  }
+}
