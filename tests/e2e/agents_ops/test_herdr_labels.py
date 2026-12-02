@@ -1402,6 +1402,82 @@ def test_parent_summary_command_updates_status_and_display(
     )
 
 
+@pytest.mark.parametrize("entry", ["summary", "scoped-summary", "register", "accept"])
+def test_cli_rejects_private_summary_before_writing(
+    parent_env: ParentEnv, parent_store: Any, entry: str
+) -> None:
+    p, store = parent_env, parent_store
+    private = "/private/summary"
+    command: tuple[str, ...]
+    if entry == "accept":
+        row = {
+            "session": "claude:old-owner",
+            "generation": 1,
+            "status": "handoff_pending",
+            "tasks": {},
+            "reviews": [],
+        }
+        with store.locked():
+            store.parents["o/r#1"] = row
+            store.save()
+            store.migrate()
+        command = ("handoff", "--accept", "--note-file", p.note(), "--summary", private)
+    elif entry == "register":
+        command = ("register", "--summary", private)
+    else:
+        p.cli("register")
+        command = ("summary", "--text", private)
+
+    def snapshot() -> dict[Path, bytes]:
+        paths = [
+            *store.directory.glob("*.json"),
+            *(store.directory / "parents").glob("*.json"),
+            *(store.directory / "sessions").glob("*.json"),
+        ]
+        return {path: path.read_bytes() for path in paths}
+
+    saved, github = snapshot(), p.state()
+    rejected = p.cli(*command, parent=None if entry == "summary" else "1", ok=None)
+    assert rejected.returncode == 2, rejected.stdout + rejected.stderr
+    assert "private" in rejected.stderr
+    assert private not in rejected.stdout + rejected.stderr
+    assert snapshot() == saved
+    assert all(
+        private not in path.read_text() for path in store.directory.rglob("*.json")
+    )
+    assert p.state() == github
+
+
+@pytest.mark.parametrize("legacy_source", ["parent", "session"])
+def test_parent_status_omits_private_legacy_summary(
+    parent_env: ParentEnv, parent_store: Any, legacy_source: str
+) -> None:
+    p, store = parent_env, parent_store
+    p.cli("register")
+    private = "/private/summary"
+    (session_file,) = (store.directory / "sessions").glob("*.json")
+    with store.locked():
+        row = store.parents["o/r#1"]
+        row["display_summary"] = private
+        if legacy_source == "parent":
+            session_file.unlink()
+            row.pop("display_summary_projection")
+        else:
+            saved = json.loads(session_file.read_text())
+            saved["display_summary"] = private
+            store.write_json(session_file, saved)
+        store.save()
+        store.migrate()
+
+    result = p.cli("status")
+    assert private not in result.stdout + result.stderr
+    assert json.loads(result.stdout)["display_summary"] is None
+    assert json.loads(result.stdout)["display_summary_reason"]
+    assert store.read_record("o/r#1")["display_summary"] == private
+    updated = p.cli("summary", "--text", "公開用の要約", parent=None)
+    assert json.loads(updated.stdout)["display_summary"] == "公開用の要約"
+
+
 @pytest.mark.parametrize("status", ["ended", "released", "handoff_pending"])
 def test_ended_or_handoff_clears_only_owned_metadata(
     labels: Labels, status: str

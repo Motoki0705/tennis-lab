@@ -241,6 +241,7 @@ def sync(
     confirm_parent: bool = False,
     bind_native: bool = False,
     refresh_inbox: bool = False,
+    previous_codex_thread: str | None = None,
 ) -> dict[str, Any]:
     if bind_native and (not session_start or session_end):
         raise ValueError("native binding requires a SessionStart event")
@@ -264,12 +265,24 @@ def sync(
         guard.require_agy_tui(caller_tui())
     if session_start or session_end:
         guard.require_native_ancestor()
-    before_switch: Callable[[str], None] | None = None
+    before_switch: Callable[[str | None], None] | None = None
+    receiver_hold: str | None = None
     if bind_native and identity.startswith("codex:"):
         from board.receivers import pause_codex
 
-        def pause_previous_receiver(owner: str) -> None:
-            pause_codex(env, owner)
+        def pause_previous_receiver(owner: str | None) -> None:
+            nonlocal receiver_hold
+            if previous_codex_thread is not None:
+                owner = owner_token(f"codex:{previous_codex_thread}")
+            if owner is not None:
+                if pause_codex(env, owner):
+                    receiver_hold = "receiver_paused"
+            elif clear:
+                # An older TUI supplies only the new ID. Fence routes whose
+                # current pane cannot be proved until they are registered again.
+                confirmed = guard.other_live_owners() | {guard.owner}
+                if pause_codex(env, None, confirmed=confirmed):
+                    receiver_hold = "previous_thread_unverified"
 
         before_switch = pause_previous_receiver
     try:
@@ -288,6 +301,8 @@ def sync(
                 confirm_parent=confirm_parent or bind_native,
                 refresh_inbox=refresh_inbox or session_start,
             )
+            if receiver_hold is not None:
+                result["receiver"] = {"status": "held", "reason": receiver_hold}
             if bind_native:
                 _bind_native(env, identity, client, guard, resume=not clear)
                 if not clear and identity.startswith("codex:"):

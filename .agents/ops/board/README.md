@@ -599,7 +599,8 @@ sessions探索中はownership fenceも解放するため、並行する探索epo
 
 [Codex TUIのライフサイクルcallback](../herdr_labels/README.md#codexのclear通知) は、
 会話切替時にそれまでの経路を保留する。保留中に届いた掲示板通知は `held / recipient_unavailable` に保存する。
-復帰した会話の現在の所属と経路を照合してから、元の冪等キーで保留分を配送する。
+復帰時は受信経路を登録してから、callbackとは別のプロセスセッションで保留分の配送を始める。
+配送は各投稿で現在の所属と経路を再照合し、保存済みの冪等キーを使う。callbackの10秒制限は配送の実行時間にかからない。
 通常の親CLI登録で `receiver.status: held` が返る場合は、
 [Codexの再開時の手順](../herdr_labels/README.md#codexのclear通知)で経路を復元する。
 

@@ -8,7 +8,7 @@ import re
 import shutil
 import stat
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -278,23 +278,52 @@ def end_claude(env: Mapping[str, str]) -> None:
             write(path, {**record, "binding": None, "ended": True})
 
 
-def pause_codex(env: Mapping[str, str], owner: str) -> None:
-    """Only called by the verified TUI for the preceding pane owner."""
-    if re.fullmatch(r"[0-9a-f]{64}", owner) is None:
+def pause_codex(
+    env: Mapping[str, str],
+    owner: str | None,
+    *,
+    confirmed: Collection[str] = (),
+) -> int:
+    """Fence the prior thread, or the unverified routes after a legacy clear."""
+    if owner is not None and re.fullmatch(r"[0-9a-f]{64}", owner) is None:
         raise BoardError("invalid previous terminal owner")
-    with ownership_fence(env), locked(root(env) / "routes.lock"):
-        path = root(env) / f"{owner}.json"
-        record = read(path)
-        if record is None:
-            return
-        identity = record.get("identity")
-        if (
-            not isinstance(identity, str)
-            or not identity.startswith("codex:")
-            or owner_token(identity) != owner
-        ):
-            raise BoardError("previous terminal receiver cannot be verified")
-        write(path, {**record, "binding": None, "paused": True})
+    receiver_root = root(env)
+    changed = 0
+    with ownership_fence(env), locked(receiver_root / "routes.lock"):
+        candidates = (
+            {owner}
+            if owner is not None
+            else {
+                owner_token(row["session"])
+                for row in registry(env).values()
+                if row["status"] == "active" and row["session"].startswith("codex:")
+            }
+        )
+        for token in sorted(candidates.difference(confirmed)):
+            path = receiver_root / f"{token}.json"
+            record = read(path)
+            if record is None:
+                continue
+            identity = record.get("identity")
+            if not isinstance(identity, str) or not identity.startswith("codex:"):
+                if owner is not None:
+                    raise BoardError("previous terminal receiver cannot be verified")
+                continue
+            if owner_token(identity) != token:
+                raise BoardError("previous terminal receiver cannot be verified")
+            if owner is None and record.get("paused") is True:
+                continue
+            write(
+                path,
+                {
+                    **record,
+                    "binding": None,
+                    "paused": True,
+                    "rebind_required": owner is None,
+                },
+            )
+            changed += 1
+    return changed
 
 
 def _rebind_claude(
@@ -403,9 +432,6 @@ def bind_receiver(
         path = root(env) / f"{owner_token(identity)}.json"
         if engine == "codex":
             previous = read(path)
-            paused = bool(previous and previous.get("paused") is True)
-            if paused and not resume_codex:
-                return {"status": "held", "reason": "receiver_paused"}
             # Registration that discovers a broken/ambiguous runtime must not
             # leave an older same-generation route usable by later posts.
             pending = {
@@ -414,20 +440,25 @@ def bind_receiver(
                 "binding": None,
                 "epoch": epoch,
             }
-            if resume_codex and previous is not None:
+            if previous is not None and (
+                resume_codex or previous.get("paused") is True
+            ):
                 if previous.get("identity") != identity:
                     raise BoardError(
                         "previous Codex receiver does not match the resumed thread"
                     )
-                saved_env = previous.get("environment", {})
-                if not isinstance(saved_env, dict) or any(
-                    not isinstance(value, str) for value in saved_env.values()
-                ):
-                    raise BoardError("invalid saved Codex receiver environment")
+                if not resume_codex and not previous.get("rebind_required"):
+                    return {"status": "held", "reason": "receiver_paused"}
                 pending = {**previous, **pending}
-                for key in codex_queue.ENV_KEYS:
-                    if key in saved_env:
-                        env.setdefault(key, saved_env[key])
+                if resume_codex:
+                    saved_env = previous.get("environment", {})
+                    if not isinstance(saved_env, dict) or any(
+                        not isinstance(value, str) for value in saved_env.values()
+                    ):
+                        raise BoardError("invalid saved Codex receiver environment")
+                    for key in codex_queue.ENV_KEYS:
+                        if key in saved_env:
+                            env.setdefault(key, saved_env[key])
             write(path, pending)
         else:
             record = read(path)

@@ -21,15 +21,23 @@ from uuid import UUID
 
 from board.lifecycle import deliver_held
 from parent.state import Store
+from runtime.context import child_command
 
 from herdr_labels.coordination import state_root
 from herdr_labels.service import display_error, sync
 
 
 def main() -> int:
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--deliver-held", action="store_true", help=argparse.SUPPRESS)
+    args = parser.parse_args()
     env = dict(os.environ)
     try:
+        if args.deliver_held:
+            deliveries = deliver_held(env)
+            if any(row["delivery_state"] == "delivery_failed" for row in deliveries):
+                raise ValueError("some held board notices could not be delivered")
+            return 0
         payload = json.load(sys.stdin)
         if (
             not isinstance(payload, dict)
@@ -43,6 +51,17 @@ def main() -> int:
             raise ValueError(
                 "terminal lifecycle requires the attached root thread UUID"
             )
+        clear = payload["event"] == "clear"
+        previous = payload.get("previous_session_id")
+        if previous is not None and (
+            not clear
+            or not isinstance(previous, str)
+            or str(UUID(previous)) != previous
+            or previous == sid
+        ):
+            raise ValueError(
+                "terminal clear requires a distinct prior root thread UUID"
+            )
         if env.get("HERDR_ENV") != "1":
             print(json.dumps({"status": "not_configured", "reason": "outside Herdr"}))
             return 0
@@ -50,12 +69,25 @@ def main() -> int:
         # Inherited IDs may still describe the preceding conversation.
         env["CODEX_SESSION_ID"] = env["CODEX_THREAD_ID"] = sid
         result = sync(
-            env, clear=payload["event"] == "clear", session_start=True, bind_native=True
+            env,
+            clear=clear,
+            session_start=True,
+            bind_native=True,
+            previous_codex_thread=previous,
         )
         if result.get("receiver", {}).get("status") == "bound":
-            deliveries = deliver_held(env)
-            if any(row["delivery_state"] == "delivery_failed" for row in deliveries):
-                raise ValueError("some held board notices could not be delivered")
+            # The TUI can kill the callback's entire process group after ten
+            # seconds. Dispatch revalidates ownership and the current route for
+            # each held row in a separate session, beyond that deadline.
+            child_command("herdr-codex-terminal-clear", "--deliver-held").popen(
+                env=env,
+                cwd="/",
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+            )
+            result["receiver"]["held_delivery"] = "scheduled"
         result.pop("pane", None)
         print(json.dumps(result, ensure_ascii=False))
         return 0

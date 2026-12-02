@@ -344,6 +344,64 @@ def test_main_watch_notifies_on_first_parent_candidates_within_five_minutes(
     ]
 
 
+@pytest.mark.parametrize(
+    ("transition", "reason"),
+    [
+        ("handoff_pending", "target_handoff_pending"),
+        ("released", "target_released"),
+        ("reservation", "target_not_accepted"),
+        ("ambiguous", "candidate_parent_ambiguous"),
+        ("handed_off", None),
+    ],
+)
+def test_main_ci_waits_for_the_matched_parent(
+    watch: Watch, transition: str, reason: str | None
+) -> None:
+    registry = watch.owners()
+    storage = importlib.import_module("board.storage")
+    access = importlib.import_module("board.access")
+    storage.Store(storage.directory(watch.ci.env)).migrate_sessions(
+        access.registry(watch.ci.env), now=watch.now
+    )
+    state = importlib.import_module("parent.state")
+    store = state.Store(registry.parent)
+    with store.locked():
+        first, target = store.parents["o/r#10"], store.parents["o/r#20"]
+        if transition in {"handoff_pending", "released"}:
+            target.update(session=first["session"], status=transition)
+        elif transition == "reservation":
+            target["session"] = "dispatcher-reservation:test-reservation"
+        else:
+            target.update(generation=2, assignment_origin="handoff")
+        if transition == "ambiguous":
+            first["tasks"]["20"] = {"branch": "other-branch"}
+        state.confirm_owner_mode(first, "manual")
+        state.confirm_owner_mode(target, "manual")
+        store.save()
+        store.migrate()
+
+    watch.run(1)
+    watch.run(2, "failure")
+    watch.pull(2, 102, child=20)
+    result = watch.poll(start=True)
+    if reason is not None:
+        assert not watch.bells
+        (pending,) = result["pending_delivery"]
+        assert pending["reason"] == reason
+        with store.locked():
+            first, target = store.parents["o/r#10"], store.parents["o/r#20"]
+            first["tasks"].pop("20", None)
+            target.update(session="codex:fake-owner-two", status="active", generation=3)
+            state.confirm_owner_mode(target, "manual")
+            store.save()
+        assert watch.poll()["pending_delivery"] == []
+    assert [(bell.parent, bell.owner_session) for bell in watch.bells] == [
+        (20, "codex:fake-owner-two")
+    ]
+    assert watch.poll()["pending_delivery"] == []
+    assert len(watch.bells) == 1
+
+
 def test_main_watch_deduplicates_until_the_same_test_passes_on_a_later_sha(
     watch: Watch,
 ) -> None:
@@ -980,6 +1038,10 @@ def test_main_ci_targets_same_session_parents_independently(
         context = notify.agy_notice(watch.ci.env, identity)
         assert "担当親 #10" in context and "担当親 #40" in context
         assert identity.partition(":")[2] not in context
+        with closing(notify.WatchStore(watch.ci.local / "main")) as store:
+            with pytest.raises(ValueError, match="--parent"):
+                notify.acknowledge(watch.ci.env, store, identifier)
+            assert store.rows("agy_receipt") == {}
         assert (
             watch.command("main-ack", "--incident", identifier, "--parent", "10")[
                 "acknowledged"
@@ -990,6 +1052,8 @@ def test_main_ci_targets_same_session_parents_independently(
         assert "担当親 #10" not in context and "担当親 #40" in context
         (pending,) = watch.status()["pending_delivery"]
         assert pending["targets"] == [{"parent": 40, "state": "awaiting_hook"}]
+        assert watch.command("main-ack", "--incident", identifier)["acknowledged"] == 1
+        assert watch.status()["pending_delivery"] == []
 
 
 def test_legacy_main_ci_retry_reconciles_existing_codex_receipt(bells: Bells) -> None:

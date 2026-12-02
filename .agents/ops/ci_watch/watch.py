@@ -292,7 +292,7 @@ def _pending_delivery(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 states, key=lambda pair: (pair[0] or 0, pair[1])
             )
         ]
-        if pending or not targets:
+        if pending or not targets or delivery.get("ambiguous_prs"):
             result.append(
                 {
                     "id": row["id"],

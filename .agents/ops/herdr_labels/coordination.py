@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from lib.agy_session import AgyTui, AgyVerificationError
+from lib.opsproc import process_identity
 from parent.state import Store
 
 from .client import Herdr, HerdrError
@@ -234,6 +235,28 @@ class Guard:
             pid = int(stat.rsplit(")", 1)[1].split()[1])
         raise ValueError("lifecycle hook is not a descendant of this pane's agent")
 
+    def other_live_owners(self) -> set[str]:
+        """Keep routes whose recorded agent is still live in a different pane."""
+        owners = set()
+        for path in self.path.parent.glob("*.json"):
+            if path == self.path:
+                continue
+            try:
+                record = read_record(path)
+                if not record or record.get("state") != "active":
+                    continue
+                for stamp in record["processes"]:
+                    pid = stamp["pid"]
+                    if pid == self.stamp[0]["pid"]:
+                        continue
+                    current = process_identity(pid)
+                    if current is not None and current["start_ticks"] == stamp["start"]:
+                        owners.add(record["owner"])
+            except (ValueError, OSError, KeyError, TypeError):
+                # An unreadable record cannot exempt a route from the hold.
+                continue
+        return owners
+
     @contextmanager
     def hold(
         self,
@@ -241,7 +264,7 @@ class Guard:
         start: bool = False,
         end: bool = False,
         confirmed: bool = False,
-        before_switch: Callable[[str], None] | None = None,
+        before_switch: Callable[[str | None], None] | None = None,
     ) -> Iterator[Guard]:
         # Every sync/clear/start/end uses this lock, including title lookup.
         # A newer SessionStart either follows the old write or invalidates it
@@ -257,24 +280,30 @@ class Guard:
             ):
                 raise ValueError("pane occupant changed while awaiting the pane lock")
             self.pane = fresh
-            previous = read_record(self.path)
+            try:
+                previous = read_record(self.path)
+            except (ValueError, OSError):
+                if before_switch is not None and start and self.native_verified:
+                    before_switch(None)
+                raise
             expected = {
                 "version": 1,
                 "owner": self.owner,
                 "processes": self.stamp,
                 "state": "active",
             }
-            if (
-                before_switch is not None
-                and start
-                and previous is not None
-                and previous.get("state") == "active"
-                and previous.get("processes") == self.stamp
-                and previous.get("owner") != self.owner
-            ):
+            if before_switch is not None and start:
                 if not self.native_verified:
                     raise ValueError("desktop session switch is unverified")
-                before_switch(previous["owner"])
+                prior = (
+                    previous["owner"]
+                    if previous is not None
+                    and previous.get("state") == "active"
+                    and previous.get("processes") == self.stamp
+                    and previous.get("owner") != self.owner
+                    else None
+                )
+                before_switch(prior)
             if previous is None or (start and previous != expected):
                 Store.write_json(self.path, expected)
             elif previous != expected:

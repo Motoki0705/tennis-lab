@@ -821,10 +821,16 @@ def test_parent_ownership_is_released_and_native_process_is_stopped(
         )
         expected.append({"repo": "o/r", "parent": 22})
     stopped = []
-    monkeypatch.setattr(lab.lifecycle.processes, "agents", lambda root: [])
+    running = [{"identity": ident, "sessions": []}]
+    monkeypatch.setattr(
+        lab.lifecycle.processes,
+        "agents",
+        lambda root: list(running) if root == path else [],
+    )
 
     def stop(identity: Any, **kwargs: Any) -> None:
         stopped.extend([identity] if identity else [])
+        running.clear()
         lab.real_stop_tree(identity, **kwargs)
 
     monkeypatch.setattr(
@@ -1499,7 +1505,18 @@ def test_split_registry_interruption_is_replayed_before_reading_ownership(
     store = Store(registry.parent)
     with store.locked():
         store.migrate()
-    monkeypatch.setattr(lab.lifecycle.processes, "agents", lambda root: [])
+    running = [{"identity": row["owner_runtime"]["process"], "sessions": []}]
+    monkeypatch.setattr(
+        lab.lifecycle.processes,
+        "agents",
+        lambda root: list(running) if root == path else [],
+    )
+
+    def stop(*args: Any, **kwargs: Any) -> None:
+        running.clear()
+        lab.real_stop_tree(*args, **kwargs)
+
+    monkeypatch.setattr(lab.lifecycle.processes, "stop_tree", stop)
     native = importlib.import_module("parent.registry_native").NativeRegistry
     original = native.request
     journal = registry.with_name("worktree-expiry-transaction.json")
@@ -1569,6 +1586,84 @@ def test_split_registry_interruption_is_replayed_before_reading_ownership(
         writer.parents["o/r#3"] = peer
         writer.save()
     assert store.read_data()["parents"] == {**released, "o/r#3": peer}
+
+
+@pytest.mark.parametrize("reassigned", [1, 2, 0])
+def test_expiry_reports_every_release_after_reassignment(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, reassigned: int
+) -> None:
+    path = lab.add()
+    row = parent_row()
+    registry = save_registry(lab, row)
+    state = importlib.import_module("parent.state")
+    store = state.Store(registry.parent)
+    with store.locked():
+        sibling = {**parent_row(), "generation": 2}
+        for entry in (store.parents["o/r#1"], sibling):
+            state.confirm_owner_mode(entry, "manual")
+        store.parents["o/r#2"] = sibling
+        store.save()
+        store.migrate()
+
+    agent = {
+        "identity": {"pid": 123456, "boot_id": "fake", "start_ticks": "1"},
+        "sessions": [row["session"]],
+    }
+    save = lab.storage.State.save
+
+    class Interrupted(BaseException):
+        pass
+
+    def interrupt(saved: Any) -> None:
+        if any(entry.get("released_parents") for entry in saved.records.values()):
+            raise Interrupted
+        save(saved)
+
+    def stop(*args: Any, **kwargs: Any) -> None:
+        remaining.clear()
+        lab.real_stop_tree(*args, **kwargs)
+
+    remaining = [agent]
+    monkeypatch.setattr(
+        lab.lifecycle.processes,
+        "agents",
+        lambda root: list(remaining) if root == path else [],
+    )
+    monkeypatch.setattr(lab.lifecycle.processes, "stop_tree", stop)
+    lab.now += LIFETIME
+    with monkeypatch.context() as patch:
+        patch.setattr(lab.storage.State, "save", interrupt)
+        with pytest.raises(Interrupted):
+            lab.run(cleanup=True)
+
+    assert all(
+        entry["status"] == "released" for entry in store.read_data()["parents"].values()
+    )
+    with store.locked():
+        for number in range(1, reassigned + 1):
+            key = f"o/r#{number}"
+            old = store.parents[key]
+            store.parents[key] = state.start_fresh_assignment(
+                old,
+                f"codex:replacement-{number}",
+                old["generation"] + 1,
+                origin="register",
+                owner_mode="manual",
+            )
+        store.save()
+
+    before = store.read_data()["parents"]
+    report = lab.run(cleanup=True)
+    expected = [{"repo": "o/r", "parent": 1}, {"repo": "o/r", "parent": 2}]
+    assert report["results"][0]["released_parents"] == expected
+    log = (lab.state / "results.jsonl").read_text().splitlines()
+    assert json.loads(log[-1])["released_parents"] == expected
+    assert "replacement-" not in json.dumps(report) + log[-1]
+    after = store.read_data()["parents"]
+    for number in range(1, reassigned + 1):
+        key = f"o/r#{number}"
+        assert after[key] == before[key]
+    assert lab.run(cleanup=True)["results"] == []
 
 
 def test_runner_claimed_during_rename_is_stopped_using_original_contract(
@@ -1821,6 +1916,75 @@ def test_stale_parent_runtime_does_not_release_new_owner_or_children(
     assert current["status"] == "active"
     assert current["tasks"]["2"]["stopped"] is False
     assert not stopped
+
+
+@pytest.mark.parametrize("location", ["moved-single", "moved-shared", "unverified"])
+def test_expiry_preserves_assignments_with_only_stale_worktree_provenance(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, location: str
+) -> None:
+    expired = lab.add()
+    owner = parent_row()
+    ident = {"pid": 123456, "boot_id": "fake", "start_ticks": "1"}
+    owner["owner_runtime"] = {
+        "cwd": str(expired),
+        "process": ident,
+        "session": owner["session"],
+        "generation": owner["generation"],
+    }
+    owner["tasks"]["50"] = {"worktree": str(lab.repo), "stopped": False}
+    registry = save_registry(lab, owner)
+    state = importlib.import_module("parent.state")
+    store = state.Store(registry.parent)
+    if location == "moved-shared":
+        with store.locked():
+            sibling = parent_row() | {
+                "generation": 2,
+                "tasks": {"51": {"worktree": str(lab.repo), "stopped": False}},
+                "owner_runtime": {
+                    **owner["owner_runtime"],
+                    "generation": 2,
+                    "cwd": str(lab.repo),
+                },
+            }
+            for entry in (store.parents["o/r#1"], sibling):
+                state.confirm_owner_mode(entry, "manual")
+            store.parents["o/r#2"] = sibling
+            store.save()
+            store.migrate()
+    before = store.read_data()
+    moved = {
+        ident["pid"]: {
+            "identity": ident,
+            "uid": os.getuid(),
+            "parent": 1,
+            "cwd": str(lab.repo),
+            "identity_lost": False,
+            "scope_uncertain": False,
+        }
+    }
+    monkeypatch.setattr(
+        lab.lifecycle.processes,
+        "snapshot",
+        lambda: moved if location != "unverified" else {},
+    )
+    monkeypatch.setattr(lab.lifecycle.processes, "agents", lambda root: [])
+    stopped = []
+
+    def stop(identity: Any, **kwargs: Any) -> None:
+        if identity is not None:
+            stopped.append(identity)
+        lab.real_stop_tree(identity, **kwargs)
+
+    monkeypatch.setattr(lab.lifecycle.processes, "stop_tree", stop)
+    lab.now += LIFETIME
+    report = lab.run(cleanup=True)
+    assert report["results"][0]["deleted"] is True
+    assert not report["results"][0].get("released_parents")
+    assert store.read_data() == before
+    assert not stopped
+    assert report["stop_diagnostics"] == [
+        {"repo": "o/r", "parent": 1, "reason": "owner_scope_unverified"}
+    ]
 
 
 def test_observed_registration_loss_does_not_rebind_pending_deletion_to_reused_inode(

@@ -54,6 +54,23 @@ def _path(store: Store, identity: str) -> Path:
     return store.directory / "sessions" / (digest(identity) + ".json")
 
 
+def _require_public_summary(store: Store, text: str) -> None:
+    from board.safety import public
+
+    public(text, store.ownership_index(), os.environ)
+
+
+def _public_summary(store: Store, summary: Summary) -> Summary:
+    from board.errors import BoardError
+
+    if summary.text is not None:
+        try:
+            _require_public_summary(store, summary.text)
+        except BoardError:
+            return Summary(None, "summary_contains_private_text")
+    return summary
+
+
 def read_session(store: Store, identity: str) -> SessionRecord | None:
     from herdr_labels.service import validate_summary
 
@@ -101,6 +118,7 @@ def save_session(
     store.require_transaction()
     if display_summary is not None:
         display_summary = validate_summary(display_summary)
+        _require_public_summary(store, display_summary)
     current = read_session(store, identity)
     if current is not None and current.mode != mode:
         raise ValueError("session role disagrees with the saved session record")
@@ -256,7 +274,9 @@ def _resolve_summary(row: dict[str, Any], saved: SessionRecord | None) -> Summar
 
 def summary_for(store: Store, row: dict[str, Any]) -> Summary:
     return (
-        _resolve_summary(row, read_session(store, row["session"]))
+        _public_summary(
+            store, _resolve_summary(row, read_session(store, row["session"]))
+        )
         if row
         else Summary(None)
     )
@@ -313,11 +333,14 @@ def assignment_summary(
     from herdr_labels.service import validate_summary
 
     requested = validate_summary(provided) if provided is not None else None
+    if requested is not None:
+        _require_public_summary(store, requested)
     saved = read_session(store, identity)
     if row.get("session") == identity:
         current = _resolve_summary(row, saved)
     else:
         current = Summary(saved.display_summary if saved is not None else None)
+    current = _public_summary(store, current)
     if requested is not None and (
         saved is None or saved.display_summary is None or current.reason is not None
     ):

@@ -5,9 +5,12 @@ from __future__ import annotations
 import importlib
 import json
 import os
+import signal
+import socket
 import subprocess
 import sys
-from contextlib import closing
+import tempfile
+from contextlib import closing, suppress
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -236,14 +239,170 @@ def test_native_clear_holds_old_thread_until_multi_parent_resume(
     for _ in range(2):
         result = terminal_clear(w.labels, resume, tui_env)
         assert result.returncode == 0, result.stderr
-        assert json.loads(result.stdout)["receiver"]["status"] == "bound"
+        assert json.loads(result.stdout)["receiver"] == {
+            "status": "bound",
+            "held_delivery": "scheduled",
+        }
         private_output_absent(result.stdout + result.stderr, env)
-    (call,) = [json.loads(line) for line in calls.read_text().splitlines()]
-    assert call["args"][4] == THREAD
     metadata = w.labels.read()["panes"][pane]
     assert metadata["tokens"]["tl_issue"] == "#2 #8"
     assert metadata["tokens"]["tl_inbox_label"] == "未読:1"
     assert w.labels.registry.read_bytes() == registry
+
+
+@pytest.mark.parametrize("mode", ["no-binding", "display-rejected", "legacy-payload"])
+def test_clear_pauses_codex_receiver_without_herdr_pane_record(
+    bells: Bells, mode: str
+) -> None:
+    b, w = bells, bells.w
+    env, _, calls = b.codex()
+    registered = dict(env)
+    pane_env = codex_pane(w.labels, THREAD)
+    env.update(
+        {key: value for key, value in pane_env.items() if key.startswith("HERDR_")}
+    )
+    # A shared daemon can register the route without learning the TUI pane or
+    # passing its current root thread ID back into the TUI's environment.
+    env.pop("CODEX_SESSION_ID")
+    env.pop("CODEX_THREAD_ID")
+    panes = w.labels.registry.parent.parent / "herdr-labels/panes"
+    assert not list(panes.glob("*.json"))
+    if mode == "legacy-payload":
+        other = str(uuid4())
+        w.change(3, session=f"codex:{other}")
+        home = Path(registered["CODEX_HOME"])
+        (home / "sessions" / f"rollout-other-{other}.jsonl").write_text(
+            json.dumps(
+                {"type": "session_meta", "payload": {"id": other, "cwd": str(home)}}
+            )
+            + "\n"
+        )
+        receivers = b.modules.receivers
+        assert receivers.bind_receiver(
+            {**registered, "CODEX_THREAD_ID": other, "CODEX_SESSION_ID": other}
+        ) == {"status": "bound"}
+        token = w.board.service.owner_token(f"codex:{other}")
+        other_route = receivers.root(env) / f"{token}.json"
+        original = other_route.read_bytes()
+        process = receivers.process(os.getppid())
+        panes.mkdir(exist_ok=True)
+        (panes / "other-pane.json").write_text(
+            json.dumps(
+                {
+                    "version": 1,
+                    "state": "active",
+                    "owner": token,
+                    "processes": [{"pid": process["pid"], "start": process["start"]}],
+                }
+            )
+        )
+    if mode == "display-rejected":
+        state = w.labels.read()
+        state["reject"] = True
+        state["panes"]["w1:p1"]["tokens"]["tl_topic"] = "古い表示"
+        w.labels.write(state)
+    payload = {"version": 1, "event": "clear", "session_id": str(uuid4())}
+    if mode != "legacy-payload":
+        payload["previous_session_id"] = THREAD
+    result = terminal_clear(w.labels, payload, env)
+    assert result.returncode == int(mode == "display-rejected"), result.stderr
+    private_output_absent(result.stdout + result.stderr, b.w.env(2))
+    assert b.post(2)["recipients"][0]["delivery_state"] == "held"
+    assert not calls.exists()
+    if mode == "legacy-payload":
+        assert (
+            json.loads(result.stdout)["receiver"]["reason"]
+            == "previous_thread_unverified"
+        )
+        assert b.modules.receivers.bind_receiver(registered) == {"status": "bound"}
+        assert other_route.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "interrupt", [False, True], ids=["blocked-sends", "kill-callback-group"]
+)
+def test_resume_dispatch_outlives_the_tui_callback(
+    bells: Bells, interrupt: bool
+) -> None:
+    b, w = bells, bells.w
+    env, _, calls = b.codex()
+    env["HERDR_PANE_ID"] = w.live_parent(2)
+    assert w.labels.run("sync", env=env).returncode == 0
+    cleared = terminal_clear(
+        w.labels, {"version": 1, "event": "clear", "session_id": str(uuid4())}, env
+    )
+    assert cleared.returncode == 0, cleared.stderr
+    held = [b.post(2)["recipients"][0]["delivery_state"] for _ in range(3)]
+    assert held == ["held"] * 3
+
+    # Block each real queue subprocess on a socket until the test releases it.
+    # The callback must be able to exit while even the first send is blocked.
+    executable = w.labels.root / "bin/codex"
+    shebang, code = executable.read_text().split("\n", 1)
+    resume = {"version": 1, "event": "resume", "session_id": THREAD}
+    with tempfile.TemporaryDirectory(prefix="resume-bell-") as directory:
+        address = str(Path(directory) / "queue.sock")
+        executable.write_text(
+            shebang + "\n"
+            "import socket\n"
+            "with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as gate:\n"
+            f"    gate.connect({address!r})\n"
+            "    assert gate.recv(1) == b'x'\n" + code
+        )
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as queue:
+            queue.bind(address)
+            queue.listen()
+            queue.settimeout(12)
+            command = [sys.executable, "-m", "herdr_labels.codex_terminal_clear"]
+            if interrupt:
+                # Keep the original group alive after the callback returns so
+                # the test always sends a real group kill during the first bell.
+                command = [
+                    sys.executable,
+                    "-c",
+                    "import signal, subprocess, sys\n"
+                    "result = subprocess.run(sys.argv[1:])\n"
+                    "if result.returncode: sys.exit(result.returncode)\n"
+                    "signal.pause()\n",
+                    *command,
+                ]
+            with subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                env=env,
+                start_new_session=True,
+            ) as callback:
+                assert callback.stdin is not None
+                callback.stdin.write(json.dumps(resume))
+                callback.stdin.close()
+                try:
+                    first, _ = queue.accept()
+                    with first:
+                        if interrupt:
+                            os.killpg(callback.pid, signal.SIGKILL)
+                            assert callback.wait(timeout=2) == -signal.SIGKILL
+                        else:
+                            assert callback.wait(timeout=2) == 0
+                        first.sendall(b"x")
+                    for _ in range(2):
+                        peer, _ = queue.accept()
+                        with peer:
+                            peer.sendall(b"x")
+                finally:
+                    if callback.poll() is None:
+                        with suppress(ProcessLookupError):
+                            os.killpg(callback.pid, signal.SIGKILL)
+                    callback.wait(timeout=3)
+
+    locked = importlib.import_module("herdr_labels.coordination").locked
+    with locked(w.store.directory / "notifications.lock"), w.store.read() as db:
+        rows = db.execute("SELECT state, retryable FROM deliveries").fetchall()
+        assert [tuple(row) for row in rows] == [("notified", 0)] * 3
+    sent = [json.loads(line) for line in calls.read_text().splitlines()]
+    assert [call["args"][4] for call in sent] == [THREAD] * 3
 
 
 def test_unpatched_codex_uses_normal_display_and_delivery(bells: Bells) -> None:

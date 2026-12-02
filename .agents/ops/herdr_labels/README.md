@@ -125,14 +125,17 @@ CODEX_TUI_SESSION_CLEAR_COMMAND="$HOME/projects/tennis-lab/.agents/ops/herdr_lab
   /absolute/path/to/patched/codex
 ```
 
-通知はstdinの `{"version":1,"event":"clear","session_id":"新しいroot threadのUUID"}`、
-再開時は `event: "resume"` と再開したroot threadのUUIDを渡す。同じ形式の `clear` を送る旧TUIにも対応する。
+clearの通知はstdinの `{"version":1,"event":"clear","session_id":"新しいroot threadのUUID","previous_session_id":"直前のthreadのUUID"}`。
+直前のthreadがないときは `previous_session_id` を省略する。再開時は `event: "resume"` と再開したroot threadのUUIDを渡す。
 callbackは継承したHerdr paneとforeground Codexの子孫関係を検証する。
-`clear` では直前まで同じTUIに結び付いていた会話の配送経路を保留し、表示を解除して、新しい会話の表示先を保存する。
-`resume` では再開した担当の名前・全担当・未読を復元し、確認した経路へ [保留した掲示板通知](../board/README.md#呼び鈴の実経路と受信hook) を配送する。
+`clear` では直前のthreadの配送を保留してから、表示を解除し、新しい会話の表示先を保存する。配送の保留には表示先の登録を要しない。
+旧TUIのペイロードは現在のpane記録で直前のthreadを確認する。判別できない場合、別paneで稼働を確認できた経路を保ち、
+未確認のCodex宛て経路を一時保留する。この保留は会話の再開か `parent register` で経路を再確認すると解除できる。
+`resume` では再開した担当の名前・全担当・未読を復元し、[保留した掲示板通知](../board/README.md#呼び鈴の実経路と受信hook) の配送を起動する。
 Herdr外のcallbackは `not_configured` を返す。
 
-clearだけを通知する旧TUIでは、再開後の入力や通常の `parent register` でも受信経路は保留のままになる。
+直前のthreadが確認できたclearでは、再開の通知を受けるまで経路を保留する。
+clearだけを通知する旧TUIでは、再開後の入力や通常の `parent register` でもこの保留は続く。
 保留中の投稿は再開した会話の `tl parent board inbox --unread` で確認し、`tl parent board read <投稿ID>` で読める。
 自動配送を再開するには、resumeを通知するパッチ版で会話を開く。
 callbackの設定がないCodexは、通常の担当操作・表示同期・受信経路を使う。

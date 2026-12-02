@@ -13,7 +13,7 @@ from board.access import ownership_fence, registry, registry_store
 from board.safety import public
 from board.storage import directory
 from herdr_labels.coordination import owner_token
-from lib.identity import session_identity
+from lib.identity import PARENT_ENGINES, session_identity
 from parent.policy import digest
 
 from .github import positive_int
@@ -22,22 +22,13 @@ from .watch_store import WatchStore
 SEND_KEY_VERSION = 2
 
 
-def _targets(
-    env: Mapping[str, str],
-    repo: str,
+def _candidate_matches(
     candidates: list[dict[str, Any]],
-) -> tuple[str, list[dict[str, Any]], list[int]]:
-    repo = repo.casefold()
-    store = registry_store(env)
-    with store.snapshot():
-        owners = {
-            key: owner
-            for key, owner in store.ownership_index().items()
-            if key.startswith(f"{repo}#") and owner["status"] == "active"
-        }
-        tasks = dict(store.worker_tasks(owners)) if candidates and owners else {}
+    tasks: dict[str, dict[str, Any]],
+) -> tuple[set[str], list[int], list[int]]:
     matched: set[str] = set()
     unresolved: list[int] = []
+    ambiguous: list[int] = []
     for candidate in candidates:
         issues = set(candidate["issues"])
         branch = candidate["branch"]
@@ -54,22 +45,115 @@ def _targets(
             matched.add(matches[0])
         else:
             unresolved.append(candidate["number"])
-    recipients = sorted(matched or owners.keys())
-    return (
-        "assigned" if matched else "all_active_parents",
-        [
-            {
-                "parent": int(key.rpartition("#")[2]),
-                "owner": owner_token(owners[key]["session"]),
-                "generation": owners[key]["generation"],
-                "engine": owners[key]["session"].partition(":")[0],
-                "state": "pending",
-                "retryable": True,
-            }
-            for key in recipients
-        ],
-        unresolved,
+            if matches:
+                ambiguous.append(candidate["number"])
+    return matched, unresolved, ambiguous
+
+
+def _target_state(owner: Mapping[str, Any]) -> str:
+    status = owner.get("status")
+    if status != "active":
+        return {
+            "handoff_pending": "target_handoff_pending",
+            "released": "target_released",
+        }.get(status, "target_unavailable")
+    engine = owner["session"].partition(":")[0]
+    if engine == "dispatcher-reservation":
+        return "target_not_accepted"
+    return "pending" if engine in PARENT_ENGINES else "target_unavailable"
+
+
+def _target(parent: int, owner: Mapping[str, Any]) -> dict[str, Any]:
+    state = _target_state(owner)
+    target = {"parent": parent, "state": state, "retryable": True}
+    if state == "pending":
+        target.update(
+            owner=owner_token(owner["session"]),
+            generation=owner["generation"],
+            engine=owner["session"].partition(":")[0],
+        )
+    else:
+        target["awaiting_owner"] = True
+    return target
+
+
+def _awaiting_owner(target: Mapping[str, Any]) -> bool:
+    return target.get("awaiting_owner") is True or (
+        target.get("engine") == "dispatcher-reservation" and target["retryable"]
     )
+
+
+def _resolve_delivery(
+    env: Mapping[str, str],
+    repo: str,
+    candidates: list[dict[str, Any]],
+    saved: dict[str, Any],
+) -> dict[str, Any]:
+    previous = saved.get("targets") or []
+    ambiguous_prs = saved.get("ambiguous_prs", [])
+    if previous and not (ambiguous_prs or any(map(_awaiting_owner, previous))):
+        return saved
+    # Once a candidate pointed to more than one parent, only a later unique
+    # match for that candidate can add a delivery. A missing row cannot turn
+    # a previously assigned or ambiguous notice into a broadcast.
+    recheck_prs = set(ambiguous_prs)
+    lookup = (
+        [candidate for candidate in candidates if candidate["number"] in recheck_prs]
+        if recheck_prs
+        else []
+        if previous
+        else candidates
+    )
+    store = registry_store(env)
+    with store.consistent_snapshot(hold_lock=True):
+        owners = {
+            key: owner
+            for key, owner in store.ownership_index().items()
+            if key.startswith(f"{repo}#")
+        }
+        tasks = dict(store.worker_tasks(owners)) if lookup and owners else {}
+    matched, unresolved, ambiguous = _candidate_matches(lookup, tasks)
+    if recheck_prs:
+        ambiguous = unresolved + sorted(recheck_prs - {row["number"] for row in lookup})
+        unresolved = sorted(
+            (set(saved["unresolved_prs"]) - recheck_prs) | set(ambiguous)
+        )
+    elif previous:
+        unresolved = saved["unresolved_prs"]
+    mode = saved["mode"] if previous else "assigned"
+    if not (previous or matched or ambiguous):
+        mode = "all_active_parents"
+        matched = {
+            key for key, owner in owners.items() if _target_state(owner) == "pending"
+        }
+    targets = [
+        _target(parent, owners.get(f"{repo}#{parent}", {}))
+        if _awaiting_owner(target) and type(parent := target.get("parent")) is int
+        else target
+        for target in previous
+    ]
+    recorded = {
+        target["parent"] for target in targets if type(target.get("parent")) is int
+    }
+    for key in sorted(matched):
+        parent = int(key.rpartition("#")[2])
+        if parent not in recorded:
+            targets.append(_target(parent, owners[key]))
+    held = {target["state"] for target in targets if _awaiting_owner(target)}
+    reason = None
+    if ambiguous:
+        reason = "candidate_parent_ambiguous"
+    elif held:
+        reason = next(iter(held)) if len(held) == 1 else "target_ownership_pending"
+    elif not targets:
+        reason = "no_active_parents"
+    return {
+        "mode": mode,
+        "unresolved_prs": unresolved,
+        **({"ambiguous_prs": ambiguous} if ambiguous else {}),
+        "targets": targets,
+        "reason": reason,
+    }
 
 
 def _summary(repo: str, incident: Mapping[str, Any], marker: str, parent: int) -> str:
@@ -145,26 +229,22 @@ def notify(
     notice: dict[str, Any],
 ) -> None:
     repo = repo.casefold()
-    resolved = notice.get("delivery", {})
-    targets = resolved.get("targets")
-    if not targets:
-        try:
-            mode, targets, unresolved = _targets(env, repo, incident["candidates"])
-        except (OSError, ValueError, TypeError, KeyError):
-            mode, targets, unresolved = "parent_registry_unavailable", [], []
-        resolved = {
-            "mode": mode,
-            "unresolved_prs": unresolved,
-            "targets": targets,
-            "reason": None
-            if targets
-            else ("no_active_parents" if mode == "all_active_parents" else mode),
+    saved = notice.get("delivery", {})
+    try:
+        resolved = _resolve_delivery(env, repo, incident["candidates"], saved)
+    except (OSError, ValueError, TypeError, KeyError):
+        resolved = saved or {
+            "mode": "parent_registry_unavailable",
+            "unresolved_prs": [],
+            "targets": [],
+            "reason": "parent_registry_unavailable",
         }
+    if resolved != saved:
         notice["delivery"] = resolved
         with store.db:
             store.put("notice", notice["id"], notice)
-    for target in targets:
-        if not target["retryable"]:
+    for target in resolved.get("targets") or []:
+        if _awaiting_owner(target) or not target["retryable"]:
             continue
         # If the process stops in the send boundary it cannot prove non-delivery.
         target.update(
@@ -253,6 +333,7 @@ def acknowledge(
     if parent is not None:
         parent = positive_int(parent)
     with ownership_fence(env), store.db:
+        store.db.execute("BEGIN IMMEDIATE")
         repo = store.config()["repository"].casefold()
         owners = registry(env)
         notices = store.rows("notice")
@@ -260,19 +341,23 @@ def acknowledge(
             ids = incident.get("notice_ids", [])
             if identifier != incident["id"] and identifier not in ids:
                 continue
-            keys = [
-                key
+            targets = [
+                (target_parent, key)
                 for notice in associated_notices(incident, notices)
                 for target_parent, key in _agy_targets(
                     store, repo, notice, owners, identity
                 )
                 if parent is None or parent == target_parent
             ]
-            if keys:
+            if len({target_parent for target_parent, _ in targets}) > 1:
+                raise ValueError(
+                    "multiple parents have unacknowledged notices; specify --parent"
+                )
+            if targets:
                 receipt = {"acknowledged_at": datetime.now(UTC).isoformat()}
-                for key in keys:
+                for _, key in targets:
                     store.put("agy_receipt", key, receipt)
-                return {"id": incident["id"], "acknowledged": len(keys)}
+                return {"id": incident["id"], "acknowledged": len(targets)}
             break
     raise ValueError("no unacknowledged main CI notice for this assignment")
 

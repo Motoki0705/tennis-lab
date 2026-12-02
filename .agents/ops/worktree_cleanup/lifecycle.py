@@ -44,6 +44,7 @@ class Stopper:
         self.released_parents: dict[Path, list[dict[str, Any]]] = {}
         self.observed: dict[str, list[dict[str, Any]]] = {}
         self.recorded_pids: dict[str, set[int]] = {}
+        self.owner_inspections: dict[Path, list[dict[str, Any]]] = {}
 
     def stop_run(
         self,
@@ -116,9 +117,10 @@ class Stopper:
         plans = []
         released = set()
         with self.store.locked():
-            # One verified assignment can tie the entire conversation to the
-            # expiring worktree. Gather the evidence before changing any row.
-            for row in self.store.parents.values():
+            unverified = set()
+            # Only a current process reference can carry a session's ownership
+            # across assignments. A saved cwd alone is historical provenance.
+            for key, row in self.store.parents.items():
                 if row["status"] not in ACTIVE:
                     continue
                 dispatch = managed(row)
@@ -126,16 +128,17 @@ class Stopper:
                 if (
                     saved_runtime.get("session") == row["session"]
                     and saved_runtime.get("generation") == row["generation"]
-                    and processes.within(saved_runtime.get("cwd", ""), root)
                 ):
-                    sessions.add(row["session"])
-                    process = saved_runtime.get("process")
-                    if process is not None and not any(
-                        agent["identity"] == process for agent in native
-                    ):
-                        native.append(
-                            {"identity": process, "sessions": [row["session"]]}
+                    if any(
+                        agent["identity"] == saved_runtime.get("process")
+                        and (
+                            not agent["sessions"] or row["session"] in agent["sessions"]
                         )
+                        for agent in native
+                    ):
+                        sessions.add(row["session"])
+                    elif processes.within(saved_runtime.get("cwd", ""), root):
+                        unverified.add(key)
                 if (
                     dispatch
                     and dispatch.get("session") == row["session"]
@@ -144,6 +147,16 @@ class Stopper:
                         and job.get("authorization", {}).get("generation")
                         == row["generation"]
                         and processes.within(job["cwd"], root)
+                        and (
+                            job["phase"] == "reserved"
+                            or (
+                                job["phase"] != "ended"
+                                and any(
+                                    job.get("worker") == agent["identity"]
+                                    for agent in native
+                                )
+                            )
+                        )
                         for job in dispatch["jobs"].values()
                     )
                 ):
@@ -152,11 +165,18 @@ class Stopper:
             for key, row in self.store.parents.items():
                 dispatch = managed(row)
                 expiry = row.get("worktree_expiry", {})
-                released_here = (
-                    row["status"] == "released"
-                    and expiry.get("path") == str(root)
+                saved_release = (
+                    expiry.get("path") == str(root)
                     and expiry.get("intent_id") == expiry_id
-                    and expiry.get("released_generation") == row["generation"]
+                    and type(expiry.get("released_generation")) is int
+                )
+                release_intents = row.get("worktree_expiry_releases", [])
+                if expiry_id in release_intents or saved_release:
+                    released.add(reference(key))
+                released_here = (
+                    saved_release
+                    and row["status"] == "released"
+                    and expiry["released_generation"] == row["generation"]
                 )
                 owner = released_here or (
                     row["status"] in ACTIVE
@@ -173,6 +193,10 @@ class Stopper:
                 if owner:
                     selected = list(row["tasks"])
                     released.add(reference(key))
+                    # Publish the release and its intent in the same registry
+                    # transaction. Future assignments keep this receipt.
+                    if expiry_id not in release_intents:
+                        row["worktree_expiry_releases"] = [*release_intents, expiry_id]
                     row["worktree_expiry"] = {
                         "path": str(root),
                         "decided_at": stamp,
@@ -189,6 +213,15 @@ class Stopper:
                             reason="worktree_expired",
                             wake_requested=False,
                         )
+                elif key in unverified:
+                    repo, parent = reference(key)
+                    diagnostic = {
+                        "repo": repo,
+                        "parent": parent,
+                        "reason": "owner_scope_unverified",
+                    }
+                    if diagnostic not in self.diagnostics:
+                        self.diagnostics.append(diagnostic)
                 for n in selected:
                     row["tasks"][n].update(
                         stopped=True,
@@ -393,11 +426,13 @@ class Stopper:
         view = processes.snapshot()
         scoped = processes.scoped_processes(physical, view)
         scoped.extend(agent["identity"] for agent in processes.agents(physical))
-        known, pids = self.managed_processes(root, view, runs=runs)
+        known, pids, owners = self.managed_processes(root, view, runs=runs)
         known.extend([*self.known_processes(root), *self.known_processes(physical)])
         # A fresh scan also reports entries whose stat was inaccessible in the
         # planning snapshot. Retain all earlier observations across that scan.
-        check = references.scan(physical, related=[*known, *scoped], managed_pids=pids)
+        check = references.scan(
+            physical, related=[*known, *scoped], inspect_only=owners, managed_pids=pids
+        )
         check["stage"] = "before_quarantine" if physical == root else "after_quarantine"
         scoped.extend(item["identity"] for item in check["references"])
         errors.extend(check["errors"])
@@ -542,11 +577,12 @@ class Stopper:
 
     def managed_processes(
         self, root: Path, view: dict[int, Any], *, runs: list[Path] | None = None
-    ) -> tuple[list[dict[str, Any]], set[int]]:
+    ) -> tuple[list[dict[str, Any]], set[int], list[dict[str, Any]]]:
         known: list[dict[str, Any]] = []
         pids: set[int] = set()
+        owners: list[dict[str, Any]] = []
 
-        def identity(value: Any) -> None:
+        def add_identity(entries: list[dict[str, Any]], value: Any) -> None:
             if value is None:
                 return
             if (
@@ -557,7 +593,7 @@ class Stopper:
             item = {key: value[key] for key in ("pid", "boot_id", "start_ticks")}
             if not processes.valid_identity(item):
                 raise CleanupError("invalid process identity in selected managed job")
-            known.append(item)
+            entries.append(item)
 
         for row in self.store.read_data()["parents"].values():
             owner = row.get("owner_runtime", {})
@@ -566,18 +602,18 @@ class Stopper:
                 and owner.get("generation") == row["generation"]
                 and processes.within(owner.get("cwd", ""), root)
             ):
-                identity(owner.get("process"))
+                add_identity(owners, owner.get("process"))
             for job in (row.get("dispatch") or {}).get("jobs", {}).values():
                 if job.get("phase") != "ended" and processes.within(
                     job.get("cwd", ""), root
                 ):
-                    identity(job.get("worker"))
+                    add_identity(known, job.get("worker"))
         if runs is None:
             runs, _, _ = RunRecords(self.root, self.store).select(root)
         for directory in runs:
             record = read_json(directory / "result.json")
-            identity(record.get("runner"))
-            identity(record.get("process"))
+            add_identity(known, record.get("runner"))
+            add_identity(known, record.get("process"))
         queue, names = self.queue_jobs(root)
         for name in names:
             for suffix in ("owner", "state"):
@@ -600,12 +636,12 @@ class Stopper:
                     and node.get("identity", {}).get("start_ticks")
                     == values.get("start_time")
                 ):
-                    identity(node["identity"])
+                    add_identity(known, node["identity"])
                 elif suffix == "state":
                     # Legacy job state has no generation pin. It can classify
                     # opaque references, but cannot authorize a PID signal.
                     pids.add(int(pid))
-        return known, pids
+        return known, pids, owners
 
     def prepare_native(
         self,
@@ -621,10 +657,15 @@ class Stopper:
             # read of ownership. Dry-run never enters this mutation path.
             with self.store.locked():
                 pass
-        known, pids = ([], set()) if moved else self.managed_processes(root, view)
+        known, pids, owners = (
+            ([], set(), []) if moved else self.managed_processes(root, view)
+        )
+        inspections = self.owner_inspections.setdefault(root, [])
+        inspections.extend(owner for owner in owners if owner not in inspections)
         check = references.scan(
             root,
             related=[*self.known_processes(root), *known, *seeds, *(inherited or [])],
+            inspect_only=inspections,
             managed_pids=pids,
             view=view,
         )
@@ -686,10 +727,14 @@ class Stopper:
     ) -> dict[str, Any]:
         known = self.known_processes(root)
         pids = set(self.recorded_pids.get(str(root), set()))
+        owners = self.owner_inspections.get(root, [])
         if original is not None:
             known.extend(self.known_processes(original))
             pids.update(self.recorded_pids.get(str(original), set()))
-        check = references.scan(root, related=known, managed_pids=pids)
+            owners = [*owners, *self.owner_inspections.get(original, [])]
+        check = references.scan(
+            root, related=known, inspect_only=owners, managed_pids=pids
+        )
         self.record_reference_check(root, check)
         if check["references"] or check["errors"] or self.native_proof(root).exists():
             raise CleanupError(f"worktree reference gate failed: {check}")
@@ -707,6 +752,7 @@ class Stopper:
             check = references.scan(
                 root,
                 related=[*self.known_processes(root), *self.known_processes(original)],
+                inspect_only=self.owner_inspections.get(original),
                 managed_pids=self.recorded_pids.get(str(original), set()),
             )
             self.record_reference_check(root, check)
@@ -741,7 +787,14 @@ class Stopper:
             with self.store.locked():
                 for row in self.store.parents.values():
                     expiry = row.get("worktree_expiry", {})
-                    if expiry.get("path") == str(root):
+                    if expiry.get("path") == str(root) and (
+                        "released_generation" not in expiry
+                        or (
+                            expiry.get("intent_id") == expiry_id
+                            and expiry["released_generation"] == row["generation"]
+                            and row["status"] == "released"
+                        )
+                    ):
                         expiry.update(
                             result="stop_failed" if errors else "stopped", errors=errors
                         )
