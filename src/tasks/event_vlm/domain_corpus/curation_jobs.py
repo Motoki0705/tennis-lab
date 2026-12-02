@@ -18,6 +18,7 @@ from .curation_input import Collection
 from .curation_prompt import (
     AUTHOR,
     BASELINE_RETENTION,
+    FOCUSED_REVIEWER,
     INVENTORY,
     REVIEWER,
     SOURCE_FIRST_AUTHOR,
@@ -27,6 +28,7 @@ from .curation_records import Draft, RetentionReview, Review, read_worker_output
 from .evaluation_exclusion import file_hash
 from .source_inventory import (
     SourceInventory,
+    excerpt_options,
     freeze_originals,
     inventory_entries,
 )
@@ -249,7 +251,8 @@ def read_review(path: Path) -> Review:
 
 
 def read_inventory(path: Path) -> SourceInventory:
-    return read_worker_output(path, SourceInventory)
+    inventory: SourceInventory = read_worker_output(path, SourceInventory)
+    return inventory
 
 
 def packet_path(work: Path, batch: str, role: str) -> Path:
@@ -309,6 +312,7 @@ def _worker(
     role: str,
     *,
     retry: bool,
+    focused_review: bool = False,
 ) -> Path:
     base = work / "runs" / batch
     base.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -337,6 +341,8 @@ def _worker(
         ):
             raise ValueError(f"review inputs changed: {batch}")
         prompt += "Independent worker draft: draft.json\n"
+        if focused_review:
+            prompt += FOCUSED_REVIEWER
     prompt_path = base / f"{attempt.name}.txt"
     prompt_path.write_text(prompt, encoding="utf-8")
     with TemporaryDirectory(prefix="input-", dir=base) as directory:
@@ -348,6 +354,10 @@ def _worker(
         )
         if candidate is not None:
             copyfile(candidate, staged / "draft.json")
+            if focused_review:
+                write_json_atomic(
+                    staged / "excerpts.json", excerpt_options(load_json(packet))
+                )
         if role == "inventory":
             store = CorpusStore(work.parent.name, root=work.parents[2])
             freeze_originals(store, load_json(packet), staged / "originals")
@@ -488,6 +498,7 @@ def run_batches(
     retry: bool,
     reservations: Mapping[str, Mapping[str, int]],
     roles: Sequence[str] = ("author", "review"),
+    focused_review: bool = False,
 ) -> None:
     plan_path = work / "plan.json"
     revised = plan_path.is_file() and "source_inventory" in load_json(plan_path)
@@ -507,7 +518,13 @@ def run_batches(
                     with ThreadPoolExecutor(max_workers=parallel) as pool:
                         futures = [
                             pool.submit(
-                                _worker, project, work, batch, role, retry=retry
+                                _worker,
+                                project,
+                                work,
+                                batch,
+                                role,
+                                retry=retry,
+                                focused_review=focused_review,
                             )
                             for batch in wave
                         ]

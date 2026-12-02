@@ -93,7 +93,13 @@ def test_parallel_budget_reservation_and_last_wave_overrun(
     started: list[str] = []
 
     def worker(
-        _project: Path, work: Path, batch: str, role: str, *, retry: bool
+        _project: Path,
+        work: Path,
+        batch: str,
+        role: str,
+        *,
+        retry: bool,
+        focused_review: bool = False,
     ) -> Path:
         started.append(batch)
         dest = work / "runs" / batch / f"{role}-01"

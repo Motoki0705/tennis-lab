@@ -263,7 +263,7 @@ span is null or outside the extract, hold that claim or choose a safe range
 that does not make it. Check figure-dependent and OCR-dependent claims.
 Reconsider all selected locators with eligible collection evidence, and
 record specific holds for candidates that cannot be preserved.
-The shelf of qualifications is already fixed. Check the relevant source
+The list of conditions and exceptions is fixed. Check the relevant source
 spans and keep each diagnostic reason short. Record one decision per input.
 
 For every passing section return positive_labels (possibly empty).
@@ -291,4 +291,22 @@ only when it conveys the same meaning. If the old text says only the base
 case and the fact is an exception, leave it out. Return one JSON object
 {"retained_by_sentence":{"sentence-key":["fact-..."],...}}. Include every key
 once, including empty arrays when the sentence preserves none of its facts.
+"""
+
+FOCUSED_REVIEWER = """
+This continuation has a smaller review reservation. For sections, use
+excerpts.json to find ranges whose source facts can be kept together.
+Choose a useful range, inspect its actual text and scope in packet.json,
+and record one decision for every section. The suggested ranges have only
+passed the line constraints, so omit unrelated text and hold an extract
+if the claim or edition is still unconfirmed.
+
+For knowledge and synthetic material, this replaces the exhaustive review
+requirement above. Select at most four directly supported items and twelve
+of their sentences before checking them in detail. Prefer sentences that
+contrast observations in the same scenario, delimit a research result, or
+support the sport-specific labels. Check all gates for the selected material.
+Leave other item and sentence keys out of the response. They will be marked
+unreviewed and excluded. Use short machine-readable reasons and return
+compact JSON for the selected decisions and the section decisions.
 """

@@ -104,6 +104,29 @@ def excerpt_requirements(
     return needed, None
 
 
+def excerpt_options(packet: Mapping[str, Any]) -> dict[str, Any]:
+    """Propose maximal spans that meet the mechanical source-fact constraints."""
+    result = {}
+    for source_id, source in packet["train_sources"].items():
+        locators = {}
+        for locator, section in source["sections"].items():
+            count = len(section["text"].splitlines())
+            spans = []
+            longest_end = 0
+            for start in range(1, count + 1):
+                for end in range(count, max(start - 1, longest_end), -1):
+                    required, failure = excerpt_requirements(section, (start, end))
+                    if failure is None:
+                        spans.append(
+                            {"lines": [start, end], "required_facts": sorted(required)}
+                        )
+                        longest_end = end
+                        break
+            locators[locator] = spans
+        result[source_id] = locators
+    return result
+
+
 def inventory_entries(
     packet: Mapping[str, Any], output: SourceInventory
 ) -> tuple[dict[str, Any], dict[str, Any]]:

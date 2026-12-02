@@ -156,10 +156,13 @@ def main() -> None:
     parser.add_argument("--hub-cache", type=Path)
     parser.add_argument("--baseline-pins", type=Path)
     parser.add_argument("--parallel", type=int, default=3)
+    parser.add_argument("--focused-review", type=int, metavar="RESERVED_OUTPUT_TOKENS")
     parser.add_argument(
         "--retry", action="store_true", help="retry failed workers with a new receipt"
     )
     args = parser.parse_args()
+    if args.focused_review is not None and args.phase != "remaining":
+        parser.error("--focused-review applies to the remaining phase")
     os.umask(0o077)
     project = Path.cwd()
     store, plan, collection, evaluation = _prepare(
@@ -260,6 +263,19 @@ def main() -> None:
         if args.phase == "pilot"
         else [batch for batch in plan["batches"] if batch not in pilot]
     )
+    reservations = plan["worker_reservations"]
+    if args.focused_review is not None:
+        standard = reservations["review"]
+        if (
+            "source_inventory" not in plan
+            or not 0 < args.focused_review <= standard["output_tokens"]
+        ):
+            parser.error(
+                "focused review requires a source-first continuation and a positive output reservation within the plan"
+            )
+        reservations = reservations | {
+            "review": standard | {"output_tokens": args.focused_review}
+        }
     try:
         run_batches(
             project,
@@ -267,7 +283,8 @@ def main() -> None:
             batches,
             parallel=args.parallel,
             retry=args.retry,
-            reservations=plan["worker_reservations"],
+            reservations=reservations,
+            focused_review=args.focused_review is not None,
         )
     finally:
         report = cost_receipts(work)

@@ -35,6 +35,7 @@ from src.tasks.event_vlm.domain_corpus.source_inventory import (
     SectionInventory,
     SourceFact,
     SourceInventory,
+    excerpt_options,
     inventory_entries,
 )
 
@@ -63,6 +64,27 @@ def _guide(sections: dict[str, Any]) -> dict[str, Any]:
 
 def _packet(guide: dict[str, Any]) -> dict[str, Any]:
     return {"retention_ledger_sha256": "f" * 64, "train_sources": {"guide": guide}}
+
+
+def test_excerpt_options_keep_longest_ranges_with_their_required_facts() -> None:
+    part = _section(
+        "Introduction\nFirst passage\nUnsupported ruling\n"
+        "Right-handed demonstrator\nForehand contact before landing\nAfter contact\n"
+        "Claim with a missing prerequisite",
+        facts={
+            "fact-hand": {"trigger": [5, 5], "explicit": [4, 4]},
+            "fact-missing": {"trigger": [7, 7], "explicit": None},
+        },
+    )
+    part["inventory"]["blocked"] = [{"lines": [3, 3]}]
+    assert excerpt_options(_packet(_guide({_CITE.locator: part}))) == {
+        "guide": {
+            _CITE.locator: [
+                {"lines": [1, 2], "required_facts": []},
+                {"lines": [4, 6], "required_facts": ["fact-hand"]},
+            ]
+        },
+    }
 
 
 def test_inventory_requires_every_section_and_known_fact_before_drafting() -> None:
@@ -322,7 +344,7 @@ def test_study_claim_requires_methods_and_results_and_respects_positive_scope() 
     def reason(
         text: str, citations: tuple[Citation, ...], scope: ClaimScope, policy: str
     ) -> str | None:
-        return inventory_scope_failure(
+        failure: str | None = inventory_scope_failure(
             text,
             citations,
             scope,
@@ -332,6 +354,7 @@ def test_study_claim_requires_methods_and_results_and_respects_positive_scope() 
             labels=set(),
             has_rule_version=False,
         )
+        return failure
 
     valid = "The study estimated content validity with an expert questionnaire."
     assert (
