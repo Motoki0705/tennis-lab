@@ -4,8 +4,10 @@
 
 | 主条件 | 計測状態 | 根拠 |
 | --- | --- | --- |
-| PT16、短辺 2048、B=1 | 未計測。現行 GPU の容量を超過 | 公式重みは到着待ち。Eager のFP16テンソル下限 17.30 GiB に対し、RTX 5060 Ti の実容量は 16,311 MiB、probe の上限は 14 GiB。GPU forward を投入せず、この下限を根拠に判定した。 |
-| TRT16、短辺 2048、B=1 | 未計測。engine と parity の証拠なし | 小型の公式構造を使う CPU export で legacy exporter が antialias resize を拒否した。7B の export、engine build、PT16 と照合できる GPU は未検証。 |
+| PT16、短辺 2048、B=1 | 欠測（VRAM 容量超過、選択肢 B） | Eager の FP16 テンソル下限 17.30 GiB が RTX 5060 Ti の実容量 16,311 MiB と probe 上限 14 GiB を超える。下限の見積もりで判定した。 |
+| TRT16、短辺 2048、B=1 | 欠測（VRAM 容量超過、選択肢 B） | ローカルの PT16 参照が容量超過で取得できず、同機材で 7B TRT16 の engine・parity・速度は未検証。小型の公式構造による CPU export では legacy exporter が antialias resize を拒否した。 |
+
+人間の判断（2026-12-02、選択肢 B）により、両条件は欠測の記録で確定した。公式重みは未取得で、配布ファイルの完全 SHA-256・サイズ・dtype は未確認。別機材での実測も対象外とする。この会話の判断が掲示板 `board:0006619bce503b0af9d5d1c1472b2236` の旧回答（選択肢 A）を置き換えた。
 
 ## 公式資産と利用条件
 
@@ -15,7 +17,7 @@
 | --- | --- | --- | ---: | ---: |
 | ViT-7B/16 backbone | `dinov3_vit7b16_pretrain_lvd1689m-a955f4ea.pth` | `a955f4ea` | 6,716,043,264 | 26,864,173,184 |
 | Plain-DETR head | `dinov3_vit7b16_coco2017_detr_head-b0235ff7.pth` | `b0235ff7` | 129,070,745 | 516,282,980 |
-| 合計 | 2 checkpoint | 完全SHA-256は受領後に固定 | 6,845,114,009 | 27,380,456,164 |
+| 合計 | 2 checkpoint | 完全 SHA-256 未確認（選択肢 B） | 6,845,114,009 | 27,380,456,164 |
 
 テーブルのバイト数は meta 上で数えた一意のテンソルを FP32 と仮定した値。checkpoint の実ファイルサイズ、保存dtype、完全SHA-256は未確認。head には入力射影 25,168,128、encoder 33,083,904、decoder と共有分類・回帰head 56,116,121、query embedding 2,304,000、proposal など残り 12,398,592 が含まれる。backbone の RoPE buffer 32要素はパラメータ数から除き、テンソル容量に加えた。backbone の事前学習は LVD-1689M。head は backbone を凍結して Objects365 で事前学習し、COCO train2017 で学習した。 [backboneの公式構成](https://github.com/facebookresearch/dinov3/blob/6876159a11b4df116f30f667f8c9888617df0751/dinov3/hub/backbones.py) · [DINOv3 Appendix D.9](https://arxiv.org/html/2508.10104v1#A4.SS9)
 
@@ -119,33 +121,3 @@ with torch.no_grad():
     )
 PY
 ```
-
-## 公式重みを受領した後
-
-正式配布元から受領した二つのファイルを元の名前で配置し、trusted digest を受領できた場合はそれと照合する。公開接頭辞と受領物の完全SHA-256を固定し、`DINOV3_BACKBONE_SHA256` と `DINOV3_HEAD_SHA256` に設定する。CPUで両 checkpoint の実サイズ・dtypeとキーを検査した結果を保存する。
-
-```bash
-backbone="$asset_dir/dinov3_vit7b16_pretrain_lvd1689m-a955f4ea.pth"
-head="$asset_dir/dinov3_vit7b16_coco2017_detr_head-b0235ff7.pth"
-sha256sum "$backbone" "$head"
-detector=(.venv/bin/python -B -u "$run/dinov3_detr.py" --upstream "$upstream"
-  --backbone-weights "$backbone" --head-weights "$head"
-  --backbone-sha256 "$DINOV3_BACKBONE_SHA256" --head-sha256 "$DINOV3_HEAD_SHA256")
-"${detector[@]}" verify
-```
-
-RTX 5060 Ti の14 GiB上限ではCLIのpreflightが公式サイズを拒否する。別のGPUで条件の承認があり、メモリに余裕を確保できた場合は、共有training queueの専有枠で `smoke` を実行する。`PERSON_FIXED_INPUTS` は公開速度bundleのローカルディレクトリ、`DINOV3_CUDA_MEMORY_LIMIT_GIB` はそのGPU用に決めたallocator上限。先頭1画像を cold start、warm-up、計測に各1回使い、`smoke-b1.json` の成功・torch peak・NVML差分とログを照合する。
-
-```bash
-TRAINING_QUEUE_DIR="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/.training_queue"
-export TRAINING_QUEUE_DIR
-printf -v queued_command '%q ' env PYTHONPATH=. "${detector[@]}" smoke \
-  --inputs "$PERSON_FIXED_INPUTS" --backend pt16 --device cuda:0 \
-  --cuda-memory-limit-gib "$DINOV3_CUDA_MEMORY_LIMIT_GIB" --output outputs/dinov3-smoke
-bash .agents/skills/training-queue/scripts/training_queue.sh add "$queued_command" \
-  --name dinov3-smoke --resource all --provider codex --session "$CODEX_THREAD_ID" --issue 2702
-```
-
-同じキュー・GPU・重み指定で、精度は `accuracy --source "$MEIJI_SOURCE" --benchmark "$MEIJI_PLAYER_EVALUATION" --output outputs/dinov3-accuracy`、速度は `speed --inputs "$PERSON_FIXED_INPUTS" --batch-size 1 --output outputs/dinov3-speed-b1` を指定する。いずれも `--backend pt16 --device cuda:0 --cuda-memory-limit-gib "$DINOV3_CUDA_MEMORY_LIMIT_GIB"` を付ける。精度のreceiptには固定条件、重みhash、upstream commit、runtime、既存schemaの予測hashと採点を出す。速度 B=2 は別条件・別ディレクトリ。PT32全件はスコープ外（ユーザー判断 2026-11-25）。
-
-現行RTX 5060 Tiでの比較表にはPT16/TRT16とも欠測として記録できる。別GPUで公式サイズを試す場合、B=1は32 GiB級なら上記下限から余裕を確保しやすい。必要時間はそのGPUで再見積もりし、速度は別機材の条件として扱う。短辺1536は論文では65.4 AP、1920×1080で下限15.31 GiBのため14 GiB上限を超える。短辺1024は下限13.89 GiBでcontextと残りの活性化の余裕を要し、COCO APとMeiji精度も未確認。CPU offload は重みの移動を含むstage wallが別条件となる。機材変更または入力・実行方式の変更は親の採用判断に渡す。 [DINOv3 Appendix D.9](https://arxiv.org/html/2508.10104v1#A4.SS9)

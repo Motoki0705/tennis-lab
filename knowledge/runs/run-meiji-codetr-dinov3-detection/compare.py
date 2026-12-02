@@ -8,6 +8,7 @@ import hashlib
 import json
 import subprocess
 import sys
+from dataclasses import asdict
 from importlib import import_module
 from itertools import combinations
 from pathlib import Path
@@ -22,9 +23,11 @@ from src.tennis_scene.evaluation.player_pose.bundle import (
     pinned_file,
 )
 from src.tennis_scene.evaluation.player_pose.reference import BoxQuality
-from src.tennis_scene.evaluation.player_pose.scoring import FrameKey
+from src.tennis_scene.evaluation.player_pose.scoring import FrameKey, Predictions
 from src.utils.checksum import dual_sha256
 from src.utils.geometry.bbox import pairwise_iou
+from src.utils.inference_benchmark_inputs import PinnedBenchmarkInputs
+from src.utils.inference_parity import DetectionOutput, compare_detections
 from src.utils.io import json_value
 
 RUN = Path(__file__).resolve().parent
@@ -52,6 +55,10 @@ BASELINES = (
 )
 CODINO = ("codino-swin-l", "codino-vit-l")
 DINO_V3 = "dinov3-vit7b16-de"
+DINO_V3_MISSING = "RTX 5060 Ti VRAM capacity; option B (2026-12-02)"
+TRT_DIAGNOSTIC = "parity_failed_diagnostic"
+TRT_JOB = "0-8203828407297690898_2026-12-02T00-33-12-702309101Z_730933_i2702-codino-trt16-full-diagnostic-b1"
+TRT_EXECUTION_HEAD = "6dcc5406bbd611567545b7079d2951f98f3a938e"
 ECDET = ("ecdet-l-o365", "pt16")
 MODES = {"published_rows": None, "score_ge_0_50": 0.50}
 DIAGNOSTIC_GROUPS = (
@@ -123,9 +130,11 @@ def _json(path: Path) -> Any:
     return json.loads(path.read_bytes())
 
 
-def _pin(path: Path) -> dict[str, Any]:
+def _pin(path: Path, *, relative_to: Path | None = None) -> dict[str, Any]:
     return {
-        "path": path.name,
+        "path": str(path.relative_to(relative_to))
+        if relative_to is not None
+        else path.name,
         "bytes": path.stat().st_size,
         "sha256": dual_sha256(path),
     }
@@ -177,14 +186,30 @@ def parse_baseline_table(path: Path) -> list[dict[str, Any]]:
         return result
 
 
-def codi_rows(stage: dict[str, Any], retry: dict[str, Any]) -> list[dict[str, Any]]:
+def _codino_metrics(accuracy: dict[str, Any], timing: dict[str, Any]) -> dict[str, Any]:
+    wall = timing["stage_summary"]["stage_wall"]
+    model_gpu = timing["stage_summary"]["model_gpu"]
+    common = accuracy["recall_by_min_score"]["0.5"]
+    return {
+        "recall_50": accuracy["recall_by_iou"]["0.50"],
+        "recall_75": accuracy["recall_by_iou"]["0.75"],
+        "small_recall_50": accuracy["small"]["recall_by_iou"]["0.50"],
+        "recall_50_score_ge_0_5": common["0.50"],
+        "recall_75_score_ge_0_5": common["0.75"],
+        "stage_p50_ms": wall["p50_ms_per_item"],
+        "stage_p95_ms": wall["p95_ms_per_item"],
+        "model_p50_ms": model_gpu["p50_ms_per_item"],
+        "model_p95_ms": model_gpu["p95_ms_per_item"],
+        "images_per_s": wall["items_per_second"],
+        "nvml_peak_delta_mib": timing["nvml_peak_minus_before_load_bytes"] / 2**20,
+        "torch_peak_allocated_mib": timing["torch_peak_allocated_bytes"] / 2**20,
+    }
+
+
+def codi_rows(stage: dict[str, Any], trt: dict[str, Any]) -> list[dict[str, Any]]:
     rows = []
     for model in CODINO:
         case = stage["pt16"][model]
-        accuracy, timing = case["accuracy"], case["speed"]
-        wall = timing["stage_summary"]["stage_wall"]
-        model_gpu = timing["stage_summary"]["model_gpu"]
-        common = accuracy["recall_by_min_score"]["0.5"]
         rows.append(
             {
                 "model_id": model,
@@ -194,20 +219,7 @@ def codi_rows(stage: dict[str, Any], retry: dict[str, Any]) -> list[dict[str, An
                 "model_score_policy": "official postprocessing",
                 "accuracy_status": "measured",
                 "speed_status": "ok",
-                "recall_50": accuracy["recall_by_iou"]["0.50"],
-                "recall_75": accuracy["recall_by_iou"]["0.75"],
-                "small_recall_50": accuracy["small"]["recall_by_iou"]["0.50"],
-                "recall_50_score_ge_0_5": common["0.50"],
-                "recall_75_score_ge_0_5": common["0.75"],
-                "stage_p50_ms": wall["p50_ms_per_item"],
-                "stage_p95_ms": wall["p95_ms_per_item"],
-                "model_p50_ms": model_gpu["p50_ms_per_item"],
-                "model_p95_ms": model_gpu["p95_ms_per_item"],
-                "images_per_s": wall["items_per_second"],
-                "nvml_peak_delta_mib": timing["nvml_peak_minus_before_load_bytes"]
-                / 2**20,
-                "torch_peak_allocated_mib": timing["torch_peak_allocated_bytes"]
-                / 2**20,
+                **_codino_metrics(case["accuracy"], case["speed"]),
                 "conversion": "",
                 "parity": "failed"
                 if model == CODINO[0]
@@ -216,19 +228,22 @@ def codi_rows(stage: dict[str, Any], retry: dict[str, Any]) -> list[dict[str, An
                 "pareto_exclusion_reason": "",
             }
         )
-        status = retry["models"][model]
+        case = trt["models"][model]
         rows.append(
             {
                 "model_id": model,
                 "backend": "trt16",
                 "workload": "detection",
-                "source": "trt-ws2-evidence.json",
+                "source": "comparison/trt16-full-cohort-evidence.json",
                 "model_score_policy": "official postprocessing",
-                "accuracy_status": status["full_cohort_accuracy_status"],
-                "speed_status": status["speed_status"],
-                "conversion": "build failed at tactic selection (Error Code 10)",
-                "parity": status["parity_status"],
-                "pareto_exclusion_reason": "TensorRT requires a parity-qualified plan",
+                "accuracy_status": "measured",
+                "speed_status": "ok",
+                "measurement_status": TRT_DIAGNOSTIC,
+                **_codino_metrics(case["accuracy"], case["speed"]),
+                "conversion": "plan built (4 GiB workspace)",
+                "parity": "failed",
+                "parity_scope": "4-image qualification and full-cohort PT16/TRT16",
+                "pareto_exclusion_reason": "TensorRT parity failed; measured diagnostic point",
             }
         )
     for backend in ("pt16", "trt16"):
@@ -241,11 +256,9 @@ def codi_rows(stage: dict[str, Any], retry: dict[str, Any]) -> list[dict[str, An
                 "model_score_policy": "official postprocessing",
                 "accuracy_status": "unmeasured",
                 "speed_status": "unmeasured",
-                "conversion": "no qualified engine" if backend == "trt16" else "",
+                "conversion": "not built (VRAM capacity)" if backend == "trt16" else "",
                 "parity": "unmeasured",
-                "pareto_exclusion_reason": (
-                    "Infeasible on local RTX 5060 Ti; alternate hardware pending human decision"
-                ),
+                "pareto_exclusion_reason": DINO_V3_MISSING,
             }
         )
     return rows
@@ -257,6 +270,7 @@ def pareto_points(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         for row in rows
         if row["accuracy_status"] == "measured"
         and row["speed_status"] == "ok"
+        and row.get("measurement_status") != TRT_DIAGNOSTIC
         and not row.get("pareto_exclusion_reason")
         and (not row["backend"].startswith("trt16") or row["parity"] == "passed")
         and all(
@@ -266,11 +280,15 @@ def pareto_points(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def plot(output: Path, points: list[dict[str, Any]]) -> dict[str, list[str]]:
+def plot(output: Path, rows: list[dict[str, Any]]) -> dict[str, list[str]]:
     from matplotlib.figure import Figure
     from matplotlib.lines import Line2D
 
     prior = import_module(f"{BASELINE_MODULE}.compare_conditions")
+    points = pareto_points(rows)
+    diagnostics = [
+        row for row in rows if row.get("measurement_status") == TRT_DIAGNOSTIC
+    ]
     figure = Figure(figsize=(10.0, 4.6), layout="constrained")
     axes = figure.subplots(1, 2)
     labels = {
@@ -280,6 +298,8 @@ def plot(output: Path, points: list[dict[str, Any]]) -> dict[str, list[str]]:
         "dino-swin-l/pt16": ("DINO Swin-L", (6, 7)),
         "codino-swin-l/pt16": ("Swin-L", (-8, -14)),
         "codino-vit-l/pt16": ("ViT-L", (-25, 8)),
+        "codino-swin-l/trt16": ("Swin-L TRT16", (-7, -16)),
+        "codino-vit-l/trt16": ("ViT-L TRT16", (12, 2)),
     }
     frontiers = {}
     for axis, metric, threshold in zip(
@@ -301,19 +321,32 @@ def plot(output: Path, points: list[dict[str, Any]]) -> dict[str, list[str]]:
             alpha=0.7,
             zorder=1,
         )
-        for row in points:
+        for row in (*points, *diagnostics):
             latency, recall = row["stage_p50_ms"], 100 * row[metric]
             added = row["model_id"] in CODINO
-            axis.scatter(
-                latency,
-                recall,
-                marker="D" if added else "o",
-                s=45 if added else 26,
-                color="#b44a26" if added else "#476479",
-                zorder=2,
-            )
+            diagnostic = row.get("measurement_status") == TRT_DIAGNOSTIC
+            if diagnostic:
+                axis.scatter(
+                    latency,
+                    recall,
+                    marker="^",
+                    s=61,
+                    facecolors="none",
+                    edgecolors="#64417a",
+                    linewidths=1.5,
+                    zorder=3,
+                )
+            else:
+                axis.scatter(
+                    latency,
+                    recall,
+                    marker="D" if added else "o",
+                    s=45 if added else 26,
+                    color="#b44a26" if added else "#476479",
+                    zorder=2,
+                )
             case = prior.condition_id(row)
-            if case in frontier and case in labels:
+            if (diagnostic or case in frontier) and case in labels:
                 short, offset = labels[case]
                 axis.annotate(
                     short,
@@ -326,7 +359,7 @@ def plot(output: Path, points: list[dict[str, Any]]) -> dict[str, list[str]]:
             xscale="log",
             xlim=(
                 min(row["stage_p50_ms"] for row in points) * 0.85,
-                max(row["stage_p50_ms"] for row in points) * 1.35,
+                max(row["stage_p50_ms"] for row in (*points, *diagnostics)) * 1.35,
             ),
             xlabel="Stage wall P50 (ms/image, log scale)",
             ylabel=f"Recall at IoU {threshold} (%)",
@@ -350,6 +383,15 @@ def plot(output: Path, points: list[dict[str, Any]]) -> dict[str, list[str]]:
                 linestyle="none",
                 color="#b44a26",
                 label="Co-DINO PT16",
+            ),
+            Line2D(
+                [],
+                [],
+                marker="^",
+                linestyle="none",
+                markerfacecolor="none",
+                markeredgecolor="#64417a",
+                label="TRT16 failed parity (diagnostic)",
             ),
             Line2D([], [], color="#177e89", label="Pareto frontier"),
         ],
@@ -513,7 +555,178 @@ def spatial_diagnostics(
     return counts
 
 
-def _condition_paths(args: argparse.Namespace, stage: dict, baseline: dict) -> dict:
+def _trt_measurements(
+    args: argparse.Namespace, stage: dict, baseline: dict
+) -> dict[str, Any]:
+    root = args.codino_artifacts
+    qualification = RUN / "trt-4gib-qualification-evidence.json"
+    built = _json(qualification)["models"]
+    completion = args.queue_artifacts / f"control/completions/{TRT_JOB}.json"
+    repro = args.queue_artifacts / f"repro/{TRT_JOB}/repro.sh"
+    record = _json(completion)
+    if (
+        record["job"] != f"{TRT_JOB}.job"
+        or record["state"] != "done"
+        or f"target commit: {TRT_EXECUTION_HEAD} " not in repro.read_text()
+        or (repro.parent / "uncommitted.patch").stat().st_size
+    ):
+        raise ValueError("Missing clean, successful TRT16 diagnostic job evidence")
+    inputs = baseline["speed_input"]
+    schedule = PinnedBenchmarkInputs(
+        (args.baseline_artifacts / inputs["path"]).parent,
+        RUN.parents[2] / inputs["timing_protocol"]["path"],
+        manifest_sha256=inputs["sha256"],
+        timing_sha256=inputs["timing_protocol"]["sha256"],
+    ).schedule("frames", 1)
+    if (
+        len(schedule.batch_ids) != 96
+        or schedule.timed_ids_sha256 != stage["timed_ids_sha256"]
+        or schedule.protocol.warmup != 30
+    ):
+        raise ValueError("Unexpected TRT16 timing inputs or warmups")
+
+    prior = import_module(f"{BASELINE_MODULE}.compare_conditions")
+    models = {}
+    for model in CODINO:
+        path = root / model / "trt16-parity-failed-diagnostic"
+        accuracy_path, speed_path = path / "accuracy.json", path / "speed-b1.json"
+        accuracy, speed = _json(accuracy_path), _json(speed_path)
+        parity = built[model]["parity_receipt"]
+        saved_parity = _json(pinned_file(root, parity))
+        measurement_probe = {
+            **saved_parity,
+            "measurement_status": TRT_DIAGNOSTIC,
+            "sha256": parity["sha256"],
+            "reference_backend": "PT16",
+        }
+        plan = built[model]["plan"]
+        timing = prior.summarize_timing(
+            speed,
+            {"model_id": model, "backend": "trt16"},
+            inputs["sha256"],
+            inputs["timing_protocol"]["sha256"],
+            schedule,
+        )
+        runtime, score = accuracy["runtime"], accuracy["score"]
+        detection = score["overall"]["detection"]
+        small = score["by_size"]["small"]["detection"]
+        memory = accuracy["nvml_used_bytes"]
+        if (
+            saved_parity["status"] != "failed"
+            or accuracy["parity_status"] != "failed"
+            or accuracy["measurement_status"] != TRT_DIAGNOSTIC
+            or speed["measurement_status"] != TRT_DIAGNOSTIC
+            or accuracy["trt16_vs_pt16_probe"] != measurement_probe
+            or speed["case"]["settings"]["trt16_vs_pt16_probe"] != measurement_probe
+            or speed["engines"]["model"]["sha256"] != plan["sha256"]
+            or accuracy["weight_sha256"] != saved_parity["weight_sha256"]
+            or speed["weights"]["model"]["sha256"] != accuracy["weight_sha256"]
+            or runtime["job_id"] != TRT_JOB
+            or runtime["batch_size"] != 1
+            or score["images"] != stage["accuracy_images"]
+            or detection["references"] != stage["eligible_reference_boxes"]
+            or memory["samples"] != score["images"] + 2
+            or memory["peak_sampled"] >= 14 * 2**30
+            or memory["peak_delta"] != memory["peak_sampled"] - memory["before_load"]
+            or len(speed["samples"]) != 300
+        ):
+            raise ValueError(
+                f"Bad TRT16 diagnostic receipt or plan identity for {model}"
+            )
+        predictions = path / "predictions.jsonl"
+        models[model] = {
+            "status": TRT_DIAGNOSTIC,
+            "plan": plan,
+            "parity_receipt": parity,
+            "accuracy_receipt": _pin(accuracy_path, relative_to=root),
+            "speed_receipt": _pin(speed_path, relative_to=root),
+            "predictions": {
+                "path": str(predictions.relative_to(root)),
+                "bytes": predictions.stat().st_size,
+                "sha256": accuracy["predictions_sha256"],
+            },
+            "accuracy": {
+                **{
+                    key: detection[key]
+                    for key in (
+                        "recall_by_iou",
+                        "recall_by_min_score",
+                        "references",
+                        "matched_iou",
+                    )
+                },
+                "small": {key: small[key] for key in ("recall_by_iou", "references")},
+                "images": score["images"],
+                "nvml_used_bytes": memory,
+            },
+            "speed": {
+                **{
+                    key: speed[key]
+                    for key in (
+                        "nvml_device_peak_sampled_bytes",
+                        "nvml_peak_minus_before_load_bytes",
+                        "torch_peak_allocated_bytes",
+                        "torch_peak_reserved_bytes",
+                        "protocol",
+                    )
+                },
+                "stage_summary": speed["summary"],
+                "timed_input_ids_sha256": schedule.timed_ids_sha256,
+                "sample_count": len(speed["samples"]),
+                "unique_images": len(schedule.batch_ids),
+                "stage_wall_p50_ms": timing["stage_p50_ms"],
+            },
+        }
+    return {
+        "schema": "meiji_codino_trt16_diagnostics_v1",
+        "gpu_execution_head": TRT_EXECUTION_HEAD,
+        "queue_job": record["job"],
+        "queue_state": record["state"],
+        "queue_exit_code": 0,
+        "queue_log": _pin(
+            args.queue_artifacts / f"logs/{TRT_JOB}.log",
+            relative_to=args.queue_artifacts,
+        ),
+        "completion": _pin(completion, relative_to=args.queue_artifacts),
+        "repro": _pin(repro, relative_to=args.queue_artifacts),
+        "qualification_evidence": _pin(qualification),
+        "parity_reference_backend": "PT16",
+        "parity_candidate_backend": "TRT16",
+        "models": models,
+    }
+
+
+def full_cohort_parity(
+    pt16: dict[FrameKey, Predictions],
+    trt16: dict[FrameKey, Predictions],
+) -> dict[str, Any]:
+    def rows(
+        predictions: dict[FrameKey, Predictions], cutoff: float | None
+    ) -> dict[str, DetectionOutput]:
+        result = {}
+        for key, row in predictions.items():
+            boxes, scores = row.boxes_xyxy, row.scores
+            if cutoff is not None:
+                keep = scores >= cutoff
+                boxes, scores = boxes[keep], scores[keep]
+            result[f"{key.clip_id}/{key.camera_id}/frame_{key.source_frame:06d}"] = (
+                DetectionOutput(boxes, scores)
+            )
+        return result
+
+    comparisons = {}
+    for mode, cutoff in MODES.items():
+        result = asdict(compare_detections(rows(pt16, cutoff), rows(trt16, cutoff)))
+        result["criteria"]["reference"] = "same model PT16"
+        if result["metrics"].get("invalid"):
+            raise ValueError(f"Invalid full-cohort PT16/TRT16 parity data for {mode}")
+        comparisons[mode] = result
+    return comparisons
+
+
+def _condition_paths(
+    args: argparse.Namespace, stage: dict, baseline: dict, trt: dict
+) -> dict:
     archived = {
         (row["model_id"], row["backend"]): row for row in baseline["conditions"]
     }
@@ -538,6 +751,14 @@ def _condition_paths(args: argparse.Namespace, stage: dict, baseline: dict) -> d
             )
             for model in CODINO
         },
+        **{
+            (model, "trt16"): (
+                args.codino_artifacts,
+                model_run["predictions"],
+                model_run["accuracy_receipt"],
+            )
+            for model, model_run in trt["models"].items()
+        },
     }
 
 
@@ -545,7 +766,13 @@ def _evaluate(
     temporal: ModuleType, reference: Any, paths: dict, cohort_id: str
 ) -> tuple:
     predictions_io = import_module(f"{BASELINE_MODULE}.prediction_rows")
-    diagnostics, by_condition, overlay_predictions, common_results = [], {}, {}, {}
+    diagnostics, by_condition, overlay_predictions, common_results, parity = (
+        [],
+        {},
+        {},
+        {},
+        {},
+    )
     for case, (base, prediction_pin, score_pin) in paths.items():
         model, backend = case
         file = pinned_file(base, prediction_pin)
@@ -560,6 +787,10 @@ def _evaluate(
         if receipt["predictions_sha256"] != prediction_pin["sha256"]:
             raise ValueError(
                 f"Accuracy receipt and prediction hash disagree for {case}"
+            )
+        if model in CODINO and backend == "trt16":
+            parity[model] = full_cohort_parity(
+                overlay_predictions[(model, "pt16")], predictions
             )
         old = receipt["score"]["overall"]["detection"]
         report_by_mode = {}
@@ -635,7 +866,7 @@ def _evaluate(
             "modes": report_by_mode,
         }
         print(f"Verified and diagnosed {model}/{backend}", flush=True)
-    return diagnostics, by_condition, overlay_predictions, common_results
+    return diagnostics, by_condition, overlay_predictions, common_results, parity
 
 
 def _stopped_clip_context(reference: Any, results: dict) -> list[dict]:
@@ -660,7 +891,14 @@ def _stopped_clip_context(reference: Any, results: dict) -> list[dict]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ("cohort", "media", "baseline-artifacts", "codino-artifacts", "output"):
+    for arg in (
+        "cohort",
+        "media",
+        "baseline-artifacts",
+        "codino-artifacts",
+        "queue-artifacts",
+        "output",
+    ):
         parser.add_argument(f"--{arg}", type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
@@ -681,12 +919,16 @@ def main() -> None:
     if baseline["evaluation"]["sha256"] != COHORT_SHA256:
         raise ValueError("Published comparison referenced a different cohort")
     stage = _json(RUN / "stage1-evidence.json")
-    retry = _json(RUN / "trt-ws2-evidence.json")
-    paths = _condition_paths(args, stage, baseline)
-    stats, by_condition, predictions, common = _evaluate(
+    trt = _trt_measurements(args, stage, baseline)
+    paths = _condition_paths(args, stage, baseline, trt)
+    stats, by_condition, predictions, common, parity = _evaluate(
         temporal, reference, paths, doc["benchmark_id"]
     )
-    rows = parse_baseline_table(BASELINE / "conditions.csv") + codi_rows(stage, retry)
+    for model in CODINO:
+        trt["models"][model]["full_cohort_parity"] = parity[model]
+        trt["models"][model]["pt16_predictions"] = stage["pt16"][model]["predictions"]
+    _write_json(args.output / "trt16-full-cohort-evidence.json", trt)
+    rows = parse_baseline_table(BASELINE / "conditions.csv") + codi_rows(stage, trt)
     points = pareto_points(rows)
     eligible = {(row["model_id"], row["backend"]) for row in points}
     for row in rows:
@@ -699,7 +941,7 @@ def main() -> None:
             ]["recall"]["0.75"]
     _write_csv(args.output / "conditions.csv", rows)
     _write_csv(args.output / "diagnostics.csv", stats)
-    frontiers = plot(args.output / "pareto-detection.png", points)
+    frontiers = plot(args.output / "pareto-detection.png", rows)
 
     from comparison_overlays import render_examples
 
@@ -708,7 +950,12 @@ def main() -> None:
     )
     pinned_outputs = [
         _pin(args.output / name)
-        for name in ("conditions.csv", "diagnostics.csv", "pareto-detection.png")
+        for name in (
+            "conditions.csv",
+            "diagnostics.csv",
+            "pareto-detection.png",
+            "trt16-full-cohort-evidence.json",
+        )
     ]
     _write_json(
         args.output / "comparison-evidence.json",

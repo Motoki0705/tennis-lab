@@ -1,20 +1,22 @@
 # Meiji 4-camera detector comparison and temporal diagnostics
 
-The comparison uses 6,844 images from six Meiji clips and 26,276 eligible player boxes. The existing table supplies the original latency, memory, conversion and parity results. The added PT16 rows use the Co-DINO stage 1 receipts. The current table records the 1 and 2 GiB attempts. Both Co-DINO plans subsequently built at 4 GiB and failed the four-image parity check, so their recall and latency will be reported as diagnostic measurements. DINOv3 7B exceeds the local RTX 5060 Ti capacity. The human decision on alternate hardware is pending. [Existing table](../run-meiji-player-model-comparison/conditions.csv) · [Co-DINO stage 1](stage1-evidence.json) · [4 GiB plans and parity evidence](trt-4gib-qualification-evidence.json) · [DINOv3 capacity evidence](DINOV3.md)
+The comparison uses 6,844 images from six Meiji clips and 26,276 eligible player boxes. The published comparison supplies the original latency, memory, conversion and parity results. Both Co-DINO TRT16 plans built at 4 GiB, failed the four-image PT16 parity check, and completed the full-cohort diagnostic measurements. DINOv3 7B PT16 and TRT16 are recorded as missing for local VRAM capacity under option B, the 2026-12-02 human decision. [Existing table](../run-meiji-player-model-comparison/conditions.csv) · [Co-DINO PT16 evidence](stage1-evidence.json) · [4 GiB plans and parity evidence](trt-4gib-qualification-evidence.json) · [DINOv3 decision and capacity evidence](DINOV3.md)
 
 ## Accuracy and latency
 
 The first recall column uses each adapter's saved score policy. DINO uses a 0.30 floor and RF-DETR-L uses 0.25. The remaining rows use their official postprocessing. The common cutoff is inclusive at 0.50. Both timing percentiles use image batch 1, with 30 warm-ups and 300 repeated measurements over the ordered 96-image input. The full table includes conversion, parity and missing-data status. [All conditions](comparison/conditions.csv)
 
-| PT16 condition | Recall@0.50 / 0.75 (%) | Small Recall@0.50 (%) | At score ≥0.50, Recall@0.50 / 0.75 (%) | Stage wall P50 / P95 (ms/image) | NVML peak delta (MiB) |
+| Condition | Recall@0.50 / 0.75 (%) | Small Recall@0.50 (%) | At score ≥0.50, Recall@0.50 / 0.75 (%) | Stage wall P50 / P95 (ms/image) | NVML peak delta (MiB) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| DINO Swin-L | 96.69 / 46.99 | 95.17 | 95.62 / 46.62 | 165.69 / 170.71 | 2,406 |
-| RF-DETR-L | 96.82 / 42.03 | 95.29 | 95.94 / 41.83 | 39.77 / 48.48 | 368 |
-| ECDet-L O365 | 98.19 / 44.88 | 97.38 | 95.79 / 39.50 | 52.91 / 63.14 | 324 |
-| ECDet-X O365 | 97.97 / 46.62 | 97.06 | 96.04 / 40.02 | 50.75 / 55.68 | 432 |
-| RT-DETRv4-L | 98.12 / 45.57 | 97.31 | 95.31 / 39.05 | 53.67 / 60.03 | 338 |
-| Co-DINO Swin-L | 99.04 / 49.00 | 98.78 | 97.51 / 47.80 | 618.92 / 653.38 | 4,670 |
-| Co-DINO ViT-L | 99.14 / 49.93 | 98.96 | 97.71 / 48.72 | 1,200.13 / 1,254.66 | 10,288 |
+| DINO Swin-L PT16 | 96.69 / 46.99 | 95.17 | 95.62 / 46.62 | 165.69 / 170.71 | 2,406 |
+| RF-DETR-L PT16 | 96.82 / 42.03 | 95.29 | 95.94 / 41.83 | 39.77 / 48.48 | 368 |
+| ECDet-L O365 PT16 | 98.19 / 44.88 | 97.38 | 95.79 / 39.50 | 52.91 / 63.14 | 324 |
+| ECDet-X O365 PT16 | 97.97 / 46.62 | 97.06 | 96.04 / 40.02 | 50.75 / 55.68 | 432 |
+| RT-DETRv4-L PT16 | 98.12 / 45.57 | 97.31 | 95.31 / 39.05 | 53.67 / 60.03 | 338 |
+| Co-DINO Swin-L PT16 | 99.04 / 49.00 | 98.78 | 97.51 / 47.80 | 618.92 / 653.38 | 4,670 |
+| Co-DINO Swin-L TRT16, diagnostic | 99.07 / 48.77 | 98.85 | 97.47 / 47.52 | 910.62 / 993.84 | 3,270 |
+| Co-DINO ViT-L PT16 | 99.14 / 49.93 | 98.96 | 97.71 / 48.72 | 1,200.13 / 1,254.66 | 10,288 |
+| Co-DINO ViT-L TRT16, diagnostic | 99.17 / 49.68 | 98.99 | 97.74 / 48.42 | 1,013.35 / 1,120.41 | 3,510 |
 
 ![Detection recall vs synchronized stage wall P50 at both IoU thresholds](comparison/pareto-detection.png)
 
@@ -71,7 +73,7 @@ codino=outputs/tennis_scene/evaluate/co-detr-dinov3/full-v1
 export PYTHONPATH=. CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=2 MPLBACKEND=Agg
 .venv/bin/python -B "$run/compare.py" --cohort "$media/multiview-player-evaluation-v1" \
   --media "$media/multiview-v1" --baseline-artifacts "$main/.worktree-outputs" \
-  --codino-artifacts "$codino" --output "$OUT"
+  --codino-artifacts "$codino" --queue-artifacts "$main/.training_queue" --output "$OUT"
 ```
 
 The verified CPU command took 51.07 seconds while the related tests ran in parallel. The evidence index retains the generators, table, diagnostics and figure SHA-256 values, plus frame, video and crop identities for each overlay. [Comparison evidence](comparison/comparison-evidence.json)

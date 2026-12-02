@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from src.tennis_scene.evaluation.player_pose.scoring import FrameKey
+from src.tennis_scene.evaluation.player_pose.scoring import FrameKey, Predictions
 
 RUN = (
     Path(__file__).resolve().parents[3]
@@ -37,11 +37,36 @@ def test_pareto_excludes_trt_without_current_passing_parity():
     failed = dict(point, backend="trt16", parity="failed")
     skipped = dict(point, backend="trt16", parity="not_run")
     passed = dict(point, backend="trt16", parity="passed")
+    diagnostic = dict(passed, measurement_status="parity_failed_diagnostic")
     failed_pt16 = dict(point, backend="pt16", parity="failed")
-    assert comparison.pareto_points([failed, skipped, passed, failed_pt16]) == [
+    assert comparison.pareto_points(
+        [failed, skipped, passed, diagnostic, failed_pt16]
+    ) == [
         passed,
         failed_pt16,
     ]
+
+
+def test_full_cohort_parity_uses_pt16_and_applies_inclusive_cutoff_to_both_sides():
+    key = FrameKey("clip", "cam0", 2)
+    expected = Predictions(
+        np.array([[0, 0, 4, 4], [10, 10, 12, 12]]), np.array([0.5, 0.4])
+    )
+    observed = Predictions(
+        np.array([[0, 0, 4, 4], [20, 20, 22, 22]]), np.array([0.5, 0.4])
+    )
+    result = comparison.full_cohort_parity({key: expected}, {key: observed})
+
+    all_rows = result["published_rows"]
+    assert all_rows["criteria"]["reference"] == "same model PT16"
+    assert not all_rows["passed"]
+    assert all_rows["metrics"]["missing"] == all_rows["metrics"]["extra"] == 1
+    common = result["score_ge_0_50"]
+    assert common["passed"]
+    assert (
+        common["metrics"]["reference_boxes"] == common["metrics"]["matched_boxes"] == 1
+    )
+    assert common["metrics"]["candidate_boxes"] == 1
 
 
 def test_split_requires_disjoint_partial_boxes_and_no_other_player_claim():
