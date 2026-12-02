@@ -207,6 +207,14 @@ def test_public_request_detached_review_merge_completion(
     # No additional parent operation was needed between request and notification.
     assert result["prs"][0]["stage"] == "completed"
     assert len(calls.read_text().splitlines()) == 1
+    # The controller launches the reviewer of the frozen policy (agents.conf).
+    launch = json.loads(calls.read_text())["args"]
+    assert launch[launch.index("--agent") + 1] == "claude"
+    assert launch[launch.index("--profile") + 1] == "review"
+    assert sorted(result["review"]["result"]["runtime"]["selected"]) == [
+        "effort",
+        "model",
+    ]
     merged = [c for c in p.calls() if c[:2] == ["pr", "merge"]]
     assert len(merged) == 1 and "--match-head-commit" in merged[0]
     assert p.state()["issues"]["10"]["state_reason"] == "completed"

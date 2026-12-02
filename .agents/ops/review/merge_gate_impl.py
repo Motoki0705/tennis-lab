@@ -377,6 +377,36 @@ def parked(store: Store, repo: str, parent: int | None) -> dict[str, Any]:
     return {"runs": runs, "errors": errors}
 
 
+def review_tokens(record: dict[str, Any]) -> dict[str, Any]:
+    """Total input, its cached part and output of one launch, or null if unmeasured.
+
+    Codex counts cached input inside ``input_tokens``; Claude reports cache reads
+    and writes apart from it.
+    """
+    usage = (record.get("runtime") or {}).get("usage", {}).get("value") or {}
+    agent = ((record.get("contract") or {}).get("settings") or {}).get("agent")
+    if agent == "claude":
+        parts = [
+            usage.get(key)
+            for key in (
+                "input_tokens",
+                "cache_creation_input_tokens",
+                "cache_read_input_tokens",
+            )
+        ]
+        return {
+            "input_tokens": sum(parts)
+            if all(type(part) is int for part in parts)
+            else None,
+            "cached_input_tokens": usage.get("cache_read_input_tokens"),
+            "output_tokens": usage.get("output_tokens"),
+        }
+    return {
+        key: usage.get(key)
+        for key in ("input_tokens", "cached_input_tokens", "output_tokens")
+    }
+
+
 def review_usage(path: Path, state: dict[str, Any]) -> dict[str, Any]:
     """One row per launch, including legacy rounds. Missing measurements stay null."""
     reviews = {row["round"]: row for row in state.get("review_history", [])}
@@ -413,9 +443,6 @@ def review_usage(path: Path, state: dict[str, Any]) -> dict[str, Any]:
             except (OSError, ValueError):
                 row["error"] = "runtime_record_unavailable"
             else:
-                usage = (record.get("runtime") or {}).get("usage", {}).get(
-                    "value"
-                ) or {}
                 start, finish = record.get("started_at"), record.get("finished_at")
                 review = (
                     reviews.get(review_round, {}) if attempt == latest_attempt else {}
@@ -434,14 +461,7 @@ def review_usage(path: Path, state: dict[str, Any]) -> dict[str, Any]:
                     duration_seconds=finish - start
                     if finish is not None and start is not None
                     else None,
-                    **{
-                        key: usage.get(key)
-                        for key in (
-                            "input_tokens",
-                            "cached_input_tokens",
-                            "output_tokens",
-                        )
-                    },
+                    **review_tokens(record),
                 )
             rounds.append(row)
     starts = [r["started_at"] for r in rounds if r["started_at"] is not None]
