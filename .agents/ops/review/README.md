@@ -82,3 +82,4 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 配送結果を確定できない旧形式のイベントには `legacy_controller_event` を表示する。
 
 `merge-status` の `progression_notifications` で呼び鈴の受理、経路不明、受信拒否、配送結果不明、agyのhook待ちを確認できる。`status` には現在の担当世代で未対応の通知を表示する。`merge-status` と `wait-merge` は読み取り専用で、`merge-continue` が再開対象とrun全体の確認済みイベントIDを進行状態と同時に保存する。
+再開時の配送はこの位置を照合する。確認済みの呼び鈴は送信を省略して処理済みとし、他のPRの未確認通知は配送対象に残す。

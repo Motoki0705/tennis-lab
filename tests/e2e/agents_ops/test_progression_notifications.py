@@ -317,6 +317,7 @@ def test_departed_parent_does_not_contribute_to_the_shared_display_and_hook(
 
 def test_handoff_inherits_pending_review_and_worker_receipts(
     parent_env: ParentEnv,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     p = parent_env
     registry = parent_store(p)
@@ -342,31 +343,38 @@ def test_handoff_inherits_pending_review_and_worker_receipts(
                 "review_run_id": identifier,
                 "repo": "o/r",
                 "parent_issue": 1,
-                "prs": [{"number": 11, "head_sha": "a" * 40, "issues": []}],
+                "prs": [
+                    {"number": pr, "head_sha": "a" * 40, "issues": []}
+                    for pr in (11, 12)
+                ],
             },
             owner=row["session"],
             generation=row["generation"],
         )
         state["status"] = "parent_wait"
-        state["targets"]["11"]["stage"] = "parent_wait"
-        for serial in (1, 2, 3, 4):
+        for target in state["targets"].values():
+            target.update(stage="parent_wait", resume_stage="ci_wait")
+        for serial in (1, 2, 3, 4, 5):
             event: dict[str, Any] = {
                 "id": serial,
                 "kind": "parent_wait",
-                "pr": 11,
+                "pr": 12 if serial == 5 else 11,
                 "reason": "ci_timeout",
                 "changes": {},
-                "delivered": serial != 4,
+                "delivered": serial < 4,
             }
             state["events"].append(event)
-            if serial != 4:
-                row.setdefault("progression_notifications", {})[
-                    f"{identifier}:{serial}"
-                ] = (
+            if event["delivered"]:
+                saved = (
                     dict(event)
                     if serial == 2
                     else notify.record(state, event, float(serial))
                 )
+                if serial == 3:
+                    saved["delivery"] = notify.delivery("notified", "claude", 3.0)
+                row.setdefault("progression_notifications", {})[
+                    f"{identifier}:{serial}"
+                ] = saved
         row["post_merge_confirmations"] = [identifier]
         state["notification_acknowledgements"] = {"11": 1}
         path.parent.mkdir(parents=True)
@@ -388,6 +396,7 @@ def test_handoff_inherits_pending_review_and_worker_receipts(
             )
             assert receipt is not None
             receipt["acknowledged"] = child == 101
+            receipt["delivery"] = notify.delivery("notified", "claude", 3.0)
         registry.save()
     receipt_id = receipt["id"]
     note = p.note("未対応を次の担当へ渡す。")
@@ -399,10 +408,22 @@ def test_handoff_inherits_pending_review_and_worker_receipts(
         assert receiver["CLAUDE_CODE_SESSION_ID"] not in result.stdout
         assert str(p.root) not in result.stdout
         value = json.loads(result.stdout)
-        assert {n["event_id"] for n in value["progression_notifications"]} == {2, 3, 4}
+        assert {n["event_id"] for n in value["progression_notifications"]} == {
+            2,
+            3,
+            4,
+            5,
+        }
         assert {n["generation"] for n in value["progression_notifications"]} == {2}
+        assert (
+            next(n for n in value["progression_notifications"] if n["event_id"] == 3)[
+                "delivery"
+            ]["state"]
+            == "notified"
+        )
         assert value["worker_results"]["count"] == 1
         assert value["worker_results"]["pending"][0]["id"] == receipt_id
+        assert value["worker_results"]["pending"][0]["delivery"]["state"] == "notified"
 
     for _ in range(2):
         p.cli("handoff", "--accept", "--note-file", note, extra=receiver, summary=None)
@@ -425,6 +446,31 @@ def test_handoff_inherits_pending_review_and_worker_receipts(
     )
     assert ack["acknowledged"] and ack["generation"] == 2
     assert "#102" not in display.context({**p.env, **receiver})
+
+    # Resume at the boundary after merge-continue has rebound the saved run.
+    backend_module = importlib.import_module("lib.ops_review.progression_backend")
+    state = progression.read(path)
+    state.update(owner=f"claude:{receiver['CLAUDE_CODE_SESSION_ID']}", generation=2)
+    backend = backend_module.LiveBackend(state, registry)
+    monkeypatch.setattr(backend, "local", lambda _: None)
+    monkeypatch.setattr(backend, "changes", lambda _: {})
+    delivered = []
+    send = backend.notify
+
+    def record_delivery(current: dict[str, Any], event: dict[str, Any]) -> None:
+        delivered.append((event["id"], event["pr"]))
+        send(current, event)
+
+    monkeypatch.setattr(backend, "notify", record_delivery)
+    engine = progression.Engine(path, backend, state=state)
+    engine.continue_run("最初のPRだけ再開する。", prs=[11])
+    engine.deliver()
+    engine.deliver()  # A retry does not send the remaining event again.
+    assert delivered == [(5, 12)]
+    current = json.loads(p.cli("status", extra=receiver).stdout)
+    assert [(n["event_id"], n["pr"]) for n in current["progression_notifications"]] == [
+        (5, 12)
+    ]
 
 
 def test_handled_dispatcher_parent_uses_manual_route_in_both_controller_formats(

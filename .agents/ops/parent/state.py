@@ -576,10 +576,10 @@ class Store:
             except RegistryConflict as exc:
                 self.conflict(str(exc))
             except (ValueError, OSError, KeyError, TypeError) as exc:
-                if (
-                    isinstance(exc, RegistryStateError)
-                    and exc.reason == "registry_expiry_journal"
-                ):
+                if isinstance(exc, RegistryStateError) and exc.reason in {
+                    "registry_expiry_journal",
+                    "registry_ownership_journal",
+                }:
                     raise
                 raise RegistryConflict(
                     "parent registry could not be revalidated"

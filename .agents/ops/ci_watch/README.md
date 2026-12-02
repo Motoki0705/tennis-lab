@@ -35,6 +35,7 @@ timerは2分周期で有効世代の `tl ci-watch watch` を1回実行する。
   最初の照合でどの候補も親の記録に対応しないときは、同じrepoの配送資格がある全担当親へ要約を出す。
   通知はテスト・完全SHA・runとattempt・候補を含む。
   ClaudeとCodexは[boardの共通配送](../board/parent_bells.py)で受信経路を照合する。
+  `notified` は配送経路による受理を表す。Codexのキューに入った通知も含み、受領は `main-ack` で記録する。
   agy受信待ちと引継ぎで受け取った未受領通知は親の `status` とClaude・agyのhookに表示する。回復済みの通知も対象になる。
   確認した通知は現在の担当セッションから `tl ci-watch main-ack --incident <id> --parent <親番号>` で受領を記録する。
   未受領通知が1つの親に絞れる場合は `--parent` を省略できる。複数の親が該当するときは、受領を保存する前に親番号の指定を求める。

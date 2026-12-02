@@ -24,6 +24,7 @@ from .watch_store import WatchStore
 SEND_KEY_VERSION = 2
 RECEIPT_STATES = {
     "awaiting_hook",
+    "notified",
     "notification_uncertain",
     "owner_changed",
     "pending",
@@ -179,7 +180,8 @@ def _summary(repo: str, incident: Mapping[str, Any], marker: str, parent: int) -
         f"対象 {test}\nSHA {first['sha']}\n"
         f"run {first['run_id']} (attempt {first['attempt']})\n"
         f"候補PR {candidate_ids}\n"
-        f"tl ci-watch main-status --incident {incident['id']}"
+        f"tl ci-watch main-status --incident {incident['id']}\n"
+        f"確認後は tl ci-watch main-ack --incident {incident['id']} --parent {parent}"
     )
 
 
@@ -329,6 +331,8 @@ def _pending_targets(
     assignments: Mapping[str, Any],
     identity: str,
     parent: int | None,
+    *,
+    acknowledge: bool = False,
 ) -> list[tuple[int, int, str]]:
     keys = []
     for target in notice.get("delivery", {}).get("targets", []):
@@ -343,7 +347,10 @@ def _pending_targets(
         if row.get("status") != "active" or row.get("session") != identity:
             continue
         generation = row["generation"]
-        if target["generation"] == generation and target["state"] != "awaiting_hook":
+        awaits_receipt = target["state"] == "awaiting_hook" or (
+            acknowledge and target["state"] == "notified"
+        )
+        if target["generation"] == generation and not awaits_receipt:
             continue
         if not notification_owners.matches(
             notification_owners.sources(parents.parents[key]), target
@@ -378,7 +385,14 @@ def acknowledge(
                 target
                 for notice in associated_notices(incident, notices)
                 for target in _pending_targets(
-                    store, parents, repo, notice, owners, identity, parent
+                    store,
+                    parents,
+                    repo,
+                    notice,
+                    owners,
+                    identity,
+                    parent,
+                    acknowledge=True,
                 )
             ]
             if len({target_parent for target_parent, _, _ in targets}) > 1:
@@ -462,7 +476,5 @@ def hook_notice(env: Mapping[str, str], identity: str) -> str:
     for incident, repo, parent, _ in pending:
         summary = _summary(repo, incident, f"[main-ci:{incident['id']}]", parent)
         public(summary, owners, env)
-        lines.append(
-            f"{summary}\n確認後は tl ci-watch main-ack --incident {incident['id']} --parent {parent}"
-        )
+        lines.append(summary)
     return "\n\n".join(lines)

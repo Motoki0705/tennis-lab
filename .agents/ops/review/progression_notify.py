@@ -10,7 +10,7 @@ from board.membership import reference
 from board.parent_bells import delivery as delivery
 from herdr_labels.coordination import owner_token
 from lib.identity import PARENT_ENGINES
-from lib.ops_review.progression import read
+from lib.ops_review.progression import notification_acknowledged, read
 from lib.review_settings import run_id
 from parent import notification_owners
 from parent.policy import digest, number
@@ -106,11 +106,9 @@ def deliver_bell(
 def _resolved(notice: dict[str, Any], state: dict[str, Any]) -> bool:
     kind, pr = notice["kind"], notice["pr"]
     status: str = state["status"]
-    acknowledgements = state.get("notification_acknowledgements", {})
     if (
         notice["acknowledged"]
-        or notice["event_id"]
-        <= acknowledgements.get("run" if pr is None else str(pr), 0)
+        or notification_acknowledged(state, notice["event_id"], pr)
         or status == "transferred"
     ):
         return True
