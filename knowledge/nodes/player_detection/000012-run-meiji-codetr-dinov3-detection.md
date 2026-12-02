@@ -71,7 +71,9 @@ metrics:
     parity_iou_p05_all: 0.70471
     parity_iou_p05_score_ge_0_5: 0.94665
 repro:
-  commit: b14791bb530ee8c7bb65f3cb89d82da8845f104c
+  commit: 26ce556ada5a006bc868172f0e5609a1446298a3
+  cpu_aggregation_commit: b14791bb530ee8c7bb65f3cb89d82da8845f104c
+  cpu_aggregation_job: 20261202T044254Z_b8ecf3520f4b_codino-trt16-full-cohort-compare
   pt16_execution_commit: 829cda0d08fde4b5347a26e28a565d8f7c31266a
   trt16_diagnostic_execution_commit: 6dcc5406bbd611567545b7079d2951f98f3a938e
   command: >-
@@ -127,4 +129,6 @@ DINOv3 ViT-7B/16＋Plain-DETRのPT16・TRT16は、人間の判断（2026-12-02�
 
 Swin-L PT16を高Recallのオフライン候補に加える。#2636の停止区間と検出欠測が悪化した例を対象に、候補の実BBoxをViTPose-Hへ入力し、追跡・対応・再構成の設定を固定して、独立に確認した選手ID、停止理由、3Dの有効範囲と精度を比較する。RF-DETR-L PT16とECDet-L/X O365 PT16を速度と精度の対照に使う。追跡・3Dの実測と利用条件の確認は採用判断に残る。 [下流の検証方針](../../runs/run-meiji-codetr-dinov3-detection/COMPARISON.md#relation-to-stopped-clips-and-downstream-selection) · [現状判断](../../summary.md#人物player_detectionperson_trackingplayer_association)
 
-推論評価のためTensorBoard曲線は対象外。再集計コマンドの `BASELINE_ARTIFACTS` と `QUEUE_ARTIFACTS` はメインcheckoutの `.worktree-outputs` と `.training_queue` を指し、`OUT` は新規の出力先を指定する。計測receipt・保存予測・図表のSHA-256をrunに記録した。 [CPUでの再集計](../../runs/run-meiji-codetr-dinov3-detection/COMPARISON.md#cpu-reproduction) · [実行記録と再現コマンド](../../runs/run-meiji-codetr-dinov3-detection/CODINO.md#full-cohort-commands)
+## 再現手順
+
+公開した `conditions.csv` と `pareto-detection.png` を再生成するには、`repro.commit` の生成コードで `repro.command` を実行し、出力を証拠索引のSHA-256と照合する。 `BASELINE_ARTIFACTS` と `QUEUE_ARTIFACTS` はメインcheckoutの `.worktree-outputs` と `.training_queue` を指し、`OUT` は新規の出力先を指定する。元のCPU集計ジョブとその実行版は `repro.cpu_aggregation_job` と `repro.cpu_aggregation_commit` に記録した。推論評価のためTensorBoard曲線は対象外。 [生成コマンドとハッシュ照合](../../runs/run-meiji-codetr-dinov3-detection/COMPARISON.md#cpu-reproduction) · [実行記録](../../runs/run-meiji-codetr-dinov3-detection/CODINO.md#full-cohort-commands)

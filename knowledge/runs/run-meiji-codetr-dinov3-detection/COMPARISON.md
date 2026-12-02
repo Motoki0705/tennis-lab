@@ -69,19 +69,25 @@ Co-DINO Swin-L is the first offline high-recall candidate to test in the frozen 
 
 ## CPU reproduction
 
-The script reads the exact #2707 evaluator from Git at commit `e32943fe9033e9a4b11445e5dc8c4374fa0f9f73` and verifies its SHA-256. The object is on the published #2707 branch. It verifies the old table and evidence, raw prediction and score receipts, and the source media used in each overlay. Recomputed overall recalls match the archived receipts for both score policies on twelve conditions. Choose a fresh output directory for `OUT`.
+Use the generator at `26ce556ada5a006bc868172f0e5609a1446298a3` to reproduce the published `conditions.csv` and `pareto-detection.png` from the fixed inputs. The script reads the exact #2707 evaluator from Git at commit `e32943fe9033e9a4b11445e5dc8c4374fa0f9f73` and verifies its SHA-256. The object is on the published #2707 branch. The script verifies the old table and evidence, raw prediction and score receipts, and the source media used in each overlay. Recomputed overall recalls match the archived receipts for both score policies on twelve conditions. Choose a fresh output directory for `OUT`.
 
 ```bash
 run=knowledge/runs/run-meiji-codetr-dinov3-detection
+generator=26ce556ada5a006bc868172f0e5609a1446298a3
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
 media=data/tennis_multiview/processed/meiji_4cam/benchmarks
 codino=outputs/tennis_scene/evaluate/co-detr-dinov3/full-v1
-export PYTHONPATH=. CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=2 MPLBACKEND=Agg
-.venv/bin/python -B "$run/compare.py" --cohort "$media/multiview-player-evaluation-v1" \
-  --media "$media/multiview-v1" --baseline-artifacts "$main/.worktree-outputs" \
-  --codino-artifacts "$codino" --queue-artifacts "$main/.training_queue" --output "$OUT"
+export PYTHONPATH=. CUDA_VISIBLE_DEVICES='' PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=2 MPLBACKEND=Agg
+git diff --exit-code "$generator" -- "$run/compare.py" "$run/comparison_overlays.py" &&
+  .venv/bin/python -B "$run/compare.py" --cohort "$media/multiview-player-evaluation-v1" \
+    --media "$media/multiview-v1" --baseline-artifacts "$main/.worktree-outputs" \
+    --codino-artifacts "$codino" --queue-artifacts "$main/.training_queue" --output "$OUT" &&
+  jq -r '.outputs[] | select(.path == "conditions.csv" or .path == "pareto-detection.png") | "\(.sha256)  \(.path)"' \
+    "$run/comparison/comparison-evidence.json" | (cd "$OUT" && sha256sum -c -)
 ```
 
-CPU job `20261202T044254Z_b8ecf3520f4b_codino-trt16-full-cohort-compare` completed all twelve conditions at `b14791bb530ee8c7bb65f3cb89d82da8845f104c` with exit 0 in 93.394 seconds. The completion SHA-256 is `bc9df5699ce57b28597ab3c29776e2b174a6707d0fab64cb30c9f1ba8adcf23d`. The log SHA-256 is `9c748cf6dd6c97fe6951cfc732f3460143c646bd95621bdfd4ceb36c35519e01`. The final export re-rendered the chart annotations and two table status labels from the verified results. The evidence index retains the generators, metrics, table and figure SHA-256 values, plus the frame, video and crop identities for each overlay. [Comparison evidence](comparison/comparison-evidence.json)
+The original CPU aggregation job `20261202T044254Z_b8ecf3520f4b_codino-trt16-full-cohort-compare` ran at `b14791bb530ee8c7bb65f3cb89d82da8845f104c` and completed all twelve conditions with exit 0 in 93.394 seconds. The completion SHA-256 is `bc9df5699ce57b28597ab3c29776e2b174a6707d0fab64cb30c9f1ba8adcf23d`. The log SHA-256 is `9c748cf6dd6c97fe6951cfc732f3460143c646bd95621bdfd4ceb36c35519e01`.
 
-The branch's diff from the `main` merge base `4001a1ec8bf45e0c5a5e5d440931a64668f204ef` is confined to this run and its CPU tests. The comparison revalidated the published table and evidence SHA-256 values. The experiment uses the existing evaluation and speed contracts without edits to their code or to the production pipeline. [Published source hashes](comparison/comparison-evidence.json)
+The published table and plot use the generator at `26ce556ada5a006bc868172f0e5609a1446298a3`, which updates the chart annotations and table status labels. A CPU re-render from the saved aggregates reproduced both published SHA-256 values. The diagnostic CSV and TRT16 evidence JSON match the original CPU job output byte for byte. The comparison evidence pins the final generator files, outputs and overlays. The `gpu_execution_head` in the TRT16 evidence identifies the GPU job that produced the underlying measurements. [Comparison evidence](comparison/comparison-evidence.json) · [TRT16 measurement evidence](comparison/trt16-full-cohort-evidence.json)
+
+The diff from the `main` merge base `4001a1ec8bf45e0c5a5e5d440931a64668f204ef` covers this run, its CPU tests and the knowledge node and summary. The comparison revalidated the original table and evidence SHA-256 values and used the existing evaluation and speed contracts. [Published source hashes](comparison/comparison-evidence.json)
