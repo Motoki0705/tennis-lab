@@ -29,6 +29,7 @@ dispatcherの受理直後は、要約が未入力なら `display_summary` は `n
 `register` と `handoff --accept` は、受け取るセッションに保存済みの要約があればそれを使う。
 新しい受領者に要約がなければ `--summary` が必要になる。同じ所有者が担当を再取得する場合は、その親記録に保存された旧形式の要約も使える。
 `status` は親記録の所有者に対応する要約を返す。
+移行時に確認できる要約が空の担当は `display_summary: null` と `display_summary_reason: "missing_legacy"` を返す。
 旧記録の要約に私的な値が含まれる場合は `display_summary: null` と `display_summary_reason: "summary_contains_private_text"` を返す。
 Herdrとの互換のため保存する親記録の `display_summary` には、所有者のsession・generation、最後に同期した要約とセッション記録の `updated_at` を `display_summary_projection` として添える。
 旧CLIが同じ所有者の親記録だけを更新し、セッション記録がその同期時点のままなら、更新後の親記録の値を使う。

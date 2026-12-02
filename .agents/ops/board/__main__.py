@@ -59,6 +59,10 @@ def main(argv: list[str] | None = None) -> int:
         commands.add_parser("whoami", help="show the caller's active parent name")
         commands.add_parser("agents", help="list registered active parents")
         commands.add_parser(
+            "migration-check",
+            help="check v8 migration on temporary copies of shared state",
+        )
+        commands.add_parser(
             "questions", help="list unanswered human questions from all active parents"
         )
         asking = commands.add_parser("question", help="ask the human for a decision")
@@ -184,6 +188,22 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif args.command == "questions":
             result = questions.pending(env)
+        elif args.command == "migration-check":
+            from runtime.state_contract import (
+                RegistryLockBusy,
+                session_migration_dry_run,
+            )
+
+            try:
+                migration = session_migration_dry_run()
+            except RegistryLockBusy as exc:
+                raise BoardError(str(exc)) from None
+            result = {
+                "status": "dry_run_passed"
+                if migration.required
+                else "already_migrated",
+                "counts": migration.counts,
+            }
         elif args.command == "rename":
             result = rename(
                 env, current=args.current, parent=args.parent, name=args.name

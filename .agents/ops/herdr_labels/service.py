@@ -13,7 +13,11 @@ from typing import Any
 from lib.agy_session import AGY_LAUNCH_ENV, AgyTui, caller_tui
 from lib.identity import session_identity
 from parent import worker_notifications
-from parent.session_records import active_assignments_for, display_summary_for_session
+from parent.session_records import (
+    MISSING_LEGACY,
+    active_assignments_for,
+    display_summary_for_session,
+)
 from parent.state import RegistryStateError, Store
 from runtime.context import RuntimeContextError
 
@@ -131,8 +135,10 @@ class DisplayState:
 
 def assignment_summary(
     store: Store, identity: str, records: dict[str, dict[str, Any]]
-) -> str:
+) -> str | None:
     summary = display_summary_for_session(store, identity, records)
+    if summary.reason == MISSING_LEGACY:
+        return None
     if summary.reason is not None:
         raise ValueError(f"session display summary is unverified ({summary.reason})")
     if summary.text is None:
@@ -159,7 +165,7 @@ def _display_state(
         title = assignment_summary(store, identity, records)
         workers = worker_notifications.session_pending(records, identity)
         name, unread = _board_display(
-            env, owners, identity, refresh_inbox=refresh_inbox
+            env, owners, identity, refresh_inbox=refresh_inbox or title is None
         )
         public([title, name, workers], owners, env)
     return DisplayState(active, title, name, unread, tuple(workers))
@@ -460,8 +466,6 @@ def _sync(
         allow_move=session_start,
     )
     summary, name = snapshot.summary, snapshot.name
-    if summary is None:
-        raise ValueError("active session has no verified display summary")
     pending = list(snapshot.workers)
     parents, issues = assignment_labels(active)
     if session_start and previous_owner != token:
@@ -469,19 +473,21 @@ def _sync(
     result = client.publish(
         pane,
         agent=identity.split(":", 1)[0],
-        display=f"{name} · {summary}" if name else summary,
+        display=f"{name} · {summary}" if name and summary else name or summary,
         tokens={
             "tl_name": name or "",
             "tl_parent": parents,
             "tl_issue": issues,
-            "tl_topic": summary,
+            "tl_topic": summary or "",
             "tl_engine": identity.split(":", 1)[0],
             "tl_owner": token,
             WORKER_RESULT_LABEL: worker_notifications.label(pending),
         },
         validate=check,
     )
-    if refresh_inbox and (snapshot.unread is not None or "tl_inbox" in existing):
+    if (refresh_inbox or summary is None) and (
+        snapshot.unread is not None or "tl_inbox" in existing
+    ):
         from board.display import publish_inbox
 
         unread = snapshot.unread
@@ -501,6 +507,7 @@ def _sync(
             }
         ),
         "summary": summary,
+        **({"summary_reason": MISSING_LEGACY} if summary is None else {}),
         "name": name,
         "name_status": "assigned" if name else "unassigned",
         **(
