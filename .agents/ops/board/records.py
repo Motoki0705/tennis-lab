@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from .errors import BoardError
 from .reactions import views as reaction_views
+from .storage import session_schema
+
+PostProjection = Callable[[sqlite3.Connection, str], dict[str, Any]]
 
 REASONS = {
     "awaiting_hook": "agy の次のターンで未読提示",
@@ -35,31 +39,57 @@ def post_row(connection: sqlite3.Connection, post_id: str) -> dict[str, Any]:
 @dataclass(frozen=True)
 class HumanQuestion:
     assignment_id: int
-    repo: str
-    parent: int
+    subject: tuple[str, int] | None
     answer_id: str | None
+
+
+def question_subject(
+    connection: sqlite3.Connection, post: dict[str, Any]
+) -> tuple[str, int] | None:
+    if session_schema(connection):
+        row = connection.execute(
+            "SELECT repo, parent FROM question_subjects WHERE post_id=?", (post["id"],)
+        ).fetchone()
+        return (row[0], row[1]) if row is not None else None
+    if post["sender_parent"] is not None:
+        return post["sender_repo"], post["sender_parent"]
+    return None
+
+
+def subject_view(subject: tuple[str, int] | None) -> dict[str, str | int] | None:
+    return {"repo": subject[0], "parent": subject[1]} if subject is not None else None
 
 
 def human_question(
     connection: sqlite3.Connection, post_id: str
 ) -> HumanQuestion | None:
-    row = connection.execute(
+    rows = connection.execute(
         """SELECT q.sender_assignment_id, q.sender_repo, q.sender_parent,
                   r.response_state, a.id
            FROM posts q JOIN recipients r ON r.post_id=q.id
            LEFT JOIN posts a ON a.thread_id=q.id AND a.in_reply_to=q.id
-                AND a.created_at=r.responded_at
-                AND (a.sender_assignment_id IS NULL
-                     OR a.sender_assignment_id=q.sender_assignment_id)
-           WHERE q.id=? AND q.kind='question' AND r.assignment_id IS NULL""",
+                AND r.response_state='answered' AND a.created_at=r.responded_at
+                AND ((a.sender_assignment_id IS NULL
+                      AND EXISTS (SELECT 1 FROM recipients ar
+                                  WHERE ar.post_id=a.id AND ar.assignment_id=q.sender_assignment_id))
+                     OR (a.sender_assignment_id=q.sender_assignment_id
+                         AND EXISTS (SELECT 1 FROM recipients ar
+                                     WHERE ar.post_id=a.id AND ar.assignment_id IS NULL)))
+           WHERE q.id=? AND q.kind='question' AND q.sender_assignment_id IS NOT NULL
+             AND r.assignment_id IS NULL""",
         (post_id,),
-    ).fetchone()
-    if row is None:
+    ).fetchmany(2)
+    if not rows:
         return None
-    assignment_id, repo, parent, state, answer_id = row
-    if state is not None and (state != "answered" or answer_id is None):
+    assignment_id, repo, parent, state, answer_id = rows[0]
+    if len(rows) != 1 or (
+        state is not None and (state != "answered" or answer_id is None)
+    ):
         raise BoardError("board question response is inconsistent")
-    return HumanQuestion(assignment_id, repo, parent, answer_id)
+    subject = question_subject(
+        connection, {"id": post_id, "sender_repo": repo, "sender_parent": parent}
+    )
+    return HumanQuestion(assignment_id, subject, answer_id)
 
 
 def recipient_views(
@@ -111,6 +141,8 @@ def post_view(
         "recipients": recipient_views(connection, post_id),
         "reactions": reaction_views(connection, post_id),
     }
+    if row["kind"] == "question":
+        result["question_subject"] = subject_view(question_subject(connection, row))
     if body:
         result["body"] = row["body"]
         if row["kind"] == "question":

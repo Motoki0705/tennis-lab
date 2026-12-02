@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import fcntl
+import hashlib
 import importlib
 import json
 import os
@@ -555,11 +556,10 @@ class ParentEnv:
     ) -> subprocess.CompletedProcess[str]:
         # Most callers exercise other parent contracts. Tests of missing/saved
         # summaries pass summary=None to send the command exactly as written.
-        if (
-            args[:1] == ("register",)
-            and "--summary" not in args
-            and summary is not None
-        ):
+        assigning = args[:1] == ("register",) or (
+            args[:1] == ("handoff",) and "--accept" in args
+        )
+        if assigning and "--summary" not in args and summary is not None:
             args = (*args, "--summary", summary)
         result = subprocess.run(
             [
@@ -1302,6 +1302,256 @@ def test_exclusive_assignment_release_ended_and_handoff(parent_env: ParentEnv) -
     p.cli("release", "--note-file", p.note())
     assert json.loads(p.cli("status").stdout)["assignment"] == "released"
     p.cli("register", parent="2")
+
+
+def test_session_summary_and_assignments_use_all_owned_split_records(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    registered = json.loads(p.cli("register", "--summary", "初回の要約").stdout)
+    assert registered["display_summary"] == "初回の要約"
+    directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
+    state = importlib.import_module("parent.state")
+    store = state.Store(directory)
+    identity = "claude:private-session-a-unique"
+    digest = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    path = directory / "sessions" / f"{digest}.json"
+    first = json.loads(path.read_bytes())
+    assert first == {
+        "version": 1,
+        "mode": "manual",
+        "display_summary": "初回の要約",
+        "updated_at": first["updated_at"],
+    }
+    assert path.stat().st_mode & 0o777 == 0o600
+    with store.locked():
+        row = store.parents["o/r#1"]
+        stamp = row["assignment_updated_at"]
+        assert row["owner_mode"] == "manual"
+        extra = {
+            "session": identity,
+            "owner_mode": "manual",
+            "status": "handoff_pending",
+            "generation": 4,
+            "tasks": {},
+            "reviews": [],
+            "display_summary": "別の旧表示",
+        }
+        store.parents["o/r#2"] = extra | {
+            "assignment_binding": {
+                "session": identity,
+                "status": "handoff_pending",
+                "generation": 4,
+            },
+        }
+        store.parents["o/r#3"] = extra | {
+            "status": "active",
+            "assignment_origin": "register",
+            "assignment_binding": {
+                "session": identity,
+                "status": "active",
+                "generation": 4,
+            },
+        }
+        store.parents["o/r#4"] = extra | {"status": "released"}
+        store.migrate()
+    assert json.loads(p.cli("status").stdout)["display_summary"] == "初回の要約"
+    calls = p.calls()
+    updated = json.loads(
+        p.cli("summary", "--text", "セッション全体", parent=None).stdout
+    )
+    assert updated["display_summary"] == "セッション全体"
+    assert "parent" not in updated
+    assert p.calls() == calls
+    assert json.loads(path.read_bytes())["display_summary"] == "セッション全体"
+
+    # The compatibility command checks the specified owner and updates the same record.
+    second = {"CLAUDE_CODE_SESSION_ID": "private-other-session"}
+    assert (
+        p.cli("summary", "--text", "変更不可", extra=second, ok=False).returncode == 2
+    )
+    p.cli("summary", "--text", "互換の要約")
+    assert json.loads(path.read_bytes())["display_summary"] == "互換の要約"
+    assert (
+        json.loads(p.cli("status", parent="2").stdout)["display_summary"]
+        == "互換の要約"
+    )
+
+    github = p.state()
+    github["issues"]["3"] = {**github["issues"]["2"], "number": 3, "id": 10003}
+    github["comments"]["3"] = [
+        {
+            "body": '<!-- parent-session:v1 {"event":"assigned","generation":4,"parent":3} -->',
+            "id": 71,
+            "user": {"login": "operator"},
+            "created_at": "2026-11-30T01:02:03Z",
+        },
+        {
+            "body": '<!-- parent-session:v1 {"event":"checking","revision":1,"parent":3} -->',
+            "id": 72,
+            "user": {"login": "operator"},
+            "created_at": "2026-12-01T01:02:03Z",
+        },
+    ]
+    p.save(github)
+    output = p.cli("assignments", parent=None)
+    assert identity not in output.stdout and str(directory) not in output.stdout
+    assert "omit --parent" in p.cli("assignments", ok=False).stderr
+    assert json.loads(output.stdout)["assignments"] == [
+        {
+            "repo": "o/r",
+            "parent": 1,
+            "status": "active",
+            "phase": "assigned",
+            "assignment_updated_at": stamp,
+            "assignment_updated_at_source": "registry",
+        },
+        {
+            "repo": "o/r",
+            "parent": 2,
+            "status": "handoff_pending",
+            "phase": "assigned",
+            "assignment_updated_at": None,
+            "assignment_updated_at_reason": "missing_verified_assignment_timestamp",
+        },
+        {
+            "repo": "o/r",
+            "parent": 3,
+            "status": "active",
+            "phase": "checking",
+            "assignment_updated_at": "2026-11-30T01:02:03Z",
+            "assignment_updated_at_source": "https://github.com/o/r/issues/3#issuecomment-71",
+        },
+    ]
+
+
+def test_handoff_keeps_the_one_assignment_limit_and_uses_the_receiving_summary(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    p.cli("register", "--summary", "受領側の要約")
+    directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
+    state = importlib.import_module("parent.state")
+    store = state.Store(directory)
+    pending = {
+        "session": "claude:outgoing",
+        "status": "handoff_pending",
+        "generation": 3,
+        "tasks": {},
+        "reviews": [],
+        "owner_mode": "manual",
+        "assignment_updated_at": "2026-11-30T01:02:03Z",
+        "display_summary": "前の担当の要約",
+    }
+    with store.locked():
+        store.parents["o/r#2"] = pending
+        store.save()
+    command = ("handoff", "--accept", "--note-file", p.note(), "--summary", "別の入力")
+    denied = p.cli(*command, parent="2", ok=False)
+    assert "既に担当中: o/r#1" in denied.stderr
+    assert store.read_record("o/r#2") == pending
+    prior = store.read_record("o/r#1")
+    assert prior is not None
+    p.cli("release", "--note-file", p.note())
+    released = store.read_record("o/r#1")
+    assert released is not None and released["status"] == "released"
+    assert released["assignment_updated_at"] > prior["assignment_updated_at"]
+    accepted = json.loads(p.cli(*command, parent="2").stdout)
+    assert accepted["display_summary"] == "受領側の要約"
+    row = store.read_record("o/r#2")
+    assert row is not None and row["owner_mode"] == "manual"
+    assert row["assignment_updated_at"] > pending["assignment_updated_at"]
+    assert row["generation"] == 4
+
+
+@pytest.mark.parametrize("edit", ["parent_only", "both"])
+def test_status_reconciles_legacy_summary_edits(
+    parent_env: ParentEnv, edit: str
+) -> None:
+    p = parent_env
+    p.cli("register", "--summary", "登録時の要約")
+    state = importlib.import_module("parent.state")
+    directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
+    store = state.Store(directory)
+    with store.locked():
+        # Same write as set_summary in 0aed58328ff0. Only the parent field changes.
+        store.parents["o/r#1"]["display_summary"] = "旧CLIの更新"
+        store.save()
+        if edit == "both":
+            (path,) = (directory / "sessions").glob("*.json")
+            saved = json.loads(path.read_bytes())
+            saved.update(display_summary="別の更新", updated_at="2026-12-01T04:05:06Z")
+            store.write_json(path, saved)
+
+    status = json.loads(p.cli("status").stdout)
+    if edit == "parent_only":
+        assert status["display_summary"] == "旧CLIの更新"
+        registered = json.loads(p.cli("register", summary=None).stdout)
+        assert registered["display_summary"] == "旧CLIの更新"
+    else:
+        assert status["display_summary"] is None
+        assert status["display_summary_reason"] == "summary_update_order_unknown"
+        p.cli("summary", "--text", "選び直した要約", parent=None)
+        assert json.loads(p.cli("status").stdout)["display_summary"] == "選び直した要約"
+
+
+@pytest.mark.parametrize("outgoing_format", ["legacy", "projection"])
+def test_first_handoff_requires_the_receiving_sessions_summary(
+    parent_env: ParentEnv, outgoing_format: str
+) -> None:
+    p = parent_env
+    state = importlib.import_module("parent.state")
+    directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
+    store = state.Store(directory)
+    if outgoing_format == "projection":
+        p.cli("register", "--summary", "前任の要約")
+    with store.locked():
+        row = store.parents.get(
+            "o/r#1",
+            {
+                "session": "claude:private-session-a-unique",
+                "generation": 1,
+                "tasks": {},
+                "reviews": [],
+                "display_summary": "前任の要約",
+            },
+        )
+        row["status"] = "handoff_pending"
+        store.parents["o/r#1"] = row
+        store.migrate()
+
+    def assignment_files() -> dict[Path, bytes]:
+        return {
+            path: path.read_bytes()
+            for path in directory.rglob("*.json")
+            if path.relative_to(directory).parts[0]
+            in {
+                "registry.json",
+                "registry-v1.backup.json",
+                "parents",
+                "sessions",
+            }
+        }
+
+    before = assignment_files()
+    github = p.state()
+    command = ("handoff", "--accept", "--note-file", p.note())
+    receiver = {"CLAUDE_CODE_SESSION_ID": "private-new-recipient"}
+    denied = p.cli(*command, summary=None, extra=receiver, ok=None)
+    assert denied.returncode == 2 and "--summary" in denied.stderr
+    assert assignment_files() == before
+    assert p.state() == github
+
+    accepted = json.loads(
+        p.cli(*command, "--summary", "受領者の要約", extra=receiver).stdout
+    )
+    assert accepted["display_summary"] == "受領者の要約"
+    identity = "claude:private-new-recipient"
+    record = store.read_record("o/r#1")
+    assert record is not None and record["session"] == identity
+    key = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    path = directory / "sessions" / f"{key}.json"
+    assert json.loads(path.read_bytes())["display_summary"] == "受領者の要約"
 
 
 @pytest.mark.parametrize(

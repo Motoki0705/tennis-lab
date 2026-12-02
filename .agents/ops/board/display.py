@@ -22,18 +22,20 @@ from herdr_labels.service import (
     WORKER_RESULT_LABEL,
     issue_label,
     parent_summary,
-    registry,
 )
 from lib.agy_session import AgyTui
 from lib.identity import session_identity
 from parent import worker_notifications
+from parent.session_records import assignments_for
 from parent.state import Store as ParentStore
 
 from . import receivers
-from .access import _as_registered_parent, as_parent, parent_state
+from .access import _as_registered_parent, as_parent, parent_registry, registry
 from .activity import summary
 from .errors import BoardError
-from .storage import Store, directory
+from .membership import assignment_owners, reference
+from .names import by_id
+from .storage import Store, directory, session_schema
 
 
 @dataclass(frozen=True)
@@ -68,15 +70,20 @@ class Projection:
 
 
 def _capture(env: Mapping[str, str], assignment_id: int) -> Projection:
-    with parent_state(env) as parents, Store(directory(env)).read() as connection:
-        row = connection.execute(
-            "SELECT name, repo, parent, retired_at FROM name_assignments WHERE id=?",
-            (assignment_id,),
-        ).fetchone()
-        if row is None:
-            raise BoardError("display assignment missing")
-        name, repo, parent, retired = row
-        owner = copy.deepcopy(parents.get(f"{repo}#{parent}"))
+    with parent_registry(env) as registry, Store(directory(env)).read() as connection:
+        assignment = by_id(connection, assignment_id)
+        repo, parent = assignment.repo, assignment.parent
+        key = f"{repo}#{parent}"
+        if session_schema(connection):
+            owners = assignment_owners(
+                connection, registry.ownership_index(), assignment
+            )
+            # The display projection still expects a single issue label.
+            key = next(iter(owners)) if len(owners) == 1 else ""
+            if key:
+                repo, parent = reference(key)
+        owner = copy.deepcopy(registry.parents.get(key)) if key else None
+        retired = assignment.retired_at
         destination = (
             None
             if retired or owner is None or owner["status"] != "active"
@@ -88,7 +95,7 @@ def _capture(env: Mapping[str, str], assignment_id: int) -> Projection:
         )
         return Projection(
             assignment_id,
-            name,
+            assignment.name,
             repo,
             parent,
             retired,
@@ -396,16 +403,16 @@ def _snapshot(
 ) -> dict[str, Any] | None:
     owned = [
         key
-        for key, row in registry(env).items()
-        if row["session"] == identity and row["status"] == "active"
+        for key, row in assignments_for(registry(env), identity).items()
+        if row["status"] == "active"
     ]
     if not owned:
         return None
     if allow_unassigned:
-        repo, _, parent = owned[0].rpartition("#")
-        if receivers.active_assignment(env, repo, int(parent)) is None:
+        repo, parent = reference(owned[0])
+        if receivers.active_assignment(env, repo, parent) is None:
             return None
-    with _as_registered_parent(env, identity) as (connection, caller, _):
+    with _as_registered_parent(env, identity) as (connection, caller, owners):
         count = summary(connection, caller.id).unread_count
         rows = connection.execute(
             """SELECT state, COUNT(*) FROM deliveries WHERE assignment_id=?
@@ -413,10 +420,18 @@ def _snapshot(
             (caller.id,),
         ).fetchall()
         problems = dict(rows)
+        active = [
+            key
+            for key, row in assignments_for(owners, identity).items()
+            if row["status"] == "active"
+        ]
+        repo, parent = (
+            reference(active[0]) if len(active) == 1 else (caller.repo, caller.parent)
+        )
         return {
             "name": caller.name,
-            "repo": caller.repo,
-            "parent": caller.parent,
+            "repo": repo,
+            "parent": parent,
             "unread_count": count,
             "held_count": problems.get("held", 0),
             "delivery_failed_count": problems.get("delivery_failed", 0),

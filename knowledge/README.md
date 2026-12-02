@@ -21,6 +21,7 @@ CLI で実験を探すときは、`kg_query.py` の `find` で候補を絞り、
 | 作業 | 手順 |
 |---|---|
 | queue、Colab、過去ログ、手動実験の記録と修正 | [実験の記録・修正](../.agents/skills/knowledge-control/SKILL.md#record-or-correct-evidence) |
+| 研究ごとの作業記録（`research/<slug>/`） | [research-sessionの研究記録](../.agents/skills/research-session/references/records.md) |
 | 採録する論文の登録 | [論文の登録](../.agents/skills/knowledge-control/references/record.md#related-paper) |
 | 引用探索の実行・再開 | [引用探索の手順](../.agents/skills/knowledge-control/references/record.md#citation-exploration) |
 | 現在の判断や標準 pipeline の checkpoint の更新 | [変更の完了手順](../.agents/skills/knowledge-control/SKILL.md#complete-a-knowledge-change) |

@@ -96,8 +96,9 @@ registry更新は行わない。実際の停止・隔離後の参照消失・削
 ## 停止と再実行
 
 [lifecycle.py](lifecycle.py) がローカルの親registry・共通ランナー・training queueを連携する。
-対象の委任は `stopped` にして新規起動を止め、共通ランナーのstop/statusで
+対象の委任は `stopped` にして新規起動を止め、共通ランナーで
 terminal result・`cleanup_complete`・runner/CLI/groupの消滅を確認してから `worker_ended` を記録する。
+最初の `status` で終了と回収を確認できたrunはその照合だけで停止済みと扱い、未確認のrunには `stop` を送る。
 共通ランナー導入前など、`worker_runs` 自体がない旧委任は新規起動を止めたうえで、
 管理job・観測済みnative子孫の停止と、その委任のworktreeへのローカル参照不在を確認してから終了扱いにする。
 `worktree_expiry.termination.source=local_process_absence` と確認UTCを残す。runner証拠や別マシンの
