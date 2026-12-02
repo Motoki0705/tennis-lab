@@ -61,13 +61,19 @@
 
 出典単位で明示ライセンスの適用を確認するか、ログイン・有料契約なしで公開され、robots.txtと利用規約に収集禁止がない経路を確認する。後者は人間合意（2026-12-01）に基づき、著作権法30条の4による非公開の内部学習に使う。確認日・根拠URL・適用条件・帰属情報を台帳に残す。原文は非公開のローカル領域に置き、再配布・公開を禁止する。販売本文、アクセス制御やペイウォールのある経路は除外する。合成教材には全親出典の利用条件を適用する。利用条件が未確認の候補は台帳に残し、原文と学習入力から隔離する。 [#2750の合意](https://github.com/Motoki0705/tennis-lab/issues/2750) · [資料候補と判断例](../../../../knowledge/reports/tennis-vlm-cpt/axis-d-source-survey.md) · [文化庁](https://www.bunka.go.jp/seisaku/chosakuken/aiandcopyright.html)
 
-取得器は審査したURLについて実際のUser-Agentで robots を確認し、応答時刻、HTTP status、SHA-256、判定、理由、間隔を記録する。禁止は除外、403/429/503、不明な形式、転送は保留して本文取得を中断する。明示的な404/410は robots ファイルなしとする。本文への転送は転送先を審査して別途台帳へ登録する。ISTF英語規則は所在を参照し、全パス拒否の経路は収集しない。ホスト別に直列化して構成した間隔と適用される Crawl-delay・Request-rate を守る。429/503では Retry-After に従い、時間の指定がなければ60秒間停止する。 [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html)
+規約が利用を個人・私的・非商用に限定する資料は、`personal_use_only` と記録し、手動の1件取得も含めて除外する。条件を満たす代替資料を探し、見つからない知識セルは要件を維持したまま「不足」として件数と理由を報告する。 [2026-12-02の人間判断](https://github.com/Motoki0705/tennis-lab/issues/3145#issuecomment-7328602764)
 
-硬式の規則資料は未決で、収集を始める前に #3145 で決定する。 [#3145](https://github.com/Motoki0705/tennis-lab/issues/3145)
+World Tennis版のITF『Rules of Tennis』は除外し、要件を満たす代替資料を #3145 で選定する。 [#3145](https://github.com/Motoki0705/tennis-lab/issues/3145)
+
+取得器は審査したURLについて実際のUser-Agentで robots を確認し、応答時刻、HTTP status、SHA-256、判定、理由、間隔を記録する。拡張レコードを除いた標準行でアクセス規則を照合し、対象グループを独立に選んだ結果と食い違う場合は保留する。禁止は除外、403/429/503、不明な形式、転送は保留して本文取得を中断する。明示的な404/410は robots ファイルなしとする。本文への転送は転送先を審査して別途台帳へ登録する。ISTF英語規則は所在を参照し、全パス拒否の経路は収集しない。 [RFC 9309 §2.2.4](https://www.rfc-editor.org/rfc/rfc9309.html#section-2.2.4)
+
+ホスト別にリクエストを直列化し、構成値と適用される全 Crawl-delay・Request-rate のうち最も長い間隔を守る。429/503では先頭のゼロを含む秒数または日時の Retry-After に従う。指定を確認できなければ60秒停止し、表現範囲を超える有効な指定は保留を継続する。 [RFC 9110 §10.2.3](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3)
 
 ## 版とschema
 
 版のメタデータは `data/tennis_domain_corpus/<version>` に置く。storage tierの管理単位はこの版ディレクトリ。原文と本文は同じ版IDの管理対象外 `data/tennis_domain_corpus/.private/<version>/` に置き、アクセスを所有者に限る。storage tierは可視版を再帰的に複製するため、可視版に本文や本文へのリンクを置かない。生成データはGit管理外とし、公開する成果はコードと公開に適したメタデータに限る。 [storage tier](../../../../.agents/ops/storage_tier/README.md) · [型定義](schemas.py)
+
+新規作成と再開を区別する。可視版が退避され非公開版だけが残る場合は、storage tierで可視版を復元してから再開する。同じ版・出典IDの収集では、台帳の確認から取得結果の確定までを同じロックで直列化する。
 
 | 層 | 版内のファイル | スキーマ |
 | --- | --- | --- |

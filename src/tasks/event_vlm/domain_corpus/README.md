@@ -6,6 +6,8 @@
 
 repoルートでロック済みのプロジェクト環境を使う。既定の保存先はcheckoutの `data/tennis_domain_corpus` で、worktreeでは共有の `data` を使う。利用条件・アクセス経路・許可根拠を確認し、`SourceCandidate` 型のJSONを用意する。URLだけ確認した資料は `SourceRecord(status="candidate", ...)` として台帳に登録できる。根拠が未確認の候補を取得器へ渡すと `held` で記録する。
 
+新規版は `CorpusStore(version, create=True)` で作成し、既存版は `CorpusStore(version)` で開く。台帳を含む可視版が退避済みの場合は、storage tierの `hydrate` で復元してから開く。 [storage tierの復元手順](../../../../.agents/ops/storage_tier/README.md)
+
 ```python
 from pathlib import Path
 
@@ -14,7 +16,7 @@ from src.tasks.event_vlm.domain_corpus.extract import extract
 from src.tasks.event_vlm.domain_corpus.schemas import SourceCandidate
 from src.tasks.event_vlm.domain_corpus.store import CorpusStore
 
-store = CorpusStore("pilot-v1")
+store = CorpusStore("pilot-v1", create=True)
 candidate = SourceCandidate.model_validate_json(
     Path("reviewed-source.json").read_bytes()
 )

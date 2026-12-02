@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import importlib
 import json
+from concurrent.futures import Future
 from datetime import UTC, datetime
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from io import BytesIO
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread, get_ident
 
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 import pytest
@@ -100,26 +101,36 @@ class OfflineHTTP:
 
 @pytest.fixture
 def store(tmp_path: Path) -> CorpusStore:
-    return CorpusStore("v1", root=tmp_path / "corpus")
+    return CorpusStore("v1", root=tmp_path / "corpus", create=True)
 
 
 @pytest.mark.parametrize(
-    ("overrides", "state"),
+    ("overrides", "state", "reason"),
     [
-        ({"terms_status": "unknown"}, "held"),
-        ({"license": None}, "held"),
-        ({"access": "restricted"}, "excluded"),
-        ({"terms_status": "prohibits"}, "excluded"),
+        (
+            {"terms_status": "unknown"},
+            "held",
+            "terms/permission evidence is incomplete",
+        ),
+        ({"license": None}, "held", "terms/permission evidence is incomplete"),
+        ({"access": "restricted"}, "excluded", "prohibit collection"),
+        ({"terms_status": "prohibits"}, "excluded", "prohibit collection"),
+        (
+            {"terms_status": "personal_use_only"},
+            "excluded",
+            "personal, private, non-commercial use",
+        ),
     ],
 )
 def test_collect_quarantines_unreviewed_rights_without_request(
-    store: CorpusStore, overrides: dict[str, object], state: str
+    store: CorpusStore, overrides: dict[str, object], state: str, reason: str
 ) -> None:
     http = OfflineHTTP()
     record = http.collector(store).collect(_candidate(**overrides))
     assert http.calls == []
-    assert store.source(record.id).status == state
-    assert record.reason and record.robots is None and record.raw is None
+    stored = store.source(record.id)
+    assert stored.status == state and reason in (stored.reason or "")
+    assert record.robots is None and record.raw is None
     with pytest.raises(ValueError, match="only an acquired source"):
         store.save_source(record, payload=b"blocked")
     with pytest.raises(ValueError, match="requires an acquired"):
@@ -131,6 +142,20 @@ def test_collect_quarantines_unreviewed_rights_without_request(
     ("status", "mime", "body", "state"),
     [
         (200, "text/plain", b"User-agent: *\nDisallow: /*/private$\n", "excluded"),
+        (
+            200,
+            "text/plain",
+            b"User-agent: CorpusCollector\nContent-Signal: search=yes\n"
+            b"User-agent: OtherBot\nDisallow: /rules\n",
+            "excluded",
+        ),
+        (
+            200,
+            "text/plain",
+            b"User-agent: CorpusCollector\nDisallow: /rules\n"
+            b"User-agent: CorpusCollector/1.0\nAllow: /\n",
+            "held",
+        ),
         (
             200,
             "text/plain",
@@ -154,27 +179,41 @@ def test_collect_stops_on_disallow_or_uninterpretable_robots(
         _candidate(url="https://publisher.example/rules/private")
     )
     assert [url for url, _ in http.calls] == [_ROBOTS_URL]
-    assert record.status == state and record.raw is None and record.reason
-    check = store.source(record.id).robots
+    stored = store.source(record.id)
+    assert stored.status == state and stored.raw is None and stored.reason
+    check = stored.robots
     assert check is not None
+    assert check.verdict == ("deny" if state == "excluded" else "unknown")
+    assert stored.reason == check.reason
     assert check.status_code == status
     assert check.content_hash == sha256(body).hexdigest()
     assert check.checked_at == datetime(2026, 12, 2, tzinfo=UTC)
     assert not list(store.registry_dir.parent.parent.glob(".private/v1/raw/*"))
 
 
+@pytest.mark.parametrize(
+    ("rates", "interval"),
+    [
+        (b"Crawl-delay: 3\nRequest-rate: 2/10\n", 5),
+        (
+            b"Crawl-delay: 30\nRequest-rate: 1/60\nCrawl-delay: 1\nRequest-rate: 1/1\n",
+            60,
+        ),
+        (
+            b"Crawl-delay: 60\nRequest-rate: 1/30\nCrawl-delay: 1\nRequest-rate: 1/1\n",
+            60,
+        ),
+    ],
+)
 def test_robots_specific_exception_and_persistent_host_interval(
-    store: CorpusStore,
+    store: CorpusStore, rates: bytes, interval: int
 ) -> None:
-    body = (
-        b"User-agent: *\nDisallow: /\nAllow: /rules$\nAllow: /other$\n"
-        b"Crawl-delay: 3\nRequest-rate: 2/10\n"
-    )
+    body = b"User-agent: *\nDisallow: /\nAllow: /rules$\nAllow: /other$\n" + rates
     http = OfflineHTTP(
         robots=Response(200, {"content-type": "text/plain; charset=UTF-8"}, body)
     )
     first = http.collector(store).collect(_candidate("rules"))
-    second_store = CorpusStore("v2", root=store.registry_dir.parent.parent)
+    second_store = CorpusStore("v2", root=store.registry_dir.parent.parent, create=True)
     second = http.collector(second_store).collect(_candidate("other"))
     assert first.status == second.status == "acquired"
     assert [url for url, _ in http.calls] == [
@@ -184,24 +223,83 @@ def test_robots_specific_exception_and_persistent_host_interval(
         "https://publisher.example/other",
     ]
     origins = [stamp for _, stamp in http.calls]
-    assert [stamp - origins[0] for stamp in origins] == [0, 5, 10, 15]
-    assert first.robots is not None and first.robots.min_interval_seconds == 5
+    assert [stamp - origins[0] for stamp in origins] == [
+        0,
+        interval,
+        2 * interval,
+        3 * interval,
+    ]
+    assert first.robots is not None and first.robots.min_interval_seconds == interval
 
 
-def test_retry_after_prevents_another_request_to_the_host(store: CorpusStore) -> None:
+@pytest.mark.parametrize("retry_after", ["90", "0000000090"])
+def test_retry_after_prevents_another_request_to_the_host(
+    store: CorpusStore, retry_after: str
+) -> None:
     http = OfflineHTTP(
         robots=Response(
-            429, {"retry-after": "90", "content-type": "text/plain"}, b"slow"
+            429, {"retry-after": retry_after, "content-type": "text/plain"}, b"slow"
         )
     )
     assert http.collector(store).collect(_candidate()).status == "held"
     held = http.collector(store).collect(_candidate("other"))
     assert held.status == "held" and held.reason and "cooldown" in held.reason
     assert len(http.calls) == 1
-    http.wait(90)
+    http.wait(89)
+    assert http.collector(store).collect(_candidate("other")).status == "held"
+    assert len(http.calls) == 1
+    http.wait(1)
     http.robots = Response(404, {"content-type": "text/html"}, b"not found")
     assert http.collector(store).collect(_candidate("other")).status == "acquired"
     assert len(http.calls) == 3
+    assert http.calls[1][1] - http.calls[0][1] == 90
+
+
+def test_concurrent_collectors_fetch_the_same_source_once(
+    store: CorpusStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    http = OfflineHTTP()
+    source = _candidate()
+    peer = CorpusStore("v1", root=store.registry_dir.parent.parent)
+    first_body_started = Event()
+    second_lock_attempted = Event()
+    second_ident: int | None = None
+    flock = corpus_storage.fcntl.flock
+
+    def observe_lock(fd: int, operation: int) -> None:
+        if get_ident() == second_ident:
+            second_lock_attempted.set()
+        flock(fd, operation)
+
+    def first_request(url: str, limit: int) -> Response:
+        response = http.request(url, limit)
+        if url == source.url:
+            first_body_started.set()
+            assert second_lock_attempted.wait(timeout=3)
+        return response
+
+    monkeypatch.setattr(corpus_storage.fcntl, "flock", observe_lock)
+    first = Collector(store, fetch=first_request, clock=http.clock, wait=http.wait)
+    second = http.collector(peer)
+
+    def collect(collector: Collector, result: Future[SourceRecord]) -> None:
+        nonlocal second_ident
+        if collector is second:
+            second_ident = get_ident()
+        try:
+            result.set_result(collector.collect(source))
+        except BaseException as exc:
+            result.set_exception(exc)
+
+    first_result: Future[SourceRecord] = Future()
+    second_result: Future[SourceRecord] = Future()
+    Thread(target=collect, args=(first, first_result), daemon=True).start()
+    assert first_body_started.wait(timeout=3)
+    Thread(target=collect, args=(second, second_result), daemon=True).start()
+    record = first_result.result(timeout=3)
+    assert second_result.result(timeout=3) == record == store.source(source.id)
+    assert record.status == "acquired"
+    assert [url for url, _ in http.calls] == [_ROBOTS_URL, source.url]
 
 
 def test_default_transport_stops_at_redirect_without_credentials(
@@ -492,7 +590,12 @@ def test_storage_tier_sees_only_metadata_version(
     (caller / "data").mkdir(parents=True)
     monkeypatch.setattr(corpus_storage, "PROJECT_ROOT", checkout, raising=False)
     monkeypatch.chdir(caller)
-    store = CorpusStore("edition")
+    with pytest.raises(FileNotFoundError):
+        CorpusStore("edition")
+    assert not (data / "tennis_domain_corpus").exists()
+    store = CorpusStore("edition", create=True)
+    with pytest.raises(FileExistsError, match="version already exists"):
+        CorpusStore("edition", create=True)
     assert not (caller / "data" / "tennis_domain_corpus").exists()
     OfflineHTTP().collector(store).collect(_candidate())
     extract(store, "rules")
@@ -506,3 +609,20 @@ def test_storage_tier_sees_only_metadata_version(
     expected = tmp_path / corpus_units[0]
     assert list(expected.rglob("*.json")) == [store.registry_dir / "rules.json"]
     assert not list(expected.rglob("*.html"))
+
+    # Move only the managed version, as storage-tier eviction does.
+    archived = tmp_path / "archived"
+    expected.rename(archived)
+    for create in (False, True):
+        with pytest.raises(RuntimeError, match="storage-tier hydrate"):
+            CorpusStore("edition", create=create)
+        assert not expected.exists()
+    http = OfflineHTTP()
+    with pytest.raises(RuntimeError, match="storage-tier hydrate"):
+        http.collector(store).collect(_candidate())
+    assert http.calls == []
+    assert not expected.exists()
+    archived.rename(expected)
+    restored = CorpusStore("edition")
+    assert restored.source("rules").status == "acquired"
+    assert restored.read_raw("rules") == _HTML_BODY

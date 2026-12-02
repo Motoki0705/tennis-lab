@@ -85,9 +85,9 @@ class SourceCandidate(CorpusRecord):
     dataset_origin: DatasetOrigin | None = None
     license: NonEmpty | None = None
     access: Literal["public", "restricted", "unknown"] = "unknown"
-    terms_status: Literal["permits", "no_prohibition", "prohibits", "unknown"] = (
-        "unknown"
-    )
+    terms_status: Literal[
+        "permits", "no_prohibition", "prohibits", "personal_use_only", "unknown"
+    ] = "unknown"
     terms_url: PublicURL | None = None
     terms_evidence: NonEmpty | None = None
     terms_checked_at: AwareDatetime | None = None
@@ -108,6 +108,11 @@ class SourceCandidate(CorpusRecord):
             return "excluded", self.exclusion_reason
         if self.dataset_origin and self.dataset_origin.is_meiji_evaluation:
             return "excluded", "meiji-4cam evaluation provenance"
+        if self.terms_status == "personal_use_only":
+            return (
+                "excluded",
+                "terms restrict use to personal, private, non-commercial use",
+            )
         if self.access == "restricted" or self.terms_status == "prohibits":
             return "excluded", "access or terms prohibit collection"
         if (

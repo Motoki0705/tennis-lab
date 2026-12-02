@@ -7,7 +7,7 @@ import math
 import re
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.message import Message
 from email.utils import parsedate_to_datetime
@@ -78,53 +78,90 @@ def _content_type(response: Response) -> tuple[str, str | None]:
     return message.get_content_type(), message.get_content_charset()
 
 
-def _robots_rules(body: bytes) -> tuple[Protego, bool]:
-    text = body.decode("utf-8-sig")
-    records = []
-    for line in text.splitlines():
+@dataclass
+class _RobotsGroup:
+    agents: set[str] = field(default_factory=set)
+    access_rules: list[str] = field(default_factory=list)
+    interval: float = 0.0
+
+
+def _robots_interval(key: str, value: str) -> float:
+    if key == "crawl-delay":
+        if re.fullmatch(r"\d+(?:\.\d+)?", value, re.ASCII):
+            seconds = float(value)
+            if math.isfinite(seconds):
+                return seconds
+        raise ValueError("invalid robots.txt crawl-delay")
+    match = re.fullmatch(r"([1-9][0-9]{0,8})/([1-9][0-9]{0,8})([smhd]?)", value, re.I)
+    if match is None:
+        raise ValueError("unsupported robots.txt request-rate")
+    requests, period, unit = match.groups()
+    seconds_per_unit = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+    return int(period) * seconds_per_unit[unit.lower()] / int(requests)
+
+
+def _robots_rules(body: bytes, url: str) -> tuple[bool, float]:
+    access_records: list[str] = []
+    group = _RobotsGroup()
+    groups = [group]
+    has_records = has_extension = training_opt_out = False
+    for line in body.decode("utf-8-sig").splitlines():
         directive = line.partition("#")[0].strip()
         if not directive:
             continue
         key, separator, value = directive.partition(":")
-        if not separator or not re.fullmatch(r"[a-zA-Z][a-zA-Z-]*", key.strip()):
+        key, value = key.strip().lower(), value.strip()
+        if not separator or not re.fullmatch(r"[a-z][a-z-]*", key):
             raise ValueError("invalid robots.txt directive")
-        records.append((key.strip().lower(), value.strip()))
-    has_group = False
-    has_known_record = False
-    training_opt_out = False
-    for key, value in records:
+        has_records = True
         if key == "user-agent":
             if not re.fullmatch(r"\*|[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?", value):
                 raise ValueError("invalid robots.txt user-agent")
-            has_group = has_known_record = True
+            if group.access_rules:
+                group = _RobotsGroup()
+                groups.append(group)
+            group.agents.add(value.lower())
+            access_records.append(f"user-agent: {value}")
         elif key in {"allow", "disallow", "crawl-delay", "request-rate", "visit-time"}:
-            if not has_group:
+            if not group.agents:
                 raise ValueError("robots.txt rule without a user-agent")
-            if key in {"allow", "disallow"} and value and not value.startswith("/"):
-                raise ValueError("invalid robots.txt path")
-            if key == "crawl-delay" and (
-                not re.fullmatch(r"\d+(?:\.\d+)?", value, re.ASCII)
-                or not math.isfinite(float(value))
-            ):
-                raise ValueError("invalid robots.txt crawl-delay")
-            if key == "request-rate" and not re.fullmatch(
-                r"[1-9][0-9]{0,8}/[1-9][0-9]{0,8}[smhd]?",
-                value,
-                re.I,
-            ):
-                raise ValueError("unsupported robots.txt request-rate")
             if key == "visit-time":
                 raise ValueError("robots.txt specifies a visit time window")
+            if key in {"allow", "disallow"}:
+                if value and not value.startswith("/"):
+                    raise ValueError("invalid robots.txt path")
+                rule = f"{key}: {value}"
+                access_records.append(rule)
+                group.access_rules.append(rule)
+            else:
+                group.interval = max(group.interval, _robots_interval(key, value))
         elif key == "sitemap":
-            has_known_record = True
+            has_extension = True
         elif key == "content-signal":
-            has_known_record = True
+            has_extension = True
             training_opt_out |= bool(
                 re.search(r"(?:^|,)\s*ai-train\s*=\s*no\s*(?:,|$)", value, re.I)
             )
-    if records and not has_known_record:
+    if has_records and not (access_records or has_extension):
         raise ValueError("unrecognized robots.txt content")
-    return Protego.parse(text), training_opt_out
+
+    # RFC 9309 extensions may not split the group of standard records.
+    allowed = Protego.parse("\n".join(access_records)).can_fetch(url, USER_AGENT)
+    agent = USER_AGENT.lower()
+    product = agent.partition("/")[0]
+    applicable = [group for group in groups if {product, agent} & group.agents]
+    if not applicable:
+        applicable = [group for group in groups if "*" in group.agents]
+    selected_rules = "\n".join(
+        rule for group in applicable for rule in group.access_rules
+    )
+    if (
+        Protego.parse("User-agent: *\n" + selected_rules).can_fetch(url, USER_AGENT)
+        != allowed
+    ):
+        raise ValueError("robots.txt parser disagrees about applicable rules")
+    interval = max((group.interval for group in applicable), default=0.0)
+    return allowed and not training_opt_out, interval
 
 
 def _check_robots(
@@ -147,15 +184,9 @@ def _check_robots(
             try:
                 if _content_type(response)[0] != "text/plain" or b"\0" in response.body:
                     raise ValueError("expected plain-text robots.txt")
-                rules, training_opt_out = _robots_rules(response.body)
-                rate = rules.request_rate(USER_AGENT)
-                delay = rules.crawl_delay(USER_AGENT)
-                min_interval = max(
-                    min_interval,
-                    delay or 0,
-                    rate.seconds / rate.requests if rate else 0,
-                )
-                if training_opt_out or not rules.can_fetch(url, USER_AGENT):
+                allowed, interval = _robots_rules(response.body, url)
+                min_interval = max(min_interval, interval)
+                if not allowed:
                     verdict, reason = "deny", "robots.txt prohibits collection"
                 else:
                     verdict, reason = "allow", "robots.txt allows the requested path"
@@ -178,10 +209,15 @@ class _DeferredRequest(OSError):
     pass
 
 
-def _retry_after(response: Response, now: float) -> float:
+def _retry_after(response: Response, now: float) -> float | int | None:
     value = response.header("retry-after").strip()
-    if value.isascii() and value.isdigit() and len(value) < 10:
-        return now + int(value)
+    if value.isascii() and value.isdigit():
+        try:
+            deadline = math.ceil(now) + int(value.lstrip("0") or "0")
+            str(deadline)  # The persisted JSON counter must be serializable.
+        except (ValueError, OverflowError):
+            return None
+        return deadline
     if value:
         try:
             retry = parsedate_to_datetime(value)
@@ -222,13 +258,26 @@ class Collector:
             if state.exists():
                 previous = json.loads(state.read_bytes())
                 now = self.clock()
-                if now < previous["retry_after"]:
+                retry_after = previous["retry_after"]
+                if retry_after is None:
+                    raise _DeferredRequest(
+                        "host has an unrepresentable HTTP Retry-After value"
+                    )
+                if now < retry_after:
                     raise _DeferredRequest("host is in HTTP Retry-After cooldown")
                 gap = max(interval, previous["interval"])
-                remaining = previous["time"] + gap - now
+                earliest = previous["time"] + gap
+                remaining = earliest - now
                 if remaining > 0:
-                    self.wait(remaining)
-            checkpoint = {
+                    try:
+                        self.wait(remaining)
+                    except OverflowError as exc:
+                        raise _DeferredRequest(
+                            "host request interval is too long to wait"
+                        ) from exc
+                    if self.clock() < earliest:
+                        raise _DeferredRequest("host request interval has not elapsed")
+            checkpoint: dict[str, float | int | None] = {
                 "time": self.clock(),
                 "interval": gap,
                 "retry_after": 0.0,
@@ -256,15 +305,21 @@ class Collector:
                 write_json_atomic(state, checkpoint)
 
     def collect(self, source: SourceCandidate) -> SourceRecord:
-        metadata = source.model_dump(include=set(SourceCandidate.model_fields))
-        source = SourceCandidate.model_validate(metadata)
+        source = SourceCandidate.model_validate(
+            source.model_dump(include=set(SourceCandidate.model_fields))
+        )
         if source.origin != "original" or source.url is None:
             raise ValueError("only original web sources can be fetched")
+        with self.store._source_lock(source.id):
+            return self._collect(source)
+
+    def _collect(self, source: SourceCandidate) -> SourceRecord:
+        metadata = source.model_dump()
 
         def blocked(
             status: BlockedStatus, reason: str, robots: RobotsCheck | None = None
         ) -> SourceRecord:
-            return self.store.save_source(
+            return self.store._save_source(
                 SourceRecord(**metadata, status=status, reason=reason, robots=robots)
             )
 
@@ -285,6 +340,7 @@ class Collector:
             return previous
 
         url = source.url
+        assert url is not None
         parts = urlsplit(url)
         robots_url = f"{parts.scheme}://{parts.netloc}/robots.txt"
         try:
@@ -345,7 +401,7 @@ class Collector:
             charset=charset,
             acquired_at=datetime.fromtimestamp(self.clock(), UTC),
         )
-        return self.store.save_source(
+        return self.store._save_source(
             SourceRecord(**metadata, status="acquired", robots=robots, raw=raw),
             payload=response.body,
         )

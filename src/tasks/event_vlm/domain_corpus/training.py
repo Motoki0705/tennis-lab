@@ -73,7 +73,7 @@ def validate_training_rows(
         if (
             source.status not in {"acquired", "derived"}
             or source.exclusion_reason
-            or source.terms_status == "prohibits"
+            or source.terms_status in {"prohibits", "personal_use_only"}
             or (source.dataset_origin and source.dataset_origin.is_meiji_evaluation)
         ):
             raise ValueError(f"source {source_id} is ineligible for a training shard")

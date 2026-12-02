@@ -167,8 +167,10 @@ def json_value(value: Any) -> Any:
     raise TypeError(f"Unsupported artifact value {type(value).__name__}")
 
 
-def write_json_atomic(path: Path, value: Any) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+def write_json_atomic(path: Path, value: Any, *, create_parents: bool = True) -> None:
+    """Atomically publish JSON, optionally requiring an existing parent directory."""
+    if create_parents:
+        path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(
         "w", encoding="utf-8", dir=path.parent, suffix=".partial", delete=False
     ) as handle:
