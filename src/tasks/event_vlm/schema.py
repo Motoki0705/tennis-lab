@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from fractions import Fraction
+from itertools import pairwise
 from pathlib import PurePosixPath
 from typing import Annotated, Literal, Self
 
@@ -94,6 +95,59 @@ class FrameClock(Record):
     @property
     def period(self) -> Fraction:
         return self.pts_step * Fraction(*self.time_base)
+
+
+class PresentationClock(Record):
+    """A clip or window's exact presentation-order ticks and final duration."""
+
+    time_base: Ratio
+    frame_pts: Annotated[tuple[int, ...], Field(min_length=1)]
+    last_duration: PositiveInt
+
+    @model_validator(mode="after")
+    def check_order(self) -> Self:
+        if any(left >= right for left, right in pairwise(self.frame_pts)):
+            raise ValueError("Presentation timestamps must be strictly increasing")
+        return self
+
+    @property
+    def first_pts(self) -> int:
+        return self.frame_pts[0]
+
+    def pts(self, frame: int) -> int:
+        if not 0 <= frame < len(self.frame_pts):
+            raise ValueError("Frame is outside the presentation clock")
+        return self.frame_pts[frame]
+
+    def duration(self, frame: int) -> int:
+        start = self.pts(frame)
+        if frame == len(self.frame_pts) - 1:
+            return self.last_duration
+        return self.frame_pts[frame + 1] - start
+
+    def window(self, start: int, stop: int) -> PresentationClock:
+        if not 0 <= start < stop <= len(self.frame_pts):
+            raise ValueError("Window is outside the presentation clock")
+        origin = self.frame_pts[start]
+        return PresentationClock(
+            time_base=self.time_base,
+            frame_pts=tuple(pts - origin for pts in self.frame_pts[start:stop]),
+            last_duration=self.duration(stop - 1),
+        )
+
+    def same_timing(self, other: PresentationClock) -> bool:
+        scale = Fraction(*self.time_base) / Fraction(*other.time_base)
+        return (
+            len(self.frame_pts) == len(other.frame_pts)
+            and self.last_duration * scale == other.last_duration
+            and all(
+                a * scale == b
+                for a, b in zip(self.frame_pts, other.frame_pts, strict=True)
+            )
+        )
+
+
+SourceClock = FrameClock | PresentationClock
 
 
 class TargetView(Record):
@@ -251,8 +305,8 @@ class WindowView(Record):
     camera_id: Nonempty
     source: Asset
     video: Asset
-    source_clock: FrameClock
-    window_clock: FrameClock
+    source_clock: SourceClock
+    window_clock: SourceClock
     size: Size
 
 
@@ -284,13 +338,29 @@ class Window(Record):
         ):
             raise ValueError("A window needs distinct camera views")
         period = 1 / Fraction(*self.original_fps)
-        if any(
-            view.source_clock.period != period
-            or view.window_clock.period != period
-            or view.window_clock.first_pts != 0
-            for view in self.camera_views
-        ):
-            raise ValueError("Source and window PTS must reproduce the original FPS")
+        for view in self.camera_views:
+            source, saved = view.source_clock, view.window_clock
+            if isinstance(source, PresentationClock):
+                if (
+                    len(self.camera_views) != 1
+                    or len(source.frame_pts) != self.clip_frames
+                    or not isinstance(saved, PresentationClock)
+                    or not source.window(
+                        self.source_start, self.source_stop
+                    ).same_timing(saved)
+                ):
+                    raise ValueError(
+                        "A presentation-order window must preserve its single source view's PTS and duration"
+                    )
+            elif (
+                not isinstance(saved, FrameClock)
+                or source.period != period
+                or saved.period != period
+                or saved.first_pts != 0
+            ):
+                raise ValueError(
+                    "Source and window PTS must reproduce the original FPS"
+                )
         return self
 
     @property
