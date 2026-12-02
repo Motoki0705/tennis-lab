@@ -1,0 +1,152 @@
+"""Summarize a W1 intensity sweep and plot attenuation and visibility by step."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+from statistics import median
+from typing import Any
+
+from src.synthetic_data_generation.dataset.court.scale.publication import read_json
+from src.utils.io import save_json_atomic
+
+BIN_LABELS = ("0–5 m", "5–10 m", "10–20 m", "20+ m")
+
+
+def summarize(calibration: dict[str, Any]) -> dict[str, Any]:
+    steps = {}
+    for effect, recipes in calibration["candidate_settings"].items():
+        for label, recipe in recipes.items():
+            views = [row for row in calibration["views"] if row["candidate"] == label]
+            if len(views) != 8 or len({view["base_sample_id"] for view in views}) != 8:
+                raise ValueError(
+                    f"Expected eight distinct calibration views for {label}."
+                )
+            attenuation = []
+            contrast = []
+            for index in range(len(BIN_LABELS)):
+                bins = [view["attenuation"]["distance_bins"][index] for view in views]
+                valid = [b for b in bins if b["pixels"]]
+                attenuation.append(
+                    {
+                        "views": len(valid),
+                        "p50": median(b["attenuation_p50"] for b in valid)
+                        if valid
+                        else None,
+                        "p95": median(b["attenuation_p95"] for b in valid)
+                        if valid
+                        else None,
+                        "coverage_10": median(b["coverage_10"] for b in valid)
+                        if valid
+                        else None,
+                    }
+                )
+            for view in views:
+                values = view["color"]["contrast"]
+                base = values["a0"]["contrast"]
+                edited = values["vendor"]["contrast"]
+                if base is not None and base > 1e-6 and edited is not None:
+                    contrast.append(edited / base)
+            steps[label] = {
+                "effect": effect,
+                **recipe,
+                "views": len(views),
+                "attenuation": attenuation,
+                "contrast_retention_p50": median(contrast) if contrast else None,
+                "contrast_views": len(contrast),
+                "anchors": sum(v["geometry"]["a0_anchors"] for v in views),
+                "paired": sum(v["geometry"]["paired"] for v in views),
+                "tile_overlaps_max": max(v["tile_overlaps"] for v in views),
+                "gpu_used_mib_max_sampled": max(v["gpu_used_mib"] for v in views),
+                "cuda_peak_allocated_bytes": max(
+                    v["peak_allocated_bytes"] for v in views
+                ),
+                "cuda_peak_reserved_bytes": max(
+                    v["peak_reserved_bytes"] for v in views
+                ),
+                "host_peak_rss_bytes": max(v["host_peak_rss_bytes"] for v in views),
+                "cuda_ms_p50": median(v["raster_cuda_ms"] for v in views),
+                "render_compose_ms_p50": 1000
+                * median(v["elapsed_seconds"] + v["compose_seconds"] for v in views),
+                "jpeg_bytes_p50": median(v["jpeg_bytes"] for v in views),
+            }
+    return {
+        "view_manifest_sha256": calibration["view_manifest_sha256"],
+        "qa_anchors_sha256": calibration["qa_anchors_sha256"],
+        "geometry_rule": calibration["geometry_rule"],
+        "proxy": calibration["proxy"],
+        "strength_status": calibration["strength_status"],
+        "bin_labels": list(BIN_LABELS),
+        "steps": steps,
+        "forecast": calibration["forecast"],
+    }
+
+
+def draw(summary: dict[str, Any], destination: Path) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    from matplotlib import pyplot as plt
+
+    figure, axes = plt.subplots(2, 2, figsize=(11, 7.4), layout="constrained")
+    for row, effect in enumerate(("rain", "fog")):
+        steps = [step for step in summary["steps"].values() if step["effect"] == effect]
+        ticks = [f"{step['count']:,}\nk={step['opacity_factor']:g}" for step in steps]
+        x = list(range(len(steps)))
+        attenuation, visibility = axes[row]
+        for index, label in enumerate(BIN_LABELS):
+            (curve,) = attenuation.plot(
+                x,
+                [s["attenuation"][index]["p50"] for s in steps],
+                marker="o",
+                label=label,
+            )
+            attenuation.plot(
+                x,
+                [s["attenuation"][index]["p95"] for s in steps],
+                ls="--",
+                alpha=0.55,
+                color=curve.get_color(),
+            )
+        visibility.plot(
+            x,
+            [s["contrast_retention_p50"] for s in steps],
+            "o-",
+            label="Line contrast retained",
+        )
+        visibility.plot(
+            x,
+            [s["paired"] / s["anchors"] if s["anchors"] else None for s in steps],
+            "s-",
+            label="A0 intersections recovered",
+        )
+        attenuation.set(
+            title=f"{effect.title()} attenuation",
+            ylabel="1 − transmission",
+            ylim=(-0.025, 1.025),
+        )
+        visibility.set(title=f"{effect.title()} visibility", ylabel="Fraction of A0")
+        for axis in (attenuation, visibility):
+            axis.set_xticks(x, ticks, fontsize=8)
+            axis.grid(axis="y", alpha=0.3)
+            axis.legend(fontsize=8, loc="best")
+    figure.suptitle(
+        "B00 W1 calibration · particles and opacity exponent k\nSolid lines: medians · Dashed lines: p95"
+    )
+    figure.savefig(destination, dpi=140)
+    plt.close(figure)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--calibration", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    summary = summarize(read_json(args.calibration))
+    args.output.mkdir(parents=True, exist_ok=False)
+    save_json_atomic(summary, args.output / "ladder-summary.json")
+    draw(summary, args.output / "ladder.png")
+
+
+if __name__ == "__main__":
+    main()

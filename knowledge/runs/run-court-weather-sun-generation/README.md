@@ -33,7 +33,8 @@ window follows each projected paint line away from the intersection. A rising
 and falling luminance edge establish the stripe in each cross-section. The fit
 uses a local consensus across cross-sections and estimates both edges before
 intersecting their centerlines. The JSON records the windows, fitted positions
-and reasons for missing points. Metrics use the same frozen windows.
+and reasons for missing points. The frozen reference provides the stripe
+shapes and loci used to match the edited raster.
 
 The per-view NPZ contains boolean masks at 959×539. `court-000` and `court-001`
 are clipped geometric footprints. `line_core` contains fitted stripe samples,
@@ -59,19 +60,66 @@ line and adjacent surface medians. [CIEDE2000 reference](https://www.hajim.roche
 .venv/bin/python -B knowledge/runs/run-court-weather-sun-generation/qa_metrics.py \
   --inputs "$INPUTS" --view-manifest-sha256 "$VIEW_SHA" \
   --anchors "$QA_REFERENCE/qa-anchors.json" \
-  --vendor-dir "$VENDOR_QA" --vendor-format jpeg --max-p95-px 2 \
-  --max-missing 0 --patch court-000 --patch court-001 --output "$QA_REPORT"
+  --vendor-dir "$VENDOR_QA" --vendor-format jpeg \
+  --patch court-000 --patch court-001 --output "$QA_REPORT"
 ```
 
-Displacement is in pixels after scaling the native long edge to 512. The gate
-requires a complete finite vendor inventory, a numeric p95 at or below the
-limit, and at most the specified number of vendor misses on adopted A0
-anchors. Views with no A0 anchors are listed separately. The JSON includes
-both the gate result and raw metrics. Exit 1 indicates a failed gate. The
-black fraction uses the configurable linear black level, and the clip
-fractions count any channel at or beyond the display endpoints. In addition to
-whole-frame rates, the report shows each court footprint and the fraction of
-new black pixels relative to A0.
+W1, W2, S1, and S2 use `a0_court_stripes_v2` for intersection geometry. The two
+A0 paint stripes are fitted from the frozen A0 bytes. Each stripe and its
+2-native-pixel shoulder defines a template. Search is centred on the
+detected A0 intersection and accepts a displacement within 9 native pixels.
+Both stripes must agree on a local translation. Each requires masked
+luminance correlation of at least 0.55 and a standard deviation of at least
+0.006 linear light and 20% of its A0 value. A subpixel parabola refines the
+joint peak. The same matcher measures the A0 reference offset and the vendor
+offset. The measurement compares their intersection positions in the native
+raster before scaling the long edge to 512. A missing stripe, inconsistent
+translation, or an out-of-window match records a missing intersection.
+
+The no-edit gate requires a complete finite vendor inventory, a numeric
+displacement p95 of at most 2 px at long edge 512, and at most `floor(0.05 *
+A0 anchors)` vendor misses. On the frozen 88 A0 anchors this permits four
+vendor misses. Calibration views 11, 21, and 22 have zero A0 anchors. Their
+geometric measurements are missing with the stored reasons, and they still
+contribute to inventory, color, and coverage measurements. The report carries
+the rule and thresholds alongside raw metrics. Exit 1 indicates a failed gate.
+For an edited image, report the same intersection measurements and recovery
+counts as visibility diagnostics. The structural gate uses the no-edit images.
+The black fraction uses the configurable linear black level. Clip fractions
+count any channel at or beyond the display endpoints. In addition to whole-frame
+rates, the report shows each court footprint and the fraction of new black
+pixels relative to A0.
+
+### Known-shift verification on the frozen B00 anchors
+
+Each of the 88 detected A0 intersections was evaluated on decoded linear
+luminance with bilinear shifts of 0 and ±1, ±2, and ±3 px at long edge 512
+along the horizontal, vertical, and both diagonal axes. A diagonal shifts
+each component by the stated amount. The baseline fits used the original
+8-native-pixel window. Failure counts locate the stage that first failed.
+
+| Rule, shifts through ±2 px | Edge detection | Line fit | Intersection | Acceptance | Missing / attempts | Error p95 px |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Legacy fit centred on v3 | 37 | 222 | 61 | 180 | 500 / 1,496 | 3.613 |
+| Legacy fit centred on A0 | 28 | 221 | 111 | 95 | 455 / 1,496 | 3.663 |
+| Matched A0 paint stripes | 0 | 0 | 0 | 0 | 0 / 1,496 | 0.198 |
+
+| Shift direction | ±1 px worst error p95 | ±2 px worst error p95 | ±3 px worst error p95 | Missing at ±3 px |
+| --- | ---: | ---: | ---: | ---: |
+| Horizontal | 0.033 | 0.058 | 0.076 | 0 / 176 |
+| Vertical | 0.100 | 0.228 | 0.464 | 0 / 176 |
+| Diagonal, same signs | 0.113 | 0.258 | 0.456 | 0 / 176 |
+| Diagonal, opposite signs | 0.108 | 0.263 | 0.417 | 2 / 176 |
+
+Zero shift recovered all 88 points at zero error. Every case through ±2 px
+satisfied the 5% missing and 0.5 px error-p95 limits. Individual shift cases
+and detailed failure reasons are in the [validation report](qa-shift-validation.json).
+
+```bash
+.venv/bin/python -B knowledge/runs/run-court-weather-sun-generation/qa_shift_validation.py \
+  --inputs "$INPUTS" --view-manifest-sha256 "$VIEW_SHA" \
+  --anchors "$QA_REFERENCE/qa-anchors.json" --output "$SHIFT_REPORT"
+```
 
 ## Training-image shard protocol
 

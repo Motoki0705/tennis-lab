@@ -148,7 +148,8 @@ def vendor_view(
 
 def checked_recipe(value: dict[str, Any]) -> dict[str, Any]:
     if (
-        value.keys() != RECIPE_KEYS
+        value.keys() - {"opacity_rule"} != RECIPE_KEYS
+        or value.get("opacity_rule", "linear") not in ("linear", "optical_depth")
         or type(value["count"]) is not int
         or value["count"] <= 0
         or not all(
@@ -158,7 +159,9 @@ def checked_recipe(value: dict[str, Any]) -> dict[str, Any]:
             for key in ("scale_factor", "opacity_factor")
         )
     ):
-        raise ValueError("Expected a positive count, scale_factor and opacity_factor.")
+        raise ValueError(
+            "Expected a positive count, scale_factor and opacity_factor with a known opacity rule."
+        )
     return value
 
 

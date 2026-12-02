@@ -23,6 +23,7 @@ from adapter import (
 )
 from composite import srgb_to_linear
 from frozen_views import IMAGE_SIZE, FrozenViews
+from geometry_qa import GEOMETRY_RULE
 from qa_anchors import FitSettings
 from qa_metrics import (
     LUMINANCE,
@@ -49,6 +50,35 @@ CANDIDATES = {
     },
 }
 DISTANCE_BINS_M = (0.0, 5.0, 10.0, 20.0, math.inf)
+LADDER = {
+    effect: {
+        f"{effect}-step-{index}": {
+            "count": count,
+            "scale_factor": 1.0,
+            "opacity_factor": exponent,
+            "opacity_rule": "optical_depth",
+        }
+        for index, (count, exponent) in enumerate(steps, 1)
+    }
+    for effect, steps in {
+        "rain": [
+            (10000, 0.7),
+            (20000, 0.85),
+            (30000, 1.0),
+            (45000, 1.1),
+            (60000, 1.25),
+        ],
+        "fog": [
+            (2000, 0.75),
+            (4000, 0.8),
+            (8000, 0.85),
+            (15000, 0.9),
+            (25000, 1.0),
+            (50000, 1.0),
+            (100000, 1.0),
+        ],
+    }.items()
+}
 
 
 def run_fixture(vendor: Path, work: Path) -> dict[str, Any]:
@@ -231,12 +261,16 @@ def run_calibration(
     anchor_root: Path,
     vendor: Path,
     work: Path,
+    *,
+    candidates: dict[str, Any] = CANDIDATES,
+    dense_probe: bool = True,
 ) -> dict[str, Any]:
     started = monotonic()
     anchors_path = anchor_root / "qa-anchors.json"
     if file_sha256(anchors_path) != QA_ANCHORS_SHA:
         raise ValueError("Frozen QA anchor bundle changed.")
     anchor_doc = read_json(anchors_path)
+    fit_settings = FitSettings(**anchor_doc["fit_settings"])
     frozen_anchors = {row["base_sample_id"]: row for row in anchor_doc["views"]}
     inputs = work / "proxy"
     inputs.mkdir(parents=True)
@@ -253,9 +287,8 @@ def run_calibration(
         for key, row in by_id.items()
     }
     render_views = []
-    for recipes in CANDIDATES.values():
+    for effect, recipes in candidates.items():
         for label, recipe in recipes.items():
-            effect = label.split("-")[0]
             for key, row in by_id.items():
                 weather = row["edit"]["weather"]
                 if weather["kind"] == effect:
@@ -268,17 +301,23 @@ def run_calibration(
                             "recipe": recipe,
                         }
                     )
-    high = [view for view in render_views if view["id"].startswith("fog-upstream-")]
-    ordered = [high[0], high[-1]]
-    high_ids = {view["id"] for view in ordered}
-    # Run the dense probe before the candidate sweep. Reuse its two exact rows.
-    high_report = render_layers(
-        vendor, work / "dense-fog", scene["vendor_scene"], ordered
+    high_report = None
+    batches = []
+    if dense_probe:
+        high = [view for view in render_views if view["id"].startswith("fog-upstream-")]
+        ordered = [high[0], high[-1]]
+        high_ids = {view["id"] for view in ordered}
+        high_report = render_layers(
+            vendor, work / "dense-fog", scene["vendor_scene"], ordered
+        )
+        render_views = [view for view in render_views if view["id"] not in high_ids]
+        batches.append((high_report, "dense-fog"))
+    sweep_report = render_layers(
+        vendor, work / "render", scene["vendor_scene"], render_views
     )
-    sweep = [view for view in render_views if view["id"] not in high_ids]
-    sweep_report = render_layers(vendor, work / "render", scene["vendor_scene"], sweep)
+    batches.append((sweep_report, "render"))
     measurements = []
-    for render, folder in ((high_report, "dense-fog"), (sweep_report, "render")):
+    for render, folder in batches:
         for frame in render["views"]:
             score_start = monotonic()
             label, key = frame["id"].rsplit("-", 1)
@@ -309,7 +348,11 @@ def run_calibration(
                 anchor["rois"],
             )
             geometry = measure_points(
-                edited @ LUMINANCE, anchor["points"], FitSettings(), IMAGE_SIZE
+                edited @ LUMINANCE,
+                anchor["points"],
+                fit_settings,
+                IMAGE_SIZE,
+                reference_luminance=a0 @ LUMINANCE,
             )
             measurements.append(
                 {
@@ -331,25 +374,28 @@ def run_calibration(
         "view_manifest_sha256": views.sha,
         "qa_anchors_sha256": QA_ANCHORS_SHA,
         "scene": scene,
-        "candidate_settings": CANDIDATES,
+        "geometry_rule": GEOMETRY_RULE,
+        "candidate_settings": candidates,
         "strength_status": "pending",
         "views": measurements,
         "dense_fog_render": high_report,
         "sweep_render": sweep_report,
         "wall_seconds": monotonic() - started,
-        "forecast": production_forecast(measurements),
+        "forecast": production_forecast(measurements, candidates),
     }
     save_json_atomic(result, work / "calibration.json")
     return result
 
 
-def production_forecast(rows: list[dict[str, Any]]) -> dict[str, Any]:
+def production_forecast(
+    rows: list[dict[str, Any]], candidates: dict[str, Any] = CANDIDATES
+) -> dict[str, Any]:
     """Scale the per-view candidate envelope over the frozen 512+512 inventory."""
     groups = {}
     for effect in ("rain", "fog"):
         times, sizes, cuda = [], [], []
         peak_used, peak_reserved, peak_allocated, max_tiles = 0, 0, 0, 0
-        for candidate in CANDIDATES[effect]:
+        for candidate in candidates[effect]:
             current = [row for row in rows if row["candidate"] == candidate]
             times.append(
                 [row["elapsed_seconds"] + row["compose_seconds"] for row in current]
@@ -390,6 +436,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("inputs", "scene-root", "anchors", "vendor-root", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument(
+        "--ladder",
+        action="store_true",
+        help="Measure the thin-fog and rain intensity steps.",
+    )
     args = parser.parse_args()
     if not os.getenv("TENNIS_RUN_ID"):
         parser.error("Submit the smoke through training queue.")
@@ -400,14 +451,26 @@ def main() -> None:
     build = verified_weatheredit_build(vendor)
     views = FrozenViews.read(args.inputs, MANIFEST_SHA)
     scene = scene_geometry(views, args.scene_root)
-    fixture = run_fixture(vendor, work / "fixture")
-    print(f"Known-plane fixture passed in {fixture['wall_seconds']:.2f} s", flush=True)
-    result = run_calibration(views, scene, args.anchors, vendor, work / "b00")
+    fixture_seconds = None
+    if not args.ladder:
+        fixture = run_fixture(vendor, work / "fixture")
+        fixture_seconds = fixture["wall_seconds"]
+        print(f"Known-plane fixture passed in {fixture_seconds:.2f} s", flush=True)
+    result = run_calibration(
+        views,
+        scene,
+        args.anchors,
+        vendor,
+        work / "b00",
+        candidates=LADDER if args.ladder else CANDIDATES,
+        dense_probe=not args.ladder,
+    )
     summary = {
         "schema": "court_weather_sun_weatheredit_smoke_v1",
         "job_id": os.environ["TENNIS_RUN_ID"],
         "build": build,
-        "fixture_seconds": fixture["wall_seconds"],
+        "fixture_seconds": fixture_seconds,
+        "run_kind": "ladder" if args.ladder else "smoke",
         "calibration_seconds": result["wall_seconds"],
         "wall_seconds": monotonic() - start,
         "forecast": result["forecast"],

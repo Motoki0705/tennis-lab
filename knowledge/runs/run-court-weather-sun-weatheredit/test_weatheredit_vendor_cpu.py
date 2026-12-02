@@ -97,6 +97,35 @@ def test_fog_sampling_digest_ignores_array_storage_order(
     assert vendor_render._sampling_digest(state) == expected
 
 
+def test_constant_opacity_rule_changes_alpha_without_changing_particle_motion(
+    weatheredit: ModuleType,
+) -> None:
+    assert weatheredit.__file__ is not None
+    config = weatheredit.read_weather_config(
+        Path(weatheredit.__file__).with_name("weather_config.json")
+    )
+    shared = (
+        config["fog"],
+        [-4, -6, 0],
+        [4, 6, 5],
+        np.eye(4),
+        1.0,
+        "fog",
+        "weak",
+        42,
+        200,
+        1.0,
+    )
+    baseline = weatheredit.ParticleEpisode(*shared, 1.0).at_tick(11)
+    derivative = weatheredit.ParticleEpisode(*shared, 0.75, "optical_depth").at_tick(11)
+    np.testing.assert_array_equal(baseline.position, derivative.position)
+    np.testing.assert_allclose(
+        derivative.opacity, 1 - (1 - baseline.opacity.astype(float)) ** 0.75, atol=1e-8
+    )
+    with pytest.raises(ValueError, match="opacity"):
+        weatheredit.ParticleEpisode(*shared, 1.0, "unknown")
+
+
 def test_vendor_camera_matches_pinhole_with_skew_and_offcentre_principal_point(
     weatheredit: ModuleType,
 ) -> None:
