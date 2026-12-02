@@ -79,7 +79,8 @@ elif name == "ssh":
 elif name == "rclone":
     commands = {"copy", "copyto", "cat", "lsf", "lsjson", "check", "deletefile"}
     operation = next(arg for arg in args if arg in commands)
-    vals = [arg for arg in args[args.index(operation) + 1:] if arg not in {"--checksum", "--one-way"}]
+    vals = [arg for arg in args[args.index(operation) + 1:]
+            if arg not in {"--checksum", "--no-traverse", "--one-way"}]
 
     def path(uri):
         if "--drive-root-folder-id" in args:
@@ -110,7 +111,12 @@ elif name == "rclone":
         if scenario == "cancel_before_status" and state == "finalizing" and not (test / "signal-sent").exists():
             (test / "signal-sent").touch()
             interrupt_supervisor()
-        shutil.copytree(vals[0], path(vals[1]), dirs_exist_ok=True)
+        target = path(vals[1])
+        if target.relative_to(test / "drive").parts[:2] == ("operations", "meiji-ia"):
+            with (test / "record-copies.jsonl").open("a") as log:
+                log.write(json.dumps({"state": state, "checksum": "--checksum" in args,
+                                      "no_traverse": "--no-traverse" in args}) + "\n")
+        shutil.copytree(vals[0], target, dirs_exist_ok=True)
     elif operation == "copyto":
         source, dest = Path(vals[0]), path(vals[1])
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -392,6 +398,11 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
     assert value["gpu"]["peak_memory_mib"] == 2048
     assert (host.drive / value["outputs"]["drive_path"] / "result.txt").read_text() == "pinned:12345"
     assert json.loads(host.remote_record(run).read_text()) == value
+    record_copies = [
+        json.loads(line) for line in (host.root.parent / "record-copies.jsonl").read_text().splitlines()
+    ]
+    assert {"submitted", "preflight", "finalizing"} <= {copy["state"] for copy in record_copies}
+    assert all(copy["checksum"] and copy["no_traverse"] for copy in record_copies)
     assert not list((host.root.parent / "local").glob("*/*"))
     result = host.call("bash", str(REPO / REMOTE / "cleanup.sh"), reply["run_id"])
     assert result.returncode == 0, result.stderr

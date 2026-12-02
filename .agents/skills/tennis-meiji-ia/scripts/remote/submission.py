@@ -88,7 +88,7 @@ def seed_drive(root, record, status):
         with tempfile.TemporaryDirectory(dir=str(record.parent), prefix=".submit-") as stage:
             shutil.copyfile(str(record / "command.sh"), str(Path(stage) / "command.sh"))
             write_json(Path(stage) / "status.json", published)
-            if run_text(rclone_args(root, "copy", "--checksum", stage, destination), timeout=12).returncode:
+            if run_text(rclone_args(root, "copy", "--checksum", "--no-traverse", stage, destination), timeout=12).returncode:
                 raise ValueError("Drive upload failed")
     except (OSError, ValueError, subprocess.TimeoutExpired):
         status["warnings"].append("submitted_record_not_saved")

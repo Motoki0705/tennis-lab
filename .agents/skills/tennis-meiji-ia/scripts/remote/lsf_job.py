@@ -207,7 +207,7 @@ class Job:
                                 raise CommandFailed("log changed during snapshot")
                             target.write(chunk)
                             remaining -= len(chunk)
-            self._drive(*flags, "copy", "--checksum", str(stage), remote, **options)
+            self._drive(*flags, "copy", "--checksum", "--no-traverse", str(stage), remote, **options)
             path = stage / "status.json"
             write_json(path, status)
             if terminal:

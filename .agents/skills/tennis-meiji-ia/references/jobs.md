@@ -64,7 +64,7 @@ checkpoint は保存のたびに runner が Drive へ送る。ArtifactStore の�
 推論などの任意の処理では成果物を書いた後に、例えば次のように出力を送る。
 
 ```bash
-rclone copy --checksum "$TENNIS_MEIJI_IA_OUTPUT_DIR" "$TENNIS_MEIJI_IA_DRIVE_OUTPUTS"
+rclone copy --checksum --no-traverse "$TENNIS_MEIJI_IA_OUTPUT_DIR" "$TENNIS_MEIJI_IA_DRIVE_OUTPUTS"
 ```
 
 コマンドが成功したら、宣言された出力ツリーを Drive と照合し、運用記録を保存してから
@@ -86,6 +86,8 @@ run の状態、heartbeat、GPU の CSV（使用率、メモリ、電力、計�
 `--outputs` の最終照合には、最初の失敗から 10 分間の再試行を適用する。
 期限に達した試行にも通常の I/O タイムアウトを与える。
 その結果も失敗なら `failed` と `drive_save_failed` を記録し、実行中のコマンドを止める。
+投入時とジョブ内の運用記録は `rclone copy --checksum --no-traverse` で送る。
+少数ファイルを名前とチェックサムで照合し、転送先全体の走査を省く。
 
 `status.json` は `schema_version: 1`。主な項目は以下。
 
