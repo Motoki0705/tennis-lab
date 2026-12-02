@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 from typing import cast
@@ -60,6 +61,40 @@ def test_absolute_ticks_match_after_reordering_and_map_down_to_court(
         same_tick = getattr(next_tick, name)
         np.testing.assert_array_equal(same_tick, getattr(episode.at_tick(1), name))
         np.testing.assert_array_equal(same_tick, getattr(restarted.at_tick(1), name))
+
+
+def test_fog_sampling_digest_ignores_array_storage_order(
+    weatheredit: ModuleType,
+) -> None:
+    vendor_render = pytest.importorskip("court_weather_render")
+    assert weatheredit.__file__ is not None
+    config = weatheredit.read_weather_config(
+        Path(weatheredit.__file__).with_name("weather_config.json")
+    )
+    episode = weatheredit.ParticleEpisode(
+        config["fog"],
+        [-4, -6, 0],
+        [4, 6, 5],
+        np.eye(4),
+        1.0,
+        "fog",
+        "weak",
+        42,
+        200,
+        1.0,
+        1.0,
+    )
+    state = episode.at_tick(11)
+    row_major = replace(
+        state, quaternion_wxyz=np.ascontiguousarray(state.quaternion_wxyz)
+    )
+    column_major = replace(
+        state, quaternion_wxyz=np.asfortranarray(state.quaternion_wxyz)
+    )
+    assert not column_major.quaternion_wxyz.flags.c_contiguous
+    expected = vendor_render._sampling_digest(row_major)
+    assert vendor_render._sampling_digest(column_major) == expected
+    assert vendor_render._sampling_digest(state) == expected
 
 
 def test_vendor_camera_matches_pinhole_with_skew_and_offcentre_principal_point(
