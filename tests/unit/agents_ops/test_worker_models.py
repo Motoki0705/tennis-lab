@@ -107,10 +107,13 @@ def test_implementation_choices_follow_runner_config_without_parser_defaults(
         model=REVIEW_FIXED_MODEL,
         reason="実装workerのモデル設定とは独立した正式レビューの選択を確認する。",
     )
-    # The repository reviewer is Claude, which has no service tier.
     assert settings.resolve(
-        config, "claude", "review", None, None, "read-only", review_selection=choice
-    )["selected"] == {"model": REVIEW_FIXED_MODEL, "effort": "xhigh"}
+        config, "codex", "review", None, None, "read-only", review_selection=choice
+    )["selected"] == {
+        "model": REVIEW_FIXED_MODEL,
+        "effort": "xhigh",
+        "service_tier": "default",
+    }
 
 
 def test_selectable_models_are_explicit_new_worker_choices_only(
