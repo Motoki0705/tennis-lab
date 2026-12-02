@@ -358,6 +358,10 @@ def test_v8_board_inbox_and_name_follow_session_membership(
     sync = w.board.service.sync_parent
     original = w.assignments[2]
     assert sync(w.env(7), "o/r", 7, now=clock)["name"] == original.name
+    w.labels.save_session_summary("codex:board-owner-2", "二つの担当")
+    pane = w.live_parent(2)
+    displayed = w.labels.run("sync", env={**w.env(7), "HERDR_PANE_ID": pane})
+    assert displayed.returncode == 0, displayed.stderr
     sender = w.env()
     sent = w.post(to=["all"], kind="request")
     assert [(row["assignment_id"], row["parent"]) for row in sent["recipients"]] == [
@@ -403,7 +407,10 @@ def test_v8_board_inbox_and_name_follow_session_membership(
         w.env(7), "rename", "--current", original.name, "--name", "Gabriel"
     )
     assert renamed.returncode == 0, renamed.stderr
-    assert json.loads(renamed.stdout)["assignment_id"] == original.id
+    rename_result = json.loads(renamed.stdout)
+    assert rename_result["assignment_id"] == original.id
+    assert rename_result["display_sync"]["status"] == "updated"
+    assert w.labels.read()["panes"][pane]["display_agent"] == "Gabriel · 二つの担当"
     rename = importlib.import_module("board.renaming").rename
     with pytest.raises(w.board.errors.BoardError, match="reserved"):
         rename(sender, current=w.assignments[3].name, name=original.name, now=clock)

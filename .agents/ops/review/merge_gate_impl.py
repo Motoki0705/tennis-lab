@@ -505,11 +505,10 @@ def view(path: Path, *, store: Store | None = None) -> dict[str, Any]:
         from lib.ops_review.progression_notify import notifications
 
         request = state["request"]
+        key = f"{request['repo'].casefold()}#{request['parent_issue']}"
         with store.consistent_snapshot():
-            row = store.parents.get(
-                f"{request['repo'].casefold()}#{request['parent_issue']}", {}
-            )
-        notices = notifications(store, row, state=state)
+            row = store.parents.get(key, {})
+        notices = notifications(store, key, row, state=state)
         if notices:
             result["progression_notifications"] = notices
     return result

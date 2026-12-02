@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-import copy
 import subprocess
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from herdr_labels.client import Herdr
@@ -20,101 +18,96 @@ from herdr_labels.coordination import (
 )
 from herdr_labels.service import (
     WORKER_RESULT_LABEL,
-    issue_label,
-    parent_summary,
+    assignment_labels,
+    assignment_summary,
 )
 from lib.agy_session import AgyTui
 from lib.identity import session_identity
 from parent import worker_notifications
-from parent.session_records import assignments_for
+from parent.session_records import active_assignments_for
 from parent.state import Store as ParentStore
 
-from . import receivers
-from .access import _as_registered_parent, as_parent, parent_registry, registry
+from .access import as_parent, parent_registry, registry, registry_store
 from .activity import summary
 from .errors import BoardError
-from .membership import assignment_owners, reference
+from .membership import assignment_owners, reference, require_name, session_name
 from .names import by_id
-from .storage import Store, directory, session_schema
+from .storage import Store, directory
 
 
 @dataclass(frozen=True)
 class Projection:
     assignment_id: int
     name: str
-    repo: str
-    parent: int
+    parents: dict[str, int]
     retired: str | None
-    owner: dict[str, Any] | None
+    identity: str | None
     destination: dict[str, Any] | None
     count: int
-
-    def inputs(self) -> tuple[Any, ...]:
-        binding = (
-            None
-            if self.owner is None
-            else tuple(
-                self.owner.get(key)
-                for key in ("session", "status", "generation", "display_summary")
-            )
-        )
-        return (
-            self.name,
-            self.repo,
-            self.parent,
-            self.retired,
-            binding,
-            self.destination,
-            self.count,
-        )
+    title: str | None
 
 
-def _capture(env: Mapping[str, str], assignment_id: int) -> Projection:
-    with parent_registry(env) as registry, Store(directory(env)).read() as connection:
+def _capture(
+    env: Mapping[str, str], assignment_id: int, *, renamed: bool
+) -> Projection:
+    with parent_registry(env) as store, Store(directory(env)).read() as connection:
         assignment = by_id(connection, assignment_id)
-        repo, parent = assignment.repo, assignment.parent
-        key = f"{repo}#{parent}"
-        if session_schema(connection):
-            owners = assignment_owners(
-                connection, registry.ownership_index(), assignment
-            )
-            # The display projection still expects a single issue label.
-            key = next(iter(owners)) if len(owners) == 1 else ""
-            if key:
-                repo, parent = reference(key)
-        owner = copy.deepcopy(registry.parents.get(key)) if key else None
-        retired = assignment.retired_at
+        active = {
+            key: row
+            for key, row in assignment_owners(
+                connection, store.ownership_index(), assignment
+            ).items()
+            if row["status"] == "active"
+        }
+        identities = {row["session"] for row in active.values()}
+        if len(identities) > 1:
+            raise BoardError("display assignment matches multiple sessions")
+        identity = identities.pop() if identities else None
         destination = (
             None
-            if retired or owner is None or owner["status"] != "active"
+            if identity is None
             else read_record(
                 state_root(env)
                 / "herdr-labels/owners"
-                / f"{owner_token(owner['session'])}.json"
+                / f"{owner_token(identity)}.json"
             )
         )
         return Projection(
             assignment_id,
             assignment.name,
-            repo,
-            parent,
-            retired,
-            owner,
+            {key: row["generation"] for key, row in active.items()},
+            assignment.retired_at,
+            identity,
             destination,
             summary(connection, assignment_id).unread_count,
+            assignment_summary(
+                store, identity, {key: store.parents[key] for key in active}
+            )
+            if renamed and identity is not None and destination is not None
+            else None,
         )
 
 
-def _verify(env: Mapping[str, str], expected: Projection) -> None:
-    if _capture(env, expected.assignment_id).inputs() != expected.inputs():
+def _parent_fields(active: Mapping[str, Any]) -> dict[str, Any]:
+    parents = sorted(map(reference, active))
+    if len(parents) == 1:
+        repo, parent = parents[0]
+        return {"repo": repo, "parent": parent}
+    return {"parents": [{"repo": repo, "parent": parent} for repo, parent in parents]}
+
+
+def _verify(env: Mapping[str, str], expected: Projection, *, renamed: bool) -> None:
+    if _capture(env, expected.assignment_id, renamed=renamed) != expected:
         raise BoardError("display assignment or projection inputs changed")
 
 
 @contextmanager
-def _confirmed_target(
+def confirmed_target(
     env: Mapping[str, str],
     identity: str,
     owner: dict[str, Any] | None,
+    *,
+    allow_vacated: bool = False,
 ) -> Iterator[tuple[Herdr, Guard] | None]:
     root = state_root(env) / "herdr-labels"
     if read_record(root / "owners" / f"{owner_token(identity)}.json") != owner:
@@ -122,22 +115,29 @@ def _confirmed_target(
     if owner is None:
         yield None
         return
-    servers = Herdr(env).call("session", "list", "--json")["sessions"]
+    servers = Herdr(env).running_sessions()
     matches = [
         row
         for row in servers
-        if row.get("running")
-        and row.get("socket_path")
-        and owner_token(str(Path(row["socket_path"]).resolve())) == owner["scope"]
+        if owner_token(row["socket_path"]) == owner["scope"]
     ]
+    if allow_vacated and not matches:
+        yield None
+        return
     if len(matches) != 1:
         raise BoardError("confirmed display server unavailable")
     client = Herdr(env, matches[0]["name"])
-    agents = client.call("agent", "list")["agents"]
+    agents = client.agents()
     candidates = [a for a in agents if a.get("terminal_id") == owner["terminal_id"]]
+    if allow_vacated and not candidates:
+        yield None
+        return
     if len(candidates) != 1:
         raise BoardError("ambiguous confirmed display terminal")
     pane = client.pane(candidates[0]["pane_id"])
+    if allow_vacated and pane.get("agent") != identity.partition(":")[0]:
+        yield None
+        return
     if (
         pane["terminal_id"] != owner["terminal_id"]
         or pane.get("agent") != identity.partition(":")[0]
@@ -145,6 +145,17 @@ def _confirmed_target(
         raise BoardError("confirmed display occupant changed")
     guard = Guard(env, identity, client, pane)
     runtime = read_record(guard.path)
+    if (
+        allow_vacated
+        and pane.get("tokens", {}).get("tl_owner") != owner_token(identity)
+        and (
+            runtime is None
+            or runtime.get("owner") != owner_token(identity)
+            or runtime.get("state") == "ended"
+        )
+    ):
+        yield None
+        return
     if runtime is None and pane.get("tokens", {}).get("tl_owner") != owner_token(
         identity
     ):
@@ -182,50 +193,34 @@ def _confirmed_target(
 def _publish(
     env: Mapping[str, str], identity: str, count: int, *, expected: Projection
 ) -> str:
-    with _confirmed_target(env, identity, expected.destination) as destination:
+    with confirmed_target(env, identity, expected.destination) as destination:
         if destination is None:
             return "not_configured"
         client, guard = destination
 
         def check() -> None:
-            _verify(env, expected)
+            _verify(env, expected, renamed=False)
             guard.check()
 
-        check()
-        pane = guard.pane
-        desired = {
+        return publish_inbox(client, guard.pane, count, check)
+
+
+def publish_inbox(
+    client: Herdr, pane: dict[str, Any], count: int, validate: Callable[[], None]
+) -> str:
+    result = client.publish(
+        pane,
+        agent=pane["agent"],
+        display=pane.get("display_agent"),
+        tokens={
             "tl_inbox": str(count),
             "tl_inbox_label": f"未読:{count}" if count else "",
-        }
-        if all(pane.get("tokens", {}).get(k, "") == v for k, v in desired.items()):
-            return "unchanged"
-        before = {k: v for k, v in pane.items() if k != "tokens"}
-        other_tokens = {
-            k: v for k, v in pane.get("tokens", {}).items() if k not in desired
-        }
-        check()
-        args = ["pane", "report-metadata", pane["pane_id"], "--source", "tennis-board"]
-        for key, value in desired.items():
-            args.extend(
-                ["--token", f"{key}={value}"] if value else ["--clear-token", key]
-            )
-        client.call(*args)
-        after = client.pane(pane["pane_id"])
-        check()
-        if (
-            any(
-                after.get(k) != before.get(k)
-                for k in ("terminal_id", "agent", "display_agent")
-            )
-            or any(
-                after.get("tokens", {}).get(k, "") != value
-                for k, value in desired.items()
-            )
-            or {k: v for k, v in after.get("tokens", {}).items() if k not in desired}
-            != other_tokens
-        ):
-            raise BoardError("unread display readback mismatch")
-    return "updated"
+        },
+        validate=validate,
+        source="tennis-board",
+        tokens_only=True,
+    )
+    return str(result["status"])
 
 
 def sync_worker_results(
@@ -239,44 +234,41 @@ def sync_worker_results(
     owner = read_record(
         state_root(env) / "herdr-labels/owners" / f"{owner_token(identity)}.json"
     )
-    expected = ("active", identity, generation)
 
-    def current() -> tuple[tuple[Any, ...], dict[str, Any]]:
-        row = store.read_record(key, casefold=True) or {}
-        return (row.get("status"), row.get("session"), row.get("generation")), row
+    def capture() -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
+        with store.snapshot():
+            active = active_assignments_for(store.ownership_index(), identity)
+            records = {key: store.parents[key] for key in active}
+        return active, worker_notifications.session_pending(records, identity)
 
-    with _confirmed_target(env, identity, owner) as destination:
+    with confirmed_target(env, identity, owner) as destination:
         if destination is None:
             return {"status": "not_configured"}
         client, guard = destination
-        binding, record = current()
-        if binding != expected:
+        active, pending = capture()
+        if active.get(key, {}).get("generation") != generation:
             return {"status": "owner_changed"}
 
         def check() -> None:
-            binding, now = current()
-            if binding != expected or now.get(worker_notifications.FIELD) != record.get(
-                worker_notifications.FIELD
-            ):
-                raise BoardError("parent assignment or worker results changed")
+            if capture() != (active, pending):
+                raise BoardError("parent assignments or worker results changed")
             guard.check()
 
-        row = guard.pane
+        pane = guard.pane
+        parents, issues = assignment_labels(active)
         if (
-            row.get("tokens", {}).get("tl_owner") != owner_token(identity)
-            or row.get("tokens", {}).get("tl_parent") != key
+            pane.get("tokens", {}).get("tl_owner") != owner_token(identity)
+            or pane.get("tokens", {}).get("tl_parent") != parents
+            or pane.get("tokens", {}).get("tl_issue") != issues
         ):
             raise BoardError(
-                "confirmed parent label changed; run tl parent display sync"
+                "confirmed parent labels changed; run tl parent display sync"
             )
-        label = worker_notifications.label(
-            worker_notifications.pending(record, identity)
-        )
         return client.publish(
-            row,
-            agent=row["agent"],
-            display=row.get("display_agent"),
-            tokens={WORKER_RESULT_LABEL: label},
+            pane,
+            agent=pane["agent"],
+            display=pane.get("display_agent"),
+            tokens={WORKER_RESULT_LABEL: worker_notifications.label(pending)},
             validate=check,
             tokens_only=True,
         )
@@ -284,36 +276,30 @@ def sync_worker_results(
 
 def _publish_name(
     env: Mapping[str, str],
-    owner: Mapping[str, Any],
-    repo: str,
-    parent: int,
+    identity: str,
     name: str,
     *,
     expected: Projection,
 ) -> str:
-    identity = owner["session"]
-    with _confirmed_target(env, identity, expected.destination) as destination:
+    with confirmed_target(env, identity, expected.destination) as destination:
         if destination is None:
             return "not_configured"
         client, guard = destination
 
         def check() -> None:
-            _verify(env, expected)
+            _verify(env, expected, renamed=True)
             guard.check()
 
-        check()
-        # The parent record is the only source of the summary. A token left by
-        # an older title-based label, or a summary not yet synchronized, is an
-        # error rather than text to carry over into the renamed label.
-        summary = parent_summary(env, f"{repo}#{parent}", owner)
+        title = expected.title
+        parents, issues = assignment_labels(expected.parents)
         pane = guard.pane
         tokens = pane.get("tokens", {})
         if (
             tokens.get("tl_owner") != owner_token(identity)
-            or tokens.get("tl_parent") != f"{repo}#{parent}"
-            or tokens.get("tl_issue") != issue_label(parent)
+            or tokens.get("tl_parent") != parents
+            or tokens.get("tl_issue") != issues
             or tokens.get("tl_engine") != pane["agent"]
-            or tokens.get("tl_topic") != summary
+            or tokens.get("tl_topic") != title
         ):
             raise BoardError(
                 "confirmed parent label changed; run tl parent display sync"
@@ -321,7 +307,7 @@ def _publish_name(
         result = client.publish(
             pane,
             agent=pane["agent"],
-            display=f"{name} · {summary}",
+            display=f"{name} · {title}",
             tokens={
                 "tl_name": name,
                 **{
@@ -350,21 +336,20 @@ def update(
             # Serialize before taking the snapshot, and never await this lock
             # while holding the registry or a SQLite read transaction.
             with locked(directory(env) / f"display-{assignment_id}.lock"):
-                expected = _capture(env, assignment_id)
-                name, repo, parent = expected.name, expected.repo, expected.parent
-                result.update(name=name, repo=repo, parent=parent)
-                owner = expected.owner
-                if expected.retired or not owner or owner["status"] != "active":
+                expected = _capture(env, assignment_id, renamed=renamed)
+                result.update(name=expected.name, **_parent_fields(expected.parents))
+                identity = expected.identity
+                if identity is None:
                     result["status"] = "recipient_unavailable"
                 elif renamed:
                     result["status"] = _publish_name(
-                        env, owner, repo, parent, name, expected=expected
+                        env, identity, expected.name, expected=expected
                     )
                 else:
                     result["status"] = _publish(
-                        env, owner["session"], expected.count, expected=expected
+                        env, identity, expected.count, expected=expected
                     )
-                _verify(env, expected)
+                _verify(env, expected, renamed=renamed)
         except (
             BoardError,
             OSError,
@@ -401,41 +386,39 @@ def read_by_caller(env: Mapping[str, str], result: dict[str, Any]) -> dict[str, 
 def _snapshot(
     env: Mapping[str, str], identity: str, *, allow_unassigned: bool = False
 ) -> dict[str, Any] | None:
-    owned = [
-        key
-        for key, row in assignments_for(registry(env), identity).items()
-        if row["status"] == "active"
-    ]
-    if not owned:
-        return None
-    if allow_unassigned:
-        repo, parent = reference(owned[0])
-        if receivers.active_assignment(env, repo, parent) is None:
+    with parent_registry(env) as store:
+        owners = store.ownership_index()
+        active = active_assignments_for(owners, identity)
+        if not active:
             return None
-    with _as_registered_parent(env, identity) as (connection, caller, owners):
-        count = summary(connection, caller.id).unread_count
-        rows = connection.execute(
-            """SELECT state, COUNT(*) FROM deliveries WHERE assignment_id=?
-               AND state IN ('held','delivery_failed') GROUP BY state""",
-            (caller.id,),
-        ).fetchall()
-        problems = dict(rows)
-        active = [
-            key
-            for key, row in assignments_for(owners, identity).items()
-            if row["status"] == "active"
-        ]
-        repo, parent = (
-            reference(active[0]) if len(active) == 1 else (caller.repo, caller.parent)
-        )
-        return {
-            "name": caller.name,
-            "repo": repo,
-            "parent": parent,
-            "unread_count": count,
-            "held_count": problems.get("held", 0),
-            "delivery_failed_count": problems.get("delivery_failed", 0),
-        }
+        for key in active:
+            store.parents[key]  # Check split records against the pinned index.
+        board = Store(directory(env))
+        if allow_unassigned and not board.path.exists() and not board.path.is_symlink():
+            return None
+        with board.read() as connection:
+            caller = (
+                session_name(connection, owners, identity)
+                if allow_unassigned
+                else require_name(connection, owners, identity)
+            )
+            if caller is None:
+                return None
+            count = summary(connection, caller.id).unread_count
+            problems = dict(
+                connection.execute(
+                    """SELECT state, COUNT(*) FROM deliveries WHERE assignment_id=?
+                   AND state IN ('held','delivery_failed') GROUP BY state""",
+                    (caller.id,),
+                )
+            )
+            return {
+                "name": caller.name,
+                **_parent_fields(active),
+                "unread_count": count,
+                "held_count": problems.get("held", 0),
+                "delivery_failed_count": problems.get("delivery_failed", 0),
+            }
 
 
 def snapshot(env: Mapping[str, str]) -> dict[str, Any] | None:
@@ -448,49 +431,42 @@ def _contexts(
 ) -> tuple[dict[str, Any] | None, str]:
     from lib.ops_review.progression_notify import notifications
 
-    store = ParentStore(state_root(env) / "parent-sessions")
+    store = registry_store(env)
     with store.snapshot():
-        owned = next(
-            (
-                (key, store.parents[key])
-                for key, row in store.ownership_index().items()
-                if row["session"] == identity and row["status"] == "active"
-            ),
-            None,
-        )
-    if owned is None:
+        active = active_assignments_for(store.ownership_index(), identity)
+        records = {key: store.parents[key] for key in active}
+    if not records:
         return None, ""
-    key, row = owned
-    notices = notifications(store, row)
-    pending = [notice for notice in notices if not notice["acknowledged"]]
-    workers = worker_notifications.pending(row, identity)
-    snapshot = _snapshot(env, identity, allow_unassigned=bool(notices or workers))
-    if not pending and not workers:
-        return snapshot, ""
-    current = registry(env).get(key, {})
-    if any(
-        current.get(field) != row[field]
-        for field in ("session", "generation", "status")
-    ):
-        return snapshot, ""
+
     lines = []
-    if pending:
-        latest = max(
-            pending, key=lambda notice: (notice["created_at"], notice["event_id"])
-        )
-        pr = "" if latest["pr"] is None else f"PR #{latest['pr']} "
-        identifier = latest["progression_id"]
-        lines.append(
-            f"[merge-progression] 未確認通知:{len(pending)}件（{pr}{latest['kind']} / run={identifier}）。"
-            f"parent --parent {latest['parent_issue']} merge-status --run-id {identifier} で確認。"
-        )
-    if workers:
-        parent = key.rpartition("#")[2]
-        lines.append(
-            f"[worker-result] {worker_notifications.label(workers)}。"
-            f"tl parent --parent {parent} status で確認。"
-        )
-    return snapshot, "\n".join(lines)
+    multiple_repos = len({reference(key)[0] for key in records}) > 1
+    for key in sorted(records, key=reference):
+        row = records[key]
+        repo, parent = reference(key)
+        scope = f"--repo {repo} " if multiple_repos else ""
+        pending = [
+            notice
+            for notice in notifications(store, key, row)
+            if not notice["acknowledged"]
+        ]
+        workers = worker_notifications.pending(row, identity)
+        if pending:
+            latest = pending[-1]
+            pr = "" if latest["pr"] is None else f"PR #{latest['pr']} "
+            identifier = latest["progression_id"]
+            lines.append(
+                f"[merge-progression] 未確認通知:{len(pending)}件（{pr}{latest['kind']} / run={identifier}）。"
+                f"parent {scope}--parent {parent} merge-status --run-id {identifier} で確認。"
+            )
+        if workers:
+            lines.append(
+                f"[worker-result] {worker_notifications.label(workers)}。"
+                f"tl parent {scope}--parent {parent} status で確認。"
+            )
+    board = _snapshot(env, identity, allow_unassigned=True)
+    if active_assignments_for(registry(env), identity) != active:
+        raise BoardError("parent assignments changed while preparing hook context")
+    return board, "\n".join(lines)
 
 
 def agy_context(env: Mapping[str, str], tui: AgyTui, conversation: str) -> str:
@@ -501,10 +477,10 @@ def agy_context(env: Mapping[str, str], tui: AgyTui, conversation: str) -> str:
     state, progression = _contexts(env, f"agy:{conversation}")
     main_ci = agy_notice(env, f"agy:{conversation}")
     tui.require_conversation(conversation)
-    count = state["unread_count"] if state else 0
     board = (
-        f"[board] 未読:{count}。作業の区切りで tl parent board inbox --unread を確認。"
-        if count
+        f"[board] {state['name']} 宛て未読:{state['unread_count']}。"
+        "作業の区切りで tl parent board inbox --unread を確認。"
+        if state and state["unread_count"]
         else ""
     )
     return "\n".join(filter(None, (board, progression, main_ci)))
@@ -515,7 +491,7 @@ def context(env: Mapping[str, str]) -> str:
     if state is None:
         return progression
     board = (
-        f"[board] {state['name']}（#{state['parent']}）宛て未読:{state['unread_count']}、"
+        f"[board] {state['name']} 宛て未読:{state['unread_count']}、"
         f"配送保留:{state['held_count']}、配送失敗:{state['delivery_failed_count']}。"
         "tl parent board inbox --unread で確認。question/request は作業の区切りで応答またはackする。"
         "親の投稿は親間の連絡として扱う。humanの投稿・返信は人間の判断として投稿IDと原文を記録する。"
