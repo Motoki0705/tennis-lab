@@ -45,4 +45,21 @@ tl parent-local-jobs start --name i3228-cpu-nodes -- \
 
 `V5` は明治4カメラの既存の `multiview-v5`。選手ID連結は全69本を対象として、#3113のT2と注釈の参照を照合する。ローカルjob内の各計測は順番に実行し、終了値と時間を `stages.tsv` に保存する。
 
-7本のCPU計測と全クリップのID連結、関数プロファイル、並列性、スケジューリングは未計測。
+再投入した local job `20261202T031109Z_6b66ea0cdc9d_i3228-cpu-nodes` は4段とも終了値0だった。三角測量は7本で845.09秒、`clip_035` で328.79秒。全7本で保存済みの5配列と一致した。人物対応付けのCLIP forwardを除いたwallは合計149.72秒で、保存済みの選手IDと7本すべてで一致した。多視点の候補・T2・prepareは全7本で保存済み配列と一致した。S1のCPU配置と、それを入力にした多視点シーンでは配列差を記録した。標準経路のシーンexportは7本で91.42秒。ID連結は全69本を読み、記述子の準備と連結にwall 85.80秒、主スレッドCPU 55.53秒を要した。4段の出力と環境は `outputs/i3228-cpu/measurements-v1` にある。
+
+## モデル前後、永続化、並列性
+
+`host.py` は実動画と保存済み検出・身体ビューを使い、本番のbatch adapterを通す。GPU forwardは保存された形状の合成出力を返す。DINOは保存済みの検出行数で絞り込みと整列を動かす。重複boxの統合は本番設定で無効。ViTPoseは反転平均後のheatmapをCPUでデコードする。DINOのbox演算、ViTPoseの反転演算、CLIPの画素・特徴正規化、HMR2のdevice上の処理はCPUでの参考計時に使う。バッチ境界にはカメラごとの端数が入る。計時は同じnode内のdecode、crop、stack、CPUでの出力の受け取りと散布に分ける。
+
+`persist.py` は7本に絞ったi2363の進捗JSONを使い、ノード開始・終了の原子的な書込を測る。さらに当時のscene indexと必要な成果物を作業出力にコピーし、現行の `publish_annotation` でシーン参照検証、配列検査、入力の再ハッシュ、マーカー書込を測る。マーカーの計時にはコピー時間を含めない。`py-spy 0.4.4` は共有環境から独立したvenvへ導入し、49 Hzでnative stackを保存する。
+
+`scale.py` は三角測量を8個の32フレーム区間、標準経路のS1を短い4本の各2回で測る。三角測量はスレッドとプロセス、S1はプロセスで1・2・4・8並列を比べる。並列数ごとに処理する入力を固定し、配列ごとのSHA-256、ワーカーのRSS、起動やシリアライズを含む経過時間も記録する。この計測では各ワーカーのOMP・MKL・OpenBLAS・Torch・OpenCVの上限を1にする。
+
+```bash
+tl parent-local-jobs start --name i3228-host-profile --cpu-slots 4 --memory-mib 9216 -- \
+    bash "$bundle/measure-host.sh" "$I2363" "$V6_WORK" "$I2444_CANDIDATES" \
+    outputs/i3228-cpu/measurements-v1 "$PY_SPY" outputs/i3228-cpu/host-v1
+tl parent-local-jobs start --name i3228-cpu-scale --cpu-slots 8 --memory-mib 18432 -- \
+    env CUDA_VISIBLE_DEVICES= PYTHONPATH=. OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+    .venv/bin/python -B "$bundle/scale.py" --i2363 "$I2363" --output outputs/i3228-cpu/scale-v1
+```

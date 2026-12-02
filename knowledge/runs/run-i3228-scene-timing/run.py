@@ -107,14 +107,14 @@ def no_cuda(*_args: Any, **_kwargs: Any) -> Any:
 
 
 @contextmanager
-def cpu_only():
+def cpu_only(*, threads: str = CONDITION["threads"]["OMP_NUM_THREADS"]):
     if os.environ.get("CUDA_VISIBLE_DEVICES") != "" or torch.cuda.is_initialized():
         raise RuntimeError(
             "CPU replay requires CUDA_VISIBLE_DEVICES= and an uninitialized CUDA runtime"
         )
-    threads = {key: os.environ.get(key) for key in CONDITION["threads"]}
-    if set(threads.values()) != {CONDITION["threads"]["OMP_NUM_THREADS"]}:
-        raise RuntimeError(f"Unexpected CPU thread configuration: {threads}")
+    actual = {key: os.environ.get(key) for key in CONDITION["threads"]}
+    if set(actual.values()) != {threads}:
+        raise RuntimeError(f"Unexpected CPU thread configuration: {actual}")
     with patch.object(torch.cuda, "_lazy_init", no_cuda):
         yield
         if torch.cuda.is_initialized():
@@ -309,11 +309,7 @@ def compare_saved(
     }
 
 
-def standard_replay(
-    i2363: Path, output: Path, cfg: PipelineRuntimeConfig, clip: str, selected: set[str]
-) -> dict[str, Any]:
-    saved, _ = snapshot(i2363, clip)
-    source = source_of(saved)
+def replay_nodes(cfg: PipelineRuntimeConfig, source: ClipSource):
     assert cfg.video_court is not None and cfg.video_court.artifact_digest is not None
     assert cfg.video_court_drift is not None
     court = VideoCourtStore(cfg.video_court.directory).load(
@@ -323,17 +319,19 @@ def standard_replay(
         court,
         DriftReference(cfg.video_court_drift.directory, cfg.video_court_drift.digest),
     )
-    rows: dict[str, Any] = {}
     with patch.object(TensorRTModel, "bind", bind_saved_engine):
-        plan = timed(
-            rows,
-            "recipe_declaration",
-            standard_definition,
-            cfg,
-            source,
-            code_identity=CONDITION["main_commit"],
-            video_court=court,
+        return standard_definition(
+            cfg, source, code_identity=CONDITION["main_commit"], video_court=court
         )
+
+
+def standard_replay(
+    i2363: Path, output: Path, cfg: PipelineRuntimeConfig, clip: str, selected: set[str]
+) -> dict[str, Any]:
+    saved, _ = snapshot(i2363, clip)
+    source = source_of(saved)
+    rows: dict[str, Any] = {}
+    plan = timed(rows, "recipe_declaration", replay_nodes, cfg, source)
     names = {node.name: node for node in plan}
     dest = ClipStore(output / clip, json_value(source), memory_entries=0)
     for name, node in names.items():
