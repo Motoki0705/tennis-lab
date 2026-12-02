@@ -489,13 +489,13 @@ class ParentEnv:
         path.write_text(text)
         return str(path)
 
-    def review_flags(self) -> tuple[str, ...]:
+    def review_flags(self, model: str = REVIEW_FIXED_MODEL) -> tuple[str, ...]:
         """Explicit parent choice for workflow fixtures that cross state/gate boundaries."""
         path = self.root / "review-model-reason.md"
         path.write_text("永続状態・復旧・merge gateの境界を確認するためAstraを選ぶ。")
         return (
             "--review-model",
-            REVIEW_FIXED_MODEL,
+            model,
             "--review-effort",
             "xhigh",
             "--model-reason-file",

@@ -18,6 +18,7 @@ from tests.support.agents_ops.model_pins import (
     REVIEW_OTHER_MODEL,
     codex_review_config,
     previous_config,
+    switched_review_config,
 )
 
 OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
@@ -59,13 +60,18 @@ def test_fixed_codex_reviewer_keeps_its_service_tier(
         settings.choose(policy, model=REVIEW_OTHER_MODEL, reason="通常の確認")
 
 
-def test_repository_defaults_pin_opus_without_a_reason(settings: Any) -> None:
+def test_repository_reviewer_is_sol_and_its_agent_pin_switches_to_opus(
+    settings: Any, tmp_path: Path
+) -> None:
     policy = settings.load_policy()
     assert policy["mode"] == "fixed"
-    assert (policy["version"], settings.policy_agent(policy)) == (2, "claude")
+    assert (policy["version"], settings.policy_agent(policy)) == (2, "codex")
     implicit = settings.choose(policy)
-    # Claude has no service tier: the choice holds exactly the model/effort pair.
-    assert implicit["selected"] == {"model": "claude-opus-5-5", "effort": "xhigh"}
+    assert implicit["selected"] == {
+        "model": CODEX_REVIEW_MODEL,
+        "effort": "xhigh",
+        "service_tier": "default",
+    }
     assert implicit["specified_by"] == "settings"
     assert settings.validate_selection(implicit) == implicit
     for reason in (None, "", " \n"):
@@ -74,6 +80,16 @@ def test_repository_defaults_pin_opus_without_a_reason(settings: Any) -> None:
     for model in (OLD_SOL, OLD_ASTRA):
         with pytest.raises(ValueError, match="allowed pair"):
             settings.choose(policy, model=model, effort="xhigh", reason="旧モデル")
+    # The Opus pins already sit in agents.conf: REVIEW_AGENT alone switches.
+    opus = settings.load_policy(
+        switched_review_config(tmp_path / "opus.conf", "claude")
+    )
+    assert (opus["version"], settings.policy_agent(opus)) == (2, "claude")
+    # Claude has no service tier: the choice holds exactly the model/effort pair.
+    assert settings.choose(opus)["selected"] == {
+        "model": "claude-opus-5-5",
+        "effort": "xhigh",
+    }
 
 
 def test_fixed_effort_stays_pinned_when_select_would_be_ambiguous(

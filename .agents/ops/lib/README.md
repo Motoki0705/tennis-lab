@@ -443,7 +443,7 @@ reviewは保存済みの選択と方針を復元する。継続専用の許可�
 
 ### レビュー専用の選択入力
 
-`agents.conf`の`REVIEW_AGENT`が正式レビューのreviewer（`claude` / `codex`）を選ぶ。`REVIEW_SELECTION_MODE`は`fixed`。履歴の読み取りでは旧設定 `select` も扱う。
+`agents.conf`の`REVIEW_AGENT`が正式レビューのreviewer（`codex` / `claude`）を選び、そのreviewerのpinだけを読む。両方のpinを置いたまま`REVIEW_AGENT`だけで切り替えられる。`REVIEW_SELECTION_MODE`は`fixed`。履歴の読み取りでは旧設定 `select` も扱う。
 `REVIEW_SELECTION_POLICY_VERSION`は方針の版。版2は`REVIEW_AGENT`と`REVIEW_<AGENT>_MODEL` / `_EFFORT` / `_ALLOWED_PAIRS`（Codexは`_SERVICE_TIER`も）を使う。
 版1はreviewerをCodexに限る旧形式で、`REVIEW_AGENT`を使わず`REVIEW_CODEX_*`を読む。保存済みの依頼と[比較harness](../review/evaluation/README.ja.md)のために受理する。
 固定値自身も許可された組であることを必須とする。
