@@ -108,7 +108,8 @@ and hashes from the builds and omit the generated host-specific command header.
 
 CPU validation used 10 new cases, 4 existing composition cases and the
 existing metric-scene camera boundary case. All 15 passed in 1.31 seconds.
-The slowest test was the 0.34-second SDS checkpoint check. A separate Taichi
+All 15 passed again in 0.80 seconds when qualifying the B00 static results.
+The slowest case in that run was the 0.18-second SDS checkpoint check. A separate Taichi
 CPU run compared a continuous 16-tick rain trajectory with a split at tick 8.
 It finished with 320 particles, identical IDs and a maximum position
 difference of `3.28e-7` in scene units. The actual B00 staging check
@@ -123,8 +124,12 @@ second attempts reached Taichi 1.7.4 and failed to load unversioned `libcuda.so`
 from the queue environment. On WSL, the guard finds `nvidia-smi` in the driver
 installation, and the MPM launcher adds the same directory to the child's
 loader search. A CPU loader probe reproduced the missing library and found it
-with the scoped path. `W2_MPM_RESUME=1` retries the existing fixed-input
-simulation attempt. None of these MPM attempts reached tick 0.
+with the scoped path. The third pair started the Taichi CUDA backend and hit
+`Out of CUDA pre-allocated memory` in `allocate_from_reserved_memory` while
+adding 81 stationary particles. The assertion refers to Taichi's 2 GiB pool.
+The sampled GPU total was 2.49 GiB. Both jobs exited 134 before tick 0, so they
+produced no track manifest. `W2_MPM_RESUME=1` retries the same input and seed.
+Set `W2_MPM_DEVICE_MEMORY_GB=4.0` for the next pool size.
 [Taichi 1.7.4 driver loader](https://github.com/taichi-dev/taichi/blob/v1.7.4/taichi/rhi/cuda/cuda_driver.cpp#L108)
 
 | GPU diagnostic | Result | Queue wall | Torch allocated / reserved MiB | NVML total sampled peak MiB | Peak process RSS MiB |
@@ -133,12 +138,35 @@ simulation attempt. None of these MPM attempts reached tick 0.
 | 2DGS native fixture, 4 Gaussians | Forward/backward passed. Red maximum at `(37, 16)`. | 4.694 s | 0.339 / 2.000 | 274.340 | 854.344 |
 | Rain/fog MPM, initial pair | `nvidia-smi` lookup failed before launching Taichi. | 1.716 s combined | — | — | — |
 | Rain/fog MPM, second pair | Taichi `libcuda.so` lookup failed before MPM integration. | 3.309 s combined | — | 274.340 for each | — |
+| Rain MPM, 2 GiB pool | CUDA started. The pool assertion aborted particle registration. | 7.281 s | — | 2,545.438 | 275.902 sampled |
+| Fog MPM, 2 GiB pool | CUDA started. The pool assertion aborted particle registration. | 6.041 s | — | 2,545.438 | 304.816 sampled |
+| B00 3DGS, first 100 iterations | 429 train captures at 959×539. PLY has 217,407 finite Gaussian records. | 60.467 s | 611.430 / 954.000 | 1,590.105 | 5,657.707 |
+| B00 2DGS, first 100 iterations | Same captures and Gaussian count. PLY parameters were finite. | 46.030 s | 560.781 / 916.000 | 1,433.008 | 5,552.125 |
 
-Total queue occupancy for the six completed attempts was 24.047 seconds or
-0.00668 GPU hours, measured from log creation to terminal publication. Peak
-system-wide swap during the two successful static diagnostics was 3.511 GiB.
-NVML samples GPU-wide use every two seconds. The static fixtures measure
-extension correctness and establish no B00 training speed.
+Total queue occupancy for ten attempts was 143.866 seconds (0.03996 GPU hours),
+measured from log creation to terminal publication. NVML samples GPU-wide use
+every two seconds. Peak system-wide swap for the B00 static runs was 3.647 GiB.
+With warm progress-bar rates of 11.44 and 10.34 iterations/s, B00 3DGS and 2DGS
+took about 0.087 and 0.097 s/iteration respectively. The timed child totals
+were 54.423 s and 41.449 s including startup. Each ran 99 optimizer steps over
+100 rendered iterations, before either method densified. Multiplying the two
+warm rates by 30k iterations gives an early-stage scenario of 0.73 h for 3DGS
+and 0.81 h for 2DGS before TSDF. Densified training and the remaining stages
+need measurements for a local cost range. Under this static scenario, the
+2.5 h allocation would leave at most about 1.65 s per update averaged over
+the two SDS runs, before counting TSDF, track preparation and rollout.
+
+| B00 diagnostic artifact | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `b00-3dgs-100/point_cloud/iteration_100/point_cloud.ply` | 53,918,467 | `5eaf6f465820576632e838cb49b09958034101f8c380dd458d6b36bfa843a17e` |
+| `b00-3dgs-100/chkpnt100.pth` | 156,542,099 | `b5053bc3a76d0155cdcace334f5ab9c51689118178e62e0fef305d09eca6de58` |
+| `b00-2dgs-100/point_cloud/iteration_100/point_cloud.ply` | 53,048,816 | `6c313d0ce19f198a455ac5d4fb8b5360c7866635445f340397d133d2a14abce0` |
+| `b00-2dgs-100/chkpnt100.pth` | 153,932,756 | `b5cb58abbcd9a12899bef1270268b3c4841705323deba6601e8efa7c4baa0cfc` |
+
+`b00-tsdf-100` uses the short 2DGS checkpoint to measure diagnostic meshing.
+The voxel and signed-distance truncation are 0.004 and 0.02 in scene units.
+Use 5.587 scene units for depth truncation (80 m at the pinned B00 scale).
+Mesh fidelity and the production truncation remain open until the proxy QA.
 
 Each smoke stage uses an exclusive shared-queue allocation and a 14-minute
 process deadline. The wrapper records NVML total usage, nvidia-smi snapshots,

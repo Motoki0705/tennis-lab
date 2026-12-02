@@ -26,7 +26,8 @@ case "$stage" in
     command=("$vendor_python" -u "$letitsnow/source/simulate.py" --fixed-weather
              --config "$fixture/$effect.json" --domain "$fixture/domain.json"
              --points "$fixture/points.ply" --mesh-path "$fixture/mesh.ply"
-             --output-dir "$results/$stage" --seed 42 --device-memory-GB 2.0)
+             --output-dir "$results/$stage" --seed 42
+             --device-memory-GB "${W2_MPM_DEVICE_MEMORY_GB:-2.0}")
     if [[ ${W2_MPM_RESUME:-0} == 1 ]]; then command+=(--resume); fi
     ;;
   sds-small-rain|sds-small-fog)
@@ -60,6 +61,15 @@ case "$stage" in
              --model_path "$results/$stage" --data_device cpu --resolution 1
              --iterations 100 --test_iterations 0 --save_iterations 100 --checkpoint_iterations 100
              "${optional[@]}")
+    ;;
+  b00-tsdf-100)
+    inputs=${W2_B00_STATIC_INPUT:?Set the pinned train-only B00 COLMAP directory}
+    depth=${W2_B00_TSDF_DEPTH_TRUNC:?Set the diagnostic truncation in scene units}
+    command=("$root/vendor/2dgs/venv/bin/python" "$run_dir/torch_entry.py"
+             "$root/vendor/2dgs/source/render.py" --source_path "$inputs"
+             --model_path "$results/b00-2dgs-100" --iteration 100 --data_device cpu
+             --skip_train --skip_test --voxel_size 0.004 --sdf_trunc 0.02
+             --depth_trunc "$depth")
     ;;
   *) printf 'Unknown smoke stage %s\n' "$stage" >&2; exit 2 ;;
 esac
