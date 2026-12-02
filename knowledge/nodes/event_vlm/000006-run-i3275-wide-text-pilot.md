@@ -96,3 +96,5 @@ Wikipediaは日本語20261201・英語20261101の公式ダンプで、CC BY-SA�
 観測した通過本文1,000 token当たりのキャッシュ除外入力は、硬式日本語535,855、硬式英語84,571、ソフト日本語326,722 token。ソフト英語は全節通過のtrain群が0件で、本文当たりの費用は算出できない。4層の配分を固定した見積もりには、各層の通過率と候補量の再測定が必要になる。 [層別の費用と本文量](../../runs/run-i3275-wide-text-pilot/comparison-metrics.json)
 
 本体、取得・評価照合・判定の詳細は `data/tennis_domain_corpus/.private/wide-3275-pilot/` に保管した。初回比較の結果SHA-256は `89d5a9d15d464cb59409b8b173b26d66a597498a1986aa43f1e462760b27ffdc`。登録と母集団を照合し、23件の実行結果から層別判定とtoken費用が再集計できることを確認した。approved行は0件。 [比較結果と再現のハッシュ](../../runs/run-i3275-wide-text-pilot/comparison-metrics.json)
+
+`repro` 欄に監査実行時のコミットとコマンドを保存した。現行版の実行入口は `scripts.analysis.wide_domain_corpus`。 [現行版の実行手順](../../../src/tasks/event_vlm/domain_corpus/README.md#広い本文のpilot)

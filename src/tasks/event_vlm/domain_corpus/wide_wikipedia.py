@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import bz2
 import gzip
 import os
@@ -21,12 +20,10 @@ from xml.etree import ElementTree as ET
 
 from src.utils.io import load_json, write_json_atomic
 
-from .collector import Collector
 from .evaluation_exclusion import file_hash
 from .schemas import Language, SourceCandidate
-from .store import CorpusStore, exclusive_file
+from .store import exclusive_file
 from .wide_supply import (
-    WIKI_AGENT,
     WIKI_TERMS,
     Blob,
     BlobSpec,
@@ -685,30 +682,3 @@ def collect_wikipedia(
         flush=True,
     )
     return result
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", required=True)
-    parser.add_argument("--language", required=True, choices=tuple(DUMP_DATES))
-    parser.add_argument("--index-only", action="store_true")
-    parser.add_argument(
-        "--category-source", choices=("tables", "articles"), default="tables"
-    )
-    args = parser.parse_args()
-    store = CorpusStore(args.version)
-    root = store.request_state_dir.parent / args.version
-    with exclusive_file(root / "locks" / f"wiki-{args.language}.lock"):
-        try:
-            collect_wikipedia(
-                WideDownloads(root, Collector(store, user_agent=WIKI_AGENT)),
-                args.language,
-                index_only=args.index_only,
-                category_source=args.category_source,
-            )
-        except (WikiUnavailable, SupplyLimit) as error:
-            parser.exit(2, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

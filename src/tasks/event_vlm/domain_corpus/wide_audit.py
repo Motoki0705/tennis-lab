@@ -2,20 +2,13 @@
 
 from __future__ import annotations
 
-import argparse
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from hashlib import sha256
 from math import ceil
-from pathlib import Path
 from typing import Any, Literal
 
 from scipy.stats import beta
-
-from src.utils.io import load_json
-
-from .curation_jobs import publish_json
-from .evaluation_exclusion import file_hash
 
 SEED = "3275-wide-text-v1"
 STRATA = ("tennis.ja", "tennis.en", "soft_tennis.ja", "soft_tennis.en")
@@ -331,22 +324,3 @@ def train_yield(
             "accepted_train_tokens": total if layer["accepted"] else 0,
         }
     return result
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--population", type=Path, required=True)
-    parser.add_argument("--sha256", required=True)
-    parser.add_argument("--stage", choices=("comparison", "acceptance"), required=True)
-    args = parser.parse_args()
-    if file_hash(args.population) != args.sha256:
-        raise ValueError("population changed before audit registration")
-    population = load_json(args.population)
-    receipt = args.population.with_name(f"audit-{args.stage}-draw.json")
-    draw = audit_draw(population["sections"], args.sha256, args.stage)
-    publish_json(receipt, draw)
-    print(f"{receipt.name} SHA-256 {file_hash(receipt)}")
-
-
-if __name__ == "__main__":
-    main()

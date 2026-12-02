@@ -43,13 +43,15 @@ HTMLは `main` / `[role=main]`、`article`、`body` の順に選ぶ。出版者�
 
 ## 広い本文のpilot
 
-最初に `CorpusStore(version, create=True)` で取得版を作る。`wide_wikipedia` は日英の版別公式ダンプを参照し、索引と対応するバイト範囲を収集する。`--category-source tables` はカテゴリ表のリンクを使う。`--category-source articles` は題名条件で絞った記事のカテゴリを使い、対象と方式をmanifestに記録する。`wide_pmc` はEurope PMCのCC BY検索枠とPMC OAI-PMHの本文を照合する。`--prior-inventory` と `--inventory-sha256` を同時に指定すると、保存済みの検索結果と本文のうち標本に含まれるものをハッシュ照合して再利用する。取得・保留の証拠は版の非公開 `acquisition/` に置く。
+最初に `CorpusStore(version, create=True)` で取得版を作る。以下のサブコマンドは、作業worktreeのルートで `.venv/bin/python -m scripts.analysis.wide_domain_corpus` に続けて指定する。各サブコマンドの引数は `--help` で確認できる。
 
-`wide_pilot` は取得manifestのSHA-256、既存収集版と評価資産の入力設定、Qwen3.5-4Bのtokenizer cacheから章節の選別と原資料群の仮splitを作る。`population.json` に選別・照合・量の記録を保存する。本文と `pending` の学習候補は非公開版の同じstageに置く。章節の原文がXMLの場合はWikipediaとJATSの専用抽出を使う。
+`wikipedia` は日英の版別公式ダンプを参照し、索引と対応するバイト範囲を収集する。`--category-source tables` はカテゴリ表のリンクを使う。`--category-source articles` は題名条件で絞った記事のカテゴリを使い、対象と方式をmanifestに記録する。`pmc` はEurope PMCのCC BY検索枠とPMC OAI-PMHの本文を照合する。`--prior-inventory` と `--inventory-sha256` を同時に指定すると、保存済みの検索結果と本文のうち標本に含まれるものをハッシュ照合して再利用する。取得・保留の証拠は版の非公開 `acquisition/` に置く。
 
-`wide_audit --population <population.json> --sha256 <SHA-256> --stage comparison` で事前登録に使う固定標本を作る。対象群と標本を固定してから監査し、検証には受入候補を1節ずつ原資料に戻して照合する。 [#3275の監査計画](../../../../knowledge/runs/run-i3275-wide-text-pilot/audit-plan.md)
+`population` は取得manifestのSHA-256、既存収集版と評価資産の入力設定、Qwen3.5-4Bのtokenizer cacheから章節の選別と原資料群の仮splitを作る。`population.json` に選別・照合・量の記録を保存する。本文と `pending` の学習候補は非公開版の同じstageに置く。章節の原文がXMLの場合はWikipediaとJATSの専用抽出を使う。
 
-`wide_review prepare` は、母集団と標本のSHA-256を照合して正判定・再判定用のpacketを作る。原文・差分と必要なOCRの原ページ画像は非公開版に残す。出力した `review-plan.json` のSHA-256を登録JSONの `review_plan_sha256` に保存してコミットする。`wide_review run` はその登録、packet、プロンプトを照合し、共通ランナーで判定する。受入監査の登録には同じ母集団の比較結果の `comparison_result_sha256` も使う。比較と受入それぞれの群別結果・費用・train量は非公開の `review-result.json` に保存される。受入条件を満たした層の行は `approved-pilot-rows.json` を後続の版固定に渡す。
+`draw --population <population.json> --sha256 <SHA-256> --stage comparison` で事前登録に使う固定標本を作る。対象群と標本を固定してから監査し、検証には受入候補を1節ずつ原資料に戻して照合する。 [#3275の監査計画](../../../../knowledge/runs/run-i3275-wide-text-pilot/audit-plan.md)
+
+`review prepare` は、母集団と標本のSHA-256を照合して正判定・再判定用のpacketを作る。原文・差分と必要なOCRの原ページ画像は非公開版に残す。出力した `review-plan.json` のSHA-256を登録JSONの `review_plan_sha256` に保存してコミットする。`review run` はその登録、packet、プロンプトを照合し、共通ランナーで判定する。受入監査の登録には同じ母集団の比較結果の `comparison_result_sha256` も使う。比較と受入それぞれの群別結果・費用・train量は非公開の `review-result.json` に保存される。受入条件を満たした層の行は `approved-pilot-rows.json` を後続の版固定に渡す。
 
 ## 出典付き教材とN版・M版
 

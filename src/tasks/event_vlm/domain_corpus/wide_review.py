@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 import re
 import subprocess
@@ -793,41 +792,3 @@ def run_review(
             },
         )
     return output
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    prepare = commands.add_parser("prepare")
-    prepare.add_argument("--population", type=Path, required=True)
-    prepare.add_argument("--population-sha256", required=True)
-    prepare.add_argument("--draw", type=Path, required=True)
-    prepare.add_argument("--draw-sha256", required=True)
-    prepare.add_argument("--inputs", type=Path, required=True)
-    prepare.add_argument("--hub-cache", type=Path, required=True)
-    run = commands.add_parser("run")
-    run.add_argument("--plan", type=Path, required=True)
-    run.add_argument("--registration", type=Path, required=True)
-    run.add_argument("--draw", type=Path, required=True)
-    run.add_argument("--parallel", type=int, default=4)
-    args = parser.parse_args()
-    if args.command == "prepare":
-        plan = prepare_review(
-            args.population,
-            args.population_sha256,
-            args.draw,
-            args.draw_sha256,
-            args.inputs,
-            BodyTokenizer("M2", args.hub_cache),
-        )
-        value = load_json(plan)
-        print(
-            f"review plan {file_hash(plan)}: {len(value['batches'])} packets, estimate {value['estimate']}"
-        )
-    else:
-        result = run_review(args.plan, args.registration, args.draw, args.parallel)
-        print(f"review result SHA-256 {file_hash(result)}")
-
-
-if __name__ == "__main__":
-    main()

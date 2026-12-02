@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import os
 import tempfile
 from collections.abc import Mapping
@@ -16,7 +15,6 @@ from xml.etree import ElementTree as ET
 
 from src.utils.io import load_json, write_json_atomic
 
-from .collector import Collector
 from .evaluation_exclusion import file_hash
 from .pmc_sources import (
     EPMC_TERMS,
@@ -28,7 +26,7 @@ from .pmc_sources import (
     read_oai_article,
 )
 from .schemas import Language, RobotsCheck, Sport
-from .store import CorpusStore, exclusive_file, validate_id
+from .store import exclusive_file, validate_id
 from .wide_supply import Blob, BlobSpec, SupplyLimit, WideDownloads, licensed_source
 
 _SEED = "3275-wide-text-pmc-v1"
@@ -270,27 +268,3 @@ def collect_pmc(
         flush=True,
     )
     return manifest
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", required=True)
-    parser.add_argument("--prior-inventory", type=Path)
-    parser.add_argument("--inventory-sha256")
-    args = parser.parse_args()
-    prior = None
-    if args.prior_inventory is not None and args.inventory_sha256 is not None:
-        prior = (args.prior_inventory, args.inventory_sha256)
-    elif args.prior_inventory is not None or args.inventory_sha256 is not None:
-        parser.error("--prior-inventory and --inventory-sha256 must be passed together")
-    store = CorpusStore(args.version)
-    root = store.request_state_dir.parent / args.version
-    with exclusive_file(root / "locks" / "pmc.lock"):
-        try:
-            collect_pmc(WideDownloads(root, Collector(store)), prior_inventory=prior)
-        except (PmcUnavailable, SupplyLimit) as error:
-            parser.exit(2, f"{error}\n")
-
-
-if __name__ == "__main__":
-    main()

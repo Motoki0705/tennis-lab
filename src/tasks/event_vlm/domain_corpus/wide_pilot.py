@@ -2,26 +2,16 @@
 
 from __future__ import annotations
 
-import argparse
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import asdict, replace
 from hashlib import sha256
-from pathlib import Path
 from typing import Any
-
-from src.utils.io import load_json
-from src.utils.paths import PROJECT_ROOT
 
 from .curation_jobs import publish_json
 from .curation_release import BodyTokenizer
 from .dedup import DEFAULT_PROFILES, HoldoutIndex, UnitRef, scan_duplicates
-from .evaluation_exclusion import (
-    EvaluationIndex,
-    file_hash,
-    load_meiji_evaluation,
-    with_sft_evaluation,
-)
+from .evaluation_exclusion import EvaluationIndex, file_hash
 from .schemas import (
     CleanDocument,
     CleanSection,
@@ -30,8 +20,8 @@ from .schemas import (
     Split,
     TrainingRow,
 )
-from .store import CorpusStore, exclusive_file, validate_id
-from .wide_inputs import WideSource, existing_sources, pmc_sources, wiki_sources
+from .store import CorpusStore, validate_id
+from .wide_inputs import WideSource
 from .wide_screen import DEFAULT_SETTINGS, Selection, screen_section
 from .wide_supply import DISK_LIMIT
 
@@ -482,76 +472,3 @@ def prepare_population(
     }
     publish_json(output / "population.json", report)
     return report
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", required=True)
-    parser.add_argument("--inputs", type=Path, required=True)
-    parser.add_argument("--hub-cache", type=Path, required=True)
-    parser.add_argument("--stage", required=True)
-    parser.add_argument("--pmc-manifest-sha256", required=True)
-    parser.add_argument("--wiki-ja-manifest-sha256")
-    parser.add_argument("--wiki-en-manifest-sha256")
-    args = parser.parse_args()
-    config = load_json(args.inputs)
-    store = CorpusStore(args.version)
-    root = store.request_state_dir.parent / args.version
-    lang_manifests: dict[Language, str | None] = {
-        "ja": args.wiki_ja_manifest_sha256,
-        "en": args.wiki_en_manifest_sha256,
-    }
-    with exclusive_file(root / "locks" / f"{validate_id(args.stage)}.lock"):
-        previous = config["collection"]
-        existing, blocked, hashes = existing_sources(
-            store.registry_dir.parent.parent,
-            previous["version"],
-            previous["selection_sha256"],
-            previous["manifest_sha256"],
-        )
-        sources = [*existing, *pmc_sources(root, args.pmc_manifest_sha256)]
-        for language, digest in lang_manifests.items():
-            if digest is not None:
-                sources.extend(wiki_sources(root, language, digest))
-        pinned = config["meiji"]
-        evaluation = load_meiji_evaluation(
-            PROJECT_ROOT / pinned["manifest"],
-            [PROJECT_ROOT / dirname for dirname in pinned["gt_dirs"]],
-            [PROJECT_ROOT / name for name in pinned["teacher_files"]],
-        )
-        sft = config["known_sft_evaluation"]
-        evaluation = with_sft_evaluation(
-            evaluation,
-            PROJECT_ROOT / sft["manifest"],
-            manifest_sha256=sft["manifest_sha256"],
-            checksums_sha256=sft["sha256sums_sha256"],
-        )
-        reference = config["previous_holdout_groups"]
-        inherited: dict[str, Split] = {source.group: "train" for source in existing}
-        inherited.update({name: "dev" for name in reference["dev"]})
-        inherited.update({name: "test" for name in reference["test"]})
-        if set(reference["dev"]) & set(reference["test"]):
-            parser.error("previous dev and test groups overlap")
-        result = prepare_population(
-            store,
-            sources,
-            evaluation,
-            BodyTokenizer("M2", args.hub_cache),
-            inherited,
-            {
-                "config_sha256": file_hash(args.inputs),
-                "collection": hashes,
-                "collection_not_selected": blocked,
-                "pmc_manifest_sha256": args.pmc_manifest_sha256,
-                "wikimedia_manifest_sha256": lang_manifests,
-            },
-            stage=args.stage,
-        )
-    path = root / args.stage / "population.json"
-    print(
-        f"{result['candidate_train_tokens']} candidate train tokens; SHA-256 {file_hash(path)}"
-    )
-
-
-if __name__ == "__main__":
-    main()
