@@ -31,6 +31,7 @@ from .wide_screen import DEFAULT_SETTINGS, Selection, screen_section
 from .wide_supply import DISK_LIMIT
 
 SPLIT_SEED = "3275-wide-text-split-v1"
+TRAIN_TOKEN_LIMIT = 400_000
 _CORRECTIONS = {"correction", "retraction", "expression-of-concern"}
 
 
@@ -250,6 +251,40 @@ def _statistics(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
+def _hold_above_budget(rows: list[dict[str, Any]], limit: int) -> set[str]:
+    groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        if row["disposition"] == "candidate" and row["split"] == "train":
+            groups[row["group_id"]].append(row)
+    weights = {
+        group: sum(item["tokens"] for item in members)
+        for group, members in groups.items()
+    }
+    if sum(weights.values()) <= limit:
+        return set()
+    strata = {
+        group: {(row["sport"], row["language"]) for row in members}
+        for group, members in groups.items()
+    }
+    counts = Counter(stratum for group in strata.values() for stratum in group)
+    order = sorted(
+        groups,
+        key=lambda group: (
+            min(counts[stratum] for stratum in strata[group]),
+            sha256(f"3275-wide-text-limit-v1\0{group}".encode()).digest(),
+        ),
+    )
+    held = set()
+    for group in order:
+        if weights[group] <= limit:
+            limit -= weights[group]
+        else:
+            for row in groups[group]:
+                row.update(disposition="held", reason="pilot_token_budget")
+                held.add(row["id"])
+    return held
+
+
 def prepare_population(
     store: CorpusStore,
     sources: Sequence[WideSource],
@@ -375,6 +410,8 @@ def prepare_population(
                 )
                 training.append(row.model_dump(mode="json"))
 
+    held_for_budget = _hold_above_budget(rows, TRAIN_TOKEN_LIMIT)
+    training = [row for row in training if row["id"] not in held_for_budget]
     total = sum(
         item["tokens"]
         for item in rows
@@ -389,11 +426,6 @@ def prepare_population(
     )
     if present_bytes + needed_bytes > DISK_LIMIT:
         raise ValueError("disk budget reached before saving corpus population")
-    if total > 400_000:
-        raise ValueError(
-            f"train candidate text exceeds the 400,000-token pilot limit: {total}"
-        )
-
     candidate_ids = {row["source_ids"][0] for row in training}
     for source in sources:
         if source.record.id in candidate_ids:
@@ -431,6 +463,11 @@ def prepare_population(
         "sections": rows,
         "counts": _statistics(rows),
         "candidate_train_tokens": total,
+        "candidate_train_limit": TRAIN_TOKEN_LIMIT,
+        "budget_held_sections": len(held_for_budget),
+        "empty_extractions": sorted(
+            source.record.id for source in sources if not source.sections
+        ),
         "artifact_sha256": {name: file_hash(output / name) for name in parts},
     }
     publish_json(output / "population.json", report)
