@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import json
 import random
-import re
 import subprocess
 from collections import defaultdict
 from collections.abc import Callable
@@ -21,7 +20,17 @@ from xml.etree import ElementTree as ET
 
 from src.tasks.event_vlm.domain_corpus.collector import Collector
 from src.tasks.event_vlm.domain_corpus.curation_release import BodyTokenizer
-from src.tasks.event_vlm.domain_corpus.extract import extract, normalize_text
+from src.tasks.event_vlm.domain_corpus.extract import extract
+from src.tasks.event_vlm.domain_corpus.pmc_sources import (
+    EPMC_TERMS,
+    HARD,
+    PMC_TERMS,
+    SOFT,
+    pmc_frame,
+    pmc_oai_url,
+    pmc_paragraphs,
+    pmc_search_url,
+)
 from src.tasks.event_vlm.domain_corpus.schemas import (
     Language,
     RobotsCheck,
@@ -35,37 +44,10 @@ from src.utils.io import write_json_atomic
 COLLECTION = "expanded-3145-v2"
 MANIFEST_SHA = "9329fc8fb3e8e620725bd8bd1888800dec9619fb403d9a98432aae4ad21a8718"
 SELECTION_SHA = "40126d482f3137d4096cc344f8f91a07adcec2224e175cbd583a93ecb681defe"
-EPMC = "https://www.ebi.ac.uk/europepmc/webservices/rest"
-EPMC_TERMS = "https://dev.europepmc.org/Copyright"
-PMC_OAI = "https://pmc.ncbi.nlm.nih.gov/api/oai/v1/mh/"
-PMC_TERMS = "https://pmc.ncbi.nlm.nih.gov/tools/developers/"
 NDL_TERMS = "https://ndlsearch.ndl.go.jp/help/api/provider"
 WIKI_TERMS = "https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy"
 UGA_TERMS = "https://open.online.uga.edu/tennis/"
 SEED = 3261
-PAGE_SIZE = 1000
-SOFT = '(TITLE_ABS:"soft tennis" OR TITLE_ABS:"soft-tennis" OR TITLE_ABS:ソフトテニス)'
-HARD = (
-    "TITLE_ABS:tennis AND (TITLE_ABS:stroke* OR TITLE_ABS:serve* OR "
-    "TITLE_ABS:forehand OR TITLE_ABS:backhand OR TITLE_ABS:volley OR "
-    'TITLE_ABS:biomechanic* OR TITLE_ABS:"match play") '
-    'AND NOT (TITLE_ABS:"table tennis" OR TITLE_ABS:"tennis elbow" OR '
-    f'TITLE_ABS:"tennis leg" OR {SOFT})'
-)
-LICENSE_URL = re.compile(r"https?://creativecommons\.org/licenses/[^\s\"<>]+")
-CC_BY = re.compile(r"https?://creativecommons\.org/licenses/by/[1-4]\.0/?")
-JATS_SKIP = {
-    "ack",
-    "app-group",
-    "disp-quote",
-    "fig",
-    "fig-group",
-    "ref-list",
-    "supplementary-material",
-    "table-wrap",
-    "table-wrap-group",
-    "xref",
-}
 Parsed = TypeVar("Parsed")
 
 
@@ -229,80 +211,8 @@ class ApiSurvey:
         return record, parsed
 
 
-def pmc_frame(payload: bytes) -> tuple[int, dict[str, dict[str, dict]]]:
-    data = json.loads(payload)
-    hits = data["hitCount"]
-    rows = data["resultList"]["result"]
-    if hits != len(rows):
-        raise ValueError(f"incomplete Europe PMC frame: retrieved {len(rows)}/{hits}")
-    by_language: dict[str, dict[str, dict]] = {"en": {}, "ja": {}}
-    for row in rows:
-        pmcid = row.get("pmcid", "")
-        language = {"eng": "en", "jpn": "ja"}.get(row.get("language"))
-        if (
-            language
-            and row.get("license") == "cc by"
-            and re.fullmatch(r"PMC[0-9]+", pmcid)
-        ):
-            by_language[language].setdefault(pmcid, row)
-    return hits, by_language
-
-
 def sampled_pmcids(frame: dict[str, dict], limit: int) -> list[str]:
     return sorted(random.Random(SEED).sample(sorted(frame), min(limit, len(frame))))
-
-
-def pmc_paragraphs(payload: bytes, pmcid: str, language: Language) -> list[str]:
-    response = ET.fromstring(payload)
-    for tag in response.iter():
-        tag.tag = tag.tag.rsplit("}", 1)[-1]
-    article = response.find("./GetRecord/record/metadata/article")
-    if response.tag != "OAI-PMH" or article is None:
-        raise ValueError("expected one article in the PMC OAI-PMH record")
-    meta = article.find("./front/article-meta")
-    body = article.find("./body")
-    if meta is None or body is None:
-        raise ValueError("expected one full JATS article")
-    article_ids = {
-        (tag.text or "").removeprefix("PMC")
-        for tag in meta.findall("article-id")
-        if tag.get("pub-id-type") in {"pmc", "pmcid"}
-    }
-    if pmcid.removeprefix("PMC") not in article_ids:
-        raise ValueError("full-text PMC identifier differs")
-    xml_language = article.get("{http://www.w3.org/XML/1998/namespace}lang")
-    if xml_language and xml_language.split("-")[0].lower() != language:
-        raise ValueError("full-text language differs from metadata")
-
-    licenses: set[str] = set()
-    for license_tag in meta.findall("./permissions/license"):
-        values = [" ".join(license_tag.itertext())]
-        for tag in license_tag.iter():
-            values.extend(tag.attrib.values())
-        for value in values:
-            licenses.update(url.rstrip(".,);") for url in LICENSE_URL.findall(value))
-    if not licenses or not all(CC_BY.fullmatch(url) for url in licenses):
-        raise ValueError("article permissions do not confirm unqualified CC BY")
-
-    # Drop non-body and third-party material while retaining the text after each tag.
-    for parent in list(body.iter()):
-        previous = None
-        for child in list(parent):
-            if child.tag in JATS_SKIP:
-                if previous is None:
-                    parent.text = (parent.text or "") + (child.tail or "")
-                else:
-                    previous.tail = (previous.tail or "") + (child.tail or "")
-                parent.remove(child)
-            else:
-                previous = child
-    nested = {child for p in body.iter("p") for child in p.iter("p") if child is not p}
-    paragraphs = [
-        normalize_text("".join(p.itertext())) for p in body.iter("p") if p not in nested
-    ]
-    if not any(paragraphs):
-        raise ValueError("JATS body has no non-empty paragraphs")
-    return [text for text in paragraphs if text]
 
 
 def length_summary(population: int, results: list[dict]) -> dict:
@@ -338,19 +248,7 @@ def length_summary(population: int, results: list[dict]) -> dict:
 def measure_pmc(
     survey: ApiSurvey, count: BodyTokenizer, sport: Sport, topic: str
 ) -> dict:
-    query = (
-        f'({topic}) AND OPEN_ACCESS:Y AND HAS_FT:Y AND LICENSE:"cc-by" '
-        "AND (LANG:eng OR LANG:jpn)"
-    )
-    url = f"{EPMC}/search?" + urlencode(
-        dict(
-            query=query,
-            format="json",
-            pageSize=PAGE_SIZE,
-            resultType="core",
-            synonym="false",
-        )
-    )
+    query, url = pmc_search_url(topic)
     request = reviewed(
         f"pmc-{sport}",
         url,
@@ -371,17 +269,7 @@ def measure_pmc(
         for pmcid in sampled_pmcids(
             articles, 10 if sport == "tennis" and language == "en" else 4
         ):
-            url = (
-                PMC_OAI
-                + "?"
-                + urlencode(
-                    dict(
-                        verb="GetRecord",
-                        metadataPrefix="pmc",
-                        identifier=f"oai:pubmedcentral.nih.gov:{pmcid.removeprefix('PMC')}",
-                    )
-                )
-            )
+            url = pmc_oai_url(pmcid)
             candidate = reviewed(
                 pmcid.lower(),
                 url,

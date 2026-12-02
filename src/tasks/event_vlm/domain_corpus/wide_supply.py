@@ -128,7 +128,13 @@ class WideDownloads:
         )
         return accounted, stored
 
-    def read(self, candidate: SourceCandidate, spec: BlobSpec) -> Blob:
+    def read(
+        self,
+        candidate: SourceCandidate,
+        spec: BlobSpec,
+        *,
+        validate: Callable[[Path], None] | None = None,
+    ) -> Blob:
         receipt_path = self.ledger / f"{candidate.id}.json"
         payload_path = receipt_path.with_suffix(".payload")
         request = {
@@ -158,6 +164,8 @@ class WideDownloads:
                         raise ValueError(
                             f"acquisition SHA-256 mismatch for {candidate.id}"
                         )
+                    if validate is not None:
+                        validate(payload_path)
                     return Blob(receipt, payload_path)
                 if receipt["status"] == "in_progress":
                     raise SupplyLimit(
@@ -211,6 +219,9 @@ class WideDownloads:
                         url, robots.min_interval_seconds, fetch=fetch
                     )
                     self._finish(response, spec, receipt)
+                    if validate is not None:
+                        temporary.flush()
+                        validate(Path(temporary.name))
                 except (OSError, HTTPException, ValueError) as error:
                     receipt.update(status="held", reason=str(error))
                 else:
