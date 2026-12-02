@@ -260,7 +260,10 @@ def _filter_errors(
         "composition_controls": [],
     }
     for key, record in anchors.items():
-        if record["disposition"] == "composition":
+        if record["disposition"] == "composition" or record.get("reason") in {
+            "synthetic_parent_example_limit",
+            "synthetic_parent_family_limit",
+        }:
             cases["composition_controls"].append(key)
             continue
         decision = decisions.get(key)

@@ -181,27 +181,29 @@ def test_audit_reports_both_error_directions_and_unknown_ledger_scope() -> None:
         "b": {"disposition": "excluded"},
         "c": {"disposition": "held"},
         "d": {"disposition": "composition"},
+        "e": {"disposition": "excluded", "reason": "synthetic_parent_example_limit"},
     }
     decisions = {
         "a": _decision(_vote("a", "fail"), "ineligible"),
         "b": _decision(_vote("b")),
+        "e": _decision(_vote("e")),
     }
     result = _filter_errors(anchors, decisions)
     assert result["false_negative"]["cases"] == ["a"]
     assert result["false_positive"]["cases"] == ["b"]
     assert result["unverified"]["cases"] == ["c"]
-    assert result["composition_controls"]["cases"] == ["d"]
+    assert result["composition_controls"]["cases"] == ["d", "e"]
 
     facts = _inventory(
         {key: {"citations": [_claim().citations[0].model_dump()]} for key in anchors},
         decisions,
     )
-    assert facts["case_locator_pairs_in_scope"] == 4
+    assert facts["case_locator_pairs_in_scope"] == 5
     assert facts["unique_locators_in_scope"] == 1
     assert facts["case_locator_pairs_unchecked"] == 2
     assert facts["case_fact_occurrences"]["conditions"] == {
         "present": 0,
-        "absent": 2,
+        "absent": 3,
         "unverified": 0,
     }
 
