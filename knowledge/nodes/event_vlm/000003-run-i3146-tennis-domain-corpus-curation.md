@@ -46,9 +46,9 @@ metrics:
 artifacts:
   run_dir: knowledge/runs/run-i3146-tennis-domain-corpus-curation
 repro:
-  commit: 81c0863167467ce29eb73a6b9626b5538bae5de2
+  commit: 7015453c68a5751bfca0976baa33147bb0c95e4e
   command: >-
-    .venv/bin/python -m src.tasks.event_vlm.domain_corpus.curation_jobs release
+    .venv/bin/python -m scripts.analysis.curate_domain_corpus release
     --plan knowledge/runs/run-i3146-tennis-domain-corpus-curation/plan.json
     --hub-cache "$TENNIS_VLM_HUB_CACHE"
 parents:
@@ -103,8 +103,9 @@ Mは知識IDが5件増え、確認済み条件の保持も増えた。本文toke
 | 試行 | 6 | 1,990,145 | 402,817 | 169,084 | 4,096.96 |
 | 全バッチ | 14 | 5,336,266 | 936,138 | 360,803 | 9,314.25 |
 | 残りバッチ完了時に回収済みの調整ターンを含む | 17 | 42,808,033 | 1,729,889 | 613,738 | 11,925.09 |
+| 成果生成までに完了した調整ターンを含む | 18 | 65,712,835 | 2,081,987 | 740,473 | 12,487.36 |
 
-全バッチの48知識ID当たりはcache込み入力111,172.21、cache除外入力19,502.88、出力7,516.73 token。金額と個別クレジット消費は未観測。旧収集版の残りジョブは資源待ちで停止し、Codex起動は0回だった。各回の利用量は共通ランナーの記録から集計した。
+全バッチの48知識ID当たりはcache込み入力111,172.21、cache除外入力19,502.88、出力7,516.73 token。金額と個別クレジット消費は未観測。旧収集版の残りジョブは資源待ちで停止し、Codex起動は0回だった。各回の利用量は共通ランナーの記録から集計した。 cache込み入力6,000万tokenに達したのは、教材生成・独立検査がすべて終了した後、成果確定の調整ターンを加算した時点だった。以後はコマンド入口の修正と検証を行った。
 
 ## 版と再現
 
