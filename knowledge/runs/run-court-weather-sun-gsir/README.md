@@ -20,7 +20,7 @@ GS-IRを使い、B00の撮影校正、合成視点、太陽の割当、露出を
 
 CUDA 13の初回ビルドは、rasterizerの実装ヘッダで `std::uintptr_t` と固定幅整数型を解決できず停止した。`<cstdint>` を明示してrasterizerのwheelビルドが通った。続くGS-IR本体のビルドにも固定幅整数型の診断が出た。同ヘッダを `gs-ir/src/utils.h` に追加し、固定幅型・`div_round_up`・Hammersley samplingを使う単独のCUDA 13 `sm_120` ビルドを確認した。
 
-実行前提はRTX 5060 Ti、WSL2、CUDA Toolkit 13.0、Python 3.11.15、torch 2.9.1+cu130、torchvision 0.24.1+cu130。独立環境、wheel、拡張キャッシュをキャンペーンの `vendor/gsir/` へ置く。`build.sh` はCPUローカルjobで `env`、`wheels` の順に実行する。`wheels` にforkの完全HEADを渡す。ロックと各wheelのSHA-256、g++、nvcc、torchと5個のnative sm_120バイナリを照合する。`make_request.py pin` で実行環境を確定する。
+実行前提はRTX 5060 Ti、WSL2、CUDA Toolkit 13.0、Python 3.11.15、torch 2.9.1+cu130、torchvision 0.24.1+cu130。独立環境、wheel、拡張キャッシュをキャンペーンの `vendor/gsir/` へ置く。`build.sh` はCPUローカルjobで `env`、`wheels` の順に実行する。`wheels` にforkの完全HEADを渡す。nvdiffrastのwheelは固定したソースから別ディレクトリでビルドし、実行時に参照するcheckoutを維持する。公式ローダーがimportするtrimesh、matplotlib、TensorBoardも独立環境に固定し、CUDAを無効にした状態でS1の入口と拡張のロードを確認する。ロックと各wheelのSHA-256、g++、nvcc、torchと5個のnative sm_120バイナリを照合する。`make_request.py pin` で実行環境を確定する。
 
 - `make_request.py stage --mode fixture --stage fixture` は96×68の非対称K、1 m柱と薄板、1,038 GaussianでKNN、rasterizerのforward/backward、checkpoint再開、bake、directional shadow map、linear renderを1件で実行する。柱の影を15°、45°、75°の長さ、0°／180°の向きと照合する。
 - `--mode smoke` はB00の撮影trainから固定した間隔で4枚と、calibrationから4カメラを選ぶ。`geometry`（16更新）、`bake`（4³格子）、`bake_join`、`material`（8更新）、`relight` を段階ごとに実行する。`bake_probe` は同じgeometryで64³格子・256pxの6面・SH射影を最大32セル試す。専用の計測結果として扱い、低解像度bakeとは結合しない。各段階を15分以内のjobで計測する。
