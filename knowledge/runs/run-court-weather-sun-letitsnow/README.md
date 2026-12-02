@@ -25,7 +25,7 @@ exclusive queue reservations with a 15-minute timeout per smoke job.
 
 | Source | Upstream revision | Fork branch and revision | License and changed files |
 | --- | --- | --- | --- |
-| Let it Snow! | `dd02634adf2f6d6a847c1861729f6f221876ec34` | [`tennis-lab-i2710`](https://github.com/Motoki0705/let-it-snow/tree/tennis-lab-i2710), [`0eb08d9de999a0d7bef2cbbf101e374949cee320`](https://github.com/Motoki0705/let-it-snow/commit/0eb08d9de999a0d7bef2cbbf101e374949cee320) | MIT at root. Inria noncommercial research and evaluation terms for the bundled rasterizer and `simple-knn`. Taichi Elements upstream MIT. The table below and [vendor.json](vendor.json) list the fork changes. |
+| Let it Snow! | `dd02634adf2f6d6a847c1861729f6f221876ec34` | [`tennis-lab-i2710`](https://github.com/Motoki0705/let-it-snow/tree/tennis-lab-i2710), [`dc8a036bd11227944ae030ac4c531cefae6e1c5b`](https://github.com/Motoki0705/let-it-snow/commit/dc8a036bd11227944ae030ac4c531cefae6e1c5b) | MIT at root. Inria noncommercial research and evaluation terms for the bundled rasterizer and `simple-knn`. Taichi Elements upstream MIT. The table below and [vendor.json](vendor.json) list the fork changes. |
 | 2D Gaussian Splatting | `f3e3b9fa67bbd1c75e05167ff37391d8dab2a678` | [`tennis-lab-i2710`](https://github.com/Motoki0705/2d-gaussian-splatting/tree/tennis-lab-i2710), [`00d16ae5e9b2e25d8d71f0658cc53260bdda77c6`](https://github.com/Motoki0705/2d-gaussian-splatting/commit/00d16ae5e9b2e25d8d71f0658cc53260bdda77c6) | Inria noncommercial research and evaluation terms. `scene/cameras.py`, `scene/dataset_readers.py`, `utils/camera_utils.py` carry the COLMAP principal point into the renderer and TSDF camera projection. `render.py` and `utils/mesh_utils.py` fuse one RGB-D view at a time in bounded mesh-only mode to lower host memory. `.gitmodules` and the surfel gitlink pin the CUDA 13 build fix. `simple-knn` uses the upstream gitlink recorded in [vendor.json](vendor.json). |
 | 2DGS surfel rasterizer | `e0ed0207b3e0669960cfad70852200a4a5847f61` | [`tennis-lab-i2710`](https://github.com/Motoki0705/diff-surfel-rasterization/tree/tennis-lab-i2710), [`72b0edd385d823f99b1733ec56eeda5ed763320e`](https://github.com/Motoki0705/diff-surfel-rasterization/commit/72b0edd385d823f99b1733ec56eeda5ed763320e) | Inria noncommercial research and evaluation terms. `cuda_rasterizer/rasterizer_impl.h` includes `<cstdint>` for the fixed-width types used during CUDA 13 compilation. |
 | CogVideoX-2B | [`1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01`](https://huggingface.co/zai-org/CogVideoX-2b/tree/1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01) | Z.ai model in the standard Hugging Face cache | Apache-2.0. The model and T5 weights stay frozen. The pinned safetensors total 12.83 GiB. |
@@ -100,6 +100,8 @@ showed four native `sm_120` images in each rasterizer and two in each
 and hashes from the builds and omit the generated host-specific command header.
 The 2DGS wheels below were built at `8090c099d990b87ac2311d81fe0ad96e848513c2`.
 Both extension gitlinks are identical at the TSDF streaming commit.
+The Let it Snow! wheels were built at `0eb08d9de999a0d7bef2cbbf101e374949cee320`.
+The subsequent VAE batching fix changes only Python guidance code.
 
 | Environment | Dependency lock and SHA-256 | Wheel SHA-256 |
 | --- | --- | --- |
@@ -148,8 +150,11 @@ Both retries completed all 16 ticks with a 4 GiB pool, now the fixture default.
 | Rain MPM, 4 GiB pool | All 16 ticks. Final active count 320. Last eight ticks took 0.167–0.197 s each. | 26.841 s | — | 4,599.008 | 379.703 sampled |
 | Fog MPM, 4 GiB pool | All 16 ticks. Final active count 320. Last eight ticks took 0.111–0.233 s each. | 24.817 s | — | 4,604.082 | 373.910 sampled |
 | B00 TSDF, cached RGB-D | All 429 views fused. Guard stopped during mesh extraction at 1.73 GiB host memory available and 8.0 GiB system swap used. | 146.922 s | — | 1,235.008 | 29,900.043 sampled |
+| Rain Video-SDS, 5 frames at 352×240 | Loaded in 34.756 s and cached T5. VAE failed before the first update. | 50.255 s | 448.808 / 482.000 | 921.438 | 16,774.848 |
+| Fog Video-SDS, 5 frames at 352×240 | Loaded in 36.263 s and cached T5. Same VAE failure and zero updates. | 54.499 s | 448.808 / 482.000 | 921.438 | 17,144.543 |
+| B00 TSDF, streamed RGB-D | All 429 views fused. Parent cancelled during mesh extraction. | 212.178 s | — | 1,238.094 | 27,259.344 sampled |
 
-Total queue occupancy for thirteen attempts was 342.446 seconds (0.09512 GPU hours),
+Total queue occupancy for sixteen attempts was 659.378 seconds (0.18316 GPU hours),
 measured from log creation to terminal publication. NVML samples GPU-wide use
 every two seconds. Peak system-wide swap for the B00 static runs was 3.647 GiB.
 With warm progress-bar rates of 11.44 and 10.34 iterations/s, B00 3DGS and 2DGS
@@ -159,7 +164,7 @@ were 54.423 s and 41.449 s including startup. Each ran 99 optimizer steps over
 warm rates by 30k iterations gives an early-stage scenario of 0.73 h for 3DGS
 and 0.81 h for 2DGS before TSDF. Densified training and the remaining stages
 need measurements for a local cost range. Under this static scenario, the
-2.5 h allocation would leave at most about 1.56 s per update averaged over
+2.5 h allocation would leave at most about 1.41 s per update averaged over
 the two SDS runs, before counting TSDF, track preparation and rollout.
 
 Each successful 4 GiB fixture produced 63,552 bytes of per-tick arrays and a
@@ -168,6 +173,18 @@ hashes, active IDs, previous-tick correspondences and finite velocities per
 effect. The manifest SHA-256 values are
 `ff8598b82f5807905ca54b96a15f700bca030555029c9f8e8ac04bad94c0cdaa` (rain) and
 `825f370db85e603b45d815dc50c93b4527fa8d64024e813f28f7eb3e2240c78d` (fog).
+
+Diffusers 0.30.3 uses eight samples per VAE encode chunk. With five frames its
+loop builds an empty list and fails before evaluating the loss. The fork sets
+the diagnostic chunk to the VAE's temporal compression group of four, so the
+initial leftover frame joins the same encode call as the other four. The
+9-frame configuration retains the pinned chunk of eight. A CPU fixture of
+the actual Diffusers VAE reproduced the exception, then verified finite
+nonzero RGB gradients with internal schedules of `5/4` and `9/8`. Latents and
+gradients agreed exactly with encoding each entire clip as one chunk. The
+two GPU jobs produced finite `[2, 226, 4096]` BF16 T5 cache entries of 3,704,681 B
+each. GPU SDS loss, particle gradients, optimizer updates, and peak VRAM during
+backward remain unmeasured.
 
 | B00 diagnostic artifact | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -179,11 +196,58 @@ effect. The manifest SHA-256 values are
 `b00-tsdf-100` uses the short 2DGS checkpoint to measure diagnostic meshing.
 The voxel and signed-distance truncation are 0.004 and 0.02 in scene units.
 Use 5.587 scene units for depth truncation (80 m at the pinned B00 scale).
-The retry streams RGB-D through the same Open3D fusion in the same view order,
-and releases capture RGB tensors before fusion. A two-view CPU Open3D fixture
+The retry streamed RGB-D through the same Open3D fusion in the same view order
+and released capture RGB tensors before fusion. A two-view CPU Open3D fixture
 with an alpha mask gave exact agreement with cached fusion for 4,500 vertices,
-8,732 triangles and all vertex colors.
-Mesh fidelity and the production truncation remain open until the proxy QA.
+8,732 triangles and all vertex colors. On B00, the recorded peak process RSS
+was 26.62 GiB before cancellation. Host memory available fell to 2.78 GiB and
+system swap use reached 7.21 GiB. Mesh extraction is incomplete in both runs.
+
+### B00 TSDF capacity estimates
+
+Open3D 0.18 allocates a full 16³ `TSDFVoxel` block for each touched block index
+in the signed-distance band. At 0.004 scene units per voxel this gives a
+0.0573 m voxel edge and 0.9164 m block edge at the pinned 0.06983810646574976
+scene units per metre. Use 48 bytes per voxel for x86-64 index, color, TSDF and
+weight storage with alignment. Triangle extraction adds an edge index and
+mesh buffers while the TSDF blocks remain resident. [Open3D block allocation and mesh extraction](https://github.com/isl-org/Open3D/blob/v0.18.0/cpp/open3d/pipelines/integration/ScalableTSDFVolume.cpp) · [TSDF voxel layout](https://github.com/isl-org/Open3D/blob/v0.18.0/cpp/open3d/pipelines/integration/UniformTSDFVolume.h) · [Voxel base layout](https://github.com/isl-org/Open3D/blob/v0.18.0/cpp/open3d/geometry/VoxelGrid.h)
+
+To estimate a spatial cap, mask RGB-D samples outside the court-space box
+before integration. Transform its corners with the pinned alignment into NHT
+world coordinates, expand the enclosing box by 0.02 scene units, and count the
+integer `floor(coordinate / (16 * voxel_size))` indices inclusively along each
+axis. Multiply the three counts by 4,096. The RSS column uses a sizing model
+of 2 GiB fixed plus twice the raw voxel bytes to budget for the extraction
+buffers. That multiplier is a planning assumption. Results depend on surface
+coverage and mesh complexity. At 8 GiB this model budgets at most 16,384
+blocks (67.11 million voxels), before allowing for any extra headroom.
+
+| Masked box width × length × height in m | Voxel edge in scene units / m | Depth cap in scene units / m | Allocated-voxel bound | Modeled mesh-phase RSS |
+| --- | ---: | ---: | ---: | ---: |
+| 20 × 32 × 4, centered on court-000 | 0.004 / 0.0573 | 3.143 / 45 | 40.26 M | 5.60 GiB |
+| 24 × 40 × 6, centered on court-000 | 0.005 / 0.0716 | 3.492 / 50 | 41.53 M | 5.71 GiB |
+| 50 × 80 × 12, provisional staging region | 0.004 / 0.0573 | 5.587 / 80 | 565.00 M | 52.52 GiB |
+| 50 × 80 × 12 at coarser resolution | 0.009 / 0.1289 | 5.238 / 75 | 52.84 M | 6.72 GiB |
+| 20 × 32 × 4 per tile with one block of overlap on each face | 0.004 / 0.0573 | 5.587 / 80 | 56.77 M | 7.08 GiB |
+
+The compact boxes have a lower face 0.5 m below court-000. The staging box
+starts at the court floor. The maximum camera Z of the compact, extended and
+staging boxes was 43.74, 47.84 and 71.65 m respectively across all 429 frozen
+train poses. The depths in the table cover those corners. Tile sizing uses the
+worst grid alignment. Keeping the original voxel edge over a wider region
+would require processing tiles separately, with overlap and seam checks.
+The coarse whole-region option requires checks of the net and fence coverage.
+
+With depth clipping alone, a sensitivity calculation scales the sampled
+`26.62 - 2` GiB dynamic RSS at 80 m by `(depth / 80)^2` to `(depth / 80)^3`.
+This gives 3.30–5.46 GiB at 30 m, 5.08–8.16 GiB at 40 m and 8.01–11.62 GiB at
+50 m including fixed RSS. Dense or widely separated surfaces can exceed this
+extrapolation. At 40 m only 414 of the 429 cameras put every compact-box corner
+within the depth cap. A pre-fusion court-space mask with a block-count check
+gives a separate spatial bound while preserving all compact-box depths at
+45 m. A further GPU attempt requires a parent-selected proxy region and voxel
+edge and an enforced host-memory limit. The 8 GiB TSDF option can use a user
+cgroup scope with `MemoryMax=8G` and `MemorySwapMax=0`.
 
 Each smoke stage uses an exclusive shared-queue allocation and a 14-minute
 process deadline. The wrapper records NVML total usage, nvidia-smi snapshots,
