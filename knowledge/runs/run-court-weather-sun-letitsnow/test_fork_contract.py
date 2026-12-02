@@ -99,6 +99,25 @@ def test_vae_convolution_stripes_preserve_values_and_input_gradients(
     torch.testing.assert_close(actual_grad, expected_grad, rtol=1e-12, atol=1e-12)
 
 
+def test_vae_conv_layout_reorders_frozen_weights_and_restores_the_output_layout(
+    vendor: Path,
+) -> None:
+    module = importlib.import_module("weather_vae")
+    layer = torch.nn.Conv3d(3, 4, 3).double().requires_grad_(False)
+    weight = layer.weight.detach().clone()
+    inputs = torch.randn(1, 3, 3, 8, 7, dtype=torch.float64)
+    expected = layer(inputs)
+    wrapped = module.LayoutConv3d(layer)
+    wrapped.set_channels_last(True)
+    assert layer.weight.is_contiguous(memory_format=torch.channels_last_3d)
+    assert wrapped(inputs).is_contiguous()
+    assert torch.equal(layer.weight, weight)
+    torch.testing.assert_close(wrapped(inputs), expected, atol=1e-12, rtol=1e-12)
+    wrapped.set_channels_last(False)
+    assert layer.weight.is_contiguous()
+    assert torch.equal(wrapped(inputs), expected)
+
+
 def test_sds_checkpoint_restores_next_update_at_fixed_schedule(
     vendor: Path, tmp_path: Path
 ) -> None:

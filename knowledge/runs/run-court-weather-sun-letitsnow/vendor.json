@@ -6,7 +6,7 @@
       "upstream_commit": "dd02634adf2f6d6a847c1861729f6f221876ec34",
       "fork_url": "https://github.com/Motoki0705/let-it-snow",
       "branch": "tennis-lab-i2710",
-      "commit": "dbabc751b7d2f32a3d76cca18502a94c83459ebf",
+      "commit": "b9482f2d5421ea025a13cb14b1e432b681381ffc",
       "license": "MIT at root, Inria noncommercial research and evaluation terms for 3DGS extensions, original Taichi Elements MIT",
       "changed_paths": [
         "configs/rain.json",

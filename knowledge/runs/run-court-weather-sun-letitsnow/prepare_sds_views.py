@@ -11,6 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 from typing import Any
 
 import numpy as np
@@ -206,6 +207,7 @@ def prepare(args: argparse.Namespace) -> None:
         (staging / "rgb").mkdir(parents=True)
         output_manifest = staging / "views.json"
         output_manifest.write_text(json.dumps(manifest, indent=2) + "\n")
+        proxy_start = monotonic()
         subprocess.run(
             [
                 str(args.vendor_python.absolute()),
@@ -219,11 +221,22 @@ def prepare(args: argparse.Namespace) -> None:
             ],
             check=True,
         )
+        print(
+            json.dumps(
+                {
+                    "event": "capture_proxy_timing",
+                    "captures": len(views),
+                    "seconds": monotonic() - proxy_start,
+                }
+            ),
+            flush=True,
+        )
         qa_dir = staging / "qa-reference"
         qa_rows = []
         if args.qa_views is not None:
             qa_dir.mkdir()
         for command in batches:
+            started = monotonic()
             for record in client.render(command).records:
                 arrays = record.load_arrays()
                 view = sds_by_id.get(record.camera_id)
@@ -252,6 +265,19 @@ def prepare(args: argparse.Namespace) -> None:
                         "sha256": file_sha256(path),
                     }
             shutil.rmtree(command.output_directory.parent)
+            print(
+                json.dumps(
+                    {
+                        "event": "capture_batch_timing",
+                        "captures": sum(
+                            key in sds_by_id for key in command.expected_camera_ids
+                        ),
+                        "seen_views": len(command.expected_camera_ids),
+                        "seconds": monotonic() - started,
+                    }
+                ),
+                flush=True,
+            )
         qa_manifest = qa_dir / "manifest.json"
         if args.qa_views is not None:
             qa_manifest.write_text(

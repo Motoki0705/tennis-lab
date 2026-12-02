@@ -13,6 +13,8 @@ rss_limit=8
 memory_max=10
 seconds=${W2_SMOKE_SECONDS:-840}
 stripe_rows=${W2_VAE_STRIPE_ROWS:-0}
+layout=()
+if [[ ${W2_VAE_CUDNN_LAYOUT:-0} == 1 ]]; then layout=(--vae-cudnn-layout); fi
 if [[ ! "$seconds" =~ ^[0-9]+$ ]] || (( seconds < 1 || seconds > 840 )); then
   printf 'Expected a smoke deadline from 1 to 840 seconds\n' >&2
   exit 2
@@ -44,7 +46,7 @@ case "$stage" in
              --device-memory-GB "${W2_MPM_DEVICE_MEMORY_GB:-4.0}")
     if [[ ${W2_MPM_RESUME:-0} == 1 ]]; then command+=(--resume); fi
     ;;
-  sds-small-rain|sds-small-fog|sds-stripe-parity-rain|sds-stripe-parity-fog)
+  sds-small-rain|sds-small-fog|sds-stripe-parity-rain|sds-stripe-parity-fog|sds-layout-parity-rain|sds-layout-parity-fog)
     rss_limit=18
     memory_max=18
     effect=${stage##*-}
@@ -56,6 +58,8 @@ case "$stage" in
              --offload model --cfg-execution batch --vae-checkpoint --vae-slicing)
     if [[ "$stage" == sds-stripe-parity-* ]]; then
       command+=(--compare-vae-stripes --vae-stripe-rows "$stripe_rows" --host-activations)
+    elif [[ "$stage" == sds-layout-parity-* ]]; then
+      command+=(--compare-vae-memory --vae-cudnn-layout --host-activations)
     fi
     ;;
   sds-full-rain|sds-full-fog)
@@ -75,13 +79,15 @@ case "$stage" in
     "$adapter_python" "$run_dir/verify_sds_inputs.py" "$full_inputs" "$receipt_sha"
     checkpoint="$results/$stage.pth"
     if [[ "$stripe_rows" != 0 ]]; then checkpoint="$results/$stage-stripes-$stripe_rows.pth"; fi
+    if (( ${#layout[@]} )); then checkpoint="$results/$stage-cudnn-layout.pth"; fi
     command=("$letitsnow/venv/bin/python" "$run_dir/torch_entry.py" "$letitsnow/source/optimize.py"
              --fixed-weather --config "$full_inputs/$effect.json" --bg_path ""
              --tracks "$full_inputs/mpm-$effect" --views "$full_inputs/sds-inputs/views.json"
              --checkpoint "$checkpoint" --embedding-cache "$results/$effect-t5.pth"
              --clip-start "$clip" --stop-after 3 --checkpoint-interval 1
              --offload "${W2_SDS_OFFLOAD:-model}" --cfg-execution batch
-             --vae-checkpoint --vae-slicing --host-activations --vae-stripe-rows "$stripe_rows")
+             --vae-checkpoint --vae-slicing --host-activations --vae-stripe-rows "$stripe_rows"
+             "${layout[@]}")
     ;;
   b00-3dgs-100|b00-2dgs-100)
     inputs=${W2_B00_STATIC_INPUT:?Set the pinned train-only B00 COLMAP directory}
@@ -103,7 +109,7 @@ case "$stage" in
              --skip_train --skip_test --stream_tsdf --tsdf_plan "$plan"
              --mesh_output "$results/$stage")
     ;;
-  b00-nht-probe)
+  b00-nht-probe|b00-nht-cost)
     inputs=${W2_B00_SMOKE_INPUT:?Set the pinned B00 diagnostic directory}
     export PYTHONPATH="$run_dir:$PWD/knowledge/runs/run-court-weather-sun-weatheredit:$PWD/knowledge/runs/run-court-weather-sun-generation:$PWD${PYTHONPATH:+:$PYTHONPATH}"
     command=("$adapter_python" -u "$run_dir/prepare_sds_views.py"
@@ -111,10 +117,14 @@ case "$stage" in
              --nht-scene "${W2_B00_NHT_SCENE:?Set the pinned NHT scene}"
              --nht-executable "${W2_NHT_RENDER:?Set the public NHT command}"
              --mesh "$inputs/mesh.ply" --mesh-sha256 "${W2_B00_MESH_SHA:?Set the mesh SHA}"
-             --vendor-python "$root/vendor/2dgs/venv/bin/python"
-             --output "$inputs/sds-inputs" --near 0.01 --far 10000000000 --smoke-views 4
-             --qa-views "${W2_B00_QA_VIEWS:?Set the frozen view manifest directory}"
-             --qa-anchors "${W2_B00_QA_ANCHORS:?Set the frozen QA anchors}")
+             --vendor-python "$root/vendor/2dgs/venv/bin/python" --near 0.01 --far 10000000000)
+    if [[ "$stage" == b00-nht-probe ]]; then
+      command+=(--output "$inputs/sds-inputs" --smoke-views 4
+                --qa-views "${W2_B00_QA_VIEWS:?Set the frozen view manifest directory}"
+                --qa-anchors "${W2_B00_QA_ANCHORS:?Set the frozen QA anchors}")
+    else
+      command+=(--output "$results/b00-nht-cost" --smoke-views 48)
+    fi
     if [[ ${W2_PREFLIGHT:-0} == 1 ]]; then
       exec "${command[@]}" --validate-only
     fi
