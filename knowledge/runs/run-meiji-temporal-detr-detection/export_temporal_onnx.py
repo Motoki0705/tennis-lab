@@ -86,7 +86,49 @@ def export_graph(
         torch.backends.mha.set_fastpath_enabled(fastpath)
 
 
-def type_frame_fp16(source: Path, target: Path) -> None:
+def _preserve_float32_edges(
+    graph: Any,
+    scopes: dict[str, str],
+    original_names: set[str],
+    data_types: dict[str, int],
+    float_types: Any,
+) -> dict[str, int]:
+    """Bypass converter-added downcast/upcast pairs inside a selected layer."""
+    producers = {out: node for node in graph.node for out in node.output if out}
+
+    def injected_cast(node: Any, dtype: int) -> bool:
+        return (
+            node.op_type == "Cast"
+            and node.name not in original_names
+            and any(attr.name == "to" and attr.i == dtype for attr in node.attribute)
+        )
+
+    counts = dict.fromkeys(scopes.values(), 0)
+    for node in graph.node:
+        scope = scopes.get(node.name)
+        if scope is None:
+            continue
+        for position, source in enumerate(node.input):
+            up = producers.get(source)
+            if up is None or not injected_cast(up, float_types.FLOAT):
+                continue
+            down = producers.get(up.input[0])
+            if down is None or not injected_cast(down, float_types.FLOAT16):
+                continue
+            original = producers.get(down.input[0])
+            if (
+                original is not None
+                and scopes.get(original.name) == scope
+                and data_types.get(down.input[0]) == float_types.FLOAT
+            ):
+                node.input[position] = down.input[0]
+                counts[scope] += 1
+    return counts
+
+
+def type_frame_fp16(
+    source: Path, target: Path, fp32_regions: tuple[str, ...] = ()
+) -> dict[str, Any]:
     """Lower only image/decoder Conv and linear compute to FP16."""
     onnx = import_module("onnx")
     converter = import_module("onnxruntime.transformers.float16")
@@ -95,11 +137,33 @@ def type_frame_fp16(source: Path, target: Path) -> None:
     ).OnnxModel.graph_topological_sort
     proto = onnx.load(source)
     fast_ops = {"Conv", "Gemm", "MatMul"}
+    if any(
+        not scope.startswith("/") or not scope.endswith("/") for scope in fp32_regions
+    ):
+        raise ValueError("FP32 regions must be complete ONNX node-scope prefixes")
+    if len(set(fp32_regions)) != len(fp32_regions):
+        raise ValueError("FP32 regions must be unique")
+    if any(a.startswith(b) for a in fp32_regions for b in fp32_regions if a != b):
+        raise ValueError("FP32 regions must not overlap")
+    original_names = {node.name for node in proto.graph.node}
+    scopes = {
+        name: scope
+        for name in original_names
+        for scope in fp32_regions
+        if name.startswith(scope)
+    }
+    if set(scopes.values()) != set(fp32_regions):
+        raise ValueError("A requested FP32 region has no matching ONNX operators")
+    promoted = {
+        node.name
+        for node in proto.graph.node
+        if node.op_type in fast_ops and node.name in scopes
+    }
     allowed = {
         node.name
         for node in proto.graph.node
         if node.op_type in fast_ops and not node.name.startswith("/memory/")
-    }
+    } - promoted
     if not allowed:
         raise ValueError("Expected named image/decoder operators for FP16")
     converted = converter.convert_float_to_float16(
@@ -134,16 +198,26 @@ def type_frame_fp16(source: Path, target: Path) -> None:
             writers.update((output, node) for output in filter(None, node.output))
     del graph.node[:]
     graph.node.extend(kept)
+    float_types = onnx.TensorProto
     data_types = {
         row.name: row.type.tensor_type.elem_type
         for row in (*graph.input, *graph.output, *graph.value_info)
     }
     data_types.update({tensor.name: tensor.data_type for tensor in graph.initializer})
-    float_types = onnx.TensorProto
+    bypassed = _preserve_float32_edges(
+        graph, scopes, original_names, data_types, float_types
+    )
     for node in graph.node:
         inputs = tuple(data_types.get(name) for name in node.input if name)
         if node.name in allowed and set(inputs) != {float_types.FLOAT16}:
             raise ValueError(f"TensorRT compute did not lower to FP16: {node.name}")
+        if node.name in promoted and (
+            set(inputs) != {float_types.FLOAT}
+            or any(data_types.get(out) != float_types.FLOAT for out in node.output)
+        ):
+            raise ValueError(
+                f"Selected TensorRT compute did not retain FP32: {node.name}"
+            )
         if node.op_type == PLUGIN and inputs != (
             float_types.FLOAT,
             float_types.INT32,
@@ -154,20 +228,37 @@ def type_frame_fp16(source: Path, target: Path) -> None:
             raise ValueError(f"Incorrect TensorRT MSDA v2 input ABI: {node.name}")
     sort(converted.graph)
     onnx.save_model(converted, target)
+    return {
+        "regions": list(fp32_regions),
+        "compute_nodes": sorted(promoted),
+        "removed_roundtrips_by_region": bypassed,
+    }
 
 
-def export_typed_frame(write: Callable[[Path], None], target: Path) -> None:
+def export_typed_frame(
+    write: Callable[[Path], None],
+    target: Path,
+    fp32_regions: tuple[str, ...],
+    precision: dict[str, Any],
+) -> None:
     with tempfile.TemporaryDirectory(prefix=".fp32-", dir=target.parent) as stage:
         source = Path(stage) / ONNX_FILE
         write(source)
-        type_frame_fp16(source, target)
+        precision.update(type_frame_fp16(source, target, fp32_regions))
 
 
 def export_models(
-    assets: Path, root: Path, model: str, variants: list[str], capacity: int
+    assets: Path,
+    root: Path,
+    model: str,
+    variants: list[str],
+    capacity: int,
+    fp32_regions: tuple[str, ...] = (),
 ) -> None:
     if capacity < 1 or len(set(variants)) != len(variants):
         raise ValueError("Capacity must be positive and export variants unique")
+    if fp32_regions and variants != ["plugin-fp16"]:
+        raise ValueError("Targeted precision trials use the pinned plugin-fp16 route")
     detector = load_pinned(assets, model, fps=60000 / 1001)
     upstream, weights, pins = model_paths(assets, model)
     onnx = import_module("onnx")
@@ -182,6 +273,7 @@ def export_models(
         ):
             stage = directory / name
             example = graph_inputs(inputs, model, capacity, detector.model.hidden_dim)
+            precision: dict[str, Any] = {}
 
             write = partial(export_graph, graph, example, inputs, outputs, ops, plugin)
             print(f"Exporting {model}/{variant}/{name}", flush=True)
@@ -202,7 +294,12 @@ def export_models(
                         else [],
                     },
                     sources={"weights": weights, "config": upstream / pins.config_path},
-                    export=partial(export_typed_frame, write)
+                    export=partial(
+                        export_typed_frame,
+                        write,
+                        fp32_regions=fp32_regions,
+                        precision=precision,
+                    )
                     if name == "frame"
                     else write,
                 )
@@ -229,6 +326,11 @@ def export_models(
                 "inputs": list(inputs),
                 "outputs": list(outputs),
                 "bytes": sum(p.stat().st_size for p in files),
+                **(
+                    {"fp32_trial": precision}
+                    if fp32_regions and name == "frame"
+                    else {}
+                ),
             }
             del proto
         write_json_atomic(
@@ -253,10 +355,18 @@ def main() -> None:
     parser.add_argument("--model", choices=MODELS, required=True)
     parser.add_argument("--variant", choices=VARIANTS, nargs="+", required=True)
     parser.add_argument("--capacity", type=int, default=CAPACITY)
+    parser.add_argument("--fp32-region", action="append", default=[])
     args = parser.parse_args()
     os.umask(0o077)
     torch.set_num_threads(int(os.environ.get("OMP_NUM_THREADS", "4")))
-    export_models(args.assets, args.out, args.model, args.variant, args.capacity)
+    export_models(
+        args.assets,
+        args.out,
+        args.model,
+        args.variant,
+        args.capacity,
+        tuple(args.fp32_region),
+    )
 
 
 if __name__ == "__main__":

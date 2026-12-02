@@ -125,3 +125,26 @@ The diagnostic run replays the original, SHA-256-verified qualification plans on
 The diagnostic frame plan exposes normalization and MSDA outputs. TAQ also exposes the decoder and query generator MatMul outputs. The taps preserve the ONNX operations and types, and the receipt compares the original and instrumented plan's final outputs on the same inputs to detect changes caused by different tactics. PyTorch FP32 and AMP FP16 run the same padded learned graph inputs with FP32 native MSDA and memory updates. The diagnostics count nonfinite values over the full selected tensors and report the absolute error and relative L2 from deterministic, evenly spaced samples. The added outputs can change tactic selection, so a layer diagnosis requires reproducing the discrepancy at the original outputs.
 
 Run one `all` queue job per model through [queue_trt_diagnosis.sh](queue_trt_diagnosis.sh). Pass the model ID, the absolute asset directory, the primary worktree, the `multiview-v1` data root, the private output root, and the exact diagnostic commit. Supply the verified native DINO MSDA binary in `TENNIS_LAB_DINO_EXTENSION`. The diagnostic rebuild changes no operator precision. Any subsequent precision-only correction is evaluated with the same crossing window and full engine-specific qualification gate.
+
+### Diagnosis from the original and instrumented plans
+
+The diagnostic jobs ran at `80d1fbf9746371f60ddb505d596d5797a22d0849`. Receipts are under `outputs/temporal-trt-diagnosis-80d1fbf9746371f60ddb505d596d5797a22d0849/<model>/`.
+
+- **TAQ-MOTR Mix.** The original plan produced NaN for all 200 valid logits at source frame 250, the reset frame. Both infinity counts were zero. All 51,200 detection-query values leaving decoder layer 0 were already NaN. The 32 padded track slots still held zero at that layer. PyTorch FP32 and PT16 were finite. The instrumented plan was finite at all 140 taps and changed the original plan's final outputs. The earliest observed boundary in the original plan is decoder layer 0. The change after tapping makes tactics or fusion a plausible contributor and leaves the exact first operator unresolved.
+- **MeMOTR.** The original plan was finite throughout the 61 frames. On the same graph inputs at frame 308, the first tapped encoder MSDA output differed from PyTorch PT16 by 0.009919 absolute P95 and 0.05306 relative L2. PT32 versus PT16 on that output gave 0.002176 absolute P95 and 0.002060 relative L2. Similar differences were already present at 250 and 282. At frame 308 the instrumented and original plans differed by 0.015625 logit P95, and the original plan versus padded PyTorch PT16 differed by 0.095508 logit P95. The typed ONNX has FP16 round trips between FP32 steps in the pre-sampling input branches of all six encoder MSDA layers, including the final location add and attention softmax. The sampler consumes FP32 after those round trips. They are a precision-loss candidate within the first measured divergence, with upstream contributions still possible.
+
+| Diagnostic plan | Build wall (s) | Device-wide NVML peak delta (MiB) | Plan SHA-256 |
+| --- | ---: | ---: | --- |
+| TAQ-MOTR Mix | 596.05 | 823.58 | `8ff5b63ab18f8ab26000211395f343670e033223f43232fb636048af54935446` |
+| MeMOTR frame | 344.61 | 974.64 | `e9fda340f6589c68c5220674b729ef29fdc7267a9a233827a9566dd17f7ecb47` |
+
+### Precision-only trial 1
+
+Both candidates keep the pinned MSDA v2 plugin, learned state update, input capacity, TensorRT builder and host lifecycle. The export records each changed Conv, Gemm or MatMul name and the number of avoided FP16 round trips per region in `fp32_trial`. The build receipt carries the same list. Only converter-added downcast/upcast pairs on edges within a selected region are bypassed. Edges across the selected region's boundary retain the baseline conversion.
+
+| Model | Regions fixed at FP32 in trial 1 | Reason |
+| --- | --- | --- |
+| TAQ-MOTR Mix | `/decoder/decoder/layers.0/` including self-attention, cross-attention projections, and FFN | First invalid detection-query outputs appear at this layer in the original plan. |
+| MeMOTR | `/model/transformer/encoder/layers.0/self_attn/` through `/model/transformer/encoder/layers.5/self_attn/` including value, offset, attention-weight and output projections and their intermediate edges | The discrepancy is already present at the first encoder sampler, and the same precision boundaries recur in all six encoder samplers. |
+
+[queue_trt_precision.sh](queue_trt_precision.sh) takes the trial number, model, assets, media root, output root, clean HEAD and the explicit list of ONNX region prefixes. It builds with the original 1 GiB workspace and runs both backends on source frames 250–310, with an exact repeat after reset for TRT16. It writes the resulting build, trace, and shared parity receipts. The trial keeps the qualification thresholds and leaves a distinct output directory per model and attempt. Trial 2 depends on the measured result of trial 1.
