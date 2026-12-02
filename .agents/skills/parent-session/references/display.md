@@ -1,6 +1,6 @@
 # Herdrの担当表示
 
-HerdrのAgent一覧へ、自分の名前・セッションの要約・現在の担当番号を同期する。
+HerdrのAgent一覧へ、自分の名前・セッションの要約・担当中の全Issue番号を同期する。
 
 担当の正本はparent registry。`parent display <操作>` で使い、共通引数は付けない。
 仕様・ホスト設定・失敗時の扱いは[表示CLI README](../../../ops/herdr_labels/README.md)を参照する。
@@ -14,7 +14,7 @@ parent CLIの`register` / `reconcile` / `sync` / `handoff` / `release`が同期�
 表示する要約はセッションの作業をまとめ、`parent summary --text` で保存する（[担当と合意](ownership.md)）。
 保存済みの要約がない `register` / `handoff --accept` は、担当を書き込む前に拒否される。
 `register --summary` / `handoff --accept --summary` で指定して再実行する。
-既に担当中の親の表示同期で要約不足になった場合は、`parent summary --text` で保存・同期する。
+`missing_legacy` が出た場合も、名前・担当番号・未読で作業を続けられる。要約を入れるときは `parent summary --text` で保存・同期する。
 接続失敗などで `parent_action_applied: true` と表示エラーが返った場合は、
 `display_sync.repair` に従い、原因を解消してから表示だけを再試行する。
 
