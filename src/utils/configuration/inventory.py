@@ -446,6 +446,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "event_vlm.inputs",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tasks.event_vlm.teacher.__main__": (
+        "event_vlm.teacher",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tasks.player_detection.annotation.pose.__main__": (
         "player_detection.annotation.pose",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -753,6 +757,12 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         executable_module=True,
         optional_policy="context and generate use the pinned V4 benchmark by default; "
         "replay and sheet require their own explicit inputs and output paths",
+    ),
+    _non_hydra_boundary(
+        "src.tasks.event_vlm.teacher.__main__", "main", domain="event_vlm",
+        executable_module=True,
+        optional_policy="run resolves release and work outputs and an optional settings file; "
+        "verify reads an existing release",
     ),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.train"),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.generate_dataset"),

@@ -64,7 +64,9 @@ class CodexSettings:
 class Usage(Record):
     input_tokens: NonNegativeInt
     cached_input_tokens: NonNegativeInt | None = None
+    cache_write_input_tokens: NonNegativeInt | None = None
     output_tokens: NonNegativeInt
+    reasoning_output_tokens: NonNegativeInt | None = None
 
     def model_post_init(self, context: Any) -> None:
         if (
@@ -90,6 +92,8 @@ class Attempt(Record):
     prompt_sha256: str
     response_sha256: str | None
     code_commit: str
+    recovered_from_error: str | None = None
+    recovery_code_commit: str | None = None
 
     def row(self) -> dict[str, Any]:
         row: dict[str, Any] = self.model_dump(mode="json")
@@ -109,6 +113,7 @@ class Stream:
     usage: Usage | None
     rate_limited: bool
     error: str | None
+    final_message: str | None
 
 
 def read_stream(events: Path, stderr: Path) -> Stream:
@@ -118,6 +123,7 @@ def read_stream(events: Path, stderr: Path) -> Stream:
     forbidden = []
     failed = False
     parse_error = None
+    final_message = None
     try:
         for line in events.read_text(encoding="utf-8").splitlines():
             event = json.loads(line)
@@ -125,15 +131,28 @@ def read_stream(events: Path, stderr: Path) -> Stream:
             if kind == "thread.started":
                 sessions.append(event["thread_id"])
             elif kind == "turn.completed":
-                turns.append(Usage.model_validate(event["usage"]))
+                # Keep the measured counters typed. The original event retains
+                # any additional metrics reported by the CLI.
+                turns.append(
+                    Usage.model_validate(
+                        {
+                            key: value
+                            for key, value in event["usage"].items()
+                            if key in Usage.model_fields
+                        }
+                    )
+                )
             elif kind in ("error", "turn.failed"):
                 errors.append(line)
                 failed |= kind == "turn.failed"
             elif kind in ("item.started", "item.updated", "item.completed"):
-                item_kind = event["item"]["type"]
+                item = event["item"]
+                item_kind = item["type"]
                 if item_kind not in ("agent_message", "reasoning"):
                     forbidden.append(item_kind)
-    except (OSError, KeyError, TypeError, ValueError) as exc:
+                elif kind == "item.completed" and item_kind == "agent_message":
+                    final_message = item["text"]
+    except (OSError, AttributeError, KeyError, TypeError, ValueError) as exc:
         parse_error = f"Invalid Codex event stream: {exc}"
     stderr_text = (
         stderr.read_text(encoding="utf-8", errors="replace") if stderr.exists() else ""
@@ -148,7 +167,7 @@ def read_stream(events: Path, stderr: Path) -> Stream:
         error = f"Visual session used forbidden tools: {sorted(set(forbidden))}"
     elif not error and (not session_id or usage is None or failed):
         error = "Codex did not produce one successfully completed visual turn"
-    return Stream(session_id, usage, rate_limited, error)
+    return Stream(session_id, usage, rate_limited, error, final_message)
 
 
 def codex_command(
@@ -206,7 +225,59 @@ def codex_command(
 class Codex:
     settings: CodexSettings
     code_commit: str
-    timeout_s: int = 600
+    timeout_s: int = 1200
+
+    def _reuse(
+        self, path: Path, request: dict[str, Any], parse: Callable[[Path], T]
+    ) -> tuple[T, Attempt] | None:
+        receipt_path = path / "attempt.json"
+        if not receipt_path.exists():
+            return None
+        attempt = Attempt.model_validate_json(receipt_path.read_bytes())
+        recoverable = (
+            attempt.exit_code == 0
+            and attempt.error is not None
+            and attempt.error.startswith("Invalid Codex event stream:")
+        )
+        if attempt.response_sha256 is None and not recoverable:
+            return None
+        if load_json(path / "request.json") != request:
+            raise ValueError(
+                f"Saved {attempt.stage} request differs for {attempt.candidate_id}"
+            )
+        result = path / "response.json"
+        if attempt.response_sha256 is not None:
+            verify_file(result, attempt.response_sha256)
+            return parse(result), attempt
+
+        stream = read_stream(path / "events.jsonl", path / "stderr.log")
+        if (
+            stream.error is not None
+            or stream.session_id != attempt.session_id
+            or not stream.final_message
+            or not result.is_file()
+            or result.read_text(encoding="utf-8").strip()
+            != stream.final_message.strip()
+        ):
+            return None
+        verify_file(path / "prompt.txt", attempt.prompt_sha256)
+        try:
+            parsed = parse(result)
+        except ValueError:
+            return None
+        recovered = Attempt.model_validate(
+            {
+                **attempt.model_dump(),
+                "usage": stream.usage,
+                "rate_limited": stream.rate_limited,
+                "error": None,
+                "response_sha256": sha256_file(result),
+                "recovered_from_error": attempt.error,
+                "recovery_code_commit": self.code_commit,
+            }
+        )
+        write_json_atomic(receipt_path, recovered.model_dump(mode="json"))
+        return parsed, recovered
 
     def call(
         self,
@@ -235,18 +306,9 @@ class Codex:
 
         previous = sorted(directory.glob("attempt-*"))
         for path in previous:
-            receipt_path = path / "attempt.json"
-            if not receipt_path.exists() or not load_json(receipt_path).get(
-                "response_sha256"
-            ):
-                continue
-            attempt = Attempt.model_validate_json(receipt_path.read_bytes())
-            if load_json(path / "request.json") != request:
-                raise ValueError(f"Saved {stage} request differs for {candidate_id}")
-            result = path / "response.json"
-            assert attempt.response_sha256 is not None
-            verify_file(result, attempt.response_sha256)
-            return parse(result), attempt
+            reused = self._reuse(path, request, parse)
+            if reused is not None:
+                return reused
 
         invalid_retry = True
         rate_retries = iter(_RETRY_DELAYS_S)

@@ -20,6 +20,7 @@ from src.tasks.event_vlm.schema import (
     Window,
     WindowView,
 )
+from src.tasks.event_vlm.teacher import __main__ as teacher_cli
 from src.tasks.event_vlm.teacher.campaign import run
 from src.tasks.event_vlm.teacher.codex import Codex, CodexSettings
 from src.tasks.event_vlm.teacher.report import verify_release
@@ -317,3 +318,33 @@ def test_campaign_resumes_and_only_publishes_independently_audited_train_rows(
     (output / "teachers.jsonl").write_text("", encoding="utf-8")
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         verify_release(dataset, manifest, output)
+
+
+def test_cli_validates_settings_path_before_launch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    dataset = tmp_path / "dataset"
+    dataset.mkdir()
+    output = tmp_path / "release"
+    work = tmp_path / "work"
+    with pytest.raises(SystemExit) as error:
+        teacher_cli.main(
+            [
+                "run",
+                "--dataset",
+                str(dataset),
+                "--manifest-sha256",
+                "a" * 64,
+                "--scope",
+                "pilot",
+                "--output",
+                str(output),
+                "--work",
+                str(work),
+                "--settings",
+                str(tmp_path / "missing-settings.json"),
+            ]
+        )
+    assert error.value.code == 2
+    assert "event_vlm.teacher.settings" in capsys.readouterr().err
+    assert not output.exists() and not work.exists()
