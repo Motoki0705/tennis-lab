@@ -53,6 +53,18 @@ The review prompt batches overview, detail and native-resolution images to keep
 individual tool turns bounded. The auditor checks the full clip, and the
 adjudicator revisits disputed spans and boundaries.
 
+For a full campaign, use `--all` with the pinned inventory and a fresh output
+directory. The thread count is the maximum number of clips in flight, including
+any clip waiting to retry. `--evidence-cache PATH` can hold the generated visual
+review inputs on a separate volume. The campaign directory contains a hashed
+reference to each cache receipt alongside the labels, attempt logs and videos.
+
+`--transient-retries N` authorizes up to N additional attempts per stage for
+temporary rate limits, connection failures and timeouts. Set the exponential
+backoff range with `--retry-initial-seconds` and `--retry-max-seconds`. Each
+retry preserves the failed runner record and its usage. An account or runner
+startup failure holds new work and records the reason.
+
 Keep the fixed inputs and output directory on retry. The same command with
 `--retry-reason "reason"` creates another attempt for a failed stage and recovers
 validated earlier reviews using their saved prompt hash and evidence receipt.
@@ -69,6 +81,7 @@ Review the pilot videos and measurements with the parent before expanding the ru
 | `inventory.json` | All input clip IDs and YouTube/channel provenance, PTS-based durations, fps, dimensions, media format and splits |
 | `plan.json` | Label and guide version, input/code/config hashes, clip selection and worker settings |
 | `clips/<clip_id>/labels.json` | Adopted events, excluded contacts and inclusive unlabelable spans |
+| `clips/<clip_id>/<stage>/state.json` | Latest stage state, runner usage and elapsed time, with backoff and attempt records kept beside it |
 | `clips/<clip_id>/review.mp4` | Review video with timestamps, adopted and excluded contacts, and unlabelable spans |
 | `report.json` | Worker wall time, attempts and reported tokens, pre-adjudication agreement and adjudicated class distribution |
 | `manifest.json` | Versioned dataset manifest with output hashes, review and audit references and class-by-channel counts |

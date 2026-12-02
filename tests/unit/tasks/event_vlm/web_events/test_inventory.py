@@ -66,6 +66,31 @@ def test_inventory_output_cannot_write_below_the_source(tmp_path: Path) -> None:
     assert not output.exists()
 
 
+def test_full_selection_is_explicit_and_excludes_partial_ids() -> None:
+    args = [
+        "--source-root",
+        "/fixture/source",
+        "--ball-store",
+        "/fixture/store",
+        "run",
+        "--inventory",
+        "/fixture/inventory.json",
+        "--output",
+        "/fixture/results",
+        "--version",
+        "fixture",
+        "--workers",
+        "30",
+        "--timeout-seconds",
+        "1500",
+    ]
+    parsed = web_cli._parser().parse_args([*args, "--all"])
+    assert parsed.all_clips and parsed.clip_id is None
+    with pytest.raises(SystemExit) as rejected:
+        web_cli._parser().parse_args([*args, "--all", "--clip-id=one"])
+    assert rejected.value.code == 2
+
+
 @pytest.mark.parametrize(
     ("field", "values"), [("pts", [0, 20]), ("is_target", [True, False])]
 )

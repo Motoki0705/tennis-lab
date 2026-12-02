@@ -26,6 +26,7 @@ from src.utils.paths import PROJECT_ROOT
 from .campaign import Campaign
 from .inventory import inventory_document, read_inventory
 from .labels import read_labels
+from .retry import RetryPolicy
 
 PATH_BOUNDARY = NonHydraPathBoundary(
     name="event_vlm.web_events",
@@ -79,6 +80,14 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
             required=False,
         ),
+        BoundaryPathField(
+            "evidence_cache",
+            PathRole.CACHE,
+            PathDirection.OUTPUT,
+            PathKind.DIRECTORY,
+            allow_role_root=True,
+            required=False,
+        ),
     ),
 )
 
@@ -94,9 +103,15 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--inventory", type=Path, required=True)
     run.add_argument("--output", type=Path, required=True)
     run.add_argument("--version", required=True)
-    run.add_argument("--clip-id", action="append", required=True)
+    selection = run.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--clip-id", action="append")
+    selection.add_argument("--all", dest="all_clips", action="store_true")
     run.add_argument("--workers", type=int, required=True)
     run.add_argument("--timeout-seconds", type=float, required=True)
+    run.add_argument("--evidence-cache", type=Path)
+    run.add_argument("--transient-retries", type=int, default=0)
+    run.add_argument("--retry-initial-seconds", type=float, default=30.0)
+    run.add_argument("--retry-max-seconds", type=float, default=240.0)
     run.add_argument("--retry-reason")
     validate = subs.add_parser("validate")
     validate.add_argument("--labels", type=Path, required=True)
@@ -107,6 +122,7 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
     root: Path = args.source_root.expanduser().resolve()
     store_root: Path = args.ball_store.expanduser().resolve()
     inputs = {"source_root": root, "ball_store": store_root}
+    cache_root = PROJECT_ROOT
     if args.command == "inventory":
         inputs["inventory_output"] = args.output.expanduser().resolve()
         output_root = inputs["inventory_output"].parent
@@ -114,6 +130,9 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
         inputs["inventory"] = args.inventory.expanduser().resolve()
         inputs["campaign_output"] = args.output.expanduser().resolve()
         output_root = inputs["campaign_output"]
+        if args.evidence_cache is not None:
+            cache_root = args.evidence_cache.expanduser().resolve()
+            inputs["evidence_cache"] = cache_root
     else:
         inputs["labels"] = args.labels.expanduser().resolve()
         output_root = PROJECT_ROOT
@@ -126,7 +145,7 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
                 checkpoint_root=PROJECT_ROOT,
                 artifact_root=store_root,
                 output_root=output_root,
-                cache_root=PROJECT_ROOT,
+                cache_root=cache_root,
                 external_asset_root=PROJECT_ROOT,
             )
         ),
@@ -134,7 +153,7 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
     )
     root = paths.declared("source_root").path
     store_root = paths.declared("ball_store").path
-    for name in ("inventory_output", "campaign_output"):
+    for name in ("inventory_output", "campaign_output", "evidence_cache"):
         if name in paths and any(
             paths.declared(name).path.is_relative_to(path)
             for path in (root, store_root)
@@ -159,9 +178,12 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
     output = paths.declared("campaign_output").path
     if read_json(inventory) != json_value(document):
         raise ValueError("input inventory differs from the current source")
-    if len(args.clip_id) != len(set(args.clip_id)):
-        raise ValueError("requested clip IDs must be unique")
-    if not 1 <= args.workers <= len(args.clip_id):
+    selected = clips
+    if args.clip_id is not None:
+        if len(args.clip_id) != len(set(args.clip_id)):
+            raise ValueError("requested clip IDs must be unique")
+        selected = [by_id[clip_id] for clip_id in args.clip_id]
+    if not 1 <= args.workers <= len(selected):
         raise ValueError("worker count must be between 1 and the requested clip count")
     if not math.isfinite(args.timeout_seconds) or args.timeout_seconds <= 0:
         raise ValueError("worker timeout must be finite and positive")
@@ -176,10 +198,16 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
         args.workers,
         args.timeout_seconds,
         args.retry_reason,
+        retry=RetryPolicy(
+            args.transient_retries,
+            args.retry_initial_seconds,
+            args.retry_max_seconds,
+        ),
+        evidence_cache=paths.declared("evidence_cache").path
+        if "evidence_cache" in paths
+        else None,
     )
-    report = campaign.run(
-        [by_id[clip_id] for clip_id in args.clip_id], store, inventory
-    )
+    report = campaign.run(selected, store, inventory)
     return {
         "manifest": str(output / "manifest.json"),
         "report": str(output / "report.json"),

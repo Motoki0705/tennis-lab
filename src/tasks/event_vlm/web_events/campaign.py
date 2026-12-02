@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from fcntl import LOCK_EX, LOCK_NB, flock
 from hashlib import sha256
 from pathlib import Path
+from threading import Event
+from time import sleep
 from typing import Any
 
 from src.tasks.annotation.migration.legacy_format.contracts import (
@@ -36,6 +38,7 @@ from .labels import (
     validate_review,
 )
 from .prompts import Stage, guide_text, review_prompt
+from .retry import RetryPolicy, account_failure, transient_failure
 
 
 def _freeze(path: Path, document: Any) -> None:
@@ -65,6 +68,10 @@ class Attempt:
     normalization: Path | None
 
 
+class CampaignHeld(ValueError):
+    """An account, host capacity or runner startup failure affects every clip."""
+
+
 @dataclass(frozen=True)
 class Campaign:
     repo: Path
@@ -73,6 +80,8 @@ class Campaign:
     workers: int
     timeout: float
     retry_reason: str | None = None
+    retry: RetryPolicy = RetryPolicy()
+    evidence_cache: Path | None = None
 
     @property
     def runner(self) -> Path:
@@ -81,6 +90,7 @@ class Campaign:
     def _evidence(
         self, clip: InputClip, store: BallFrameStore, target: Path
     ) -> Evidence:
+        target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
             receipt = read_json(target / "receipt.json")
             if receipt["sha256"] != _tree_hash(target):
@@ -104,13 +114,15 @@ class Campaign:
 
     def _attempt(
         self,
+        clip_dir: Path,
         stage: Stage,
         clip: InputClip,
         evidence: Evidence,
         guide: str,
+        held: Event,
         comparison: Path | None = None,
     ) -> Attempt:
-        directory = evidence.path.parent / stage
+        directory = clip_dir / stage
         directory.mkdir(exist_ok=True)
         schema = Adjudication if stage == "adjudication" else Review
         schema_path = directory / "schema.json"
@@ -137,26 +149,97 @@ class Campaign:
             prompt += f"{comparison_input}\n"
             context += (comparison_input,)
         attempts = sorted(path for path in directory.glob("attempt-*") if path.is_dir())
-        try:
-            if attempts:
-                return _read_attempt(
-                    attempts[-1], stage, clip, schema_path, context=context
+        number = len(attempts)
+        explicit = self.retry_reason if attempts else None
+        fresh = not attempts
+        if fresh:
+            number = 1
+        while True:
+            run = directory / f"attempt-{number:04d}"
+            try:
+                if fresh:
+                    if held.is_set():
+                        raise CampaignHeld(
+                            "campaign held before starting another attempt"
+                        )
+                    _stage_state(run, "running", {"attempt": run.name})
+                    self._invoke(run, prompt, schema_path, evidence.path)
+                result = _read_attempt(
+                    run,
+                    stage,
+                    clip,
+                    schema_path,
+                    context=context,
+                    prompt=prompt if fresh else None,
                 )
-        except (ValueError, OSError, KeyError) as exc:
-            if not self.retry_reason:
-                raise ValueError(
-                    f"{stage} attempt failed for {clip.clip_id}: {exc}"
-                ) from exc
+            except CampaignHeld:
+                raise
+            except (ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
+                stats = _attempt_stats(run)
+                raw = (
+                    read_json(run / "result.json")
+                    if (run / "result.json").is_file()
+                    else {}
+                )
+                systemic = account_failure(raw) or raw.get("turn_end_reason") in {
+                    "capacity_blocked",
+                    "startup_failed",
+                }
+                if systemic and (fresh or not explicit):
+                    held.set()
+                    _stage_state(run, "held", {**stats, "error": str(exc)})
+                    raise CampaignHeld(
+                        f"{stage} account or host failure for {clip.clip_id}: {exc}"
+                    ) from exc
+                automatic = transient_failure(raw) and number <= self.retry.retries
+                if not (explicit or automatic):
+                    _stage_state(run, "failed", {**stats, "error": str(exc)})
+                    raise ValueError(
+                        f"{stage} attempt failed for {clip.clip_id}: {exc}"
+                    ) from exc
+                retry = self._schedule_retry(
+                    run, number, stats, str(exc), explicit, automatic
+                )
+                sleep(max(0.0, retry["not_before"] - time.time()))
+                number += 1
+                explicit = None
+                fresh = True
+                continue
+            _stage_state(run, "completed", _attempt_stats(run))
+            return result
 
-        run = directory / f"attempt-{len(attempts) + 1:04d}"
-        if attempts:
-            _freeze(
-                directory / f"{run.name}-retry.json",
-                {
-                    "prior_attempt": attempts[-1].name,
-                    "reason": self.retry_reason,
-                },
-            )
+    def _schedule_retry(
+        self,
+        run: Path,
+        number: int,
+        stats: dict[str, Any],
+        error: str,
+        reason: str | None,
+        automatic: bool,
+    ) -> dict[str, Any]:
+        path = run.parent / f"attempt-{number + 1:04d}-retry.json"
+        if path.exists():
+            receipt: dict[str, Any] = read_json(path)
+            if receipt["prior_attempt"] != run.name:
+                raise ValueError(f"retry receipt refers to another attempt: {path}")
+        else:
+            delay = self.retry.delay(number) if automatic else 0.0
+            receipt = {
+                "prior_attempt": run.name,
+                "reason": reason or str(stats["exit_reason"]),
+                "error": error,
+                "automatic": automatic,
+                "delay_seconds": delay,
+                "not_before": time.time() + delay,
+            }
+            _freeze(path, receipt)
+        _stage_state(run, "backoff", {**stats, "retry": receipt})
+        return receipt
+
+    def _invoke(
+        self, run: Path, prompt: str, schema_path: Path, evidence: Path
+    ) -> None:
+        started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix="web-event-review-") as temporary:
             # An empty repo keeps unrelated project instructions and reviews out of
             # the worker's working directory while satisfying Codex's repo check.
@@ -172,7 +255,7 @@ class Campaign:
                     "--cwd",
                     str(scratch),
                     "--read-dir",
-                    str(evidence.path),
+                    str(evidence),
                     "--prompt-file",
                     "-",
                     "--json-schema",
@@ -187,28 +270,37 @@ class Campaign:
                 check=False,
                 capture_output=True,
             )
-        if completed.returncode and not (run / "result.json").is_file():
-            # A launch refusal before runner registration is still a paid-attempt candidate.
+        if not (run / "result.json").is_file():
             run.mkdir(exist_ok=True)
             write_json_atomic(
                 run / "launch_failure.json",
                 {
                     "exit_code": completed.returncode,
                     "error": completed.stderr.strip()[-2000:],
+                    "wall_seconds": time.monotonic() - started,
                 },
             )
-        return _read_attempt(
-            run, stage, clip, schema_path, context=context, prompt=prompt
-        )
 
     def _clip(
-        self, clip: InputClip, store: BallFrameStore, guide: str
+        self, clip: InputClip, store: BallFrameStore, guide: str, held: Event
     ) -> dict[str, object]:
+        if held.is_set():
+            raise CampaignHeld("campaign held before processing clip")
         directory = self.output / "clips" / clip.clip_id
         directory.mkdir(parents=True, exist_ok=True)
-        evidence = self._evidence(clip, store, directory / "evidence")
-        primary = self._attempt("primary", clip, evidence, guide)
-        audit = self._attempt("audit", clip, evidence, guide)
+        evidence_path = directory / "evidence"
+        if self.evidence_cache is not None:
+            evidence_path = self.evidence_cache / clip.clip_id
+        evidence = self._evidence(clip, store, evidence_path)
+        receipt = evidence.path / "receipt.json"
+        if self.evidence_cache is not None:
+            local_receipt = directory / "evidence-location.json"
+            _freeze(
+                local_receipt, {"path": str(receipt), "sha256": sha256_file(receipt)}
+            )
+            receipt = local_receipt
+        primary = self._attempt(directory, "primary", clip, evidence, guide, held)
+        audit = self._attempt(directory, "audit", clip, evidence, guide, held)
         if primary.session == audit.session:
             raise ValueError(f"primary and audit share a session: {clip.clip_id}")
         agreement = compare_reviews(primary.review, audit.review, timestamps(clip))
@@ -224,7 +316,7 @@ class Campaign:
                 },
             )
             adjudication = self._attempt(
-                "adjudication", clip, evidence, guide, comparison
+                directory, "adjudication", clip, evidence, guide, held, comparison
             )
             if adjudication.session in (primary.session, audit.session):
                 raise ValueError(
@@ -250,7 +342,7 @@ class Campaign:
             "youtube_id": clip.youtube_id,
             "channel": clip.channel.name,
             "split": labels.split,
-            "evidence": _reference(self.output, evidence.path / "receipt.json"),
+            "evidence": _reference(self.output, receipt),
             "primary": _reference(self.output, primary.run_path / "final.md"),
             "audit": _reference(self.output, audit.run_path / "final.md"),
             "agreement": agreement,
@@ -294,10 +386,11 @@ class Campaign:
         if not path.exists():
             _freeze(path, proposed)
             return None
-        initial = read_json(path)
+        loaded = read_json(path)
+        initial = {"evidence_cache": None, **loaded}
         if initial == proposed:
             return None
-        mutable = {"code_sha256", "timeout_seconds", "workers"}
+        mutable = {"code_sha256", "timeout_seconds", "workers", "retry"}
         if {key: initial[key] for key in initial.keys() - mutable} != {
             key: proposed[key] for key in proposed.keys() - mutable
         }:
@@ -329,12 +422,22 @@ class Campaign:
     ) -> dict[str, object]:
         guide = guide_text(self.repo)
         started = time.monotonic()
+        inventory_hash = sha256_file(inventory)
+        if self.evidence_cache is not None:
+            self.evidence_cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+            _freeze(
+                self.evidence_cache / "campaign.json",
+                {
+                    "output": str(self.output),
+                    "inventory_sha256": inventory_hash,
+                },
+            )
         revision = self._execution_revision(
             {
                 "schema": "web_event_campaign.v1",
                 "version": self.version,
                 "clip_ids": [clip.clip_id for clip in clips],
-                "inventory_sha256": sha256_file(inventory),
+                "inventory_sha256": inventory_hash,
                 "guide_version": GUIDE_VERSION,
                 "guide_sha256": sha256(guide.encode()).hexdigest(),
                 "label_schema_sha256": sha256(
@@ -349,6 +452,10 @@ class Campaign:
                 },
                 "timeout_seconds": self.timeout,
                 "workers": self.workers,
+                "retry": json_value(self.retry),
+                "evidence_cache": str(self.evidence_cache)
+                if self.evidence_cache is not None
+                else None,
             },
         )
         _freeze(
@@ -357,9 +464,11 @@ class Campaign:
         )
         results = []
         failures = {}
+        held = Event()
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
             futures = {
-                pool.submit(self._clip, clip, store, guide): clip for clip in clips
+                pool.submit(self._clip, clip, store, guide, held): clip
+                for clip in clips
             }
             for future in as_completed(futures):
                 clip = futures[future]
@@ -492,6 +601,8 @@ def _read_attempt(
 def _attempt_stats(path: Path) -> dict[str, Any]:
     result = path / "result.json"
     run = read_json(result) if result.exists() else {}
+    refusal_path = path / "launch_failure.json"
+    refusal = read_json(refusal_path) if refusal_path.is_file() else {}
     runtime = run.get("runtime", {})
     started, finished = run.get("started_at"), run.get("finished_at")
     return {
@@ -500,16 +611,29 @@ def _attempt_stats(path: Path) -> dict[str, Any]:
         "attempt": path.name,
         "result": run.get("result", "launch_incomplete"),
         "exit_reason": run.get("turn_end_reason"),
+        "error": run.get("error", refusal.get("error")),
         "agent_spawned": run.get("agent_spawned"),
         "session_id": runtime.get("session_id"),
         "model": run.get("contract", {}).get("settings", {}).get("selected"),
         "wall_seconds": (
             finished - started
             if isinstance(started, (int, float)) and isinstance(finished, (int, float))
-            else None
+            else refusal.get("wall_seconds")
         ),
         "usage": runtime.get("usage", {}).get("value"),
     }
+
+
+def _stage_state(run: Path, state: str, stats: dict[str, Any]) -> None:
+    record = {
+        **stats,
+        "clip_id": run.parent.parent.name,
+        "stage": run.parent.name,
+        "state": state,
+        "updated_at": time.time(),
+    }
+    write_json_atomic(run.parent / "state.json", record)
+    print("web_event_stage " + json.dumps(record, ensure_ascii=False), flush=True)
 
 
 def _report(
