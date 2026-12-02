@@ -14,12 +14,23 @@ from board.safety import public
 from board.storage import directory
 from herdr_labels.coordination import owner_token
 from lib.identity import PARENT_ENGINES, session_identity
+from parent import notification_owners
 from parent.policy import digest
+from parent.state import Store as ParentStore
 
 from .github import positive_int
 from .watch_store import WatchStore
 
 SEND_KEY_VERSION = 2
+RECEIPT_STATES = {
+    "awaiting_hook",
+    "notification_uncertain",
+    "owner_changed",
+    "pending",
+    "receiver_not_accepting",
+    "receiver_paused",
+    "route_unavailable",
+}
 
 
 def _candidate_matches(
@@ -246,6 +257,9 @@ def notify(
     for target in resolved.get("targets") or []:
         if _awaiting_owner(target) or not target["retryable"]:
             continue
+        receipt = _receipt_key(notice, target)
+        if receipt is not None and store.get("agy_receipt", receipt) is not None:
+            continue
         # If the process stops in the send boundary it cannot prove non-delivery.
         target.update(
             state="notification_uncertain",
@@ -260,10 +274,16 @@ def notify(
             store.put("notice", notice["id"], notice)
 
 
-def _receipt_key(notice: dict[str, Any], target: dict[str, Any]) -> str:
-    return str(
-        digest([notice["id"], target["parent"], target["owner"], target["generation"]])
-    )
+def _receipt_key(notice: dict[str, Any], target: dict[str, Any]) -> str | None:
+    try:
+        parent = positive_int(target.get("parent"))
+        generation = positive_int(target.get("generation"))
+    except ValueError:
+        return None
+    owner = target.get("owner")
+    if not isinstance(owner, str):
+        return None
+    return digest([notice["id"], parent, owner, generation])
 
 
 def associated_notices(
@@ -286,35 +306,51 @@ def delivery_view(store: WatchStore, notice: dict[str, Any]) -> dict[str, Any]:
             row["parent"] = positive_int(target.get("parent"))
         except ValueError:
             row["parent"] = None
-        if row["parent"] is not None and target["state"] == "awaiting_hook":
-            receipt = store.get("agy_receipt", _receipt_key(notice, target))
+        if (
+            target["state"] in RECEIPT_STATES
+            and (key := _receipt_key(notice, target)) is not None
+        ):
+            receipt = store.get("agy_receipt", key)
             if receipt is not None:
-                row.update(state="acknowledged", **receipt)
+                row.update(
+                    state="acknowledged", acknowledged_at=receipt["acknowledged_at"]
+                )
+                if "generation" in receipt:
+                    row["acknowledged_generation"] = receipt["generation"]
         targets.append(row)
     return {**delivery, "targets": targets}
 
 
-def _agy_targets(
+def _pending_targets(
     store: WatchStore,
+    parents: ParentStore,
     repo: str,
     notice: dict[str, Any],
-    owners: Mapping[str, Any],
+    assignments: Mapping[str, Any],
     identity: str,
-) -> list[tuple[int, str]]:
+    parent: int | None,
+) -> list[tuple[int, int, str]]:
     keys = []
     for target in notice.get("delivery", {}).get("targets", []):
-        if target["state"] != "awaiting_hook":
+        receipt = _receipt_key(notice, target)
+        if target["state"] not in RECEIPT_STATES or receipt is None:
             continue
-        row = owners.get(f"{repo}#{target['parent']}", {})
-        if (
-            row.get("status") == "active"
-            and row.get("session") == identity
-            and owner_token(identity) == target["owner"]
-            and row.get("generation") == target["generation"]
+        target_parent = positive_int(target["parent"])
+        if parent is not None and target_parent != parent:
+            continue
+        key = f"{repo}#{target_parent}"
+        row = assignments.get(key, {})
+        if row.get("status") != "active" or row.get("session") != identity:
+            continue
+        generation = row["generation"]
+        if target["generation"] == generation and target["state"] != "awaiting_hook":
+            continue
+        if not notification_owners.matches(
+            notification_owners.sources(parents.parents[key]), target
         ):
-            key = _receipt_key(notice, target)
-            if store.get("agy_receipt", key) is None:
-                keys.append((target["parent"], key))
+            continue
+        if store.get("agy_receipt", receipt) is None:
+            keys.append((target_parent, generation, receipt))
     return keys
 
 
@@ -326,72 +362,104 @@ def acknowledge(
     parent: int | None = None,
 ) -> dict[str, Any]:
     identity = session_identity(env)
-    if not identity.startswith("agy:"):
-        raise ValueError(
-            "main CI hook acknowledgement requires the assigned agy session"
-        )
     if parent is not None:
         parent = positive_int(parent)
-    with ownership_fence(env), store.db:
+    parents = registry_store(env)
+    with ownership_fence(env), parents.snapshot(), store.db:
         store.db.execute("BEGIN IMMEDIATE")
         repo = store.config()["repository"].casefold()
-        owners = registry(env)
+        owners = parents.ownership_index()
         notices = store.rows("notice")
         for incident in store.rows("incident").values():
             ids = incident.get("notice_ids", [])
             if identifier != incident["id"] and identifier not in ids:
                 continue
             targets = [
-                (target_parent, key)
+                target
                 for notice in associated_notices(incident, notices)
-                for target_parent, key in _agy_targets(
-                    store, repo, notice, owners, identity
+                for target in _pending_targets(
+                    store, parents, repo, notice, owners, identity, parent
                 )
-                if parent is None or parent == target_parent
             ]
-            if len({target_parent for target_parent, _ in targets}) > 1:
+            if len({target_parent for target_parent, _, _ in targets}) > 1:
                 raise ValueError(
                     "multiple parents have unacknowledged notices; specify --parent"
                 )
             if targets:
-                receipt = {"acknowledged_at": datetime.now(UTC).isoformat()}
-                for _, key in targets:
-                    store.put("agy_receipt", key, receipt)
+                at = datetime.now(UTC).isoformat()
+                # Preserve the original key for watchers pinned before handoff.
+                for _, generation, key in targets:
+                    store.put(
+                        "agy_receipt",
+                        key,
+                        {"acknowledged_at": at, "generation": generation},
+                    )
                 return {"id": incident["id"], "acknowledged": len(targets)}
             break
     raise ValueError("no unacknowledged main CI notice for this assignment")
 
 
-def agy_notice(env: Mapping[str, str], identity: str) -> str:
-    """Present a pinned broadcast or assignment on the existing Agy hook."""
+def _pending_incidents(
+    env: Mapping[str, str],
+    identity: str,
+    *,
+    repo: str | None = None,
+    parent: int | None = None,
+) -> list[tuple[dict[str, Any], str, int, int]]:
     state_dir = directory(env).with_name("ci-watch") / "main"
     if not (state_dir / "observations.sqlite3").is_file():
-        return ""
+        return []
+    parents = registry_store(env)
+    with closing(WatchStore(state_dir, readonly=True)) as store, parents.snapshot():
+        store.db.execute("BEGIN")
+        repository = store.config()["repository"].casefold()
+        if repo is not None and repo.casefold() != repository:
+            return []
+        owners = parents.ownership_index()
+        notices = store.rows("notice")
+        return [
+            (incident, repository, number, generation)
+            for incident in store.rows("incident").values()
+            for number, generation in sorted(
+                {
+                    (target_parent, generation)
+                    for notice in associated_notices(incident, notices)
+                    for target_parent, generation, _ in _pending_targets(
+                        store, parents, repository, notice, owners, identity, parent
+                    )
+                }
+            )
+        ]
+
+
+def status(
+    env: Mapping[str, str], identity: str, repo: str, parent: int
+) -> dict[str, Any]:
     try:
-        with closing(WatchStore(state_dir, readonly=True)) as store:
-            store.db.execute("BEGIN")
-            repo = store.config()["repository"].casefold()
-            owners = registry(env)
-            notices = store.rows("notice")
-            pending = [
-                (incident, parent)
-                for incident in store.rows("incident").values()
-                for parent in sorted(
-                    {
-                        parent
-                        for notice in associated_notices(incident, notices)
-                        for parent, _ in _agy_targets(
-                            store, repo, notice, owners, identity
-                        )
-                    }
-                )
-            ]
-    except (OSError, ValueError, sqlite3.Error):
+        pending = [
+            {"id": incident["id"], "parent": parent, "generation": generation}
+            for incident, _, _, generation in _pending_incidents(
+                env, identity, repo=repo, parent=parent
+            )
+        ]
+        if pending:
+            public(pending, registry(env), env)
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+        return {"main_ci_error": "main_ci_state_unavailable"}
+    return {"main_ci_pending": pending} if pending else {}
+
+
+def hook_notice(env: Mapping[str, str], identity: str) -> str:
+    """Present notices still awaiting this session's receipt."""
+    try:
+        pending = _pending_incidents(env, identity)
+    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
         return "[main-ci] 監視状態を読み取れません。tl ci-watch main-status で確認。"
     if not pending:
         return ""
     lines = [f"main CI 未受領 {len(pending)}件"]
-    for incident, parent in pending:
+    owners = registry(env)
+    for incident, repo, parent, _ in pending:
         summary = _summary(repo, incident, f"[main-ci:{incident['id']}]", parent)
         public(summary, owners, env)
         lines.append(

@@ -100,6 +100,8 @@ def start_fresh_assignment(
     owner_mode: OwnerMode,
 ) -> dict[str, Any]:
     """Start a new owner generation while retaining prior work and ended jobs."""
+    from .notification_owners import FIELD
+
     row = {
         **previous,
         "session": session,
@@ -117,6 +119,7 @@ def start_fresh_assignment(
         "handoff_note_sha256",
         "handoff_recovery",
         "handoff_display_predecessor",
+        FIELD,
     ):
         row.pop(field, None)
     dispatch = row.pop("dispatch", None)

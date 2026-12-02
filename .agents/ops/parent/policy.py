@@ -253,12 +253,22 @@ def legacy_review_state(
     return None
 
 
-def registration(records: Mapping[str, Any], key: str, session: str) -> None:
+def assignment_capacity(
+    records: Mapping[str, Any], key: str, session: str, *, allow_multiple: bool
+) -> None:
+    if allow_multiple:
+        return
     for other_key, row in records.items():
         if row["session"] == session and row["status"] in ACTIVE and other_key != key:
             raise ValueError(
                 f"既に担当中: {other_key} ({row['status']})。解除または引継ぎが必要です"
             )
+
+
+def registration(
+    records: Mapping[str, Any], key: str, session: str, *, allow_multiple: bool
+) -> None:
+    assignment_capacity(records, key, session, allow_multiple=allow_multiple)
     row = records.get(key)
     if row and row["status"] in ACTIVE:
         if row["session"] != session or row["status"] != "active":

@@ -24,6 +24,9 @@ from tests.e2e.agents_ops.test_board_doorbell import (
 from tests.e2e.agents_ops.test_board_messages import board as board
 from tests.e2e.agents_ops.test_board_messages import labels as labels
 from tests.e2e.agents_ops.test_board_messages import world as world
+from tests.e2e.agents_ops.test_manual_worker_runs import store as parent_store
+from tests.e2e.agents_ops.test_parent_session import ParentEnv
+from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.agy_tui import OTHER, ROOT, foreground
 from tests.support.agents_ops.locks import available
 
@@ -310,6 +313,118 @@ def test_departed_parent_does_not_contribute_to_the_shared_display_and_hook(
         context = bells.modules.display.context(recipient)
         assert "--parent 8 merge-status" in context and "#802" in context
         assert "#801" not in context
+
+
+def test_handoff_inherits_pending_review_and_worker_receipts(
+    parent_env: ParentEnv,
+) -> None:
+    p = parent_env
+    registry = parent_store(p)
+    p.cli("register")
+    p.migrate_board()
+    p.cli("register", parent="2")
+    remote = p.state()
+    remote["issues"]["3"] = {**remote["issues"]["2"], "id": 10003, "number": 3}
+    p.save(remote)
+    receiver = {"CLAUDE_CODE_SESSION_ID": "private-receiving-session"}
+    p.cli("register", parent="3", extra=receiver)
+
+    progression = importlib.import_module("lib.ops_review.progression")
+    notify = importlib.import_module("lib.ops_review.progression_notify")
+    workers = importlib.import_module("parent.worker_notifications")
+    identifier = "parent-1-" + "a" * 32
+    path = registry.directory / "progressions" / identifier / "state.json"
+    with registry.locked():
+        row = registry.parents["o/r#1"]
+        state = progression.new_state(
+            {
+                "schema_version": 4,
+                "review_run_id": identifier,
+                "repo": "o/r",
+                "parent_issue": 1,
+                "prs": [{"number": 11, "head_sha": "a" * 40, "issues": []}],
+            },
+            owner=row["session"],
+            generation=row["generation"],
+        )
+        state["status"] = "parent_wait"
+        state["targets"]["11"]["stage"] = "parent_wait"
+        for serial in (1, 2, 3, 4):
+            event: dict[str, Any] = {
+                "id": serial,
+                "kind": "parent_wait",
+                "pr": 11,
+                "reason": "ci_timeout",
+                "changes": {},
+                "delivered": serial != 4,
+            }
+            state["events"].append(event)
+            if serial != 4:
+                row.setdefault("progression_notifications", {})[
+                    f"{identifier}:{serial}"
+                ] = (
+                    dict(event)
+                    if serial == 2
+                    else notify.record(state, event, float(serial))
+                )
+        row["post_merge_confirmations"] = [identifier]
+        state["notification_acknowledgements"] = {"11": 1}
+        path.parent.mkdir(parents=True)
+        progression.save(path, state)
+        for child in (101, 102):
+            receipt = workers.record(
+                row,
+                {
+                    "id": f"followup-{child}",
+                    "delegation_id": f"delegation-{child}",
+                    "run_dir": str(p.root / str(child)),
+                    "owner": row["session"],
+                    "generation": row["generation"],
+                    "state": "done",
+                    "reason": None,
+                },
+                child,
+                "primary",
+            )
+            assert receipt is not None
+            receipt["acknowledged"] = child == 101
+        registry.save()
+    receipt_id = receipt["id"]
+    note = p.note("未対応を次の担当へ渡す。")
+    p.cli("handoff", "--note-file", note)
+    assert "progression_notifications" not in json.loads(p.cli("status").stdout)
+
+    def check_status() -> None:
+        result = p.cli("status", extra=receiver)
+        assert receiver["CLAUDE_CODE_SESSION_ID"] not in result.stdout
+        assert str(p.root) not in result.stdout
+        value = json.loads(result.stdout)
+        assert {n["event_id"] for n in value["progression_notifications"]} == {2, 3, 4}
+        assert {n["generation"] for n in value["progression_notifications"]} == {2}
+        assert value["worker_results"]["count"] == 1
+        assert value["worker_results"]["pending"][0]["id"] == receipt_id
+
+    for _ in range(2):
+        p.cli("handoff", "--accept", "--note-file", note, extra=receiver, summary=None)
+        check_status()
+    with registry.locked():
+        # The previous generation recorded only the display predecessor.
+        row = registry.parents["o/r#1"]
+        del row["notification_owners"]
+        registry.save()
+    check_status()
+    display = importlib.import_module("board.display")
+    outgoing = display.context(p.env)
+    incoming = display.context({**p.env, **receiver})
+    assert "--parent 1" not in outgoing
+    assert "--parent 1 merge-status" in incoming and "#102" in incoming
+    p.cli("ack-worker-result", "--id", receipt_id, ok=False)
+    p.cli("ack-worker-result", "--id", receipt_id, parent="3", extra=receiver, ok=False)
+    ack = json.loads(
+        p.cli("ack-worker-result", "--id", receipt_id, extra=receiver).stdout
+    )
+    assert ack["acknowledged"] and ack["generation"] == 2
+    assert "#102" not in display.context({**p.env, **receiver})
 
 
 def test_handled_dispatcher_parent_uses_manual_route_in_both_controller_formats(

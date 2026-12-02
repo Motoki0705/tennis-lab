@@ -12,6 +12,7 @@ from herdr_labels.coordination import owner_token
 from lib.identity import PARENT_ENGINES
 from lib.ops_review.progression import read
 from lib.review_settings import run_id
+from parent import notification_owners
 from parent.policy import digest, number
 from parent.session_records import dispatcher_owned
 from parent.state import Store
@@ -126,6 +127,34 @@ def _resolved(notice: dict[str, Any], state: dict[str, Any]) -> bool:
     return False
 
 
+def _notice_state(
+    store: Store, states: dict[str, dict[str, Any]], identifier: str
+) -> dict[str, Any]:
+    if identifier not in states:
+        try:
+            states[identifier] = read(
+                store.directory / "progressions" / run_id(identifier) / "state.json"
+            )
+        except (OSError, ValueError):
+            raise ValueError("progression notification state is unavailable") from None
+    return states[identifier]
+
+
+def _matches_run(
+    state: dict[str, Any],
+    identifier: str,
+    repo: str,
+    parent: int,
+    owners: Mapping[str, str],
+) -> bool:
+    return bool(
+        state["id"] == identifier
+        and state["request"]["repo"].casefold() == repo
+        and state["request"]["parent_issue"] == parent
+        and owners.get(str(state["generation"])) == owner_token(state["owner"])
+    )
+
+
 def notifications(
     store: Store, key: str, row: dict[str, Any], *, state: dict[str, Any] | None = None
 ) -> list[dict[str, Any]]:
@@ -133,10 +162,11 @@ def notifications(
     if row.get("status") != "active" or dispatcher_owned(row):
         return []
     repo, parent = reference(key)
-    owner, generation = owner_token(row["session"]), row["generation"]
+    owners = notification_owners.sources(row)
     states = {} if state is None else {state["id"]: state}
-    result = []
-    for token, saved in row.get("progression_notifications", {}).items():
+    receipts = row.get("progression_notifications", {})
+    matched = []
+    for token, saved in receipts.items():
         legacy = "id" in saved and "owner" not in saved
         if legacy:
             identifier, _, serial = token.rpartition(":")
@@ -144,33 +174,19 @@ def notifications(
             if serial != str(event_id) or saved["kind"] not in KINDS:
                 continue
         else:
-            if (
-                saved.get("owner") != owner
-                or saved.get("generation") != generation
-                or (saved.get("repo"), saved.get("parent_issue")) != (repo, parent)
-            ):
+            if not notification_owners.matches(owners, saved) or (
+                saved.get("repo"),
+                saved.get("parent_issue"),
+            ) != (repo, parent):
                 continue
             identifier, event_id = saved["progression_id"], saved["event_id"]
+            if token != f"{identifier}:{event_id}":
+                continue
         identifier = run_id(identifier)
         if state is not None and identifier != state["id"]:
             continue
-        if identifier not in states:
-            try:
-                states[identifier] = read(
-                    store.directory / "progressions" / run_id(identifier) / "state.json"
-                )
-            except (OSError, ValueError):
-                raise ValueError(
-                    "progression notification state is unavailable"
-                ) from None
-        current = states[identifier]
-        if (
-            current["id"] != identifier
-            or current["owner"] != row["session"]
-            or current["generation"] != generation
-            or current["request"]["repo"].casefold() != repo
-            or current["request"]["parent_issue"] != parent
-        ):
+        current = _notice_state(store, states, identifier)
+        if not _matches_run(current, identifier, repo, parent, owners):
             continue
         events = current["events"]
         if not 1 <= event_id <= len(events):
@@ -183,17 +199,43 @@ def notifications(
         ):
             continue
         if legacy:
-            # A pinned controller can still use the dispatcher event format
-            # after a manual handoff. Only the matching run proves its owner.
+            # Legacy dispatcher receipts only contain the event. The matched
+            # progression state proves the source assignment.
             notice = record(current, event, None)
             notice["delivery"] = delivery(
                 "legacy_controller_event", notice["delivery"]["engine"], None
             )
         else:
             notice = saved
-        result.append({**notice, "acknowledged": _resolved(notice, current)})
+        matched.append((notice, current))
+    if len(owners) > 1:
+        from .merge_gate_impl import progression_ids
+
+        # A pinned controller can commit the event and lose ownership before
+        # inserting its notification. The linked run remains the event source.
+        for identifier in dict.fromkeys(progression_ids(row)):
+            if state is not None and identifier != state["id"]:
+                continue
+            current = _notice_state(store, states, identifier)
+            if not _matches_run(current, identifier, repo, parent, owners):
+                continue
+            for event in current["events"]:
+                if (
+                    event["kind"] in KINDS
+                    and f"{identifier}:{event['id']}" not in receipts
+                ):
+                    notice = record(current, event, None)
+                    if not _resolved(notice, current):
+                        matched.append((notice, current))
     return sorted(
-        result,
+        (
+            {
+                **{field: value for field, value in notice.items() if field != "owner"},
+                "generation": row["generation"],
+                "acknowledged": _resolved(notice, current),
+            }
+            for notice, current in matched
+        ),
         key=lambda item: (
             item["created_at"] or 0,
             item["progression_id"],

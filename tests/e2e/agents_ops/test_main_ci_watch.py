@@ -294,7 +294,7 @@ def test_main_watch_notifies_on_first_parent_candidates_within_five_minutes(
     watch: Watch,
     assigned: bool,
 ) -> None:
-    agy_notice = importlib.import_module("ci_watch.notify").agy_notice
+    hook_notice = importlib.import_module("ci_watch.notify").hook_notice
 
     watch.owners(agy=True)
     watch.run(1)
@@ -333,7 +333,7 @@ def test_main_watch_notifies_on_first_parent_candidates_within_five_minutes(
         and "#102, #103" in bell.bell
         for bell in watch.bells
     )
-    assert bool(agy_notice(watch.ci.env, "agy:fake-owner-agy")) is not assigned
+    assert bool(hook_notice(watch.ci.env, "agy:fake-owner-agy")) is not assigned
     assert not any(
         "/320/" in endpoint or sha(90) in endpoint for endpoint, _ in watch.requests
     )
@@ -708,17 +708,88 @@ def test_main_watch_agy_lists_and_acknowledges_each_pinned_notice(
     watch.run(3)
     watch.artifact(3, {NODE: "passed", other: "skipped"})
     watch.poll()
-    received = notify.agy_notice(watch.ci.env, identity)
+    received = notify.hook_notice(watch.ci.env, identity)
     assert NODE in received and other in received and "回復記録あり" in received
     assert received.count("[main-ci:") == 2
     status = watch.status()
     recovered = next(row["id"] for row in status["incidents"] if row["recovery"])
     assert watch.command("main-ack", "--incident", recovered)["acknowledged"] == 1
-    assert NODE not in notify.agy_notice(watch.ci.env, identity)
-    assert other in notify.agy_notice(watch.ci.env, identity)
+    assert NODE not in notify.hook_notice(watch.ci.env, identity)
+    assert other in notify.hook_notice(watch.ci.env, identity)
     assert len(watch.status()["pending_delivery"]) == 1
     watch.owners(agy=True, agy_generation=2)
-    assert notify.agy_notice(watch.ci.env, identity) == ""
+    assert notify.hook_notice(watch.ci.env, identity) == ""
+
+
+def test_handoff_preserves_only_the_target_parents_pending_main_ci_receipt(
+    watch: Watch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    notify = importlib.import_module("ci_watch.notify")
+    ownership = importlib.import_module("parent.notification_owners")
+    state = importlib.import_module("parent.state")
+    outgoing, incoming = "agy:fake-owner-agy", "codex:fake-owner-two"
+    registry = state.Store(watch.owners(agy=True).parent)
+    storage = importlib.import_module("board.storage")
+    with registry.ownership(), registry.locked():
+        storage.Store(storage.directory(watch.ci.env)).migrate_sessions(
+            registry.ownership_index()
+        )
+        for parent in (10, 40):
+            row = registry.parents[f"o/r#{parent}"]
+            row["session"] = outgoing
+            state.confirm_owner_mode(row, "manual")
+        state.confirm_owner_mode(registry.parents["o/r#20"], "manual")
+        registry.save()
+    watch.run(1)
+    watch.run(2, "failure")
+    (incident,) = watch.poll(start=True)["opened"]
+    assert [bell.parent for bell in watch.bells] == [20]
+    assert all(
+        f"担当親 #{n}" in notify.hook_notice(watch.ci.env, outgoing) for n in (10, 40)
+    )
+    with registry.ownership(), registry.locked():
+        row = registry.parents["o/r#40"]
+        saved = registry.parents["o/r#10"].copy()
+        ownership.transfer(row, incoming, 2)
+        row.update(session=incoming, generation=2, assignment_origin="handoff")
+        state.set_assignment_status(row, "active", mode="manual")
+        registry.save()
+
+    assert notify.status(watch.ci.env, incoming, "o/r", 20) == {}
+    assert notify.status(watch.ci.env, incoming, "o/r", 40) == {
+        "main_ci_pending": [{"id": incident, "parent": 40, "generation": 2}]
+    }
+    assert notify.status(watch.ci.env, outgoing, "o/r", 40) == {}
+    context = notify.hook_notice(watch.ci.env, incoming)
+    assert "担当親 #40" in context and "担当親 #10" not in context
+    assert (
+        incoming.partition(":")[2] not in context
+        and str(registry.directory) not in context
+    )
+
+    monkeypatch.setattr(notify, "session_identity", lambda _env: outgoing)
+    with (
+        closing(notify.WatchStore(watch.ci.local / "main")) as outbox,
+        pytest.raises(ValueError, match="no unacknowledged"),
+    ):
+        notify.acknowledge(watch.ci.env, outbox, incident, parent=40)
+    monkeypatch.setattr(notify, "session_identity", lambda _env: incoming)
+    assert (
+        watch.command("main-ack", "--incident", incident, "--parent", "40")[
+            "acknowledged"
+        ]
+        == 1
+    )
+    assert notify.hook_notice(watch.ci.env, incoming) == ""
+    assert "担当親 #10" in notify.hook_notice(watch.ci.env, outgoing)
+    result = watch.status("--incident", incident)
+    targets = {r["parent"]: r for r in result["incidents"][0]["delivery"]["targets"]}
+    assert (
+        targets[40]["state"] == "acknowledged"
+        and targets[40]["acknowledged_generation"] == 2
+    )
+    assert targets[10]["state"] == "awaiting_hook" and len(watch.bells) == 1
+    assert registry.read_record("o/r#10") == saved
 
 
 @pytest.mark.parametrize(
@@ -987,7 +1058,7 @@ def test_main_watch_resumes_notices_saved_before_shared_delivery(
     assert all(identity not in payload for identity in owners.values())
     notify = importlib.import_module("ci_watch.notify")
     monkeypatch.setattr(notify, "session_identity", lambda env: owners[40])
-    assert identifier in notify.agy_notice(watch.ci.env, owners[40])
+    assert identifier in notify.hook_notice(watch.ci.env, owners[40])
     assert watch.command("main-ack", "--incident", identifier)["acknowledged"] == 1
     assert watch.poll()["pending_delivery"] == []
     assert len(watch.bells) == 2
@@ -1035,7 +1106,7 @@ def test_main_ci_targets_same_session_parents_independently(
     else:
         notify = importlib.import_module("ci_watch.notify")
         monkeypatch.setattr(notify, "session_identity", lambda _env: identity)
-        context = notify.agy_notice(watch.ci.env, identity)
+        context = notify.hook_notice(watch.ci.env, identity)
         assert "担当親 #10" in context and "担当親 #40" in context
         assert identity.partition(":")[2] not in context
         with closing(notify.WatchStore(watch.ci.local / "main")) as store:
@@ -1048,7 +1119,7 @@ def test_main_ci_targets_same_session_parents_independently(
             ]
             == 1
         )
-        context = notify.agy_notice(watch.ci.env, identity)
+        context = notify.hook_notice(watch.ci.env, identity)
         assert "担当親 #10" not in context and "担当親 #40" in context
         (pending,) = watch.status()["pending_delivery"]
         assert pending["targets"] == [{"parent": 40, "state": "awaiting_hook"}]
