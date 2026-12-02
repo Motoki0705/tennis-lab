@@ -7,7 +7,7 @@
   "fork": {
     "url": "https://github.com/Motoki0705/Relightable3DGaussian",
     "branch": "tennis-lab-i2710",
-    "commit": "6e0ea156eb206065c9b8885d254c53ab7062f84f"
+    "commit": "f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f"
   },
   "components": [
     {
@@ -32,7 +32,7 @@
     }
   ],
   "build": {
-    "wheel_build_commit": "d4ac220d4b7fce20d617a5d82c736937e0096a68",
+    "wheel_build_commit": "f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f",
     "python": "3.11.15",
     "torch": "2.9.1+cu130",
     "torchvision": "0.24.1+cu130",
@@ -40,6 +40,15 @@
     "cxx": "13.3.0",
     "native_arch": "sm_120",
     "uv_lock_sha256": "104c4eadfd8dcfcf72bd03dc7839b9c11ada555dca0c98ad76552f10b48bf33a",
+    "wheel_sha256": {
+      "bvh_tracing": "771320d5145772018c0e4ed24909489932468df005254152c5bf6e3f6fd24740",
+      "r3dg_rasterization": "2836497d8ade6de6435e282b5aab86cdd7f6d457999447c4c62d5f33af55e38f",
+      "simple_knn": "1657ff4eb6dc01e10628116ca5ed0959e88a07bec6f3890cad748246c46be857"
+    }
+  },
+  "benchmark_wheel_build": {
+    "fork_commit": "6e0ea156eb206065c9b8885d254c53ab7062f84f",
+    "wheel_build_commit": "d4ac220d4b7fce20d617a5d82c736937e0096a68",
     "wheel_sha256": {
       "bvh_tracing": "a9126b40784018e1bb2900ac6d012866c4cb39b61dc30b3835137373f142b52d",
       "r3dg_rasterization": "3d00c559ca88ce795d22b9796aeda7ea6a3bf954f8370b64c64e3e6ddc5db859",

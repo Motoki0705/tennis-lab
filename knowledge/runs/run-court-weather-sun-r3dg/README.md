@@ -15,7 +15,7 @@ This run uses the frozen B00 inputs from the [scene and lighting run](../run-cou
 
 | Component | Upstream commit | Fork / branch / pinned commit | Licence and scope |
 |---|---|---|---|
-| R3DG | `a102f14c7e34b7bd5e421990e6f1593d39ebab83` | [Motoki0705/Relightable3DGaussian](https://github.com/Motoki0705/Relightable3DGaussian), `tennis-lab-i2710`, `6e0ea156eb206065c9b8885d254c53ab7062f84f` | [Inria/MPII Gaussian-Splatting License](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/LICENSE.md), non-commercial research. The changed files and exact pin are also in [vendor.json](vendor.json). |
+| R3DG | `a102f14c7e34b7bd5e421990e6f1593d39ebab83` | [Motoki0705/Relightable3DGaussian](https://github.com/Motoki0705/Relightable3DGaussian), `tennis-lab-i2710`, `f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f` | [Inria/MPII Gaussian-Splatting License](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/LICENSE.md), non-commercial research. The changed files and exact pin are also in [vendor.json](vendor.json). |
 | BVH | In-tree at the same upstream commit | Built from the pinned fork | [MIT](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/bvh/LICENCE). An explicit wheel supplies the extension. The opacity trace accepts an origin offset and a minimum ray distance. The AABB reduction declares its return type for CUDA 13 CCCL. |
 | Rasterizer and KNN | In-tree at the same upstream commit | Built from the pinned fork | The root Gaussian-Splatting License and the original Inria notices apply. GLM is bundled with [its own notices](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/r3dg-rasterization/third_party/glm/copying.txt). The Python rasterizer binding requires its built wheel. Its CUDA header includes `<cstdint>` for the fixed-width integer types. |
 
@@ -26,7 +26,7 @@ The isolated [uv environment](vendor-environment.toml) and [lock](uv-lock.toml) 
 ```bash
 run=knowledge/runs/run-court-weather-sun-r3dg
 vendor=outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/r3dg
-head=6e0ea156eb206065c9b8885d254c53ab7062f84f
+head=f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f
 mkdir -p "$vendor"
 git clone https://github.com/Motoki0705/Relightable3DGaussian.git "$vendor/source"
 git -C "$vendor/source" switch --detach "$head"
@@ -35,13 +35,13 @@ bash "$run/build_vendor.sh" "$vendor"
 
 The first build produced a KNN wheel, then CUDA 13 CCCL rejected the BVH AABB reduction because its extended device lambda had a deduced return type. The fork declares the existing `aabb_type` result for that lambda. The second build produced the BVH wheel. It exposed a missing `<cstdint>` include in the rasterizer header for `uintptr_t`, `uint32_t` and `uint64_t`. The next build uses the same locked environment and surviving objects.
 
-The rebuilt environment passed all three extension imports and the headless CLI help with GPU visibility disabled. Compiler versions were g++ 13.3.0 and nvcc 13.0.88. The isolated environment used 4.8 GiB and the three wheel archives used 9.1 MiB. The wheel build used fork commit `d4ac220d4b7fce20d617a5d82c736937e0096a68`. The later Python-only checkpoint fix preserves all three CUDA source trees.
+The rebuilt environment passed all three extension imports and the headless CLI help with GPU visibility disabled. Compiler versions were g++ 13.3.0 and nvcc 13.0.88. The isolated environment used 4.8 GiB and the three wheel archives used 9.1 MiB. The original wheel build used fork commit `d4ac220d4b7fce20d617a5d82c736937e0096a68`. The measurements before the BVH correction reused these archive hashes. The current wheel build used the pinned synchronization commit `f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f`, with all three imports and native `sm_120` verified again.
 
 | Artifact | SHA-256 | Native CUDA target |
 |---|---|---|
-| `bvh_tracing` wheel | `a9126b40784018e1bb2900ac6d012866c4cb39b61dc30b3835137373f142b52d` | `sm_120` |
-| `r3dg_rasterization` wheel | `3d00c559ca88ce795d22b9796aeda7ea6a3bf954f8370b64c64e3e6ddc5db859` | `sm_120` |
-| `simple_knn` wheel | `a303de1f2e8b0137d1c63b5392896d4deb021a65a2212a978b8c5941043f98fc` | `sm_120` |
+| `bvh_tracing` wheel | `771320d5145772018c0e4ed24909489932468df005254152c5bf6e3f6fd24740` | `sm_120` |
+| `r3dg_rasterization` wheel | `2836497d8ade6de6435e282b5aab86cdd7f6d457999447c4c62d5f33af55e38f` | `sm_120` |
+| `simple_knn` wheel | `1657ff4eb6dc01e10628116ca5ed0959e88a07bec6f3890cad748246c46be857` | `sm_120` |
 | `uv.lock` | `104c4eadfd8dcfcf72bd03dc7839b9c11ada555dca0c98ad76552f10b48bf33a` | |
 
 ## S2 method
@@ -108,7 +108,7 @@ Total queue occupancy through these jobs, including both failed launches, was 35
 
 The forecast multiplies steady p10/p50/p90 times by 30,000 geometry steps, 10,000 material steps and 1,024 warm edits. It adds one cold 64-ray bake and 32 cold diagnostic views covering all 12 sun angle pairs. The sensitivity estimate scales the per-Gaussian stages by 289,583/217,407. The limits are scenarios based on early geometry and four-view material and render timings. Late densification may move the actual cost and memory outside this range.
 
-Two cold bakes with the same geometry and recipe matched the 64 directions and weights byte for byte. The visibility arrays differed in 13,808 of 13,914,048 ray values, including 3,918 zero/nonzero changes. Warm-cache rendering reused the original values and matched exactly. The affected timings used fork `6e0ea156eb206065c9b8885d254c53ab7062f84f`. The BVH correction under verification adds release/acquire ordering when publishing child bounds, versions the cache key and prevents rendering a checkpoint with a different cache schema. Retain the old checkpoint and exact cache together for reproducibility.
+Two cold bakes with the same geometry and recipe matched the 64 directions and weights byte for byte. The visibility arrays differed in 13,808 of 13,914,048 ray values, including 3,918 zero/nonzero changes. Warm-cache rendering reused the original values and matched exactly. The affected timings used fork `6e0ea156eb206065c9b8885d254c53ab7062f84f`. The rebuilt BVH correction adds release/acquire ordering when publishing child bounds, versions the cache key and prevents rendering a checkpoint with a different cache schema. Retain the old checkpoint and exact cache together for reproducibility. The follow-up repeats the cold bake twice on the exact geometry-step-6 checkpoint from the smoke. Each bake uses its own empty cache directory and all four emitted cache files are compared by hash. The analytic fixture and four-capture B00 path run again using the new cache schema.
 
 If a revised allocation permits preparation, start with 2,000-step geometry segments and 300-step material segments, then adapt the segment length using the observed density and wall time. These sizes allow margin within the wrapper's 14-minute limit at the measured rates. Bake geometry visibility once. Reuse caches across views and irradiance levels. Start that preparation only if the measured estimate including all trials, the 32-view QA and 1,024 planned images fits S2's 1.5 GPU-hour share. Keep the 13 GiB total GPU limit. The run's current scope ends with 32-view QA and decision evidence. Production image generation belongs to the integration step.
 
