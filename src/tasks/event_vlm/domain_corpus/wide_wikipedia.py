@@ -5,11 +5,14 @@ from __future__ import annotations
 import argparse
 import bz2
 import gzip
+import os
 import re
+import tempfile
 from collections import defaultdict
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
+from hashlib import sha1, sha256
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -41,6 +44,7 @@ ARCHIVE_TYPES = (
 DUMP_DATES: dict[Language, str] = {"ja": "20261201", "en": "20261101"}
 _MAX_STREAM_BYTES = 4 * 1024**2
 _MAX_XML_BYTES = 32 * 1024**2
+_ARCHIVE_PART_BYTES = 32 * 1024**2
 
 
 class WikiUnavailable(ValueError):
@@ -76,11 +80,12 @@ def wiki_source(
 
 
 def _required(blob: Blob) -> Path:
-    if blob.payload is None:
+    payload: Path | None = blob.payload
+    if payload is None:
         raise WikiUnavailable(
             f"{blob.receipt['request']['url']}: {blob.receipt.get('reason', 'unavailable')}"
         )
-    return blob.payload
+    return payload
 
 
 def dump_files(
@@ -116,6 +121,87 @@ def dump_files(
                     name, entry["size"], checksum
                 )
     return files
+
+
+def read_dump_archive(
+    downloads: WideDownloads,
+    language: Language,
+    key: str,
+    file: DumpFile,
+    checked_at: datetime,
+) -> tuple[Path, str]:
+    if file.size <= _ARCHIVE_PART_BYTES:
+        blob = downloads.read(
+            wiki_source(language, file.name, key, checked_at), file.spec()
+        )
+        return _required(blob), str(blob.receipt["sha256"])
+
+    directory = downloads.root / "archives"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    if directory.is_symlink() or directory.stat().st_mode & 0o077:
+        raise ValueError("assembled archives must be owner-only")
+    output = directory / file.name
+    metadata = output.with_suffix(".json")
+    if metadata.exists():
+        saved = load_json(metadata)
+        if saved["file"] != asdict(file) or file_hash(output) != saved["sha256"]:
+            raise ValueError(f"assembled archive changed: {file.name}")
+        return output, str(saved["sha256"])
+
+    parts = []
+    archive_tag = None
+    for start in range(0, file.size, _ARCHIVE_PART_BYTES):
+        end = min(start + _ARCHIVE_PART_BYTES, file.size)
+        source = wiki_source(language, file.name, f"{key}-part-{start}", checked_at)
+        spec = BlobSpec(end - start, ARCHIVE_TYPES, file.size, byte_range=(start, end))
+        blob = downloads.read(source, spec)
+        payload = _required(blob)
+        tag = blob.receipt.get("etag")
+        if not tag or (archive_tag is not None and tag != archive_tag):
+            raise WikiUnavailable(f"archive validator changed: {file.name}")
+        archive_tag = tag
+        parts.append((source.id, payload, blob.receipt["sha256"]))
+
+    digest = sha256()
+    publisher_digest = sha1(usedforsecurity=False)
+    with exclusive_file(downloads.ledger / "acquisition.lock"):
+        _, stored = downloads.download_counts()
+        if stored + file.size > downloads.disk_limit:
+            raise SupplyLimit(f"disk budget reached before assembling {file.name}")
+        with tempfile.NamedTemporaryFile(dir=directory) as temporary:
+            for _, part, part_hash in parts:
+                part_digest = sha256()
+                with part.open("rb") as stream:
+                    while chunk := stream.read(1024**2):
+                        temporary.write(chunk)
+                        digest.update(chunk)
+                        part_digest.update(chunk)
+                        publisher_digest.update(chunk)
+                if part_digest.hexdigest() != part_hash:
+                    raise ValueError(f"archive part SHA-256 mismatch: {part.name}")
+            if temporary.tell() != file.size or (
+                file.sha1 is not None and publisher_digest.hexdigest() != file.sha1
+            ):
+                raise ValueError(f"assembled archive differs from release: {file.name}")
+            temporary.flush()
+            os.fsync(temporary.fileno())
+            try:
+                os.link(temporary.name, output)
+            except FileExistsError as error:
+                if file_hash(output) != digest.hexdigest():
+                    raise ValueError(
+                        f"assembled archive already exists: {file.name}"
+                    ) from error
+        write_json_atomic(
+            metadata,
+            {
+                "file": asdict(file),
+                "sha256": digest.hexdigest(),
+                "etag": archive_tag,
+                "parts": {key: value for key, _, value in parts},
+            },
+        )
+    return output, digest.hexdigest()
 
 
 # Single-quoted MySQL dump fields allow slash escapes and embedded commas.
@@ -384,11 +470,10 @@ def collect_wikipedia(
     input_files = {}
     for key, suffix in suffixes.items():
         file = files[suffix]
-        blob = downloads.read(
-            wiki_source(language, file.name, key, checked_at), file.spec()
+        paths[key], digest = read_dump_archive(
+            downloads, language, key, file, checked_at
         )
-        paths[key] = _required(blob)
-        input_files[key] = {"file": asdict(file), "sha256": blob.receipt["sha256"]}
+        input_files[key] = {"file": asdict(file), "sha256": digest}
         print(f"{language} {key}: {file.size} bytes", flush=True)
 
     frame_path = downloads.root / f"wiki-{language}-frame.json"
