@@ -51,7 +51,7 @@ HTMLは `main` / `[role=main]`、`article`、`body` の順に選ぶ。出版者�
 
 `draw --population <population.json> --sha256 <SHA-256> --stage comparison` で事前登録に使う固定標本を作る。対象群と標本を固定してから監査し、検証には受入候補を1節ずつ原資料に戻して照合する。 [#3275の監査計画](../../../../knowledge/runs/run-i3275-wide-text-pilot/audit-plan.md)
 
-`review prepare` は、母集団と標本のSHA-256を照合して正判定・再判定用のpacketを作る。原文・差分と必要なOCRの原ページ画像は非公開版に残す。出力した `review-plan.json` のSHA-256を登録JSONの `review_plan_sha256` に保存してコミットする。`review run` はその登録、packet、プロンプトを照合し、共通ランナーで判定する。受入監査の登録には同じ母集団の比較結果の `comparison_result_sha256` も使う。比較と受入それぞれの群別結果・費用・train量は非公開の `review-result.json` に保存される。受入条件を満たした層の行は `approved-pilot-rows.json` を後続の版固定に渡す。
+`review prepare` は、母集団と標本のSHA-256を照合して正判定・再判定用のpacketを作る。原文・差分と必要なOCRの原ページ画像は非公開版に残す。出力した `review-plan.json` のSHA-256を登録JSONの `review_plan_sha256` に保存してコミットする。`review run` はその登録、packet、プロンプトを照合し、共通ランナーで判定する。受入監査の登録には同じ母集団の比較結果の `comparison_result_sha256` も使う。判定は `judgments.json`、群別結果・費用・train量は `review-result.json` に保存する。承認には権利・来歴、評価隔離、split、不要な個人情報の全行での確認が要る。不要な個人情報の全件ゲートが未実装のため、標本監査が合格した場合の承認出力は明示のエラーで停止する。
 
 ## 出典付き教材とN版・M版
 

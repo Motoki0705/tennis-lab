@@ -20,6 +20,7 @@ from .pmc_sources import (
     EPMC_TERMS,
     PMC_TERMS,
     QUERIES,
+    PmcRightsUnconfirmed,
     pmc_frame,
     pmc_oai_url,
     pmc_search_url,
@@ -214,42 +215,46 @@ def collect_pmc(
             checked_at=checked_at,
         )
 
-        record_id = source.id
-        if prior_inventory is not None and pmcid in prior_papers:
-            root, digest = prior_inventory
-            record_id = f"inventory-{source.id}"
-            blob = _reuse_receipt(
-                downloads,
-                root,
-                source.id,
-                prior_papers[pmcid],
-                expected_url=pmc_oai_url(pmcid),
-                inventory_sha=digest,
-            )
-        else:
-            blob = downloads.read(
-                source,
-                _XML,
-                validate=partial(_validate_jats, pmcid=pmcid, language=language),
-            )
-        paper = {
+        paper: dict[str, Any] = {
             "sport": sport,
             "language": language,
-            "receipt": record_id,
-            "status": blob.receipt["status"],
+            "receipt": source.id,
         }
-        if blob.payload is None:
-            paper["reason"] = blob.receipt["reason"]
-        else:
-            article = read_oai_article(blob.payload.read_bytes(), pmcid, language)
-            paper.update(
-                title=article.title,
-                doi=article.doi,
-                article_type=article.article_type,
-                license_urls=article.license_urls,
-                sha256=blob.receipt["sha256"],
-            )
         manifest["papers"][pmcid] = paper
+        try:
+            if prior_inventory is not None and pmcid in prior_papers:
+                root, digest = prior_inventory
+                paper["receipt"] = f"inventory-{source.id}"
+                blob = _reuse_receipt(
+                    downloads,
+                    root,
+                    source.id,
+                    prior_papers[pmcid],
+                    expected_url=pmc_oai_url(pmcid),
+                    inventory_sha=digest,
+                )
+            else:
+                blob = downloads.read(
+                    source,
+                    _XML,
+                    validate=partial(_validate_jats, pmcid=pmcid, language=language),
+                )
+            paper["status"] = blob.receipt["status"]
+            if blob.payload is None:
+                paper["reason"] = blob.receipt["reason"]
+            else:
+                paper["sha256"] = blob.receipt["sha256"]
+                article = read_oai_article(blob.payload.read_bytes(), pmcid, language)
+                paper.update(
+                    title=article.title,
+                    doi=article.doi,
+                    article_type=article.article_type,
+                    license_urls=article.license_urls,
+                )
+        except PmcRightsUnconfirmed as error:
+            # Pre-existing acquisitions may have passed the older rights check.
+            paper.update(status="held", reason=str(error))
+            continue
         if (
             blob.receipt.get("http") in {403, 429, 503}
             or blob.receipt.get("robots", {}).get("verdict") != "allow"

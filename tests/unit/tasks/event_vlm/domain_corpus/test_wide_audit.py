@@ -6,6 +6,7 @@ from src.tasks.event_vlm.domain_corpus.wide_audit import (
     STRATA,
     audit_draw,
     comparison_can_advance,
+    comparison_defect_counts,
     score_audit,
     train_yield,
     upper_bound,
@@ -88,6 +89,29 @@ def test_passing_a_comparison_is_distinct_from_accepting_its_train_rows() -> Non
             {11} if stage == "acceptance" else {0}
         )
     assert not comparison_can_advance(score, "b" * 64)
+
+
+def test_comparison_recount_recomputes_the_determinate_groups() -> None:
+    findings = {
+        "framing": "irrelevant_to_play",
+        "identifiers": "unnecessary_identifiers",
+        "edition": "edition_or_rule_scope",
+    }
+    rows = [_row("confirmed", "confirmed")]
+    judgments = {"confirmed": {"outcome": "pass", "findings": []}}
+    for group, finding in findings.items():
+        rows.extend([_row(group, group), _row(f"unclear-{group}", group)])
+        judgments[group] = {"outcome": "major", "findings": [finding]}
+        judgments[f"unclear-{group}"] = {
+            "outcome": "unconfirmed",
+            "findings": ["missing_original"],
+        }
+    draw = audit_draw(rows, "a" * 64, "comparison")
+    counts = comparison_defect_counts(draw, judgments)["tennis.ja"]
+    assert {
+        name: (value["major_groups"], value["determinate"])
+        for name, value in counts.items()
+    } == {"recorded": (3, 4), "preregistered": (2, 3), "parent_analysis": (1, 2)}
 
 
 def test_audit_counts_one_group_defect_and_reports_interreview_disagreement() -> None:

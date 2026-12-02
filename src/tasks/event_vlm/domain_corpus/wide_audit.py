@@ -13,6 +13,17 @@ from scipy.stats import beta
 SEED = "3275-wide-text-v1"
 STRATA = ("tennis.ja", "tennis.en", "soft_tennis.ja", "soft_tennis.en")
 Stage = Literal["comparison", "acceptance"]
+_PREREGISTERED_FINDINGS = frozenset(
+    {
+        "rights_or_provenance",
+        "evaluation_overlap",
+        "wrong_sport_or_language",
+        "edition_or_rule_scope",
+        "extraction_or_context",
+        "material_factual_error",
+        "unnecessary_identifiers",
+    }
+)
 
 
 def _sample(keys: Iterable[str], layer: str, purpose: str, size: int) -> list[str]:
@@ -117,6 +128,8 @@ def _group_counts(
     group_sections: Mapping[str, list[str]],
     judgments: Mapping[str, Mapping[str, Any]],
     adverse: str,
+    *,
+    findings: frozenset[str] | None = None,
 ) -> tuple[int, int, Counter[str]]:
     determinate = 0
     affected = 0
@@ -128,14 +141,51 @@ def _group_counts(
             for verdict in group
             if verdict["outcome"] == adverse
             for reason in verdict["findings"]
+            if findings is None or reason in findings
         }
-        has_adverse = any(verdict["outcome"] == adverse for verdict in group)
+        has_adverse = (
+            any(verdict["outcome"] == adverse for verdict in group)
+            if findings is None
+            else bool(bad)
+        )
         if has_adverse:
             affected += 1
             types.update(bad)
         if has_adverse or all(verdict["outcome"] != "unconfirmed" for verdict in group):
             determinate += 1
     return affected, determinate, types
+
+
+def comparison_defect_counts(
+    draw: Mapping[str, Any], judgments: Mapping[str, Mapping[str, Any]]
+) -> dict[str, dict[str, dict[str, int | float | None]]]:
+    """Recount a fixed comparison draw under the recorded and narrower definitions."""
+    if draw["stage"] != "comparison":
+        raise ValueError("recount requires the initial comparison draw")
+    definitions = {
+        "recorded": None,
+        "preregistered": _PREREGISTERED_FINDINGS,
+        "parent_analysis": _PREREGISTERED_FINDINGS - {"unnecessary_identifiers"},
+    }
+    result = {}
+    for name in STRATA:
+        layer = draw["layers"][name]
+        groups = {
+            group: layer["sections"]["candidate"][group]
+            for group in layer["comparison_groups"]
+        }
+        counts: dict[str, dict[str, int | float | None]] = {}
+        for definition, findings in definitions.items():
+            defects, determinate, _ = _group_counts(
+                groups, judgments, "major", findings=findings
+            )
+            counts[definition] = {
+                "major_groups": defects,
+                "determinate": determinate,
+                "major_upper_95": upper_bound(defects, determinate),
+            }
+        result[name] = counts
+    return result
 
 
 def score_audit(

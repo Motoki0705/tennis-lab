@@ -182,11 +182,38 @@ def deduplicate_candidates(
         ]
         if sections:
             docs.append(_wide_document(source, sections))
+    docs.sort(key=lambda doc: _priority(by_source[doc.source_id], assignments))
+
+    def mark_overlap(ref: UnitRef, *, exact: bool) -> None:
+        for section in by_source[ref.source_id].sections:
+            if ref.locator is not None and section.locator != ref.locator:
+                continue
+            key = UnitRef(ref.source_id, section.locator)
+            if decisions[key].disposition == "candidate":
+                decisions[key] = replace(
+                    decisions[key],
+                    disposition="excluded" if exact else "held",
+                    reason="exact_duplicate" if exact else "near_duplicate_review",
+                )
+
     records = []
     for scope, report in (
-        ("document", scan_duplicates(docs)),
-        ("section", scan_duplicates(docs, scope="section")),
+        ("document", scan_duplicates(docs, preserve_input_order=True)),
+        ("section", scan_duplicates(docs, scope="section", preserve_input_order=True)),
     ):
+        kept = set(report.representatives)
+        for document in docs:
+            units = (
+                (UnitRef(document.source_id),)
+                if scope == "document"
+                else tuple(
+                    UnitRef(document.source_id, section.locator)
+                    for section in document.sections
+                )
+            )
+            for unit in units:
+                if unit not in kept:
+                    mark_overlap(unit, exact=True)
         for match in (*report.exact, *report.review):
             first, second = sorted(
                 (match.left, match.right),
@@ -195,20 +222,8 @@ def deduplicate_candidates(
                     unit.locator or "",
                 ),
             )
-            # A long correspondence or MinHash similarity leaves the comparison
-            # evidence available for review, including scope and edition differences.
-            right = by_source[second.source_id]
-            for section in right.sections:
-                if second.locator is not None and section.locator != second.locator:
-                    continue
-                key = UnitRef(second.source_id, section.locator)
-                if decisions[key].disposition == "candidate":
-                    exact = match.method in {"raw_exact", "text_exact"}
-                    decisions[key] = replace(
-                        decisions[key],
-                        disposition="excluded" if exact else "held",
-                        reason="exact_duplicate" if exact else "near_duplicate_review",
-                    )
+            if match.method in {"minhash", "long_overlap"}:
+                mark_overlap(second, exact=False)
             records.append(
                 {
                     "scope": scope,
@@ -446,6 +461,7 @@ def prepare_population(
         "evaluation_counts": {
             "clips": len(evaluation.clip_ids),
             "assets": len(evaluation.asset_hashes),
+            "asset_urls": len(evaluation.asset_urls),
             "gt_annotations": evaluation.gt_annotations,
             "teacher_files": evaluation.teacher_files,
             "reference_segments": len(evaluation.texts),

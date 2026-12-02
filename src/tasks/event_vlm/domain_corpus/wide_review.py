@@ -23,9 +23,7 @@ from .curation_jobs import publish_json
 from .curation_release import BodyTokenizer
 from .evaluation_exclusion import file_hash
 from .extract import normalize_text
-from .schemas import SourceAssignment, TrainingRow
 from .store import CorpusStore, exclusive_file, validate_id
-from .training import validate_training_rows
 from .wide_audit import audit_draw, comparison_can_advance, score_audit, train_yield
 from .wide_supply import DISK_LIMIT
 
@@ -585,57 +583,14 @@ def _run_packet(work: Path, batch: Mapping[str, Any]) -> dict[str, Any]:
     return _check_judgments(load_json(packet / "packet.json"), response)
 
 
-def _accepted_rows(
-    work: Path,
-    store: CorpusStore,
-    population: Mapping[str, Any],
-    report: Mapping[str, Any],
-) -> str | None:
-    if report["stage"] != "acceptance":
-        return None
-    layers = {name for name, value in report["layers"].items() if value["accepted"]}
-    if not layers:
-        return None
-    saved = _read_pinned(
-        work.parent / "pending-rows.json",
-        population["artifact_sha256"]["pending-rows.json"],
-    )
-    selected = {
-        row["id"]: row
-        for row in population["sections"]
-        if row["disposition"] == "candidate"
-        and f"{row['sport']}.{row['language']}" in layers
-    }
-    rows = []
-    for item in saved:
-        row = TrainingRow.model_validate(item)
-        if row.id not in selected:
-            continue
-        evidence = selected[row.id]
-        if (
-            row.quality_status != "pending"
-            or row.admission_layer != "wide_text"
-            or row.split != evidence["split"]
-            or row.sport != evidence["sport"]
-            or row.language != evidence["language"]
-            or row.content_hash != evidence["text_sha256"]
-            or row.source_ids != (evidence["source_id"],)
-        ):
-            raise ValueError(
-                f"accepted pilot row differs from its population: {row.id}"
-            )
-        rows.append(TrainingRow.model_validate(item | {"quality_status": "approved"}))
-    if {row.id for row in rows} != selected.keys():
-        raise ValueError("accepted pilot rows do not cover their audited populations")
-    approvals = {
-        key: SourceAssignment.model_validate(population["assignments"][key])
-        for key in {source for row in rows for source in row.source_ids}
-    }
-    approved = validate_training_rows(rows, store.sources(), approvals)
-    path = work / "approved-pilot-rows.json"
-    publish_json(path, [row.model_dump(mode="json") for row in approved])
-    digest: str = file_hash(path)
-    return digest
+def _require_full_gates(report: Mapping[str, Any]) -> None:
+    if report["stage"] == "acceptance" and any(
+        layer["accepted"] for layer in report["layers"].values()
+    ):
+        raise ValueError(
+            "wide-text approval requires evidence for all per-row gates. "
+            "The gate for unnecessary personal information is unavailable."
+        )
 
 
 def run_review(
@@ -693,6 +648,7 @@ def run_review(
             previous = load_json(output)
             if previous["review_plan_sha256"] != file_hash(plan_path):
                 raise ValueError("audit report plan digest differs")
+            _require_full_gates(previous)
             return output
         occupied = sum(
             path.stat().st_size for path in version.rglob("*") if path.is_file()
@@ -744,11 +700,10 @@ def run_review(
         cost = _cost_ledger(version)
         _check_budget(cost, dict.fromkeys(LIMITS, 0))
         report = score_audit(draw, roles["primary"], roles["recheck"])
+        publish_json(work / "judgments.json", roles)
+        _require_full_gates(report)
         train = train_yield(
             population, draw, report, roles["primary"], roles["recheck"]
-        )
-        approved_sha256 = _accepted_rows(
-            work, CorpusStore(version.name), population, report
         )
         phase_costs = {}
         for layer in draw["layers"]:
@@ -768,7 +723,6 @@ def run_review(
                     "worker_elapsed_seconds",
                 )
             }
-        publish_json(work / "judgments.json", roles)
         publish_json(
             output,
             report
@@ -784,7 +738,7 @@ def run_review(
                 if plan["reuse"]
                 else {},
                 "train_yield": train,
-                "approved_pilot_rows_sha256": approved_sha256,
+                "approved_pilot_rows_sha256": None,
                 "minimum_train_tokens_met": sum(
                     row["accepted_train_tokens"] for row in train.values()
                 )

@@ -28,6 +28,14 @@ HARD = (
 QUERIES: dict[Sport, str] = {"tennis": HARD, "soft_tennis": SOFT}
 LICENSE_URL = re.compile(r"https?://creativecommons\.org/licenses/[^\s\"<>]+")
 CC_BY = re.compile(r"https?://creativecommons\.org/licenses/by/[1-4]\.0/?")
+_LICENSE_REFS = {"license-ref", "license_ref"}
+_LICENSE_DECLARATIONS = _LICENSE_REFS | {"license", "license-p"}
+_RESTRICTED_USE = re.compile(
+    r"\b(?:all rights reserved|non[- ]?commercial|no[- ]derivatives)\b|"
+    r"\b(?:automated (?:use|re[- ]?use|processing)|(?:text and )?data mining)\b"
+    r"[^.;]*\b(?:prohibited|forbidden|not (?:allowed|permitted))\b",
+    re.IGNORECASE,
+)
 JATS_SKIP = {
     "ack",
     "app-group",
@@ -103,6 +111,54 @@ class JatsArticle:
     article_type: str | None
 
 
+class PmcRightsUnconfirmed(ValueError):
+    """The article's permissions do not establish an unqualified CC BY license."""
+
+
+def _article_licenses(meta: ET.Element) -> tuple[str, ...]:
+    licenses: set[str] = set()
+    declarations = (
+        item
+        for permissions in meta.findall("permissions")
+        for item in permissions
+        if item.tag in _LICENSE_DECLARATIONS
+    )
+    for declaration in declarations:
+        terms = " ".join(declaration.itertext())
+        values = [terms]
+        references: set[str] = set()
+        for tag in declaration.iter():
+            values.extend(tag.attrib.values())
+            if tag is declaration or tag.tag in _LICENSE_REFS:
+                references.update(
+                    value
+                    for key, value in tag.attrib.items()
+                    if key.rsplit("}", 1)[-1] == "href"
+                )
+            if tag.tag in _LICENSE_REFS and (
+                reference := "".join(tag.itertext()).strip()
+            ):
+                references.add(reference)
+        declared = {
+            url.rstrip(".,);") for value in values for url in LICENSE_URL.findall(value)
+        }
+        if (
+            not declared
+            or not all(CC_BY.fullmatch(url) for url in declared | references)
+            or _RESTRICTED_USE.search(terms)
+        ):
+            raise PmcRightsUnconfirmed(
+                "article permissions do not confirm unqualified CC BY"
+            )
+        licenses.update(declared)
+    versions = {url.rstrip("/").rsplit("/", 1)[-1] for url in licenses}
+    if len(versions) != 1:
+        raise PmcRightsUnconfirmed(
+            "article permissions do not confirm one CC BY version"
+        )
+    return tuple(sorted(licenses))
+
+
 def read_oai_article(payload: bytes, pmcid: str, language: Language) -> JatsArticle:
     response = ET.fromstring(payload)
     for tag in response.iter():
@@ -124,19 +180,11 @@ def read_oai_article(payload: bytes, pmcid: str, language: Language) -> JatsArti
     xml_language = article.get("{http://www.w3.org/XML/1998/namespace}lang")
     if xml_language and xml_language.split("-")[0].lower() != language:
         raise ValueError("full-text language differs from metadata")
-    licenses: set[str] = set()
-    for license_tag in meta.findall("./permissions/license"):
-        values = [" ".join(license_tag.itertext())]
-        for tag in license_tag.iter():
-            values.extend(tag.attrib.values())
-        for value in values:
-            licenses.update(url.rstrip(".,);") for url in LICENSE_URL.findall(value))
-    if not licenses or not all(CC_BY.fullmatch(url) for url in licenses):
-        raise ValueError("article permissions do not confirm unqualified CC BY")
+    licenses = _article_licenses(meta)
     title = meta.find("./title-group/article-title")
     return JatsArticle(
         body=body,
-        license_urls=tuple(sorted(licenses)),
+        license_urls=licenses,
         title=normalize_text("".join(title.itertext())) if title is not None else "",
         doi=meta.findtext("./article-id[@pub-id-type='doi']"),
         article_type=article.get("article-type"),
