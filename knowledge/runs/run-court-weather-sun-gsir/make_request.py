@@ -46,6 +46,20 @@ def runtime(vendor: Path, output: Path, wheels_from: str | None) -> None:
     write_json(output, value)
 
 
+def benchmark_render_views(assigned: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Use up to two frozen stress views per sun angle with the original order."""
+    counts: dict[str, int] = {}
+    chosen = []
+    for row in assigned:
+        group = row["light_id"].rsplit("-i", 1)[0]
+        counts[group] = counts.get(group, 0) + 1
+        if counts[group] <= 2:
+            chosen.append(row)
+    if len(counts) != 12:
+        raise ValueError("Stress timings require all twelve sun angles")
+    return chosen
+
+
 def request(args: argparse.Namespace) -> None:
     scene = args.campaign / "scene"
     light_root = args.campaign / "lighting"
@@ -54,10 +68,11 @@ def request(args: argparse.Namespace) -> None:
     if (mode == "fixture") != (stage == "fixture"):
         raise ValueError("Fixture mode and stage go together")
     fixture, production = mode == "fixture", mode == "production"
+    benchmark = mode == "benchmark"
     capture_ids = None
     if mode == "smoke":
-        split = read_json(scene / "captured-splits.json", "court_weather_sun_captured_splits_v1")
-        training = [row["camera_id"] for row in split["images"] if row["split"] == "train"]
+        captured = read_json(scene / "captured-splits.json", "court_weather_sun_captured_splits_v1")
+        training = [row["camera_id"] for row in captured["images"] if row["split"] == "train"]
         if len(training) < 4:
             raise ValueError("Native smoke requires four frozen captures")
         capture_ids = [training[i * (len(training) - 1) // 3] for i in range(4)]
@@ -74,8 +89,8 @@ def request(args: argparse.Namespace) -> None:
         "seed": 42,
         "long_side": None,
         "schedule": {
-            "geometry_steps": 30000 if production else 2 if fixture else 16,
-            "material_steps": 10000 if production else 2 if fixture else 8,
+            "geometry_steps": 30000 if production or benchmark else 2 if fixture else 16,
+            "material_steps": 10000 if production or benchmark else 2 if fixture else 8,
         },
         "bake": {
             "bound": 4.5 if fixture else 3.0,
@@ -91,6 +106,8 @@ def request(args: argparse.Namespace) -> None:
             "render_cubemap_px": 64 if fixture else 256,
         },
     }
+    if benchmark:
+        config["benchmark_limits"] = {"geometry": 2000, "material": 200}
     output = Path(args.output)
     value: dict[str, Any] = {
         "schema": "tennis_s1_request_v1",
@@ -99,10 +116,14 @@ def request(args: argparse.Namespace) -> None:
         "output": str(output),
     }
     if stage in ("geometry", "material"):
-        value["stop_after_step"] = args.stop_after_step or config["schedule"][f"{stage}_steps"]
+        limit = (
+            config["benchmark_limits"][stage] if benchmark
+            else config["schedule"][f"{stage}_steps"]
+        )
+        value["stop_after_step"] = limit if args.stop_after_step is None else args.stop_after_step
         if args.resume:
             value["resume"] = reference(args.resume)
-    if stage in ("material", "bake", "bake_probe", "bake_join"):
+    if stage in ("material", "bake", "bake_probe", "bake_join", "shadow_probe"):
         if args.geometry is None:
             raise ValueError("Supply a completed geometry checkpoint")
         value["geometry"] = reference(args.geometry, "geometry")
@@ -120,8 +141,9 @@ def request(args: argparse.Namespace) -> None:
         if args.material is None:
             raise ValueError("Supply a completed material checkpoint")
         value["material"] = reference(args.material, "material")
-    if stage in ("fixture", "relight"):
-        assigned = light_input["assignments"]["calibration"]
+    if stage in ("fixture", "relight", "shadow_probe"):
+        split = "stress" if benchmark and stage == "relight" and args.edited_timing else "calibration"
+        assigned = light_input["assignments"][split]
         if fixture:
             views = [
                 {"base_sample_id": key, "light_id": light_id}
@@ -131,15 +153,17 @@ def request(args: argparse.Namespace) -> None:
                     strict=True,
                 )
             ]
-        elif mode == "smoke":
+        elif split == "stress":
+            views = benchmark_render_views(assigned)
+        elif mode == "smoke" or benchmark:
             views = [assigned[i * (len(assigned) - 1) // 3] for i in range(4)]
         else:
             views = assigned
         value.update(
-            split="calibration",
+            split=split,
             lights=str(light_root / "lights"),
             views=views,
-            qa=True,
+            qa=split == "calibration",
             shadow={
                 "resolution": 128 if fixture else 1024,
                 "receiver_bounds": "all_gaussian_centers",
@@ -147,6 +171,14 @@ def request(args: argparse.Namespace) -> None:
                 "padding_scene_units": 0.04,
             },
         )
+        if args.shadow_receivers:
+            value["shadow"]["receiver_plan"] = reference(args.shadow_receivers)
+        if (benchmark or production) and not args.shadow_receivers:
+            raise ValueError("Provide the frozen calibration receiver footprint")
+    if stage == "shadow_probe":
+        if not benchmark:
+            raise ValueError("Shadow hypothesis probes use benchmark mode")
+        value["net_probe_lights"] = ["a090-e45-i100", "a270-e45-i100"]
     write_json(args.request, value)
 
 
@@ -158,10 +190,10 @@ def main() -> None:
     pin.add_argument("--output", type=Path, required=True)
     pin.add_argument("--wheels-from", help="Reuse wheels only when the native sources match this revision")
     build = actions.add_parser("stage")
-    build.add_argument("--mode", choices=("fixture", "smoke", "production"), required=True)
+    build.add_argument("--mode", choices=("fixture", "smoke", "benchmark", "production"), required=True)
     build.add_argument(
         "--stage",
-        choices=("fixture", "geometry", "bake", "bake_probe", "bake_join", "material", "relight"),
+        choices=("fixture", "geometry", "bake", "bake_probe", "bake_join", "material", "relight", "shadow_probe"),
         required=True,
     )
     for flag in ("campaign", "pin", "request", "output"):
@@ -174,6 +206,8 @@ def main() -> None:
     build.add_argument("--stop-after-step", type=int)
     build.add_argument("--start", type=int, default=0)
     build.add_argument("--limit", type=int, default=32)
+    build.add_argument("--shadow-receivers", type=Path)
+    build.add_argument("--edited-timing", action="store_true")
     args = parser.parse_args()
     if args.action == "pin":
         runtime(args.vendor, args.output, args.wheels_from)

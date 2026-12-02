@@ -6,13 +6,14 @@ GS-IRを使い、B00の撮影校正、合成視点、太陽の割当、露出を
 
 | 入力・部品 | 上流・固定版 | ライセンスと対象 |
 |---|---|---|
-| GS-IR | 上流 [e5a030b3957c11bb70d893cbb74835065d87ee72](https://github.com/lzhnb/GS-IR/tree/e5a030b3957c11bb70d893cbb74835065d87ee72)。fork [Motoki0705/GS-IR](https://github.com/Motoki0705/GS-IR) の作業branch `tennis-lab-i2710`、[0bc06d593a15ab410ef8844f79de99251e1c5ca5](https://github.com/Motoki0705/GS-IR/tree/0bc06d593a15ab410ef8844f79de99251e1c5ca5) | ルートMIT。Inria由来のrasterizer・KNNとcamera/renderの非商用通知、PBR pluginのNVIDIA通知を保持。対象ファイルの機械可読一覧は [vendor.json](vendor.json)。 |
+| GS-IR | 上流 [e5a030b3957c11bb70d893cbb74835065d87ee72](https://github.com/lzhnb/GS-IR/tree/e5a030b3957c11bb70d893cbb74835065d87ee72)。fork [Motoki0705/GS-IR](https://github.com/Motoki0705/GS-IR) の作業branch `tennis-lab-i2710`、[0a265ef341e47b842b63c5fb47c31d17729e2844](https://github.com/Motoki0705/GS-IR/tree/0a265ef341e47b842b63c5fb47c31d17729e2844) | ルートMIT。Inria由来のrasterizer・KNNとcamera/renderの非商用通知、PBR pluginのNVIDIA通知を保持。対象ファイルの機械可読一覧は [vendor.json](vendor.json)。 |
 | nvdiffrast | 上流v0.4.0 [253ac4fcea7de5f396371124af597e6cc957bfae](https://github.com/NVlabs/nvdiffrast/tree/253ac4fcea7de5f396371124af597e6cc957bfae)。上流版を固定 | NVIDIA Source Code License (1-Way Commercial)。CUDAのtorch pluginとcubemap textureを使う。 |
 
 - `scene/cameras.py`、`gaussian_renderer/__init__.py`、`tennis_s1/inputs.py` は、SfM exportのCOLMAP PINHOLE完全Kと明示splitを読む。取得順序は `captured-splits.json`、合成視点は `cameras/*.json` を使う。学習はNHT world座標のままで、撮影camera半径はGaussianの学習率とdensificationだけに使う。
 - `tennis_s1/fit.py`、`state.py` はRGB・法線30kから材質10kへ進む。材質段階では座標、共分散、opacity、SH、法線を凍結する。同じステージの再開は入力・環境・更新数・順序・親checkpoint・bakeを照合し、Gaussian、光源、optimizer、撮影順序の残りと乱数を復元する。
 - `tennis_s1/bake.py` は立方格子のうち、AABBに入るGaussianから得た8隣接セルを決定順で処理する。範囲ごとに既存の6面合成とSH射影を使い、セル順、geometry、bake設定が一致する範囲を全件揃えてからdilation・結合する。法線の受光位置はcamera-zと完全Kから復元する。
 - `tennis_s1/optics.py` と同梱rasterizerは太陽方向を向く平行投影と正射影の共分散を使う。影mapは累積opacity 0.5に最初に達したzと、有効なcasterの有無を保存する。同じ円盤方向の強度3段・複数視点でmapを使い回す。map外の受光点は直射ゼロで、coverageをQAに残す。
+- コート・周辺地面の影mapは、固定32視錐台とアラインメント済み地面の交差、および採択済みコートから範囲を決める。地平線をまたぐ視錐台を既存SfMの地面点の軸別p01–p99で有限化し、コートは必ず含める。holdout位置誤差のp95を地面の上下に加え、太陽方向へ伸ばした正射影範囲に裾が重なるGaussianを残す。範囲は同じ光線方向の全視点・全強度で共通。
 - `tennis_s1/relight.py` と `pbr/shade.py` はD65の共通天空をcubemapとGS-IRのmips/BRDF LUTに接続する。編集時はbakeの幾何visibilityを使い、撮影照明で学習した間接項を除く。直射は固定太陽円盤の各サンプルについて、立体角、GGXとdiffuse、cosine、可視判定を合成する。PBRによるno-editは学習時のcubemap・irradianceも含める。SH対照は学習画像と同じsRGB符号化。太陽出力とPBR対照はlinear RGBを共通の露出、輝度Reinhard、sRGB OETF、JPEG q95に通す。
 - `pbr/renderutils/setup.py` と `ops.py` はnvdiffrec由来のCUDA pluginをwheelにし、キューでのJITビルドを避ける。`simple-knn` と `gs-ir` 拡張を同じ独立環境へ導入する。
 
@@ -25,6 +26,7 @@ CUDA 13の初回ビルドは、rasterizerの実装ヘッダで `std::uintptr_t` 
 - `make_request.py stage --mode fixture --stage fixture` は96×68の非対称K、1 m柱と薄板、1,038 GaussianでKNN、rasterizerのforward/backward、checkpoint再開、bake、directional shadow map、linear renderを1件で実行する。柱の影を15°、45°、75°で、理想の中心線と有限Gaussianの投影による参照値に照らして記録する。0°／180°での向きと薄板の遮蔽も検査する。
 - `--mode smoke` はB00の撮影trainから固定した間隔で4枚と、calibrationから4カメラを選ぶ。`geometry`（16更新）、`bake`（4³格子）、`bake_join`、`material`（8更新）、`relight` を段階ごとに実行する。`bake_probe` は同じgeometryで64³格子・256pxの6面・SH射影を最大32セル試す。専用の計測結果として扱い、低解像度bakeとは結合しない。各段階を15分以内のjobで計測する。
 - `--mode production` の初期値はnative 959×539、全429 train、30k＋10kと64³ AO格子。`--stop-after-step`、`--start`、`--limit` で再開できる。分割点はsmokeの上限見積もりから、初期学習、bakeの連続範囲、材質、QAまで、共有queueの各jobに約60分の上限を取る。制作済みのバッチ結果から予算を再集計して次へ進む。
+- `benchmark.sh` は全429撮影画像を使う定常速度計測。30k＋10kのschedulerで、geometry 1,000更新を保存し2,000へ再開する。AOの本番格子は空間順の範囲を5つ計測する。材質200更新は完成した小格子を使い、native 22 stress視点とQA用4校正視点を計時する。影map計測は固定1024 px・16方向のまま。入力を再生成できるよう受光範囲を `shadow_receivers.py` で作成し、SHA-256で固定する。
 - `check_relighting.py` は固定の検査表と入力hashを読み、A0に対するSH・PBRの交点移動のp50/p95/maxと欠測、光量ごとの可視・直射・天空、旧影のalbedo/sky-only/直射の対、色・露出のROI統計を記録する。32視点の検査表は、A0を参照して交点、柱・柵の床面ROI、旧影候補、色参照を選定してから固定する。交点許容差は長辺512でp95 2px。欠測とcoverage不足を残し、失敗IDには同じIDで再試行する。no-edit画像はQAに保持する。
 
 短時間計測の `smoke.sh` はキューの1件でfixtureを実行し、receiptの出力まで通った場合に実B00の6段階を順に実行する。各段階に独立のメトリクスとreceiptを残す。キューへの投入時に全体へ14分のtimeoutを設定する。

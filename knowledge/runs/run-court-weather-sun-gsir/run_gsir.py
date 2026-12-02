@@ -106,7 +106,7 @@ def check_request(request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
         for name, sha in scene_input["files"].items():
             if name == "captured-splits.json" or name.startswith(("sparse/0/", "images/")):
                 check_file(scene / name, sha)
-    if stage == "relight":
+    if stage in ("relight", "shadow_probe"):
         split = request["split"]
         camera_file = f"cameras/{split}.json"
         check_file(scene / camera_file, scene_input["files"][camera_file])
@@ -120,9 +120,24 @@ def check_request(request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
             raise ValueError("A relighting request changed the frozen assignments")
         if Path(request["lights"]) != lighting / "lights":
             raise ValueError("Relighting must read the pinned light bundle")
-        for light in {light for _, light in pairs}:
+        for light in {light for _, light in pairs} | set(request.get("net_probe_lights", [])):
             name = f"lights/{light}.json"
             check_file(lighting / name, light_input["files"][name])
+        shadow = request.get("shadow", {})
+        plan = shadow.get("receiver_plan")
+        if plan is None and (stage == "shadow_probe" or config["mode"] in ("benchmark", "production")):
+            raise ValueError("A frozen ground footprint is required")
+        if plan is not None:
+            plan_path = Path(plan["path"])
+            check_file(plan_path, plan["sha256"])
+            footprint = read_json(plan_path, "tennis_s1_shadow_receivers_v1")
+            if (
+                footprint["scene_sha256"] != config["scene_sha256"]
+                or footprint["view_manifest_sha256"] != scene_input["inputs"]["view_manifest"]["sha256"]
+                or footprint["calibration_cameras_sha256"] != scene_input["files"]["cameras/calibration.json"]
+                or footprint["sparse_ground_sha256"] != scene_input["files"]["sparse/0/points3D.txt"]
+            ):
+                raise ValueError("Ground footprint belongs to a different frozen scene")
     return scene_input, light_input
 
 
