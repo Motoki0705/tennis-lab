@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import Mapping
 from pathlib import Path
@@ -29,7 +30,8 @@ def dinov3_source_assets(repository: Path) -> dict[str, Path]:
         raise FileNotFoundError(f"DINOv3 repository not found: {repository}")
     if not (repository / "hubconf.py").is_file():
         raise FileNotFoundError(f"DINOv3 hub implementation not found: {repository / 'hubconf.py'}")
-    return python_source_assets(repository, prefix="dinov3_source")
+    assets: dict[str, Path] = python_source_assets(repository, prefix="dinov3_source")
+    return assets
 
 
 def _guarded_hub_load(repository: Path, backbone_name: str) -> nn.Module:
@@ -42,6 +44,12 @@ def _guarded_hub_load(repository: Path, backbone_name: str) -> nn.Module:
             raise RuntimeError("Cannot safely switch DINOv3 implementation in one process; use a fresh process")
         if imported:
             validate_source_modules(repository, sources, ('dinov3',))
+        # hubconf.py imports the segmentor even for backbone-only requests. Verify
+        # the selected DINO binary before the segmentor imports it by module name.
+        if os.environ.get("TENNIS_LAB_DINO_EXTENSION"):
+            from src.submodules.models.dino.extension import load_dino_extension
+
+            load_dino_extension()
         try:
             return cast(nn.Module, torch.hub.load(str(repository), backbone_name, source="local", pretrained=False))
         finally:
