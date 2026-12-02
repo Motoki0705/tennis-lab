@@ -61,10 +61,13 @@ CONDITION = json.loads((BUNDLE / "condition.json").read_text())
 REFERENCE = json.loads((I2363_BUNDLE / "condition.json").read_text())
 CPU_NODES = (
     "court_detection",
+    "court_calibration",
     "person_tracking",
     "player_selection",
+    "pose_estimation",
     "court_side",
     "player_association",
+    "camera_alignment",
     "player_triangulation",
     "body_view_selection",
     "body_placement",

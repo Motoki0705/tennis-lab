@@ -31,21 +31,16 @@ DINOはカメラ数とフレーム数、ViTPoseは保存済み検出行数と反
 
 CPUノードは各stageが参照した保存済み入力を使い、現行componentとassemblerを呼ぶ。入力の読込み・組立、計算、保存と再読込み、シーンexportを個別に計時する。1スレッドのCPU時間とプロセス全体のCPU時間を記録し、RSSは計時前後とプロセス生存期間のピークを記録する。GPUモデルの宣言はアーカイブのTensorRTファイルと照合する。CPUの再実行でGPUモデルのロードを要求すると明示的に停止する。
 
-選手のみ経路の `player_association` は `reuse_clip_embeddings=false` でCLIP-ReIDを再推論する。選出されたcropの時刻と件数は診断にある。再推論後の特徴行列は診断に見当たらない。再推論はクリップごとに256〜304件だった。対応付けのCPU部分へ供給する特徴を変える場合、既存成果物との同値性を照合できる入力か、条件を変えた参考計測として扱うかの判断が要る。その間も、保存済みの対応結果を使う下流のCPUノードは個別に再生できる。
+選手のみ経路の `player_association` は `reuse_clip_embeddings=false` でcropを再抽出する。CPU計測ではこのノードのCLIP-ReIDにだけ同じチェックポイントのPyTorch CPU FP32・B=16を指定する。保存済みのTRT FP16と対応結果を比較し、差し替えたCLIP forwardのspanを計算全体からwall・主スレッドCPU・プロセスCPUごとに差し引く。decode・cropなどのspan、CPUモデル初期化、特徴値の違いによる対応の差分も記録する。1クリップの上限は30分、全7クリップの実行枠は合計約1時間。
 
 入力照合では7本の選手のみのindexと、T2が参照する候補、#3113の身体成果物を確認した。短い再生では `clip_027` の元フレーム80〜95の三角測量がwall 3.217秒、主スレッドCPU 3.116秒で、座標、有効mask、棄却理由、inlier、再投影誤差の5配列がi2363とバイト一致した。235フレームの試行は短時間試験の55秒上限で停止した。概算と入力照合、16フレームの試行を通じてCUDAの初期化はなく、共有GPU queueへの投入は0件。
 
 ```bash
-tl parent-local-jobs start --name i3228-standard-cpu -- \
-    .venv/bin/python -B "$bundle/run.py" --i2363 "$I2363" --v6-work "$V6_WORK" \
-    --output outputs/i3228-cpu/standard \
-    --node court_detection --node person_tracking --node player_selection \
-    --node court_side --node player_triangulation --node body_view_selection \
-    --node body_placement --node scene_assembly --node event_detection standard
-tl parent-local-jobs start --name i3228-multiview-cpu -- \
-    .venv/bin/python -B "$bundle/multiview.py" --i2363 "$I2363" \
-    --v6-work "$V6_WORK" --candidates "$I2444_CANDIDATES" \
-    --output outputs/i3228-cpu/multiview
+tl parent-local-jobs start --name i3228-cpu-nodes -- \
+    bash "$bundle/measure-nodes.sh" "$I2363" "$V6_WORK" "$I2444_CANDIDATES" \
+    "$V5" outputs/i3228-cpu/measurements-v1
 ```
+
+`V5` は明治4カメラの既存の `multiview-v5`。選手ID連結は全69本を対象として、#3113のT2と注釈の参照を照合する。ローカルjob内の各計測は順番に実行し、終了値と時間を `stages.tsv` に保存する。
 
 7本のCPU計測と全クリップのID連結、関数プロファイル、並列性、スケジューリングは未計測。

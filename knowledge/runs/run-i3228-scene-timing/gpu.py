@@ -307,6 +307,34 @@ def compare_qualification(i2363: Path, rates: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def add_recorded_span_sensitivity(
+    clips: dict[str, Any], qualification: dict[str, Any]
+) -> None:
+    models_by_stage = {
+        **{name: name for name in ("dino", "vitpose", "hmr2", "gvhmr")},
+        "clip_observation": "clip",
+        "clip_association": "clip",
+        "multiview_hmr2": "hmr2",
+        "multiview_gvhmr": "gvhmr",
+    }
+    for stage, model in models_by_stage.items():
+        reference = qualification["models"][model]
+        observed = (
+            reference["observed_inference_wall_s"]
+            + reference["observed_transfer_wall_s"]
+        )
+        ratio = (
+            observed
+            / reference["estimate_on_qualification_workload"][
+                "synchronized_median_seconds"
+            ]
+        )
+        for clip in clips.values():
+            clip[stage]["recorded_span_seconds_sensitivity"] = (
+                clip[stage]["synchronized_median_seconds"] * ratio
+            )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("i2363", "v6-work", "gvhmr-measurements", "output"):
@@ -324,6 +352,9 @@ def main() -> None:
         ):
             parser.error("Write GPU estimates to a dedicated worktree output")
         rates = calibration(args.gvhmr_measurements)
+        clips = estimate(root, v6, rates)
+        qualification = compare_qualification(root, rates)
+        add_recorded_span_sensitivity(clips, qualification)
         receipt = {
             "main_commit": CONDITION["main_commit"],
             "checkout_head": revision,
@@ -331,8 +362,8 @@ def main() -> None:
             "cuda_initialized": False,
             "historical_rates": rates,
             "transfer_bandwidth_sensitivity_GBps": BANDWIDTH_GBPS,
-            "clips": estimate(root, v6, rates),
-            "qualification": compare_qualification(root, rates),
+            "clips": clips,
+            "qualification": qualification,
         }
         write_json_atomic(output, receipt)
 
