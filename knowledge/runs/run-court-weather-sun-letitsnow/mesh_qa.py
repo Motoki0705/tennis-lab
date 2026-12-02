@@ -95,6 +95,37 @@ def read_qa_anchors(path: Path, ids: list[str]) -> list[dict[str, Any]]:
     return anchors["views"]
 
 
+def floor_error_samples(
+    mesh_z: np.ndarray,
+    nht_z: np.ndarray,
+    plane_z: np.ndarray,
+    pixels: np.ndarray,
+    scale: float,
+) -> dict[str, np.ndarray]:
+    mesh = pixels & np.isfinite(mesh_z) & (mesh_z > 0)
+    nht = pixels & np.isfinite(nht_z) & (nht_z > 0)
+    paired = mesh & nht
+    return {
+        "mesh": (mesh_z[mesh] - plane_z[mesh]) / scale,
+        "nht": (nht_z[nht] - plane_z[nht]) / scale,
+        "paired_mesh": (mesh_z[paired] - plane_z[paired]) / scale,
+        "paired_nht": (nht_z[paired] - plane_z[paired]) / scale,
+    }
+
+
+def describe_floor_errors(errors: np.ndarray, pixels: int) -> dict[str, Any]:
+    summary = {
+        "hits": int(errors.size),
+        "coverage": errors.size / pixels if pixels else None,
+    }
+    for label, values in (("signed", errors), ("abs", np.abs(errors))):
+        quantiles = (
+            np.quantile(values, [0.5, 0.95]).tolist() if errors.size else [None, None]
+        )
+        summary[f"{label}_p50_m"], summary[f"{label}_p95_m"] = quantiles
+    return summary
+
+
 def qa(args: argparse.Namespace) -> None:
     views = FrozenViews.read(args.inputs, VIEW_SHA)
     rows = views.calibration()
@@ -126,6 +157,7 @@ def qa(args: argparse.Namespace) -> None:
         for row in rows
     ]
     results = []
+    pooled_floor: dict[str, list[np.ndarray]] = {}
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=args.output.parent, prefix=".mesh-qa-") as temporary:
         root = Path(temporary)
@@ -151,9 +183,6 @@ def qa(args: argparse.Namespace) -> None:
                 view["width"], view["height"], np.asarray(view["K"]).reshape(3, 3)
             )
             pose = np.asarray(view["camera_to_nht_scene"]).reshape(4, 4)
-            floor, net, normal = court_reference(
-                rays, pose, geometry["court_transforms"], masks, near, far
-            )
             proxy_z = np.load(root / "depth" / f"{view['id']}.npy", allow_pickle=False)
             ref_path = read_pin(args.references / ref["path"], ref["sha256"])
             with np.load(ref_path, allow_pickle=False) as payload:
@@ -163,7 +192,32 @@ def qa(args: argparse.Namespace) -> None:
             nht = np.where(
                 (alpha >= 0.5) & (source >= near) & (source < far), source, np.inf
             )
+            transforms = geometry["court_transforms"]
+            if args.floor_only:
+                transforms = {"court-000": transforms["court-000"]}
+            floor, net, normal = court_reference(
+                rays, pose, transforms, masks, near, far
+            )
             net_mask = np.isfinite(net) & ~masks["post_candidate"]
+            floor_mask = np.isfinite(floor) & ~net_mask & ~masks["post_candidate"]
+            if args.floor_only:
+                floor_samples = floor_error_samples(
+                    proxy_z, nht, floor, floor_mask, scale
+                )
+                pixels = int(floor_mask.sum())
+                for name, errors in floor_samples.items():
+                    pooled_floor.setdefault(name, []).append(errors)
+                results.append(
+                    {
+                        "id": view["id"],
+                        "pixels": pixels,
+                        **{
+                            name: describe_floor_errors(errors, pixels)
+                            for name, errors in floor_samples.items()
+                        },
+                    }
+                )
+                continue
             both = net_mask & np.isfinite(proxy_z)
             signed = (proxy_z[both] - net[both]) * np.abs(normal[both])
             near_sheet = np.abs(signed) <= 2 * 0.005 / scale
@@ -175,12 +229,7 @@ def qa(args: argparse.Namespace) -> None:
             results.append(
                 {
                     "id": view["id"],
-                    "floor": measure(
-                        proxy_z,
-                        floor,
-                        np.isfinite(floor) & ~net_mask & ~masks["post_candidate"],
-                        scale,
-                    ),
+                    "floor": measure(proxy_z, floor, floor_mask, scale),
                     "net_plane": net_stats,
                     "net_nht": measure(proxy_z, nht, net_mask, scale),
                     "post_nht_candidate": measure(
@@ -191,19 +240,33 @@ def qa(args: argparse.Namespace) -> None:
                     ),
                 }
             )
-    save_json_atomic(
-        {
-            "schema": "w2_b00_mesh_qa_v1",
-            "view_manifest_sha256": VIEW_SHA,
-            "mesh_sha256": args.mesh_sha256,
-            "qa_anchors_sha256": file_sha256(args.anchors),
-            "nht_reference_sha256": file_sha256(args.references / "manifest.json"),
-            "nht_reference_statistic": "expected_camera_z_alpha_ge_0.5",
-            "net_plane_tolerance_m": 2 * 0.005 / scale,
-            "views": results,
-        },
-        args.output,
-    )
+    report = {
+        "schema": "w2_b00_floor_depth_comparison_v1"
+        if args.floor_only
+        else "w2_b00_mesh_qa_v1",
+        "view_manifest_sha256": VIEW_SHA,
+        "mesh_sha256": args.mesh_sha256,
+        "qa_anchors_sha256": file_sha256(args.anchors),
+        "nht_reference_sha256": file_sha256(args.references / "manifest.json"),
+        "nht_reference_statistic": "expected_camera_z_alpha_ge_0.5",
+        "views": results,
+    }
+    if args.floor_only:
+        pixels = sum(view["pixels"] for view in results)
+        report["reference"] = "court-000 z=0 in metric alignment, projected to camera Z"
+        report["roi"] = (
+            "court-000 floor pixels excluding projected net body and post candidate"
+        )
+        report["pooled"] = {
+            "pixels": pixels,
+            **{
+                name: describe_floor_errors(np.concatenate(arrays), pixels)
+                for name, arrays in pooled_floor.items()
+            },
+        }
+    else:
+        report["net_plane_tolerance_m"] = 2 * 0.005 / scale
+    save_json_atomic(report, args.output)
 
 
 def main() -> None:
@@ -219,6 +282,7 @@ def main() -> None:
     ):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--mesh-sha256", required=True)
+    parser.add_argument("--floor-only", action="store_true")
     qa(parser.parse_args())
 
 

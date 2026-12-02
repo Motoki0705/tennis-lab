@@ -12,6 +12,7 @@ adapter_python="$PWD/.venv/bin/python"
 rss_limit=8
 memory_max=10
 seconds=${W2_SMOKE_SECONDS:-840}
+stripe_rows=${W2_VAE_STRIPE_ROWS:-0}
 if [[ ! "$seconds" =~ ^[0-9]+$ ]] || (( seconds < 1 || seconds > 840 )); then
   printf 'Expected a smoke deadline from 1 to 840 seconds\n' >&2
   exit 2
@@ -43,16 +44,19 @@ case "$stage" in
              --device-memory-GB "${W2_MPM_DEVICE_MEMORY_GB:-4.0}")
     if [[ ${W2_MPM_RESUME:-0} == 1 ]]; then command+=(--resume); fi
     ;;
-  sds-small-rain|sds-small-fog)
+  sds-small-rain|sds-small-fog|sds-stripe-parity-rain|sds-stripe-parity-fog)
     rss_limit=18
     memory_max=18
-    effect=${stage#sds-small-}
+    effect=${stage##*-}
     command=("$letitsnow/venv/bin/python" "$run_dir/torch_entry.py" "$letitsnow/source/optimize.py"
              --fixed-weather --config "$fixture/$effect.json" --bg_path ""
              --tracks "$results/mpm-$effect" --views "$fixture/views-352x240.json"
              --checkpoint "$results/$stage.pth" --embedding-cache "$results/$effect-t5.pth"
              --small-fixture --clip-start 10 --stop-after 3 --checkpoint-interval 1
              --offload model --cfg-execution batch --vae-checkpoint --vae-slicing)
+    if [[ "$stage" == sds-stripe-parity-* ]]; then
+      command+=(--compare-vae-stripes --vae-stripe-rows "$stripe_rows" --host-activations)
+    fi
     ;;
   sds-full-rain|sds-full-fog)
     rss_limit=18
@@ -67,15 +71,17 @@ case "$stage" in
     if [[ ${W2_PREFLIGHT:-0} == 1 ]]; then
       "$letitsnow/venv/bin/python" "$run_dir/verify_sds_inputs.py" "$full_inputs" "$receipt_sha" \
         --preflight "$effect" "$clip" "$results"
-      exec "$letitsnow/venv/bin/python" "$letitsnow/source/optimize.py" --fixed-weather --help
     fi
     "$adapter_python" "$run_dir/verify_sds_inputs.py" "$full_inputs" "$receipt_sha"
+    checkpoint="$results/$stage.pth"
+    if [[ "$stripe_rows" != 0 ]]; then checkpoint="$results/$stage-stripes-$stripe_rows.pth"; fi
     command=("$letitsnow/venv/bin/python" "$run_dir/torch_entry.py" "$letitsnow/source/optimize.py"
              --fixed-weather --config "$full_inputs/$effect.json" --bg_path ""
              --tracks "$full_inputs/mpm-$effect" --views "$full_inputs/sds-inputs/views.json"
-             --checkpoint "$results/$stage.pth" --embedding-cache "$results/$effect-t5.pth"
+             --checkpoint "$checkpoint" --embedding-cache "$results/$effect-t5.pth"
              --clip-start "$clip" --stop-after 3 --checkpoint-interval 1
-             --offload model --cfg-execution batch --vae-checkpoint --vae-slicing --host-activations)
+             --offload "${W2_SDS_OFFLOAD:-model}" --cfg-execution batch
+             --vae-checkpoint --vae-slicing --host-activations --vae-stripe-rows "$stripe_rows")
     ;;
   b00-3dgs-100|b00-2dgs-100)
     inputs=${W2_B00_STATIC_INPUT:?Set the pinned train-only B00 COLMAP directory}
@@ -115,6 +121,9 @@ case "$stage" in
     ;;
   *) printf 'Unknown smoke stage %s\n' "$stage" >&2; exit 2 ;;
 esac
+if [[ "$stage" == sds-* && ${W2_PREFLIGHT:-0} == 1 ]]; then
+  exec env CUDA_VISIBLE_DEVICES='' HF_HUB_OFFLINE=1 "${command[0]}" "${command[@]:2}" --validate-only
+fi
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 exec systemd-run --user --scope --collect --quiet \
   -p "MemoryMax=${memory_max}G" -p MemorySwapMax=0 -- \

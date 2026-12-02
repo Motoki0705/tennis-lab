@@ -6,7 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from mesh_qa import measure, plane_z
+from mesh_qa import describe_floor_errors, floor_error_samples, measure, plane_z
 from prepare_b00_mpm import b00_domain
 from prepare_inputs import VIEW_SHA
 from prepare_sds_views import capture_view, render_executable, validate_render_ids
@@ -49,6 +49,22 @@ def test_mesh_qa_counts_misses_before_computing_paired_depth_statistics() -> Non
     ) == (3, 2, 2, 1)
     assert data["signed_p50_m"] == pytest.approx(-1.25)
     assert data["abs_p95_m"] == pytest.approx(1.25)
+
+
+def test_floor_comparison_preserves_the_common_pixel_denominator() -> None:
+    plane = np.array([2.0, 3.0, 4.0, 6.0])
+    mesh = np.array([1.5, np.inf, 4.25, 9.0])
+    nht = np.array([2.2, 3.0, np.inf, 8.0])
+    pixels = np.array([True, True, True, False])
+    errors = floor_error_samples(mesh, nht, plane, pixels, 0.5)
+    np.testing.assert_allclose(errors["mesh"], [-1.0, 0.5])
+    np.testing.assert_allclose(errors["nht"], [0.4, 0.0])
+    np.testing.assert_allclose(errors["paired_mesh"], [-1.0])
+    np.testing.assert_allclose(errors["paired_nht"], [0.4])
+    assert describe_floor_errors(errors["mesh"], 3)["coverage"] == pytest.approx(2 / 3)
+    assert describe_floor_errors(errors["paired_nht"], 3)[
+        "signed_p95_m"
+    ] == pytest.approx(0.4)
 
 
 def test_public_nht_command_keeps_path_and_path_lookup_distinct() -> None:

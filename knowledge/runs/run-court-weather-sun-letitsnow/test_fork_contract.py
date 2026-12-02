@@ -81,6 +81,24 @@ def test_raster_projection_uses_integer_pixel_centers(vendor: Path) -> None:
     np.testing.assert_allclose([u, v], [37.0, 16.0], atol=1e-6)
 
 
+def test_vae_convolution_stripes_preserve_values_and_input_gradients(
+    vendor: Path,
+) -> None:
+    module = importlib.import_module("weather_vae")
+    rng = torch.Generator().manual_seed(19)
+    conv = torch.nn.Conv3d(2, 3, (3, 3, 2), stride=(1, 2, 1), dilation=(1, 2, 1))
+    conv.double().requires_grad_(False)
+    inputs = torch.randn((1, 2, 5, 17, 7), generator=rng, dtype=torch.float64)
+    inputs.requires_grad_(True)
+    expected = conv(inputs)
+    actual = module.StripedConv3d(conv, rows=2)(inputs)
+    gradient = torch.randn(expected.shape, generator=rng, dtype=torch.float64)
+    (expected_grad,) = torch.autograd.grad(expected, inputs, gradient)
+    (actual_grad,) = torch.autograd.grad(actual, inputs, gradient)
+    torch.testing.assert_close(actual, expected, rtol=1e-12, atol=1e-12)
+    torch.testing.assert_close(actual_grad, expected_grad, rtol=1e-12, atol=1e-12)
+
+
 def test_sds_checkpoint_restores_next_update_at_fixed_schedule(
     vendor: Path, tmp_path: Path
 ) -> None:
