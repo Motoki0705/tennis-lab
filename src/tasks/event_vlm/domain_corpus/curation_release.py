@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from importlib.metadata import version as package_version
 from pathlib import Path
@@ -17,6 +17,7 @@ from src.tasks.event_vlm.vlm_inputs.processors import MODEL_SPECS
 from src.tennis_scene.ball_event_labels import EVENT_SUBTYPES_V4
 from src.utils.io import load_json
 
+from .curation_coverage import eligible_cell_locators, source_floor_report
 from .curation_jobs import (
     cost_receipts,
     evidence_predecessor,
@@ -26,8 +27,13 @@ from .curation_jobs import (
     read_draft,
     read_review,
 )
-from .curation_records import Draft, Finding, Lesson, LessonFormat, Review
-from .curation_scope import claim_scope_failure, study_scope_failure
+from .curation_records import ClaimCheck, Draft, Finding, Lesson, LessonFormat, Review
+from .curation_scope import (
+    attributed_heading,
+    claim_scope_failure,
+    inventory_scope_failure,
+    study_scope_failure,
+)
 from .dedup import HoldoutIndex
 from .evaluation_exclusion import EvaluationIndex, TrainingExclusion, file_hash
 from .extract import normalize_text
@@ -44,6 +50,12 @@ from .schemas import (
     SourceAssignment,
     SourceRecord,
     TrainingRowV1,
+)
+from .source_inventory import (
+    INVENTORY_SCHEMA,
+    contains,
+    excerpt_requirements,
+    inventory_summary,
 )
 from .store import CorpusStore, exclusive_file, validate_id
 from .training import validate_training_rows, write_shard
@@ -101,6 +113,9 @@ class ReviewedSentence:
     citations: tuple[Citation, ...]
     knowledge_ids: tuple[str, ...]
     retained: tuple[str, ...]
+    positive_labels: tuple[str, ...] | None = None
+    contrast_labels: tuple[str, ...] = ()
+    changed_fact: str | None = None
 
 
 @dataclass(frozen=True)
@@ -116,6 +131,8 @@ class ApprovedMaterial:
     lesson_format: LessonFormat | None = None
     reviewed_sentences: tuple[ReviewedSentence, ...] = ()
     excerpt_lines: tuple[int, int] | None = None
+    attribution_heading: str | None = None
+    positive_labels: tuple[str, ...] | None = None
 
     @property
     def reviewed_citations(self) -> tuple[tuple[int, tuple[Citation, ...]], ...]:
@@ -131,6 +148,7 @@ class ReviewedBatch:
     draft_sentences: int
     approved_sentences: int
     evidence: dict[str, str]
+    item_retention: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
 def item_key(item: KnowledgeItem) -> str:
@@ -170,6 +188,8 @@ def _valid_item(
     sources: Mapping[str, Any],
     sections: Mapping[Any, Any],
     unqualified_rule_cells: Mapping[str, list[str]],
+    *,
+    attributed: bool = False,
 ) -> str | None:
     if not all(_source_locator(citation) in sections for citation in item.citations):
         return "missing_or_held_source_locator"
@@ -185,7 +205,7 @@ def _valid_item(
         for evidence in sources[citation.source_id]["evidence"].values()
         if citation.locator in evidence["locators"]
     }
-    if item.topic_path[0] == "rules" or item.rule_version:
+    if item.rule_version or (item.topic_path[0] == "rules" and not attributed):
         if not item.rule_version or not item.scope:
             return "rule_version_or_scope_missing"
         if not qualifications & {"target_rules", "competition_limited"}:
@@ -203,6 +223,51 @@ def _valid_item(
         if not all(value in scope for value in ("lsu", "2025", "intramural")):
             return "competition_scope_missing"
     return None
+
+
+def _inventory_fact_failure(
+    check: ClaimCheck,
+    citations: tuple[Citation, ...],
+    sections: Mapping[Any, Any],
+) -> str | None:
+    available = {
+        key
+        for citation in citations
+        for key in sections[_source_locator(citation)]["inventory"]["facts"]
+    }
+    retained = set(check.retained)
+    if not retained <= available:
+        return "retained_fact_lacks_cited_source"
+    if not set(check.required_facts) <= retained:
+        return "required_condition_or_exception_missing"
+    return None
+
+
+def _item_claim_text(item: KnowledgeItem) -> str:
+    parts = item.model_dump(
+        exclude={
+            "id",
+            "sport",
+            "language",
+            "rule_version",
+            "topic_path",
+            "label_links",
+            "citations",
+        }
+    )
+    return "\n".join(
+        text
+        for value in parts.values()
+        for text in ((value,) if isinstance(value, str) else value or ())
+    )
+
+
+def _known_positive_labels(
+    labels: tuple[str, ...] | None, items: Iterable[KnowledgeItem]
+) -> bool:
+    return labels is not None and set(labels) <= {
+        label for item in items for label in item.label_links
+    }
 
 
 def _render_lesson(lesson: Lesson, accepted: list[int]) -> str:
@@ -234,6 +299,7 @@ def apply_review(
     enforce_claim_scope: bool = True,
 ) -> ReviewedBatch:
     sources = packet["train_sources"]
+    source_first = "retention_ledger_sha256" in packet
     unqualified = packet.get("unqualified_rule_cells", {})
     sections = {
         (source_id, locator): section
@@ -260,12 +326,20 @@ def apply_review(
         ),
     )
     items = {}
+    item_retention = {}
     natural = []
     synthetic = []
     exclusions: list[dict[str, Any]] = []
     for key, item in candidates.items():
         review_item = item_reviews.get(key)
-        failure = _valid_item(item, sources, sections, unqualified)
+        attributed = (
+            source_first
+            and review_item is not None
+            and review_item.scope_kind == "attributed"
+        )
+        failure = _valid_item(
+            item, sources, sections, unqualified, attributed=attributed
+        )
         if failure is None and enforce_claim_scope:
             for citation in item.citations:
                 if limit := sources[citation.source_id].get("scope_limit"):
@@ -276,6 +350,24 @@ def apply_review(
                     )
                     if failure:
                         break
+        if (
+            source_first
+            and failure is None
+            and review_item
+            and review_item.status == "pass"
+        ):
+            failure = _inventory_fact_failure(
+                review_item, item.citations, sections
+            ) or inventory_scope_failure(
+                _item_claim_text(item),
+                item.citations,
+                review_item.scope_kind,
+                sources,
+                topic=item.topic_path[0],
+                sport=item.sport,
+                labels=set(item.label_links),
+                has_rule_version=item.rule_version is not None,
+            )
         if review_item is None or review_item.status != "pass" or failure:
             exclusions.append(
                 {
@@ -287,6 +379,8 @@ def apply_review(
             )
         else:
             items[key] = item
+            if source_first:
+                item_retention[key] = tuple(sorted(set(review_item.retained)))
 
     for (source_id, locator), section in sections.items():
         check = section_reviews.get((source_id, locator))
@@ -305,6 +399,7 @@ def apply_review(
                 f"approved natural section lacks a topic: {source_id} {locator}"
             )
         text = section["text"]
+        excerpt_lines = (1, len(text.splitlines()))
         if check.lines is not None:
             lines = text.splitlines()
             first, last = check.lines
@@ -313,6 +408,15 @@ def apply_review(
                     f"natural excerpt lies outside clean section: {source_id} {locator}"
                 )
             text = "\n".join(lines[first - 1 : last]).strip()
+            excerpt_lines = check.lines
+        heading = None
+        if (
+            source_first
+            and check.scope_kind == "attributed"
+            and sources[source_id].get("attributed_scope")
+        ):
+            heading = attributed_heading(sources[source_id])
+            text = f"{heading}\n\n{text}"
         if not text or _EMAIL.search(text):
             exclusions.append(
                 {
@@ -332,7 +436,44 @@ def apply_review(
         ]
         citations = (Citation(source_id=source_id, locator=locator),)
         reason = None
-        if enforce_claim_scope:
+        natural_retained = _facts(equivalent_items).intersection(check.retained)
+        if source_first:
+            needed, reason = excerpt_requirements(section, excerpt_lines)
+            natural_retained = set(check.retained)
+            if reason is None:
+                reason = _inventory_fact_failure(check, citations, sections)
+            if reason is None and (
+                not needed <= natural_retained
+                or any(
+                    (span := section["inventory"]["facts"][key]["explicit"]) is None
+                    or not contains(excerpt_lines, span)
+                    for key in natural_retained
+                )
+            ):
+                reason = "excerpt_fact_not_verified_in_preserved_text"
+            if reason is None and not _known_positive_labels(
+                check.positive_labels, equivalent_items
+            ):
+                reason = "excerpt_label_lacks_verified_knowledge"
+            if reason is None:
+                reason = inventory_scope_failure(
+                    text,
+                    citations,
+                    check.scope_kind,
+                    sources,
+                    topic=check.topic_path[0],
+                    sport=sources[source_id]["sport"],
+                    labels=set(check.positive_labels or ()),
+                    has_rule_version=any(
+                        item.rule_version for item in equivalent_items
+                    ),
+                    natural=True,
+                )
+        if (
+            reason is None
+            and enforce_claim_scope
+            and not (source_first and check.scope_kind == "attributed")
+        ):
             reason = claim_scope_failure(
                 text,
                 citations,
@@ -366,9 +507,11 @@ def apply_review(
                 (source_id,),
                 check.topic_path,
                 tuple(sorted({item.id for item in equivalent_items})),
-                tuple(sorted(_facts(equivalent_items).intersection(check.retained))),
+                tuple(sorted(natural_retained)),
                 locator,
                 excerpt_lines=check.lines,
+                attribution_heading=heading,
+                positive_labels=check.positive_labels if source_first else None,
             )
         )
 
@@ -403,9 +546,57 @@ def apply_review(
                 _source_locator(citation) in sections for citation in sentence.citations
             )
             text = (sentence.cue + "\n" if sentence.cue else "") + sentence.text
+            linked_by_citation = [
+                item
+                for item in links
+                if not enforce_claim_scope
+                or set(item.citations).intersection(sentence.citations)
+            ]
             scope_failure = None
             if anchor is not None and valid_cites and check and check.status == "pass":
-                if enforce_claim_scope:
+                if source_first:
+                    positive = set(sentence.positive_labels or ())
+                    contrasts = set(sentence.contrast_labels)
+                    if (
+                        not _known_positive_labels(
+                            sentence.positive_labels, linked_by_citation
+                        )
+                        or check.positive_labels is None
+                        or positive != set(check.positive_labels)
+                        or contrasts != set(check.contrast_labels)
+                        or positive & contrasts
+                        or not contrasts <= set(EVENT_SUBTYPES_V4)
+                        or (
+                            sentence.changed_fact is not None
+                            and (
+                                not contrasts
+                                or sentence.changed_fact not in check.retained
+                            )
+                        )
+                    ):
+                        scope_failure = (
+                            "sentence_positive_or_contrast_label_not_supported"
+                        )
+                    else:
+                        scope_failure = _inventory_fact_failure(
+                            check, sentence.citations, sections
+                        ) or inventory_scope_failure(
+                            text,
+                            sentence.citations,
+                            check.scope_kind,
+                            sources,
+                            topic=anchor.topic_path[0],
+                            sport=anchor.sport,
+                            labels=positive,
+                            has_rule_version=any(
+                                item.rule_version for item in linked_by_citation
+                            ),
+                        )
+                if (
+                    scope_failure is None
+                    and enforce_claim_scope
+                    and not (source_first and check.scope_kind == "attributed")
+                ):
                     scope_failure = claim_scope_failure(
                         text,
                         sentence.citations,
@@ -427,12 +618,6 @@ def apply_review(
                         )
                         or scope_failure
                     )
-            linked_by_citation = [
-                item
-                for item in links
-                if not enforce_claim_scope
-                or set(item.citations).intersection(sentence.citations)
-            ]
             valid = (
                 anchor is not None
                 and linked_by_citation
@@ -468,7 +653,11 @@ def apply_review(
             )
             ids = tuple(sorted({item.id for item in linked_by_citation}))
             facts = tuple(
-                sorted(_facts(linked_by_citation).intersection(check.retained))
+                sorted(
+                    set(check.retained)
+                    if source_first
+                    else _facts(linked_by_citation).intersection(check.retained)
+                )
             )
             knowledge_ids.update(ids)
             retained.update(facts)
@@ -479,6 +668,9 @@ def apply_review(
                     sentence.citations,
                     ids,
                     facts,
+                    sentence.positive_labels if source_first else None,
+                    sentence.contrast_labels if source_first else (),
+                    sentence.changed_fact if source_first else None,
                 )
             )
         if indices and anchor is not None:
@@ -494,6 +686,17 @@ def apply_review(
                     tuple(sorted(retained)),
                     lesson_format=lesson.kind,
                     reviewed_sentences=tuple(reviewed_sentences),
+                    positive_labels=tuple(
+                        sorted(
+                            {
+                                label
+                                for line in reviewed_sentences
+                                for label in line.positive_labels or ()
+                            }
+                        )
+                    )
+                    if source_first
+                    else None,
                 )
             )
     return ReviewedBatch(
@@ -504,6 +707,7 @@ def apply_review(
         sum(len(lesson.sentences) for lesson in lessons.values()),
         approved_sentences,
         evidence,
+        item_retention,
     )
 
 
@@ -561,6 +765,10 @@ def _load_packet(work: Path, path: Path) -> dict[str, Any]:
     manifest = work.parents[2] / work.parent.name / "clean-manifest.json"
     if packet["clean_manifest_sha256"] != file_hash(manifest):
         raise ValueError(f"packet does not match its clean manifest: {path.name}")
+    if "retention_ledger_sha256" in packet and packet[
+        "retention_ledger_sha256"
+    ] != file_hash(work / "retention-ledger.json"):
+        raise ValueError(f"packet does not match its source-first ledger: {path.name}")
     return packet
 
 
@@ -951,16 +1159,19 @@ def _measure_row(
         f"{record.id} [{record.license or record.permission_basis}; {record.terms_url}]"
         for record in parents
     )
-    labels = sorted(
-        {
-            label
-            for id in material.knowledge_ids
-            if (item := knowledge.get(f"{id}.{language}")) and item.sport == sport
-            for label in item.label_links
-        }
-    )
-    # The historical N/M recipe retains its pinned v1 row format and approval
-    # semantics. A layered release requires separate gate and audit evidence.
+    labels = material.positive_labels
+    if labels is None:
+        labels = tuple(
+            sorted(
+                {
+                    label
+                    for id in material.knowledge_ids
+                    if (item := knowledge.get(f"{id}.{language}"))
+                    and item.sport == sport
+                    for label in item.label_links
+                }
+            )
+        )
     row = TrainingRowV1(
         id=material.id,
         text=material.text,
@@ -968,7 +1179,7 @@ def _measure_row(
         sport=sport,
         language=language,
         topic_path=material.topic_path,
-        label_links=tuple(labels),
+        label_links=labels,
         data_type="synthetic" if material.anchor else "natural",
         license=rights,
         quality_status="approved",
@@ -1097,7 +1308,7 @@ def _origin(evidence: Mapping[str, str], version: str) -> dict[str, str]:
 
 def _row_provenance(row: MeasuredRow, origin: Mapping[str, str]) -> dict[str, Any]:
     material = row.material
-    return {
+    result = {
         "content_hash": row.row.content_hash,
         "source_ids": row.row.source_ids,
         "locator": material.natural_locator,
@@ -1118,6 +1329,46 @@ def _row_provenance(row: MeasuredRow, origin: Mapping[str, str]) -> dict[str, An
             for line in material.reviewed_sentences
         ],
     }
+    if material.positive_labels is not None:
+        result["attribution_heading"] = material.attribution_heading
+        for line, trace in zip(
+            material.reviewed_sentences,
+            result["reviewed_sentence_citations"],
+            strict=True,
+        ):
+            trace.update(
+                positive_labels=line.positive_labels,
+                contrast_labels=line.contrast_labels,
+                changed_fact=line.changed_fact,
+            )
+    return result
+
+
+def _material_citations(material: ApprovedMaterial) -> tuple[Citation, ...]:
+    if material.natural_locator is not None:
+        return (
+            Citation(
+                source_id=material.source_ids[0], locator=material.natural_locator
+            ),
+        )
+    return tuple(
+        cite for line in material.reviewed_sentences for cite in line.citations
+    )
+
+
+def _contrast_priority(row: MeasuredRow) -> int:
+    return len(
+        {
+            (
+                sentence.knowledge_ids,
+                sentence.positive_labels,
+                sentence.contrast_labels,
+                sentence.changed_fact,
+            )
+            for sentence in row.material.reviewed_sentences
+            if sentence.changed_fact is not None
+        }
+    )
 
 
 def publish_release(
@@ -1127,6 +1378,7 @@ def publish_release(
     evaluation: EvaluationIndex,
     *,
     collection_coverage: Sequence[dict[str, Any]],
+    collection_selection: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
     work = private_work_dir(store)
     visible = store.registry_dir.parent
@@ -1184,10 +1436,20 @@ def publish_release(
         for batch, result in results.items()
         for material in (*result.natural, *result.synthetic)
     }
-    ledger = retention_ledger(items.values())
     ledger_path = work / "retention-ledger.json"
-    with exclusive_file(work / "publish.lock"):
-        publish_json(ledger_path, ledger)
+    source_first = "source_inventory" in load_json(work / "plan.json")
+    ledger = (
+        load_json(ledger_path) if source_first else retention_ledger(items.values())
+    )
+    if source_first and (
+        ledger["schema_version"] != INVENTORY_SCHEMA or collection_selection is None
+    ):
+        raise ValueError(
+            "source-first release requires the fixed inventory and collection selection"
+        )
+    if not source_first:
+        with exclusive_file(work / "publish.lock"):
+            publish_json(ledger_path, ledger)
     ledger_hash = file_hash(ledger_path)
     natural: list[MeasuredRow] = []
     synthetic: list[MeasuredRow] = []
@@ -1239,6 +1501,22 @@ def publish_release(
         hashes.add(normalized_hash)
         (synthetic if material.anchor else natural).append(row)
 
+    eligible = {}
+    if source_first and collection_selection is not None:
+        eligible = eligible_cell_locators(
+            collection_coverage, collection_selection, sources
+        )
+        met = {
+            (row["sport"], row["cell"])
+            for row in collection_coverage
+            if row["status"] == "met"
+        }
+        qualifying = {cite for key in met for cite in eligible.get(key, set())}
+        natural.sort(
+            key=lambda row: not (set(_material_citations(row.material)) & qualifying)
+        )
+        synthetic.sort(key=_contrast_priority, reverse=True)
+
     n_groups = {group for row in natural for group in row.groups}
     same_groups = []
     for measured in synthetic:
@@ -1283,6 +1561,8 @@ def publish_release(
         "curation-plan.json": file_hash(work / "plan.json"),
     }
     placed: dict[str, str] = {"clean-manifest.json": file_hash(clean_path)}
+    if source_first:
+        inputs["retention-ledger.json"] = ledger_hash
     with exclusive_file(work / "publish.lock"):
         publish_json(work / "exclusions.json", exclusions)
         cost_path = visible / "cost-curation.json"
@@ -1319,6 +1599,18 @@ def publish_release(
                     key: [cite.model_dump() for cite in item.citations]
                     for key, item in sorted(items.items())
                 },
+                **(
+                    {
+                        "source_inventory": inventory_summary(ledger),
+                        "retained_facts_by_item": {
+                            key: retained
+                            for result in results.values()
+                            for key, retained in result.item_retention.items()
+                        },
+                    }
+                    if source_first
+                    else {}
+                ),
                 "held_edition_cells": [
                     {
                         "sport": cell["sport"],
@@ -1367,6 +1659,18 @@ def publish_release(
                 for row in rows
             }
             retention = retention_counts(ledger, (row.row for row in rows), provenance)
+            coverage = _coverage(rows, retention)
+            if source_first and collection_selection is not None:
+                coverage["required_cells"] = source_floor_report(
+                    collection_coverage,
+                    collection_selection,
+                    eligible,
+                    (
+                        cite
+                        for row in rows
+                        for cite in _material_citations(row.material)
+                    ),
+                )
             publish_json(
                 meta,
                 {
@@ -1391,7 +1695,7 @@ def publish_release(
                         }
                         for key, count in totals["body_tokens"].items()
                     },
-                    "coverage": _coverage(rows, retention),
+                    "coverage": coverage,
                     "retention_ledger_sha256": ledger_hash,
                     "row_provenance": provenance,
                 },
@@ -1421,6 +1725,22 @@ def publish_release(
                         result.approved_sentences for result in results.values()
                     ),
                     "exclusion_counts": dict(Counter(e["layer"] for e in exclusions)),
+                    **(
+                        {
+                            "exclusion_reasons_by_layer": {
+                                layer: dict(
+                                    Counter(
+                                        e["reason"]
+                                        for e in exclusions
+                                        if e["layer"] == layer
+                                    )
+                                )
+                                for layer in ("knowledge", "natural", "synthetic")
+                            },
+                        }
+                        if source_first
+                        else {}
+                    ),
                 },
                 "same_train_source_groups": sorted(n_groups),
                 "evaluation_gate": {

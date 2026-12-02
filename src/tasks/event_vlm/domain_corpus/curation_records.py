@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from pathlib import Path
+from typing import Annotated, Literal, TypeVar
 
-from pydantic import Field
+from pydantic import Field, TypeAdapter
 
 from .schemas import (
     Citation,
@@ -17,7 +18,17 @@ from .schemas import (
 
 LessonFormat = Literal["chapter", "faq", "comparison", "case_study"]
 ReviewStatus = Literal["pass", "hold", "exclude"]
+ClaimScope = Literal["domain", "rules", "attributed", "study_methods", "study_result"]
 Topic = tuple[NonEmpty, NonEmpty, NonEmpty]
+Record = TypeVar("Record", bound=CorpusRecord)
+
+
+def read_worker_output(path: Path, model: type[Record]) -> Record:
+    body = path.read_text().strip()
+    if body.startswith("```json\n") and body.endswith("\n```"):
+        body = body.removeprefix("```json\n").removesuffix("\n```")
+    result: Record = TypeAdapter(model).validate_json(body)
+    return result
 
 
 class Sentence(CorpusRecord):
@@ -25,6 +36,9 @@ class Sentence(CorpusRecord):
     cue: NonEmpty | None = None
     citations: tuple[Citation, ...] = ()
     knowledge_ids: tuple[Identifier, ...] = ()
+    positive_labels: tuple[Identifier, ...] | None = None
+    contrast_labels: tuple[Identifier, ...] = ()
+    changed_fact: Identifier | None = None
 
 
 class Lesson(CorpusRecord):
@@ -45,26 +59,39 @@ class Finding(CorpusRecord):
     reason: NonEmpty
 
 
-class ItemCheck(Finding):
+class ClaimCheck(Finding):
+    scope_kind: ClaimScope | None = None
+    retained: tuple[NonEmpty, ...] = ()
+    required_facts: tuple[Identifier, ...] = ()
+
+
+class ItemCheck(ClaimCheck):
     key: NonEmpty
 
 
-class SectionCheck(Finding):
+class SectionCheck(ClaimCheck):
     source_id: Identifier
     locator: NonEmpty
     topic_path: Topic | None = None
     lines: tuple[int, int] | None = None
     knowledge_ids: tuple[Identifier, ...] = ()
-    retained: tuple[NonEmpty, ...] = ()
+    positive_labels: tuple[Identifier, ...] | None = None
 
 
-class SentenceCheck(Finding):
+class SentenceCheck(ClaimCheck):
     lesson_id: Identifier
     number: Annotated[int, Field(ge=1)]
-    retained: tuple[NonEmpty, ...] = ()
+    positive_labels: tuple[Identifier, ...] | None = None
+    contrast_labels: tuple[Identifier, ...] = ()
 
 
 class Review(CorpusRecord):
     items: tuple[ItemCheck, ...]
     sections: tuple[SectionCheck, ...]
     sentences: tuple[SentenceCheck, ...]
+
+
+class RetentionReview(CorpusRecord):
+    """Retention of the fixed source facts in previously published sentences."""
+
+    retained_by_sentence: dict[NonEmpty, tuple[Identifier, ...]]

@@ -27,7 +27,16 @@ from src.tasks.event_vlm.domain_corpus.evaluation_exclusion import (
     file_hash,
     load_meiji_evaluation,
 )
-from src.tasks.event_vlm.domain_corpus.store import CorpusStore
+from src.tasks.event_vlm.domain_corpus.source_inventory import (
+    inventory_ledger,
+    inventory_summary,
+    known_review_facts,
+)
+from src.tasks.event_vlm.domain_corpus.store import (
+    CorpusStore,
+    exclusive_file,
+    validate_id,
+)
 from src.utils.io import load_json, write_json_atomic
 
 
@@ -70,18 +79,82 @@ def _prepare(
     )
     work = private_work_dir(store)
     publish_json(work / "plan.json", plan)
-    make_packets(store, collection, plan)
+    if "source_inventory" not in plan:
+        make_packets(store, collection, plan)
     return store, plan, collection, evaluation
+
+
+def _inventory(
+    store: CorpusStore,
+    collection: Collection,
+    plan: dict[str, Any],
+    *,
+    project: Path,
+    parallel: int,
+    retry: bool,
+) -> None:
+    work = private_work_dir(store)
+    reference = plan["source_inventory"].get("known_review")
+    known = {}
+    reference_sha256 = None
+    if reference:
+        path = (
+            work.parents[1]
+            / validate_id(reference["version"])
+            / validate_id(reference["round"])
+            / validate_id(reference["file"])
+        )
+        reference_sha256 = reference["sha256"]
+        known = known_review_facts(path, reference_sha256)
+    packets = make_packets(store, collection, plan, known_facts=known)
+    try:
+        run_batches(
+            project,
+            work,
+            sorted(packets),
+            parallel=parallel,
+            retry=retry,
+            reservations=plan["worker_reservations"],
+            roles=("inventory",),
+        )
+    finally:
+        write_json_atomic(work / "worker-costs.json", cost_receipts(work))
+    with exclusive_file(work / "jobs.lock"):
+        outputs = {}
+        for batch, packet in packets.items():
+            base = work / "runs" / batch
+            pointer = load_json(base / "inventory.json")
+            output = base / validate_id(pointer["directory"]) / "final.md"
+            if (
+                file_hash(packet) != pointer["packet_sha256"]
+                or file_hash(output) != pointer["sha256"]
+            ):
+                raise ValueError(f"inventory inputs or output changed: {batch}")
+            outputs[batch] = (packet, output)
+        ledger = inventory_ledger(outputs, reference_sha256)
+        if ledger["known_facts_accounted_for"] != len(known):
+            raise ValueError("not all fixed review facts are represented in the ledger")
+        path = work / "retention-ledger.json"
+        publish_json(path, ledger)
+        summary = inventory_summary(ledger) | {
+            "retention_ledger_sha256": file_hash(path)
+        }
+        publish_json(work / "inventory-complete.json", summary)
+        print(json.dumps(summary, sort_keys=True))
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("prepare", "pilot", "remaining", "release"))
+    parser.add_argument(
+        "phase",
+        choices=("prepare", "inventory", "pilot", "remaining", "release", "baseline"),
+    )
     parser.add_argument("--plan", required=True, type=Path)
     parser.add_argument("--source-version", required=True)
     parser.add_argument("--selection-sha256", required=True)
     parser.add_argument("--collection-manifest-sha256", required=True)
     parser.add_argument("--hub-cache", type=Path)
+    parser.add_argument("--baseline-pins", type=Path)
     parser.add_argument("--parallel", type=int, default=3)
     parser.add_argument(
         "--retry", action="store_true", help="retry failed workers with a new receipt"
@@ -102,6 +175,54 @@ def main() -> None:
             f"clean manifest SHA-256 {file_hash(store.registry_dir.parent / 'clean-manifest.json')}"
         )
         return
+    if args.phase == "inventory":
+        if "source_inventory" not in plan:
+            parser.error("inventory requires source_inventory in the plan")
+        _inventory(
+            store,
+            collection,
+            plan,
+            project=project,
+            parallel=args.parallel,
+            retry=args.retry,
+        )
+        return
+    if "source_inventory" in plan:
+        path = work / "retention-ledger.json"
+        if (
+            file_hash(path)
+            != load_json(work / "inventory-complete.json")["retention_ledger_sha256"]
+        ):
+            raise ValueError("source inventory ledger changed after it was fixed")
+        make_packets(store, collection, plan, ledger=load_json(path))
+    if args.phase == "baseline":
+        from src.tasks.event_vlm.domain_corpus.curation_baseline import (
+            measure_baseline_retention,
+        )
+
+        if args.baseline_pins is None or not plan.get("source_inventory", {}).get(
+            "known_review"
+        ):
+            parser.error("baseline requires a known review and --baseline-pins")
+        try:
+            baseline = measure_baseline_retention(
+                project,
+                store,
+                load_json(work / "retention-ledger.json"),
+                plan["source_inventory"]["known_review"]["version"],
+                load_json(args.baseline_pins),
+                plan["worker_reservations"].get(
+                    "baseline", plan["worker_reservations"]["review"]
+                ),
+                parallel=args.parallel,
+                retry=args.retry,
+            )
+        finally:
+            write_json_atomic(work / "worker-costs.json", cost_receipts(work))
+        path = work / "baseline-retention.json"
+        publish_json(path, baseline)
+        print(json.dumps({"sha256": file_hash(path), "mixtures": baseline["mixtures"]}))
+        return
     if args.phase in {"pilot", "release"} and args.hub_cache is None:
         parser.error("--hub-cache is required for the pilot and release")
     if args.phase == "release":
@@ -118,6 +239,7 @@ def main() -> None:
                     args.hub_cache,
                     evaluation,
                     collection_coverage=coverage,
+                    collection_selection=collection.selection,
                 ),
                 sort_keys=True,
             )

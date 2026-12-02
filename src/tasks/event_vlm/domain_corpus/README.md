@@ -78,7 +78,17 @@ pilotの除外率と知識ID当たりの使用量を計測してからremaining�
 
 releaseは自然文の抜粋と合成の各文を引用節に結び、審査が `pass` の場合も競技・規則版・大会や研究の適用範囲を検査する。評価資料のGTと教師説明は8文字以上の完全一致を調べ、dev/testの本文はcleanと同じ言語別のn-gram基準で照合する。引用したtrainの節に由来する一致は許可し、その裏付けのない一致は除外に記録する。
 
-`curate_domain_corpus` のreleaseは初版のN/Mを再現する経路で、行は `TrainingRowV1`、混合manifestは `domain_corpus.mixture.v1`。N版は原文由来のみ。M版はN版の全原資料グループを維持し、Qwen3.5-4B本文tokenで自然文80%・合成20%になる章節のうち、本文tokenが最大の組を選ぶ。shardのSHA-256、採用行・文の出典と保持した条件・例外のID、4 tokenizerの本文token数と知識密度をmanifestに記録する。採択前に必要条件・例外の台帳を `curation/retention-ledger.json` に固定する。台帳とshardのSHA-256を照合し、保存したmanifestから保持率を再計算できる。台帳が出典全体を網羅するかは #3149 で標本検査する。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
+出典から先に棚卸しする版では、計画の `source_inventory` を設定し、教材作成前に `inventory` を実行する。PDFの選定ページと前後を `pdftoppm` で描画し、ローカルのHTML・PDF原本と正規化本文を用いて、保留を含む全train章節を棚卸しする。既知の監査結果を使うときは `known_review` で版・裁定ファイル・SHA-256を指定する。該当箇所・条件と例外の種別・既知IDの対応を検査し、出典の条件・例外、未確認箇所と理由を `curation/retention-ledger.json` に固定する。抽出・知識・教材に関する全workerの実測と予約を、cache込み入力3,000万・cache除外入力300万・出力80万token、並列6件で管理する。
+
+```bash
+.venv/bin/python -m scripts.analysis.curate_domain_corpus inventory "${corpus_input[@]}"
+# pilot と remaining の後、旧版の5 manifestを固定して再計測する場合
+.venv/bin/python -m scripts.analysis.curate_domain_corpus baseline "${corpus_input[@]}" --baseline-pins "$BASELINE_PINS"
+```
+
+自然抜粋では出典の条件・例外が明示される行範囲を照合する。合成では引用文自身の正例と対比例を審査し、学習行には正例だけを集約する。研究結果は同じ研究の方法と実測結果に結ぶ。帰属・対象競技や方式を本文に含む用具や入門の説明は、規則を裁定する証拠と区別する。収集時に適格なlocatorのうち学習本文が引用した箇所を照合し、出典数の基準を割ったセルと欠落したlocatorを記録する。
+
+N版は原文由来のみ。M版はN版の全原資料グループを維持し、Qwen3.5-4B本文tokenで自然文80%・合成20%になる章節のうち、本文tokenが最大の組を選ぶ。同じ長さの構成を選べる場合は、出典セルに寄与する原文と、比較で観測条件を変えた合成教材を優先する。shardのSHA-256、採用行・文の出典、保持した条件・例外のID、4 tokenizerの本文token数と知識密度をmanifestに記録する。台帳を固定した版では、保存したmanifestとshardのSHA-256を照合して保持率を再計算できる。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
 
 ## Codex実行の費用記録
 

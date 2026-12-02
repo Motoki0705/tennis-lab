@@ -11,8 +11,26 @@ from src.utils.io import load_json, read_jsonl
 
 from .evaluation_exclusion import file_hash
 from .schemas import KnowledgeItem, TrainingRowV1
+from .source_inventory import INVENTORY_SCHEMA
 
 FACT_FIELDS = ("conditions", "exceptions")
+
+
+def _validate_source_fact_citations(
+    fact_ids: Iterable[str],
+    facts: Mapping[str, Any],
+    citations: Iterable[Mapping[str, str]],
+) -> None:
+    locations = {(cite["source_id"], cite["locator"]) for cite in citations}
+    if any(
+        key not in facts
+        or not any(
+            (cite["source_id"], cite["locator"]) in locations
+            for cite in facts[key]["citations"]
+        )
+        for key in fact_ids
+    ):
+        raise ValueError("retained source fact is not anchored to its cited passage")
 
 
 def retention_ledger(items: Iterable[KnowledgeItem]) -> dict[str, Any]:
@@ -65,6 +83,17 @@ def retention_counts(
                 raise ValueError(
                     f"sentence retention differs from row retention: {row.id}"
                 )
+            if ledger["schema_version"] == INVENTORY_SCHEMA:
+                for sentence in claim["reviewed_sentence_citations"]:
+                    _validate_source_fact_citations(
+                        sentence["retained_fact_ids"], facts, sentence["citations"]
+                    )
+        elif ledger["schema_version"] == INVENTORY_SCHEMA:
+            _validate_source_fact_citations(
+                fact_ids,
+                facts,
+                ({"source_id": claim["source_ids"][0], "locator": claim["locator"]},),
+            )
         if not fact_ids <= facts.keys():
             raise ValueError(f"retention refers to a fact outside the ledger: {row.id}")
         retained.update(fact_ids)
@@ -82,9 +111,22 @@ def retention_counts(
             "missing": sorted(expected - kept),
         }
     return {
-        "unit": "independently reviewed item-language condition or exception",
+        "unit": (
+            "inventoried source-locator condition or exception"
+            if ledger["schema_version"] == INVENTORY_SCHEMA
+            else "independently reviewed item-language condition or exception"
+        ),
         "scope": ledger["coverage"],
-        "unverified_source_fact_count": None,
+        "unverified_source_fact_count": ledger.get("unverified_source_fact_count"),
+        **(
+            {
+                "unverified_source_locator_count": ledger[
+                    "unverified_source_locator_count"
+                ]
+            }
+            if ledger["schema_version"] == INVENTORY_SCHEMA
+            else {}
+        ),
         **result,
     }
 
