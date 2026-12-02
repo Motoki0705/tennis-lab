@@ -4,7 +4,7 @@
   "upstream_commit": "bd7f10e11e58f5292a8d621b276b02c3fecd056c",
   "fork_url": "https://github.com/Motoki0705/WeatherEdit",
   "fork_branch": "tennis-lab-i2710",
-  "fork_commit": "3fc81fb78de7528894e6fc508cdd8506afbcbf5e",
+  "fork_commit": "977ab8ec85ce98aa7a773f164a8c3ab6f328e914",
   "licenses": [
     {"path": "LICENSE", "name": "Academic Public License 1.0", "sha256": "9e434bc01dc6c93081aca21cb1eb2ab565491c45c1001dd368622481898883cf"},
     {"path": "General_Scene/LICENSE.md", "name": "Inria/MPII Gaussian-Splatting License", "sha256": "c5ba70a2194af2aefe85dfe3da68608dcb3abd21a3aa53b55aa297c2f0b60eb3"},
@@ -24,5 +24,11 @@
     "General_Scene/submodules/diff-gaussian-rasterization/rasterize_points.h"
   ],
   "build_target": {"python": "3.11", "torch": "2.9.1+cu130", "torchvision": "0.24.1+cu130", "cuda": "13.0", "native_elf": "sm_120"},
-  "build_evidence": "outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/W1/build.json"
+  "build_evidence": "outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/W1/build.json",
+  "native_build": {
+    "compiled_from_commit": "3fc81fb78de7528894e6fc508cdd8506afbcbf5e",
+    "source_tree": "784b924029f6478ce12ab29eaad749eeec6941a7",
+    "wheel_sha256": "3c04f493bd0b6f9d44e2096cb267bcc266bc40ece3d7ac3f00a39834b3718120",
+    "requirements_sha256": "551f0ee7fcf41f48fa4a39ac979c19998799cbcd0b5392cc9d4d94d8d210a699"
+  }
 }
