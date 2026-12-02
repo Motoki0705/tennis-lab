@@ -7,13 +7,13 @@
   "fork": {
     "url": "https://github.com/Motoki0705/Relightable3DGaussian",
     "branch": "tennis-lab-i2710",
-    "commit": "d09137a27f43f17383182310629adc572143e1fd"
+    "commit": "4ddbbe80bd43513eb2a988f3da3b0317c5f5cae3"
   },
   "components": [
     {
       "path": "bvh/",
       "licence": "MIT, bvh/LICENCE",
-      "files": ["bvh/__init__.py", "bvh/include/bvh.h", "bvh/include/trace.cuh", "bvh/src/bvh.cu", "bvh/src/trace.cu"]
+      "files": ["bvh/__init__.py", "bvh/include/bvh.h", "bvh/include/trace.cuh", "bvh/src/bvh.cu", "bvh/src/construct.cu", "bvh/src/trace.cu"]
     },
     {
       "path": "r3dg-rasterization/",
