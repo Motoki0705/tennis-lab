@@ -6,7 +6,7 @@ GS-IRを使い、B00の撮影校正、合成視点、太陽の割当、露出を
 
 | 入力・部品 | 上流・固定版 | ライセンスと対象 |
 |---|---|---|
-| GS-IR | 上流 [e5a030b3957c11bb70d893cbb74835065d87ee72](https://github.com/lzhnb/GS-IR/tree/e5a030b3957c11bb70d893cbb74835065d87ee72)。fork [Motoki0705/GS-IR](https://github.com/Motoki0705/GS-IR) の作業branch `tennis-lab-i2710`、[9d8b51d6a771f8092fb2718a6137f8d5ab842202](https://github.com/Motoki0705/GS-IR/tree/9d8b51d6a771f8092fb2718a6137f8d5ab842202) | ルートMIT。Inria由来のrasterizer・KNNとcamera/renderの非商用通知、PBR pluginのNVIDIA通知を保持。対象ファイルの機械可読一覧は [vendor.json](vendor.json)。 |
+| GS-IR | 上流 [e5a030b3957c11bb70d893cbb74835065d87ee72](https://github.com/lzhnb/GS-IR/tree/e5a030b3957c11bb70d893cbb74835065d87ee72)。fork [Motoki0705/GS-IR](https://github.com/Motoki0705/GS-IR) の作業branch `tennis-lab-i2710`、[a1e9d6baa70b7e9d3d1b9ed1906d22ec09a554c2](https://github.com/Motoki0705/GS-IR/tree/a1e9d6baa70b7e9d3d1b9ed1906d22ec09a554c2) | ルートMIT。Inria由来のrasterizer・KNNとcamera/renderの非商用通知、PBR pluginのNVIDIA通知を保持。対象ファイルの機械可読一覧は [vendor.json](vendor.json)。 |
 | nvdiffrast | 上流v0.4.0 [253ac4fcea7de5f396371124af597e6cc957bfae](https://github.com/NVlabs/nvdiffrast/tree/253ac4fcea7de5f396371124af597e6cc957bfae)。上流版を固定 | NVIDIA Source Code License (1-Way Commercial)。CUDAのtorch pluginとcubemap textureを使う。 |
 
 - `scene/cameras.py`、`gaussian_renderer/__init__.py`、`tennis_s1/inputs.py` は、SfM exportのCOLMAP PINHOLE完全Kと明示splitを読む。取得順序は `captured-splits.json`、合成視点は `cameras/*.json` を使う。学習はNHT world座標のままで、撮影camera半径はGaussianの学習率とdensificationだけに使う。
@@ -20,7 +20,7 @@ GS-IRを使い、B00の撮影校正、合成視点、太陽の割当、露出を
 
 CUDA 13の初回ビルドは、rasterizerの実装ヘッダで `std::uintptr_t` と固定幅整数型を解決できず停止した。`<cstdint>` を明示してrasterizerのwheelビルドが通った。続くGS-IR本体のビルドにも固定幅整数型の診断が出た。同ヘッダを `gs-ir/src/utils.h` に追加し、固定幅型・`div_round_up`・Hammersley samplingを使う単独のCUDA 13 `sm_120` ビルドを確認した。
 
-実行前提はRTX 5060 Ti、WSL2、CUDA Toolkit 13.0、Python 3.11.15、torch 2.9.1+cu130、torchvision 0.24.1+cu130。独立環境、wheel、拡張キャッシュをキャンペーンの `vendor/gsir/` へ置く。`build.sh` はCPUローカルjobで `env`、`wheels` の順に実行する。`wheels` にforkの完全HEADを渡す。nvdiffrastのwheelは固定したソースから別ディレクトリでビルドし、実行時に参照するcheckoutを維持する。公式ローダーがimportするtrimesh、matplotlib、TensorBoardも独立環境に固定し、CUDAを無効にした状態でS1の入口と拡張のロードを確認する。ロックと各wheelのSHA-256、g++、nvcc、torchと5個のnative sm_120バイナリを照合する。`make_request.py pin` で実行環境を確定する。Pythonのfixtureだけを変更した場合は、`--wheels-from` でビルド時のcommitを指定できる。差分検査で拡張のソースが一致する場合に限り、既存wheelを使う。
+実行前提はRTX 5060 Ti、WSL2、CUDA Toolkit 13.0、Python 3.11.15、torch 2.9.1+cu130、torchvision 0.24.1+cu130。独立環境、wheel、拡張キャッシュをキャンペーンの `vendor/gsir/` へ置く。`build.sh` はCPUローカルjobで `env`、`wheels` の順に実行する。`wheels` にforkの完全HEADを渡す。nvdiffrastのwheelは固定したソースから別ディレクトリでビルドし、実行時に参照するcheckoutを維持する。公式ローダーがimportするtrimesh、matplotlib、TensorBoardも独立環境に固定し、CUDAを無効にした状態でS1の入口と拡張のロードを確認する。ロックと各wheelのSHA-256、g++、nvcc、torchと5個のnative sm_120バイナリを照合する。`make_request.py pin` で実行環境を確定する。Pythonのfixtureだけを変更した場合などでは、`--wheels-from` でビルド時のcommitを指定できる。差分検査で拡張のソースが一致する場合に限り、既存wheelを使う。
 
 - `make_request.py stage --mode fixture --stage fixture` は96×68の非対称K、1 m柱と薄板、1,038 GaussianでKNN、rasterizerのforward/backward、checkpoint再開、bake、directional shadow map、linear renderを1件で実行する。柱の影を15°、45°、75°で、理想の中心線と有限Gaussianの投影による参照値に照らして記録する。0°／180°での向きと薄板の遮蔽も検査する。
 - `--mode smoke` はB00の撮影trainから固定した間隔で4枚と、calibrationから4カメラを選ぶ。`geometry`（16更新）、`bake`（4³格子）、`bake_join`、`material`（8更新）、`relight` を段階ごとに実行する。`bake_probe` は同じgeometryで64³格子・256pxの6面・SH射影を最大32セル試す。専用の計測結果として扱い、低解像度bakeとは結合しない。各段階を15分以内のjobで計測する。
@@ -37,6 +37,8 @@ CUDA 13の初回ビルドは、rasterizerの実装ヘッダで `std::uintptr_t` 
 初回のfixtureは、共有キューのPATHでWSLの `nvidia-smi` が見つからず、測定開始前に終了した。起動時に `/usr/lib/wsl/lib` を子プロセスのPATHに追加し、キューが指定したGPU可視性を引き継ぐ。
 
 WSL起動修正後の試行は完全Kの投影誤差が最大約0.00000102 pxで、15°の柱影は3.903 mだった。1 mの理想的な中心線から求めた3.732 mに対し、Gaussianの広がりと128pxの影mapで端が伸びる。独立したCPUの投影・透過率計算は同じ位置を返した。fixtureには3高度・両方位の参照値と、日向側・薄板の検査を入れた。
+
+修正版fixtureは3高度・両方位の影profileがCPU参照と一致し（各620点、計3,720点）、薄板の検査も通った。ジオメトリ学習は1更新してcheckpointを保存したが、再開時にschedulerがNumPyスカラーとして保存した学習率を `weights_only=True` が拒否した。forkで学習率を同値のPython `float` に変換し、保存・ハッシュ照合・再読込をCPUで検証した。
 
 メトリクスにCUDAイベント間の秒、段階の壁時間、torchのallocated/reservedピーク、nvidia-smiで1秒ごとに観測したカード全体の使用メモリ最大値、host RSS、Gaussian数を保存する。時間・容量の予算判定にはqueueの壁時間と出力bytesも使う。GPU総使用量の上限は13 GiB。失敗試行を含めてS1の割当1.5 GPU時間に計上する。
 
