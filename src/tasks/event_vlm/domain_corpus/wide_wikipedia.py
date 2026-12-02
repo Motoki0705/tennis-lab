@@ -129,21 +129,29 @@ def _fetch_archive(
     downloads: WideDownloads, source: SourceCandidate, spec: BlobSpec
 ) -> Blob:
     result = downloads.read(source, spec)
+    transport_errors = {
+        "The read operation timed out",
+        "<urlopen error [Errno 101] Network is unreachable>",
+        "[Errno 32] Broken pipe",
+    }
     for attempt in (1, 2):
-        # Restart a transport timeout only. Denials and rate-limit responses
-        # remain decisions from Collector and preserve the host's cooldown.
+        robots = result.receipt.get("robots", {})
+        reason = result.receipt.get("reason", "")
+        body_transport_error = robots.get("verdict") == "allow" and (
+            result.receipt.get("reason_code") in {"timeout", "transport"}
+            or reason in transport_errors
+        )
+        robots_transport_error = (
+            robots.get("verdict") == "unknown"
+            and robots.get("status_code") is None
+            and reason.startswith("robots.txt request failed: ")
+            and reason.removeprefix("robots.txt request failed: ") in transport_errors
+        )
+        # A retry gets a new receipt and runs the collector's robots check.
+        # A robots refusal and HTTP cooldown remain in force.
         if not (
             result.receipt["status"] == "held"
-            and result.receipt.get("robots", {}).get("verdict") == "allow"
-            and (
-                result.receipt.get("reason_code") in {"timeout", "transport"}
-                or result.receipt.get("reason")
-                in {
-                    "The read operation timed out",
-                    "<urlopen error [Errno 101] Network is unreachable>",
-                    "[Errno 32] Broken pipe",
-                }
-            )
+            and (body_transport_error or robots_transport_error)
         ):
             break
         result = downloads.read(
