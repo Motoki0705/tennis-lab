@@ -27,9 +27,13 @@ from src.tennis_scene.player_identity.export import (
     GALLERY_FILE,
     LINKS_FILE,
     REGISTRY_FILE,
+    identity_link_settings,
 )
 from src.tennis_scene.player_identity.gallery import load_identity_gallery
-from src.tennis_scene.player_identity.linking_config import CAUSAL, CLIP_CACHED, CLOSED
+from src.tennis_scene.player_identity.linking_config import (
+    CLIP_CACHED,
+    PlayerIdentityLinkingConfig,
+)
 from src.tennis_scene.player_identity.meiji_benchmark import (
     IDENTITY_SCOPE,
     LINKS_PATH,
@@ -235,6 +239,30 @@ class ReleaseAnnotations:
         return self.truth.promote(scene, self.sidecars)
 
 
+def validate_match_default(
+    sidecars: PlayerIdentitySidecars,
+    inputs_path: Path,
+    manifest_path: Path,
+    manifest_sha256: str,
+    truth: GroundTruth,
+) -> None:
+    inputs = validate_published_auto_links(
+        sidecars, inputs_path, manifest_path, manifest_sha256=manifest_sha256
+    )
+    links: Mapping[str, Any] = sidecars.links
+    default = PlayerIdentityLinkingConfig.preset("match_default")
+    if links.get("settings") != identity_link_settings(default):
+        raise ValueError("Automatic links must use the complete match_default settings")
+    if (
+        inputs["tracking_sha256"] != truth.document["tracking_sha256"]
+        or inputs["visual_review_sha256"] != truth.visual_review_sha256
+        or inputs["review_bundle_sha256"] != truth.document["review_bundle_sha256"]
+    ):
+        raise ValueError(
+            "Automatic link inputs use a different reviewed GT tracking inventory"
+        )
+
+
 def publish_auto_sidecars(
     release: Path,
     supplied: Path,
@@ -269,21 +297,19 @@ def publish_auto_sidecars(
     links: Mapping[str, Any] = sidecars.links
     if hashes[inputs_file] != links.get("identity_inputs_sha256"):
         raise ValueError("Automatic links do not pin the supplied input receipt bytes")
-    validate_published_auto_links(
+    annotations = ReleaseAnnotations.from_manifest(
+        release, manifest["player_identities"]
+    )
+    validate_match_default(
         sidecars,
         supplied / inputs_file,
         manifest_path,
-        manifest_sha256=manifest_sha256,
+        manifest_sha256,
+        annotations.truth,
     )
-    settings = links.get("settings", {})
-    if (
-        links["source"] != "auto_link"
-        or links["base_manifest_sha256"] != manifest_sha256
-        or tuple(settings.get(name) for name in ("encoder", "regime", "update_mode"))
-        != (CLIP_CACHED, CLOSED, CAUSAL)
-        or links.get("identity_gallery_sha256") != hashes[GALLERY_FILE]
-        or set(sidecars.per_clip) != set(rows)
-    ):
+    if links.get("identity_gallery_sha256") != hashes[GALLERY_FILE] or set(
+        sidecars.per_clip
+    ) != set(rows):
         raise ValueError(
             "Sidecar links must use match_default on this fixed V6 manifest"
         )
@@ -301,9 +327,6 @@ def publish_auto_sidecars(
     ):
         raise ValueError("Automatic sidecar gallery and registry disagree")
     checks = FileChecks()
-    annotations = ReleaseAnnotations.from_manifest(
-        release, manifest["player_identities"]
-    )
     checked_tracking = []
     for clip, row in rows.items():
         track = read_published_tracking(release, row, checks).reference

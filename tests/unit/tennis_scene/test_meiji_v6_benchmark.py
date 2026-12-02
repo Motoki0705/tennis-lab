@@ -25,6 +25,7 @@ from src.tennis_scene.meiji_v6.identity import (
 from src.tennis_scene.meiji_v6.inputs import (
     V5_MANIFEST_SHA256,
     FileChecks,
+    FixedClip,
     FixedInputs,
     PinnedArtifact,
     _legacy_observations,
@@ -318,7 +319,7 @@ def test_v6_event_snapshot_copies_the_pinned_schema_bytes(
     original_read = release.read_pinned_bytes
 
     def replace_after_check(path: Path, digest: str) -> bytes:
-        verified = original_read(path, digest)
+        verified: bytes = original_read(path, digest)
         if path == schema:
             path.write_bytes(b'{"schema": 1}')
         return verified
@@ -330,6 +331,31 @@ def test_v6_event_snapshot_copies_the_pinned_schema_bytes(
     assert sha256_file(snapshot / schema.name) == schema_digest
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         release._snapshot_annotations(inputs, [], snapshot)
+
+
+def test_v6_release_rejects_matching_event_outputs_from_a_different_schema() -> None:
+    commit = "0" * 40
+    pin = {"annotation_sha256": "1" * 64, "source_v1_annotation_sha256": "2" * 64}
+    clip = cast(FixedClip, SimpleNamespace(key=CLIP, row={"ball_events": pin}))
+    settings = {
+        "method": "annotation",
+        "annotation_sha256": pin["annotation_sha256"],
+        "annotation_schema_sha256": release.ANNOTATION_SCHEMA_V2_SHA256,
+        "annotation_benchmark_sha256": release.MEIJI_V3_MANIFEST_SHA256,
+    }
+    provenance = {**settings, **pin, "code_commit": commit}
+    descriptor = {
+        "identity": {"settings": settings},
+        "payload": {"metadata": {"ball_events": {"provenance": provenance}}},
+    }
+    release._verify_annotation_pins(clip, descriptor, commit)
+    settings["annotation_schema_sha256"] = provenance["annotation_schema_sha256"] = (
+        "3" * 64
+    )
+    with pytest.raises(
+        ValueError, match="generated events do not use the fixed v4 annotation"
+    ):
+        release._verify_annotation_pins(clip, descriptor, commit)
 
 
 def test_v6_checks_legacy_index_digest_before_decoding_journal_snapshot(
@@ -431,7 +457,7 @@ def test_v6_rejects_old_tracking_lineage_even_with_intact_array_hashes(
         )
 
 
-def test_v6_place_loads_gpu_execution_keys_without_binding_gpu_models(
+def test_v6_place_and_release_rebuild_gpu_keys_without_cuda(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config_path = Path(
@@ -462,7 +488,9 @@ def test_v6_place_loads_gpu_execution_keys_without_binding_gpu_models(
         source, store, imported, pins, (0, 1), store.index_path
     )
 
-    def compiled_model(component: object) -> dict[str, ModelSpec[object]]:
+    def compiled_model(
+        component: object, *, require_environment: bool = True
+    ) -> dict[str, ModelSpec[object]]:
         return {
             "test": ModelSpec(
                 "body",
@@ -491,7 +519,6 @@ def test_v6_place_loads_gpu_execution_keys_without_binding_gpu_models(
     gpu = reconstruction._execution(prepared, config, implementations, "run")
     gpu_plan = ExecutionPlan([gpu])
     gpu_plan.references[(CLIP, INPUT_NODE)] = imported
-    caches = {}
     for node in gpu.nodes[1:4]:
         key = (CLIP, node.name)
         decision = (prepare_plan if node.name == VIEWS else gpu_plan).decide(key)
@@ -506,21 +533,18 @@ def test_v6_place_loads_gpu_execution_keys_without_binding_gpu_models(
             provenance={"origin": "component"},
         )
         gpu_plan.references[key] = ref
-        caches[node.name] = PinnedArtifact.read(
-            tmp_path,
-            json_value(ref),
-            store.source_key,
-            nodes=(node.name,),
-        )
-    assert set(caches) == set(PRECOMPUTE_NODES[1:])
 
-    def reject_gpu_setup(_component: object) -> None:
-        pytest.fail("The CPU placement plan tried to bind a GPU model")
+    def reject_gpu_setup(
+        component: object, *, require_environment: bool = True
+    ) -> dict[str, ModelSpec[object]]:
+        assert not require_environment, "CPU verification must not bind CUDA"
+        return compiled_model(component)
 
     monkeypatch.setattr(HMR2FeaturesModule, "model_specs", reject_gpu_setup)
     monkeypatch.setattr(GVHMRModule, "model_specs", reject_gpu_setup)
+    models = reconstruction.offline_gpu_settings(config)
     placement = reconstruction._execution(
-        prepared, config, implementations, "place", caches
+        prepared, config, implementations, "place", models
     )
     plan = ExecutionPlan([placement])
     for node in placement.nodes[:4]:
@@ -534,20 +558,27 @@ def test_v6_place_loads_gpu_execution_keys_without_binding_gpu_models(
     assert placement.nodes[-2].settings["models"]["body"]["device"] == "cpu"
     assert placement.scene_node == gpu.scene_node == "scene_assembly"
 
-    # The same GPU receipt/artifacts are stale under a changed checkout key.
-    stale = {**implementations, HMR2: "2" * 64}
-    release_plan = ExecutionPlan(
-        [reconstruction._execution(prepared, config, stale, "verify", caches)]
-    )
-    for stage in (INPUT_NODE, VIEWS):
-        key = (CLIP, stage)
-        reference = release_plan.decide(key).reference
-        assert reference is not None
-        release_plan.references[key] = reference
-    with pytest.raises(
-        ValueError, match="Loaded component identity changed: hmr2_features"
+    # A self-consistent cache from different code or model settings is stale.
+    for stale_code, stale_models in (
+        ({**implementations, HMR2: "2" * 64}, models),
+        (implementations, {**models, HMR2: {**models[HMR2], "models": {}}}),
     ):
-        release_plan.decide((CLIP, HMR2))
+        release_plan = ExecutionPlan(
+            [
+                reconstruction._execution(
+                    prepared, config, stale_code, "verify", stale_models
+                )
+            ]
+        )
+        for stage in (INPUT_NODE, VIEWS):
+            key = (CLIP, stage)
+            reference = release_plan.decide(key).reference
+            assert reference is not None
+            release_plan.references[key] = reference
+        with pytest.raises(
+            ValueError, match="Loaded component identity changed: hmr2_features"
+        ):
+            release_plan.decide((CLIP, HMR2))
 
 
 @pytest.mark.parametrize(
@@ -763,7 +794,17 @@ def test_v6_writes_standard_gt_for_the_bound_t2_reference_and_player_axis(
 
 
 @pytest.mark.parametrize(
-    "damage", [None, "artifact_id", "sha256", "tracking_array", "scene_metadata", "gt"]
+    "damage",
+    [
+        None,
+        "artifact_id",
+        "sha256",
+        "tracking_array",
+        "scene_metadata",
+        "gt",
+        "match_default_settings",
+        "tracking_inventory",
+    ],
 )
 def test_automatic_sidecar_publication_uses_the_release_tracking_references(
     tmp_path: Path,
@@ -831,13 +872,16 @@ def test_automatic_sidecar_publication_uses_the_release_tracking_references(
     digest = sha256_file(manifest)
     supplied = tmp_path / "auto"
     receipt = supplied / AUTO_LINK_INPUTS_FILE
+    tracking_inventory = (
+        "0" * 64 if damage == "tracking_inventory" else TRACKING_INVENTORY_SHA
+    )
     write_json_atomic(
         receipt,
         {
             "schema_version": 2,
             "source": "auto_link",
             "preset": "match_default",
-            "tracking_sha256": TRACKING_INVENTORY_SHA,
+            "tracking_sha256": tracking_inventory,
             "annotation_file_sha256": reviewed_truth.sha256,
             "visual_review_sha256": REVIEW_SHA,
             "review_bundle_sha256": BUNDLE_SHA,
@@ -850,6 +894,10 @@ def test_automatic_sidecar_publication_uses_the_release_tracking_references(
         },
     )
     config = PlayerIdentityLinkingConfig.preset("match_default")
+    if damage == "match_default_settings":
+        config = PlayerIdentityLinkingConfig.preset(
+            "match_default", margin_mode="row_margin"
+        )
     vectors = np.eye(len(track_ids), dtype=np.float64)[:, None, None, :]
     features = ClipAppearance(
         track_ids,
@@ -868,7 +916,7 @@ def test_automatic_sidecar_publication_uses_the_release_tracking_references(
         links,
         config,
         base_manifest_sha256=digest,
-        tracking_sha256=TRACKING_INVENTORY_SHA,
+        tracking_sha256=tracking_inventory,
         identity_inputs_sha256=sha256_file(receipt),
     ).open(supplied)
     assert [
@@ -879,6 +927,14 @@ def test_automatic_sidecar_publication_uses_the_release_tracking_references(
         with pytest.raises(
             ValueError, match=f"Release tracking references differ.*{CLIP}"
         ):
+            publish_auto_sidecars(release, supplied, manifest_sha256=digest)
+        assert not destination.parent.exists()
+    elif damage in ("match_default_settings", "tracking_inventory"):
+        message = {
+            "match_default_settings": "complete match_default settings",
+            "tracking_inventory": "different reviewed GT tracking inventory",
+        }[damage]
+        with pytest.raises(ValueError, match=message):
             publish_auto_sidecars(release, supplied, manifest_sha256=digest)
         assert not destination.parent.exists()
     elif damage is not None:

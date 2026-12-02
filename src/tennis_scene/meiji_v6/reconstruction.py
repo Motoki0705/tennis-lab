@@ -92,10 +92,7 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import (
     ModelBorrower,
     model_identities,
 )
-from src.tennis_scene.pipeline.runtime.model_assets import (
-    ModelAssetSnapshot,
-    file_identity,
-)
+from src.tennis_scene.pipeline.runtime.model_assets import file_identity
 from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
@@ -560,9 +557,6 @@ def _node(
             }
         )
     else:
-        # GPU model declarations originate in the queue. Validate their actual
-        # assets before recomputing the execution key on a CPU-only host.
-        ModelAssetSnapshot.capture(cached_settings).assert_unchanged()
         settings = cached_settings
     return ComponentNode(
         name,
@@ -650,17 +644,31 @@ def _scene_node(clip: PreparedClip, implementation: str) -> ComponentNode:
     return _node(clip, scene, SceneInputs(), implementation, {})
 
 
+def offline_gpu_settings(config: MultiviewSceneConfig) -> dict[str, dict[str, Any]]:
+    """Build the same declarations from validated assets without binding to CUDA."""
+    return {
+        name: {
+            "recipe": RECIPE,
+            "models": model_identities(
+                component.model_specs(require_environment=False), file_identity
+            ),
+        }
+        for name, component in (
+            (HMR2, PinnedHMR2(config.people)),
+            (GVHMR, GVHMRModule(config.people)),
+        )
+    }
+
+
 def _execution(
     prepared: PreparedClip,
     config: MultiviewSceneConfig,
     implementations: Mapping[str, str],
     phase: str,
-    cached: Mapping[str, PinnedArtifact] | None = None,
+    gpu: Mapping[str, dict[str, Any]] | None = None,
 ) -> ClipExecution:
     def gpu_settings(name: str) -> Mapping[str, Any] | None:
-        return (
-            None if cached is None else cached[name].descriptor["identity"]["settings"]
-        )
+        return None if gpu is None else gpu[name]
 
     views = _view_node(prepared, config, implementations[VIEWS])
     nodes = [
@@ -698,6 +706,7 @@ def verify_current_body_keys(
     components: Mapping[str, PinnedArtifact],
     config: MultiviewSceneConfig,
     implementations: Mapping[str, str],
+    gpu: Mapping[str, dict[str, Any]],
 ) -> None:
     imported = components[INPUT_NODE]
     frozen = imported.load(FrozenInputs)
@@ -709,9 +718,7 @@ def verify_current_body_keys(
         frozen.people.sides,
         clip.index,
     )
-    plan = ExecutionPlan(
-        [_execution(prepared, config, implementations, "verify", components)]
-    )
+    plan = ExecutionPlan([_execution(prepared, config, implementations, "verify", gpu)])
     for key in plan.order:
         node = key[1]
         try:
@@ -818,6 +825,7 @@ def run_phase(
         if phase == "place"
         else None
     )
+    offline = offline_gpu_settings(config) if phase == "place" else None
     commit = source_commit()
     queue_id = os.environ.get("TENNIS_RUN_ID") if gpu else None
     receipt = work_path(work, f"{phase}.recording.json")
@@ -907,7 +915,9 @@ def run_phase(
                         raise ValueError(
                             f"{key}: {node} differs from the recorded GPU body cache"
                         )
-                execution = _execution(prepared, config, implementations, phase, cached)
+                execution = _execution(
+                    prepared, config, implementations, phase, offline
+                )
             executions.append(execution)
             print(f"{key} {phase} bound T2 {track.reference['sha256']}", flush=True)
 

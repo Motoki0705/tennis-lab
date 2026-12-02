@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 
 import cv2
 import numpy as np
 from numpy.typing import NDArray
 
+from src.tennis_scene.evaluation.body_placement.heading import physical_heading_rad
+from src.tennis_scene.evaluation.body_placement.stages import renderer_rotation
 from src.tennis_scene.schema import SceneResult
 from src.tennis_scene.visualization.pose_comparison.rendering import (
     GUTTER,
@@ -39,6 +42,30 @@ class View:
     label: str
     scene: SceneResult
     cameras: tuple[PinholeCamera, ...]
+
+    @cached_property
+    def heading(self) -> NDArray[np.float64]:
+        return body_heading(self.scene)
+
+
+def body_heading(scene: SceneResult) -> NDArray[np.float64]:
+    assert scene.player_valid is not None
+    assert (
+        scene.player_smpl_valid is not None and scene.player_heading_valid is not None
+    )
+    assert scene.smpl_global_orient is not None
+    valid = scene.player_valid & scene.player_smpl_valid & scene.player_heading_valid
+    rotation = renderer_rotation(scene.player_yaw, scene.smpl_global_orient, valid)
+    return physical_heading_rad(rotation, valid)
+
+
+def body_arrow_tips(
+    roots: NDArray[np.floating], angles: NDArray[np.float64]
+) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
+    valid = np.isfinite(angles)
+    angle = np.where(valid, angles, 0.0)
+    forward = np.stack((np.cos(angle), np.sin(angle), np.zeros_like(angle)), axis=-1)
+    return roots + 0.65 * np.where(valid[..., None], forward, 0.0), valid
 
 
 def panel(
@@ -70,13 +97,8 @@ def panel(
     observed = scene.player_kp_3d_vis[:, frame]
     poses = Poses(joints, observed, ids, "P", np.zeros(len(ids), bool), labels)
     placed = scene.player_valid[:, frame]
-    heading = placed & scene.player_heading_valid[:, frame]
     roots = scene.player_position[:, frame]
-    yaw = scene.player_yaw[:, frame]
-    # Scene yaw is measured from court +Y, as in the placement gallery.
-    tips = roots + 0.65 * np.stack(
-        (np.sin(yaw), np.cos(yaw), np.zeros_like(yaw)), axis=1
-    )
+    tips, heading = body_arrow_tips(roots, view.heading[:, frame])
     arrows = np.stack((roots, tips), axis=1)
     tiles = []
     for image, camera in zip(images, view.cameras, strict=True):

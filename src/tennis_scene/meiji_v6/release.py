@@ -61,6 +61,7 @@ from src.tennis_scene.meiji_v6.reconstruction import (
     body_implementations,
     body_store,
     configure_body,
+    offline_gpu_settings,
     placement_overrides,
     track_store,
     verified_track,
@@ -205,6 +206,7 @@ def _body_clips(
     implementations: dict[str, str],
 ) -> list[ReleaseClip]:
     clips = []
+    gpu = offline_gpu_settings(config)
     for row in rows:
         clip = inputs.read_clip(row, verify_upstream=False)
         evidence = receipt["clips"][clip.key]
@@ -231,7 +233,7 @@ def _body_clips(
                 for node in SCENE_NODES
             },
         )
-        verify_current_body_keys(clip, store, components, config, implementations)
+        verify_current_body_keys(clip, store, components, config, implementations, gpu)
         if (
             components[PLACEMENT].descriptor["identity"]["settings"]["placement"]
             != receipt["placement"]
@@ -357,6 +359,31 @@ def _adopt_gt(store: StoreReader, archive: Path, gt: ReleaseAnnotations) -> None
     write_json_atomic(store.index_path, index)
 
 
+def _verify_annotation_pins(
+    clip: FixedClip, descriptor: dict[str, Any], assembly_commit: str
+) -> None:
+    settings = descriptor["identity"]["settings"]
+    provenance = descriptor["payload"]["metadata"]["ball_events"]["provenance"]
+    pins = {
+        "annotation_sha256": clip.row["ball_events"]["annotation_sha256"],
+        "annotation_schema_sha256": ANNOTATION_SCHEMA_V2_SHA256,
+        "annotation_benchmark_sha256": MEIJI_V3_MANIFEST_SHA256,
+    }
+    if (
+        settings["method"] != "annotation"
+        or any(
+            settings.get(name) != digest or provenance.get(name) != digest
+            for name, digest in pins.items()
+        )
+        or provenance["code_commit"] != assembly_commit
+        or provenance["source_v1_annotation_sha256"]
+        != clip.row["ball_events"]["source_v1_annotation_sha256"]
+    ):
+        raise ValueError(
+            f"{clip.key}: generated events do not use the fixed v4 annotation"
+        )
+
+
 def _verify_clip(
     root: Path,
     inputs: FixedInputs,
@@ -406,22 +433,7 @@ def _verify_clip(
         raise ValueError(f"{clip.key}: original SceneResult assembly bytes changed")
     event_archive = _event_base(store.root, store)
     verify_archive_extension(old_assembly, event_archive)
-    settings = event.descriptor["identity"]["settings"]
-    provenance = event.descriptor["payload"]["metadata"]["ball_events"]["provenance"]
-    if (
-        settings["method"] != "annotation"
-        or settings["annotation_sha256"] != clip.row["ball_events"]["annotation_sha256"]
-        or settings["annotation_schema_sha256"] != ANNOTATION_SCHEMA_V2_SHA256
-        or settings["annotation_benchmark_sha256"] != MEIJI_V3_MANIFEST_SHA256
-        or provenance["annotation_schema_sha256"] != ANNOTATION_SCHEMA_V2_SHA256
-        or provenance["annotation_benchmark_sha256"] != MEIJI_V3_MANIFEST_SHA256
-        or provenance["code_commit"] != assembly_commit
-        or provenance["source_v1_annotation_sha256"]
-        != clip.row["ball_events"]["source_v1_annotation_sha256"]
-    ):
-        raise ValueError(
-            f"{clip.key}: generated events do not use the fixed v4 annotation"
-        )
+    _verify_annotation_pins(clip, event.descriptor, assembly_commit)
     with inputs.checks.open(
         clip.archive, clip.row["exports"]["scene/scene"]["sha256"]
     ) as base:
