@@ -25,8 +25,9 @@ exclusive queue reservations with a 15-minute timeout per smoke job.
 
 | Source | Upstream revision | Fork branch and revision | License and changed files |
 | --- | --- | --- | --- |
-| Let it Snow! | `dd02634adf2f6d6a847c1861729f6f221876ec34` | [`tennis-lab-i2710`](https://github.com/Motoki0705/let-it-snow/tree/tennis-lab-i2710), [`a93704bafd8c5c87101862eca61cb1fb8029f7d7`](https://github.com/Motoki0705/let-it-snow/commit/a93704bafd8c5c87101862eca61cb1fb8029f7d7) | MIT at root. Inria noncommercial research and evaluation terms for the bundled rasterizer and `simple-knn`. Taichi Elements upstream MIT. The table below and [vendor.json](vendor.json) list the fork changes. |
-| 2D Gaussian Splatting | `f3e3b9fa67bbd1c75e05167ff37391d8dab2a678` | [`tennis-lab-i2710`](https://github.com/Motoki0705/2d-gaussian-splatting/tree/tennis-lab-i2710), [`80b68359a0cc656c81dcad01cc21785b32511d69`](https://github.com/Motoki0705/2d-gaussian-splatting/commit/80b68359a0cc656c81dcad01cc21785b32511d69) | Inria noncommercial research and evaluation terms. `scene/cameras.py`, `scene/dataset_readers.py`, `utils/camera_utils.py` carry the COLMAP principal point into the renderer and TSDF camera projection. The surfel rasterizer and `simple-knn` use the upstream gitlinks recorded in [vendor.json](vendor.json). |
+| Let it Snow! | `dd02634adf2f6d6a847c1861729f6f221876ec34` | [`tennis-lab-i2710`](https://github.com/Motoki0705/let-it-snow/tree/tennis-lab-i2710), [`0eb08d9de999a0d7bef2cbbf101e374949cee320`](https://github.com/Motoki0705/let-it-snow/commit/0eb08d9de999a0d7bef2cbbf101e374949cee320) | MIT at root. Inria noncommercial research and evaluation terms for the bundled rasterizer and `simple-knn`. Taichi Elements upstream MIT. The table below and [vendor.json](vendor.json) list the fork changes. |
+| 2D Gaussian Splatting | `f3e3b9fa67bbd1c75e05167ff37391d8dab2a678` | [`tennis-lab-i2710`](https://github.com/Motoki0705/2d-gaussian-splatting/tree/tennis-lab-i2710), [`8090c099d990b87ac2311d81fe0ad96e848513c2`](https://github.com/Motoki0705/2d-gaussian-splatting/commit/8090c099d990b87ac2311d81fe0ad96e848513c2) | Inria noncommercial research and evaluation terms. `scene/cameras.py`, `scene/dataset_readers.py`, `utils/camera_utils.py` carry the COLMAP principal point into the renderer and TSDF camera projection. `.gitmodules` and the surfel gitlink pin the CUDA 13 build fix. `simple-knn` uses the upstream gitlink recorded in [vendor.json](vendor.json). |
+| 2DGS surfel rasterizer | `e0ed0207b3e0669960cfad70852200a4a5847f61` | [`tennis-lab-i2710`](https://github.com/Motoki0705/diff-surfel-rasterization/tree/tennis-lab-i2710), [`72b0edd385d823f99b1733ec56eeda5ed763320e`](https://github.com/Motoki0705/diff-surfel-rasterization/commit/72b0edd385d823f99b1733ec56eeda5ed763320e) | Inria noncommercial research and evaluation terms. `cuda_rasterizer/rasterizer_impl.h` includes `<cstdint>` for the fixed-width types used during CUDA 13 compilation. |
 | CogVideoX-2B | [`1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01`](https://huggingface.co/zai-org/CogVideoX-2b/tree/1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01) | Z.ai model in the standard Hugging Face cache | Apache-2.0. The model and T5 weights stay frozen. The pinned safetensors total 12.83 GiB. |
 
 | Let it Snow! files | Derived-W2 change and relation to the public implementation |
@@ -35,7 +36,7 @@ exclusive queue reservations with a 15-minute timeout per smoke job.
 | `weather_io.py`, `configs/rain.json`, `effects/{rain_effect,fog_effect,moving_weather,__init__}.py`, `models/gaussian_matrices.py` | Validate nested `appearance` fields and normalize scalar scales to three components. Use the public `GaussianMatrices` network and regularizers for both effects. Join trajectories by ID, reset births to their first observed position with zero initial displacement and detach state between ticks, as in the public optimizer. Compact per-tick active rows avoid allocating recurrent state for all historically emitted particles. The rain prompt omits wetting. Retired IDs stay in the MPM ledger and receive zero visible opacity. The fixed path has no `gm_fallen` branch for either effect. Use `--bg_path ""`. Legacy raw fog is available as a diagnostic. |
 | `simulate.py`, `weather_simulate.py` | Use the public MPM solver and emission defaults with seeded NumPy and Taichi, an explicit CUDA pool and per-tick mmap arrays for active and retired IDs. For the registered domain, derive the floor from court-000 in the tennis-lab adapter and set its grid height to `0.05`. Keep the official rain stopping rule and track IDs. Horizontal fog uses an inside-domain rule because a near-zero vertical displacement is normal for fog. Snapshot particle, plasticity and affine fields, solver time and emission RNG for resumption. |
 | `optimize.py`, `weather_optimize.py`, `weather_state.py`, `guidance/{cogvideox_guidance,fixed_weather}.py` | Run 9 frames at 720×480 and 1,000 optimizer updates, Adam `1e-4` with cosine, guidance `100`, and timestep range `20..980` annealed to upper bound `740`. The absolute update counter fixes the schedule across segments. Save optimizer, scheduler, scaler, RNG and timestep. Use the public BF16 CogVideoX weights and FP16 autocast. Encode T5 on CPU once per prompt and cache the result. Component and sequential transformer offload are exclusive. An optional VAE checkpoint wrapper carries the temporal convolution caches explicitly during recomputation. The bounded raster backward replays each detached recurrent frame against the SDS RGB gradient and the same adaptive physics and appearance losses. |
-| `submodules/diff-gaussian-rasterization/{rasterize_points.*,cuda_rasterizer/{auxiliary.h,forward.*,backward.*,rasterizer.h,rasterizer_impl.cu},diff_gaussian_rasterization/__init__.py}` | Opt-in center camera-Z clipping before the first TSDF proxy hit. The shader accumulates display-linear premultiplied particle RGB and exposes differentiable transmittance for the frozen NHT background. Legacy static rendering retains its previous output tuple. The renderer treats a mesh miss as open in the proxy. Net holes and missing proxy geometry need real-view QA. |
+| `submodules/diff-gaussian-rasterization/{rasterize_points.*,cuda_rasterizer/{auxiliary.h,forward.*,backward.*,rasterizer.h,rasterizer_impl.cu},diff_gaussian_rasterization/__init__.py}` | Opt-in center camera-Z clipping before the first TSDF proxy hit. The shader accumulates display-linear premultiplied particle RGB and exposes differentiable transmittance for the frozen NHT background. Legacy static rendering uses its five-element output tuple. The compatibility fix passes clip limits explicitly at CUDA call sites because the host compiler could not expand `CUDART_INF_F` in a default argument. The renderer treats a mesh miss as open in the proxy. Net holes and missing proxy geometry need real-view QA. |
 | `render.py`, `weather_render.py` | Group arbitrary cameras by episode and tick. Roll out state once per tick in order, share it across cameras, and use the learned moving weights across authorized episode seeds with the same appearance prior. A completed SDS checkpoint is required for QA or publication. The inference process imports no CogVideoX. |
 
 The method and fixed SDS settings follow the paper's motion prior and Video-SDS
@@ -51,7 +52,11 @@ independent hash locks, syncs Torch `2.9.1+cu130` and torchvision `0.24.1+cu130`
 then builds the pinned CUDA wheels with `CUDA_HOME=/usr/local/cuda-13.0` and
 `TORCH_CUDA_ARCH_LIST=12.0`. The build receipt records commits, compiler and
 Torch versions, lock and wheel SHA-256, and `cuobjdump` native `sm_120` output.
-Diffusers `0.30.3`, Transformers `4.46.3` and Taichi `1.7.4` are requested.
+CPU imports succeeded for both Torch `2.9.1+cu130` environments with
+torchvision `0.24.1+cu130` and Open3D `0.18.0`, and for W2 with Diffusers
+`0.30.3`, Transformers `4.46.3` and Taichi `1.7.4`. The initial downloads of
+the large Torch and Open3D wheels timed out at 30 seconds. The retry used
+`UV_HTTP_TIMEOUT=240` and `UV_CONCURRENT_DOWNLOADS=1`.
 The worktree's `outputs/.../vendor/letitsnow` and `vendor/2dgs` may be links
 from E: to managed ext4 working directories on D:. Place the source, venv,
 wheel output and extension cache together on D:. The existing project `.venv`
@@ -90,16 +95,17 @@ effect configuration as the trained checkpoint.
 ## Smoke and cost ledger
 
 CPU validation used 9 new cases, 4 existing composition cases and the
-existing metric-scene camera boundary case. All 14 passed in 0.85 seconds.
-The slowest test was the 0.14-second resume check. The actual B00 staging check
+existing metric-scene camera boundary case. All 14 passed in 0.94 seconds.
+The slowest test was the 0.16-second resume check. The actual B00 staging check
 verified 429 capture image hashes and emitted `images.txt` SHA-256
 `53107dda7119fcd61c66831f5bbc730e7199243a8bc71a92c29b0df8042676cd`.
 Bounds used for this staging check are provisional. The production region and
 weather strength multipliers require the common weather calibration.
 
 GPU consumption recorded so far is 0 GPU hours. The fixed model cache
-was verified offline at 13,774,687,212 safetensor bytes. The isolated CUDA
-builds and compatibility checks are pending shared local resources. Each smoke stage uses an exclusive shared-queue
+was verified offline at 13,774,687,212 safetensor bytes. The isolated
+CUDA builds are retrying after the compiler fixes above. The rain and fog MPM
+fixture jobs are queued. Each smoke stage uses an exclusive shared-queue
 allocation and a 14-minute process deadline. The wrapper records NVML total
 usage, nvidia-smi snapshots, Torch allocated/reserved, RSS, swap, and wall
 seconds. It applies a Torch allocation limit with one GiB for external

@@ -6,7 +6,7 @@
       "upstream_commit": "dd02634adf2f6d6a847c1861729f6f221876ec34",
       "fork_url": "https://github.com/Motoki0705/let-it-snow",
       "branch": "tennis-lab-i2710",
-      "commit": "a93704bafd8c5c87101862eca61cb1fb8029f7d7",
+      "commit": "0eb08d9de999a0d7bef2cbbf101e374949cee320",
       "license": "MIT at root, Inria noncommercial research and evaluation terms for 3DGS extensions, original Taichi Elements MIT",
       "changed_paths": [
         "configs/rain.json",
@@ -46,21 +46,35 @@
       "upstream_commit": "f3e3b9fa67bbd1c75e05167ff37391d8dab2a678",
       "fork_url": "https://github.com/Motoki0705/2d-gaussian-splatting",
       "branch": "tennis-lab-i2710",
-      "commit": "80b68359a0cc656c81dcad01cc21785b32511d69",
+      "commit": "8090c099d990b87ac2311d81fe0ad96e848513c2",
       "license": "Inria noncommercial research and evaluation terms",
-      "changed_paths": ["scene/cameras.py", "scene/dataset_readers.py", "utils/camera_utils.py"],
+      "changed_paths": [
+        ".gitmodules",
+        "scene/cameras.py",
+        "scene/dataset_readers.py",
+        "utils/camera_utils.py",
+        "submodules/diff-surfel-rasterization"
+      ],
       "unchanged_submodules": [
-        {
-          "path": "submodules/diff-surfel-rasterization",
-          "url": "https://github.com/hbb1/diff-surfel-rasterization",
-          "commit": "e0ed0207b3e0669960cfad70852200a4a5847f61",
-          "license": "Inria noncommercial research and evaluation terms"
-        },
         {
           "path": "submodules/simple-knn",
           "url": "https://gitlab.inria.fr/bkerbl/simple-knn",
           "commit": "f155ec04131cb579f53443a06879d37115f4612f",
           "license": "Inria noncommercial research and evaluation terms"
+        }
+      ],
+      "modified_submodules": [
+        {
+          "path": "submodules/diff-surfel-rasterization",
+          "upstream_url": "https://github.com/hbb1/diff-surfel-rasterization",
+          "upstream_commit": "e0ed0207b3e0669960cfad70852200a4a5847f61",
+          "fork_url": "https://github.com/Motoki0705/diff-surfel-rasterization",
+          "branch": "tennis-lab-i2710",
+          "commit": "72b0edd385d823f99b1733ec56eeda5ed763320e",
+          "license": "Inria noncommercial research and evaluation terms",
+          "changed_paths": [
+            "cuda_rasterizer/rasterizer_impl.h"
+          ]
         }
       ]
     }
