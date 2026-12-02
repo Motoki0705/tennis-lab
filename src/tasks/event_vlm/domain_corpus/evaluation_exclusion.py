@@ -1,0 +1,173 @@
+"""Fingerprint local evaluation assets without exposing them to corpus authors."""
+
+from __future__ import annotations
+
+import re
+from collections import Counter, defaultdict
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from hashlib import file_digest, sha256
+from pathlib import Path
+
+from src.utils.io import load_json, read_jsonl
+
+from .extract import normalize_text
+from .schemas import SourceRecord
+
+_TEXT_FIELDS = {
+    "content",
+    "description",
+    "evidence",
+    "explanation",
+    "notes",
+    "rationale",
+    "reason",
+    "recheck_notes",
+    "text",
+}
+_SENTENCES = re.compile(r"(?<=[.!?])\s+|(?<=[。！？])|\n+")
+_THRESHOLD = 0.80
+_ANNOTATION_HASH_FIELD = {
+    "meiji_event_labels.v1": "source_v1_annotation_sha256",
+    "meiji_event_labels.v2": "annotation_sha256",
+}
+
+
+def file_hash(path: Path) -> str:
+    with path.open("rb") as handle:
+        return file_digest(handle, "sha256").hexdigest()
+
+
+def _text_values(value: object, *, text_field: bool = False) -> Iterator[str]:
+    if isinstance(value, dict):
+        for key, child in value.items():
+            yield from _text_values(child, text_field=key in _TEXT_FIELDS)
+    elif isinstance(value, list):
+        for child in value:
+            yield from _text_values(child, text_field=text_field)
+    elif text_field and isinstance(value, str):
+        yield from _sentences(value)
+
+
+def _sentences(text: str) -> Iterator[str]:
+    for sentence in _SENTENCES.split(normalize_text(text).casefold()):
+        folded = " ".join(sentence.split())
+        if len(folded) >= 32:
+            yield folded
+
+
+def _shingles(text: str) -> set[str]:
+    compact = "".join(text.split())
+    return {compact[i : i + 7] for i in range(len(compact) - 6)}
+
+
+@dataclass(frozen=True)
+class EvaluationIndex:
+    clip_ids: frozenset[str]
+    asset_hashes: frozenset[str]
+    texts: tuple[str, ...]
+    input_hashes: dict[str, str]
+    gt_annotations: int
+    teacher_files: int
+
+    def blocked_source(self, source: SourceRecord) -> bool:
+        return bool(
+            (source.dataset_origin and source.dataset_origin.is_meiji_evaluation)
+            or (source.raw and source.raw.content_hash in self.asset_hashes)
+            or self.mentions_clip(" ".join((source.url or "", source.title, source.id)))
+        )
+
+    def mentions_clip(self, text: str) -> bool:
+        normalized = text.lower().replace("%2f", "/")
+        return any(clip in normalized for clip in self.clip_ids)
+
+    def text_matches(self, texts: Sequence[str]) -> dict[int, str]:
+        """Return exact/near match classes for candidate passages, without GT text."""
+        index: dict[str, set[int]] = defaultdict(set)
+        expected = [_shingles(text) for text in self.texts]
+        for idx, grams in enumerate(expected):
+            for gram in grams:
+                index[gram].add(idx)
+        matches = {}
+        for idx, text in enumerate(texts):
+            if self.mentions_clip(text):
+                matches[idx] = "evaluation_clip_id"
+                continue
+            normalized = " ".join(normalize_text(text).casefold().split())
+            if any(value in normalized for value in self.texts):
+                matches[idx] = "evaluation_text_exact"
+                continue
+            for sentence in _sentences(text):
+                grams = _shingles(sentence)
+                shared = Counter(
+                    expected_id for gram in grams for expected_id in index.get(gram, ())
+                )
+                if any(
+                    common / max(len(grams), len(expected[expected_id])) >= _THRESHOLD
+                    for expected_id, common in shared.items()
+                ):
+                    matches[idx] = "evaluation_text_near"
+                    break
+        return matches
+
+
+def load_meiji_evaluation(
+    manifest_path: Path,
+    annotation_dirs: Sequence[Path],
+    teacher_paths: Sequence[Path] = (),
+) -> EvaluationIndex:
+    manifest = load_json(manifest_path)
+    if manifest["benchmark_id"] != "meiji_4cam/multiview-v4":
+        raise ValueError("expected the Meiji multiview-v4 benchmark manifest")
+    val, test = (set(manifest["splits"][name]["clip_ids"]) for name in ("val", "test"))
+    clips = val | test
+    if not val or not test or val & test:
+        raise ValueError("Meiji val/test must be nonempty and disjoint")
+    records = {row["clip_id"]: row for row in manifest["clips"]}
+    if not clips <= records.keys() or not annotation_dirs:
+        raise ValueError("Meiji clip inventory or GT annotation paths are incomplete")
+    sums_path = manifest_path.with_name("SHA256SUMS")
+    assets = set()
+    for line in sums_path.read_text().splitlines():
+        digest, name = line.split(maxsplit=1)
+        if any(f"/{clip}/" in "/" + name for clip in clips) or any(
+            f"/{clip.replace('/', '/clips/')}/" in "/" + name for clip in clips
+        ):
+            assets.add(digest)
+    if not assets:
+        raise ValueError("no declared Meiji evaluation asset checksums")
+    inputs = {
+        "meiji_manifest": file_hash(manifest_path),
+        "meiji_sha256sums": file_hash(sums_path),
+    }
+    texts: set[str] = set()
+    for index, directory in enumerate(annotation_dirs):
+        hashes = []
+        for clip in sorted(clips):
+            annotation = records[clip]["ball_events"]
+            name = annotation["annotation_file"]
+            path = directory / name
+            detail = load_json(path)
+            if detail["clip_id"] != clip:
+                raise ValueError(f"Meiji GT annotation does not match clip {clip}")
+            field = _ANNOTATION_HASH_FIELD.get(detail["schema"])
+            digest = file_hash(path)
+            if not field or digest != annotation[field]:
+                raise ValueError(
+                    f"Meiji GT annotation changed: {clip} ({directory.name})"
+                )
+            hashes.append(digest)
+            texts.update(_text_values(detail))
+        inputs[f"meiji_gt_{index + 1}"] = sha256("".join(hashes).encode()).hexdigest()
+    for index, path in enumerate(teacher_paths):
+        teacher = list(read_jsonl(path)) if path.suffix == ".jsonl" else load_json(path)
+        texts.update(_text_values(teacher))
+        inputs[f"meiji_teacher_{index + 1}"] = file_hash(path)
+    return EvaluationIndex(
+        frozenset(clips),
+        frozenset(assets),
+        tuple(sorted(texts)),
+        inputs,
+        len(clips) * len(annotation_dirs),
+        len(teacher_paths),
+    )

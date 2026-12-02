@@ -40,6 +40,21 @@ HTMLは `main` / `[role=main]`、`article`、`body` の順に選ぶ。出版者�
 - `store.save_knowledge(item)` は `KnowledgeItem` の出典IDが取得済みであることを確認する。元のURLは `store.source(citation.source_id).url`、具体箇所は `citation.locator`。
 - `training.validate_training_rows(rows, store.sources(), assignments)` に版の全行を渡し、shardをまたぐ完全一致本文、グループ、派生元のsplitを検査する。`assignments` は出典IDを `SourceAssignment` に結ぶ。確認後にsplit単位で分け、`training.write_shard(store, filename, rows, assignments)` でJSONLまたはParquetに保存する。既存shardと同じ名前を指定するとエラーになる。
 
+## 出典付き教材とN版・M版
+
+`curation_jobs` は収集manifestと選定のSHA-256、確認した原資料グループ、評価資産の一覧を計画JSONから読む。収集版の原文を照合し、標準抽出を再実行する。OCR済み資料は収集時の原文・正規化本文のSHA-256を照合する。定型行を取り除き、保持した章節とsplitを `clean-manifest.json` に固定してから、trainの章節を領域別に渡す。
+
+```bash
+.venv/bin/python -m src.tasks.event_vlm.domain_corpus.curation_jobs prepare --plan "$CORPUS_PLAN"
+.venv/bin/python -m src.tasks.event_vlm.domain_corpus.curation_jobs pilot --plan "$CORPUS_PLAN" --hub-cache "$TENNIS_VLM_HUB_CACHE"
+.venv/bin/python -m src.tasks.event_vlm.domain_corpus.curation_jobs remaining --plan "$CORPUS_PLAN"
+.venv/bin/python -m src.tasks.event_vlm.domain_corpus.curation_jobs release --plan "$CORPUS_PLAN" --hub-cache "$TENNIS_VLM_HUB_CACHE"
+```
+
+pilotとremainingは共通ランナーで領域ごとに候補を作り、別のセッションで候補文・知識項目・原文の章節を検査する。pilotの除外率と確認済み知識ID当たりの使用量を計測してからremainingを起動する。長時間処理はローカルジョブとして実行できる。実行記録、審査結果、除外一覧と本文は所有者専用の `.private/<version>/` に保存する。
+
+releaseは固定した候補と審査を再生する。証拠と照合できた知識項目、原文の範囲、合成教材の文を採用する。N版は原文由来のみ。M版はN版の全原資料グループを維持し、Qwen3.5-4B本文tokenで自然文80%・合成20%になる章節のうち、本文tokenが最大の組を選ぶ。両版のshardのSHA-256、出典と採用文の対応、4 tokenizerの本文token数、知識密度と条件・例外の保持率を可視版のmanifestに記録する。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
+
 ## Codex実行の費用記録
 
 収集・整備・監査の各工程で、成功・失敗を含む[共通ランナーの `result.json`](../../../../.agents/ops/lib/README.md) を全件集める。`load_codex_run_cost(path)` で読み、`summarize_codex_cost(runs, verified_knowledge_ids)` のJSONを版の工程別メタデータに保存する。

@@ -1,0 +1,1000 @@
+"""Apply independent review, then assemble and measure curation releases."""
+
+from __future__ import annotations
+
+import re
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from hashlib import sha256
+from importlib.metadata import version as package_version
+from pathlib import Path
+from typing import Any, TypeVar
+
+from tokenizers import Tokenizer
+
+from src.tasks.event_vlm.vlm_inputs.processors import MODEL_SPECS
+from src.tennis_scene.ball_event_labels import EVENT_SUBTYPES_V4
+from src.utils.io import load_json
+
+from .curation_jobs import (
+    cost_receipts,
+    private_work_dir,
+    publish_json,
+    read_draft,
+    read_review,
+)
+from .curation_records import Draft, Lesson, LessonFormat, Review
+from .evaluation_exclusion import EvaluationIndex, file_hash
+from .extract import normalize_text
+from .schemas import (
+    Citation,
+    CorpusRecord,
+    KnowledgeItem,
+    SourceAssignment,
+    SourceRecord,
+    TrainingRow,
+)
+from .store import CorpusStore, exclusive_file, validate_id
+from .training import validate_training_rows, write_shard
+
+_TOKENIZER_HASHES = {
+    "M1": "365b6935e3b773e160ba07b3f0e31e1a7e048fa3032ee6113aace9f4cbb70843",
+    "M2": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+    "M3": "a39eed58008cbcbc09e5b629b81338a654269c64cd13348aaa6090f4db75c7e7",
+    "M4": "0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3",
+}
+_EMAIL = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
+_FACT_FIELDS = ("conditions", "exceptions")
+Item = TypeVar("Item")
+Key = TypeVar("Key")
+
+
+class BodyTokenizer:
+    def __init__(self, model: str, cache: Path) -> None:
+        spec = MODEL_SPECS[model]
+        snapshot = (
+            cache
+            / ("models--" + spec.repo_id.replace("/", "--"))
+            / "snapshots"
+            / spec.revision
+        )
+        path = snapshot / "tokenizer.json"
+        digest = file_hash(path)
+        if digest != _TOKENIZER_HASHES[model]:
+            raise ValueError(f"unexpected tokenizer SHA-256 for {model}")
+        self.tokenizer = Tokenizer.from_file(str(path))
+        config_path = snapshot / "tokenizer_config.json"
+        config = load_json(config_path)
+        self.controls = set(self.tokenizer.get_added_tokens_decoder()) | {
+            int(key) for key in config.get("added_tokens_decoder", {})
+        }
+        self.evidence = {
+            "repo_id": spec.repo_id,
+            "revision": spec.revision,
+            "tokenizer_sha256": digest,
+            "tokenizer_config_sha256": file_hash(config_path),
+            "add_special_tokens": False,
+        }
+
+    def __call__(self, text: str) -> int:
+        token_ids = self.tokenizer.encode(text, add_special_tokens=False).ids
+        if not token_ids or self.controls.intersection(token_ids):
+            raise ValueError("empty or control-token text in corpus")
+        return len(token_ids)
+
+
+@dataclass(frozen=True)
+class ApprovedMaterial:
+    id: str
+    text: str
+    anchor: KnowledgeItem | None
+    source_ids: tuple[str, ...]
+    topic_path: tuple[str, str, str]
+    knowledge_ids: tuple[str, ...]
+    retained: tuple[str, ...]
+    natural_locator: str | None = None
+    lesson_format: LessonFormat | None = None
+    reviewed_citations: tuple[tuple[int, tuple[Citation, ...]], ...] = ()
+
+
+@dataclass(frozen=True)
+class ReviewedBatch:
+    items: dict[str, KnowledgeItem]
+    natural: tuple[ApprovedMaterial, ...]
+    synthetic: tuple[ApprovedMaterial, ...]
+    exclusions: tuple[dict[str, Any], ...]
+    draft_sentences: int
+    approved_sentences: int
+    evidence: dict[str, str]
+
+
+def item_key(item: KnowledgeItem) -> str:
+    return f"{item.id}.{item.language}"
+
+
+def _indexed(values: Iterable[Item], key_of: Callable[[Item], Key]) -> dict[Key, Item]:
+    result: dict[Key, Item] = {}
+    for value in values:
+        key = key_of(value)
+        if key in result:
+            raise ValueError(f"duplicate curation key: {key}")
+        result[key] = value
+    return result
+
+
+def _known_checks(checks: Mapping[Any, CorpusRecord], keys: Iterable[Any]) -> None:
+    if unexpected := checks.keys() - set(keys):
+        raise ValueError(f"review refers to unknown keys: {sorted(unexpected)}")
+
+
+def _source_locator(value: Citation) -> tuple[str, str]:
+    return value.source_id, value.locator
+
+
+def _facts(items: Iterable[KnowledgeItem]) -> set[str]:
+    return {
+        f"{item_key(item)}.{field}.{index}"
+        for item in items
+        for field in _FACT_FIELDS
+        for index, _ in enumerate(getattr(item, field))
+    }
+
+
+def _valid_item(
+    item: KnowledgeItem, sources: Mapping[str, Any], sections: Mapping[Any, Any]
+) -> str | None:
+    if not all(_source_locator(citation) in sections for citation in item.citations):
+        return "missing_or_held_source_locator"
+    if item.sport not in {sources[c.source_id]["sport"] for c in item.citations}:
+        return "no_source_for_item_sport"
+    qualifications = {
+        evidence.get("rule_qualification")
+        for citation in item.citations
+        for evidence in sources[citation.source_id]["evidence"].values()
+        if citation.locator in evidence["locators"]
+    }
+    if item.topic_path[0] == "rules" or item.rule_version:
+        if not item.rule_version or not item.scope:
+            return "rule_version_or_scope_missing"
+        if not qualifications & {"target_rules", "competition_limited"}:
+            return "no_qualified_rule_source"
+    if "competition_limited" in qualifications and "target_rules" not in qualifications:
+        scope = (item.scope or "").casefold()
+        if not all(value in scope for value in ("lsu", "2025", "intramural")):
+            return "competition_scope_missing"
+    return None
+
+
+def _render_lesson(lesson: Lesson, accepted: list[int]) -> str:
+    sentences = [lesson.sentences[index - 1] for index in accepted]
+    if lesson.kind == "comparison":
+        header = (
+            ("観点", "説明") if lesson.language == "ja" else ("Aspect", "Explanation")
+        )
+        rows = [header, ("---", "---")]
+        rows.extend((sentence.cue or "", sentence.text) for sentence in sentences)
+        return "\n".join(
+            "| " + " | ".join(part.replace("|", "\\|") for part in row) + " |"
+            for row in rows
+        )
+    return "\n\n".join(
+        (sentence.cue + "\n" if sentence.cue else "") + sentence.text
+        for sentence in sentences
+    )
+
+
+def apply_review(
+    batch: str,
+    packet: dict[str, Any],
+    draft: Draft,
+    review: Review,
+    *,
+    evidence: dict[str, str],
+) -> ReviewedBatch:
+    sources = packet["train_sources"]
+    sections = {
+        (source_id, locator): section
+        for source_id, source in sources.items()
+        for locator, section in source["sections"].items()
+    }
+    candidates = _indexed(draft.items, item_key)
+    lessons = _indexed(draft.lessons, lambda lesson: lesson.id)
+    item_reviews = _indexed(review.items, lambda check: check.key)
+    section_reviews = _indexed(
+        review.sections, lambda check: (check.source_id, check.locator)
+    )
+    sentence_reviews = _indexed(
+        review.sentences, lambda check: (check.lesson_id, check.number)
+    )
+    _known_checks(item_reviews, candidates)
+    _known_checks(section_reviews, sections)
+    _known_checks(
+        sentence_reviews,
+        (
+            (lesson.id, index)
+            for lesson in draft.lessons
+            for index in range(1, len(lesson.sentences) + 1)
+        ),
+    )
+    items = {}
+    natural = []
+    synthetic = []
+    exclusions: list[dict[str, Any]] = []
+    for key, item in candidates.items():
+        review_item = item_reviews.get(key)
+        failure = _valid_item(item, sources, sections)
+        if review_item is None or review_item.status != "pass" or failure:
+            exclusions.append(
+                {
+                    "layer": "knowledge",
+                    "item": key,
+                    "reason": failure
+                    or (review_item.reason if review_item else "unreviewed"),
+                }
+            )
+        else:
+            items[key] = item
+
+    for (source_id, locator), section in sections.items():
+        check = section_reviews.get((source_id, locator))
+        if check is None or check.status != "pass":
+            exclusions.append(
+                {
+                    "layer": "natural",
+                    "source_id": source_id,
+                    "locator": locator,
+                    "reason": check.reason if check else "unreviewed",
+                }
+            )
+            continue
+        if check.topic_path is None:
+            raise ValueError(
+                f"approved natural section lacks a topic: {source_id} {locator}"
+            )
+        text = section["text"]
+        if check.lines is not None:
+            lines = text.splitlines()
+            first, last = check.lines
+            if not 1 <= first <= last <= len(lines):
+                raise ValueError(
+                    f"natural excerpt lies outside clean section: {source_id} {locator}"
+                )
+            text = "\n".join(lines[first - 1 : last]).strip()
+        if not text or _EMAIL.search(text):
+            exclusions.append(
+                {
+                    "layer": "natural",
+                    "source_id": source_id,
+                    "locator": locator,
+                    "reason": "empty_excerpt_or_contact_information",
+                }
+            )
+            continue
+        equivalent_items = [
+            item
+            for item in items.values()
+            if item.id in check.knowledge_ids
+            and item.language == sources[source_id]["language"]
+            and Citation(source_id=source_id, locator=locator) in item.citations
+        ]
+        identity = sha256(f"{source_id}\0{locator}".encode()).hexdigest()[:24]
+        natural.append(
+            ApprovedMaterial(
+                f"nat-{identity}",
+                text,
+                None,
+                (source_id,),
+                check.topic_path,
+                tuple(sorted({item.id for item in equivalent_items})),
+                tuple(sorted(_facts(equivalent_items).intersection(check.retained))),
+                locator,
+            )
+        )
+
+    for source_id, source in sources.items():
+        exclusions.extend(
+            {
+                "layer": "natural",
+                "source_id": source_id,
+                "locator": locator,
+                "reason": "rule_edition_unconfirmed",
+            }
+            for locator in source["held_rule_locators"]
+        )
+
+    approved_sentences = 0
+    for lesson in lessons.values():
+        anchor = items.get(f"{lesson.anchor_id}.{lesson.language}")
+        retained: set[str] = set()
+        knowledge_ids: set[str] = set()
+        parents: set[str] = set()
+        indices = []
+        for number, sentence in enumerate(lesson.sentences, 1):
+            check = sentence_reviews.get((lesson.id, number))
+            links = [
+                linked_item
+                for key in sentence.knowledge_ids
+                if (linked_item := items.get(f"{key}.{lesson.language}")) is not None
+                and linked_item.sport == getattr(anchor, "sport", None)
+            ]
+            valid = (
+                anchor is not None
+                and links
+                and sentence.citations
+                and all(
+                    _source_locator(citation) in sections
+                    for citation in sentence.citations
+                )
+                and not _EMAIL.search(sentence.text + " " + (sentence.cue or ""))
+            )
+            if not valid or check is None or check.status != "pass":
+                exclusions.append(
+                    {
+                        "layer": "synthetic",
+                        "batch": batch,
+                        "lesson_id": lesson.id,
+                        "sentence": number,
+                        "reason": (
+                            "missing_or_held_source_locator"
+                            if not sentence.citations
+                            else check.reason
+                            if check and check.status != "pass"
+                            else "unreviewed"
+                            if check is None
+                            else "invalid_provenance_or_knowledge_anchor"
+                        ),
+                    }
+                )
+                continue
+            indices.append(number)
+            parents.update(citation.source_id for citation in sentence.citations)
+            parents.update(c.source_id for item in links for c in item.citations)
+            knowledge_ids.update(item.id for item in links)
+            retained.update(_facts(links).intersection(check.retained))
+        if indices and anchor is not None:
+            approved_sentences += len(indices)
+            synthetic.append(
+                ApprovedMaterial(
+                    lesson.id,
+                    _render_lesson(lesson, indices),
+                    anchor,
+                    tuple(sorted(parents)),
+                    anchor.topic_path,
+                    tuple(sorted(knowledge_ids)),
+                    tuple(sorted(retained)),
+                    lesson_format=lesson.kind,
+                    reviewed_citations=tuple(
+                        (index, lesson.sentences[index - 1].citations)
+                        for index in indices
+                    ),
+                )
+            )
+    return ReviewedBatch(
+        items,
+        tuple(natural),
+        tuple(synthetic),
+        tuple(exclusions),
+        sum(len(lesson.sentences) for lesson in lessons.values()),
+        approved_sentences,
+        evidence,
+    )
+
+
+def load_reviewed_batch(work: Path, batch: str) -> ReviewedBatch:
+    base = work / "runs" / validate_id(batch)
+    packet = work / f"packet-{batch}.json"
+    author = load_json(base / "author.json")
+    reviewer = load_json(base / "review.json")
+    author_root = base / validate_id(author["directory"])
+    review_root = base / validate_id(reviewer["directory"])
+    author_run = load_json(author_root / "result.json")
+    reviewer_run = load_json(review_root / "result.json")
+    author_session = author_run["runtime"]["session_id"]
+    reviewer_session = reviewer_run["runtime"]["session_id"]
+    if (
+        author_root == review_root
+        or not author_session
+        or not reviewer_session
+        or author_session == reviewer_session
+        or author_run["result"] != "completed"
+        or reviewer_run["result"] != "completed"
+        or file_hash(packet) != author["packet_sha256"]
+        or author["packet_sha256"] != reviewer["packet_sha256"]
+        or file_hash(author_root / "final.md") != author["sha256"]
+        or author["sha256"] != reviewer["draft_sha256"]
+        or file_hash(review_root / "final.md") != reviewer["sha256"]
+    ):
+        raise ValueError(
+            f"review does not authenticate its author and input packet: {batch}"
+        )
+    evidence = {
+        "packet_sha256": author["packet_sha256"],
+        "draft_sha256": author["sha256"],
+        "review_sha256": reviewer["sha256"],
+        "author_receipt_sha256": file_hash(author_root / "result.json"),
+        "review_receipt_sha256": file_hash(review_root / "result.json"),
+    }
+    return apply_review(
+        batch,
+        load_json(packet),
+        read_draft(author_root / "final.md"),
+        read_review(review_root / "final.md"),
+        evidence=evidence,
+    )
+
+
+def measure_pilot(store: CorpusStore, batches: list[str], hub_cache: Path) -> None:
+    work = private_work_dir(store)
+    results = [load_reviewed_batch(work, batch) for batch in batches]
+    knowledge = tuple({item.id for result in results for item in result.items.values()})
+    qwen = BodyTokenizer("M2", hub_cache)
+    totals = sum(result.draft_sentences for result in results)
+    kept = sum(result.approved_sentences for result in results)
+    if totals == 0 or kept == 0 or not knowledge:
+        raise ValueError("pilot has no verified knowledge and teaching material")
+    report = {
+        "batches": batches,
+        "clean_manifest_sha256": file_hash(
+            store.registry_dir.parent / "clean-manifest.json"
+        ),
+        "knowledge_ids": sorted(knowledge),
+        "material_formats": sorted(
+            {
+                row.lesson_format
+                for result in results
+                for row in result.synthetic
+                if row.lesson_format is not None
+            }
+        ),
+        "synthetic_body_tokens_M2": sum(
+            qwen(row.text) for result in results for row in result.synthetic
+        ),
+        "draft_sentences": totals,
+        "approved_sentences": kept,
+        "excluded_sentences": totals - kept,
+        "exclusion_fraction": (totals - kept) / totals,
+        "cost": cost_receipts(work, knowledge, batches),
+    }
+    publish_json(work / "pilot-metrics.json", report)
+    print(
+        f"pilot: {len(knowledge)} verified IDs, {kept}/{totals} approved sentences, "
+        f"{report['synthetic_body_tokens_M2']} M2 synthetic body tokens",
+        flush=True,
+    )
+
+
+@dataclass(frozen=True)
+class GroupSums:
+    prior_groups: int
+    rows: list[tuple[int, int]]
+    prefixes: list[int]
+
+
+def _grouped_subsets(
+    values: Sequence[tuple[str, int]], limit: int
+) -> tuple[int, list[GroupSums]]:
+    """Represent all achievable sums using at least one whole row per group."""
+    grouped: dict[str, list[tuple[int, int]]] = defaultdict(list)
+    for index, (group, length) in enumerate(values):
+        grouped[group].append((index, length))
+    mask = (1 << (limit + 1)) - 1
+    all_groups = 1
+    histories = []
+    for rows in grouped.values():
+        prefixes = [0]
+        for _, length in rows:
+            previous = prefixes[-1]
+            prefixes.append((previous | ((all_groups | previous) << length)) & mask)
+        histories.append(GroupSums(all_groups, rows, prefixes))
+        all_groups = prefixes[-1]
+    return all_groups, histories
+
+
+def _subset_indices(groups: Sequence[GroupSums], target: int) -> list[int]:
+    picked = []
+    for group in reversed(groups):
+        picked_from_group = False
+        for index in reversed(range(len(group.rows))):
+            allowed = group.prefixes[index]
+            if picked_from_group:
+                allowed |= group.prior_groups
+            if allowed & (1 << target):
+                continue
+            row_index, length = group.rows[index]
+            picked.append(row_index)
+            picked_from_group = True
+            target -= length
+    return sorted(picked)
+
+
+def choose_mixture(
+    natural: Sequence[tuple[str, int]],
+    synthetic: Sequence[tuple[LessonFormat, int]],
+) -> tuple[list[int], list[int]]:
+    """Find the largest exact 80/20 Qwen mixture with all originals and forms represented."""
+    if not natural or not synthetic or any(n <= 0 for _, n in (*natural, *synthetic)):
+        raise ValueError("mixing requires positive token counts from both text types")
+    target = min(sum(n for _, n in natural) // 4, sum(n for _, n in synthetic))
+    n_sums, n_groups = _grouped_subsets(natural, 4 * target)
+    s_sums, s_groups = _grouped_subsets(synthetic, target)
+    for synth_tokens in range(target, 0, -1):
+        natural_tokens = 4 * synth_tokens
+        if (n_sums >> natural_tokens) & (s_sums >> synth_tokens) & 1:
+            return (
+                _subset_indices(n_groups, natural_tokens),
+                _subset_indices(s_groups, synth_tokens),
+            )
+    raise ValueError(
+        "no exact Qwen 80/20 mixture retains every original source group and lesson format"
+    )
+
+
+@dataclass(frozen=True)
+class MeasuredRow:
+    row: TrainingRow
+    material: ApprovedMaterial
+    groups: frozenset[str]
+    token_counts: dict[str, int]
+
+
+def _source_ancestors(
+    ids: Iterable[str], sources: Mapping[str, SourceRecord]
+) -> set[str]:
+    parents = set(ids)
+    stack = list(parents)
+    while stack:
+        for ancestor in sources[stack.pop()].parent_source_ids:
+            if ancestor not in parents:
+                parents.add(ancestor)
+                stack.append(ancestor)
+    return parents
+
+
+def _measure_row(
+    material: ApprovedMaterial,
+    sources: Mapping[str, SourceRecord],
+    assignments: Mapping[str, SourceAssignment],
+    knowledge: Mapping[str, KnowledgeItem],
+    tokenizers: Mapping[str, BodyTokenizer],
+) -> MeasuredRow:
+    parent_ids = _source_ancestors(material.source_ids, sources)
+    parents = [sources[key] for key in sorted(parent_ids)]
+    if any(assignments[source.id].split != "train" for source in parents):
+        raise ValueError(f"mixed or non-train source ancestry: {material.id}")
+    source = sources[material.source_ids[0]]
+    if material.anchor:
+        sport, language = material.anchor.sport, material.anchor.language
+    else:
+        sport, language = source.sport, source.language
+    # Keep each applicable permission and terms reference. Redistribution is
+    # disabled at version level, including when one of the sources permits it.
+    rights = " | ".join(
+        f"{record.id} [{record.license or record.permission_basis}; {record.terms_url}]"
+        for record in parents
+    )
+    labels = sorted(
+        {
+            label
+            for id in material.knowledge_ids
+            if (item := knowledge.get(f"{id}.{language}")) and item.sport == sport
+            for label in item.label_links
+        }
+    )
+    row = TrainingRow(
+        id=material.id,
+        text=material.text,
+        source_ids=tuple(sorted(parent_ids)),
+        sport=sport,
+        language=language,
+        topic_path=material.topic_path,
+        label_links=tuple(labels),
+        data_type="synthetic" if material.anchor else "natural",
+        license=rights,
+        quality_status="approved",
+        content_hash=sha256(material.text.encode()).hexdigest(),
+        split="train",
+    )
+    return MeasuredRow(
+        row,
+        material,
+        frozenset(assignments[key].group_id for key in parent_ids),
+        {key: count(row.text) for key, count in tokenizers.items()},
+    )
+
+
+def _totals(rows: Sequence[MeasuredRow]) -> dict[str, Any]:
+    groups = {key for item in rows for key in item.groups}
+    ids = {key for item in rows for key in item.material.knowledge_ids}
+    counts = {key: sum(row.token_counts[key] for row in rows) for key in MODEL_SPECS}
+    return {
+        "rows": len(rows),
+        "independent_original_sources": len(groups),
+        "source_groups": sorted(groups),
+        "verified_knowledge_ids": len(ids),
+        "body_tokens": counts,
+        "density": {
+            key: {
+                "knowledge_id_count": len(ids),
+                "body_tokens": n,
+                "D_m": len(ids) * 1000 / n if n else None,
+            }
+            for key, n in counts.items()
+        },
+    }
+
+
+def _coverage(
+    rows: Sequence[MeasuredRow],
+    knowledge: Mapping[str, KnowledgeItem],
+) -> dict[str, Any]:
+    sports = ("tennis", "soft_tennis")
+    languages = ("en", "ja")
+    by_sport = {}
+    by_language = {}
+    by_subtype = {}
+    by_domain: dict[str, list[MeasuredRow]] = defaultdict(list)
+    for row in rows:
+        by_domain[row.row.topic_path[0]].append(row)
+    for sport in sports:
+        scoped = [row for row in rows if row.row.sport == sport]
+        by_sport[sport] = _totals(scoped)
+        subtype = {
+            subtype: _totals([row for row in scoped if subtype in row.row.label_links])
+            for subtype in EVENT_SUBTYPES_V4
+        }
+        by_subtype[sport] = {
+            "numerator": sum(
+                value["verified_knowledge_ids"] > 0 for value in subtype.values()
+            ),
+            "denominator": len(EVENT_SUBTYPES_V4),
+            "subtypes": subtype,
+        }
+    for lang in languages:
+        by_language[lang] = _totals([row for row in rows if row.row.language == lang])
+    verified_facts = _facts(knowledge.values())
+    retained_facts = {fact for row in rows for fact in row.material.retained}
+    retention = {}
+    for field in _FACT_FIELDS:
+        expected = {fact for fact in verified_facts if fact.rsplit(".", 2)[1] == field}
+        kept = expected & retained_facts
+        retention[field] = {
+            "numerator": len(kept),
+            "denominator": len(expected),
+            "fraction": len(kept) / len(expected) if expected else None,
+            "retained": sorted(kept),
+            "missing": sorted(expected - kept),
+        }
+    document_rows: dict[str, list[MeasuredRow]] = defaultdict(list)
+    for row in rows:
+        key = row.material.source_ids[0] if row.material.natural_locator else row.row.id
+        document_rows[key].append(row)
+    return {
+        "by_sport": {
+            "numerator": sum(bool(v["rows"]) for v in by_sport.values()),
+            "denominator": len(sports),
+            "counts": by_sport,
+        },
+        "by_language": {
+            "numerator": sum(bool(v["rows"]) for v in by_language.values()),
+            "denominator": len(languages),
+            "counts": by_language,
+        },
+        "by_sport_and_subtype": by_subtype,
+        "by_domain": {
+            key: _totals(values) for key, values in sorted(by_domain.items())
+        },
+        "by_document": {
+            key: _totals(values) for key, values in sorted(document_rows.items())
+        },
+        "by_section": {row.row.id: _totals([row]) for row in rows},
+        "retention": {
+            "unit": "independently reviewed item-language condition or exception",
+            "scope": "conditions and exceptions in the verified train knowledge, prior to row selection",
+            **retention,
+        },
+    }
+
+
+def _write_shard_once(
+    store: CorpusStore,
+    filename: str,
+    measured: Sequence[MeasuredRow],
+    assignments: Mapping[str, SourceAssignment],
+) -> Path:
+    rows = validate_training_rows(
+        (item.row for item in measured), store.sources(), assignments
+    )
+    destination: Path = store.training_dir / filename
+    if destination.exists():
+        expected = b"".join(row.model_dump_json().encode() + b"\n" for row in rows)
+        if destination.read_bytes() != expected:
+            raise ValueError(f"existing shard differs from reviewed inputs: {filename}")
+        return destination
+    result: Path = write_shard(store, filename, rows, assignments)
+    return result
+
+
+def publish_release(
+    store: CorpusStore,
+    batches: Sequence[str],
+    cache: Path,
+    evaluation: EvaluationIndex,
+    *,
+    collection_coverage: Sequence[dict[str, Any]],
+) -> dict[str, str]:
+    work = private_work_dir(store)
+    visible = store.registry_dir.parent
+    clean_path = visible / "clean-manifest.json"
+    clean = load_json(clean_path)
+    results = {batch: load_reviewed_batch(work, batch) for batch in batches}
+    items = _indexed(
+        (item for result in results.values() for item in result.items.values()),
+        item_key,
+    )
+    if not items:
+        raise ValueError("no verified train knowledge in the reviewed batches")
+    # A semantic ID may be shared by supported translations within one sport
+    # and rule scope. Different rules or sports require distinct identities.
+    scoped_items: dict[str, KnowledgeItem] = {}
+    for item in items.values():
+        original = scoped_items.setdefault(item.id, item)
+        if (original.sport, original.rule_version) != (item.sport, item.rule_version):
+            raise ValueError(f"one knowledge ID crosses sports or editions: {item.id}")
+
+    sources = store.sources()
+    assignments = {
+        key: SourceAssignment.model_validate(value)
+        for key, value in clean["assignments"].items()
+    }
+    tokenizers = {model: BodyTokenizer(model, cache) for model in MODEL_SPECS}
+    exclusions = [e for result in results.values() for e in result.exclusions]
+    evidence = {key: result.evidence for key, result in results.items()}
+    natural: list[MeasuredRow] = []
+    synthetic: list[MeasuredRow] = []
+    materials = [
+        material
+        for result in results.values()
+        for material in (*result.natural, *result.synthetic)
+    ]
+    blocked = evaluation.text_matches([row.text for row in materials])
+    if not all(
+        evaluation.input_hashes.get(key) == clean["input_hashes"].get(key)
+        for key in evaluation.input_hashes
+    ):
+        raise ValueError("evaluation assets changed since the clean split")
+    hashes = set()
+    for idx, material in enumerate(materials):
+        reason = blocked.get(idx)
+        normalized_hash = sha256(normalize_text(material.text).encode()).hexdigest()
+        if normalized_hash in hashes:
+            reason = "repeated_normalized_text"
+        if "lsu-intramural-tennis-2025" in material.source_ids and not all(
+            term in material.text.casefold() for term in ("lsu", "2025", "intramural")
+        ):
+            reason = "competition_scope_missing_from_body"
+        if reason:
+            exclusions.append(
+                {
+                    "layer": "synthetic" if material.anchor else "natural",
+                    "row_id": material.id,
+                    "source_ids": material.source_ids,
+                    "locator": material.natural_locator,
+                    "reason": reason,
+                }
+            )
+            continue
+        row = _measure_row(material, sources, assignments, items, tokenizers)
+        hashes.add(normalized_hash)
+        (synthetic if material.anchor else natural).append(row)
+
+    n_groups = {group for row in natural for group in row.groups}
+    same_groups = []
+    for measured in synthetic:
+        if measured.groups <= n_groups:
+            same_groups.append(measured)
+        else:
+            exclusions.append(
+                {
+                    "layer": "synthetic",
+                    "row_id": measured.row.id,
+                    "source_ids": measured.row.source_ids,
+                    "reason": "parent_group_absent_from_natural_release",
+                }
+            )
+    if any(len(item.groups) != 1 for item in natural):
+        raise ValueError("one natural excerpt must belong to one source group")
+    if {item.material.lesson_format for item in same_groups} != {
+        "chapter",
+        "faq",
+        "comparison",
+        "case_study",
+    }:
+        raise ValueError("approved synthetic pool is missing a teaching format")
+    formats = [item.material.lesson_format for item in same_groups]
+    m_originals, m_synthetic = choose_mixture(
+        [(next(iter(item.groups)), item.token_counts["M2"]) for item in natural],
+        [
+            (kind, item.token_counts["M2"])
+            for item, kind in zip(same_groups, formats, strict=True)
+            if kind is not None
+        ],
+    )
+    mixtures = {
+        "N": natural,
+        "M": [natural[index] for index in m_originals]
+        + [same_groups[index] for index in m_synthetic],
+    }
+    verified_ids = tuple(sorted(scoped_items))
+    inputs = {
+        **clean["input_hashes"],
+        "clean-manifest.json": file_hash(clean_path),
+        "curation-plan.json": file_hash(work / "plan.json"),
+    }
+    version = visible.name
+    placed: dict[str, str] = {"clean-manifest.json": file_hash(clean_path)}
+    with exclusive_file(work / "publish.lock"):
+        publish_json(work / "exclusions.json", exclusions)
+        cost_path = visible / "cost-curation.json"
+        publish_json(cost_path, cost_receipts(work, verified_ids))
+
+        private = work.parent
+        item_hashes = {}
+        for key, item in sorted(items.items()):
+            filename = key + ".json"
+            target = private / "knowledge" / filename
+            if (
+                target.exists()
+                and KnowledgeItem.model_validate_json(target.read_bytes()) != item
+            ):
+                raise ValueError(
+                    f"existing knowledge item differs from reviewed evidence: {key}"
+                )
+            if not target.exists():
+                store.save_knowledge(item)
+            item_hashes[filename] = file_hash(target)
+        knowledge_path = visible / "knowledge-manifest.json"
+        publish_json(
+            knowledge_path,
+            {
+                "schema_version": "domain_corpus.knowledge.v1",
+                "version": version,
+                "input_hashes": inputs,
+                "review": evidence,
+                "item_files_sha256": item_hashes,
+                "verified_knowledge_ids": verified_ids,
+                "knowledge_locations": {
+                    key: [cite.model_dump() for cite in item.citations]
+                    for key, item in sorted(items.items())
+                },
+                "held_edition_cells": [
+                    {
+                        "sport": cell["sport"],
+                        "cell": cell["cell"],
+                        "sources": cell["edition_unconfirmed_sources"],
+                    }
+                    for cell in collection_coverage
+                    if cell["status"] == "edition_unconfirmed"
+                ],
+                "insufficient_input_cells": [
+                    {
+                        "sport": cell["sport"],
+                        "cell": cell["cell"],
+                        "source_groups": cell["source_groups"],
+                        "required_source_count": cell["minimum_independent_sources"],
+                    }
+                    for cell in collection_coverage
+                    if cell["status"] == "insufficient"
+                ],
+                "held_or_excluded_knowledge": sum(
+                    e["layer"] == "knowledge" for e in exclusions
+                ),
+                "private_exclusions_sha256": file_hash(work / "exclusions.json"),
+                "cost_sha256": file_hash(cost_path),
+            },
+        )
+        placed[knowledge_path.name] = file_hash(knowledge_path)
+
+        for name, rows in mixtures.items():
+            rows.sort(key=lambda item: item.row.id)
+            if {group for row in rows for group in row.groups} != n_groups:
+                raise ValueError(f"{name} does not retain the same train source groups")
+            shard = _write_shard_once(
+                store, f"{name.lower()}-train.jsonl", rows, assignments
+            )
+            meta = visible / f"{name.lower()}-manifest.json"
+            totals = _totals(rows)
+            source_totals = {
+                data_type: _totals(
+                    [row for row in rows if row.row.data_type == data_type]
+                )
+                for data_type in ("natural", "synthetic")
+            }
+            publish_json(
+                meta,
+                {
+                    "schema_version": "domain_corpus.mixture.v1",
+                    "version": version,
+                    "mixture": name,
+                    "split": "train",
+                    "input_hashes": inputs
+                    | {knowledge_path.name: placed[knowledge_path.name]},
+                    "shard": {"name": shard.name, "sha256": file_hash(shard)},
+                    "tokenizers": {
+                        key: value.evidence for key, value in tokenizers.items()
+                    },
+                    "totals": totals,
+                    "by_data_type": source_totals,
+                    "synthetic_token_share": {
+                        key: {
+                            "numerator": source_totals["synthetic"]["body_tokens"][key],
+                            "denominator": count,
+                            "fraction": source_totals["synthetic"]["body_tokens"][key]
+                            / count,
+                        }
+                        for key, count in totals["body_tokens"].items()
+                    },
+                    "coverage": _coverage(rows, items),
+                    "row_provenance": {
+                        row.row.id: {
+                            "source_ids": row.row.source_ids,
+                            "locator": row.material.natural_locator,
+                            "knowledge_ids": row.material.knowledge_ids,
+                            "lesson_format": row.material.lesson_format,
+                            "reviewed_sentence_citations": [
+                                {
+                                    "number": number,
+                                    "citations": [c.model_dump() for c in citations],
+                                }
+                                for number, citations in row.material.reviewed_citations
+                            ],
+                        }
+                        for row in rows
+                    },
+                },
+            )
+            placed[meta.name] = file_hash(meta)
+
+        training = visible / "training-manifest.json"
+        publish_json(
+            training,
+            {
+                "schema_version": "domain_corpus.training.v1",
+                "version": version,
+                "input_version": clean["input_version"],
+                "input_hashes": inputs,
+                "manifest_sha256": placed.copy(),
+                "reference_clean_files_sha256": {
+                    key: file_hash(private / "clean" / f"{key}.json")
+                    for key in clean["clean_sources"]
+                },
+                "approval": {
+                    "draft_sentences": sum(
+                        result.draft_sentences for result in results.values()
+                    ),
+                    "independently_approved_sentences": sum(
+                        result.approved_sentences for result in results.values()
+                    ),
+                    "exclusion_counts": dict(Counter(e["layer"] for e in exclusions)),
+                },
+                "same_train_source_groups": sorted(n_groups),
+                "evaluation_gate": {
+                    "release_texts_screened": len(materials),
+                    "matches": len(blocked),
+                },
+                "release_policy": "private_internal_training_only",
+                "dependency_versions": {
+                    name: package_version(name)
+                    for name in (
+                        "beautifulsoup4",
+                        "numpy",
+                        "pypdf",
+                        "pydantic",
+                        "pyarrow",
+                        "tokenizers",
+                    )
+                },
+            },
+        )
+        placed[training.name] = file_hash(training)
+    return placed

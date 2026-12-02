@@ -714,7 +714,11 @@ def test_html_round_trip_pins_raw_and_selects_main_over_recommendations(
     with pytest.raises(ValueError, match="selector is missing"):
         extract(store, source.id, html_selector="#does-not-exist")
 
+    dry_run = extract(store, source.id, persist=False)
+    with pytest.raises(FileNotFoundError):
+        store.load_clean(source.id)
     document = extract(store, source.id)
+    assert document == dry_run
     assert [section.locator for section in document.sections] == [
         "section:1#rules",
         "section:2#boundary",
