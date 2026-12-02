@@ -17,6 +17,11 @@ import pytest
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
+from scripts.analysis.audit_domain_corpus_pilot import (
+    SectionEvidence,
+    SourceSelection,
+    audit_pilot,
+)
 from src.tasks.event_vlm.domain_corpus import store as corpus_storage
 from src.tasks.event_vlm.domain_corpus.collector import Collector, Response
 from src.tasks.event_vlm.domain_corpus.dedup import scan_duplicates
@@ -102,6 +107,101 @@ class OfflineHTTP:
 @pytest.fixture
 def store(tmp_path: Path) -> CorpusStore:
     return CorpusStore("v1", root=tmp_path / "corpus", create=True)
+
+
+def test_pilot_counts_source_families_and_requires_official_scope(
+    store: CorpusStore,
+) -> None:
+    sections = {
+        "english": ("en", b"Net contact", "rule-family"),
+        "translation": ("ja", b"Japanese translation", "rule-family"),
+        "explainer": ("en", b"Rally procedure", "other-family"),
+    }
+    selection = {}
+    for source_id, (language, body, group_id) in sections.items():
+        http = OfflineHTTP(
+            document=Response(
+                200, {"content-type": "text/html"}, b"<main>" + body + b"</main>"
+            )
+        )
+        http.collector(store).collect(_candidate(source_id, language=language))
+        extract(store, source_id)
+        selection[source_id] = SourceSelection(
+            group_id=group_id,
+            kind="official_explainer",
+            sections={"section:0": ("rules", "boundaries")},
+            evidence={
+                "net_in": SectionEvidence(locators=("section:0",)),
+                "service_let": SectionEvidence(
+                    locators=("section:0",),
+                    official_scope="Example federation, 2026 singles",
+                ),
+            },
+        )
+
+    report = audit_pilot(store, selection, lambda value: len(value.split()))
+
+    assert report["selected_independent_sources"] == 2
+    assert report["selected_sections"] == 3
+    assert report["selected_tokens"] == 6
+    assert report["training_files"] == 0
+    coverage = report["coverage"]
+    assert isinstance(coverage, list) and len(coverage) == 34
+    by_cell = {(row["sport"], row["cell"]): row for row in coverage}
+    assert by_cell["tennis", "net_in"]["source_groups"] == [
+        "other-family",
+        "rule-family",
+    ]
+    assert not by_cell["tennis", "net_in"]["source_floor_met"]
+    assert by_cell["tennis", "service_let"]["source_floor_met"]
+    assert not by_cell["soft_tennis", "service_let"]["source_floor_met"]
+    breakdown = report["domain_language_kind"]
+    assert isinstance(breakdown, list)
+    rules = [row for row in breakdown if row["domain"] == "rules"]
+    assert [
+        (row["language"], row["independent_sources"], row["selected_tokens"])
+        for row in rules
+    ] == [
+        ("en", 2, 4),
+        ("ja", 1, 2),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fault", "expect"),
+    [
+        ("held_selection", "blocked source entered"),
+        ("wrong_locator", "invalid section selection"),
+        ("training", "training layer must be empty"),
+        ("orphan_raw", "private raw layer and acquired registry artifacts differ"),
+    ],
+)
+def test_pilot_checks_payload_isolation(
+    store: CorpusStore, fault: str, expect: str
+) -> None:
+    collector = OfflineHTTP().collector(store)
+    collector.collect(_candidate("held", terms_status="unknown"))
+    collector.collect(_candidate("acquired"))
+    document = extract(store, "acquired")
+    selection = {
+        "held": SourceSelection(group_id="held", kind="glossary"),
+        "acquired": SourceSelection(
+            group_id="acquired",
+            kind="official_rules",
+            sections={document.sections[0].locator: ("rules",)},
+        ),
+    }
+    if fault == "held_selection":
+        selection["held"].sections["section:0"] = ("terminology",)
+    elif fault == "wrong_locator":
+        selection["acquired"].sections["not-in-source"] = ("rules",)
+    elif fault == "training":
+        (store.training_dir / "train.jsonl").touch()
+    elif fault == "orphan_raw":
+        (store.training_dir.parent / "raw" / "orphan.html").touch()
+
+    with pytest.raises(ValueError, match=expect):
+        audit_pilot(store, selection, len)
 
 
 @pytest.mark.parametrize(
