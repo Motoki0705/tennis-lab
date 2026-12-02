@@ -47,8 +47,8 @@ an index into the output, with no physical speed or rainfall claim. [Paper and s
 
 ## Setup and run boundary
 
-Use the two separate Python 3.11.17 environments. `build_vendor.sh` resolves
-independent hash locks, syncs Torch `2.9.1+cu130` and torchvision `0.24.1+cu130`,
+Use the two separate Python 3.11.17 environments. `build_vendor.sh` installs
+from the committed hash locks with Torch `2.9.1+cu130` and torchvision `0.24.1+cu130`,
 then builds the pinned CUDA wheels with `CUDA_HOME=/usr/local/cuda-13.0` and
 `TORCH_CUDA_ARCH_LIST=12.0`. The build receipt records commits, compiler and
 Torch versions, lock and wheel SHA-256, and `cuobjdump` native `sm_120` output.
@@ -92,24 +92,42 @@ The checkpoint inventory uses `court_fixed_weather_checkpoints_v1` and maps
 `sha256`. A track is simulated with the assigned seed, using the same fixed
 effect configuration as the trained checkpoint.
 
+## Native build evidence
+
+The successful builds used GCC 13.3.0 and CUDA 13.0.88. `cuobjdump --list-elf`
+showed four native `sm_120` images in each rasterizer and two in each
+`simple-knn` wheel. The committed lockfiles keep the resolved dependencies
+and hashes from the builds and omit the generated host-specific command header.
+
+| Environment | Dependency lock and SHA-256 | Wheel SHA-256 |
+| --- | --- | --- |
+| Let it Snow! | [letitsnow.requirements.lock.txt](letitsnow.requirements.lock.txt) `d82d9bb3bb3f3f1136dd4f574cb8dea0544908c6da2c2931965ed8302a6cd4af` | `diff_gaussian_rasterization` `9fb5758aa88f2eed7d2a4a0cdf3e63b26604f797e1b619878fb17a8f273c488d`, `simple_knn` `e279b3584dd657635fe65465ebe1b6e726eda0b3b227d677382b8ccd8e94bd96` |
+| 2DGS | [2dgs.requirements.lock.txt](2dgs.requirements.lock.txt) `6f9bf1595da4785cfc987018dee3a0ee0235effbe543fdea30f917dcc641a7ec` | `diff_surfel_rasterization` `849aa9761613274f7fc8705964630c2648c59c46dfdc930ed14121829c8a7faa`, `simple_knn` `5e20b5b1d0dc0eda6be16aa58cb18abbbf13fd3773b27811e116566f5391af58` |
+
 ## Smoke and cost ledger
 
-CPU validation used 9 new cases, 4 existing composition cases and the
-existing metric-scene camera boundary case. All 14 passed in 0.94 seconds.
-The slowest test was the 0.16-second resume check. The actual B00 staging check
+CPU validation used 10 new cases, 4 existing composition cases and the
+existing metric-scene camera boundary case. All 15 passed in 1.15 seconds.
+The slowest test was the 0.23-second SDS checkpoint check. A separate Taichi
+CPU run compared a continuous 16-tick rain trajectory with a split at tick 8.
+It finished with 320 particles, identical IDs and a maximum position
+difference of `3.28e-7` in scene units. The actual B00 staging check
 verified 429 capture image hashes and emitted `images.txt` SHA-256
 `53107dda7119fcd61c66831f5bbc730e7199243a8bc71a92c29b0df8042676cd`.
 Bounds used for this staging check are provisional. The production region and
 weather strength multipliers require the common weather calibration.
 
-GPU consumption recorded so far is 0 GPU hours. The fixed model cache
-was verified offline at 13,774,687,212 safetensor bytes. The isolated
-CUDA builds are retrying after the compiler fixes above. The rain and fog MPM
-fixture jobs are queued. Each smoke stage uses an exclusive shared-queue
-allocation and a 14-minute process deadline. The wrapper records NVML total
-usage, nvidia-smi snapshots, Torch allocated/reserved, RSS, swap, and wall
-seconds. It applies a Torch allocation limit with one GiB for external
-allocations and watches the 13 GiB WSL boundary. The first stage tests each
+The fixed model cache was verified offline at 13,774,687,212 safetensor bytes.
+The initial rain and fog GPU jobs stopped before Taichi initialization when
+the queue PATH lacked `nvidia-smi`. The guard now checks the WSL installation
+directory as well. Log creation to terminal publication took 0.971 seconds for
+rain and 0.745 seconds for fog, about 0.00048 GPU hours of queue occupancy.
+
+Each smoke stage uses an exclusive shared-queue allocation and a 14-minute
+process deadline. The wrapper records NVML total usage, nvidia-smi snapshots,
+Torch allocated/reserved, RSS, swap, and wall seconds. It applies a Torch
+allocation limit with one GiB for external allocations and watches the 13 GiB
+WSL boundary. The first stage tests each
 static extension and the independent rain/fog Taichi fixtures. Then each
 small-SDS run executes 3 updates and compares batch and sequential CFG on the
 first update. Full-shape probes require a real B00 NHT RGB/proxy cache and late

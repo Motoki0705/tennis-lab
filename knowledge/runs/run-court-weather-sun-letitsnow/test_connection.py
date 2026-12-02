@@ -1,8 +1,10 @@
 """Small contracts for the B00 camera, input selection and shared compositing."""
 
 from io import BytesIO
+from pathlib import Path
 from typing import Any
 
+import gpu_guard
 import numpy as np
 import pytest
 from PIL import Image
@@ -116,3 +118,17 @@ def test_layer_view_preserves_frozen_episode_tick_and_intrinsics() -> None:
         0.25,
     )
     assert view["K"][2:6] == [17, 0, 29, 22]
+
+
+def test_nvidia_smi_works_in_queue_without_wsl_on_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    wsl_lib = tmp_path / "wsl"
+    wsl_lib.mkdir()
+    executable = wsl_lib / "nvidia-smi"
+    executable.write_text("#!/bin/sh\nprintf '3072, 16384\\n'\n")
+    executable.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path / "system-bin"))
+    monkeypatch.setattr(gpu_guard, "WSL_GPU_BIN", wsl_lib)
+    assert gpu_guard.smi_memory() == (3 * 2**30, 16 * 2**30)

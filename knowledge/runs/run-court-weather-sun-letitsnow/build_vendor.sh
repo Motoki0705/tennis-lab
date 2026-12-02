@@ -21,9 +21,7 @@ if [[ ! -x "$environment/bin/python" ]]; then
   uv venv --python 3.11.17 "$environment"
 fi
 python="$environment/bin/python"
-lock="$vendor_dir/requirements.lock"
-uv pip compile --python "$python" \
-  --generate-hashes "$run_dir/$method.requirements.txt" -o "$lock"
+lock="$run_dir/$method.requirements.lock.txt"
 uv pip sync --python "$python" --require-hashes "$lock"
 
 source="$vendor_dir/source"

@@ -7,6 +7,7 @@ import contextlib
 import ctypes as ct
 import json
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -15,6 +16,7 @@ import psutil
 
 GIB = 2**30
 VRAM_CEILING = 13 * GIB
+WSL_GPU_BIN = Path("/usr/lib/wsl/lib")
 
 
 class NVML:
@@ -45,9 +47,17 @@ class NVML:
 
 
 def smi_memory() -> tuple[int, int]:
+    search_path = os.pathsep.join(
+        (os.environ.get("PATH", os.defpath), str(WSL_GPU_BIN))
+    )
+    executable = shutil.which("nvidia-smi", path=search_path)
+    if executable is None:
+        raise FileNotFoundError(
+            "nvidia-smi was not found on PATH or in the WSL GPU directory"
+        )
     query = subprocess.run(
         [
-            "nvidia-smi",
+            executable,
             "-i",
             "0",
             "--query-gpu=memory.used,memory.total",
