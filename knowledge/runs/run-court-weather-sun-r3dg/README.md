@@ -15,18 +15,18 @@ This run uses the frozen B00 inputs from the [scene and lighting run](../run-cou
 
 | Component | Upstream commit | Fork / branch / pinned commit | Licence and scope |
 |---|---|---|---|
-| R3DG | `a102f14c7e34b7bd5e421990e6f1593d39ebab83` | [Motoki0705/Relightable3DGaussian](https://github.com/Motoki0705/Relightable3DGaussian), `tennis-lab-i2710`, `1748452ecc1d159c0c29587d92a0d6177748ccb3` | [Inria/MPII Gaussian-Splatting License](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/LICENSE.md), non-commercial research. The changed files and exact pin are also in [vendor.json](vendor.json). |
+| R3DG | `a102f14c7e34b7bd5e421990e6f1593d39ebab83` | [Motoki0705/Relightable3DGaussian](https://github.com/Motoki0705/Relightable3DGaussian), `tennis-lab-i2710`, `d4ac220d4b7fce20d617a5d82c736937e0096a68` | [Inria/MPII Gaussian-Splatting License](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/LICENSE.md), non-commercial research. The changed files and exact pin are also in [vendor.json](vendor.json). |
 | BVH | In-tree at the same upstream commit | Built from the pinned fork | [MIT](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/bvh/LICENCE). An explicit wheel supplies the extension. The opacity trace accepts an origin offset and a minimum ray distance. The AABB reduction declares its return type for CUDA 13 CCCL. |
 | Rasterizer and KNN | In-tree at the same upstream commit | Built from the pinned fork | The root Gaussian-Splatting License and the original Inria notices apply. GLM is bundled with [its own notices](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/r3dg-rasterization/third_party/glm/copying.txt). The Python rasterizer binding requires its built wheel. Its CUDA header includes `<cstdint>` for the fixed-width integer types. |
 
-The fork contains the modified loader, shader and native code. Its headless path uses PyTorch `grid_sample` for learned environment maps, so the unused `nvdiffrast` import is removed from the two environment modules. The EXR decoder comes from PyEXR and FreeImage is absent from initialization. The B00 path imports neither the GUI nor Vis-MVSNet. Torch Scatter is absent from the invoked code.
+The fork contains the modified loader, shader and native code. Its headless path uses PyTorch `grid_sample` for learned environment maps, so the unused `nvdiffrast` import is removed from the two environment modules. The EXR decoder comes from PyEXR and FreeImage is absent from initialization. The B00 path imports neither the GUI nor Vis-MVSNet. Torch Scatter is absent from the invoked code. Matplotlib loads only when the optional depth visualizer runs.
 
 The isolated [uv environment](vendor-environment.toml) and [lock](uv.lock) target Python 3.11.15, PyTorch 2.9.1+cu130, torchvision 0.24.1+cu130, CUDA 13.0 and `sm_120`. The build runs with GPU visibility disabled. It installs three wheels and records their SHA-256, compiler and package versions, and native `sm_120` ELF entries. The vendor checkout, isolated environment, wheels and extension cache belong in the worktree's ext4 output directory.
 
 ```bash
 run=knowledge/runs/run-court-weather-sun-r3dg
 vendor=outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/r3dg
-head=1748452ecc1d159c0c29587d92a0d6177748ccb3
+head=d4ac220d4b7fce20d617a5d82c736937e0096a68
 mkdir -p "$vendor"
 git clone https://github.com/Motoki0705/Relightable3DGaussian.git "$vendor/source"
 git -C "$vendor/source" switch --detach "$head"
@@ -34,6 +34,15 @@ bash "$run/build_vendor.sh" "$vendor"
 ```
 
 The first build produced a KNN wheel, then CUDA 13 CCCL rejected the BVH AABB reduction because its extended device lambda had a deduced return type. The fork declares the existing `aabb_type` result for that lambda. The second build produced the BVH wheel. It exposed a missing `<cstdint>` include in the rasterizer header for `uintptr_t`, `uint32_t` and `uint64_t`. The next build uses the same locked environment and surviving objects.
+
+The rebuilt environment passed all three extension imports and the headless CLI help with GPU visibility disabled. Compiler versions were g++ 13.3.0 and nvcc 13.0.88. The isolated environment used 4.8 GiB and the three wheel archives used 9.1 MiB.
+
+| Artifact | SHA-256 | Native CUDA target |
+|---|---|---|
+| `bvh_tracing` wheel | `a9126b40784018e1bb2900ac6d012866c4cb39b61dc30b3835137373f142b52d` | `sm_120` |
+| `r3dg_rasterization` wheel | `3d00c559ca88ce795d22b9796aeda7ea6a3bf954f8370b64c64e3e6ddc5db859` | `sm_120` |
+| `simple_knn` wheel | `a303de1f2e8b0137d1c63b5392896d4deb021a65a2212a978b8c5941043f98fc` | `sm_120` |
+| `uv.lock` | `104c4eadfd8dcfcf72bd03dc7839b9c11ada555dca0c98ad76552f10b48bf33a` | |
 
 ## S2 method
 
@@ -65,7 +74,7 @@ Measure geometry, visibility and material in independent jobs using the full req
 
 | Stage | Seconds per step or stage | Peak VRAM | Disk |
 |---|---:|---:|---:|
-| Analytic fixture | Pending CUDA wheel build | Pending | Pending |
+| Analytic fixture | CUDA wheels verified, GPU trial pending | Pending | Pending |
 | B00 geometry and 64-direction bake | Pending fixture | Pending | Pending |
 | B00 material fitting and 4 render views | Pending fixture | Pending | Pending |
 

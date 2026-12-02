@@ -22,6 +22,7 @@ for package in submodules/simple-knn bvh r3dg-rasterization; do
     uv build "$source_dir/$package" --wheel --no-build-isolation --python "$py" --out-dir "$wheel_dir"
 done
 uv pip install --python "$py" --no-deps --reinstall "$wheel_dir"/*.whl
+cd "$source_dir"
 "$py" -c 'import platform, torch, torchvision; print(platform.python_version(), torch.__version__, torchvision.__version__, torch.version.cuda)'
 c++ --version
 "$CUDA_HOME/bin/nvcc" --version
@@ -39,3 +40,4 @@ while IFS= read -r extension; do
 done < "$wheel_dir/extensions.txt"
 (cd "$wheel_dir" && sha256sum ./*.whl > SHA256SUMS)
 sha256sum "$vendor/uv.lock"
+"$py" -m tennis_s2 --help

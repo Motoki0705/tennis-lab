@@ -7,7 +7,7 @@
   "fork": {
     "url": "https://github.com/Motoki0705/Relightable3DGaussian",
     "branch": "tennis-lab-i2710",
-    "commit": "1748452ecc1d159c0c29587d92a0d6177748ccb3"
+    "commit": "d4ac220d4b7fce20d617a5d82c736937e0096a68"
   },
   "components": [
     {
@@ -28,7 +28,21 @@
     {
       "path": ".",
       "licence": "Inria/MPII Gaussian-Splatting License, LICENSE.md",
-      "files": ["gaussian_renderer/neilf.py", "scene/cameras.py", "scene/dataset_readers.py", "scene/direct_light_map.py", "scene/envmap.py", "scene/gaussian_model.py", "tennis_s2/", "train.py"]
+      "files": ["gaussian_renderer/neilf.py", "scene/cameras.py", "scene/dataset_readers.py", "scene/direct_light_map.py", "scene/envmap.py", "scene/gaussian_model.py", "tennis_s2/", "train.py", "utils/image_utils.py"]
     }
-  ]
+  ],
+  "build": {
+    "python": "3.11.15",
+    "torch": "2.9.1+cu130",
+    "torchvision": "0.24.1+cu130",
+    "nvcc": "13.0.88",
+    "cxx": "13.3.0",
+    "native_arch": "sm_120",
+    "uv_lock_sha256": "104c4eadfd8dcfcf72bd03dc7839b9c11ada555dca0c98ad76552f10b48bf33a",
+    "wheel_sha256": {
+      "bvh_tracing": "a9126b40784018e1bb2900ac6d012866c4cb39b61dc30b3835137373f142b52d",
+      "r3dg_rasterization": "3d00c559ca88ce795d22b9796aeda7ea6a3bf954f8370b64c64e3e6ddc5db859",
+      "simple_knn": "a303de1f2e8b0137d1c63b5392896d4deb021a65a2212a978b8c5941043f98fc"
+    }
+  }
 }
