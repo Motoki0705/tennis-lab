@@ -8,6 +8,7 @@ import os
 import stat
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -192,6 +193,27 @@ def test_memory_autodream_profile_refuses_write_mode(tmp_path: Path) -> None:
     assert result.returncode == 2
     assert "memory_autodream requires read-only mode" in result.stderr
     assert not (tmp_path / "args.txt").exists()
+
+
+def test_corpus_profile_grants_only_staged_reads(tmp_path: Path) -> None:
+    result = _codex_args(
+        tmp_path, "--profile", "corpus_curation", "--mode", "read-only"
+    )
+
+    assert result.returncode == 0, result.stderr
+    args = (tmp_path / "args.txt").read_text().splitlines()
+    assert 'default_permissions="corpus_curation"' in args
+    permission = next(arg for arg in args if arg.startswith("permissions="))
+    assert tomllib.loads(permission)["permissions"]["corpus_curation"] == {
+        "filesystem": {
+            ":minimal": "read",
+            str((tmp_path / "work").resolve()): "read",
+            str((tmp_path / "bin/codex").resolve()): "read",
+        },
+        "network": {"enabled": False},
+    }
+    assert "--sandbox" not in args
+    assert "--strict-config" in args and "--ignore-user-config" in args
 
 
 def test_audit_parent_uses_claude_with_read_only_tools(
