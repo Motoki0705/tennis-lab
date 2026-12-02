@@ -41,6 +41,18 @@ HTMLは `main` / `[role=main]`、`article`、`body` の順に選ぶ。出版者�
 - `training.validate_training_rows(rows, store.sources(), assignments)` に版の全行を渡し、shardをまたぐ完全一致本文、グループ、派生元のsplitを検査する。`assignments` は出典IDを `SourceAssignment` に結ぶ。確認後にsplit単位で分け、`training.write_shard(store, filename, rows, assignments)` でJSONLまたはParquetに保存する。既存shardと同じ名前を指定するとエラーになる。
 - `TrainingRow` には受入を決めた層と監査水準を明示する。`training.write_training_manifest(store, shard_names, assignments, audit_artifacts_sha256)` は保存したshardを読み、版全体の割付を検査して可視版のmanifestに記録する。`audit_artifacts_sha256` は監査証拠IDとSHA-256の対応。旧版の読解と行の意味は設計正本を参照する。 [版とschema](DESIGN.md#版とschema)
 
+## 広い本文のpilot
+
+最初に `CorpusStore(version, create=True)` で取得版を作る。以下のサブコマンドは、作業worktreeのルートで `.venv/bin/python -m scripts.analysis.wide_domain_corpus` に続けて指定する。各サブコマンドの引数は `--help` で確認できる。
+
+`wikipedia` は日英の版別公式ダンプを参照し、索引と対応するバイト範囲を収集する。`--category-source tables` はカテゴリ表のリンクを使う。`--category-source articles` は題名条件で絞った記事のカテゴリを使い、対象と方式をmanifestに記録する。`pmc` はEurope PMCのCC BY検索枠とPMC OAI-PMHの本文を照合する。`--prior-inventory` と `--inventory-sha256` を同時に指定すると、保存済みの検索結果と本文のうち標本に含まれるものをハッシュ照合して再利用する。取得・保留の証拠は版の非公開 `acquisition/` に置く。
+
+`population` は取得manifestのSHA-256、既存収集版と評価資産の入力設定、Qwen3.5-4Bのtokenizer cacheから章節の選別と原資料群の仮splitを作る。`population.json` に選別・照合・量の記録を保存する。本文と `pending` の学習候補は非公開版の同じstageに置く。章節の原文がXMLの場合はWikipediaとJATSの専用抽出を使う。
+
+`draw --population <population.json> --sha256 <SHA-256> --stage comparison` で事前登録に使う固定標本を作る。対象群と標本を固定してから監査し、検証には受入候補を1節ずつ原資料に戻して照合する。 [#3275の監査計画](../../../../knowledge/runs/run-i3275-wide-text-pilot/audit-plan.md)
+
+`review prepare` は、母集団と標本のSHA-256を照合して正判定・再判定用のpacketを作る。原文・差分と必要なOCRの原ページ画像は非公開版に残す。出力した `review-plan.json` のSHA-256を登録JSONの `review_plan_sha256` に保存してコミットする。`review run` はその登録、packet、プロンプトを照合し、共通ランナーで判定する。受入監査の登録には同じ母集団の比較結果の `comparison_result_sha256` も使う。判定は `judgments.json`、群別結果・費用・train量は `review-result.json` に保存する。承認には権利・来歴、評価隔離、split、不要な個人情報の全行での確認が要る。不要な個人情報の全件ゲートが未実装のため、標本監査が合格した場合の承認出力は明示のエラーで停止する。
+
 ## 出典付き教材とN版・M版
 
 `scripts.analysis.curate_domain_corpus` には収集版名、収集manifestと選定の両SHA-256を渡す。計画JSONの固定値と実ファイルを照合し、欠落や不一致があれば停止する。標準抽出を再実行し、OCR済み資料は収集時の原文・正規化本文のSHA-256を照合する。定型行を取り除き、章節とsplitを `clean-manifest.json` に固定してからtrainの章節を領域別に渡す。

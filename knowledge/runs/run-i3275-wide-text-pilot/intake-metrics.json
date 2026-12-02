@@ -1,0 +1,760 @@
+{
+  "acquisition": {
+    "disk_bytes_before_review": 2176727538,
+    "job_durations": [
+      {
+        "duration_seconds": 60.353,
+        "exit_code": 2,
+        "job_id": "20261202T152158Z_4b03d325a0fc_wide-wiki-en"
+      },
+      {
+        "duration_seconds": 27.129,
+        "exit_code": 2,
+        "job_id": "20261202T152158Z_abeeea07b8df_wide-wiki-ja"
+      },
+      {
+        "duration_seconds": 22.619,
+        "exit_code": 2,
+        "job_id": "20261202T152510Z_717f5a88471e_wide-pmc-sample"
+      },
+      {
+        "duration_seconds": 85.509,
+        "exit_code": 2,
+        "job_id": "20261202T152620Z_2579fd2bfe15_wide-wiki-ja-ranges"
+      },
+      {
+        "duration_seconds": 173.042,
+        "exit_code": 2,
+        "job_id": "20261202T152620Z_ecf03ae346a1_wide-wiki-en-ranges"
+      },
+      {
+        "duration_seconds": 251.307,
+        "exit_code": 0,
+        "job_id": "20261202T152844Z_40127f313d5d_wide-pmc-pinned"
+      },
+      {
+        "duration_seconds": 16.19,
+        "exit_code": 2,
+        "job_id": "20261202T152929Z_af0075d53d5f_wide-wiki-ja-resume"
+      },
+      {
+        "duration_seconds": 142.044,
+        "exit_code": 2,
+        "job_id": "20261202T152933Z_81817559afc7_wide-wiki-en-resume"
+      },
+      {
+        "duration_seconds": 3.134,
+        "exit_code": 0,
+        "job_id": "20261202T153039Z_a8adb0d1b041_wide-wiki-parser-lock"
+      },
+      {
+        "duration_seconds": 81.274,
+        "exit_code": 2,
+        "job_id": "20261202T153900Z_26467d64fa03_wide-wiki-en-articles"
+      },
+      {
+        "duration_seconds": 400.075,
+        "exit_code": 1,
+        "job_id": "20261202T153900Z_826c849d1cef_wide-wiki-ja-articles"
+      },
+      {
+        "duration_seconds": 2585.372,
+        "exit_code": 2,
+        "job_id": "20261202T154322Z_f394f4aeac2f_wide-wiki-en-article-resume"
+      },
+      {
+        "duration_seconds": 1643.809,
+        "exit_code": 0,
+        "job_id": "20261202T154854Z_df9863be5b96_wide-wiki-ja-title-resume"
+      },
+      {
+        "duration_seconds": 6261.101,
+        "exit_code": 0,
+        "job_id": "20261202T162909Z_a5907accfe9f_wide-wiki-en-robots-resume"
+      },
+      {
+        "duration_seconds": 28.759,
+        "exit_code": 0,
+        "job_id": "20261202T162927Z_26eddf70f635_wide-pmc-ja-preview"
+      },
+      {
+        "duration_seconds": 143.731,
+        "exit_code": 0,
+        "job_id": "20261202T181506Z_da2ee519bde8_wide-review-prepare-full-pilot"
+      }
+    ],
+    "range_preflight_sha256": "04ddcf75074ca67bf0fc9e248b582752188946abd32de8cbe0a5bc593045e8be",
+    "receipts": {
+      "pmc": {
+        "acquired": 50,
+        "bytes_charged": 5149543,
+        "bytes_read": 5149543,
+        "first_payload_acquired_at": "2026-12-02T13:37:40.162642+00:00",
+        "held": 1,
+        "last_payload_acquired_at": "2026-12-02T15:32:56.153111+00:00",
+        "robots_allow": 51
+      },
+      "wikipedia_en": {
+        "acquired": 3512,
+        "bytes_charged": 1312414112,
+        "bytes_read": 1253152251,
+        "first_payload_acquired_at": "2026-12-02T15:18:16.590988+00:00",
+        "held": 61,
+        "last_payload_acquired_at": "2026-12-02T18:13:30.829431+00:00",
+        "robots_allow": 3571,
+        "robots_unknown": 2
+      },
+      "wikipedia_ja": {
+        "acquired": 368,
+        "bytes_charged": 416628323,
+        "bytes_read": 405147322,
+        "first_payload_acquired_at": "2026-12-02T15:15:42.603134+00:00",
+        "held": 12,
+        "last_payload_acquired_at": "2026-12-02T16:16:18.512744+00:00",
+        "robots_allow": 379,
+        "robots_unknown": 1
+      }
+    },
+    "route_preflight_sha256": "d5613c8c080ddf97cd2560bcff86e0428c6c228374ea6b5c17a8fa34298cce46",
+    "total_budget_charged_bytes": 1734191978,
+    "total_receipted_bytes": 1663449116
+  },
+  "population_sha256": "4d995dbfa40b074aa6d52b9ac36dc6767cce42118bcc136a532cf9a08345eeb1",
+  "schema_version": "domain_corpus.wide_pilot_intake.v1",
+  "screening": {
+    "by_stratum": {
+      "soft_tennis.en": {
+        "by_disposition": {
+          "archive_only": {
+            "groups": 14,
+            "qwen_tokens": 6422,
+            "sections": 37
+          },
+          "candidate": {
+            "groups": 8,
+            "qwen_tokens": 24242,
+            "sections": 33
+          },
+          "excluded": {
+            "groups": 59,
+            "qwen_tokens": 6573,
+            "sections": 85
+          },
+          "held": {
+            "groups": 1,
+            "qwen_tokens": 60,
+            "sections": 1
+          }
+        },
+        "by_route": {
+          "existing": {
+            "candidate_before_cap_train": {
+              "groups": 1,
+              "qwen_tokens": 4591,
+              "sections": 5
+            },
+            "candidate_train": {
+              "groups": 1,
+              "qwen_tokens": 4591,
+              "sections": 5
+            },
+            "extracted": {
+              "groups": 2,
+              "qwen_tokens": 8010,
+              "sections": 11
+            }
+          },
+          "pmc": {
+            "candidate_before_cap_train": {
+              "groups": 4,
+              "qwen_tokens": 11743,
+              "sections": 19
+            },
+            "candidate_train": {
+              "groups": 4,
+              "qwen_tokens": 11743,
+              "sections": 19
+            },
+            "extracted": {
+              "groups": 7,
+              "qwen_tokens": 23870,
+              "sections": 66
+            }
+          },
+          "wikipedia": {
+            "candidate_before_cap_train": {
+              "groups": 1,
+              "qwen_tokens": 2224,
+              "sections": 1
+            },
+            "candidate_train": {
+              "groups": 1,
+              "qwen_tokens": 2224,
+              "sections": 1
+            },
+            "extracted": {
+              "groups": 65,
+              "qwen_tokens": 5417,
+              "sections": 79
+            }
+          }
+        },
+        "candidate_before_cap_train": {
+          "groups": 6,
+          "qwen_tokens": 18558,
+          "sections": 25
+        },
+        "candidate_train": {
+          "groups": 6,
+          "qwen_tokens": 18558,
+          "sections": 25
+        },
+        "disposition_reasons": {
+          "context_relevant": 33,
+          "insufficient_prose": 3,
+          "no_play_description": 117,
+          "paper_correction_or_retraction": 2,
+          "sport_unconfirmed_or_mismatch": 1
+        },
+        "extracted": {
+          "groups": 74,
+          "qwen_tokens": 37297,
+          "sections": 156
+        }
+      },
+      "soft_tennis.ja": {
+        "by_disposition": {
+          "archive_only": {
+            "groups": 27,
+            "qwen_tokens": 9456,
+            "sections": 90
+          },
+          "candidate": {
+            "groups": 8,
+            "qwen_tokens": 11153,
+            "sections": 41
+          },
+          "excluded": {
+            "groups": 11,
+            "qwen_tokens": 2486,
+            "sections": 31
+          },
+          "held": {
+            "groups": 6,
+            "qwen_tokens": 7188,
+            "sections": 13
+          }
+        },
+        "by_route": {
+          "existing": {
+            "candidate_before_cap_train": {
+              "groups": 4,
+              "qwen_tokens": 9729,
+              "sections": 29
+            },
+            "candidate_train": {
+              "groups": 4,
+              "qwen_tokens": 9729,
+              "sections": 29
+            },
+            "extracted": {
+              "groups": 6,
+              "qwen_tokens": 13209,
+              "sections": 37
+            }
+          },
+          "wikipedia": {
+            "candidate_before_cap_train": {
+              "groups": 3,
+              "qwen_tokens": 1199,
+              "sections": 10
+            },
+            "candidate_train": {
+              "groups": 3,
+              "qwen_tokens": 1199,
+              "sections": 10
+            },
+            "extracted": {
+              "groups": 31,
+              "qwen_tokens": 17074,
+              "sections": 138
+            }
+          }
+        },
+        "candidate_before_cap_train": {
+          "groups": 7,
+          "qwen_tokens": 10928,
+          "sections": 39
+        },
+        "candidate_train": {
+          "groups": 7,
+          "qwen_tokens": 10928,
+          "sections": 39
+        },
+        "disposition_reasons": {
+          "context_relevant": 41,
+          "insufficient_prose": 14,
+          "no_play_description": 107,
+          "prior_review_rule_version_unknown": 4,
+          "rule_application_version_unknown": 3,
+          "sport_unconfirmed_or_mismatch": 6
+        },
+        "extracted": {
+          "groups": 37,
+          "qwen_tokens": 30283,
+          "sections": 175
+        }
+      },
+      "tennis.en": {
+        "by_disposition": {
+          "archive_only": {
+            "groups": 1667,
+            "qwen_tokens": 617264,
+            "sections": 4191
+          },
+          "candidate": {
+            "groups": 236,
+            "qwen_tokens": 282584,
+            "sections": 744
+          },
+          "excluded": {
+            "groups": 819,
+            "qwen_tokens": 172538,
+            "sections": 1618
+          },
+          "held": {
+            "groups": 92,
+            "qwen_tokens": 116304,
+            "sections": 273
+          }
+        },
+        "by_route": {
+          "existing": {
+            "candidate_before_cap_train": {
+              "groups": 11,
+              "qwen_tokens": 35031,
+              "sections": 55
+            },
+            "candidate_train": {
+              "groups": 9,
+              "qwen_tokens": 29412,
+              "sections": 50
+            },
+            "extracted": {
+              "groups": 13,
+              "qwen_tokens": 43539,
+              "sections": 66
+            }
+          },
+          "pmc": {
+            "candidate_before_cap_train": {
+              "groups": 34,
+              "qwen_tokens": 161835,
+              "sections": 329
+            },
+            "candidate_train": {
+              "groups": 28,
+              "qwen_tokens": 124066,
+              "sections": 274
+            },
+            "extracted": {
+              "groups": 40,
+              "qwen_tokens": 239484,
+              "sections": 604
+            }
+          },
+          "wikipedia": {
+            "candidate_before_cap_train": {
+              "groups": 212,
+              "qwen_tokens": 125752,
+              "sections": 430
+            },
+            "candidate_train": {
+              "groups": 174,
+              "qwen_tokens": 108039,
+              "sections": 359
+            },
+            "extracted": {
+              "groups": 2275,
+              "qwen_tokens": 905667,
+              "sections": 6156
+            }
+          }
+        },
+        "candidate_before_cap_train": {
+          "groups": 257,
+          "qwen_tokens": 322618,
+          "sections": 814
+        },
+        "candidate_train": {
+          "groups": 211,
+          "qwen_tokens": 261517,
+          "sections": 683
+        },
+        "disposition_reasons": {
+          "context_relevant": 744,
+          "exact_duplicate": 3,
+          "insufficient_prose": 438,
+          "language_unconfirmed_or_mismatch": 3,
+          "near_duplicate_review": 94,
+          "no_play_description": 5368,
+          "pilot_token_budget": 131,
+          "rule_application_version_unknown": 30,
+          "unresolved_extraction_markup": 15
+        },
+        "extracted": {
+          "groups": 2324,
+          "qwen_tokens": 1188690,
+          "sections": 6826
+        }
+      },
+      "tennis.ja": {
+        "by_disposition": {
+          "archive_only": {
+            "groups": 207,
+            "qwen_tokens": 214700,
+            "sections": 1245
+          },
+          "candidate": {
+            "groups": 56,
+            "qwen_tokens": 116763,
+            "sections": 172
+          },
+          "excluded": {
+            "groups": 100,
+            "qwen_tokens": 77369,
+            "sections": 608
+          },
+          "held": {
+            "groups": 4,
+            "qwen_tokens": 16402,
+            "sections": 50
+          }
+        },
+        "by_route": {
+          "existing": {
+            "candidate_before_cap_train": {
+              "groups": 4,
+              "qwen_tokens": 3379,
+              "sections": 6
+            },
+            "candidate_train": {
+              "groups": 4,
+              "qwen_tokens": 3379,
+              "sections": 6
+            },
+            "extracted": {
+              "groups": 5,
+              "qwen_tokens": 6454,
+              "sections": 9
+            }
+          },
+          "wikipedia": {
+            "candidate_before_cap_train": {
+              "groups": 48,
+              "qwen_tokens": 105617,
+              "sections": 142
+            },
+            "candidate_train": {
+              "groups": 48,
+              "qwen_tokens": 105617,
+              "sections": 142
+            },
+            "extracted": {
+              "groups": 266,
+              "qwen_tokens": 418780,
+              "sections": 2066
+            }
+          }
+        },
+        "candidate_before_cap_train": {
+          "groups": 52,
+          "qwen_tokens": 108996,
+          "sections": 148
+        },
+        "candidate_train": {
+          "groups": 52,
+          "qwen_tokens": 108996,
+          "sections": 148
+        },
+        "disposition_reasons": {
+          "context_relevant": 172,
+          "insufficient_prose": 10,
+          "no_play_description": 1843,
+          "rule_application_version_unknown": 6,
+          "unresolved_extraction_markup": 44
+        },
+        "extracted": {
+          "groups": 271,
+          "qwen_tokens": 425234,
+          "sections": 2075
+        }
+      },
+      "unknown": {
+        "by_disposition": {
+          "held": {
+            "groups": 768,
+            "qwen_tokens": 84893,
+            "sections": 2364
+          }
+        },
+        "by_route": {
+          "existing": {
+            "candidate_before_cap_train": {
+              "groups": 0,
+              "qwen_tokens": 0,
+              "sections": 0
+            },
+            "candidate_train": {
+              "groups": 0,
+              "qwen_tokens": 0,
+              "sections": 0
+            },
+            "extracted": {
+              "groups": 1,
+              "qwen_tokens": 373,
+              "sections": 1
+            }
+          },
+          "pmc": {
+            "candidate_before_cap_train": {
+              "groups": 0,
+              "qwen_tokens": 0,
+              "sections": 0
+            },
+            "candidate_train": {
+              "groups": 0,
+              "qwen_tokens": 0,
+              "sections": 0
+            },
+            "extracted": {
+              "groups": 7,
+              "qwen_tokens": 3525,
+              "sections": 9
+            }
+          },
+          "wikipedia": {
+            "candidate_before_cap_train": {
+              "groups": 0,
+              "qwen_tokens": 0,
+              "sections": 0
+            },
+            "candidate_train": {
+              "groups": 0,
+              "qwen_tokens": 0,
+              "sections": 0
+            },
+            "extracted": {
+              "groups": 760,
+              "qwen_tokens": 80995,
+              "sections": 2354
+            }
+          }
+        },
+        "candidate_before_cap_train": {
+          "groups": 0,
+          "qwen_tokens": 0,
+          "sections": 0
+        },
+        "candidate_train": {
+          "groups": 0,
+          "qwen_tokens": 0,
+          "sections": 0
+        },
+        "disposition_reasons": {
+          "language_unconfirmed_or_mismatch": 2277,
+          "sport_unconfirmed_or_mismatch": 87
+        },
+        "extracted": {
+          "groups": 768,
+          "qwen_tokens": 84893,
+          "sections": 2364
+        }
+      }
+    },
+    "evaluation_asset_counts": {
+      "assets": 3542,
+      "clips": 94,
+      "gt_annotations": 44,
+      "prior_holdout_sections": 15,
+      "reference_segments": 1121,
+      "sft_evaluation_examples": 1512,
+      "teacher_files": 0
+    },
+    "overall": {
+      "by_disposition": {
+        "archive_only": {
+          "groups": 1752,
+          "qwen_tokens": 847842,
+          "sections": 5563
+        },
+        "candidate": {
+          "groups": 301,
+          "qwen_tokens": 434742,
+          "sections": 990
+        },
+        "excluded": {
+          "groups": 965,
+          "qwen_tokens": 258966,
+          "sections": 2342
+        },
+        "held": {
+          "groups": 835,
+          "qwen_tokens": 224847,
+          "sections": 2701
+        }
+      },
+      "candidate_before_cap_train": {
+        "groups": 316,
+        "qwen_tokens": 461100,
+        "sections": 1026
+      },
+      "candidate_train": {
+        "groups": 270,
+        "qwen_tokens": 399999,
+        "sections": 895
+      },
+      "extracted": {
+        "groups": 2510,
+        "qwen_tokens": 1766397,
+        "sections": 11596
+      }
+    },
+    "reason_section_counts": {
+      "context_relevant": 990,
+      "exact_duplicate": 3,
+      "insufficient_prose": 465,
+      "language_unconfirmed_or_mismatch": 2280,
+      "near_duplicate_review": 94,
+      "no_play_description": 7435,
+      "paper_correction_or_retraction": 2,
+      "pilot_token_budget": 131,
+      "prior_review_rule_version_unknown": 4,
+      "rule_application_version_unknown": 39,
+      "sport_unconfirmed_or_mismatch": 94,
+      "unresolved_extraction_markup": 59
+    }
+  },
+  "sources": {
+    "existing_collection_not_selected": {
+      "collection_has_no_selected_section": 5,
+      "excluded": 27,
+      "held": 60
+    },
+    "loaded_by_route": {
+      "existing": 27,
+      "pmc": 48,
+      "wikipedia": 2647
+    },
+    "pmc": {
+      "outside_fixed_sample": 4,
+      "paper_manifest_sha256": "f4c3b369ccd37dd7ce77ed4b34ad59115c4fd8ec8d09e29f94755bd148b0db7a",
+      "status": {
+        "acquired": 48
+      }
+    },
+    "wikipedia": {
+      "en": {
+        "article_manifest_sha256": "8d629e460ee740c8cb4e71e0e71873ac51336505d44b7721a70279f90ff28183",
+        "category_source": "articles",
+        "excluded_index_entries": {
+          "outside_article_namespace": 493,
+          "redirect": 2707
+        },
+        "final_held_article_count": 0,
+        "frame_sha256": "5f61170f661fd098d2280aab84a0373d4e6228426f01a203cdd3dd6b85670cff",
+        "retrieved_articles": 2353,
+        "selected_index_entries": 5553,
+        "selected_ranges": 3486,
+        "topics": {
+          "equipment": {
+            "archive_only_tokens": 0,
+            "candidate_train_tokens": 24851,
+            "extracted_tokens": 60185
+          },
+          "other": {
+            "archive_only_tokens": 0,
+            "candidate_train_tokens": 197,
+            "extracted_tokens": 141230
+          },
+          "player": {
+            "archive_only_tokens": 353453,
+            "candidate_train_tokens": 30517,
+            "extracted_tokens": 396850
+          },
+          "rules": {
+            "archive_only_tokens": 0,
+            "candidate_train_tokens": 11763,
+            "extracted_tokens": 29759
+          },
+          "tactics": {
+            "archive_only_tokens": 0,
+            "candidate_train_tokens": 4178,
+            "extracted_tokens": 5379
+          },
+          "technique": {
+            "archive_only_tokens": 0,
+            "candidate_train_tokens": 17088,
+            "extracted_tokens": 28169
+          },
+          "tournament_match": {
+            "archive_only_tokens": 239410,
+            "candidate_train_tokens": 21669,
+            "extracted_tokens": 325076
+          }
+        }
+      },
+      "ja": {
+        "article_manifest_sha256": "a36156ff7108d89a03bead80cb111e4c105e32e68b5a1c717fe308e338a23b91",
+        "category_source": "articles",
+        "excluded_index_entries": {
+          "outside_article_namespace": 52,
+          "redirect": 57
+        },
+        "final_held_article_count": 0,
+        "frame_sha256": "9b21ddd4c04761e93af2f9dad160bf87c8aa6820a627fd3024d507257fe6ec0f",
+        "retrieved_articles": 294,
+        "selected_index_entries": 403,
+        "selected_ranges": 354,
+        "topics": {
+          "equipment": {
+            "archive_only_tokens": 0,
+            "candidate_train_tokens": 6552,
+            "extracted_tokens": 18421
+          },
+          "other": {
+            "archive_only_tokens": 0,
+            "candidate_train_tokens": 1135,
+            "extracted_tokens": 89261
+          },
+          "player": {
+            "archive_only_tokens": 12894,
+            "candidate_train_tokens": 75351,
+            "extracted_tokens": 88449
+          },
+          "rules": {
+            "archive_only_tokens": 0,
+            "candidate_train_tokens": 11788,
+            "extracted_tokens": 18245
+          },
+          "tactics": {
+            "archive_only_tokens": 0,
+            "candidate_train_tokens": 430,
+            "extracted_tokens": 430
+          },
+          "technique": {
+            "archive_only_tokens": 0,
+            "candidate_train_tokens": 3269,
+            "extracted_tokens": 6320
+          },
+          "tournament_match": {
+            "archive_only_tokens": 211161,
+            "candidate_train_tokens": 8291,
+            "extracted_tokens": 220159
+          }
+        }
+      }
+    },
+    "without_extracted_sections": 1
+  }
+}

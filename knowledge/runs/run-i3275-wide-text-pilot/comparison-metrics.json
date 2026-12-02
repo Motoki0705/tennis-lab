@@ -1,0 +1,405 @@
+{
+  "accepted_for_pilot": false,
+  "extension_diagnostic": {
+    "basis": "linear cost illustration using observed passing train tokens, without layer-level acceptance",
+    "minimum_pilot_tokens": 100000,
+    "minimum_share_of_current_candidate_train_tokens_needed": 0.500001250003125,
+    "observed_pass_train_tokens": 9292,
+    "scale": 21.52389151958674,
+    "target_tokens": 200000,
+    "token_cost": {
+      "cached_input_tokens": 261072062,
+      "input_tokens": 301126560,
+      "output_tokens": 8289238,
+      "uncached_input_tokens": 40054498
+    },
+    "wall_seconds": 73845
+  },
+  "inspection_by_stratum": {
+    "soft_tennis.en": {
+      "primary_recoverable_train_sections": 0,
+      "primary_recoverable_train_tokens": 0,
+      "reviewed_train_groups": 6,
+      "reviewed_train_tokens": 18558
+    },
+    "soft_tennis.ja": {
+      "primary_recoverable_train_sections": 17,
+      "primary_recoverable_train_tokens": 3924,
+      "reviewed_train_groups": 7,
+      "reviewed_train_tokens": 10928
+    },
+    "tennis.en": {
+      "primary_recoverable_train_sections": 7,
+      "primary_recoverable_train_tokens": 846,
+      "reviewed_train_groups": 70,
+      "reviewed_train_tokens": 86766
+    },
+    "tennis.ja": {
+      "primary_recoverable_train_sections": 7,
+      "primary_recoverable_train_tokens": 1166,
+      "reviewed_train_groups": 52,
+      "reviewed_train_tokens": 108996
+    },
+    "unknown": {
+      "primary_recoverable_train_sections": 2,
+      "primary_recoverable_train_tokens": 804,
+      "reviewed_train_groups": 0,
+      "reviewed_train_tokens": 0
+    }
+  },
+  "job": {
+    "exit_code": 0,
+    "id": "20261202T182345Z_285e7becd5bb_wide-review-comparison",
+    "wall_seconds": 3430.818
+  },
+  "layers": {
+    "soft_tennis.en": {
+      "accepted": false,
+      "candidate_disagreements": 1,
+      "determinate": 8,
+      "excluded_determinate": 24,
+      "excluded_miss_groups": 0,
+      "excluded_miss_rate": 0.0,
+      "excluded_miss_types": {},
+      "excluded_miss_upper_95": 0.11734615615494873,
+      "excluded_population": 71,
+      "excluded_sampled": 24,
+      "major_groups": 8,
+      "major_types": {
+        "edition_or_rule_scope": 1,
+        "extraction_or_context": 3,
+        "irrelevant_to_play": 4,
+        "material_factual_error": 3,
+        "unnecessary_identifiers": 1,
+        "wrong_sport_or_language": 3
+      },
+      "major_upper_95": 1.0,
+      "major_upper_simultaneous_95": 1.0,
+      "population": 8,
+      "recheck_finding_disagreements": 1,
+      "recheck_group_agreement": 0.6666666666666667,
+      "recheck_outcome_disagreements": 1,
+      "rechecked_groups": 3,
+      "rechecked_sections": 9,
+      "required_determinate": 5,
+      "required_groups": 5,
+      "required_major_groups": 5,
+      "required_major_types": {
+        "edition_or_rule_scope": 1,
+        "extraction_or_context": 2,
+        "irrelevant_to_play": 2,
+        "material_factual_error": 2,
+        "wrong_sport_or_language": 1
+      },
+      "sampled": 8
+    },
+    "soft_tennis.ja": {
+      "accepted": false,
+      "candidate_disagreements": 0,
+      "determinate": 8,
+      "excluded_determinate": 23,
+      "excluded_miss_groups": 11,
+      "excluded_miss_rate": 0.4782608695652174,
+      "excluded_miss_types": {
+        "recoverable_prose": 11
+      },
+      "excluded_miss_upper_95": 0.6648523525284569,
+      "excluded_population": 33,
+      "excluded_sampled": 24,
+      "major_groups": 7,
+      "major_types": {
+        "edition_or_rule_scope": 1,
+        "extraction_or_context": 3,
+        "irrelevant_to_play": 5,
+        "material_factual_error": 1,
+        "unnecessary_identifiers": 2,
+        "wrong_sport_or_language": 1
+      },
+      "major_upper_95": 0.993608849045455,
+      "major_upper_simultaneous_95": 0.9984288877152812,
+      "population": 8,
+      "recheck_finding_disagreements": 1,
+      "recheck_group_agreement": 0.6666666666666667,
+      "recheck_outcome_disagreements": 1,
+      "rechecked_groups": 3,
+      "rechecked_sections": 6,
+      "required_determinate": 7,
+      "required_groups": 7,
+      "required_major_groups": 6,
+      "required_major_types": {
+        "edition_or_rule_scope": 1,
+        "extraction_or_context": 3,
+        "irrelevant_to_play": 4,
+        "material_factual_error": 1,
+        "unnecessary_identifiers": 1,
+        "wrong_sport_or_language": 1
+      },
+      "sampled": 8
+    },
+    "tennis.en": {
+      "accepted": false,
+      "candidate_disagreements": 5,
+      "determinate": 57,
+      "excluded_determinate": 24,
+      "excluded_miss_groups": 7,
+      "excluded_miss_rate": 0.2916666666666667,
+      "excluded_miss_types": {
+        "recoverable_prose": 7
+      },
+      "excluded_miss_upper_95": 0.4787279058719694,
+      "excluded_population": 2270,
+      "excluded_sampled": 24,
+      "major_groups": 37,
+      "major_types": {
+        "edition_or_rule_scope": 5,
+        "extraction_or_context": 7,
+        "irrelevant_to_play": 24,
+        "material_factual_error": 13,
+        "rights_or_provenance": 3,
+        "unnecessary_identifiers": 6,
+        "wrong_sport_or_language": 3
+      },
+      "major_upper_95": 0.7539136963613478,
+      "major_upper_simultaneous_95": 0.7854724124781287,
+      "population": 236,
+      "recheck_finding_disagreements": 7,
+      "recheck_group_agreement": 0.5,
+      "recheck_outcome_disagreements": 4,
+      "rechecked_groups": 10,
+      "rechecked_sections": 40,
+      "required_determinate": 21,
+      "required_groups": 22,
+      "required_major_groups": 19,
+      "required_major_types": {
+        "edition_or_rule_scope": 7,
+        "extraction_or_context": 11,
+        "irrelevant_to_play": 6,
+        "material_factual_error": 12,
+        "rights_or_provenance": 2,
+        "unnecessary_identifiers": 3,
+        "wrong_sport_or_language": 4
+      },
+      "sampled": 59
+    },
+    "tennis.ja": {
+      "accepted": false,
+      "candidate_disagreements": 1,
+      "determinate": 55,
+      "excluded_determinate": 23,
+      "excluded_miss_groups": 7,
+      "excluded_miss_rate": 0.30434782608695654,
+      "excluded_miss_types": {
+        "recoverable_prose": 7
+      },
+      "excluded_miss_upper_95": 0.4964350837140628,
+      "excluded_population": 264,
+      "excluded_sampled": 24,
+      "major_groups": 49,
+      "major_types": {
+        "edition_or_rule_scope": 6,
+        "extraction_or_context": 13,
+        "irrelevant_to_play": 37,
+        "material_factual_error": 9,
+        "rights_or_provenance": 1,
+        "unnecessary_identifiers": 4,
+        "wrong_sport_or_language": 2
+      },
+      "major_upper_95": 0.9514121495650574,
+      "major_upper_simultaneous_95": 0.964869997948105,
+      "population": 56,
+      "recheck_finding_disagreements": 9,
+      "recheck_group_agreement": 0.375,
+      "recheck_outcome_disagreements": 1,
+      "rechecked_groups": 8,
+      "rechecked_sections": 37,
+      "required_determinate": 7,
+      "required_groups": 8,
+      "required_major_groups": 6,
+      "required_major_types": {
+        "edition_or_rule_scope": 1,
+        "extraction_or_context": 4,
+        "irrelevant_to_play": 2,
+        "material_factual_error": 3,
+        "unnecessary_identifiers": 1
+      },
+      "sampled": 56
+    },
+    "unknown": {
+      "accepted": false,
+      "candidate_disagreements": 0,
+      "determinate": 0,
+      "excluded_determinate": 24,
+      "excluded_miss_groups": 1,
+      "excluded_miss_rate": 0.041666666666666664,
+      "excluded_miss_types": {
+        "recoverable_prose": 1
+      },
+      "excluded_miss_upper_95": 0.18289246975564633,
+      "excluded_population": 768,
+      "excluded_sampled": 24,
+      "major_groups": 0,
+      "major_types": {},
+      "major_upper_95": null,
+      "major_upper_simultaneous_95": null,
+      "population": 0,
+      "recheck_finding_disagreements": 0,
+      "recheck_group_agreement": 1.0,
+      "recheck_outcome_disagreements": 0,
+      "rechecked_groups": 3,
+      "rechecked_sections": 8,
+      "required_determinate": 0,
+      "required_groups": 0,
+      "required_major_groups": 0,
+      "required_major_types": {},
+      "sampled": 0
+    }
+  },
+  "major_section_diagnostics": {
+    "by_route": {
+      "existing": 25,
+      "pmc": 38,
+      "wikipedia": 233
+    },
+    "findings": {
+      "edition_or_rule_scope": 29,
+      "extraction_or_context": 57,
+      "irrelevant_to_play": 158,
+      "material_factual_error": 63,
+      "rights_or_provenance": 5,
+      "unnecessary_identifiers": 43,
+      "wrong_sport_or_language": 31
+    }
+  },
+  "model_cost": {
+    "invocation_count": 23,
+    "remaining_budget_tokens": {
+      "input_tokens": 11009660,
+      "output_tokens": 614882,
+      "uncached_input_tokens": 2139068
+    },
+    "token_totals": {
+      "cached_input_tokens": 12129408,
+      "input_tokens": 13990340,
+      "output_tokens": 385118,
+      "uncached_input_tokens": 1860932
+    },
+    "workers_total_elapsed_seconds": 8726.481311559677
+  },
+  "outcomes_by_role": {
+    "primary": {
+      "ineligible": 343,
+      "major": 296,
+      "pass": 168,
+      "recoverable": 34,
+      "unconfirmed": 13
+    },
+    "recheck": {
+      "ineligible": 51,
+      "major": 24,
+      "pass": 19,
+      "recoverable": 2,
+      "unconfirmed": 4
+    }
+  },
+  "phase_costs": {
+    "soft_tennis.en": {
+      "invocation_count": 3,
+      "token_totals": {
+        "cached_input_tokens": 1128192,
+        "input_tokens": 1300963,
+        "output_tokens": 34080,
+        "uncached_input_tokens": 172771
+      },
+      "worker_elapsed_seconds": 786.2063293457031
+    },
+    "soft_tennis.ja": {
+      "invocation_count": 3,
+      "token_totals": {
+        "cached_input_tokens": 1344512,
+        "input_tokens": 1564069,
+        "output_tokens": 44682,
+        "uncached_input_tokens": 219557
+      },
+      "worker_elapsed_seconds": 979.5476231575012
+    },
+    "tennis.en": {
+      "invocation_count": 7,
+      "token_totals": {
+        "cached_input_tokens": 4300032,
+        "input_tokens": 4906576,
+        "output_tokens": 156440,
+        "uncached_input_tokens": 606544
+      },
+      "worker_elapsed_seconds": 3565.3414080142975
+    },
+    "tennis.ja": {
+      "invocation_count": 8,
+      "token_totals": {
+        "cached_input_tokens": 4969088,
+        "input_tokens": 5745006,
+        "output_tokens": 134742,
+        "uncached_input_tokens": 775918
+      },
+      "worker_elapsed_seconds": 3063.2123668193817
+    },
+    "unknown": {
+      "invocation_count": 2,
+      "token_totals": {
+        "cached_input_tokens": 387584,
+        "input_tokens": 473726,
+        "output_tokens": 15174,
+        "uncached_input_tokens": 86142
+      },
+      "worker_elapsed_seconds": 332.1735842227936
+    }
+  },
+  "reproduced": {
+    "cost_sha256": "1b806a789043120149d60bf331f2183775bddd71d9264c1296deec189b670d9b",
+    "draw_sha256": "0b8035c12c1290ab7cda6a7f6b5830bfba10583070cb807847ddb2b256dd70e7",
+    "judgments_sha256": "0007428df2514b1acad33913185bb1437e8c9f0ffb8da2c0a34e339701e37129",
+    "population_sha256": "4d995dbfa40b074aa6d52b9ac36dc6767cce42118bcc136a532cf9a08345eeb1",
+    "registration_commit": "d12eb0ae8629d624762b2c1dd4a84bd1495167c9",
+    "review_plan_sha256": "3501418bf3834c6c54e051078bb91184204b9c46fcd3d7e7580f6ea14d2708b0",
+    "review_result_sha256": "89d5a9d15d464cb59409b8b173b26d66a597498a1986aa43f1e462760b27ffdc"
+  },
+  "schema_version": "domain_corpus.wide_pilot_comparison_metrics.v1",
+  "train_yield_by_stratum": {
+    "soft_tennis.en": {
+      "accepted_train_groups": 0,
+      "accepted_train_tokens": 0,
+      "candidate_train_groups": 6,
+      "candidate_train_tokens": 18558,
+      "observed_pass_train_groups": 0,
+      "observed_pass_train_tokens": 0
+    },
+    "soft_tennis.ja": {
+      "accepted_train_groups": 0,
+      "accepted_train_tokens": 0,
+      "candidate_train_groups": 7,
+      "candidate_train_tokens": 10928,
+      "observed_pass_train_groups": 1,
+      "observed_pass_train_tokens": 672
+    },
+    "tennis.en": {
+      "accepted_train_groups": 0,
+      "accepted_train_tokens": 0,
+      "candidate_train_groups": 211,
+      "candidate_train_tokens": 261517,
+      "observed_pass_train_groups": 19,
+      "observed_pass_train_tokens": 7172
+    },
+    "tennis.ja": {
+      "accepted_train_groups": 0,
+      "accepted_train_tokens": 0,
+      "candidate_train_groups": 52,
+      "candidate_train_tokens": 108996,
+      "observed_pass_train_groups": 6,
+      "observed_pass_train_tokens": 1448
+    }
+  },
+  "train_yield_total": {
+    "accepted_train_tokens": 0,
+    "candidate_train_tokens": 399999,
+    "observed_pass_train_tokens": 9292
+  }
+}
