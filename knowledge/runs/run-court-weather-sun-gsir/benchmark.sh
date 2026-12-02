@@ -80,6 +80,20 @@ case "$phase" in
         run_stage shadow-box-7000 shadow_probe "$attempt/shadow-box-7000/probe.json" \
             --benchmark-geometry-limit 7000 --geometry "$mature" --shadow-receivers "$receivers"
         ;;
+    box-checkpoints)
+        test -s "$attempt/geometry-4500/receipt.json"
+        test -s "$attempt/geometry-7000/receipt.json"
+        run_stage shadow-box-4500 shadow_probe "$attempt/shadow-box-4500/probe.json" \
+            --benchmark-geometry-limit 7000 --geometry "$attempt/geometry-4500/geometry.pt" \
+            --shadow-receivers "$receivers"
+        run_stage shadow-post-7000 shadow_probe "$attempt/shadow-post-7000/probe.json" \
+            --benchmark-geometry-limit 7000 --geometry "$attempt/geometry-7000/geometry.pt" \
+            --shadow-receivers "$receivers"
+        run_stage shadow-post-2000 shadow_probe "$attempt/shadow-post-2000/probe.json" \
+            --geometry "$young" --shadow-receivers "$receivers"
+        run_stage bake-native-7000 bake_probe "$attempt/bake-native-7000/chunks" \
+            --benchmark-geometry-limit 7000 --geometry "$attempt/geometry-7000/geometry.pt" --limit 128
+        ;;
     *)
         printf 'Unknown benchmark phase: %s\n' "$phase" >&2
         exit 2

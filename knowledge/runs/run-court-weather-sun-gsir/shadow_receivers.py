@@ -132,6 +132,8 @@ def prepare(scene_root: Path, scene_sha: str) -> dict[str, Any]:
     prism = np.vstack([np.column_stack((ground, np.full(len(ground), z))) for z in (-plane_error, plane_error)])
     receivers = prism @ nht_from_court[:3, :3].T + nht_from_court[:3, 3]
     net_x = [-HALF_DOUBLES_WIDTH / 2, 0.0, HALF_DOUBLES_WIDTH / 2]
+    post_x = HALF_DOUBLES_WIDTH + NET_POST_OFFSET_X
+    post_offsets = [-plane_error, 0.0, plane_error]
     return {
         "schema": SCHEMA,
         "scene_sha256": scene_sha,
@@ -153,8 +155,13 @@ def prepare(scene_root: Path, scene_sha: str) -> dict[str, Any]:
         "ground_alignment_q95_m": plane_error,
         "frustum_vertex_counts": [len(polygon) for polygon in frusta],
         "net": {
-            "profile": [[x, net_height_at_x(x)] for x in net_x],
-            "post_x_m": HALF_DOUBLES_WIDTH + NET_POST_OFFSET_X,
+            "profile": [
+                *[[x, net_height_at_x(x)] for x in net_x],
+                *[[nominal + offset, NET_HEIGHT_POST]
+                  for nominal in (-post_x, post_x) for offset in post_offsets],
+            ],
+            "post_probe_offsets_m": post_offsets,
+            "post_x_m": post_x,
             "post_height_m": NET_HEIGHT_POST,
         },
     }
