@@ -122,6 +122,7 @@ def read_stream(events: Path, stderr: Path) -> Stream:
     errors = []
     forbidden = []
     failed = False
+    starts = 0
     parse_error = None
     final_message = None
     try:
@@ -130,6 +131,8 @@ def read_stream(events: Path, stderr: Path) -> Stream:
             kind = event["type"]
             if kind == "thread.started":
                 sessions.append(event["thread_id"])
+            elif kind == "turn.started":
+                starts += 1
             elif kind == "turn.completed":
                 # Keep the measured counters typed. The original event retains
                 # any additional metrics reported by the CLI.
@@ -165,9 +168,18 @@ def read_stream(events: Path, stderr: Path) -> Stream:
     error = parse_error
     if forbidden:
         error = f"Visual session used forbidden tools: {sorted(set(forbidden))}"
-    elif not error and (not session_id or usage is None or failed):
+    elif not error and (not session_id or starts != 1 or usage is None or failed):
         error = "Codex did not produce one successfully completed visual turn"
     return Stream(session_id, usage, rate_limited, error, final_message)
+
+
+def _require_matching_response(path: Path, stream: Stream) -> None:
+    response = path.read_bytes()
+    if (
+        not isinstance(stream.final_message, str)
+        or response.decode("utf-8").strip() != stream.final_message.strip()
+    ):
+        raise ValueError(f"Saved response differs from the completed event: {path}")
 
 
 def codex_command(
@@ -226,53 +238,103 @@ class Codex:
     settings: CodexSettings
     code_commit: str
     timeout_s: int = 1200
+    replay_only: bool = False
 
     def _reuse(
-        self, path: Path, request: dict[str, Any], parse: Callable[[Path], T]
+        self,
+        path: Path,
+        candidate_id: str,
+        stage: Stage,
+        request: dict[str, Any],
+        parse: Callable[[Path], T],
     ) -> tuple[T, Attempt] | None:
         receipt_path = path / "attempt.json"
-        if not receipt_path.exists():
-            return None
-        attempt = Attempt.model_validate_json(receipt_path.read_bytes())
-        recoverable = (
-            attempt.exit_code == 0
-            and attempt.error is not None
-            and attempt.error.startswith("Invalid Codex event stream:")
-        )
-        if attempt.response_sha256 is None and not recoverable:
-            return None
-        if load_json(path / "request.json") != request:
-            raise ValueError(
-                f"Saved {attempt.stage} request differs for {attempt.candidate_id}"
-            )
+        started_path = path / "started.json"
         result = path / "response.json"
-        if attempt.response_sha256 is not None:
-            verify_file(result, attempt.response_sha256)
-            return parse(result), attempt
-
-        stream = read_stream(path / "events.jsonl", path / "stderr.log")
-        if (
-            stream.error is not None
-            or stream.session_id != attempt.session_id
-            or not stream.final_message
-            or not result.is_file()
-            or result.read_text(encoding="utf-8").strip()
-            != stream.final_message.strip()
+        events = path / "events.jsonl"
+        if not any(
+            item.exists() for item in (receipt_path, started_path, result, events)
         ):
             return None
-        verify_file(path / "prompt.txt", attempt.prompt_sha256)
-        try:
-            parsed = parse(result)
-        except ValueError:
-            return None
+        attempt = (
+            Attempt.model_validate_json(receipt_path.read_bytes())
+            if receipt_path.exists()
+            else None
+        )
+        if (
+            attempt is not None
+            and attempt.response_sha256 is None
+            and not (
+                attempt.exit_code == 0
+                and attempt.error is not None
+                and attempt.error.startswith("Invalid Codex event stream:")
+            )
+        ):
+            return None  # This attempted call already has a recorded failure.
+        identity = {
+            "attempt_id": f"{digest(candidate_id)}/{stage}/{path.name}",
+            "candidate_id": candidate_id,
+            "stage": stage,
+        }
+        if load_json(path / "request.json") != request:
+            raise ValueError(f"Saved {stage} request differs for {candidate_id}")
+        verify_file(path / "prompt.txt", request["prompt_sha256"])
+        stream = read_stream(events, path / "stderr.log")
+        if stream.error is not None:
+            raise ValueError(
+                f"Unverified saved {stage} attempt at {path}: {stream.error}"
+            )
+        _require_matching_response(result, stream)
+        if attempt is not None:
+            saved = attempt.model_dump()
+            if (
+                any(saved[key] != value for key, value in identity.items())
+                or attempt.prompt_sha256 != request["prompt_sha256"]
+                or attempt.session_id != stream.session_id
+            ):
+                raise ValueError(
+                    f"Attempt receipt differs from its saved request or session: {path}"
+                )
+            if attempt.response_sha256 is not None:
+                verify_file(result, attempt.response_sha256)
+                if attempt.usage != stream.usage:
+                    raise ValueError(
+                        f"Attempt usage differs from its completed event: {path}"
+                    )
+                return parse(result), attempt
+            recovery_error = attempt.error
+        else:
+            saved = load_json(started_path)
+            if any(saved[key] != value for key, value in identity.items()):
+                raise ValueError(
+                    f"Saved start record differs from the attempted request: {path}"
+                )
+            started_at = datetime.fromisoformat(saved["started_at"])
+            finished_at = datetime.fromtimestamp(events.stat().st_mtime, UTC)
+            elapsed = (finished_at - started_at).total_seconds()
+            if elapsed < 0:
+                raise ValueError(
+                    f"Completed event precedes the saved start record: {path}"
+                )
+            saved.update(
+                started_at=started_at,
+                finished_at=finished_at,
+                elapsed_s=elapsed,
+                session_id=stream.session_id,
+                exit_code=None,
+                retry_delay_s=0,
+                prompt_sha256=request["prompt_sha256"],
+            )
+            recovery_error = "Missing attempt.json; finish time estimated from completed event log mtime"
+        parsed = parse(result)
         recovered = Attempt.model_validate(
             {
-                **attempt.model_dump(),
+                **saved,
                 "usage": stream.usage,
                 "rate_limited": stream.rate_limited,
                 "error": None,
                 "response_sha256": sha256_file(result),
-                "recovered_from_error": attempt.error,
+                "recovered_from_error": recovery_error,
                 "recovery_code_commit": self.code_commit,
             }
         )
@@ -289,7 +351,6 @@ class Codex:
         response: type[T],
         check: Callable[[T], None] | None = None,
     ) -> tuple[T, Attempt]:
-        directory.mkdir(parents=True, exist_ok=True)
         schema = response.model_json_schema()
         request = {
             "prompt_sha256": digest(prompt),
@@ -306,10 +367,15 @@ class Codex:
 
         previous = sorted(directory.glob("attempt-*"))
         for path in previous:
-            reused = self._reuse(path, request, parse)
+            reused = self._reuse(path, candidate_id, stage, request, parse)
             if reused is not None:
                 return reused
+        if self.replay_only:
+            raise ValueError(
+                f"No verified archived {stage} response for {candidate_id}"
+            )
 
+        directory.mkdir(parents=True, exist_ok=True)
         invalid_retry = True
         rate_retries = iter(_RETRY_DELAYS_S)
         for number in range(
@@ -343,6 +409,7 @@ class Codex:
             invalid_response = False
             if error is None:
                 try:
+                    _require_matching_response(result, stream)
                     parsed = parse(result)
                     response_sha256 = sha256_file(result)
                 except (OSError, ValidationError, ValueError) as exc:

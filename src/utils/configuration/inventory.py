@@ -761,7 +761,7 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     _non_hydra_boundary(
         "src.tasks.event_vlm.teacher.__main__", "main", domain="event_vlm",
         executable_module=True,
-        optional_policy="run resolves release and work outputs and an optional settings file; "
+        optional_policy="run requires the archived work directory and resolves a release output; "
         "verify reads an existing release",
     ),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.train"),

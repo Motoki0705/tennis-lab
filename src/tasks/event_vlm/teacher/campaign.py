@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 
 from src.tasks.ball_refiner_3d.post_training.dataset import verify_file
@@ -19,19 +20,26 @@ from src.tasks.event_vlm.inputs import (
     render_frame_sheets,
     validate_teacher,
 )
-from src.tasks.event_vlm.schema import Asset, Candidate, Observation, Teacher, Window
+from src.tasks.event_vlm.schema import (
+    Candidate,
+    Teacher,
+    Window,
+    require_training_split,
+)
 from src.tasks.event_vlm.sources import within
 from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 from src.utils.io import load_json, write_json_atomic
 
-from .codex import Attempt, Codex, CodexSettings, collect_attempts
+from .codex import Codex, CodexSettings, collect_attempts
 from .planning import (
-    Scope,
+    PILOT_CODEX,
+    PILOT_SEED,
+    PILOT_SHARED,
     Target,
+    TrainInput,
     digest,
-    load_train,
+    load_pilot,
     select_audit,
-    select_pilot,
     target_for,
 )
 from .prompts import (
@@ -43,7 +51,8 @@ from .prompts import (
     audit_prompt,
     generate_prompt,
 )
-from .report import publish, verify_release
+from .provenance import accept_teacher, teacher_from_draft
+from .report import _verify, publish
 
 
 @dataclass(frozen=True)
@@ -53,20 +62,22 @@ class Sheets:
 
 
 def prepare_sheets(plan: InputPlan, dataset: Path, output: Path) -> Sheets:
+    require_training_split(plan.window.split)
     if not output.exists():
-        render_frame_sheets(plan, dataset, output)
-    manifest = load_json(output / "manifest.json")
-    if manifest["input_sha256"] != plan.sha256:
-        raise ValueError(f"Saved frame sheets differ from the pinned plan: {output}")
-    images = []
-    for row in manifest["sheets"]:
-        asset = Asset.model_validate(row)
-        path = within(output, asset.path)
-        verify_file(path, asset.sha256)
-        images.append(path)
-    if not images:
-        raise ValueError(f"No frame sheets in {output}")
-    return Sheets(plan, tuple(images))
+        assets = render_frame_sheets(plan, dataset, output)
+        return Sheets(plan, tuple(output / asset.path for asset in assets))
+    # The expected descriptor, order and PNG digests come from the pinned media.
+    with TemporaryDirectory(dir=output.parent, prefix=".verify-sheets-") as temporary:
+        rendered = Path(temporary) / "sheets"
+        assets = render_frame_sheets(plan, dataset, rendered)
+        if load_json(output / "manifest.json") != load_json(rendered / "manifest.json"):
+            raise ValueError(
+                f"Saved frame sheets differ from the pinned plan: {output}"
+            )
+        images = tuple(within(output, asset.path) for asset in assets)
+        for asset, path in zip(assets, images, strict=True):
+            verify_file(path, asset.sha256)
+    return Sheets(plan, images)
 
 
 @dataclass
@@ -130,65 +141,6 @@ class Campaign:
     context_after_s: float
     codex: Codex
 
-    def teacher(
-        self,
-        case: Case,
-        draft: Draft,
-        attempt: Attempt,
-        *,
-        conditioned: bool,
-        revision: Teacher | None = None,
-    ) -> Teacher:
-        assert (
-            case.shared
-            and attempt.usage
-            and attempt.finished_at
-            and attempt.elapsed_s is not None
-        )
-        observations = tuple(
-            Observation(
-                observation_id=observation.observation_id,
-                camera_id=observation.camera_id,
-                relative_frame=observation.source_frame - case.window.target_frame,
-                relative_time_s=float(
-                    case.shared.plan.relative_time(observation.source_frame)
-                ),
-                text=observation.text,
-            )
-            for observation in draft.observations
-        )
-        teacher = Teacher(
-            status=draft.status,
-            kind=draft.kind,
-            subtype=draft.subtype,
-            rationale=draft.rationale,
-            observations=observations,
-            temporal_order=draft.temporal_order,
-            evidence=draft.evidence,
-            candidate_id=case.identifier,
-            split=case.candidate.split,
-            teacher_model=self.codex.settings.model,
-            teacher_model_version="unreported",
-            prompt_sha256=attempt.prompt_sha256,
-            input_sha256=case.shared.plan.sha256,
-            generated_at=attempt.finished_at,
-            input_tokens=attempt.usage.input_tokens,
-            output_tokens=attempt.usage.output_tokens,
-            elapsed_s=attempt.elapsed_s,
-            label_source=(
-                "score_clip_fp"
-                if case.expected.status == "no_event"
-                else "web_annotation"
-                if case.candidate.source == "web_annotation"
-                else "v4"
-            ),
-            label_conditioned=conditioned,
-            audit_status="pending",
-            revision_of_sha256=digest(revision.model_dump_json()) if revision else None,
-        )
-        validate_teacher(teacher, case.candidate, case.shared.plan)
-        return teacher
-
     def _generate(
         self,
         case: Case,
@@ -215,8 +167,14 @@ class Campaign:
             Draft,
             check,
         )
-        return draft, self.teacher(
-            case, draft, attempt, conditioned=conditioned, revision=revision
+        return draft, teacher_from_draft(
+            case.candidate,
+            case.shared.plan,
+            draft,
+            attempt,
+            self.codex.settings.model,
+            conditioned=conditioned,
+            revision=revision,
         )
 
     @staticmethod
@@ -342,13 +300,7 @@ class Campaign:
                 f"Revised decision differs from the eligible target. {teacher.rationale}",
             )
             return
-        accepted = Teacher.model_validate(
-            {
-                **teacher.model_dump(),
-                "audit_status": "accepted",
-                "audit_reason": audit.reason,
-            }
-        )
+        accepted = accept_teacher(teacher, audit)
         validate_teacher(accepted, case.candidate, case.shared.plan, for_training=True)
         case.accepted = accepted
         case.finish("accepted", audit.reason)
@@ -410,29 +362,46 @@ def run(
     manifest_sha256: str,
     work: Path,
     output: Path,
-    scope: Scope,
     workers: int,
-    seed: int,
-    pilot_size: int,
-    settings: InputSettings,
 ) -> None:
-    if workers < 1 or (scope == "pilot" and workers > 10):
-        raise ValueError("Pilot accepts 1–10 concurrent Codex sessions")
+    """Reconstruct the frozen pilot locally using the recorded Codex turns."""
+    train, ids = load_pilot(dataset, manifest_sha256)
+    _run_campaign(
+        dataset,
+        manifest_sha256,
+        work,
+        output,
+        train,
+        ids,
+        PILOT_SHARED,
+        PILOT_SEED,
+        Codex(CodexSettings(**PILOT_CODEX), source_commit(), replay_only=True),
+        workers,
+    )
+
+
+def _run_campaign(
+    dataset: Path,
+    manifest_sha256: str,
+    work: Path,
+    output: Path,
+    train: TrainInput,
+    ids: list[str],
+    settings: InputSettings,
+    seed: int,
+    codex: Codex,
+    workers: int,
+) -> None:
+    if not 1 <= workers <= 10:
+        raise ValueError("Pilot accepts 1–10 workers")
     dataset, work, output = dataset.resolve(), work.resolve(), output.resolve()
     for left, right in ((dataset, work), (dataset, output), (work, output)):
         if left.is_relative_to(right) or right.is_relative_to(left):
             raise ValueError("Dataset, work and release directories must be disjoint")
-    train = load_train(dataset, manifest_sha256)
     candidates = train.candidates
-    ids = (
-        select_pilot(candidates.values(), pilot_size, seed)
-        if scope == "pilot"
-        else sorted(candidates)
-    )
-    codex = Codex(CodexSettings.from_checkout(), source_commit())
     config = {
         "schema_version": "event_vlm.teacher_campaign.v1",
-        "scope": scope,
+        "scope": "pilot",
         "input_manifest_sha256": manifest_sha256,
         "shared_settings": settings.model_dump(mode="json"),
         "codex": asdict(codex.settings),
@@ -443,12 +412,15 @@ def run(
     with (work / "campaign.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         config_path = work / "campaign.json"
+        if codex.replay_only and not config_path.is_file():
+            raise ValueError(f"No archived pilot campaign at {work}")
         if config_path.exists() and load_json(config_path) != config:
             raise ValueError("Existing campaign pins or candidate selection differ")
         if output.exists():
-            verify_release(dataset, manifest_sha256, output, expected_config=config)
+            _verify(train, output, config)
             return
-        write_json_atomic(config_path, config)
+        if not codex.replay_only:
+            write_json_atomic(config_path, config)
 
         cases = [
             Case(
@@ -468,7 +440,8 @@ def run(
             "workers": workers,
             "code_commit": codex.code_commit,
         }
-        write_json_atomic(run_path, run_record)
+        if not codex.replay_only:
+            write_json_atomic(run_path, run_record)
         try:
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 _phase(pool, campaign.blind_generate, cases, timing)
@@ -509,7 +482,8 @@ def run(
                 stage_elapsed_s=timing,
                 state="completed",
             )
-            write_json_atomic(run_path, run_record)
+            if not codex.replay_only:
+                write_json_atomic(run_path, run_record)
             publish(
                 output,
                 work,
@@ -526,6 +500,7 @@ def run(
                 stage_elapsed_s=timing,
                 state="failed",
             )
-            write_json_atomic(run_path, run_record)
+            if not codex.replay_only:
+                write_json_atomic(run_path, run_record)
             raise
         print(output, flush=True)

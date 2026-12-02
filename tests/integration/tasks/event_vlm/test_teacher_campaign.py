@@ -8,7 +8,7 @@ from PIL import Image
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.dataset import DATASET_SCHEMA
-from src.tasks.event_vlm.inputs import InputSettings
+from src.tasks.event_vlm.inputs import InputSettings, derive_input, render_frame_sheets
 from src.tasks.event_vlm.media import video_clock
 from src.tasks.event_vlm.schema import (
     Asset,
@@ -21,9 +21,20 @@ from src.tasks.event_vlm.schema import (
     WindowView,
 )
 from src.tasks.event_vlm.teacher import __main__ as teacher_cli
-from src.tasks.event_vlm.teacher.campaign import run
+from src.tasks.event_vlm.teacher.campaign import (
+    Campaign,
+    Case,
+    _run_campaign,
+    prepare_sheets,
+)
 from src.tasks.event_vlm.teacher.codex import Codex, CodexSettings
-from src.tasks.event_vlm.teacher.report import verify_release
+from src.tasks.event_vlm.teacher.planning import (
+    TrainInput,
+    load_train,
+    select_pilot,
+    target_for,
+)
+from src.tasks.event_vlm.teacher.report import _verify
 from src.utils.io import load_json, write_json_atomic, write_jsonl
 
 FPS = (10, 1)
@@ -183,6 +194,24 @@ def test_campaign_resumes_and_only_publishes_independently_audited_train_rows(
 ) -> None:
     dataset, work, output = (tmp_path / name for name in ("input", "work", "release"))
     manifest = _input(dataset)
+    train = load_train(dataset, manifest)
+    selected = select_pilot(train.candidates.values(), 5, 14)
+    settings = CodexSettings("fake", "max", "default", "test")
+
+    def execute(destination: Path, *, replay_only: bool = False) -> None:
+        _run_campaign(
+            dataset,
+            manifest,
+            work,
+            destination,
+            train,
+            selected,
+            SETTINGS,
+            14,
+            Codex(settings, "test-commit", replay_only=replay_only),
+            1,
+        )
+
     invocations: list[tuple[str, str]] = []
     delays: list[int] = []
 
@@ -199,7 +228,8 @@ def test_campaign_resumes_and_only_publishes_independently_audited_train_rows(
         invocations.append((name, stage))
         assert all(path.exists() for path in images)
         events: list[dict[str, Any]] = [
-            {"type": "thread.started", "thread_id": f"session-{len(invocations)}"}
+            {"type": "thread.started", "thread_id": f"session-{len(invocations)}"},
+            {"type": "turn.started"},
         ]
         if (
             name == "bounce"
@@ -254,6 +284,15 @@ def test_campaign_resumes_and_only_publishes_independently_audited_train_rows(
         write_json_atomic(path / "response.json", value)
         events.append(
             {
+                "type": "item.completed",
+                "item": {
+                    "type": "agent_message",
+                    "text": (path / "response.json").read_text(),
+                },
+            }
+        )
+        events.append(
+            {
                 "type": "turn.completed",
                 "usage": {
                     "input_tokens": 25,
@@ -267,22 +306,17 @@ def test_campaign_resumes_and_only_publishes_independently_audited_train_rows(
         )
         return 0, None
 
-    monkeypatch.setattr(
-        CodexSettings,
-        "from_checkout",
-        lambda: CodexSettings("fake", "max", "default", "test"),
-    )
     monkeypatch.setattr(Codex, "_invoke", invoke)
     monkeypatch.setattr("src.tasks.event_vlm.teacher.codex.time.sleep", delays.append)
     with pytest.raises(RuntimeError, match="simulated local interruption"):
-        run(dataset, manifest, work, output, "pilot", 1, 14, 5, SETTINGS)
+        execute(output)
     assert not output.exists()
     assert delays == [10]
     blind_attempts = [name for name, stage in invocations if stage == "blind"]
     assert len(blind_attempts) == 6
-    run(dataset, manifest, work, output, "pilot", 1, 14, 5, SETTINGS)
+    execute(output)
     assert [name for name, stage in invocations if stage == "blind"] == blind_attempts
-    assert verify_release(dataset, manifest, output) == {
+    assert _verify(train, output, None) == {
         "cases": 5,
         "teachers": 3,
         "attempts": 16,
@@ -313,14 +347,98 @@ def test_campaign_resumes_and_only_publishes_independently_audited_train_rows(
     assert (work / "examples/index.html").read_text().count("<article>") == 5
 
     completed_invocations = len(invocations)
-    run(dataset, manifest, work, output, "pilot", 1, 14, 5, SETTINGS)
+    execute(output, replay_only=True)
     assert len(invocations) == completed_invocations
+    _reject_reshashed_teacher_changes(output, train)
     (output / "teachers.jsonl").write_text("", encoding="utf-8")
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
-        verify_release(dataset, manifest, output)
+        _verify(train, output, None)
 
 
-def test_cli_validates_settings_path_before_launch(
+def _reject_reshashed_teacher_changes(output: Path, train: TrainInput) -> None:
+    teachers_path, manifest_path = output / "teachers.jsonl", output / "manifest.json"
+    original = teachers_path.read_bytes()
+    manifest = manifest_path.read_bytes()
+    for field, value in (
+        ("rationale", "Edited after review."),
+        ("label_conditioned", False),
+    ):
+        rows = [json.loads(line) for line in original.splitlines()]
+        # This draft was generated by conditioning on the annotation.
+        next(row for row in rows if row["candidate_id"] == "underhand")[field] = value
+        write_jsonl(teachers_path, rows)
+        updated = json.loads(manifest)
+        next(row for row in updated["files"] if row["path"] == "teachers.jsonl")[
+            "sha256"
+        ] = sha256_file(teachers_path)
+        write_json_atomic(manifest_path, updated)
+        with pytest.raises(
+            ValueError,
+            match="Released teacher differs from the audited response or provenance",
+        ):
+            _verify(train, output, None)
+    teachers_path.write_bytes(original)
+    manifest_path.write_bytes(manifest)
+
+
+def test_blind_rejects_teacher_only_sheets_with_forged_shared_metadata(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dataset = tmp_path / "dataset"
+    train = load_train(dataset, _input(dataset))
+    key = "bounce"
+    window = train.windows[key]
+    shared = derive_input(window, SETTINGS)
+    extended = derive_input(
+        window,
+        InputSettings(
+            before_s=0.4,
+            after_s=0.6,
+            sample_fps=FPS,
+            camera_ids=("side", "baseline"),
+            size=SIZE,
+            context="teacher_only",
+        ),
+    )
+    case_dir = tmp_path / "case"
+    cache = case_dir / "shared"
+    render_frame_sheets(extended, dataset, cache)
+    manifest = load_json(cache / "manifest.json")
+    manifest.update(input_sha256=shared.sha256, input=shared.descriptor())
+    write_json_atomic(cache / "manifest.json", manifest)
+
+    def unexpected_codex(*args: object, **kwargs: object) -> None:
+        pytest.fail("A different input was passed to Codex")
+
+    monkeypatch.setattr(Codex, "call", unexpected_codex)
+    candidate = train.candidates[key]
+    codex = Codex(CodexSettings("fake", "max", "default", "test"), "test")
+    campaign = Campaign(dataset, SETTINGS, train.before_s, train.after_s, codex)
+    with pytest.raises(
+        ValueError, match="Saved frame sheets differ from the pinned plan"
+    ):
+        campaign.blind_generate(
+            Case(candidate, window, case_dir, target_for(candidate))
+        )
+
+
+@pytest.mark.parametrize("split", ["val", "test"])
+def test_existing_sheet_cache_does_not_bypass_train_guard(
+    tmp_path: Path, split: str
+) -> None:
+    dataset = tmp_path / "dataset"
+    train = load_train(dataset, _input(dataset))
+    window = train.windows["bounce"].model_copy(update={"split": split})
+    cache = tmp_path / "already-rendered"
+    cache.mkdir()
+    with pytest.raises(
+        ValueError, match=f"Training input requires the train split, received {split}"
+    ):
+        prepare_sheets(derive_input(window, SETTINGS), dataset, cache)
+
+
+def test_cli_validates_archive_path_before_rebuild(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     dataset = tmp_path / "dataset"
@@ -341,10 +459,28 @@ def test_cli_validates_settings_path_before_launch(
                 str(output),
                 "--work",
                 str(work),
-                "--settings",
-                str(tmp_path / "missing-settings.json"),
             ]
         )
     assert error.value.code == 2
-    assert "event_vlm.teacher.settings" in capsys.readouterr().err
+    assert "event_vlm.teacher.work" in capsys.readouterr().err
     assert not output.exists() and not work.exists()
+
+
+@pytest.mark.parametrize(
+    "scope, extra", [("full", []), ("pilot", ["--pilot-size", "41"])]
+)
+def test_teacher_cli_rejects_scope_expansion(scope: str, extra: list[str]) -> None:
+    with pytest.raises(SystemExit) as error:
+        teacher_cli.main(
+            [
+                "run",
+                "--dataset",
+                "data/event_vlm/meiji-v4-short-windows-v2",
+                "--manifest-sha256",
+                "a" * 64,
+                "--scope",
+                scope,
+                *extra,
+            ]
+        )
+    assert error.value.code == 2

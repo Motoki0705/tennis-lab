@@ -1,5 +1,10 @@
+from pathlib import Path
+
+import pytest
+
 from src.tasks.event_vlm.schema import Candidate, Teacher
-from src.tasks.event_vlm.teacher.planning import select_audit
+from src.tasks.event_vlm.teacher import planning
+from src.tasks.event_vlm.teacher.planning import TrainInput, select_audit
 
 
 def test_audit_quota_is_per_source_and_additive_to_mandatory_examples() -> None:
@@ -58,3 +63,23 @@ def test_audit_quota_is_per_source_and_additive_to_mandatory_examples() -> None:
     ):
         group = by_source_class[key]
         assert len(group["mandatory"]) == 6 and group["sampled"] == []
+
+
+def test_pilot_rejects_a_different_input_manifest(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="pinned V4 short-windows-v2 manifest"):
+        planning.load_pilot(tmp_path, "a" * 64)
+
+
+def test_pilot_refuses_web_candidates() -> None:
+    candidate = Candidate.model_construct(candidate_id="web", source="web_annotation")
+    with pytest.raises(ValueError, match="requires V4 candidates"):
+        planning.pilot_ids(TrainInput({"web": candidate}, {}, 2.0, 3.0))
+
+
+def test_pilot_rejects_a_different_set_of_forty_candidates(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    other = [f"candidate-{index}" for index in range(40)]
+    monkeypatch.setattr(planning, "select_pilot", lambda *args: other)
+    with pytest.raises(ValueError, match="differs from the frozen V4 pilot"):
+        planning.pilot_ids(TrainInput({}, {}, 2.0, 3.0))

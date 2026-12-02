@@ -1,4 +1,5 @@
 import json
+import os
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,8 +39,13 @@ def test_completed_turn_with_tool_activity_cannot_be_used_as_visual_evidence(
     assert result.usage is not None and result.usage.cached_input_tokens == 20
 
 
-def test_resume_recovers_a_completed_session_rejected_by_the_old_usage_parser(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "missing_receipt", [False, True], ids=["old_parser", "missing_receipt"]
+)
+def test_resume_recovers_completed_turn_without_another_invocation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    missing_receipt: bool,
 ) -> None:
     settings = CodexSettings("model", "max", "default", "codex-cli 0.172.0")
     directory = tmp_path / "adjudicate"
@@ -60,7 +66,7 @@ def test_resume_recovers_a_completed_session_rejected_by_the_old_usage_parser(
         },
     )
     previous = Attempt(
-        attempt_id="candidate/adjudicate/attempt-00001",
+        attempt_id=f"{digest('candidate')}/adjudicate/attempt-00001",
         candidate_id="candidate",
         stage="adjudicate",
         started_at=datetime(2026, 12, 2, 4, tzinfo=UTC),
@@ -76,7 +82,23 @@ def test_resume_recovers_a_completed_session_rejected_by_the_old_usage_parser(
         response_sha256=None,
         code_commit="before",
     )
-    write_json_atomic(attempt_dir / "attempt.json", previous.model_dump(mode="json"))
+    write_json_atomic(
+        attempt_dir / "started.json",
+        previous.model_dump(
+            mode="json",
+            include={
+                "attempt_id",
+                "candidate_id",
+                "stage",
+                "started_at",
+                "code_commit",
+            },
+        ),
+    )
+    if not missing_receipt:
+        write_json_atomic(
+            attempt_dir / "attempt.json", previous.model_dump(mode="json")
+        )
     value = {"verdict": "exclude", "reason": "Side f82 is occluded."}
     write_json_atomic(attempt_dir / "response.json", value)
     events = [
@@ -101,9 +123,11 @@ def test_resume_recovers_a_completed_session_rejected_by_the_old_usage_parser(
             },
         },
     ]
-    (attempt_dir / "events.jsonl").write_text(
-        "\n".join(map(json.dumps, events)), encoding="utf-8"
-    )
+    events_path = attempt_dir / "events.jsonl"
+    events_path.write_text("\n".join(map(json.dumps, events)), encoding="utf-8")
+    assert previous.finished_at is not None
+    completed_at = previous.finished_at.timestamp()
+    os.utime(events_path, (completed_at, completed_at))
 
     def forbidden_invocation(*args: object, **kwargs: object) -> None:
         pytest.fail("A completed billed session was executed another time")
@@ -116,6 +140,30 @@ def test_resume_recovers_a_completed_session_rejected_by_the_old_usage_parser(
     assert receipt.session_id == "original-session" and receipt.elapsed_s == 300.0
     assert receipt.row()["uncached_input_tokens"] == 37
     assert receipt.usage is not None and receipt.usage.reasoning_output_tokens == 11
-    assert receipt.recovered_from_error == previous.error
+    assert receipt.attempt_id == previous.attempt_id
+    if missing_receipt:
+        assert receipt.exit_code is None
+        assert (
+            receipt.recovered_from_error
+            and "Missing attempt.json" in receipt.recovered_from_error
+        )
+    else:
+        assert receipt.recovered_from_error == previous.error
     assert (receipt.code_commit, receipt.recovery_code_commit) == ("before", "after")
     assert receipt.response_sha256 is not None
+
+
+def test_replay_only_refuses_to_start_a_missing_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected_invocation(*args: object, **kwargs: object) -> None:
+        pytest.fail("Replay tried to invoke Codex")
+
+    monkeypatch.setattr(Codex, "_invoke", unexpected_invocation)
+    codex = Codex(
+        CodexSettings("model", "max", "default", "test"), "head", replay_only=True
+    )
+    with pytest.raises(ValueError, match="No verified archived adjudicate response"):
+        codex.call(
+            tmp_path / "missing", "candidate", "adjudicate", "prompt", (), Adjudication
+        )

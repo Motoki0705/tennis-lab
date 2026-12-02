@@ -22,22 +22,31 @@ from src.utils.io import load_json, write_json_atomic, write_jsonl
 from .codex import Attempt
 from .planning import (
     MINORITY,
+    PILOT_ATTEMPT_EVIDENCE_SHA256,
+    PILOT_CODEX,
+    PILOT_COUNTS,
+    PILOT_MANIFEST_SHA256,
+    PILOT_SEED,
+    PILOT_SHARED,
     TrainInput,
     audit_quota,
-    load_train,
+    digest,
+    load_pilot,
     mandatory_audit,
+    pilot_ids,
     select_audit,
     select_pilot,
     strata,
     stratum,
     target_for,
 )
-from .prompts import Draft
+from .prompts import Draft, Stage
+from .provenance import adoption_refs, completed_attempt_sha256, verify_adoption
 
 if TYPE_CHECKING:
     from .campaign import Case
 
-_SCHEMA = "event_vlm.teacher_release.v1"
+_SCHEMA = "event_vlm.teacher_release.v2"
 _STAGES = ("blind", "adjudicate", "conditioned", "audit", "repair", "reaudit")
 _METRICS = (
     "input_tokens",
@@ -51,6 +60,7 @@ _FILES = (
     "teachers.jsonl",
     "cases.jsonl",
     "attempts.jsonl",
+    "responses.jsonl",
     "label-issues.jsonl",
     "audit-plan.json",
     "report.json",
@@ -350,18 +360,35 @@ def publish(
 ) -> None:
     runs = [load_json(path) for path in sorted((work / "runs").glob("*.json"))]
     report = _summary(train, config, cases, attempts, runs)
-    _examples(work, cases)
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent, prefix=f".{output.name}-") as temporary:
         stage = Path(temporary) / "release"
         stage.mkdir()
         rows = [case.row() for case in cases]
+        completed = _completed_attempts(attempts)
+        for row in rows:
+            if row["disposition"] == "accepted":
+                row["accepted_provenance"] = adoption_refs(row, completed)
         teachers = [
             case.accepted.model_dump(mode="json") for case in cases if case.accepted
         ]
         write_jsonl(stage / "teachers.jsonl", teachers)
         write_jsonl(stage / "cases.jsonl", rows)
         write_jsonl(stage / "attempts.jsonl", (attempt.row() for attempt in attempts))
+        write_jsonl(
+            stage / "responses.jsonl",
+            (
+                {
+                    "attempt_id": attempt.attempt_id,
+                    "response": within(
+                        work / "cases", f"{attempt.attempt_id}/response.json"
+                    )
+                    .read_bytes()
+                    .decode("utf-8"),
+                }
+                for attempt in completed.values()
+            ),
+        )
         write_jsonl(
             stage / "label-issues.jsonl",
             (row for row in rows if row["disposition"] == "label_issue"),
@@ -374,6 +401,7 @@ def publish(
                 "schema_version": _SCHEMA,
                 "campaign": config,
                 "code_commit": code_commit,
+                "completed_attempts_sha256": completed_attempt_sha256(attempts),
                 "counts": {
                     "cases": len(rows),
                     "teachers": len(teachers),
@@ -388,6 +416,7 @@ def publish(
             },
         )
         _verify(train, stage, config)
+        _examples(work, cases)
         if output.exists():
             raise FileExistsError(output)
         stage.rename(output)
@@ -408,6 +437,22 @@ def _read_jsonl(path: Path) -> list[dict[str, Any]]:
         return [json.loads(line) for line in source]
 
 
+def _completed_attempts(
+    attempts: Iterable[Attempt],
+) -> dict[tuple[str, Stage], Attempt]:
+    completed: dict[tuple[str, Stage], Attempt] = {}
+    for attempt in attempts:
+        if attempt.response_sha256 is None:
+            continue
+        key = (attempt.candidate_id, attempt.stage)
+        if key in completed or not attempt.session_id or attempt.error is not None:
+            raise ValueError(
+                f"Invalid or repeated completed attempt: {attempt.attempt_id}"
+            )
+        completed[key] = attempt
+    return completed
+
+
 def _verify(
     train: TrainInput,
     output: Path,
@@ -424,17 +469,40 @@ def _verify(
         raise ValueError("Incomplete teacher release file index")
     for asset in files:
         verify_file(within(output, asset.path), asset.sha256)
-    if config["scope"] == "pilot":
+    if config["scope"] != "pilot":
+        raise ValueError("Only the frozen teacher pilot can be released")
+    frozen = config["input_manifest_sha256"] == PILOT_MANIFEST_SHA256
+    if frozen:
+        if (
+            config["seed"] != PILOT_SEED
+            or config["codex"] != PILOT_CODEX
+            or config["shared_settings"] != PILOT_SHARED.model_dump(mode="json")
+        ):
+            raise ValueError("Campaign settings differ from the frozen V4 pilot")
+        expected = pilot_ids(train)
+    else:
         expected = select_pilot(
             train.candidates.values(), len(config["selected"]), config["seed"]
         )
-    elif config["scope"] == "full":
-        expected = sorted(train.candidates)
-    else:
-        raise ValueError("Unknown teacher campaign scope")
     cases = _unique_rows(_read_jsonl(output / "cases.jsonl"), "candidate_id")
     teachers = _unique_rows(_read_jsonl(output / "teachers.jsonl"), "candidate_id")
-    attempts = _unique_rows(_read_jsonl(output / "attempts.jsonl"), "attempt_id")
+    attempt_rows = _unique_rows(_read_jsonl(output / "attempts.jsonl"), "attempt_id")
+    attempts = [
+        Attempt.model_validate_json(
+            json.dumps(
+                {
+                    key: item
+                    for key, item in row.items()
+                    if key != "uncached_input_tokens"
+                }
+            )
+        )
+        for row in attempt_rows.values()
+    ]
+    response_rows = _unique_rows(_read_jsonl(output / "responses.jsonl"), "attempt_id")
+    responses: dict[str, str] = {
+        key: row["response"] for key, row in response_rows.items()
+    }
     label_issues = _unique_rows(
         _read_jsonl(output / "label-issues.jsonl"), "candidate_id"
     )
@@ -448,20 +516,21 @@ def _verify(
         key: row for key, row in cases.items() if row["disposition"] == "label_issue"
     }:
         raise ValueError("Label issues disagree with case states")
-    requests = [
-        (row["candidate_id"], row["stage"])
-        for row in attempts.values()
-        if row["response_sha256"]
-    ]
-    completed = set(requests)
-    if len(completed) != len(requests) or any(
-        row["candidate_id"] not in cases
-        or (row["response_sha256"] and not row["session_id"])
-        for row in attempts.values()
+    completed = _completed_attempts(attempts)
+    if any(attempt.candidate_id not in cases for attempt in attempts):
+        raise ValueError("Attempt made for an unlisted candidate")
+    evidence_sha256 = completed_attempt_sha256(attempts)
+    if evidence_sha256 != manifest["completed_attempts_sha256"] or (
+        frozen and evidence_sha256 != PILOT_ATTEMPT_EVIDENCE_SHA256
     ):
-        raise ValueError("Invalid or repeated campaign attempt")
+        raise ValueError("Completed attempt evidence differs from its pinned archive")
+    if responses.keys() != {attempt.attempt_id for attempt in completed.values()}:
+        raise ValueError("Archived responses do not match completed attempts")
+    for attempt in completed.values():
+        if digest(responses[attempt.attempt_id]) != attempt.response_sha256:
+            raise ValueError(f"Archived response digest differs: {attempt.attempt_id}")
     sessions = [
-        row["session_id"] for row in attempts.values() if row["session_id"] is not None
+        attempt.session_id for attempt in attempts if attempt.session_id is not None
     ]
     if len(sessions) != len(set(sessions)):
         raise ValueError("Codex sessions were reused across attempts")
@@ -489,16 +558,17 @@ def _verify(
             or row["disposition"] == "pending"
         ):
             raise ValueError(f"Incomplete train case: {key}")
-        blind = Draft.model_validate_json(json.dumps(row["blind"]))
+        if (key, "blind") not in completed:
+            raise ValueError(f"No completed blind session for {key}")
+        blind = Draft.model_validate_json(responses[completed[key, "blind"].attempt_id])
         if (
             row["expected"] != asdict(target)
             or row["source"] != candidate.source
             or row["input_sha256"] != plan.sha256
             or row["blind_agrees"] != target.agrees(blind)
+            or row["blind"] != blind.model_dump(mode="json")
         ):
             raise ValueError(f"Case disagrees with its pinned inputs: {key}")
-        if (key, "blind") not in completed:
-            raise ValueError(f"No completed blind session for {key}")
         if (not row["blind_agrees"]) != ((key, "adjudicate") in completed):
             raise ValueError(
                 f"Missing or unexpected independent adjudication for {key}"
@@ -519,9 +589,18 @@ def _verify(
         teacher = Teacher.model_validate_json(json.dumps(teachers[key]))
         if not target.agrees(teacher) or teacher.audit_reason != review["reason"]:
             raise ValueError(f"Teacher has an incompatible decision or audit for {key}")
+        verify_adoption(
+            teacher,
+            candidate,
+            plan,
+            row,
+            completed,
+            responses,
+            config["codex"]["model"],
+        )
         validate_teacher(teacher, candidate, plan, for_training=True)
     counts = {"cases": len(cases), "teachers": len(teachers), "attempts": len(attempts)}
-    if manifest["counts"] != counts:
+    if manifest["counts"] != counts or (frozen and counts != PILOT_COUNTS):
         raise ValueError("Teacher release counts disagree with ledgers")
     return counts
 
@@ -530,12 +609,11 @@ def verify_release(
     dataset: Path,
     manifest_sha256: str,
     output: Path,
-    *,
-    expected_config: dict[str, Any] | None = None,
 ) -> dict[str, int]:
+    train, _ = load_pilot(dataset, manifest_sha256)
     if (
         load_json(output / "manifest.json")["campaign"]["input_manifest_sha256"]
         != manifest_sha256
     ):
         raise ValueError("Teacher release was built from a different input manifest")
-    return _verify(load_train(dataset, manifest_sha256), output, expected_config)
+    return _verify(train, output, None)

@@ -9,11 +9,11 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from src.tasks.ball_refiner_3d.post_training.dataset import verify_file
 from src.tasks.event_vlm.dataset import CANDIDATES_JSONL, DATASET_SCHEMA, WINDOWS_JSONL
-from src.tasks.event_vlm.inputs import is_no_event_training_candidate
+from src.tasks.event_vlm.inputs import InputSettings, is_no_event_training_candidate
 from src.tasks.event_vlm.schema import (
     Asset,
     Candidate,
@@ -27,7 +27,31 @@ from src.tasks.event_vlm.schema import (
 from src.tasks.event_vlm.sources import within
 from src.utils.inference_benchmark_inputs import read_pinned_json
 
-Scope = Literal["pilot", "full"]
+PILOT_MANIFEST_SHA256 = (
+    "f9c21df846b75b19de68eae8af2684dddd37dfc100e19889618f87ecdd133bea"
+)
+PILOT_CANDIDATE_SHA256 = (
+    "ab5139c65eef719ffbde2a5bb4ad4277141100b842f903f57949c833d0ae813b"
+)
+PILOT_ATTEMPT_EVIDENCE_SHA256 = (
+    "6daf1dbe05775e9f736870fdec52f4ec0120c022e5139e9b66c4bb4a6d7b2cea"
+)
+PILOT_SIZE = 40
+PILOT_SEED = 3142
+PILOT_COUNTS = {"cases": PILOT_SIZE, "teachers": 22, "attempts": 113}
+PILOT_SHARED = InputSettings(
+    before_s=1.0,
+    after_s=1.0,
+    sample_fps=(8, 1),
+    camera_ids=("cam0", "cam3"),
+    size=(640, 360),
+)
+PILOT_CODEX = {
+    "model": "gpt-6.2-sol",
+    "effort": "max",
+    "service_tier": "default",
+    "cli_version": "codex-cli 0.172.0",
+}
 MINORITY = frozenset(
     {
         "volley_center",
@@ -88,6 +112,27 @@ def load_train(root: Path, manifest_sha256: str) -> TrainInput:
         raise ValueError("The nonempty train candidate and window indexes must agree")
     maximum = manifest["max_window"]
     return TrainInput(candidates, windows, maximum["before_s"], maximum["after_s"])
+
+
+def pilot_ids(train: TrainInput) -> list[str]:
+    if any(
+        candidate.source not in ("oracle_gt", "upstream_pred")
+        for candidate in train.candidates.values()
+    ):
+        raise ValueError("This teacher version requires V4 candidates")
+    selected = select_pilot(train.candidates.values(), PILOT_SIZE, PILOT_SEED)
+    if digest("\n".join(sorted(selected)) + "\n") != PILOT_CANDIDATE_SHA256:
+        raise ValueError("Candidate set differs from the frozen V4 pilot")
+    return selected
+
+
+def load_pilot(root: Path, manifest_sha256: str) -> tuple[TrainInput, list[str]]:
+    if manifest_sha256 != PILOT_MANIFEST_SHA256:
+        raise ValueError(
+            "This teacher version requires the pinned V4 short-windows-v2 manifest"
+        )
+    train = load_train(root, manifest_sha256)
+    return train, pilot_ids(train)
 
 
 @dataclass(frozen=True)

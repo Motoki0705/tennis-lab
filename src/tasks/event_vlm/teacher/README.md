@@ -1,36 +1,35 @@
-# 詳細イベント分類の教師生成
+# 詳細イベント分類の教師 pilot
 
-固定された候補・窓の train split から、共有入力に根拠のある教師を合成する。pilot の共有入力は対象の前後各1秒、8 fps、cam0・cam3、640×360。VLM側でも release manifest の `shared_settings` を使う。別の設定は `--settings` で `InputSettings` の JSON を指定する。
+明治V4の版付き教師層 `meiji-v4-teachers-v1` は、短窓 v2 の固定 manifest と、そこから層化抽出した train の40候補に対応する。共有入力は前後各1秒、8 fps、cam0・cam3、640×360。学習側は release manifest の `shared_settings` を参照する。
 
-## 実行
+教師層はpilotの採用22件で確定した。全件やWeb由来候補まで対象を広げるには、人間の判断と新しい版が必要になる。[2026-12-02の判断](https://github.com/Motoki0705/tennis-lab/issues/3142#issuecomment-7340053817)
 
-リポジトリのルートから起動する。入力は改訂版の短窓データと、その manifest の固定ハッシュを指定する。
+## 保存済みのpilotから再構築
+
+作業領域に元のシート、依頼、完了イベント、応答と試行台帳を置く。次のコマンドはリポジトリのルートからローカル再構築を起動する。公開済み教師を別の場所で照合してから差し替えられるよう、再構築先を明示する。
 
 ```bash
-tl parent-local-jobs start --name i3142-teacher-pilot -- \
+tl parent-local-jobs start --name i3142-teacher-rebuild --cpu-slots 2 -- \
   .venv/bin/python -m src.tasks.event_vlm.teacher run \
   --dataset data/event_vlm/meiji-v4-short-windows-v2 \
   --manifest-sha256 f9c21df846b75b19de68eae8af2684dddd37dfc100e19889618f87ecdd133bea \
-  --scope pilot --workers 10
+  --scope pilot --workers 2 --output data/event_vlm/meiji-v4-teachers-v1-rebuild
 ```
 
-同じ引数で再開すると、保存済みの入力・応答を照合して最初の未完了工程から続ける。応答の採用には完了した `codex exec`、構造・視点・フレームの検証、その試行の使用量が必要。429で完了できなかった試行は10・20・40・80秒の指数バックオフで再試行する。実行時のエラーで工程が止まった場合は作業領域の試行ログを確認する。
+再構築は固定窓からPNGを描き直して、保存済みシートの由来とバイト列を照合する。試行記録の保存前に中断した場合は、依頼・完了イベント・応答が一致すれば同じ試行IDで回収する。試行時間はこの場合に限りイベントログの更新時刻から復元する。必要な記録が欠けるか不一致ならエラー終了する。
 
-全件に進む際は `--scope full` を明示する。pilot と full は同じ版の別ディレクトリに保存される。両者の作業領域と公開済みデータは分離される。
+## 生成と採用の来歴
 
-## 工程と採用
-
-- pilot は候補種別・期待クラス・契約上の除外理由で層化し、各層をハッシュで順序付けて40件を選ぶ。
-- 盲検では、共有シート、時刻と視点、V4の共通語彙を新規Codexセッションへ渡す。ラベル照合は出力の検証後に行う。
-- 不一致・`unresolved`・学習契約上の保留は、共有シートと最大窓の全視点、GTと照合情報を別セッションへ渡して裁定する。GT疑義は `label-issues.jsonl` に記録する。短窓で根拠を再現できると裁定した場合に、期待ラベルと共有シートだけで再生成し、`label_conditioned` を付ける。負例は入力契約を満たす上流FPを使う。
-- 少数クラス、サーブ、ネット、`label_conditioned`、`no_event` は全件を別セッションで監査する。残りは (kind, subtype, 候補種別) ごとに25%以上かつ最小5件を決定的に抽出する。層に5件未満なら全件を対象にする。不合格には修正と再監査を1回ずつ行う。
-- 監査合格と `validate_teacher(..., for_training=True)` を通った教師を `teachers.jsonl` に保存する。監査抽出外の下書きは `not_sampled` と採否理由を付けて候補台帳に残す。長窓は裁定の来歴から参照できる。
+- 元のpilotは、候補種別・期待クラス・契約上の除外理由で層化した。盲検では共有シート、時刻と視点、V4の共通語彙を新規Codexセッションに渡し、生成後にラベルと照合した。
+- 不一致・`unresolved`・学習契約上の保留は、共有シートと最大窓の全視点、GTと照合情報を別セッションに渡して裁定した。GT疑義は `label-issues.jsonl` に記録した。共有入力で裏付けられると裁定した場合に、期待ラベルと共有シートで再生成し `label_conditioned` を付けた。負例は入力契約を満たす上流FPを使った。
+- 少数クラス、サーブ、ネット、`label_conditioned`、`no_event` は全件を別セッションで監査した。残りは (kind, subtype, 候補種別) ごとに25%以上かつ最小5件を抽出し、層に5件未満なら全件を対象とした。不合格には修正と再監査を1回ずつ行った。
+- 監査に合格して `validate_teacher(..., for_training=True)` を通った教師が `teachers.jsonl` に入る。採用した各行は、生成または修復の応答と、その応答を対象にした監査の試行ID・応答ハッシュに結び付く。
 
 ## 結果と照合
 
-`data/event_vlm/meiji-v4-teachers-v1/pilot/` の `manifest.json` が、使用した入力、設定、Codexモデルpin、実行コード、出力ファイルとハッシュを記録する。`cases.jsonl` は選定した全候補、`audit-plan.json` は層と抽出対象、`attempts.jsonl` は各工程のセッション・試行・token・所要・エラーを記録する。`report.json` は一致率、裁定、監査、採用クラス、実測、V4全件への外挿を持つ。tokenが報告されなかった試行は欠測件数に数える。
+`data/event_vlm/meiji-v4-teachers-v1/pilot/` の `manifest.json` が入力、設定、完了試行のハッシュ、出力のファイルハッシュを記録する。`cases.jsonl` は全候補と採用来歴、`audit-plan.json` は監査対象、`attempts.jsonl` と `responses.jsonl` は試行と応答、`report.json` は品質、実測費用、判断時に使った費用の外挿を持つ。
 
-生のプロンプト、応答、CodexのJSONL、共有・長窓シートは `outputs/event_vlm/meiji-v4-teachers-v1/pilot/cases/` にある。候補別シートと教師を `outputs/event_vlm/meiji-v4-teachers-v1/pilot/examples/index.html` で閲覧できる。
+生のプロンプト、CodexのJSONL、共有・長窓シートは `outputs/event_vlm/meiji-v4-teachers-v1/pilot/cases/` にある。候補別のシートと教師を `outputs/event_vlm/meiji-v4-teachers-v1/pilot/examples/index.html` で閲覧できる。
 
 ```bash
 .venv/bin/python -m src.tasks.event_vlm.teacher verify \
