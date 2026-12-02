@@ -7,6 +7,7 @@ import sqlite3
 from collections import Counter
 from collections.abc import Mapping
 from datetime import datetime
+from hashlib import sha256
 from typing import Any
 
 from parent.policy import ACTIVE
@@ -52,13 +53,15 @@ def _parallel_table(table: str, sql: str) -> str:
     return sql.replace(before, after, 1)
 
 
-def _copy_assignments(
-    connection: sqlite3.Connection, owners: Mapping[str, Any], stamp: str
-) -> None:
-    rows = connection.execute(
-        "SELECT id, name, repo, parent, identifier, assigned_at, retired_at FROM name_assignments"
-    ).fetchall()
-    active = {row["session"] for row in owners.values() if row["status"] in ACTIVE}
+def _assignments(
+    rows: list[tuple[Any, ...]], owners: Mapping[str, Any], stamp: str
+) -> list[tuple[Any, ...]]:
+    active = {
+        row["session"]
+        for row in owners.values()
+        if row["status"] in ACTIVE
+        and not row["session"].startswith("dispatcher-reservation:")
+    }
     released = Counter(
         owner["session"]
         for _, _, repo, parent, _, _, retired in rows
@@ -66,26 +69,51 @@ def _copy_assignments(
         if (owner := owners.get(f"{repo.casefold()}#{parent}")) is not None
         if owner["status"] == "released"
     )
+    expected = []
     for assignment_id, name, repo, parent, identifier, assigned, retired in rows:
         owner = owners.get(f"{repo.casefold()}#{parent}")
         key = None
         if retired is None:
+            current = owner is not None and owner["status"] in ACTIVE
             # A live v7 row belongs to the registry's current owner. Already
-            # retired IDs may predate that owner and have no provable binding.
-            if owner is not None:
+            # retired IDs and unaccepted reservations have no proved session.
+            if owner is not None and not owner["session"].startswith(
+                "dispatcher-reservation:"
+            ):
                 identity = owner["session"]
-                if owner["status"] in ACTIVE or (
+                if current or (
                     owner["status"] == "released"
                     and identity not in active
                     and released[identity] == 1
                 ):
                     key = session_key(identity)
-            if owner is None or owner["status"] not in ACTIVE:
+            if not current or key is None:
                 retired = max(assigned, stamp)
-        connection.execute(
-            "INSERT INTO name_assignments_v8 VALUES(?,?,?,?,?,?,?,?)",
-            (assignment_id, name, repo, parent, identifier, assigned, retired, key),
+        expected.append(
+            (assignment_id, name, repo, parent, identifier, assigned, retired, key)
         )
+    return expected
+
+
+def _history(connection: sqlite3.Connection) -> dict[str, tuple[int, bytes]]:
+    """Fingerprint all values and row identities without collecting post bodies."""
+    history = {}
+    for table in TABLES[1:]:
+        digest = sha256()
+        count = 0
+        for row in connection.execute(f"SELECT rowid, * FROM {table} ORDER BY rowid"):
+            count += 1
+            digest.update(repr(row).encode("utf-8") + b"\n")
+        history[table] = count, digest.digest()
+    return history
+
+
+def _unread(connection: sqlite3.Connection) -> set[tuple[int | None, str]]:
+    return set(
+        connection.execute(
+            "SELECT assignment_id, post_id FROM recipients WHERE read_at IS NULL"
+        )
+    )
 
 
 def _metadata(connection: sqlite3.Connection) -> None:
@@ -130,10 +158,36 @@ def _metadata(connection: sqlite3.Connection) -> None:
 
 def upgrade(
     connection: sqlite3.Connection, owners: Mapping[str, Any], now: datetime
-) -> None:
+) -> dict[str, int]:
     """Copy the entire FK graph atomically in the caller's write transaction."""
     for identity in {row["session"] for row in owners.values()}:
         check_legacy_capacity(owners, identity)
+    legacy_names = connection.execute(
+        "SELECT * FROM name_assignments ORDER BY id"
+    ).fetchall()
+    by_parent = {
+        f"{repo}#{parent}": (assignment_id, name)
+        for assignment_id, name, repo, parent, _, _, retired in legacy_names
+        if retired is None
+    }
+    live_names = {
+        session_key(owner["session"]): by_parent[key]
+        for key, owner in owners.items()
+        if owner["status"] in ACTIVE
+        and not owner["session"].startswith("dispatcher-reservation:")
+        and key in by_parent
+    }
+    assignments = _assignments(legacy_names, owners, timestamp(now))
+    history = _history(connection)
+    unread = _unread(connection)
+    identifiers = {
+        (repo, parent): identifier
+        for _, _, repo, parent, identifier, *_ in legacy_names
+    }
+    subjects = connection.execute(
+        "SELECT id, sender_repo, sender_parent FROM posts "
+        "WHERE kind='question' AND sender_parent IS NOT NULL ORDER BY id"
+    ).fetchall()
     definitions = dict(
         connection.execute(
             "SELECT name, sql FROM sqlite_master WHERE type='table' AND sql IS NOT NULL"
@@ -151,7 +205,9 @@ def upgrade(
     for table in TABLES:
         connection.execute(_parallel_table(table, definitions[table]))
         if table == "name_assignments":
-            _copy_assignments(connection, owners, timestamp(now))
+            connection.executemany(
+                "INSERT INTO name_assignments_v8 VALUES(?,?,?,?,?,?,?,?)", assignments
+            )
         elif table == "name_renames":
             connection.execute(f"INSERT INTO {table}_v8 SELECT * FROM {table}")
         else:
@@ -175,3 +231,43 @@ def upgrade(
     _metadata(connection)
     if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
         raise BoardError("inconsistent board history during session migration")
+    if _unread(connection) != unread:
+        raise BoardError("session migration changed unread assignment/post pairs")
+    for table, values in _history(connection).items():
+        if values != history[table]:
+            raise BoardError(f"session migration changed {table} history")
+    if (
+        connection.execute("SELECT * FROM name_assignments ORDER BY id").fetchall()
+        != assignments
+    ):
+        raise BoardError("session migration changed name assignments")
+    if {
+        identity: (assignment_id, name)
+        for identity, assignment_id, name in connection.execute(
+            "SELECT session_key, id, name FROM name_assignments WHERE retired_at IS NULL"
+        )
+    } != live_names:
+        raise BoardError("session migration changed current name ownership")
+    if (
+        dict(
+            ((repo, parent), identifier)
+            for repo, parent, identifier in connection.execute(
+                "SELECT * FROM parent_identifiers"
+            )
+        )
+        != identifiers
+        or connection.execute(
+            "SELECT * FROM question_subjects ORDER BY post_id"
+        ).fetchall()
+        != subjects
+    ):
+        raise BoardError("session migration changed parent or question metadata")
+    return {
+        **{table: count for table, (count, _) in history.items()},
+        "name_assignments": len(assignments),
+        "live_names": len(live_names),
+        "unread": len(unread),
+        "question_subjects": len(subjects),
+        "parent_identifiers": len(identifiers),
+        "mismatches": 0,
+    }

@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "board_migration_protocol": 1,
+  "board_session_migration": true,
   "entries": {
     "agent-runtime": {"module": "lib.agent_runtime"},
     "agy-tool-hook": {"module": "lib.agy_hook"},

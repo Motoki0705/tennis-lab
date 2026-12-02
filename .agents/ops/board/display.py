@@ -117,9 +117,7 @@ def confirmed_target(
         return
     servers = Herdr(env).running_sessions()
     matches = [
-        row
-        for row in servers
-        if owner_token(row["socket_path"]) == owner["scope"]
+        row for row in servers if owner_token(row["socket_path"]) == owner["scope"]
     ]
     if allow_vacated and not matches:
         yield None
@@ -299,7 +297,7 @@ def _publish_name(
             or tokens.get("tl_parent") != parents
             or tokens.get("tl_issue") != issues
             or tokens.get("tl_engine") != pane["agent"]
-            or tokens.get("tl_topic") != title
+            or tokens.get("tl_topic", "") != (title or "")
         ):
             raise BoardError(
                 "confirmed parent label changed; run tl parent display sync"
@@ -307,11 +305,11 @@ def _publish_name(
         result = client.publish(
             pane,
             agent=pane["agent"],
-            display=f"{name} · {title}",
+            display=f"{name} · {title}" if title else name,
             tokens={
                 "tl_name": name,
                 **{
-                    key: tokens[key]
+                    key: tokens.get(key, "")
                     for key in (
                         "tl_owner",
                         "tl_parent",
