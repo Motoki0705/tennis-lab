@@ -20,6 +20,13 @@ RUN_DIR = Path(__file__).resolve().parent
 sys.path[:0] = [str(RUN_DIR.parents[2]), str(RUN_DIR.parent / "run-court-weather-sun-scene")]
 from lighting import encode_linear_jpeg  # noqa: E402
 
+NATIVE_EXTENSION_PATHS = (
+    "gs-ir/",
+    "pbr/renderutils/",
+    "submodules/diff-gaussian-rasterization/",
+    "submodules/simple-knn/",
+)
+
 
 def vendor_environment(vendor: Path, inherited: Mapping[str, str]) -> dict[str, str]:
     """Keep the queue GPU selection and expose the WSL driver utilities."""
@@ -126,15 +133,32 @@ def verify_checkout(path: Path, expected: str) -> None:
         raise ValueError(f"Unexpected or modified vendor checkout {path}")
 
 
+def check_native_sources(checkout: Path, build_commit: str, runtime_commit: str) -> None:
+    result = subprocess.run(
+        ["git", "-C", checkout, "diff", "--quiet", "--no-ext-diff", build_commit, runtime_commit, "--",
+         *NATIVE_EXTENSION_PATHS],
+        check=False,
+    )
+    if result.returncode:
+        raise ValueError("Native extension sources differ from the wheel build commit")
+
+
 def verify_runtime(vendor: Path, expected: dict[str, Any]) -> tuple[Path, Path, Path]:
     checkout = vendor / "GS-IR"
     nvdiffrast = vendor / "nvdiffrast"
-    verify_checkout(checkout, expected["gsir"]["commit"])
-    verify_checkout(nvdiffrast, expected["nvdiffrast"]["commit"])
+    source = expected["build"]["source_commit"]
+    runtime = expected["gsir"]["commit"]
+    nvd_commit = expected["nvdiffrast"]["commit"]
+    verify_checkout(checkout, runtime)
+    verify_checkout(nvdiffrast, nvd_commit)
+    check_native_sources(checkout, source, runtime)
     env = vendor / "environment"
     check_file(env / "uv.lock", expected["build"]["uv_lock_sha256"])
-    wheel_dir = vendor / "wheels" / expected["build"]["source_commit"]
-    check_file(wheel_dir / "build-receipt.txt", expected["build"]["receipt_sha256"])
+    wheel_dir = vendor / "wheels" / source
+    build_receipt = wheel_dir / "build-receipt.txt"
+    check_file(build_receipt, expected["build"]["receipt_sha256"])
+    if build_receipt.read_text().splitlines()[:2] != [source, nvd_commit]:
+        raise ValueError("Wheel receipt does not identify the pinned sources")
     for name, sha in expected["build"]["wheels"].items():
         check_file(wheel_dir / name, sha)
     return checkout, nvdiffrast, env / ".venv/bin/python"

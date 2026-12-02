@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,13 @@ import numpy as np
 import pytest
 from check_relighting import match_intersection, run_qa, validate_arrays
 from numpy.typing import NDArray
-from run_gsir import check_request, publish_images, sha256, vendor_environment
+from run_gsir import (
+    check_native_sources,
+    check_request,
+    publish_images,
+    sha256,
+    vendor_environment,
+)
 
 
 def _json(path: Path, data: object) -> str:
@@ -35,6 +42,31 @@ def test_queue_environment_resolves_wsl_driver_tools(tmp_path: Path) -> None:
     assert actual["GSIR_REQUIRE_COMPILED_PBR"] == "1"
     assert "PYTHONPATH" not in actual
     assert queue_env["PATH"] == "/usr/bin:/bin"
+
+
+def test_wheel_reuse_requires_unchanged_extension_sources(tmp_path: Path) -> None:
+    def git(*args: str) -> str:
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", *args],
+            cwd=tmp_path,
+            text=True,
+        ).strip()
+
+    def commit(path: str, value: str) -> str:
+        file = tmp_path / path
+        file.parent.mkdir(exist_ok=True, parents=True)
+        file.write_text(value)
+        git("add", "--", path)
+        git("commit", "-qm", "Fixture edit")
+        return git("rev-parse", "HEAD")
+
+    git("init", "-q")
+    baked = commit("gs-ir/src/kernel.cu", "built")
+    python_only = commit("tennis_s1/fixture.py", "Python fixture adjustment")
+    check_native_sources(tmp_path, baked, python_only)
+    different_wheel = commit("gs-ir/src/kernel.cu", "extension changed")
+    with pytest.raises(ValueError, match="Native extension sources differ"):
+        check_native_sources(tmp_path, baked, different_wheel)
 
 
 def test_checks_frozen_view_assignments_and_camera_hash(tmp_path: Path) -> None:

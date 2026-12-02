@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from run_gsir import check_bundle, read_json, sha256, write_once
+from run_gsir import check_bundle, read_json, sha256, verify_runtime, write_once
 
 
 def write_json(path: Path, value: object) -> None:
@@ -22,11 +22,12 @@ def reference(path: Path, stage: str | None = None) -> dict[str, str]:
     return value
 
 
-def runtime(vendor: Path, output: Path) -> None:
+def runtime(vendor: Path, output: Path, wheels_from: str | None) -> None:
     source = read_json(Path(__file__).with_name("vendor.json"), "tennis_s1_vendor_v1")
     gsir = source["gsir"]["identity"]
     nvd = source["nvdiffrast"]["identity"]
-    wheel_dir = vendor / "wheels" / gsir["commit"]
+    wheel_commit = wheels_from or gsir["commit"]
+    wheel_dir = vendor / "wheels" / wheel_commit
     wheels = sorted(wheel_dir.glob("*.whl"))
     if len(wheels) != 5:
         raise ValueError("The build must supply the five expected extension wheels")
@@ -35,12 +36,13 @@ def runtime(vendor: Path, output: Path) -> None:
         "gsir": gsir,
         "nvdiffrast": nvd,
         "build": {
-            "source_commit": gsir["commit"],
+            "source_commit": wheel_commit,
             "uv_lock_sha256": sha256(vendor / "environment/uv.lock"),
             "receipt_sha256": sha256(wheel_dir / "build-receipt.txt"),
             "wheels": {wheel.name: sha256(wheel) for wheel in wheels},
         },
     }
+    verify_runtime(vendor, value)
     write_json(output, value)
 
 
@@ -154,6 +156,7 @@ def main() -> None:
     pin = actions.add_parser("pin")
     pin.add_argument("--vendor", type=Path, required=True)
     pin.add_argument("--output", type=Path, required=True)
+    pin.add_argument("--wheels-from", help="Reuse wheels only when the native sources match this revision")
     build = actions.add_parser("stage")
     build.add_argument("--mode", choices=("fixture", "smoke", "production"), required=True)
     build.add_argument(
@@ -173,7 +176,7 @@ def main() -> None:
     build.add_argument("--limit", type=int, default=32)
     args = parser.parse_args()
     if args.action == "pin":
-        runtime(args.vendor, args.output)
+        runtime(args.vendor, args.output, args.wheels_from)
     else:
         request(args)
 
