@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 import torch
@@ -12,6 +13,45 @@ import torch
 from src.utils.models.loading import require_dinov3_patch_tokens
 
 pytestmark = pytest.mark.unit
+
+
+def test_hub_import_uses_the_verified_attention_module(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.submodules.models.dino import extension
+    from src.utils.models.loading import dinov3
+
+    # Torch Hub imports the whole hubconf before resolving the backbone name.
+    # The pinned DINOv3 hub reaches this bare import through its segmentor.
+    name = "MultiScaleDeformableAttention"
+    (tmp_path / f"{name}.py").write_text("input_width = 1\n")
+    repository = tmp_path / "hub"
+    repository.mkdir()
+    (repository / "hubconf.py").write_text(
+        f"from {name} import input_width\n"
+        "from torch.nn import Linear\n"
+        "def tiny(pretrained=False):\n"
+        "    return Linear(input_width, 2)\n"
+    )
+    configured = ModuleType(name)
+    configured.__dict__["input_width"] = 3
+    monkeypatch.setitem(sys.modules, name, configured)
+    monkeypatch.delitem(sys.modules, name)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setenv("TENNIS_LAB_DINO_EXTENSION", str(tmp_path / f"{name}.so"))
+
+    def load_verified() -> ModuleType:
+        assert name not in sys.modules
+        monkeypatch.setitem(sys.modules, name, configured)
+        return configured
+
+    monkeypatch.setattr(extension, "load_dino_extension", load_verified)
+
+    backbone = dinov3._guarded_hub_load(repository, "tiny")
+
+    assert isinstance(backbone, torch.nn.Linear)
+    assert backbone.in_features == 3
+    assert sys.modules[name] is configured
 
 
 @pytest.mark.parametrize('external_namespace', [False, True])
