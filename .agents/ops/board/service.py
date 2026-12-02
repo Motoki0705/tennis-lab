@@ -36,7 +36,7 @@ from .membership import (
     reference,
     session_name,
 )
-from .names import ensure_name, for_parent, for_session, retire_name
+from .names import Assignment, ensure_name, for_parent, for_session, retire_name
 from .retirement import reconcile_departed
 from .safety import public
 from .storage import Store, directory, session_schema
@@ -97,6 +97,7 @@ def _sync_assignment(
         identity = row["session"]
         if identifier is not None:
             _identifier(identifier, parents, env)
+        assignment: Assignment | None
         if session_schema(connection):
             previous = for_session(connection, identity, include_retired=True)
             if row["status"] in ACTIVE:
@@ -177,8 +178,10 @@ def sync_parent(
     with Store(directory(env)).read() as connection:
         sessions = session_schema(connection)
         for other_key, row in sorted(parents.items()):
-            if other_key == key or row["status"] not in (
-                ACTIVE if sessions else {"active"}
+            if (
+                other_key == key
+                or row["status"] not in (ACTIVE if sessions else {"active"})
+                or (sessions and row["session"].startswith("dispatcher-reservation:"))
             ):
                 continue
             other_repo, other_parent = reference(other_key)

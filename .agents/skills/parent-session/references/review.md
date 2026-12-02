@@ -10,7 +10,7 @@
 
 親は [wait-worker](workers.md#待つ追加する受け入れる) で統合担当の終了と回収を確認し、PRのclosing対象・branch・HEADを元の受入条件と照合する。ローカル検証済みのready PRは、PR CIの完了前に `review-request` を出し、正式レビューとPR CIを並行して進める。ドラフトは準備が整ってからreadyにして依頼する。
 
-原要件・影響先を `--instruction` または `--instruction-file` で渡す。対象HEADの検証結果・未確認事項は `--evidence-file -` で標準入力から、保存済みnoteは `--evidence-ref` にSHAまたはURLで指定する。依頼と同時に成果を記録する。`review-request --prs … --wait` で依頼すると、最初の通知または完了まで待つ。正式reviewerはSol。複数PRをまとめる場合も、各PRの正式レビューは有効な結果1回で確定し、依頼の再送には既存runが返る。
+原要件・影響先を `--instruction` または `--instruction-file` で渡す。対象HEADの検証結果・未確認事項は `--evidence-file -` で標準入力から、保存済みnoteは `--evidence-ref` にSHAまたはURLで指定する。依頼と同時に成果を記録する。`review-request --prs … --wait` で依頼すると、最初の通知または完了まで待つ。正式reviewerはSol（[agents.conf](../../../ops/lib/agents.conf) の `REVIEW_AGENT` が選ぶ）。複数PRをまとめる場合も、各PRの正式レビューは有効な結果1回で確定し、依頼の再送には既存runが返る。
 
 ## 記録専用PRをマージする
 

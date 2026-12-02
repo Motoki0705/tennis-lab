@@ -105,8 +105,13 @@ terminal result・`cleanup_complete`・runner/CLI/groupの消滅を確認して�
 session終了、task成功を推測した記録にはしない。停止失敗中は終了根拠を新たに書かず、次回に再確認する。
 dispatcherの未起動予約は既存cancel APIを使い、起動済jobは停止確認後に `phase=ended` とする。
 期限削除は担当とjobの状態を更新し、常駐supervisorのunit有効化や内部enabledは変更しない。
-対象worktreeで動く親は強制解除（`released`、成功完了にはしない）し、dispatcherの自動継続も止める。
-保存した来歴は現在のsession/generationに一致する場合だけ担当停止の根拠とする。
+対象worktreeで動くセッションのすべてのactive・引継ぎ待ちの担当を強制解除（`released`）し、dispatcherの自動継続も止める。
+現在のプロセスが対象worktreeを参照し、セッションの識別子、Herdrのプロセス記録、または現在の担当世代に結び付いたプロセス識別が一致する場合に、全担当を解除する。
+現在の参照を確認できない保存cwdは `owner_scope_unverified` としてrepoと親番号を報告し、担当を保持する。
+保存cwdに結び付いたプロセス識別は、参照確認の対象に含める。その証拠だけで停止対象に加えることはない。
+worktree自体は通常の参照確認・隔離の手順で期限処理する。対象worktreeへの起動待ちの親予約も期限処理する。
+解除と削除intentの識別子を同じregistryトランザクションで保存する。
+各削除結果と `results.jsonl` の `released_parents` は、再実行までの間に別の担当者が受領した親も含めてrepo・親番号を全件報告する。
 handoff時は来歴を移管先へ更新し、移管先のnativeプロセスが確認できない場合は旧来歴を失効させる。
 停止未確認は `recovery_required` / `stop_failed` を保持し、削除成功として返さない。
 

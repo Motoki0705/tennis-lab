@@ -489,13 +489,13 @@ class ParentEnv:
         path.write_text(text)
         return str(path)
 
-    def review_flags(self) -> tuple[str, ...]:
+    def review_flags(self, model: str = REVIEW_FIXED_MODEL) -> tuple[str, ...]:
         """Explicit parent choice for workflow fixtures that cross state/gate boundaries."""
         path = self.root / "review-model-reason.md"
         path.write_text("永続状態・復旧・merge gateの境界を確認するためAstraを選ぶ。")
         return (
             "--review-model",
-            REVIEW_FIXED_MODEL,
+            model,
             "--review-effort",
             "xhigh",
             "--model-reason-file",
@@ -2473,7 +2473,7 @@ if os.environ.get("REVIEW_EFFECTIVE_UNAVAILABLE"):
     "prompt_sha256": hashlib.sha256(pathlib.Path(opt("--prompt-file")).read_bytes()).hexdigest(),
     "run_dir": str(runtime), "output_path": opt("--out"), "final_path": str(runtime / "final.md"),
     "contract": {"json_schema_sha256": hashlib.sha256(schema).hexdigest(), "cwd": str(cwd),
-                 "mode":"read-only", "settings":{"agent":"codex", "profile":"review", "selected":selected},
+                 "mode":"read-only", "settings":{"agent":opt("--agent"), "profile":"review", "selected":selected},
                  **({"review_selection":choice} if choice is not None else {})},
     "runtime": {"session_id":session_id, "turn_id":turn_id, "requested_session_id":None,
                 "runtime_errors":errors, "effective":effective}

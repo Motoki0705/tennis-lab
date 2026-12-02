@@ -88,6 +88,8 @@ def notification_result(value: Any) -> NotificationResult:
     ):
         if value.accepted and value.reason is None and not value.retryable:
             return value
+        if not value.accepted and value.reason == "receiver_paused" and value.retryable:
+            return value
         if (
             not value.accepted
             and value.reason in REASONS
@@ -302,13 +304,21 @@ def dispatch(
                 except Exception:
                     # Exception text may contain private runtime destinations.
                     outcome = NotificationResult(False, "notification_uncertain")
-                report["outcome"] = "notified" if outcome.accepted else "failed"
+                reason: str | None
+                held = outcome.reason == "receiver_paused"
+                if held:
+                    state, reason = "held", "recipient_unavailable"
+                    report.update(outcome="skipped", skip_reason=reason)
+                else:
+                    state = "notified" if outcome.accepted else "delivery_failed"
+                    reason = outcome.reason
+                    report["outcome"] = "notified" if outcome.accepted else "failed"
                 with parent_state(env), store.transaction() as connection:
                     connection.execute(
                         "UPDATE deliveries SET state=?, reason=?, retryable=?, notified_at=? WHERE post_id=? AND assignment_id=?",
                         (
-                            "notified" if outcome.accepted else "delivery_failed",
-                            outcome.reason,
+                            state,
+                            reason,
                             int(outcome.retryable),
                             timestamp(datetime.now(UTC)) if outcome.accepted else None,
                             target_post,

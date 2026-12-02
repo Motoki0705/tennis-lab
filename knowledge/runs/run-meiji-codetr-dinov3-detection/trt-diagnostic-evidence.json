@@ -1,0 +1,356 @@
+{
+  "artifacts_root_in_worktree": "outputs/tennis_scene/evaluate/co-detr-dinov3/full-v1",
+  "batch_size": 1,
+  "builds": [
+    {
+      "build_receipt": {
+        "bytes": 6109,
+        "path": "codino-swin-l/trt-verbose-level3/build-b1.json",
+        "sha256": "3d117e977e09ed213501fbfc8acd33671e3cea07638d82a72e6f90fd4071caaa"
+      },
+      "completion": {
+        "bytes": 261,
+        "path": "control/completions/0-8203832642460434325_2026-12-01T23-22-37-539565674Z_163176_i2702-codino-swin-l-trt-verbose-level3.json",
+        "sha256": "89c6b30e475a0b010bfae44c857291fedad006672a6660ec4eef064fb0b00436"
+      },
+      "elapsed_sec": 206.8438158909994,
+      "execution_head": "effe8d1665be80d860579b23edb767af56b7fff1",
+      "export_manifest": {
+        "bytes": 826,
+        "path": "codino-swin-l/trt-verbose-level3/engine-b1/export.json",
+        "sha256": "39515b13ef97516906c90efb9751ed99c9a6822e6e455b7cbffdc818f0d1f7b1"
+      },
+      "full_detector_parity": "not_run",
+      "graph_scope": "full_detector",
+      "host_min_available_bytes": 27723800576,
+      "host_peak_process_tree_rss_bytes": 7287050240,
+      "job_id": "0-8203832642460434325_2026-12-01T23-22-37-539565674Z_163176_i2702-codino-swin-l-trt-verbose-level3.job",
+      "log": {
+        "bytes": 21883196,
+        "path": "logs/0-8203832642460434325_2026-12-01T23-22-37-539565674Z_163176_i2702-codino-swin-l-trt-verbose-level3.log",
+        "sha256": "512d6a8edcac9b726bbb61f16d3c97e4dc032ee92d20034d35bf932e387614ab"
+      },
+      "model": "codino-swin-l",
+      "myelin": {
+        "budget_bytes": 1540067216,
+        "error_code": 10,
+        "need_bytes": 2950310912,
+        "optimized_layers": 1,
+        "region": "ForeignNode[graph_input_cast0...graph_output_cast0]"
+      },
+      "nvml_peak_sampled_bytes": 5280038912,
+      "onnx_files": {
+        "model.onnx": {
+          "bytes": 11224895,
+          "path": "codino-swin-l/trt-verbose-level3/engine-b1/model.onnx",
+          "sha256": "d8f33d90dfcbb00d0a1b56d5d3f4cd3d2071601aaf8a5fcecf79127a3532eea6"
+        },
+        "model.onnx.data": {
+          "bytes": 459554560,
+          "path": "codino-swin-l/trt-verbose-level3/engine-b1/model.onnx.data",
+          "sha256": "7cae947fd2a70c7414d39685bbeadde14ddd6f664ea904982f7a03887a541053"
+        }
+      },
+      "optimization_level": 3,
+      "plan_sha256": null,
+      "queue_exit_code": 1,
+      "repro": {
+        "bytes": 2279,
+        "path": "repro/0-8203832642460434325_2026-12-01T23-22-37-539565674Z_163176_i2702-codino-swin-l-trt-verbose-level3/repro.sh",
+        "sha256": "18d90107acb5816a44570614ad724969a77126094f4e5b7b9b3bc7af485b89b1"
+      },
+      "status": "conversion_failed",
+      "workspace_gib": 1.0
+    },
+    {
+      "build_receipt": {
+        "bytes": 3701,
+        "path": "codino-swin-l/trt-verbose-level0/build-b1.json",
+        "sha256": "40b8ed8f31f5adc8f8bd847e4856ac522a9be293bb3f463538b7bf530f304a16"
+      },
+      "completion": {
+        "bytes": 261,
+        "path": "control/completions/0-8203832642178799178_2026-12-01T23-22-37-821200821Z_163214_i2702-codino-swin-l-trt-verbose-level0.json",
+        "sha256": "80f2cc3a3f5c8ade56792da10ac1a0b53240a5b1992e2a2a5a3e7fbb62b8b180"
+      },
+      "elapsed_sec": 99.65342074400542,
+      "execution_head": "effe8d1665be80d860579b23edb767af56b7fff1",
+      "export_manifest": {
+        "bytes": 826,
+        "path": "codino-swin-l/trt-verbose-level0/engine-b1/export.json",
+        "sha256": "39515b13ef97516906c90efb9751ed99c9a6822e6e455b7cbffdc818f0d1f7b1"
+      },
+      "full_detector_parity": "not_run",
+      "graph_scope": "full_detector",
+      "host_min_available_bytes": 29092978688,
+      "host_peak_process_tree_rss_bytes": 5951193088,
+      "job_id": "0-8203832642178799178_2026-12-01T23-22-37-821200821Z_163214_i2702-codino-swin-l-trt-verbose-level0.job",
+      "log": {
+        "bytes": 21883375,
+        "path": "logs/0-8203832642178799178_2026-12-01T23-22-37-821200821Z_163214_i2702-codino-swin-l-trt-verbose-level0.log",
+        "sha256": "6dad96e66636f208a792353d7581d1d7ceb3c165cf47410405618da34a5cced1"
+      },
+      "model": "codino-swin-l",
+      "myelin": {
+        "budget_bytes": 1540067216,
+        "error_code": 10,
+        "need_bytes": 2871855104,
+        "optimized_layers": 1,
+        "region": "ForeignNode[graph_input_cast0...graph_output_cast0]"
+      },
+      "nvml_peak_sampled_bytes": 972488704,
+      "onnx_files": {
+        "model.onnx": {
+          "bytes": 11224895,
+          "path": "codino-swin-l/trt-verbose-level0/engine-b1/model.onnx",
+          "sha256": "d8f33d90dfcbb00d0a1b56d5d3f4cd3d2071601aaf8a5fcecf79127a3532eea6"
+        },
+        "model.onnx.data": {
+          "bytes": 459554560,
+          "path": "codino-swin-l/trt-verbose-level0/engine-b1/model.onnx.data",
+          "sha256": "7cae947fd2a70c7414d39685bbeadde14ddd6f664ea904982f7a03887a541053"
+        }
+      },
+      "optimization_level": 0,
+      "plan_sha256": null,
+      "queue_exit_code": 1,
+      "repro": {
+        "bytes": 2279,
+        "path": "repro/0-8203832642178799178_2026-12-01T23-22-37-821200821Z_163214_i2702-codino-swin-l-trt-verbose-level0/repro.sh",
+        "sha256": "e18d5f87663604037ca6dcdd4929d86a886f5333ab99b4dfb910ef68f8405b2b"
+      },
+      "status": "conversion_failed",
+      "workspace_gib": 1.0
+    },
+    {
+      "build_receipt": {
+        "bytes": 5261,
+        "path": "codino-vit-l/trt-verbose-level3-ws2/build-b1.json",
+        "sha256": "09d1b27588624963ad29ee8d75e13b88c55860729dd23042114cba3fda497212"
+      },
+      "completion": {
+        "bytes": 264,
+        "path": "control/completions/0-8203830919611505329_2026-12-01T23-51-20-388494670Z_357078_i2702-codino-vit-l-trt-verbose-level3-ws2.json",
+        "sha256": "78bb290536a3a18765b4524ac39013a54c1545917cf3966fd3ab05180c97af23"
+      },
+      "elapsed_sec": 162.01943139800278,
+      "execution_head": "00b5d665fc2b81d54834545cd226ee98f0e0a58e",
+      "export_manifest": {
+        "bytes": 825,
+        "path": "codino-vit-l/trt-verbose-level3-ws2/engine-b1/export.json",
+        "sha256": "dd0d23dad4015022a501b64009cbfafe33975659d2d3b9f7ef51ce4eac97213b"
+      },
+      "full_detector_parity": "not_run",
+      "graph_scope": "full_detector",
+      "host_min_available_bytes": 26383863808,
+      "host_peak_process_tree_rss_bytes": 7909548032,
+      "job_id": "0-8203830919611505329_2026-12-01T23-51-20-388494670Z_357078_i2702-codino-vit-l-trt-verbose-level3-ws2.job",
+      "log": {
+        "bytes": 23675873,
+        "path": "logs/0-8203830919611505329_2026-12-01T23-51-20-388494670Z_357078_i2702-codino-vit-l-trt-verbose-level3-ws2.log",
+        "sha256": "379a5051e7bcfd0f38e87a360b5211f1c458abbc8f07ce73399af7189bb4384e"
+      },
+      "model": "codino-vit-l",
+      "myelin": {
+        "budget_bytes": 2844145008,
+        "error_code": 10,
+        "need_bytes": 2896959488,
+        "optimized_layers": 1,
+        "region": "ForeignNode[graph_input_cast0...graph_output_cast0]"
+      },
+      "nvml_peak_sampled_bytes": 5087100928,
+      "onnx_files": {
+        "model.onnx": {
+          "bytes": 6483385,
+          "path": "codino-vit-l/trt-verbose-level3-ws2/engine-b1/model.onnx",
+          "sha256": "7788ed0a5301481ac88f92ada347ab9855fec80fdb5c1c149a6f446b7e86230e"
+        },
+        "model.onnx.data": {
+          "bytes": 695015232,
+          "path": "codino-vit-l/trt-verbose-level3-ws2/engine-b1/model.onnx.data",
+          "sha256": "ebfca4eba22adcdc9101c6bf8caabd03668d75d573c35e44eca16dfae3b69dbd"
+        }
+      },
+      "optimization_level": 3,
+      "plan_sha256": null,
+      "queue_exit_code": 1,
+      "repro": {
+        "bytes": 2109,
+        "path": "repro/0-8203830919611505329_2026-12-01T23-51-20-388494670Z_357078_i2702-codino-vit-l-trt-verbose-level3-ws2/repro.sh",
+        "sha256": "8e55ba19d2c7bb8ec664ed21065893bd85376cc4d661d50f9c81cdc8f4a8c7e8"
+      },
+      "status": "conversion_failed",
+      "workspace_gib": 2.0
+    },
+    {
+      "build_receipt": {
+        "bytes": 3526,
+        "path": "codino-swin-l/trt-query-head-b1/build-b1.json",
+        "sha256": "ba8f41a54a359a0794118162499bacffb2f0812c8cfb6e381d72fa6acffd080f"
+      },
+      "completion": {
+        "bytes": 264,
+        "path": "control/completions/0-8203830527600763262_2026-12-01T23-57-52-399236737Z_407248_i2702-codino-swin-l-trt-query-head-level3.json",
+        "sha256": "34f2f88216136862a68b6bde89ecb11efe9e87d4db876414fed811af87a996bc"
+      },
+      "elapsed_sec": 85.94174175999797,
+      "execution_head": "9447f09a10ffa3b92c1cbae9fd21ad94b4f548ea",
+      "export_manifest": {
+        "bytes": 1385,
+        "path": "codino-swin-l/trt-query-head-b1/engine-b1/export.json",
+        "sha256": "3de9932335df3b080d3220cbe948f85b11aae255973fb5d58066feb22410b055"
+      },
+      "full_detector_parity": "not_run",
+      "graph_scope": "query_head",
+      "host_min_available_bytes": 32879259648,
+      "host_peak_process_tree_rss_bytes": 5001920512,
+      "job_id": "0-8203830527600763262_2026-12-01T23-57-52-399236737Z_407248_i2702-codino-swin-l-trt-query-head-level3.job",
+      "log": {
+        "bytes": 11489524,
+        "path": "logs/0-8203830527600763262_2026-12-01T23-57-52-399236737Z_407248_i2702-codino-swin-l-trt-query-head-level3.log",
+        "sha256": "bc381e68e26b85301730c40464a9763eb365d15a1a2f287a15a3a4babce2b474"
+      },
+      "model": "codino-swin-l",
+      "myelin": {
+        "budget_bytes": 1117737488,
+        "error_code": 10,
+        "need_bytes": 2872595584,
+        "optimized_layers": 1,
+        "region": "ForeignNode[/query/query_head/transformer/Reshape_8 + /query/query_head/transformer/Transpose_8...graph_output_cast0]"
+      },
+      "nvml_peak_sampled_bytes": 5028380672,
+      "onnx_files": {
+        "model.onnx": {
+          "bytes": 8719294,
+          "path": "codino-swin-l/trt-query-head-b1/engine-b1/model.onnx",
+          "sha256": "12c5331a63060d9d832aac03c828f296d735ddd608e9078644faffb14922f3e6"
+        },
+        "model.onnx.data": {
+          "bytes": 459554560,
+          "path": "codino-swin-l/trt-query-head-b1/engine-b1/model.onnx.data",
+          "sha256": "7cae947fd2a70c7414d39685bbeadde14ddd6f664ea904982f7a03887a541053"
+        }
+      },
+      "optimization_level": 3,
+      "plan_sha256": null,
+      "queue_exit_code": 1,
+      "repro": {
+        "bytes": 2122,
+        "path": "repro/0-8203830527600763262_2026-12-01T23-57-52-399236737Z_407248_i2702-codino-swin-l-trt-query-head-level3/repro.sh",
+        "sha256": "6dd9cafb35cc2a75da60903ae28d6ee0f0dd29b91d2dc8bc11c3ef009779e501"
+      },
+      "status": "conversion_failed",
+      "workspace_gib": 1.0
+    }
+  ],
+  "diagnostic_attempt_limit": 4,
+  "diagnostic_build_time_limit_seconds_each": 840,
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "nvml_device_limit_bytes": 15032385536,
+  "query_head_export": {
+    "all_retained_nodes_byte_identical_to_full_export": true,
+    "conversion_wall_ms": 8108.228028,
+    "cpu_command_wall_seconds": 11.792,
+    "export_manifest": {
+      "bytes": 1385,
+      "path": "codino-swin-l/trt-query-head-b1/engine-b1/export.json",
+      "sha256": "3de9932335df3b080d3220cbe948f85b11aae255973fb5d58066feb22410b055"
+    },
+    "grid_sample_nodes": 60,
+    "inputs": {
+      "/query/neck/convs.0/gn/Add_output_0": {
+        "dtype": "float16",
+        "shape": [
+          1,
+          256,
+          288,
+          512
+        ]
+      },
+      "/query/neck/convs.1/gn/Add_output_0": {
+        "dtype": "float16",
+        "shape": [
+          1,
+          256,
+          144,
+          256
+        ]
+      },
+      "/query/neck/convs.2/gn/Add_output_0": {
+        "dtype": "float16",
+        "shape": [
+          1,
+          256,
+          72,
+          128
+        ]
+      },
+      "/query/neck/convs.3/gn/Add_output_0": {
+        "dtype": "float16",
+        "shape": [
+          1,
+          256,
+          36,
+          64
+        ]
+      },
+      "/query/neck/extra_convs.0/gn/Add_output_0": {
+        "dtype": "float16",
+        "shape": [
+          1,
+          256,
+          18,
+          32
+        ]
+      }
+    },
+    "node_count": 7041,
+    "onnx_check": "passed",
+    "onnx_files": {
+      "model.onnx": {
+        "bytes": 8719294,
+        "path": "codino-swin-l/trt-query-head-b1/engine-b1/model.onnx",
+        "sha256": "12c5331a63060d9d832aac03c828f296d735ddd608e9078644faffb14922f3e6"
+      },
+      "model.onnx.data": {
+        "bytes": 459554560,
+        "path": "codino-swin-l/trt-query-head-b1/engine-b1/model.onnx.data",
+        "sha256": "7cae947fd2a70c7414d39685bbeadde14ddd6f664ea904982f7a03887a541053"
+      }
+    },
+    "outputs": {
+      "pred_boxes": {
+        "dtype": "float32",
+        "shape": [
+          1,
+          900,
+          4
+        ]
+      },
+      "pred_logits": {
+        "dtype": "float32",
+        "shape": [
+          1,
+          900,
+          80
+        ]
+      }
+    },
+    "receipt": {
+      "bytes": 65,
+      "path": "codino-swin-l/trt-query-head-b1/export-query-head-b1.json",
+      "sha256": "a2e6c65c818cf2cf9b86e0817e4e110641c63026f1baf2617dc4e570db608998"
+    },
+    "retained_backbone_named_constants": [
+      "/query/backbone/layers.0/Constant_1",
+      "/query/backbone/patch_embed/Constant",
+      "/query/backbone/patch_embed/proj/Constant"
+    ],
+    "source_manifest_sha256": "39515b13ef97516906c90efb9751ed99c9a6822e6e455b7cbffdc818f0d1f7b1",
+    "source_node_count": 14927,
+    "status": "exported"
+  },
+  "queue_root_in_main_checkout": ".training_queue",
+  "schema_version": 1,
+  "tensorrt_version": "10.14.1.48.post1"
+}

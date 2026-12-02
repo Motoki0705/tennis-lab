@@ -20,6 +20,7 @@ tl parent assignments
 
 `summary` は、現在のセッションに担当中または引継ぎ待ちの親があるとき、表示幅24桁以内の要約を保存する。
 `--parent N summary --text …` も同じ要約を更新し、指定した親の active な所有を照合する。
+要約は保存前に表示用の公開可否を検査する。`register`、`handoff --accept` の `--summary` も同じ制約を使う。
 要約と役割の非公開レコードは `sessions/<digest>.json` に保存する。
 digest はセッションのroot identityをUTF-8のJSON文字列として符号化したSHA-256。
 レコードは `version: 1`、`mode: "manual" | "autonomous"`、`display_summary`、UTCの `updated_at` を持つ。
@@ -28,6 +29,8 @@ dispatcherの受理直後は、要約が未入力なら `display_summary` は `n
 `register` と `handoff --accept` は、受け取るセッションに保存済みの要約があればそれを使う。
 新しい受領者に要約がなければ `--summary` が必要になる。同じ所有者が担当を再取得する場合は、その親記録に保存された旧形式の要約も使える。
 `status` は親記録の所有者に対応する要約を返す。
+移行時に確認できる要約が空の担当は `display_summary: null` と `display_summary_reason: "missing_legacy"` を返す。
+旧記録の要約に私的な値が含まれる場合は `display_summary: null` と `display_summary_reason: "summary_contains_private_text"` を返す。
 Herdrとの互換のため保存する親記録の `display_summary` には、所有者のsession・generation、最後に同期した要約とセッション記録の `updated_at` を `display_summary_projection` として添える。
 旧CLIが同じ所有者の親記録だけを更新し、セッション記録がその同期時点のままなら、更新後の親記録の値を使う。
 同期の根拠がなく値が競合する場合や双方が変わって更新順序が不明な場合は、`display_summary: null` と `display_summary_reason: "summary_update_order_unknown"` を返す。

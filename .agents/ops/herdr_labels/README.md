@@ -7,44 +7,47 @@ Herdr 0.9.5の表示用metadataへ、parent registryの担当を投影する。
 
 ## 表示と同期
 
-Agent行は`Alice · 親Issueの要約表示`のように、名前と親AIが書いた要約を並べる。
+Agent行は`Alice · 依存作業の確認`のように、セッションの名前と要約を並べる。
 名前は[board](../board/README.md#名前とライフサイクル)の有効な割当を読み取り専用で参照する。
-名前のない親（`name_status: unassigned`）は要約だけを表示し、名前を推測・割当しない。
+名前の未割当は `name_status: unassigned` として返し、要約を表示する。
 DBの破損や未知schemaはエラーにし、未割当として隠さない。
 `display_agent`は表示名だけを変更し、実際のagent種別と稼働状態には触れない。
 source `tennis-parent`で`tl_name` / `tl_parent` / `tl_issue` / `tl_topic` / `tl_engine` / `tl_owner` / `tl_worker_result_label`を管理する。
 `tl_name`は有効な名前だけを持ち、未割当では削除する。
 `tl_owner`はセッション識別子のSHA-256で、サイドバーには表示しない。
-`tl_topic`は要約、`tl_parent`は親registryキー（`owner/repo#番号`）で、どちらもサイドバーの既定行には出さない。
-`tl_issue`は同じregistryキーの番号を`#番号`の形で持ち、サイドバーでモデル名（`tl_engine`）の右に出す。
-`tl_worker_result_label` は未対応のワーカー結果の件数と、最も古い結果の子番号・表示更新時点の経過時間を持つ。掲示板名が未割当でも、確認済みのpaneには終端通知・対応済み記録のときに同期し、`parent display sync` でも更新できる。0件では行が消える。[通知の詳細](../parent/README.md#ワーカー終端通知)
+`tl_topic`はセッションの要約。 `tl_parent`は現在activeな担当のキー（`owner/repo#番号`）を空白で区切る。
+`tl_issue`は同じ集合の `#番号` をモデル名（`tl_engine`）の右に出す。両トークンともrepo名、数値の親番号の順で全件を並べる。
+`handoff_pending`・解除済み・dispatcherの受理前予約は担当番号と未対応結果の対象外。
+未読はセッションの受信箱全体を数え、残る担当がactiveなら個別の解除や引継ぎで減らない。
+`parent display sync --parent N` は、この担当集合にNが含まれる場合に全件を同期する。
+出力は1件なら `parent`、複数なら `parents` にrepoと番号を返す。
+旧世代のagyランチャーは `tl_engine` で表示を識別し、管理トークンをキー名で一括削除する。互換期間中はキー名と単一担当時の値を維持する。
+`tl_worker_result_label` は全担当の未対応結果の件数と、最も古い結果の子番号・表示更新時点の経過時間を持つ。
+対応済みの記録は通知元の親に保存する。同期と結果の対応済み操作で表示を更新し、0件でラベルを削除する。
+[通知の詳細](../parent/README.md#ワーカー終端通知)
 
 ### 要約
 
-要約は担当親が親issueの作業内容から作り、`parent register --summary`・`parent handoff --accept --summary`・
-`parent summary --text`でparent stateの親ごとの記録（`display_summary`）へ保存する。
-手順は[parent-session skill](../../skills/parent-session/references/ownership.md)。
-親ごとの記録なので、同じ会話の再開・新しいpaneでの復元・引継ぎ後も同じ値を表示する。
-表示幅は全角2・半角1で数えて24桁（全角12文字）以内。超過・空・前後の空白・制御文字は
-切り詰めず拒否し、保存済みの値を変えない。
-`register` / `handoff --accept` は要約不足を担当の書込み前に拒否する
-（[parentの事前検査](../../skills/parent-session/references/ownership.md)）。
-既存の要約のない担当を同期するときもエラーにし、issueタイトルや古い表示で代替しない。
-この場合は `parent summary --text` で要約を保存すれば表示が直る。
-version 2のregistryでは索引と親ごとの記録の`session` / `status` / `generation`が
-一致する場合だけ要約を読み、不一致なら再試行を求める。
+[`parent summary --text`](../parent/README.md#セッションの要約と担当一覧) が保存した要約を表示する。
+表示幅は全角2・半角1で数えて24桁（全角12文字）以内。超過・空・前後の空白・制御文字は拒否する。
+単一担当の旧データは、現在の担当と照合できた親ごとの要約を読み取れる。
+保存された要約が空のときは `missing_legacy` を返し、名前・担当番号・未読を表示する。
+複数担当でセッション記録が欠けるか旧世代の投影値と食い違う場合は、理由付きで同期を保留する。
+`parent summary --text` で確認した要約を保存すると復旧できる。
 
-`parent register/summary/reconcile/sync/handoff/release`の担当操作後に、registryのロックを離し、
-boardの名前同期→担当表示→担当復帰時の未読表示の順で同期する。
-名前同期と担当表示は、一方が失敗しても他方を試みる。
-register・handoffの受領時に、担当sessionと確認済みterminalの対応をprivate stateへ保存する。
+担当の保存後に名前と表示を同期する。片方で障害が発生しても両方を試みる。
+`release` / 引継ぎの申し出では、実行したセッションの現在の担当と未読を同期する。
+`handoff --accept` では受領側と、前任の表示先として既に確認したpaneの双方を再照合する。
+異なる会話が使用中のpaneはその会話に残し、前任にactiveな担当が残っていれば担当・未読を再表示する。
+`previous_display_sync` で前任側の同期結果を確認でき、同じ受領操作の再試行でも前任を照合する。
+register・handoffの受領時に、担当セッションと確認済みterminalの対応を保存する。
 この対応は表示トークンを消しても終了hook後も保持する。
-owner記録がない場合は、まずその会話で担当登録または引継ぎを行う。Claude / Codexでは明示bindも使える。
+owner記録がない場合は、その会話で担当登録か引継ぎを行う。Claude / Codexでは明示bindも使える。
 確認済み記録は、[ClaudeのSessionStart](#claudeのsessionstartによる表示先の移動)または
 [agyのstatusLine](#agyの手動起動と表示)が条件付きで移せる。
 担当操作が成功して表示だけ失敗したときは終了値1、`parent_action_applied: true`と
-`display_sync.status: error`と`display_sync.repair`の修復手順を返す。担当操作を取り消さず、表示CLIで修復する。
-Herdr環境・bindのないheadless実行は`not_configured`を明示し、担当操作自体は成功を返す。
+`display_sync.status: error`と`display_sync.repair`の修復手順を返す。担当の保存後は表示CLIで修復できる。
+Herdr環境・bindのないheadless実行は`not_configured`を返す。
 表示CLIでの`not_configured`は終了値1。設定・API・読み戻しの不一致は終了値2。
 
 `.claude/settings.json`のSessionStart/SessionEnd hookは、Claudeが渡す実session_idを用いる。
@@ -65,7 +68,7 @@ registryやGitHubを書き換えない。Codexも同じparent CLIとskillを使�
 通常の担当表示syncは`tl_inbox` / `tl_inbox_label`を保持する。
 表示解除と別の会話へのSessionStartでは、同じpaneロック内でsource `tennis-board`の
 未読トークンも解除し、前の親の未読数を残さない。DBの未読は変更しない。
-同じ担当のresumeでは名前を復元し、未読表示を保持する。compactでは両方とも保持する。
+再開時は名前と担当の表示を復元し、DBの未読数を読み直す。compactでは両方の表示を保持する。
 
 ## agyの手動起動と表示
 
@@ -110,7 +113,7 @@ Herdr接続やboard状態の確認に失敗した場合は、終了値1と原因
 Codex 0.163.0の標準`SessionStart` hookは、実機では`/clear`直後ではなく次の入力時に実行される。
 共通daemonで動く場合はHerdrの端末環境も継承しないため、このhookを表示解除には使わない。
 同版へ適用する[TUI側のパッチ](codex-0.163.0-terminal-clear.patch)を同梱する。
-新しい会話への切り替えが成功した後、次の入力を処理する前に、端末側から一度だけ通知する。
+`/clear` で新しい会話に切り替えたときと、`/resume` または起動時に同じ会話を再開したときに、次の入力前に端末側が通知する。
 clearに失敗した場合、`/compact`、自動圧縮、単なる画面消去では通知しない。
 
 起動元で`CODEX_TUI_SESSION_CLEAR_COMMAND`へ、メインcheckoutの[codex-terminal-clear](codex-terminal-clear)の絶対パスを指定する。
@@ -123,11 +126,20 @@ CODEX_TUI_SESSION_CLEAR_COMMAND="$HOME/projects/tennis-lab/.agents/ops/herdr_lab
   /absolute/path/to/patched/codex
 ```
 
-通知はstdinの`{"version":1,"event":"clear","session_id":"新しいroot threadのUUID"}`。
-callbackは継承したHerdr paneとforeground Codexの子孫関係を検証し、管理表示だけを解除する。
-旧会話から遅れて届くsyncを拒否し、新しい会話の表示先をprivate stateへ保存する。
-その後はHerdr環境のないdaemon上のツールからも、通常のparent CLIで自分の表示を更新できる。
-担当registryの割当は変更しない。Herdr外では`not_configured`を返して何もしない。
+clearの通知はstdinの `{"version":1,"event":"clear","session_id":"新しいroot threadのUUID","previous_session_id":"直前のthreadのUUID"}`。
+直前のthreadがないときは `previous_session_id` を省略する。再開時は `event: "resume"` と再開したroot threadのUUIDを渡す。
+callbackは継承したHerdr paneとforeground Codexの子孫関係を検証する。
+`clear` では直前のthreadの配送を保留してから、表示を解除し、新しい会話の表示先を保存する。配送の保留には表示先の登録を要しない。
+旧TUIのペイロードは現在のpane記録で直前のthreadを確認する。判別できない場合、別paneで稼働を確認できた経路を保ち、
+未確認のCodex宛て経路を一時保留する。この保留は会話の再開か `parent register` で経路を再確認すると解除できる。
+`resume` では再開した担当の名前・全担当・未読を復元し、[保留した掲示板通知](../board/README.md#呼び鈴の実経路と受信hook) の配送を起動する。
+Herdr外のcallbackは `not_configured` を返す。
+
+直前のthreadが確認できたclearでは、再開の通知を受けるまで経路を保留する。
+clearだけを通知する旧TUIでは、再開後の入力や通常の `parent register` でもこの保留は続く。
+保留中の投稿は再開した会話の `tl parent board inbox --unread` で確認し、`tl parent board read <投稿ID>` で読める。
+自動配送を再開するには、resumeを通知するパッチ版で会話を開く。
+callbackの設定がないCodexは、通常の担当操作・表示同期・受信経路を使う。
 
 callbackの非ゼロ終了・起動失敗・10秒のtimeoutはCodex画面にエラーを表示する。
 Python側の直近の失敗理由はprivate stateの`herdr-labels/terminal-clear-error.json`に記録する。
@@ -144,21 +156,24 @@ Codexの別worktreeを`rust-v0.163.0`から作り、パッチを適用する。
 既存のCodex checkoutの変更を上書きしない。Rust toolchainとシステム依存は同版の`docs/install.md`に従う。
 このリリースtagはCargoのworkspace versionとlock内のローカルpackage versionが異なるため、
 パッチにはこの版表記の正規化も含む。外部依存のversion・checksumは変更しない。
+TUIの単体テストでは上流のsnapshotとmock daemonに合わせた開発版の番号を使い、通常ビルドでは `0.163.0` を使う。
 
 ```bash
 # Codexの専用worktree内
 git apply /absolute/path/to/tennis-lab/.agents/ops/herdr_labels/codex-0.163.0-terminal-clear.patch
 cd codex-rs
-RUST_MIN_STACK=8388608 cargo test -p codex-tui --profile dev-small --locked -- --test-threads=2
 cargo build -p codex-cli --profile dev-small --locked
+RUST_MIN_STACK=8388608 cargo test -p codex-tui --profile dev-small --locked -- --test-threads=2
 ```
 
-TUIテストはclear成功・失敗、通知失敗、new/compactの保持を検証する。
-実機でも共通daemonへ接続した使い捨ての会話で、次の入力前の解除を確認する。
+TUIの統合テストがCLIを起動するため、先にCLIをビルドする。
+入力欄の単体テストは実行環境によらず既定のショートカット表示を使い、WSLの表示は専用テストで検証する。
+TUIテストはclear成功・失敗、通知失敗、new/compactでの表示保持、clearとresumeのpayloadを検証する。
+実機では共通daemonへ接続した使い捨ての会話で、次の入力前の解除と再開時の復元を確認する。
 
 ## 同期時の照合
 
-registryはatomic renameで保存されるJSONを読む。取得中に担当が変わったら更新を拒否する。
+共通registryで割当索引・担当記録・セッション要約を照合する。準備中に担当や表示の元データが変わったら更新を拒否する。
 Herdrの対象はcaller contextか明示bindだけで、フォーカスや作業ディレクトリから選ばない。
 更新直前にterminal/agentを照合し、更新後に全表示項目を読み戻す。同じ表示への再送は無変更。
 同じサーバー・terminalの同期と起動・終了を専用ロックで直列化する。親registryのロックは使わない。

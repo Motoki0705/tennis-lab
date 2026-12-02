@@ -359,10 +359,10 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
     if previous:
         prior_settings = previous["contract"]["settings"]
         if (
-            agent == prior_settings["agent"] == "codex"
+            agent == prior_settings["agent"]
             and args.profile == prior_settings["profile"]
         ):
-            if args.profile is None:
+            if args.profile is None and agent == "codex":
                 saved_model = prior_settings["selected"]["model"]
                 if not isinstance(saved_model, str) or not saved_model:
                     raise ValueError("saved worker model is missing or invalid")
@@ -424,6 +424,7 @@ def _run(args: argparse.Namespace, signals: ExitStack) -> dict[str, Any]:
         if args.mode != "read-only" or (agent, args.profile) not in {
             ("codex", "review"),
             ("codex", "ops_scout"),
+            ("claude", "review"),
             ("claude", "ops_report"),
         }:
             raise ValueError("MCP config requires a read-only review/audit profile")

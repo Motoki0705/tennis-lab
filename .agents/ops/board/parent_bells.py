@@ -23,7 +23,7 @@ class OwnerToken:
     engine: str
 
 
-def delivery(state: str, engine: str | None, at: float) -> dict[str, Any]:
+def delivery(state: str, engine: str | None, at: float | None) -> dict[str, Any]:
     return {
         "state": state,
         "reason": None if state == "notified" else state,
@@ -136,7 +136,11 @@ def deliver_result(
             outcome = notification_result(send(env, bell))
             if outcome.accepted:
                 return "notified", False
-            if outcome.reason in {"route_unavailable", "receiver_not_accepting"}:
+            if outcome.reason in {
+                "route_unavailable",
+                "receiver_not_accepting",
+                "receiver_paused",
+            }:
                 return outcome.reason, outcome.retryable
     except Exception:
         # Adapters can raise after sending. Their diagnostics can contain

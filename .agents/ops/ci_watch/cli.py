@@ -50,6 +50,7 @@ def main(argv: list[str] | None = None) -> int:
         "main-ack", help="acknowledge a main CI notice in its agy session"
     )
     main_ack.add_argument("--incident", required=True)
+    main_ack.add_argument("--parent", type=int)
     records = commands.add_parser("records")
     records.add_argument("--after", type=int, default=0)
     records.add_argument("--limit", type=int, default=100)
@@ -140,7 +141,8 @@ def main(argv: list[str] | None = None) -> int:
             store = WatchStore(directory)
             print(
                 json.dumps(
-                    acknowledge(os.environ, store, args.incident), ensure_ascii=False
+                    acknowledge(os.environ, store, args.incident, parent=args.parent),
+                    ensure_ascii=False,
                 )
             )
             return 0

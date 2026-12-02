@@ -62,12 +62,14 @@ class PlanExecutor:
     def __init__(self, plan: ExecutionPlan, *, select_ready: ReadySelector | None = None,
                  model_event: ModelEventHook | None = None,
                  node_event: Callable[[NodeKey], AbstractContextManager[Any]] | None = None,
-                 batching: BatchConfig | None = None) -> None:
+                 batching: BatchConfig | None = None,
+                 code_commit: str | None = None) -> None:
         self.plan = plan
         self.select_ready = select_ready
         self.model_event = model_event
         self.node_event = node_event
         self.batching = BatchConfig() if batching is None else batching
+        self.code_commit = code_commit
         self.working_memory = WorkingMemory(self.batching.max_working_bytes)
         self.clip_errors: dict[str, ClipCompletionResult] = {}
         self._completion_attempts: set[str] = set()
@@ -289,9 +291,12 @@ class PlanExecutor:
         node, store = plan.nodes[key], plan.clips[key[0]].store
         reference: ArtifactRef | None = decision.reference
         if decision.action == "execute":
+            provenance = {"origin": "component", "implementation": node.implementation}
+            if self.code_commit is not None:
+                provenance["code_commit"] = self.code_commit
             reference = store.publish(key[1], output, ArtifactCodec(node.io.output_type),
                 schema=node.io.output_schema, version=node.io.version, identity=decision.identity,
-                dependencies=decision.dependencies, provenance={"origin": "component", "implementation": node.implementation})
+                dependencies=decision.dependencies, provenance=provenance)
         if reference is None:
             raise RuntimeError("Completed component has no artifact reference")
         # Unload/recorder/cleanup must succeed before publication.

@@ -14,6 +14,7 @@ from lib.identity import PARENT_ENGINES
 
 from . import worker_result
 from .policy import digest
+from .session_records import dispatcher_owned
 from .state import Store
 
 FIELD = "worker_result_notifications"
@@ -115,7 +116,7 @@ def _owned(row: Mapping[str, Any], identity: str | None) -> bool:
         identity is not None
         and row.get("status") == "active"
         and row.get("session") == identity
-        and not row.get("dispatch")
+        and not dispatcher_owned(row)
     )
 
 
@@ -191,6 +192,15 @@ def pending(row: Mapping[str, Any], identity: str | None) -> list[dict[str, Any]
         if _matches(notice, owner, row["generation"]) and not notice["acknowledged"]
     ]
     return sorted(notices, key=lambda notice: (notice["finished_at"], notice["id"]))
+
+
+def session_pending(
+    records: Mapping[str, dict[str, Any]], identity: str
+) -> list[dict[str, Any]]:
+    return sorted(
+        (notice for row in records.values() for notice in pending(row, identity)),
+        key=lambda notice: (notice["finished_at"], notice["id"]),
+    )
 
 
 def summary(notices: list[dict[str, Any]]) -> dict[str, Any]:

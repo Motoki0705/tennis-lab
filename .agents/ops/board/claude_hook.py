@@ -20,6 +20,7 @@ from lib.identity import session_identity
 
 from board import display, receivers
 from board.errors import BoardError
+from board.lifecycle import deliver_held
 
 
 def main() -> int:
@@ -41,7 +42,10 @@ def main() -> int:
         if event == "SessionStart":
             source = payload.get("source", "startup")
             if source in {"startup", "resume", "clear"}:
-                receivers.capture_claude(env, source, native)
+                if receivers.capture_claude(env, source, native):
+                    deliver_held(env)
+                if source == "clear":
+                    return 0
             elif source != "compact":
                 raise BoardError("unsupported board session source")
         context = display.context(env)
