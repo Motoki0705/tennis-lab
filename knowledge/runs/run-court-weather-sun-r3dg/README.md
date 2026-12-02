@@ -15,7 +15,7 @@ This run uses the frozen B00 inputs from the [scene and lighting run](../run-cou
 
 | Component | Upstream commit | Fork / branch / pinned commit | Licence and scope |
 |---|---|---|---|
-| R3DG | `a102f14c7e34b7bd5e421990e6f1593d39ebab83` | [Motoki0705/Relightable3DGaussian](https://github.com/Motoki0705/Relightable3DGaussian), `tennis-lab-i2710`, `d4ac220d4b7fce20d617a5d82c736937e0096a68` | [Inria/MPII Gaussian-Splatting License](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/LICENSE.md), non-commercial research. The changed files and exact pin are also in [vendor.json](vendor.json). |
+| R3DG | `a102f14c7e34b7bd5e421990e6f1593d39ebab83` | [Motoki0705/Relightable3DGaussian](https://github.com/Motoki0705/Relightable3DGaussian), `tennis-lab-i2710`, `6e0ea156eb206065c9b8885d254c53ab7062f84f` | [Inria/MPII Gaussian-Splatting License](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/LICENSE.md), non-commercial research. The changed files and exact pin are also in [vendor.json](vendor.json). |
 | BVH | In-tree at the same upstream commit | Built from the pinned fork | [MIT](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/bvh/LICENCE). An explicit wheel supplies the extension. The opacity trace accepts an origin offset and a minimum ray distance. The AABB reduction declares its return type for CUDA 13 CCCL. |
 | Rasterizer and KNN | In-tree at the same upstream commit | Built from the pinned fork | The root Gaussian-Splatting License and the original Inria notices apply. GLM is bundled with [its own notices](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/r3dg-rasterization/third_party/glm/copying.txt). The Python rasterizer binding requires its built wheel. Its CUDA header includes `<cstdint>` for the fixed-width integer types. |
 
@@ -26,7 +26,7 @@ The isolated [uv environment](vendor-environment.toml) and [lock](uv-lock.toml) 
 ```bash
 run=knowledge/runs/run-court-weather-sun-r3dg
 vendor=outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/r3dg
-head=d4ac220d4b7fce20d617a5d82c736937e0096a68
+head=6e0ea156eb206065c9b8885d254c53ab7062f84f
 mkdir -p "$vendor"
 git clone https://github.com/Motoki0705/Relightable3DGaussian.git "$vendor/source"
 git -C "$vendor/source" switch --detach "$head"
@@ -35,7 +35,7 @@ bash "$run/build_vendor.sh" "$vendor"
 
 The first build produced a KNN wheel, then CUDA 13 CCCL rejected the BVH AABB reduction because its extended device lambda had a deduced return type. The fork declares the existing `aabb_type` result for that lambda. The second build produced the BVH wheel. It exposed a missing `<cstdint>` include in the rasterizer header for `uintptr_t`, `uint32_t` and `uint64_t`. The next build uses the same locked environment and surviving objects.
 
-The rebuilt environment passed all three extension imports and the headless CLI help with GPU visibility disabled. Compiler versions were g++ 13.3.0 and nvcc 13.0.88. The isolated environment used 4.8 GiB and the three wheel archives used 9.1 MiB.
+The rebuilt environment passed all three extension imports and the headless CLI help with GPU visibility disabled. Compiler versions were g++ 13.3.0 and nvcc 13.0.88. The isolated environment used 4.8 GiB and the three wheel archives used 9.1 MiB. The wheel build used fork commit `d4ac220d4b7fce20d617a5d82c736937e0096a68`. The later Python-only checkpoint fix preserves all three CUDA source trees.
 
 | Artifact | SHA-256 | Native CUDA target |
 |---|---|---|
@@ -77,12 +77,15 @@ Measure geometry, visibility and material in independent jobs using the full req
 |---|---:|---:|---:|
 | Analytic fixture attempt 1 | 21.4 s queue wall, stopped before rendering | No nvidia-smi samples | 41 bytes |
 | Analytic fixture attempt 2 | 23.19 s stage, 47.07 s queue wall | 26.32/42.00 MiB Torch allocated/reserved, 293 MiB nvidia-smi, 1.248 GiB CUDA device total used | 2,653,847 bytes |
-| B00 geometry and 64-direction bake | Pending B00 smoke | Pending | Pending |
-| B00 material fitting and 4 render views | Pending B00 smoke | Pending | Pending |
+| B00 geometry attempt 1 | 23.51 s geometry stage, 51.71 s queue wall, 0.182 s for update 2 | 566.62/641.99 MiB Torch allocated/reserved, 897 MiB nvidia-smi, 1.838 GiB CUDA device total used | 166,126,199 bytes for step 2 |
+| B00 64-direction bake | Pending resumed B00 smoke | Pending | Pending |
+| B00 material fitting and 4 render views | Pending resumed B00 smoke | Pending | Pending |
 
 The first fixture queue job `0-8203823813468814225_2026-12-02T01-49-46-531185774Z_2238968_i2710-r3dg-fixture-v1.job` ran against tennis-lab `1184e08724c664c527cb13b02dc8344994895df3`. Its queue log records exit 1 during VRAM initialization because the service PATH omitted the WSL driver binary `nvidia-smi`. The 21.4 s charge runs from queue log creation to terminal publication. The retry used the explicit WSL binary directory and finished. Across both jobs S2 occupied 68.48 s (0.0190 GPU hours). See [fixture evidence](fixture-evidence.json) for both job IDs and output hashes.
 
 The 96×74 fixture used 950 Gaussians. A one-metre post under 45° light has an ideal one-metre shadow. The finite-width Gaussian post put the thresholded endpoints at 1.065–1.075 m and reversed their direction with the sun. Both disk samples returned 0 behind each occluder and 1 for the lit probes. The off-centre camera projected to (54.567650, 40.173527) px. Chunked and unchunked BRDF images had zero maximum absolute difference and their gradients matched the fixture tolerance. Material resume matched the uninterrupted step and preserved the frozen geometry hash. The maximum linear RGB increment from the disk was 0.323322. Peak host RSS was 1.946 GiB. The two GPU memory APIs measure different scopes under WSL and both readings are retained.
+
+The first B00 smoke `0-8203810126950336494_2026-12-02T05-37-53-049663505Z_3377304_i2710-r3dg-b00-smoke-v1.job` reached geometry step 2 on 217,407 seed Gaussians. Resume failed because the scheduled `xyz` learning rate was serialized as a NumPy scalar. The fork now stores that value as a Python float. A CPU migration of the pinned local checkpoint changed only this scalar's representation, preserved its numeric value, geometry digest, optimizer tensors and RNG state, and verified strict `weights_only=True` loading. The original SHA-256 is `ca61d5bc8d10919db0c91eb324de8d7c164a4b283542487d5a5aedb8324bdf46` and the recovered SHA-256 is `c625fa12cffc419fcce90b40b4617ee1329498dffae552a19a55a6222b4cc10c`. Pass the recovered checkpoint as the final argument to `b00-smoke` to continue from step 2. Total queue occupancy through this attempt was 120.19 s (0.0334 GPU hours).
 
 For a production preparation, split geometry and material training at measured checkpoint intervals with each queue job below one hour. Bake geometry visibility once. Reuse caches across views and irradiance levels. Start that preparation only if the measured estimate including all trials, the 32-view QA and 1,024 planned images fits S2's 1.5 GPU-hour share. Keep the 13 GiB total GPU limit. The run's current scope ends with 32-view QA and decision evidence. Production image generation belongs to the integration step.
 

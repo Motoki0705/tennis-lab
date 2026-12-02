@@ -37,7 +37,8 @@ cleanup() {
 trap cleanup EXIT
 cd "$source_dir"
 if [[ "$1" == b00-smoke ]]; then
-    timeout --foreground --signal=TERM --kill-after=5s 14m bash "$run_dir/b00_smoke.sh" "$python" "$stage" "$2"
+    shift
+    timeout --foreground --signal=TERM --kill-after=5s 14m bash "$run_dir/b00_smoke.sh" "$python" "$stage" "$@"
 else
     timeout --foreground --signal=TERM --kill-after=5s 14m "$python" -m tennis_s2 "$@"
 fi

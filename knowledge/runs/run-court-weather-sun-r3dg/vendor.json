@@ -7,7 +7,7 @@
   "fork": {
     "url": "https://github.com/Motoki0705/Relightable3DGaussian",
     "branch": "tennis-lab-i2710",
-    "commit": "d4ac220d4b7fce20d617a5d82c736937e0096a68"
+    "commit": "6e0ea156eb206065c9b8885d254c53ab7062f84f"
   },
   "components": [
     {
@@ -32,6 +32,7 @@
     }
   ],
   "build": {
+    "wheel_build_commit": "d4ac220d4b7fce20d617a5d82c736937e0096a68",
     "python": "3.11.15",
     "torch": "2.9.1+cu130",
     "torchvision": "0.24.1+cu130",

@@ -10,8 +10,13 @@ run() {
     shift
     "$python" -m tennis_s2 --request "$request" --output "$stage/$output" --cache "$cache" "$@"
 }
-run geometry-first fit geometry --stop-after 2
-run geometry-resume fit geometry --stop-after 6 --resume "$stage/geometry-first/geometry-000002.pt"
+if [[ $# -eq 3 ]]; then
+    run geometry-first fit geometry --stop-after 2
+    initial="$stage/geometry-first/geometry-000002.pt"
+else
+    initial=$(realpath -e "$4")
+fi
+run geometry-resume fit geometry --stop-after 6 --resume "$initial"
 geometry="$stage/geometry-resume/geometry-000006.pt"
 run visibility bake --checkpoint "$geometry"
 run material fit material --stop-after 4 --initialize-from "$geometry" --smoke
