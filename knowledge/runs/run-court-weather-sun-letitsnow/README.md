@@ -107,8 +107,8 @@ and hashes from the builds and omit the generated host-specific command header.
 ## Smoke and cost ledger
 
 CPU validation used 10 new cases, 4 existing composition cases and the
-existing metric-scene camera boundary case. All 15 passed in 1.15 seconds.
-The slowest test was the 0.23-second SDS checkpoint check. A separate Taichi
+existing metric-scene camera boundary case. All 15 passed in 1.31 seconds.
+The slowest test was the 0.34-second SDS checkpoint check. A separate Taichi
 CPU run compared a continuous 16-tick rain trajectory with a split at tick 8.
 It finished with 320 particles, identical IDs and a maximum position
 difference of `3.28e-7` in scene units. The actual B00 staging check
@@ -118,10 +118,27 @@ Bounds used for this staging check are provisional. The production region and
 weather strength multipliers require the common weather calibration.
 
 The fixed model cache was verified offline at 13,774,687,212 safetensor bytes.
-The initial rain and fog GPU jobs stopped before Taichi initialization when
-the queue PATH lacked `nvidia-smi`. The guard now checks the WSL installation
-directory as well. Log creation to terminal publication took 0.971 seconds for
-rain and 0.745 seconds for fog, about 0.00048 GPU hours of queue occupancy.
+The initial rain and fog GPU jobs stopped while locating `nvidia-smi`. The
+second attempts reached Taichi 1.7.4 and failed to load unversioned `libcuda.so`
+from the queue environment. On WSL, the guard finds `nvidia-smi` in the driver
+installation, and the MPM launcher adds the same directory to the child's
+loader search. A CPU loader probe reproduced the missing library and found it
+with the scoped path. `W2_MPM_RESUME=1` retries the existing fixed-input
+simulation attempt. None of these MPM attempts reached tick 0.
+[Taichi 1.7.4 driver loader](https://github.com/taichi-dev/taichi/blob/v1.7.4/taichi/rhi/cuda/cuda_driver.cpp#L108)
+
+| GPU diagnostic | Result | Queue wall | Torch allocated / reserved MiB | NVML total sampled peak MiB | Peak process RSS MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 3DGS native fixture, 4 Gaussians | Forward/backward passed. Red maximum at `(37, 16)`. Transmittance `0.700000`, opacity gradient `0.750000` against finite difference `0.750005`, occluded opacity gradient `0`. | 14.328 s | 1.058 / 2.000 | 435.008 | 905.309 |
+| 2DGS native fixture, 4 Gaussians | Forward/backward passed. Red maximum at `(37, 16)`. | 4.694 s | 0.339 / 2.000 | 274.340 | 854.344 |
+| Rain/fog MPM, initial pair | `nvidia-smi` lookup failed before launching Taichi. | 1.716 s combined | — | — | — |
+| Rain/fog MPM, second pair | Taichi `libcuda.so` lookup failed before MPM integration. | 3.309 s combined | — | 274.340 for each | — |
+
+Total queue occupancy for the six completed attempts was 24.047 seconds or
+0.00668 GPU hours, measured from log creation to terminal publication. Peak
+system-wide swap during the two successful static diagnostics was 3.511 GiB.
+NVML samples GPU-wide use every two seconds. The static fixtures measure
+extension correctness and establish no B00 training speed.
 
 Each smoke stage uses an exclusive shared-queue allocation and a 14-minute
 process deadline. The wrapper records NVML total usage, nvidia-smi snapshots,

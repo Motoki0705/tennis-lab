@@ -20,10 +20,14 @@ case "$stage" in
   mpm-rain|mpm-fog)
     effect=${stage#mpm-}
     vendor_python=${W2_MPM_PYTHON:-$letitsnow/venv/bin/python}
+    if [[ -f /usr/lib/wsl/lib/libcuda.so ]]; then
+      export LD_LIBRARY_PATH="/usr/lib/wsl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    fi
     command=("$vendor_python" -u "$letitsnow/source/simulate.py" --fixed-weather
              --config "$fixture/$effect.json" --domain "$fixture/domain.json"
              --points "$fixture/points.ply" --mesh-path "$fixture/mesh.ply"
              --output-dir "$results/$stage" --seed 42 --device-memory-GB 2.0)
+    if [[ ${W2_MPM_RESUME:-0} == 1 ]]; then command+=(--resume); fi
     ;;
   sds-small-rain|sds-small-fog)
     effect=${stage#sds-small-}
