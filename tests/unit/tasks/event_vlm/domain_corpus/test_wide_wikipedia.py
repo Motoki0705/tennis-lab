@@ -58,19 +58,20 @@ def test_categories_and_title_rules_select_indexed_pages(tmp_path: Path) -> None
 
 def test_bzip_member_binds_page_revision_and_index() -> None:
     page = (
-        b"<page><title>Tennis: grip</title><ns>0</ns><id>42</id>"
+        b"<page><title>Tennis: grip &amp; wrist</title><ns>0</ns><id>42</id>"
         b"<revision><id>77</id><timestamp>2026-11-01T03:04:05Z</timestamp>"
         b"<text>A grip is held.</text></revision></page>"
     )
     payload = bz2.compress(page) + bz2.compress(b"</mediawiki>\n")
-    wanted = IndexPage(42, "Tennis: grip", (), True)
+    wanted = IndexPage(42, "Tennis: grip &amp; wrist", (), True)
     (article,) = articles_in_range(payload, (wanted,), "en")
     assert (article.revision_id, article.content, article.raw) == (
         77,
         "A grip is held.",
         page,
     )
-    assert article.attribution_url.endswith("Tennis%3A_grip?oldid=77")
+    assert article.page.title == "Tennis: grip & wrist"
+    assert article.attribution_url.endswith("Tennis%3A_grip_%26_wrist?oldid=77")
     with pytest.raises(ValueError, match="differs from the index"):
         list(articles_in_range(payload, (IndexPage(42, "Grip", (), True),), "en"))
     with pytest.raises(ValueError, match="missing from the range"):

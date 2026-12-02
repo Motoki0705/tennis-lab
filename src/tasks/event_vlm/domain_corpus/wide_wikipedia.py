@@ -10,9 +10,10 @@ import re
 import tempfile
 from collections import defaultdict
 from collections.abc import Iterator
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from hashlib import sha1, sha256
+from html import unescape
 from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import quote
@@ -452,6 +453,7 @@ class Article:
 
 
 _PAGE = re.compile(rb"<page>.*?</page>", re.DOTALL)
+_PAGE_ID = re.compile(rb"<id>(\d+)</id>")
 
 
 def articles_in_range(
@@ -470,13 +472,22 @@ def articles_in_range(
     pending = {page.page_id: page for page in wanted}
     for span in _PAGE.finditer(xml):
         raw = span[0]
-        entry = ET.fromstring(raw)
-        ident = int(entry.findtext("id", "-1"))
+        id_match = _PAGE_ID.search(raw)
+        if id_match is None:
+            raise ValueError("multistream page has no numeric page ID")
+        ident = int(id_match[1])
         page = pending.pop(ident, None)
         if page is None:
             continue
-        if entry.findtext("title") != page.title:
+        entry = ET.fromstring(raw)
+        title = entry.findtext("title")
+        if (
+            entry.findtext("id") != str(ident)
+            or not title
+            or title not in {page.title, unescape(page.title)}
+        ):
             raise ValueError(f"page {ident} differs from the index")
+        page = replace(page, title=title)
         if entry.findtext("ns") != "0":
             continue
         revision = int(entry.findtext("./revision/id", "-1"))
