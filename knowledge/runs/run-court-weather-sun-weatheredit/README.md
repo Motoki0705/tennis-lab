@@ -48,7 +48,8 @@ campaign=outputs/court_detection/campaign/weather-sun-ablation-v1
 vendor_root=$(realpath "$campaign/vendor/W1")
 
 export PYTHONPATH="$w1:$shared:$vendor_root/WeatherEdit/General_Scene:."
-OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 .venv/bin/python -m pytest -q -n 0 "$w1" "$shared"
+PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  .venv/bin/python -m pytest -q -n 0 "$w1" "$shared"
 
 tl parent-local-jobs start --name i2710-w1-wheel --cpu-slots 2 --memory-mib 6144 \
   -- bash "$w1/build.sh" "$vendor_root" 977ab8ec85ce98aa7a773f164a8c3ab6f328e914
@@ -67,13 +68,32 @@ GPU作業は共有training queueの`all`を使う。`smoke.py` に `--inputs` �
 
 初回smokeは `known-0` と `rain-0` を描画し、最初の霧で列優先の回転配列をハッシュ化する際に終了コード1で停止した。途中出力の既知平面の点位置誤差は0.00105 px、遮蔽した粒子の出力は0、観測したGPU総使用量は171 MiB。格納順を揃える修正を加え、CPUで旧版が失敗し、修正版で列優先・行優先の同じ粒子stateが同じハッシュになることを確認した。初回のrequest・途中出力は `weatheredit-smoke-3fc81fb/fixture/render/` に保存した。
 
-| 段階 | 状態 | 計測する値 |
-| --- | --- | --- |
-| 独立環境・native wheel | CPUビルド、拡張ロード、native cubin確認済み | wheelとlockのSHA-256、CUDA・torch・compiler、native ELF |
-| 既知平面・4視点、小規模な雨／霧 | 初回は既知平面と雨を各1視点描画し停止。霧の状態ハッシュ修正後に再試行 | 位置誤差、遮蔽、粒子stateのhash、CUDA時間・VRAM |
-| B00の70万粒×2視点と候補校正16視点 | GPU実測待ち | CUDA ms/枚、シーン全体のGPU使用量、torchのalloc/reserved、host RSS、tile overlap、JPEG・生の粒子層のbytes |
-| 正式な32視点QA | 検証済みの共通遮蔽proxy待ち | 交点変位と欠測、マスク別finite・黒穴・クリップ、輝度・ΔE00、距離別の天候強度 |
+### GPU実測
 
-GPU予算の暫定配分はW1の累計30分。初回smokeはqueue壁時間61.48秒を消費し、修正版smoke前の残りは28分58.52秒。全体見積もりはsmoke後に、雨・霧を各512枚として候補ごとのCUDA時間とJPEGバイト数を別々に外挿し、プロセスの起動、proxy準備、32視点QA、失敗試行を壁時間に加える。生のRGBA相当の層はファイルヘッダを除くと約7.89 MiB/枚。128視点shardで一時領域に約0.99 GiBを見込み、公開器にはJPEGだけを渡す。
+修正版のsmokeはtennis-labの `677547fcb9544824d46e97d5845837e422dbde19` と上表のWeatherEdit固定commitで実行した。既知平面4視点の最大投影誤差は0.00184 px。手前・奥の遮蔽、near/far、遮蔽物なしの対照と同じtickの状態ハッシュを確認した。B00で70万粒の霧の2視点と候補を順に描画し、既知平面を含む45個の線形粒子層の値域・有限性、B00の32 JPEGの解像度・A0との差、16視点のK・姿勢・seed・tickを照合した。 [ジョブID、固定入力、結果と成果物ハッシュ](smoke-summary.json)
+
+| 候補（各8視点） | CUDA ms/枚 中央値 | 描画＋JPEG ms/枚 中央値 | GPU総使用量の観測最大 MiB | torch最大 alloc / reserved MiB | 最大tile overlap | JPEG中央値 KiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| rain-reduced | 1.28 | 180 | 200 | 20 / 24 | 35,445 | 152.5 |
+| rain-upstream | 1.04 | 120 | 213 | 26 / 44 | 133,811 | 158.4 |
+| fog-reduced | 14.00 | 174 | 715 | 294 / 542 | 7,409,545 | 30.0 |
+| fog-upstream | 39.26 | 397 | 4,929 | 1,587 / 4,760 | 42,787,475 | 14.6 |
+
+先行した70万粒の2視点はCUDA 93.68 / 22.19 ms、GPU総使用量は両方1,663 MiB。4,929 MiBは続く8視点の比較で観測した最大で、GPU総使用量の観測値はいずれも13 GiB以内だった。vendorプロセスの最大RSSは884 MiB。初回失敗61.48秒と修正版48.73秒を合わせ、GPU queue占有を110.21秒（0.0306 GPU時間）消費した。修正版のコマンド本体は42.05秒、CUDAイベントの合計は0.753秒。暫定配分30分の残りは28分09.79秒。
+
+| 候補 | コート面 `1−T_w` 中央値［距離0–5 / 5–10 / 10–20 / 20 m以上］ | 線とコート面の輝度コントラスト中央値（A0 → W1） | 交点の再検出数 / A0 | ペアの変位p95（長辺512 px） |
+| --- | --- | --- | ---: | ---: |
+| rain-reduced | 0.000 / 0.000 / 0.000 / 0.008 | 0.170 → 0.167 | 22 / 22 | 0.16 |
+| rain-upstream | 0.000 / 0.000 / 0.062 / 0.218 | 0.170 → 0.151 | 20 / 22 | 3.70 |
+| fog-reduced | 0.943 / 0.966 / 0.975 / 0.978 | 0.165 → 0.003 | 0 / 20 | 欠測 |
+| fog-upstream | 0.9999 / 0.9999 / 0.9999 / 0.9999 | 0.165 → 0.000 | 0 / 20 | 欠測 |
+
+距離binは対応するピクセルの中央値を視点間で再び中央値にした。両方の霧候補で、全4距離binの `1−T_w ≥ 0.10` の面積率中央値は100%だった。比較図の5・10番目で霧がコート線をほぼ隠し、2・17番目では雨粒が線・コート上に見える。弱／中用の霧には薄い候補が必要。rain-upstreamの変位は雨を含む画像上の線の再検出値で、共有探索窓の欠測と合わせて判断する。比較図と元の画像はweather worktreeの `outputs/court_detection/campaign/weather-sun-ablation-v1/weatheredit-smoke-977ab8e/` に保存した。 [距離binごとの数値と比較図 `comparison.jpg` のSHA-256](smoke-summary.json)
+
+### 費用の外挿と次のQA
+
+測定した候補の視点別中央値を雨・霧各512枚へ外挿すると、描画とJPEG化の壁時間は151–296秒（0.042–0.082 GPU時間）、CUDAは7.7–20.8秒、JPEGは約84–94 MiB。診断16視点で描画・JPEG化の計測に入らなかった残り16.70秒を2レンダープロセスで割り、64–128視点で8–16 shardを処理する場合の起動等の仮枠に加えると約3.6–7.2分。残差にはQA集計と床proxyの準備も含むため、正式な形状proxyの準備時間は別途計測する。JPEG容量は今回の濃い霧で平坦化した画像からの試算で、薄い霧で校正した後に更新する。生の粒子層は約7.89 MiB/枚、128視点shardの一時領域は約0.99 GiB。
+
+正式な32視点QAには、検証済みのB00静的形状によるカメラZの共有proxyと、W2の結果を使った距離bin・コート面ROIの強度合わせが必要。今回の16視点は両コート床面の診断proxyを使用した。弱／中のレシピは `pending` のまま。薄い霧の候補選択と正式QAの開始条件は、共有proxyとW2の測定を受け取って統合担当が判断する。
 
 GPU smokeは15分以内で打ち切る。準備・正式QAに進むには暫定予算内の見込みとGPU総使用量13 GiB以内の実測を確認する。実行時はbaselineと512 MiBの退避分を引いてPyTorchの確保量を制限し、各viewで総GPU使用量を記録する。正式QA後の本番は親の判断を受け、共通 `shards.py` の64〜128視点単位で確定と再開を行う。`adapter.py --request` は `W1` の編集ID、K、pose、A0 hash、weather割当、NHT checkpoint、vendor buildとproxyのpinを照合する。`settings` に `inputs`、`scene_root`、`vendor_root`、`weatheredit_commit`、`weatheredit_build_sha256`、`proxy_manifest` のpin、`recipes[kind][strength]` を記録する。公開用のschemaは `court_weather_sun_weatheredit_settings_v1`、校正済みの `strength_status` は `frozen`。変化のないJPEGは失敗として扱い、共通runnerの同じIDで再試行する。
