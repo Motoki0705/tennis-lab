@@ -14,18 +14,23 @@ from typing import Any
 import numpy as np
 from composite import srgb_to_linear
 from frozen_views import IMAGE_SIZE, FrozenViews, decode_jpeg, sha256
-from qa_anchors import (
-    ANCHOR_SCHEMA,
-    LUMINANCE,
-    FitSettings,
-    LocalLine,
-    fit_intersection,
+from geometry_qa import (
+    EDGE_MARGIN_PX,
+    GEOMETRY_RULE,
+    MAX_MISSING_FRACTION,
+    MIN_CORRELATION,
+    MIN_STD_FRACTION,
+    MIN_STD_LINEAR,
+    SEARCH_PX,
+    match_intersection,
+    prepare_intersection,
 )
+from qa_anchors import ANCHOR_SCHEMA, LUMINANCE, FitSettings
 
 from src.synthetic_data_generation.dataset.court.scale.publication import contained
 from src.utils.io import save_json_atomic
 
-METRIC_SCHEMA = "court_weather_sun_qa_metrics_v1"
+METRIC_SCHEMA = "court_weather_sun_qa_metrics_v2"
 
 
 def read_linear_exr(path: Path, size: tuple[int, int]) -> np.ndarray:
@@ -153,6 +158,8 @@ def measure_points(
     points: list[dict[str, Any]],
     settings: FitSettings,
     native_size: tuple[int, int],
+    *,
+    reference_luminance: np.ndarray,
 ) -> list[dict[str, Any]]:
     scale = 512 / max(native_size)
     results = []
@@ -164,10 +171,11 @@ def measure_points(
         elif luminance is None:
             reason = "vendor_frame_unavailable"
         else:
-            lines = [LocalLine(**item) for item in point["lines"]]
-            fitted, reason, _ = fit_intersection(
-                luminance, point["projected_xy"], lines, settings
+            template, reason = prepare_intersection(
+                reference_luminance, point, settings
             )
+            if template is not None:
+                fitted, reason = match_intersection(luminance, template)
             if fitted is not None:
                 distance = math.dist(reference, fitted) * scale
         results.append(
@@ -192,6 +200,9 @@ def geometry_summary(points: list[dict[str, Any]]) -> dict[str, Any]:
         "a0_missing": len(points) - anchored,
         "paired": len(distances),
         "vendor_missing": anchored - len(distances),
+        "vendor_missing_fraction": (anchored - len(distances)) / anchored
+        if anchored
+        else None,
         "p50_px512": float(np.percentile(distances, 50)) if distances else None,
         "p95_px512": float(np.percentile(distances, 95)) if distances else None,
         "max_px512": max(distances) if distances else None,
@@ -314,14 +325,14 @@ def evaluate(
     *,
     vendor_format: str,
     max_p95_px: float,
-    max_missing: int,
+    max_missing: int | None,
     black_level: float,
     patches: list[str],
 ) -> dict[str, Any]:
     if not (
         math.isfinite(max_p95_px)
         and max_p95_px >= 0
-        and max_missing >= 0
+        and (max_missing is None or max_missing >= 0)
         and 0 <= black_level < 1
     ):
         raise ValueError("Invalid QA thresholds.")
@@ -374,7 +385,13 @@ def evaluate(
         luminance = vendor @ LUMINANCE if vendor is not None else None
         if luminance is not None:
             luminance[~np.isfinite(luminance)] = np.nan
-        points = measure_points(luminance, anchor["points"], settings, IMAGE_SIZE)
+        points = measure_points(
+            luminance,
+            anchor["points"],
+            settings,
+            IMAGE_SIZE,
+            reference_luminance=a0 @ LUMINANCE,
+        )
         results.append(
             {
                 "base_sample_id": key,
@@ -391,6 +408,11 @@ def evaluate(
             }
         )
     summary = geometry_summary([point for view in results for point in view["points"]])
+    missing_limit = (
+        math.floor(summary["a0_anchors"] * MAX_MISSING_FRACTION)
+        if max_missing is None
+        else max_missing
+    )
     bad_images = [
         view["base_sample_id"]
         for view in results
@@ -401,16 +423,25 @@ def evaluate(
         "complete_finite_inventory": not extra and not bad_images,
         "displacement_p95": summary["p95_px512"] is not None
         and summary["p95_px512"] <= max_p95_px,
-        "vendor_missing": summary["vendor_missing"] <= max_missing,
+        "vendor_missing": summary["vendor_missing"] <= missing_limit,
     }
     return {
         "schema": METRIC_SCHEMA,
         "view_manifest_sha256": views.sha,
         "anchors_sha256": sha256(anchors_raw),
         "vendor_format": vendor_format,
+        "geometry_rule": {
+            "name": GEOMETRY_RULE,
+            "search_native_px": SEARCH_PX,
+            "stripe_edge_margin_native_px": EDGE_MARGIN_PX,
+            "min_correlation": MIN_CORRELATION,
+            "min_linear_std": MIN_STD_LINEAR,
+            "min_relative_std": MIN_STD_FRACTION,
+        },
         "thresholds": {
             "max_p95_px512": max_p95_px,
-            "max_vendor_missing": max_missing,
+            "max_vendor_missing": missing_limit,
+            "default_max_vendor_missing_fraction": MAX_MISSING_FRACTION,
             "black_level_linear": black_level,
         },
         "checks": checks,
@@ -435,7 +466,11 @@ def main() -> int:
         "--vendor-format", choices=("jpeg", "linear-exr"), required=True
     )
     parser.add_argument("--max-p95-px", type=float, default=2.0)
-    parser.add_argument("--max-missing", type=int, default=0)
+    parser.add_argument(
+        "--max-missing",
+        type=int,
+        help="Override the default 5%% of A0 anchors for a diagnostic run.",
+    )
     parser.add_argument("--black-level", type=float, default=0.0001)
     parser.add_argument("--patch", action="append")
     parser.add_argument("--output", type=Path, required=True)

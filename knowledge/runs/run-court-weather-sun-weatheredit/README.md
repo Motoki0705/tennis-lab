@@ -7,9 +7,9 @@ B00のA0画像にWeatherEditの雨・霧の粒子を重ねる。W1の対象は�
 | 項目 | 固定値 |
 | --- | --- |
 | 上流 | [`Jumponthemoon/WeatherEdit` `bd7f10e11e58f5292a8d621b276b02c3fecd056c`](https://github.com/Jumponthemoon/WeatherEdit/tree/bd7f10e11e58f5292a8d621b276b02c3fecd056c) |
-| fork | [`Motoki0705/WeatherEdit`](https://github.com/Motoki0705/WeatherEdit) の `tennis-lab-i2710`、[`977ab8ec85ce98aa7a773f164a8c3ab6f328e914`](https://github.com/Motoki0705/WeatherEdit/commit/977ab8ec85ce98aa7a773f164a8c3ab6f328e914) |
+| fork | [`Motoki0705/WeatherEdit`](https://github.com/Motoki0705/WeatherEdit) の `tennis-lab-i2710`、[`abacf5e885f0e2bb61b885a3be3b8ca83ca8bb8a`](https://github.com/Motoki0705/WeatherEdit/commit/abacf5e885f0e2bb61b885a3be3b8ca83ca8bb8a) |
 | ライセンス | ルートはAcademic Public License 1.0、`General_Scene`と同梱rasterizerはInria/MPIIの研究用ライセンス。各本文のパスとSHA-256は [`vendor.json`](vendor.json)。 [非商用研究としての利用承認](https://github.com/Motoki0705/tennis-lab/issues/2710#issuecomment-7330748577) |
-| `General_Scene/court_weather_particles.py` | 公開の `weather_config.json` と `GaussianParticle` の分布・SH0・回転角・速度に、厳格な設定検査、メートル座標、絶対tick、安定した各seedの乱数列を追加 |
+| `General_Scene/court_weather_particles.py` | 公開の `weather_config.json` と `GaussianParticle` の分布・SH0・回転角・速度に、厳格な設定検査、メートル座標、絶対tick、安定した各seedの乱数列を追加。粒子の透明度に一定の指数を掛ける校正オプションを追加 |
 | `General_Scene/court_weather_render.py` | 任意のOpenCV K・pose・near/farを受け、公開のGaussian rasterizerからカメラZで遮蔽されたpremultiplied RGBと透過率を出力。各viewのbinning・GPU・ディスクを計測し、粒子stateを配列の格納順によらず行優先でハッシュ化 |
 | 同梱 `diff-gaussian-rasterization` | `ext.cpp`、`rasterize_points.{cu,h}`、`cuda_rasterizer/{forward.{cu,h},rasterizer.h,rasterizer_impl.cu}` に専用のforward入口。一般の描画入口とbackwardを共有する。CUDA 13で必要な `<cstdint>` を `cuda_rasterizer/rasterizer_impl.h` に追加。8ファイルを同じforkで管理 |
 
@@ -35,6 +35,8 @@ NHTのA0 JPEGを表示sRGBと仮定し、sRGB逆伝達関数で線形作業空�
 
 目視の比較図と探索試験の値はweather worktreeの `tmp/i2710-w1-roi-review.jpg` と `tmp/i2710-w1-search-probe.json` に保存した。候補描画の比較は凍結した共有QA設定で計測する。
 
+現行の幾何QAでは、A0中心の旧規則で交点欠測が455/1,496件だった平行移動試験を再測定した。A0の白線2本を個別に照合する新規則は±2 pxまでで欠測0件、推定誤差p95 0.198 px。現行の強度測定にも同じ規則を用いる。 [4方式共通の規則と検証表](../run-court-weather-sun-generation/README.md#known-shift-verification-on-the-frozen-b00-anchors)
+
 ## 実行と計測
 
 fork・venv・wheelはext4上の `outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/W1/` に置く。CUDA toolkitは13.0.88、ホストコンパイラはg++ 13.3.0。独立uv環境の対象はPython 3.11、torch `2.9.1+cu130`、torchvision `0.24.1+cu130`。 `build.sh` は `CUDA_VISIBLE_DEVICES=''`、`TORCH_CUDA_ARCH_LIST=12.0` とbuild isolation解除でwheelを作り、CUDAを使わず拡張のロードと `cuobjdump --list-elf` の `sm_120` を検査する。`requirements.lock`、wheel、拡張、`weather_config.json` のSHA-256と環境の版を `build.json` に記録する。
@@ -52,7 +54,7 @@ PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
   .venv/bin/python -m pytest -q -n 0 "$w1" "$shared"
 
 tl parent-local-jobs start --name i2710-w1-wheel --cpu-slots 2 --memory-mib 6144 \
-  -- bash "$w1/build.sh" "$vendor_root" 977ab8ec85ce98aa7a773f164a8c3ab6f328e914
+  -- bash "$w1/build.sh" "$vendor_root" abacf5e885f0e2bb61b885a3be3b8ca83ca8bb8a
 ```
 
 GPU作業は共有training queueの`all`を使う。`smoke.py` に `--inputs` のprimaryの凍結フォルダ、`--scene-root data/synthetic_data_generation/scenes/B00`、`--anchors "$campaign/qa-reference"`、`--vendor-root`、`--output` を渡す。小型fixture、密な霧の2視点、残りの候補試行の順に実行する。候補は凍結したkindとstrengthの組ごとに先頭4視点を選び、2設定それぞれを雨8・霧8視点で比較する。既知平面では4視点の非対称Kと前後の粒子、near/far、遮蔽物なしの対照、同じtickの状態hashを検査する。
@@ -70,7 +72,7 @@ GPU作業は共有training queueの`all`を使う。`smoke.py` に `--inputs` �
 
 ### GPU実測
 
-修正版のsmokeはtennis-labの `677547fcb9544824d46e97d5845837e422dbde19` と上表のWeatherEdit固定commitで実行した。既知平面4視点の最大投影誤差は0.00184 px。手前・奥の遮蔽、near/far、遮蔽物なしの対照と同じtickの状態ハッシュを確認した。B00で70万粒の霧の2視点と候補を順に描画し、既知平面を含む45個の線形粒子層の値域・有限性、B00の32 JPEGの解像度・A0との差、16視点のK・姿勢・seed・tickを照合した。 [ジョブID、固定入力、結果と成果物ハッシュ](smoke-summary.json)
+修正版のsmokeはtennis-labの `677547fcb9544824d46e97d5845837e422dbde19` とWeatherEditの `977ab8ec85ce98aa7a773f164a8c3ab6f328e914` で実行した。既知平面4視点の最大投影誤差は0.00184 px。手前・奥の遮蔽、near/far、遮蔽物なしの対照と同じtickの状態ハッシュを確認した。B00で70万粒の霧の2視点と候補を順に描画し、既知平面を含む45個の線形粒子層の値域・有限性、B00の32 JPEGの解像度・A0との差、16視点のK・姿勢・seed・tickを照合した。 [ジョブID、固定入力、結果と成果物ハッシュ](smoke-summary.json)
 
 | 候補（各8視点） | CUDA ms/枚 中央値 | 描画＋JPEG ms/枚 中央値 | GPU総使用量の観測最大 MiB | torch最大 alloc / reserved MiB | 最大tile overlap | JPEG中央値 KiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -96,4 +98,38 @@ GPU作業は共有training queueの`all`を使う。`smoke.py` に `--inputs` �
 
 正式な32視点QAには、検証済みのB00静的形状によるカメラZの共有proxyと、W2の結果を使った距離bin・コート面ROIの強度合わせが必要。今回の16視点は両コート床面の診断proxyを使用した。弱／中のレシピは `pending` のまま。薄い霧の候補選択と正式QAの開始条件は、共有proxyとW2の測定を受け取って統合担当が判断する。
 
-GPU smokeは15分以内で打ち切る。準備・正式QAに進むには暫定予算内の見込みとGPU総使用量13 GiB以内の実測を確認する。実行時はbaselineと512 MiBの退避分を引いてPyTorchの確保量を制限し、各viewで総GPU使用量を記録する。正式QA後の本番は親の判断を受け、共通 `shards.py` の64〜128視点単位で確定と再開を行う。`adapter.py --request` は `W1` の編集ID、K、pose、A0 hash、weather割当、NHT checkpoint、vendor buildとproxyのpinを照合する。`settings` に `inputs`、`scene_root`、`vendor_root`、`weatheredit_commit`、`weatheredit_build_sha256`、`proxy_manifest` のpin、`recipes[kind][strength]` を記録する。公開用のschemaは `court_weather_sun_weatheredit_settings_v1`、校正済みの `strength_status` は `frozen`。変化のないJPEGは失敗として扱い、共通runnerの同じIDで再試行する。
+### 段階校正
+
+`smoke.py --ladder` は同じ16視点で、雨5段と霧7段を各効果8視点ずつ測る。粒子scale倍率は1で固定し、ベースのopacityを `[0,1]` にクリップして `α'=1-(1-α)^k` を適用する。各段内では `k` を全粒子、seed、時刻、視点で一定にする。元の雨3万粒と霧70万粒は上流設定を示す。霧70万粒の値は先行smokeに保存済み。
+
+| 効果 | 粒子数と指数 `(N, k)` の順序 |
+| --- | --- |
+| 雨 | (10,000, 0.70)、(20,000, 0.85)、(30,000, 1.00)、(45,000, 1.10)、(60,000, 1.25) |
+| 霧 | (2,000, 0.75)、(4,000, 0.80)、(8,000, 0.85)、(15,000, 0.90)、(25,000, 1.00)、(50,000, 1.00)、(100,000, 1.00) |
+
+共有training queueの `all` 枠で実行し、`systemd-run --user --scope -p MemoryMax=8G` でホストメモリを制限する。CUDAはPyTorchの確保上限と各viewの観測を13 GiB以内に保つ。段階別のRSSはvendorプロセスの累積高水位で、reservedには同じプロセスのallocator cacheが含まれる。距離binの p50/p95 は同じbinの視点別値を中央値でまとめる。コントラスト保持率は同じ視点の `候補/A0` の中央値、再検出率はA0採用交点で割る。診断用の両コート床面proxyで測り、正式な弱／中はW2の強度分布と共有proxyで決める。
+
+```bash
+export PYTHONPATH=.
+.venv/bin/python -B "$w1/ladder_report.py" \
+  --calibration "$LADDER/b00/calibration.json" --output "$LADDER_REPORT"
+```
+
+### 固定meshからの遮蔽proxy
+
+`proxy.py` はW2のNHT world座標の三角形PLYとSHA-256を受け取る。視点ごとにEmbreeのCPUレイを小分けに投げ、最初の面のcamera Zを `(539,959)` float32で保存する。レイのcamera Z成分を1にそろえるため、斜めのレイも距離のまま保存しない。ピクセル端を原点とする座標では画素中心が0.5 pxにあり、Kも同じだけ移したものと等価。凍結したOpenCV Kでは座標の整数が画素中心に当たる。保存する正のZはNHT単位で、near/farも凍結したrenderと同じ。 [Embree Python binding](https://pypi.org/project/embreex/4.4.0.post1/) · [PLYの固定長リストとmmap](https://github.com/dranjan/python-plyfile/blob/master/doc/usage.md)
+
+全てのミスは `+inf` を保存する。別のuint8配列にhit、確認済みsky、unknownを保存し、各件数とhit率、meshと出力各ファイルのSHA-256を `court_weather_sun_proxy_v1` のmanifestに記録する。skyは同じ視点でレビュー済みのマスクを渡した画素に限定する。その他のミスはunknownとして残す。合成meshの穴を通るレイを検証済み。B00のネットが網目を表現できているかは、W2のmeshの受領後に同じカメラで確認する。
+
+```bash
+deps="$vendor_root/proxy-deps"
+uv pip install --python .venv/bin/python --target "$deps" --no-deps --only-binary :all: \
+  'embreex==4.4.0.post1' 'plyfile==1.1.5'
+export PYTHONPATH="$shared:$deps:."
+tl parent-local-jobs start --name i2710-w1-proxy --cpu-slots 2 --memory-mib 8192 \
+  -- systemd-run --user --scope --quiet -p MemoryMax=8G \
+  .venv/bin/python -B "$w1/proxy.py" --inputs "$INPUTS" --scene-root "$B00_SCENE" \
+  --mesh "$W2_MESH" --mesh-sha256 "$W2_MESH_SHA" --role calibration --output "$PROXY_DIR"
+```
+
+正式QA後の本番は親の判断を受け、共通 `shards.py` の64〜128視点単位で確定と再開を行う。`adapter.py --request` は `W1` の編集ID、K、pose、A0 hash、weather割当、NHT checkpoint、vendor buildとproxyのpinを照合する。`settings` に `inputs`、`scene_root`、`vendor_root`、`weatheredit_commit`、`weatheredit_build_sha256`、`proxy_manifest` のpin、`recipes[kind][strength]` を記録する。公開用のschemaは `court_weather_sun_weatheredit_settings_v1`、校正済みの `strength_status` は `frozen`。変化のないJPEGは失敗として扱い、共通runnerの同じIDで再試行する。

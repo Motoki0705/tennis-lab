@@ -109,12 +109,12 @@ def _edge_peaks(
 
 def _fit_stripe(
     luminance: np.ndarray, origin: np.ndarray, line: LocalLine, settings: FitSettings
-) -> Stripe | None:
+) -> tuple[Stripe | None, str | None]:
     tangent = np.array(line.direction)
     normal = np.array([-tangent[1], tangent[0]])
     along = np.array(line.offsets)
     if along.size < 5:
-        return None
+        return None, "edge_profile_count"
 
     radius = settings.search_px + settings.max_width_px / 2 + 1
     across = np.arange(-radius, radius + 0.1, 0.5)
@@ -144,7 +144,7 @@ def _fit_stripe(
     supported = candidate[np.arange(len(along)), i, j]
     along = along[supported]
     if along.size < 5:
-        return None
+        return None, "edge_pair_count"
     profiles = derivatives[supported]
     paired = np.column_stack(
         (
@@ -162,20 +162,20 @@ def _fit_stripe(
     plausible = (np.abs(slopes) <= 0.25) & (np.abs(intercepts) <= settings.search_px)
     slopes, intercepts = slopes[plausible], intercepts[plausible]
     if slopes.size == 0:
-        return None
+        return None, "line_fit_no_consensus"
     residual = np.abs(intercepts[:, None] + slopes[:, None] * along - middle)
     inliers = residual <= 1.0
     rank = np.lexsort((np.abs(intercepts), -inliers.sum(axis=1)))
     selected = inliers[rank[0]]
     if selected.sum() < 5 or np.ptp(along[selected]) < 8:
-        return None
+        return None, "line_fit_support_span"
     design = np.stack([np.ones(int(selected.sum())), along[selected]], axis=1)
     fitted, *_ = np.linalg.lstsq(design, paired[selected], rcond=None)
     if not 0.5 <= fitted[0, 1] - fitted[0, 0] <= settings.max_width_px:
-        return None
+        return None, "line_fit_width"
     return Stripe(
         tangent, normal, fitted.T, (along[selected].min(), along[selected].max())
-    )
+    ), None
 
 
 def fit_intersection(
@@ -187,9 +187,9 @@ def fit_intersection(
     origin = np.array(projected_xy)
     stripes: list[Stripe] = []
     for index, line in enumerate(lines):
-        stripe = _fit_stripe(luminance, origin, line, settings)
+        stripe, reason = _fit_stripe(luminance, origin, line, settings)
         if stripe is None:
-            return None, f"insufficient_paired_edges_line_{index + 1}", []
+            return None, f"{reason}_line_{index + 1}", []
         stripes.append(stripe)
     centerlines = np.array([stripe.edges.mean(axis=0) for stripe in stripes])
     normals = np.stack([stripe.normal for stripe in stripes])

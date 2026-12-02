@@ -4,7 +4,7 @@
   "upstream_commit": "bd7f10e11e58f5292a8d621b276b02c3fecd056c",
   "fork_url": "https://github.com/Motoki0705/WeatherEdit",
   "fork_branch": "tennis-lab-i2710",
-  "fork_commit": "977ab8ec85ce98aa7a773f164a8c3ab6f328e914",
+  "fork_commit": "abacf5e885f0e2bb61b885a3be3b8ca83ca8bb8a",
   "licenses": [
     {"path": "LICENSE", "name": "Academic Public License 1.0", "sha256": "9e434bc01dc6c93081aca21cb1eb2ab565491c45c1001dd368622481898883cf"},
     {"path": "General_Scene/LICENSE.md", "name": "Inria/MPII Gaussian-Splatting License", "sha256": "c5ba70a2194af2aefe85dfe3da68608dcb3abd21a3aa53b55aa297c2f0b60eb3"},

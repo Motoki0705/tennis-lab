@@ -1,0 +1,1546 @@
+{
+  "view_manifest_sha256": "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b",
+  "qa_anchors_sha256": "b16ac69a66db63d2f4bcddfa5e180edfb5d6585263e3a56468bb8644a66e8984",
+  "warp": "cv2.INTER_LINEAR, BORDER_REPLICATE on decoded linear luminance",
+  "pooled_within_two_px512": {
+    "legacy_projected_center": {
+      "anchors": 1496,
+      "missing": 500,
+      "missing_fraction": 0.3342245989304813,
+      "median_error_px512": 0.16789420793008591,
+      "p95_error_px512": 3.6126285582096997,
+      "missing_by_reason": {
+        "edge_pair_count_line_1": 9,
+        "edge_pair_count_line_2": 28,
+        "intersection_nearly_parallel": 61,
+        "intersection_outside_search": 180,
+        "line_fit_no_consensus_line_1": 23,
+        "line_fit_no_consensus_line_2": 14,
+        "line_fit_support_span_line_1": 27,
+        "line_fit_support_span_line_2": 43,
+        "line_fit_width_line_1": 22,
+        "line_fit_width_line_2": 93
+      },
+      "missing_by_stage": {
+        "accept": 180,
+        "edge": 37,
+        "intersection": 61,
+        "line": 222
+      }
+    },
+    "legacy_a0_center": {
+      "anchors": 1496,
+      "missing": 455,
+      "missing_fraction": 0.30414438502673796,
+      "median_error_px512": 0.21957849153868186,
+      "p95_error_px512": 3.663131121469833,
+      "missing_by_reason": {
+        "edge_pair_count_line_1": 7,
+        "edge_pair_count_line_2": 21,
+        "intersection_nearly_parallel": 111,
+        "intersection_outside_search": 95,
+        "line_fit_no_consensus_line_1": 6,
+        "line_fit_no_consensus_line_2": 9,
+        "line_fit_support_span_line_1": 22,
+        "line_fit_support_span_line_2": 54,
+        "line_fit_width_line_1": 20,
+        "line_fit_width_line_2": 110
+      },
+      "missing_by_stage": {
+        "accept": 95,
+        "edge": 28,
+        "intersection": 111,
+        "line": 221
+      }
+    },
+    "a0_court_stripes_v2": {
+      "anchors": 1496,
+      "missing": 0,
+      "missing_fraction": 0.0,
+      "median_error_px512": 0.04903997842903389,
+      "p95_error_px512": 0.19770883260046718,
+      "missing_by_reason": {},
+      "missing_by_stage": {}
+    }
+  },
+  "shifts": [
+    {
+      "dx_px512": 0,
+      "dy_px512": 0,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.0,
+        "p95_error_px512": 0.0,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 17,
+        "missing_fraction": 0.19318181818181818,
+        "median_error_px512": 0.1293467803182971,
+        "p95_error_px512": 2.8911691428399253,
+        "missing_by_reason": {
+          "intersection_nearly_parallel": 4,
+          "intersection_outside_search": 2,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 3,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 5
+        },
+        "missing_by_stage": {
+          "accept": 2,
+          "intersection": 4,
+          "line": 11
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.0,
+        "p95_error_px512": 0.0,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": -3,
+      "dy_px512": 0,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 35,
+        "missing_fraction": 0.3977272727272727,
+        "median_error_px512": 0.48276661707179347,
+        "p95_error_px512": 3.4944827790844606,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 2,
+          "intersection_outside_search": 21,
+          "line_fit_support_span_line_2": 2,
+          "line_fit_width_line_1": 2,
+          "line_fit_width_line_2": 6
+        },
+        "missing_by_stage": {
+          "accept": 21,
+          "edge": 2,
+          "intersection": 2,
+          "line": 10
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 23,
+        "missing_fraction": 0.26136363636363635,
+        "median_error_px512": 0.318602466956953,
+        "p95_error_px512": 4.439592997991229,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 3,
+          "intersection_outside_search": 7,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 4,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 5
+        },
+        "missing_by_stage": {
+          "accept": 7,
+          "edge": 1,
+          "intersection": 3,
+          "line": 12
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.03114077624742339,
+        "p95_error_px512": 0.07597462524885784,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": -2,
+      "dy_px512": 0,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 23,
+        "missing_fraction": 0.26136363636363635,
+        "median_error_px512": 0.32529189254423074,
+        "p95_error_px512": 2.9574576709403355,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 1,
+          "intersection_outside_search": 12,
+          "line_fit_support_span_line_2": 3,
+          "line_fit_width_line_2": 5
+        },
+        "missing_by_stage": {
+          "accept": 12,
+          "edge": 2,
+          "intersection": 1,
+          "line": 8
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 19,
+        "missing_fraction": 0.2159090909090909,
+        "median_error_px512": 0.30522677536827436,
+        "p95_error_px512": 4.152953546144107,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 5,
+          "intersection_outside_search": 3,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 5,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 2
+        },
+        "missing_by_stage": {
+          "accept": 3,
+          "edge": 1,
+          "intersection": 5,
+          "line": 10
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.027178007508675845,
+        "p95_error_px512": 0.057898198643369515,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": -1,
+      "dy_px512": 0,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 11,
+        "missing_fraction": 0.125,
+        "median_error_px512": 0.22159439077249457,
+        "p95_error_px512": 2.755056335992652,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 1,
+          "intersection_outside_search": 7,
+          "line_fit_width_line_2": 1
+        },
+        "missing_by_stage": {
+          "accept": 7,
+          "edge": 2,
+          "intersection": 1,
+          "line": 1
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 14,
+        "missing_fraction": 0.1590909090909091,
+        "median_error_px512": 0.23197599693405846,
+        "p95_error_px512": 3.9708818783422375,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 4,
+          "intersection_outside_search": 1,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 4,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 1
+        },
+        "missing_by_stage": {
+          "accept": 1,
+          "edge": 1,
+          "intersection": 4,
+          "line": 8
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.01674335432090235,
+        "p95_error_px512": 0.03282460605787752,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 1,
+      "dy_px512": 0,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 17,
+        "missing_fraction": 0.19318181818181818,
+        "median_error_px512": 0.1414115705077209,
+        "p95_error_px512": 2.7090037373717237,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 4,
+          "intersection_outside_search": 2,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_support_span_line_1": 2,
+          "line_fit_support_span_line_2": 1,
+          "line_fit_width_line_2": 6
+        },
+        "missing_by_stage": {
+          "accept": 2,
+          "edge": 1,
+          "intersection": 4,
+          "line": 10
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 24,
+        "missing_fraction": 0.2727272727272727,
+        "median_error_px512": 0.1146023194775248,
+        "p95_error_px512": 2.2850154179071516,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 4,
+          "intersection_outside_search": 5,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 2,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 9
+        },
+        "missing_by_stage": {
+          "accept": 5,
+          "edge": 1,
+          "intersection": 4,
+          "line": 14
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.016436325282201375,
+        "p95_error_px512": 0.032913978998712096,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 2,
+      "dy_px512": 0,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 24,
+        "missing_fraction": 0.2727272727272727,
+        "median_error_px512": 0.2526474070767307,
+        "p95_error_px512": 1.9619499280216472,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 4,
+          "intersection_outside_search": 8,
+          "line_fit_support_span_line_1": 3,
+          "line_fit_support_span_line_2": 1,
+          "line_fit_width_line_1": 3,
+          "line_fit_width_line_2": 4
+        },
+        "missing_by_stage": {
+          "accept": 8,
+          "edge": 1,
+          "intersection": 4,
+          "line": 11
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 21,
+        "missing_fraction": 0.23863636363636365,
+        "median_error_px512": 0.23790130496071502,
+        "p95_error_px512": 1.7901555317539875,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 4,
+          "intersection_outside_search": 2,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 4,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 7
+        },
+        "missing_by_stage": {
+          "accept": 2,
+          "edge": 1,
+          "intersection": 4,
+          "line": 14
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.026543567930324148,
+        "p95_error_px512": 0.056344044541400115,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 3,
+      "dy_px512": 0,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 35,
+        "missing_fraction": 0.3977272727272727,
+        "median_error_px512": 0.22281493458892002,
+        "p95_error_px512": 2.620194664905295,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 4,
+          "intersection_outside_search": 10,
+          "line_fit_support_span_line_1": 4,
+          "line_fit_support_span_line_2": 4,
+          "line_fit_width_line_1": 2,
+          "line_fit_width_line_2": 10
+        },
+        "missing_by_stage": {
+          "accept": 10,
+          "edge": 1,
+          "intersection": 4,
+          "line": 20
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 23,
+        "missing_fraction": 0.26136363636363635,
+        "median_error_px512": 0.3057162389792243,
+        "p95_error_px512": 3.1485781318812727,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 5,
+          "intersection_outside_search": 7,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_support_span_line_1": 2,
+          "line_fit_support_span_line_2": 2,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 4
+        },
+        "missing_by_stage": {
+          "accept": 7,
+          "edge": 1,
+          "intersection": 5,
+          "line": 10
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.03045235866280152,
+        "p95_error_px512": 0.07137736248945037,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 0,
+      "dy_px512": -3,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 56,
+        "missing_fraction": 0.6363636363636364,
+        "median_error_px512": 0.2572520390593166,
+        "p95_error_px512": 2.803514439454398,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 3,
+          "edge_pair_count_line_2": 7,
+          "intersection_nearly_parallel": 8,
+          "intersection_outside_search": 14,
+          "line_fit_no_consensus_line_1": 2,
+          "line_fit_no_consensus_line_2": 3,
+          "line_fit_support_span_line_1": 2,
+          "line_fit_support_span_line_2": 8,
+          "line_fit_width_line_1": 4,
+          "line_fit_width_line_2": 5
+        },
+        "missing_by_stage": {
+          "accept": 14,
+          "edge": 10,
+          "intersection": 8,
+          "line": 24
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 40,
+        "missing_fraction": 0.45454545454545453,
+        "median_error_px512": 0.19197476603588204,
+        "p95_error_px512": 1.4447667244110343,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 2,
+          "intersection_nearly_parallel": 9,
+          "intersection_outside_search": 5,
+          "line_fit_no_consensus_line_1": 3,
+          "line_fit_no_consensus_line_2": 2,
+          "line_fit_support_span_line_1": 2,
+          "line_fit_support_span_line_2": 8,
+          "line_fit_width_line_1": 2,
+          "line_fit_width_line_2": 6
+        },
+        "missing_by_stage": {
+          "accept": 5,
+          "edge": 3,
+          "intersection": 9,
+          "line": 23
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.11929914432252219,
+        "p95_error_px512": 0.46419291602349866,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 0,
+      "dy_px512": -2,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 45,
+        "missing_fraction": 0.5113636363636364,
+        "median_error_px512": 0.26237984163294203,
+        "p95_error_px512": 3.080545920904841,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 4,
+          "intersection_nearly_parallel": 5,
+          "intersection_outside_search": 13,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_no_consensus_line_2": 2,
+          "line_fit_support_span_line_1": 2,
+          "line_fit_support_span_line_2": 2,
+          "line_fit_width_line_1": 5,
+          "line_fit_width_line_2": 10
+        },
+        "missing_by_stage": {
+          "accept": 13,
+          "edge": 5,
+          "intersection": 5,
+          "line": 22
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 31,
+        "missing_fraction": 0.3522727272727273,
+        "median_error_px512": 0.20785580890934566,
+        "p95_error_px512": 3.0722364335180536,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 2,
+          "intersection_nearly_parallel": 11,
+          "intersection_outside_search": 2,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_support_span_line_1": 2,
+          "line_fit_support_span_line_2": 3,
+          "line_fit_width_line_1": 3,
+          "line_fit_width_line_2": 6
+        },
+        "missing_by_stage": {
+          "accept": 2,
+          "edge": 3,
+          "intersection": 11,
+          "line": 15
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.08571659874644692,
+        "p95_error_px512": 0.22837689148517765,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 0,
+      "dy_px512": -1,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 31,
+        "missing_fraction": 0.3522727272727273,
+        "median_error_px512": 0.1091375539090558,
+        "p95_error_px512": 3.9525737118428026,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 2,
+          "intersection_nearly_parallel": 3,
+          "intersection_outside_search": 6,
+          "line_fit_no_consensus_line_1": 2,
+          "line_fit_no_consensus_line_2": 2,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 3,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 11
+        },
+        "missing_by_stage": {
+          "accept": 6,
+          "edge": 2,
+          "intersection": 3,
+          "line": 20
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 28,
+        "missing_fraction": 0.3181818181818182,
+        "median_error_px512": 0.15578305441980464,
+        "p95_error_px512": 3.0237446005736124,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 2,
+          "intersection_nearly_parallel": 8,
+          "intersection_outside_search": 4,
+          "line_fit_support_span_line_1": 2,
+          "line_fit_support_span_line_2": 2,
+          "line_fit_width_line_1": 2,
+          "line_fit_width_line_2": 8
+        },
+        "missing_by_stage": {
+          "accept": 4,
+          "edge": 2,
+          "intersection": 8,
+          "line": 14
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.04705084203419484,
+        "p95_error_px512": 0.09991472796943286,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 0,
+      "dy_px512": 1,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 21,
+        "missing_fraction": 0.23863636363636365,
+        "median_error_px512": 0.15717644463337202,
+        "p95_error_px512": 3.990717255363034,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 2,
+          "intersection_outside_search": 9,
+          "line_fit_no_consensus_line_1": 2,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 2,
+          "line_fit_width_line_2": 4
+        },
+        "missing_by_stage": {
+          "accept": 9,
+          "edge": 1,
+          "intersection": 2,
+          "line": 9
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 18,
+        "missing_fraction": 0.20454545454545456,
+        "median_error_px512": 0.41117653179790525,
+        "p95_error_px512": 3.858912722677899,
+        "missing_by_reason": {
+          "intersection_nearly_parallel": 6,
+          "intersection_outside_search": 5,
+          "line_fit_no_consensus_line_2": 1,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 1,
+          "line_fit_width_line_2": 4
+        },
+        "missing_by_stage": {
+          "accept": 5,
+          "intersection": 6,
+          "line": 7
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.04728665442668832,
+        "p95_error_px512": 0.09902950159590293,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 0,
+      "dy_px512": 2,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 34,
+        "missing_fraction": 0.38636363636363635,
+        "median_error_px512": 0.2125361694841053,
+        "p95_error_px512": 3.661434592431774,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 5,
+          "intersection_outside_search": 14,
+          "line_fit_no_consensus_line_1": 2,
+          "line_fit_no_consensus_line_2": 1,
+          "line_fit_support_span_line_2": 5,
+          "line_fit_width_line_2": 5
+        },
+        "missing_by_stage": {
+          "accept": 14,
+          "edge": 2,
+          "intersection": 5,
+          "line": 13
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 32,
+        "missing_fraction": 0.36363636363636365,
+        "median_error_px512": 0.18983340118843386,
+        "p95_error_px512": 4.273372522592061,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 7,
+          "intersection_outside_search": 7,
+          "line_fit_no_consensus_line_2": 1,
+          "line_fit_support_span_line_2": 5,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 9
+        },
+        "missing_by_stage": {
+          "accept": 7,
+          "edge": 2,
+          "intersection": 7,
+          "line": 16
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.08859360816782419,
+        "p95_error_px512": 0.2256396020557746,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 0,
+      "dy_px512": 3,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 47,
+        "missing_fraction": 0.5340909090909091,
+        "median_error_px512": 0.2618835186153539,
+        "p95_error_px512": 4.020581162884844,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 3,
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 7,
+          "intersection_outside_search": 18,
+          "line_fit_no_consensus_line_1": 2,
+          "line_fit_no_consensus_line_2": 3,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 4,
+          "line_fit_width_line_2": 8
+        },
+        "missing_by_stage": {
+          "accept": 18,
+          "edge": 4,
+          "intersection": 7,
+          "line": 18
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 35,
+        "missing_fraction": 0.3977272727272727,
+        "median_error_px512": 0.24287092968478716,
+        "p95_error_px512": 5.205815479585752,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 3,
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 13,
+          "intersection_outside_search": 4,
+          "line_fit_no_consensus_line_2": 4,
+          "line_fit_support_span_line_2": 5,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 4
+        },
+        "missing_by_stage": {
+          "accept": 4,
+          "edge": 4,
+          "intersection": 13,
+          "line": 14
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.13896911398670492,
+        "p95_error_px512": 0.4333884601481513,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": -3,
+      "dy_px512": -3,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 75,
+        "missing_fraction": 0.8522727272727273,
+        "median_error_px512": 0.598452057186089,
+        "p95_error_px512": 2.606226400278601,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 6,
+          "edge_pair_count_line_2": 9,
+          "intersection_nearly_parallel": 4,
+          "intersection_outside_search": 30,
+          "line_fit_no_consensus_line_1": 3,
+          "line_fit_no_consensus_line_2": 4,
+          "line_fit_support_span_line_1": 4,
+          "line_fit_support_span_line_2": 5,
+          "line_fit_width_line_1": 2,
+          "line_fit_width_line_2": 8
+        },
+        "missing_by_stage": {
+          "accept": 30,
+          "edge": 15,
+          "intersection": 4,
+          "line": 26
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 67,
+        "missing_fraction": 0.7613636363636364,
+        "median_error_px512": 0.4306885356130063,
+        "p95_error_px512": 2.6242658061482085,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 2,
+          "edge_pair_count_line_2": 2,
+          "intersection_nearly_parallel": 9,
+          "intersection_outside_search": 34,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_no_consensus_line_2": 5,
+          "line_fit_support_span_line_1": 3,
+          "line_fit_support_span_line_2": 5,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 5
+        },
+        "missing_by_stage": {
+          "accept": 34,
+          "edge": 4,
+          "intersection": 9,
+          "line": 20
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.17791407492060773,
+        "p95_error_px512": 0.4558285072888667,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": -2,
+      "dy_px512": -2,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 50,
+        "missing_fraction": 0.5681818181818182,
+        "median_error_px512": 0.2710159509817956,
+        "p95_error_px512": 3.857573460280418,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 2,
+          "edge_pair_count_line_2": 4,
+          "intersection_nearly_parallel": 5,
+          "intersection_outside_search": 18,
+          "line_fit_no_consensus_line_1": 2,
+          "line_fit_no_consensus_line_2": 2,
+          "line_fit_support_span_line_1": 4,
+          "line_fit_support_span_line_2": 3,
+          "line_fit_width_line_1": 2,
+          "line_fit_width_line_2": 8
+        },
+        "missing_by_stage": {
+          "accept": 18,
+          "edge": 6,
+          "intersection": 5,
+          "line": 21
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 36,
+        "missing_fraction": 0.4090909090909091,
+        "median_error_px512": 0.2503909507796712,
+        "p95_error_px512": 1.9440650620587965,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 2,
+          "intersection_nearly_parallel": 9,
+          "intersection_outside_search": 7,
+          "line_fit_no_consensus_line_2": 1,
+          "line_fit_support_span_line_1": 2,
+          "line_fit_support_span_line_2": 2,
+          "line_fit_width_line_1": 2,
+          "line_fit_width_line_2": 10
+        },
+        "missing_by_stage": {
+          "accept": 7,
+          "edge": 3,
+          "intersection": 9,
+          "line": 17
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.11476013701573289,
+        "p95_error_px512": 0.25810011604202376,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": -1,
+      "dy_px512": -1,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 36,
+        "missing_fraction": 0.4090909090909091,
+        "median_error_px512": 0.18259011477421205,
+        "p95_error_px512": 2.7793753758058264,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 2,
+          "intersection_nearly_parallel": 1,
+          "intersection_outside_search": 13,
+          "line_fit_no_consensus_line_1": 2,
+          "line_fit_no_consensus_line_2": 2,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 5,
+          "line_fit_width_line_1": 3,
+          "line_fit_width_line_2": 6
+        },
+        "missing_by_stage": {
+          "accept": 13,
+          "edge": 3,
+          "intersection": 1,
+          "line": 19
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 24,
+        "missing_fraction": 0.2727272727272727,
+        "median_error_px512": 0.31644766154371445,
+        "p95_error_px512": 2.29813827752566,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 2,
+          "intersection_nearly_parallel": 4,
+          "intersection_outside_search": 6,
+          "line_fit_no_consensus_line_2": 1,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 5,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 4
+        },
+        "missing_by_stage": {
+          "accept": 6,
+          "edge": 2,
+          "intersection": 4,
+          "line": 12
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.0591428984186434,
+        "p95_error_px512": 0.11270974567721892,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 1,
+      "dy_px512": 1,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 21,
+        "missing_fraction": 0.23863636363636365,
+        "median_error_px512": 0.1471448951113141,
+        "p95_error_px512": 3.800905083246847,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 3,
+          "intersection_outside_search": 8,
+          "line_fit_no_consensus_line_1": 2,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 2,
+          "line_fit_width_line_2": 4
+        },
+        "missing_by_stage": {
+          "accept": 8,
+          "edge": 1,
+          "intersection": 3,
+          "line": 9
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 28,
+        "missing_fraction": 0.3181818181818182,
+        "median_error_px512": 0.1597141417909007,
+        "p95_error_px512": 3.89600738156782,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 6,
+          "intersection_outside_search": 10,
+          "line_fit_support_span_line_2": 1,
+          "line_fit_width_line_2": 9
+        },
+        "missing_by_stage": {
+          "accept": 10,
+          "edge": 2,
+          "intersection": 6,
+          "line": 10
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.057314816235662515,
+        "p95_error_px512": 0.09836429214797833,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 2,
+      "dy_px512": 2,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 37,
+        "missing_fraction": 0.42045454545454547,
+        "median_error_px512": 0.2359157372025382,
+        "p95_error_px512": 4.152152492976166,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 6,
+          "intersection_outside_search": 19,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_no_consensus_line_2": 1,
+          "line_fit_support_span_line_2": 4,
+          "line_fit_width_line_2": 4
+        },
+        "missing_by_stage": {
+          "accept": 19,
+          "edge": 2,
+          "intersection": 6,
+          "line": 10
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 38,
+        "missing_fraction": 0.4318181818181818,
+        "median_error_px512": 0.28056381020439425,
+        "p95_error_px512": 3.5880245422251935,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 9,
+          "intersection_outside_search": 12,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 4,
+          "line_fit_width_line_2": 10
+        },
+        "missing_by_stage": {
+          "accept": 12,
+          "edge": 2,
+          "intersection": 9,
+          "line": 15
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.11574305438954283,
+        "p95_error_px512": 0.25006975939549375,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 3,
+      "dy_px512": 3,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 54,
+        "missing_fraction": 0.6136363636363636,
+        "median_error_px512": 0.2772709270214062,
+        "p95_error_px512": 5.578063198134627,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 2,
+          "edge_pair_count_line_2": 4,
+          "intersection_nearly_parallel": 5,
+          "intersection_outside_search": 23,
+          "line_fit_no_consensus_line_1": 2,
+          "line_fit_no_consensus_line_2": 3,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 5,
+          "line_fit_width_line_2": 9
+        },
+        "missing_by_stage": {
+          "accept": 23,
+          "edge": 6,
+          "intersection": 5,
+          "line": 20
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 64,
+        "missing_fraction": 0.7272727272727273,
+        "median_error_px512": 0.16263084068588476,
+        "p95_error_px512": 6.382335091026616,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 3,
+          "edge_pair_count_line_2": 2,
+          "intersection_nearly_parallel": 6,
+          "intersection_outside_search": 33,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_no_consensus_line_2": 3,
+          "line_fit_support_span_line_2": 10,
+          "line_fit_width_line_2": 6
+        },
+        "missing_by_stage": {
+          "accept": 33,
+          "edge": 5,
+          "intersection": 6,
+          "line": 20
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.1768939030288756,
+        "p95_error_px512": 0.42852469179837127,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": -3,
+      "dy_px512": 3,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 65,
+        "missing_fraction": 0.7386363636363636,
+        "median_error_px512": 0.1720086450480727,
+        "p95_error_px512": 4.587044313170427,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 5,
+          "edge_pair_count_line_2": 4,
+          "intersection_nearly_parallel": 7,
+          "intersection_outside_search": 32,
+          "line_fit_no_consensus_line_1": 4,
+          "line_fit_no_consensus_line_2": 2,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 5,
+          "line_fit_width_line_1": 2,
+          "line_fit_width_line_2": 3
+        },
+        "missing_by_stage": {
+          "accept": 32,
+          "edge": 9,
+          "intersection": 7,
+          "line": 17
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 59,
+        "missing_fraction": 0.6704545454545454,
+        "median_error_px512": 0.2876582428235197,
+        "p95_error_px512": 6.74827015454372,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 3,
+          "edge_pair_count_line_2": 3,
+          "intersection_nearly_parallel": 10,
+          "intersection_outside_search": 26,
+          "line_fit_no_consensus_line_2": 3,
+          "line_fit_support_span_line_1": 2,
+          "line_fit_support_span_line_2": 7,
+          "line_fit_width_line_2": 5
+        },
+        "missing_by_stage": {
+          "accept": 26,
+          "edge": 6,
+          "intersection": 10,
+          "line": 17
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 1,
+        "missing_fraction": 0.011363636363636364,
+        "median_error_px512": 0.1835609418278515,
+        "p95_error_px512": 0.41731840070118054,
+        "missing_by_reason": {
+          "intersection_outside_search": 1
+        },
+        "missing_by_stage": {
+          "accept": 1
+        }
+      }
+    },
+    {
+      "dx_px512": -2,
+      "dy_px512": 2,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 43,
+        "missing_fraction": 0.48863636363636365,
+        "median_error_px512": 0.3595592278437865,
+        "p95_error_px512": 4.546386818999179,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 3,
+          "intersection_outside_search": 24,
+          "line_fit_no_consensus_line_1": 4,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 1,
+          "line_fit_width_line_1": 3,
+          "line_fit_width_line_2": 5
+        },
+        "missing_by_stage": {
+          "accept": 24,
+          "edge": 2,
+          "intersection": 3,
+          "line": 14
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 35,
+        "missing_fraction": 0.3977272727272727,
+        "median_error_px512": 0.22757892743747696,
+        "p95_error_px512": 4.7876657265305775,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 7,
+          "intersection_outside_search": 11,
+          "line_fit_no_consensus_line_2": 1,
+          "line_fit_support_span_line_1": 2,
+          "line_fit_support_span_line_2": 3,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 8
+        },
+        "missing_by_stage": {
+          "accept": 11,
+          "edge": 2,
+          "intersection": 7,
+          "line": 15
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.10246868566921716,
+        "p95_error_px512": 0.2516671993483572,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": -1,
+      "dy_px512": 1,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 27,
+        "missing_fraction": 0.3068181818181818,
+        "median_error_px512": 0.20354826586776742,
+        "p95_error_px512": 3.1870369049818787,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 2,
+          "intersection_outside_search": 14,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 4,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 3
+        },
+        "missing_by_stage": {
+          "accept": 14,
+          "edge": 1,
+          "intersection": 2,
+          "line": 10
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 22,
+        "missing_fraction": 0.25,
+        "median_error_px512": 0.5231193938056093,
+        "p95_error_px512": 4.380055110488926,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 1,
+          "intersection_nearly_parallel": 6,
+          "intersection_outside_search": 5,
+          "line_fit_no_consensus_line_2": 1,
+          "line_fit_support_span_line_2": 3,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 4
+        },
+        "missing_by_stage": {
+          "accept": 5,
+          "edge": 2,
+          "intersection": 6,
+          "line": 9
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.04896960061369128,
+        "p95_error_px512": 0.10828804344542599,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 1,
+      "dy_px512": -1,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 31,
+        "missing_fraction": 0.3522727272727273,
+        "median_error_px512": 0.12880386113506684,
+        "p95_error_px512": 4.350147277389711,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 2,
+          "intersection_nearly_parallel": 7,
+          "intersection_outside_search": 5,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_no_consensus_line_2": 1,
+          "line_fit_support_span_line_1": 3,
+          "line_fit_support_span_line_2": 4,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 7
+        },
+        "missing_by_stage": {
+          "accept": 5,
+          "edge": 2,
+          "intersection": 7,
+          "line": 17
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 32,
+        "missing_fraction": 0.36363636363636365,
+        "median_error_px512": 0.13970940572407664,
+        "p95_error_px512": 3.135882072740893,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 2,
+          "intersection_nearly_parallel": 8,
+          "intersection_outside_search": 6,
+          "line_fit_no_consensus_line_2": 1,
+          "line_fit_support_span_line_1": 1,
+          "line_fit_support_span_line_2": 3,
+          "line_fit_width_line_1": 3,
+          "line_fit_width_line_2": 8
+        },
+        "missing_by_stage": {
+          "accept": 6,
+          "edge": 2,
+          "intersection": 8,
+          "line": 16
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.04508691876854401,
+        "p95_error_px512": 0.10828825815030987,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 2,
+      "dy_px512": -2,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 49,
+        "missing_fraction": 0.5568181818181818,
+        "median_error_px512": 0.20782550790390292,
+        "p95_error_px512": 3.807986390840264,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 4,
+          "intersection_nearly_parallel": 9,
+          "intersection_outside_search": 8,
+          "line_fit_no_consensus_line_1": 2,
+          "line_fit_no_consensus_line_2": 3,
+          "line_fit_support_span_line_1": 7,
+          "line_fit_support_span_line_2": 3,
+          "line_fit_width_line_1": 3,
+          "line_fit_width_line_2": 10
+        },
+        "missing_by_stage": {
+          "accept": 8,
+          "edge": 4,
+          "intersection": 9,
+          "line": 28
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 36,
+        "missing_fraction": 0.4090909090909091,
+        "median_error_px512": 0.23386470015756827,
+        "p95_error_px512": 3.3779854294442035,
+        "missing_by_reason": {
+          "edge_pair_count_line_2": 2,
+          "intersection_nearly_parallel": 9,
+          "intersection_outside_search": 7,
+          "line_fit_no_consensus_line_2": 2,
+          "line_fit_support_span_line_1": 5,
+          "line_fit_support_span_line_2": 4,
+          "line_fit_width_line_1": 1,
+          "line_fit_width_line_2": 6
+        },
+        "missing_by_stage": {
+          "accept": 7,
+          "edge": 2,
+          "intersection": 9,
+          "line": 18
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 0,
+        "missing_fraction": 0.0,
+        "median_error_px512": 0.0956333079264638,
+        "p95_error_px512": 0.2633221662883126,
+        "missing_by_reason": {},
+        "missing_by_stage": {}
+      }
+    },
+    {
+      "dx_px512": 3,
+      "dy_px512": -3,
+      "legacy_projected_center": {
+        "anchors": 88,
+        "missing": 71,
+        "missing_fraction": 0.8068181818181818,
+        "median_error_px512": 0.3151209770108434,
+        "p95_error_px512": 2.2242424893117785,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 8,
+          "edge_pair_count_line_2": 7,
+          "intersection_nearly_parallel": 9,
+          "intersection_outside_search": 15,
+          "line_fit_no_consensus_line_1": 6,
+          "line_fit_no_consensus_line_2": 4,
+          "line_fit_support_span_line_1": 3,
+          "line_fit_support_span_line_2": 7,
+          "line_fit_width_line_1": 4,
+          "line_fit_width_line_2": 8
+        },
+        "missing_by_stage": {
+          "accept": 15,
+          "edge": 15,
+          "intersection": 9,
+          "line": 32
+        }
+      },
+      "legacy_a0_center": {
+        "anchors": 88,
+        "missing": 66,
+        "missing_fraction": 0.75,
+        "median_error_px512": 0.16274354318467188,
+        "p95_error_px512": 0.5890723164834522,
+        "missing_by_reason": {
+          "edge_pair_count_line_1": 1,
+          "edge_pair_count_line_2": 3,
+          "intersection_nearly_parallel": 11,
+          "intersection_outside_search": 29,
+          "line_fit_no_consensus_line_1": 1,
+          "line_fit_no_consensus_line_2": 5,
+          "line_fit_support_span_line_1": 4,
+          "line_fit_support_span_line_2": 5,
+          "line_fit_width_line_1": 3,
+          "line_fit_width_line_2": 4
+        },
+        "missing_by_stage": {
+          "accept": 29,
+          "edge": 4,
+          "intersection": 11,
+          "line": 22
+        }
+      },
+      "a0_court_stripes_v2": {
+        "anchors": 88,
+        "missing": 1,
+        "missing_fraction": 0.011363636363636364,
+        "median_error_px512": 0.18529310723192532,
+        "p95_error_px512": 0.41644965182319954,
+        "missing_by_reason": {
+          "intersection_outside_search": 1
+        },
+        "missing_by_stage": {
+          "accept": 1
+        }
+      }
+    }
+  ]
+}
