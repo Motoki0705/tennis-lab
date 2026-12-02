@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import pytest
 
-from tests.e2e.agents_ops.test_board import private_output_absent
+from tests.e2e.agents_ops.test_board import private_output_absent, run_board
 from tests.e2e.agents_ops.test_board_doorbell import THREAD, Bells
 from tests.e2e.agents_ops.test_board_doorbell import bells as bells
 from tests.e2e.agents_ops.test_board_messages import board as board
@@ -151,7 +151,10 @@ def test_native_clear_removes_board_name_and_badge_together(
     assert labels.read()["panes"]["w1:p2"] == state["panes"]["w1:p2"]
 
 
-def test_native_clear_holds_old_thread_until_multi_parent_resume(bells: Bells) -> None:
+@pytest.mark.parametrize("resume_mode", ["callback", "clear-only"])
+def test_native_clear_holds_old_thread_until_multi_parent_resume(
+    bells: Bells, resume_mode: str
+) -> None:
     b, w = bells, bells.w
     env, _, calls = b.codex()
     w.migrate_sessions()
@@ -167,13 +170,30 @@ def test_native_clear_holds_old_thread_until_multi_parent_resume(bells: Bells) -
     result = terminal_clear(w.labels, clear, env)
     assert result.returncode == 0, result.stderr
     assert not w.labels.read()["panes"][pane]["tokens"]
-    post = b.post(2)["recipients"][0]
-    assert (post["delivery_state"], post["delivery_reason"]) == (
+    post = b.post(2)
+    recipient = post["recipients"][0]
+    assert (recipient["delivery_state"], recipient["delivery_reason"]) == (
         "held",
         "recipient_unavailable",
     )
     assert b.modules.receivers.bind_receiver(env)["status"] == "held"
     assert not calls.exists()
+
+    if resume_mode == "clear-only":
+        # Legacy TUI does not notify on resume. The recipient can still read
+        # the held post from its session inbox without a native delivery.
+        inbox = run_board(env, "inbox", "--unread")
+        assert inbox.returncode == 0, inbox.stderr
+        (unread,) = json.loads(inbox.stdout)["posts"]
+        assert unread["id"] == post["id"]
+        read = run_board(env, "read", post["id"])
+        assert read.returncode == 0, read.stderr
+        assert json.loads(read.stdout)["post"]["body"] == post["body"]
+        private_output_absent(inbox.stdout + read.stdout, env)
+        assert b.modules.receivers.bind_receiver(env)["status"] == "held"
+        assert not calls.exists()
+        assert w.labels.registry.read_bytes() == registry
+        return
 
     resume = {"version": 1, "event": "resume", "session_id": THREAD}
     tui_env = {
@@ -192,6 +212,26 @@ def test_native_clear_holds_old_thread_until_multi_parent_resume(bells: Bells) -
     assert metadata["tokens"]["tl_issue"] == "#2 #8"
     assert metadata["tokens"]["tl_inbox_label"] == "未読:1"
     assert w.labels.registry.read_bytes() == registry
+
+
+def test_unpatched_codex_uses_normal_display_and_delivery(bells: Bells) -> None:
+    b, w = bells, bells.w
+    env, _, calls = b.codex()
+    env.pop("CODEX_TUI_SESSION_CLEAR_COMMAND", None)
+    w.migrate_sessions()
+    w.share_session(8, 2)
+    w.labels.save_session_summary(f"codex:{THREAD}", "公式版の二件")
+    pane = w.live_parent(2)
+    env["HERDR_PANE_ID"] = pane
+    assert w.labels.run("sync", "--parent", "8", env=env).returncode == 0
+    post = b.post(2)["recipients"][0]
+    assert post["delivery_state"] == "notified"
+    (call,) = [json.loads(line) for line in calls.read_text().splitlines()]
+    assert call["args"][4] == THREAD
+    metadata = w.labels.read()["panes"][pane]
+    assert metadata["display_agent"] == f"{w.assignments[2].name} · 公式版の二件"
+    assert metadata["tokens"]["tl_issue"] == "#2 #8"
+    assert metadata["tokens"]["tl_inbox_label"] == "未読:1"
 
 
 @pytest.mark.parametrize(

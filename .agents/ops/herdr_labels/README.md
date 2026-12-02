@@ -128,7 +128,12 @@ CODEX_TUI_SESSION_CLEAR_COMMAND="$HOME/projects/tennis-lab/.agents/ops/herdr_lab
 callbackは継承したHerdr paneとforeground Codexの子孫関係を検証する。
 `clear` では直前まで同じTUIに結び付いていた会話の配送経路を保留し、表示を解除して、新しい会話の表示先を保存する。
 `resume` では再開した担当の名前・全担当・未読を復元し、確認した経路へ [保留した掲示板通知](../board/README.md#呼び鈴の実経路と受信hook) を配送する。
-再開を通知するにはパッチを更新したTUIで会話を開く。Herdr外のcallbackは `not_configured` を返す。
+Herdr外のcallbackは `not_configured` を返す。
+
+clearだけを通知する旧TUIでは、再開後の入力や通常の `parent register` でも受信経路は保留のままになる。
+保留中の投稿は再開した会話の `tl parent board inbox --unread` で確認し、`tl parent board read <投稿ID>` で読める。
+自動配送を再開するには、resumeを通知するパッチ版で会話を開く。
+callbackの設定がないCodexは、通常の担当操作・表示同期・受信経路を使う。
 
 callbackの非ゼロ終了・起動失敗・10秒のtimeoutはCodex画面にエラーを表示する。
 Python側の直近の失敗理由はprivate stateの`herdr-labels/terminal-clear-error.json`に記録する。
@@ -145,15 +150,18 @@ Codexの別worktreeを`rust-v0.163.0`から作り、パッチを適用する。
 既存のCodex checkoutの変更を上書きしない。Rust toolchainとシステム依存は同版の`docs/install.md`に従う。
 このリリースtagはCargoのworkspace versionとlock内のローカルpackage versionが異なるため、
 パッチにはこの版表記の正規化も含む。外部依存のversion・checksumは変更しない。
+TUIの単体テストでは上流のsnapshotとmock daemonに合わせた開発版の番号を使い、通常ビルドでは `0.163.0` を使う。
 
 ```bash
 # Codexの専用worktree内
 git apply /absolute/path/to/tennis-lab/.agents/ops/herdr_labels/codex-0.163.0-terminal-clear.patch
 cd codex-rs
-RUST_MIN_STACK=8388608 cargo test -p codex-tui --profile dev-small --locked -- --test-threads=2
 cargo build -p codex-cli --profile dev-small --locked
+RUST_MIN_STACK=8388608 cargo test -p codex-tui --profile dev-small --locked -- --test-threads=2
 ```
 
+TUIの統合テストがCLIを起動するため、先にCLIをビルドする。
+入力欄の単体テストは実行環境によらず既定のショートカット表示を使い、WSLの表示は専用テストで検証する。
 TUIテストはclear成功・失敗、通知失敗、new/compactでの表示保持、clearとresumeのpayloadを検証する。
 実機では共通daemonへ接続した使い捨ての会話で、次の入力前の解除と再開時の復元を確認する。
 

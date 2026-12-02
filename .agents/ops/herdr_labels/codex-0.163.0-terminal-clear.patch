@@ -1553,11 +1553,53 @@ index 40c30df923..5c6dac5677 100644
              feature_write_lock: Arc::default(),
              config_notification_test_generation: 0,
              config_notification_test_pending: None,
+diff --git a/codex-rs/tui/src/app/tests/safety_buffering.rs b/codex-rs/tui/src/app/tests/safety_buffering.rs
+index 71a8f2b5bb..6a058246eb 100644
+--- a/codex-rs/tui/src/app/tests/safety_buffering.rs
++++ b/codex-rs/tui/src/app/tests/safety_buffering.rs
+@@ -401,7 +401,7 @@ stream_max_retries = 0
+         None
+     );
+
+-    insta::assert_snapshot!(app.chat_widget.composer_text_with_pending(), @"");
++    assert_eq!(app.chat_widget.composer_text_with_pending(), "");
+     assert!(
+         std::iter::from_fn(|| app_event_rx.try_recv().ok())
+             .all(|event| !matches!(event, AppEvent::CodexOp(AppCommand::UserTurn { .. })))
 diff --git a/codex-rs/tui/src/app/tests/session_lifecycle_requests.rs b/codex-rs/tui/src/app/tests/session_lifecycle_requests.rs
-index 062efa383d..7e23671d4f 100644
+index 062efa383d..1ca39360c1 100644
 --- a/codex-rs/tui/src/app/tests/session_lifecycle_requests.rs
 +++ b/codex-rs/tui/src/app/tests/session_lifecycle_requests.rs
-@@ -4960,8 +4960,12 @@ fn session_lifecycle_avoids_redundant_subagent_metadata_reads() -> Result<()> {
+@@ -300,6 +300,16 @@ async fn complete_managed_worktree_creation(
+ #[tokio::test]
+ async fn same_thread_retry_keeps_subscription_and_restores_draft() -> Result<()> {
+     let (mut app, codex_home) = make_history_test_app().await?;
++    #[cfg(unix)]
++    let payload_path = {
++        use std::os::unix::fs::PermissionsExt;
++
++        let command = codex_home.path().join("terminal-callback");
++        std::fs::write(&command, "#!/bin/sh\ncat > \"$0.payload\"\n")?;
++        std::fs::set_permissions(&command, std::fs::Permissions::from_mode(0o700))?;
++        app.terminal_session_clear.command = Some(command);
++        codex_home.path().join("terminal-callback.payload")
++    };
+     let thread_id = ThreadId::from_string(
+         &create_fake_rollout(
+             codex_home.path(),
+@@ -353,6 +363,11 @@ async fn same_thread_retry_keeps_subscription_and_restores_draft() -> Result<()>
+     assert_eq!(recorded_params(&requests, "thread/resume").len(), 1);
+     assert!(recorded_params(&requests, "thread/unsubscribe").is_empty());
+     assert!(!app.chat_widget.is_external_writer_view());
++    #[cfg(unix)]
++    assert_eq!(
++        serde_json::from_slice::<serde_json::Value>(&std::fs::read(payload_path)?)?,
++        serde_json::json!({"version": 1, "event": "resume", "session_id": thread_id.to_string()}),
++    );
+     assert_eq!(
+         app.chat_widget.composer_text_with_pending(),
+         "Retained draft"
+@@ -4960,8 +4975,12 @@ fn session_lifecycle_avoids_redundant_subagent_metadata_reads() -> Result<()> {
  
  #[path = "new_session_tests.rs"]
  mod new_session_tests;
@@ -1727,6 +1769,26 @@ index 0000000000..d2318ee493
 +    proxy.await??;
 +    Ok(())
 +}
+diff --git a/codex-rs/tui/src/bottom_pane/chat_composer/footer_state.rs b/codex-rs/tui/src/bottom_pane/chat_composer/footer_state.rs
+index bcc92a3ed5..14280184cd 100644
+--- a/codex-rs/tui/src/bottom_pane/chat_composer/footer_state.rs
++++ b/codex-rs/tui/src/bottom_pane/chat_composer/footer_state.rs
+@@ -87,11 +87,13 @@ impl super::ChatComposer {
+     pub(super) fn footer_props(&self) -> FooterProps {
+         let mode = self.footer_mode();
+         let is_wsl = {
+-            #[cfg(target_os = "linux")]
++            #[cfg(all(target_os = "linux", not(test)))]
+             {
+                 mode == FooterMode::ShortcutOverlay && crate::clipboard_paste::is_probably_wsl()
+             }
+-            #[cfg(not(target_os = "linux"))]
++            // The composer snapshots use the default shortcut. The WSL shortcut
++            // is covered separately in the shortcut overlay tests.
++            #[cfg(any(not(target_os = "linux"), test))]
+             {
+                 false
+             }
 diff --git a/codex-rs/tui/src/lib.rs b/codex-rs/tui/src/lib.rs
 index a3fb5447b0..45fcf9f623 100644
 --- a/codex-rs/tui/src/lib.rs
@@ -1927,6 +1989,39 @@ index 0000000..7b32f49
 +        Ok(())
 +    }
 +}
+diff --git a/codex-rs/tui/src/update_prompt.rs b/codex-rs/tui/src/update_prompt.rs
+index 30e948da89..56542b1186 100644
+--- a/codex-rs/tui/src/update_prompt.rs
++++ b/codex-rs/tui/src/update_prompt.rs
+@@ -21,6 +21,7 @@ use crate::tui::TuiEvent;
+ use crate::update_action::UpdateAction;
+ #[cfg(not(debug_assertions))]
+ use crate::updates;
++use crate::version::CODEX_CLI_VERSION;
+ #[cfg(not(debug_assertions))]
+ use color_eyre::Result;
+ use crossterm::event::KeyCode;
+@@ -126,7 +127,7 @@ impl UpdatePromptScreen {
+         Self {
+             request_frame,
+             latest_version,
+-            current_version: env!("CARGO_PKG_VERSION").to_string(),
++            current_version: CODEX_CLI_VERSION.to_string(),
+             update_action,
+             highlighted: UpdateSelection::UpdateNow,
+             selection: None,
+diff --git a/codex-rs/tui/src/version.rs b/codex-rs/tui/src/version.rs
+index 8c8d108dc6..ace238a002 100644
+--- a/codex-rs/tui/src/version.rs
++++ b/codex-rs/tui/src/version.rs
+@@ -1,2 +1,7 @@
+ /// The current Codex CLI version as embedded at compile time.
++#[cfg(not(test))]
+ pub const CODEX_CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
++
++// Upstream snapshots and mock daemons in TUI unit tests use the development version.
++#[cfg(test)]
++pub const CODEX_CLI_VERSION: &str = "0.0.0";
 diff --git a/docs/terminal-session-clear.md b/docs/terminal-session-clear.md
 new file mode 100644
 index 0000000..61421fd
