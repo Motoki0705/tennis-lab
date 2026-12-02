@@ -155,12 +155,15 @@ def main() -> None:
     parser.add_argument("--collection-manifest-sha256", required=True)
     parser.add_argument("--hub-cache", type=Path)
     parser.add_argument("--baseline-pins", type=Path)
+    parser.add_argument("--exclude-unreviewed-batches", action="store_true")
     parser.add_argument("--parallel", type=int, default=3)
     parser.add_argument("--focused-review", type=int, metavar="RESERVED_OUTPUT_TOKENS")
     parser.add_argument(
         "--retry", action="store_true", help="retry failed workers with a new receipt"
     )
     args = parser.parse_args()
+    if args.exclude_unreviewed_batches and args.phase != "release":
+        parser.error("--exclude-unreviewed-batches applies to the release phase")
     if args.focused_review is not None and args.phase != "remaining":
         parser.error("--focused-review applies to the remaining phase")
     os.umask(0o077)
@@ -243,6 +246,7 @@ def main() -> None:
                     evaluation,
                     collection_coverage=coverage,
                     collection_selection=collection.selection,
+                    allow_missing_reviews=args.exclude_unreviewed_batches,
                 ),
                 sort_keys=True,
             )

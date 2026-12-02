@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from hashlib import sha256
 from typing import Any
 
 import pytest
@@ -21,7 +22,12 @@ from src.tasks.event_vlm.domain_corpus.curation_records import (
     Sentence,
     SentenceCheck,
 )
-from src.tasks.event_vlm.domain_corpus.curation_release import apply_review
+from src.tasks.event_vlm.domain_corpus.curation_release import (
+    ApprovedMaterial,
+    ReviewedSentence,
+    apply_review,
+    select_initial_lessons,
+)
 from src.tasks.event_vlm.domain_corpus.curation_scope import inventory_scope_failure
 from src.tasks.event_vlm.domain_corpus.retention import retention_counts
 from src.tasks.event_vlm.domain_corpus.schemas import (
@@ -40,6 +46,81 @@ from src.tasks.event_vlm.domain_corpus.source_inventory import (
 )
 
 _CITE = Citation(source_id="guide", locator="section:2")
+
+
+def _reviewed_lesson(
+    family: str, count: int, *, contrast: int | None = None
+) -> ApprovedMaterial:
+    lesson = Lesson(
+        id=f"lesson-{family}",
+        kind="chapter",
+        language="en",
+        anchor_id=family,
+        sentences=tuple(
+            Sentence(text=f"{family} example {number}.")
+            for number in range(1, count + 1)
+        ),
+    )
+    item = KnowledgeItem(
+        id=family,
+        sport="tennis",
+        language="en",
+        rule_version=None,
+        topic_path=("technique", "contact", "observation"),
+        definition="Contact observations.",
+        citations=(_CITE,),
+    )
+    return ApprovedMaterial(
+        lesson.id,
+        "Original draft render.",
+        item,
+        ("guide",),
+        item.topic_path,
+        (family,),
+        (),
+        lesson_format="chapter",
+        draft_lesson=lesson,
+        reviewed_sentences=tuple(
+            ReviewedSentence(
+                number,
+                sha256(sentence.text.encode()).hexdigest(),
+                (_CITE,),
+                (family,),
+                (),
+                changed_fact="fact-difference" if number == contrast else None,
+                parent_source_ids=("guide",),
+            )
+            for number, sentence in enumerate(lesson.sentences, 1)
+        ),
+    )
+
+
+def test_initial_synthetic_prefers_a_contrast_and_caps_each_parent_family() -> None:
+    exclusions: list[dict[str, Any]] = []
+    (chosen,) = select_initial_lessons(
+        (_reviewed_lesson("volley", 5, contrast=5),), exclusions
+    )
+    assert [example.number for example in chosen.reviewed_sentences] == [1, 2, 5]
+    assert chosen.text == "volley example 1.\n\nvolley example 2.\n\nvolley example 5."
+    assert {(e["sentence"], e["reason"]) for e in exclusions} == {
+        (3, "synthetic_parent_example_limit"),
+        (4, "synthetic_parent_example_limit"),
+    }
+
+
+def test_initial_synthetic_stops_at_thirty_verified_parent_families() -> None:
+    exclusions: list[dict[str, Any]] = []
+    candidates = [_reviewed_lesson(f"family-{key:02d}", 1) for key in range(31)]
+    chosen = select_initial_lessons(candidates, exclusions)
+    assert [entry.id for entry in chosen] == [entry.id for entry in candidates[:30]]
+    assert exclusions == [
+        {
+            "layer": "synthetic",
+            "lesson_id": "lesson-family-30",
+            "sentence": 1,
+            "reason": "synthetic_parent_family_limit",
+        }
+    ]
 
 
 def _section(

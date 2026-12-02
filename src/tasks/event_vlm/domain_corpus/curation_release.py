@@ -49,6 +49,7 @@ from .schemas import (
     KnowledgeItem,
     SourceAssignment,
     SourceRecord,
+    TrainingRow,
     TrainingRowV1,
 )
 from .source_inventory import (
@@ -58,7 +59,7 @@ from .source_inventory import (
     inventory_summary,
 )
 from .store import CorpusStore, exclusive_file, validate_id
-from .training import validate_training_rows, write_shard
+from .training import validate_training_rows, write_shard, write_training_manifest
 
 _TOKENIZER_HASHES = {
     "M1": "365b6935e3b773e160ba07b3f0e31e1a7e048fa3032ee6113aace9f4cbb70843",
@@ -67,6 +68,8 @@ _TOKENIZER_HASHES = {
     "M4": "0997f410c57a1f4e53b09e4be8f4a172d90edd9564368fb0847030937229b9f3",
 }
 _EMAIL = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
+_MAX_INITIAL_FAMILIES = 30
+_MAX_INITIAL_EXAMPLES = 3
 Item = TypeVar("Item")
 Key = TypeVar("Key")
 Check = TypeVar("Check", bound=Finding)
@@ -116,6 +119,7 @@ class ReviewedSentence:
     positive_labels: tuple[str, ...] | None = None
     contrast_labels: tuple[str, ...] = ()
     changed_fact: str | None = None
+    parent_source_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -133,6 +137,7 @@ class ApprovedMaterial:
     excerpt_lines: tuple[int, int] | None = None
     attribution_heading: str | None = None
     positive_labels: tuple[str, ...] | None = None
+    draft_lesson: Lesson | None = None
 
     @property
     def reviewed_citations(self) -> tuple[tuple[int, tuple[Citation, ...]], ...]:
@@ -647,10 +652,11 @@ def apply_review(
                 )
                 continue
             indices.append(number)
-            parents.update(citation.source_id for citation in sentence.citations)
-            parents.update(
+            sentence_parents = {cite.source_id for cite in sentence.citations}
+            sentence_parents.update(
                 c.source_id for item in linked_by_citation for c in item.citations
             )
+            parents.update(sentence_parents)
             ids = tuple(sorted({item.id for item in linked_by_citation}))
             facts = tuple(
                 sorted(
@@ -671,6 +677,7 @@ def apply_review(
                     sentence.positive_labels if source_first else None,
                     sentence.contrast_labels if source_first else (),
                     sentence.changed_fact if source_first else None,
+                    tuple(sorted(sentence_parents)),
                 )
             )
         if indices and anchor is not None:
@@ -686,6 +693,7 @@ def apply_review(
                     tuple(sorted(retained)),
                     lesson_format=lesson.kind,
                     reviewed_sentences=tuple(reviewed_sentences),
+                    draft_lesson=lesson if source_first else None,
                     positive_labels=tuple(
                         sorted(
                             {
@@ -1010,6 +1018,69 @@ def load_reviewed_batch(
     )
 
 
+def _exclude_unreviewed_batch(work: Path, batch: str) -> ReviewedBatch:
+    """Describe a sealed draft whose review could not be started."""
+    batch = validate_id(batch)
+    base = work / "runs" / batch
+    author = load_json(base / "author.json")
+    path = base / validate_id(author["directory"]) / "final.md"
+    packet_path = work / f"packet-{batch}.json"
+    if (
+        file_hash(path) != author["sha256"]
+        or file_hash(packet_path) != author["packet_sha256"]
+        or load_json(path.parent / "result.json")["result"] != "completed"
+    ):
+        raise ValueError(f"could not verify the unreviewed draft: {batch}")
+    draft = read_draft(path)
+    packet = _load_packet(work, packet_path)
+    exclusions = tuple(
+        [
+            {"layer": "knowledge", "item": item_key(item), "reason": "unreviewed"}
+            for item in draft.items
+        ]
+        + [
+            {
+                "layer": "natural",
+                "source_id": key,
+                "locator": locator,
+                "reason": "unreviewed",
+            }
+            for key, source in packet["train_sources"].items()
+            for locator in source["sections"]
+        ]
+        + [
+            {
+                "layer": "natural",
+                "source_id": key,
+                "locator": locator,
+                "reason": "rule_edition_unconfirmed",
+            }
+            for key, source in packet["train_sources"].items()
+            for locator in source["held_rule_locators"]
+        ]
+        + [
+            {
+                "layer": "synthetic",
+                "batch": batch,
+                "lesson_id": lesson.id,
+                "sentence": number,
+                "reason": "unreviewed",
+            }
+            for lesson in draft.lessons
+            for number in range(1, len(lesson.sentences) + 1)
+        ]
+    )
+    return ReviewedBatch(
+        {},
+        (),
+        (),
+        exclusions,
+        sum(len(lesson.sentences) for lesson in draft.lessons),
+        0,
+        {},
+    )
+
+
 def measure_pilot(store: CorpusStore, batches: list[str], hub_cache: Path) -> None:
     work = private_work_dir(store)
     results = [load_reviewed_batch(work, batch) for batch in batches]
@@ -1143,6 +1214,8 @@ def _measure_row(
     assignments: Mapping[str, SourceAssignment],
     knowledge: Mapping[str, KnowledgeItem],
     tokenizers: Mapping[str, BodyTokenizer],
+    *,
+    source_first: bool = False,
 ) -> MeasuredRow:
     parent_ids = _source_ancestors(material.source_ids, sources)
     parents = [sources[key] for key in sorted(parent_ids)]
@@ -1172,7 +1245,7 @@ def _measure_row(
                 }
             )
         )
-    row = TrainingRowV1(
+    row: TrainingRowV1 = TrainingRowV1(
         id=material.id,
         text=material.text,
         source_ids=tuple(sorted(parent_ids)),
@@ -1186,6 +1259,16 @@ def _measure_row(
         content_hash=sha256(material.text.encode()).hexdigest(),
         split="train",
     )
+    if source_first:
+        row = TrainingRow.model_validate(
+            row.model_dump()
+            | {
+                "admission_layer": "synthetic"
+                if material.anchor
+                else "verified_knowledge",
+                "audit_level": "full_gate",
+            }
+        )
     return MeasuredRow(
         row,
         material,
@@ -1275,12 +1358,14 @@ def _write_shard_once(
     filename: str,
     measured: Sequence[MeasuredRow],
     assignments: Mapping[str, SourceAssignment],
+    *,
+    row_schema: type[TrainingRowV1] = TrainingRowV1,
 ) -> Path:
     rows = validate_training_rows(
         (item.row for item in measured),
         store.sources(),
         assignments,
-        row_schema=TrainingRowV1,
+        row_schema=row_schema,
     )
     destination: Path = store.training_dir / filename
     if destination.exists():
@@ -1289,7 +1374,7 @@ def _write_shard_once(
             raise ValueError(f"existing shard differs from reviewed inputs: {filename}")
         return destination
     result: Path = write_shard(
-        store, filename, rows, assignments, row_schema=TrainingRowV1
+        store, filename, rows, assignments, row_schema=row_schema
     )
     return result
 
@@ -1340,6 +1425,7 @@ def _row_provenance(row: MeasuredRow, origin: Mapping[str, str]) -> dict[str, An
                 positive_labels=line.positive_labels,
                 contrast_labels=line.contrast_labels,
                 changed_fact=line.changed_fact,
+                parent_source_ids=line.parent_source_ids,
             )
     return result
 
@@ -1356,19 +1442,119 @@ def _material_citations(material: ApprovedMaterial) -> tuple[Citation, ...]:
     )
 
 
-def _contrast_priority(row: MeasuredRow) -> int:
-    return len(
-        {
-            (
-                sentence.knowledge_ids,
-                sentence.positive_labels,
-                sentence.contrast_labels,
-                sentence.changed_fact,
-            )
-            for sentence in row.material.reviewed_sentences
-            if sentence.changed_fact is not None
-        }
+def select_initial_lessons(
+    candidates: Sequence[ApprovedMaterial], exclusions: list[dict[str, Any]]
+) -> list[ApprovedMaterial]:
+    """Count each standalone reviewed example against every knowledge family it uses."""
+    ordered = sorted(
+        ((row.id, line) for row in candidates for line in row.reviewed_sentences),
+        key=lambda entry: (entry[1].changed_fact is None, entry[0], entry[1].number),
     )
+    counts: Counter[str] = Counter()
+    seen = set()
+    included: dict[str, list[ReviewedSentence]] = defaultdict(list)
+    for row_id, line in ordered:
+        families = set(line.knowledge_ids)
+        if not families or not line.parent_source_ids:
+            raise ValueError(
+                f"reviewed example lacks verified parents: {row_id}/{line.number}"
+            )
+        reason = None
+        if line.text_sha256 in seen:
+            reason = "repeated_reviewed_example"
+        elif len(counts.keys() | families) > _MAX_INITIAL_FAMILIES:
+            reason = "synthetic_parent_family_limit"
+        elif any(counts[key] >= _MAX_INITIAL_EXAMPLES for key in families):
+            reason = "synthetic_parent_example_limit"
+        if reason:
+            exclusions.append(
+                {
+                    "layer": "synthetic",
+                    "lesson_id": row_id,
+                    "sentence": line.number,
+                    "reason": reason,
+                }
+            )
+            continue
+        counts.update(families)
+        seen.add(line.text_sha256)
+        included[row_id].append(line)
+
+    result = []
+    for material in candidates:
+        if material.id not in included:
+            continue
+        lesson = material.draft_lesson
+        if lesson is None:
+            raise ValueError(f"missing reviewed draft for {material.id}")
+        selected = sorted(included[material.id], key=lambda line: line.number)
+        result.append(
+            replace(
+                material,
+                text=_render_lesson(lesson, [line.number for line in selected]),
+                source_ids=tuple(
+                    sorted({key for line in selected for key in line.parent_source_ids})
+                ),
+                knowledge_ids=tuple(
+                    sorted({key for line in selected for key in line.knowledge_ids})
+                ),
+                retained=tuple(
+                    sorted({key for line in selected for key in line.retained})
+                ),
+                reviewed_sentences=tuple(selected),
+                positive_labels=tuple(
+                    sorted(
+                        {
+                            label
+                            for line in selected
+                            for label in line.positive_labels or ()
+                        }
+                    )
+                ),
+            )
+        )
+    return result
+
+
+def _legacy_mixtures(
+    natural: list[MeasuredRow],
+    synthetic: Sequence[MeasuredRow],
+    exclusions: list[dict[str, Any]],
+) -> dict[str, list[MeasuredRow]]:
+    n_groups = {group for row in natural for group in row.groups}
+    same_groups = []
+    for measured in synthetic:
+        if measured.groups <= n_groups:
+            same_groups.append(measured)
+        else:
+            exclusions.append(
+                {
+                    "layer": "synthetic",
+                    "row_id": measured.row.id,
+                    "source_ids": measured.row.source_ids,
+                    "reason": "parent_group_absent_from_natural_release",
+                }
+            )
+    if {item.material.lesson_format for item in same_groups} != {
+        "chapter",
+        "faq",
+        "comparison",
+        "case_study",
+    }:
+        raise ValueError("approved synthetic pool is missing a teaching format")
+    m_originals, m_synthetic = choose_mixture(
+        [(next(iter(item.groups)), item.token_counts["M2"]) for item in natural],
+        [
+            (kind, item.token_counts["M2"])
+            for item in same_groups
+            if (kind := item.material.lesson_format) is not None
+        ],
+    )
+    return {
+        "N": natural,
+        "M": [natural[index] for index in m_originals]
+        + [same_groups[index] for index in m_synthetic],
+    }
 
 
 def publish_release(
@@ -1379,11 +1565,23 @@ def publish_release(
     *,
     collection_coverage: Sequence[dict[str, Any]],
     collection_selection: Mapping[str, Any] | None = None,
+    allow_missing_reviews: bool = False,
 ) -> dict[str, str]:
     work = private_work_dir(store)
     visible = store.registry_dir.parent
     clean_path = visible / "clean-manifest.json"
     clean = load_json(clean_path)
+    source_first = "source_inventory" in load_json(work / "plan.json")
+    if allow_missing_reviews and not source_first:
+        raise ValueError(
+            "releasing with unreviewed exclusions requires a source inventory"
+        )
+    unreviewed_batches = {
+        batch
+        for batch in batches
+        if allow_missing_reviews
+        and not (work / "runs" / validate_id(batch) / "review.json").is_file()
+    }
     documents = {
         source_id: store.load_clean(source_id) for source_id in clean["clean_sources"]
     }
@@ -1400,7 +1598,12 @@ def publish_release(
     ]
     screen = TrainingExclusion(evaluation, HoldoutIndex(holdouts))
     results = {
-        batch: load_reviewed_batch(work, batch, screen=screen) for batch in batches
+        batch: (
+            _exclude_unreviewed_batch(work, batch)
+            if batch in unreviewed_batches
+            else load_reviewed_batch(work, batch, screen=screen)
+        )
+        for batch in batches
     }
     items = _indexed(
         (item for result in results.values() for item in result.items.values()),
@@ -1423,7 +1626,11 @@ def publish_release(
     }
     tokenizers = {model: BodyTokenizer(model, cache) for model in MODEL_SPECS}
     exclusions = [e for result in results.values() for e in result.exclusions]
-    evidence = {key: result.evidence for key, result in results.items()}
+    evidence = {
+        key: result.evidence
+        for key, result in results.items()
+        if key not in unreviewed_batches
+    }
     version = visible.name
     batch_origins = {key: _origin(value, version) for key, value in evidence.items()}
     item_origins = {
@@ -1437,7 +1644,6 @@ def publish_release(
         for material in (*result.natural, *result.synthetic)
     }
     ledger_path = work / "retention-ledger.json"
-    source_first = "source_inventory" in load_json(work / "plan.json")
     ledger = (
         load_json(ledger_path) if source_first else retention_ledger(items.values())
     )
@@ -1453,10 +1659,12 @@ def publish_release(
     ledger_hash = file_hash(ledger_path)
     natural: list[MeasuredRow] = []
     synthetic: list[MeasuredRow] = []
+    lessons = [material for result in results.values() for material in result.synthetic]
+    if source_first:
+        lessons = select_initial_lessons(lessons, exclusions)
     materials = [
-        material
-        for result in results.values()
-        for material in (*result.natural, *result.synthetic)
+        *[material for result in results.values() for material in result.natural],
+        *lessons,
     ]
     if not all(
         evaluation.input_hashes.get(key) == clean["input_hashes"].get(key)
@@ -1497,7 +1705,9 @@ def publish_release(
                 }
             )
             continue
-        row = _measure_row(material, sources, assignments, items, tokenizers)
+        row = _measure_row(
+            material, sources, assignments, items, tokenizers, source_first=source_first
+        )
         hashes.add(normalized_hash)
         (synthetic if material.anchor else natural).append(row)
 
@@ -1506,54 +1716,17 @@ def publish_release(
         eligible = eligible_cell_locators(
             collection_coverage, collection_selection, sources
         )
-        met = {
-            (row["sport"], row["cell"])
-            for row in collection_coverage
-            if row["status"] == "met"
-        }
-        qualifying = {cite for key in met for cite in eligible.get(key, set())}
-        natural.sort(
-            key=lambda row: not (set(_material_citations(row.material)) & qualifying)
-        )
-        synthetic.sort(key=_contrast_priority, reverse=True)
-
-    n_groups = {group for row in natural for group in row.groups}
-    same_groups = []
-    for measured in synthetic:
-        if measured.groups <= n_groups:
-            same_groups.append(measured)
-        else:
-            exclusions.append(
-                {
-                    "layer": "synthetic",
-                    "row_id": measured.row.id,
-                    "source_ids": measured.row.source_ids,
-                    "reason": "parent_group_absent_from_natural_release",
-                }
-            )
     if any(len(item.groups) != 1 for item in natural):
         raise ValueError("one natural excerpt must belong to one source group")
-    if {item.material.lesson_format for item in same_groups} != {
-        "chapter",
-        "faq",
-        "comparison",
-        "case_study",
-    }:
-        raise ValueError("approved synthetic pool is missing a teaching format")
-    formats = [item.material.lesson_format for item in same_groups]
-    m_originals, m_synthetic = choose_mixture(
-        [(next(iter(item.groups)), item.token_counts["M2"]) for item in natural],
-        [
-            (kind, item.token_counts["M2"])
-            for item, kind in zip(same_groups, formats, strict=True)
-            if kind is not None
-        ],
+    if not natural:
+        raise ValueError(
+            "no approved natural excerpts for the verified knowledge shard"
+        )
+    mixtures = (
+        {"N": natural, **({"M": natural + synthetic} if synthetic else {})}
+        if source_first
+        else _legacy_mixtures(natural, synthetic, exclusions)
     )
-    mixtures = {
-        "N": natural,
-        "M": [natural[index] for index in m_originals]
-        + [same_groups[index] for index in m_synthetic],
-    }
     verified_ids = tuple(sorted(scoped_items))
     inputs = {
         **clean["input_hashes"],
@@ -1639,13 +1812,54 @@ def publish_release(
         )
         placed[knowledge_path.name] = file_hash(knowledge_path)
 
+        layer_paths: list[Path] = []
+        if source_first:
+            for filename, rows in (
+                ("n-train.jsonl", natural),
+                ("synthetic-train.jsonl", synthetic),
+            ):
+                if rows:
+                    layer_paths.append(
+                        _write_shard_once(
+                            store,
+                            filename,
+                            sorted(rows, key=lambda item: item.row.id),
+                            assignments,
+                            row_schema=TrainingRow,
+                        )
+                    )
+            admission = write_training_manifest(
+                store,
+                (path.name for path in layer_paths),
+                assignments,
+                {
+                    "retention-ledger": ledger_hash,
+                    "knowledge-manifest": placed[knowledge_path.name],
+                    "exclusions": file_hash(work / "exclusions.json"),
+                    **{
+                        f"review-{batch}": entry["review_sha256"]
+                        for batch, entry in evidence.items()
+                    },
+                },
+            )
+            placed[admission.name] = file_hash(admission)
+
+        natural_groups = {group for row in natural for group in row.groups}
         for name, rows in mixtures.items():
             rows.sort(key=lambda item: item.row.id)
-            if {group for row in rows for group in row.groups} != n_groups:
-                raise ValueError(f"{name} does not retain the same train source groups")
-            shard = _write_shard_once(
-                store, f"{name.lower()}-train.jsonl", rows, assignments
-            )
+            if source_first:
+                paths = layer_paths if name == "M" else layer_paths[:1]
+                shard_ref = {"shards": {path.name: file_hash(path) for path in paths}}
+            else:
+                if {group for row in rows for group in row.groups} != natural_groups:
+                    raise ValueError(
+                        f"{name} does not retain the same train source groups"
+                    )
+                shard = _write_shard_once(
+                    store, f"{name.lower()}-train.jsonl", rows, assignments
+                )
+                paths = [shard]
+                shard_ref = {"shard": {"name": shard.name, "sha256": file_hash(shard)}}
             meta = visible / f"{name.lower()}-manifest.json"
             totals = _totals(rows)
             source_totals = {
@@ -1674,13 +1888,15 @@ def publish_release(
             publish_json(
                 meta,
                 {
-                    "schema_version": "domain_corpus.mixture.v1",
+                    "schema_version": "domain_corpus.mixture.v2"
+                    if source_first
+                    else "domain_corpus.mixture.v1",
                     "version": version,
                     "mixture": name,
                     "split": "train",
                     "input_hashes": inputs
                     | {knowledge_path.name: placed[knowledge_path.name]},
-                    "shard": {"name": shard.name, "sha256": file_hash(shard)},
+                    **shard_ref,
                     "tokenizers": {
                         key: value.evidence for key, value in tokenizers.items()
                     },
@@ -1700,15 +1916,19 @@ def publish_release(
                     "row_provenance": provenance,
                 },
             )
-            if recompute_retention(ledger_path, shard, meta) != retention:
+            if recompute_retention(ledger_path, paths, meta) != retention:
                 raise ValueError(f"saved retention disagrees with the {name} release")
             placed[meta.name] = file_hash(meta)
 
-        training = visible / "training-manifest.json"
+        training = visible / (
+            "release-manifest.json" if source_first else "training-manifest.json"
+        )
         publish_json(
             training,
             {
-                "schema_version": "domain_corpus.training.v1",
+                "schema_version": "domain_corpus.release.v2"
+                if source_first
+                else "domain_corpus.training.v1",
                 "version": version,
                 "input_version": clean["input_version"],
                 "input_hashes": inputs,
@@ -1737,12 +1957,32 @@ def publish_release(
                                 )
                                 for layer in ("knowledge", "natural", "synthetic")
                             },
+                            "unreviewed_batches": sorted(unreviewed_batches),
                         }
                         if source_first
                         else {}
                     ),
                 },
-                "same_train_source_groups": sorted(n_groups),
+                **(
+                    {
+                        "source_groups_by_mixture": {
+                            name: sorted(
+                                {group for row in rows for group in row.groups}
+                            )
+                            for name, rows in mixtures.items()
+                        },
+                        "synthetic_family_examples": dict(
+                            Counter(
+                                knowledge_id
+                                for row in synthetic
+                                for line in row.material.reviewed_sentences
+                                for knowledge_id in line.knowledge_ids
+                            )
+                        ),
+                    }
+                    if source_first
+                    else {"same_train_source_groups": sorted(natural_groups)}
+                ),
                 "evaluation_gate": {
                     "release_texts_screened": len(materials),
                     "row_matches": blocked_rows,

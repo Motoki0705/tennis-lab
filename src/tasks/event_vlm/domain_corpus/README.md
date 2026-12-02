@@ -90,7 +90,11 @@ releaseは自然文の抜粋と合成の各文を引用節に結び、審査が 
 
 残りの全件審査の予約が上限に収まらない場合は、`remaining --focused-review <出力tokenの見積予約> --parallel 1` で未審査バッチを再開できる。固定台帳に照合できる抜粋候補を示し、全章節と、判別に寄与する知識・教材の一部を審査する。確認対象から外れた知識・文は `unreviewed` で除外する。予約前と終了後に計画の共通上限を照合する。
 
-N版は原文由来のみ。M版はN版の全原資料グループを維持し、Qwen3.5-4B本文tokenで自然文80%・合成20%になる章節のうち、本文tokenが最大の組を選ぶ。同じ長さの構成を選べる場合は、出典セルに寄与する原文と、比較で観測条件を変えた合成教材を優先する。shardのSHA-256、採用行・文の出典、保持した条件・例外のID、4 tokenizerの本文token数と知識密度をmanifestに記録する。台帳を固定した版では、保存したmanifestとshardのSHA-256を照合して保持率を再計算できる。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
+棚卸しを使う新版は `TrainingRow` と `domain_corpus.training.v2` を使う。Nは全ゲートを通った自然抜粋のshardを参照し、Mは同じ自然shardと合成shardを参照する。合成の各文を独立した例とし、親の知識IDごとに数える。複数の知識IDを結ぶ例は各親系列で1件。初回は30系列まで、各系列は3例まで受け入れ、観測条件を変えた対比例を優先する。4 tokenizerで計数した合成比率は実測値を記録する。 [用途別の受入](DESIGN.md#用途別の受入)
+
+`release-manifest.json` は層別受入の `training-manifest.json` と各版のmanifestをSHA-256で結ぶ。N・Mのmanifestにはshard、採用行・文の出典、保持した条件・例外のID、知識密度を記録する。台帳と参照する全shardを照合して保持率を再計算できる。費用上限で未審査のバッチが残った場合は、`release --exclude-unreviewed-batches` で該当草稿を `unreviewed` として除外する。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
+
+初版の固定計画を再生する場合は `TrainingRowV1` と `domain_corpus.mixture.v1` を使い、当時の80対20の構成を再現する。
 
 ## Codex実行の費用記録
 

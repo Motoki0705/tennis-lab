@@ -13,7 +13,7 @@ from .curation_jobs import private_work_dir, publish_json, read_draft, run_batch
 from .curation_records import Lesson, RetentionReview, read_worker_output
 from .evaluation_exclusion import file_hash
 from .retention import FACT_FIELDS
-from .schemas import Citation, TrainingRow
+from .schemas import Citation, TrainingRowV1
 from .source_inventory import contains
 from .store import CorpusStore, validate_id
 
@@ -46,7 +46,7 @@ def _lessons(root: Path, history: Mapping[str, Any]) -> dict[str, dict[str, Less
 
 
 def _natural_facts(
-    row: TrainingRow,
+    row: TrainingRowV1,
     trace: Mapping[str, Any],
     store: CorpusStore,
     ledger: Mapping[str, Any],
@@ -79,7 +79,7 @@ def _natural_facts(
 
 
 def _sentence_inputs(
-    row: TrainingRow,
+    row: TrainingRowV1,
     lines: Sequence[dict[str, Any]],
     lessons: Mapping[str, Mapping[str, Lesson]],
     ledger: Mapping[str, Any],
@@ -156,7 +156,7 @@ def measure_baseline_retention(
             raise ValueError(f"baseline {name} shard does not match its manifest")
         kept[name] = set()
         for data in read_jsonl(shard):
-            row = TrainingRow.model_validate(data)
+            row = TrainingRowV1.model_validate(data)
             trace = manifest["row_provenance"][row.id]
             if (
                 row.quality_status != "approved"
