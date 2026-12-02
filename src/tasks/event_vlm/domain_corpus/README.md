@@ -85,6 +85,14 @@ review_input=(--version "$CORPUS_VERSION" --pins "$MANIFEST_PINS" --round-dir "$
 
 固定標本の正確性は、各版で存続する同じ主張のうち、根拠が支持し、必要条件・例外を保持したケースを数える。分母には欠落と未確認も含む。収集時に充足したセルと、採用本文の出典リンクが必要な原資料数に達したセルをそれぞれ示す。出典リンクによる集計は、本文にセルの定義・観測・対比が揃うかを確認するための上限として使う。
 
+### Rubric v2 での再採点と版比較
+
+`--rubric-lock` と `--rubric-lock-sha256` を `judge`、`collect`、`report`、`compare` の前に指定する。lockは判定文面、セル基準表、DESIGN.mdを固定する。判定役には同一の基準表と一次資料を渡す。v2の各判定には少数クラスへの寄与と、適用外・未確認の評点の理由を記録する。v2の `judge` には `--token-limits <総入力> <cache除外入力> <出力>` も渡す。固定の存続ケースが12件に満たない場合は追加標本から試行を補い、削除された固定ケースは正確性の分母に残る。
+
+同一版の再採点は、既存の `samples.json`、`case-packets.json`、`fixed-anchors.json`、`release-metrics.json` を同じ版の別の所有者専用ディレクトリに複製する。元の標本SHA-256で `judge`、`collect`、`report` を実行し、一次資料で裁定する。`compare --kind rubric --snapshot "$SNAPSHOT" --report-sha256 "$REPORT_SHA" --baseline-report "$V1_REPORT" --baseline-sha256 "$V1_REPORT_SHA"` で同一標本の判定と評点を比較する。
+
+改修版では5 manifestの固定値を変更し、`measure` と `sample --fixed-from "$BASELINE_SAMPLES" --fixed-from-sha256 "$BASELINE_SAMPLE_SHA" --seed "$REVISION_SEED"` を実行する。存続または変更した固定ケースを出典箇所と主張で照合し、改修後に別の24件を層化抽出する。rubric v2で採点・裁定し、`compare --kind revision` に旧版のv2レポートと両レポートのSHA-256を渡す。集計はrubric・固定標本・tokenizerの一致と追加標本の非重複を確認し、固定の正確性の変化、必須ゲートの回帰、重大欠陥、coverage、密度、冗長性、合成評点を記録する。個別裁定では新規標本に同じ種類の欠陥が残っていないかも確認する。
+
 ## Codex実行の費用記録
 
 収集・整備・監査の各工程で、成功・失敗を含む[共通ランナーの `result.json`](../../../../.agents/ops/lib/README.md) を全件集める。`load_codex_run_cost(path)` で読み、`summarize_codex_cost(runs, verified_knowledge_ids)` のJSONを版の工程別メタデータに保存する。

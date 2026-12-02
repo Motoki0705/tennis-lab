@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
@@ -14,9 +15,15 @@ from src.tasks.event_vlm.domain_corpus.curation_jobs import check_token_budget
 from src.tasks.event_vlm.domain_corpus.review_judges import (
     AXES,
     GATES,
+    RUBRIC,
+    RUBRIC_V2,
     Vote,
+    _prepare_batch,
     agreement,
     judge_cost,
+    load_rubric,
+    planned_batches,
+    rubric_pins,
 )
 from src.tasks.event_vlm.domain_corpus.review_release import (
     MANIFESTS,
@@ -30,6 +37,7 @@ from src.tasks.event_vlm.domain_corpus.review_results import (
     _accuracy,
     _filter_errors,
     _inventory,
+    compare_reviews,
 )
 from src.tasks.event_vlm.domain_corpus.review_samples import Claim, align_fixed, pick
 from src.tasks.event_vlm.domain_corpus.schemas import Citation
@@ -199,6 +207,144 @@ def test_paired_agreement_keeps_unverified_distinct_from_passing() -> None:
     }
     assert compare["any_gate_disagreements"] == 1
     assert compare["score_agreement"]["temporal_sequence"]["numerator"] == 1
+
+
+def test_pinned_v2_cell_reference_is_shared_without_prior_scores(
+    tmp_path: Path,
+) -> None:
+    project = Path(__file__).resolve().parents[5]
+    lock = project / "knowledge/runs/run-i3149-domain-corpus-review/rubric-v2-lock.json"
+    expected = sha256(lock.read_bytes()).hexdigest()
+    rubric = load_rubric(project, lock, expected)
+    ref = json.loads(rubric.files["CELL_REFERENCE.json"])
+    cells = {(row["sport"], row["cell"]): row for row in ref["cells"]}
+    assert cells["tennis", "bounce"]["source_floor_met"] == {"N": False, "M": False}
+    assert cells["soft_tennis", "volley_center"]["source_floor_met"] == {
+        "N": True,
+        "M": True,
+    }
+    evidence = {
+        "cases": {"claim": {"citations": [{"source_id": "rules"}]}},
+        "primary_source_sections": {"rules": {"section": "example"}},
+        "evaluation_reference": {},
+        "old_ballots": {"claim": "withheld"},
+    }
+    batch = _prepare_batch(tmp_path, "pilot", ["claim"], evidence, rubric)
+    assert rubric_pins(batch, rubric) == rubric.pins
+    assert "old_ballots" not in json.loads((batch / "packet.json").read_text())
+    with pytest.raises(ValueError, match="require their pinned rubric lock"):
+        rubric_pins(batch)
+    (batch / "CELL_REFERENCE.json").write_text("{}")
+    with pytest.raises(ValueError, match="does not match its lock"):
+        rubric_pins(batch, rubric)
+
+
+def test_v2_requires_reasons_for_rare_and_exceptional_scores() -> None:
+    vote = _vote("case")
+    vote["scores"]["abstention"] = "unverified"
+    vote["scores"]["temporal_sequence"] = "not_applicable"
+    vote["score_reasons"] = {"rare_cell_contribution": "No target cell."}
+    with pytest.raises(ValueError, match="score reasons"):
+        Vote.model_validate(vote).check_score_reasons()
+    vote["score_reasons"].update(
+        {
+            "abstention": "The cited example is unavailable.",
+            "temporal_sequence": "A glossary entry has no sequence to distinguish.",
+        }
+    )
+    Vote.model_validate(vote).check_score_reasons()
+
+
+def test_fresh_cases_still_get_judged_when_fixed_cases_are_missing() -> None:
+    fresh = [f"fresh-{i}" for i in range(24)]
+    groups = planned_batches(
+        {"pilot": [], "fixed": [], "fresh": [{"id": k} for k in fresh]}
+    )
+    assert groups == {"pilot": fresh[:12], "batch-01": fresh[12:]}
+
+
+def _comparison_report(version: str, *, before: bool) -> dict[str, Any]:
+    scores = {
+        "lost": "fail" if before else "missing",
+        "kept": "pass" if before else "fail",
+    }
+    known_gates = dict.fromkeys(GATES, "pass")
+    outcomes = {
+        "kept": {
+            "gates": {**known_gates, "source_support": "pass" if before else "fail"}
+        }
+    }
+    mixture = {
+        "total": {"D_m": {}},
+        "required_cells": {
+            "cells": [
+                {
+                    "sport": "tennis",
+                    "cell": "bounce",
+                    "training_linked_source_floor": not before,
+                }
+            ],
+            "training_linked_source_floor": {},
+        },
+        "redundancy": {},
+        "recorded_retention": {},
+    }
+    return {
+        "release": {
+            "tokenizer": {"repo_id": "Qwen/Qwen3.5-4B"},
+            "manifest_sha256": {"training": version},
+            "mixtures": {"N": mixture, "M": mixture},
+        },
+        "audit": {
+            "version": version,
+            "rubric": RUBRIC_V2,
+            "rubric_sha256": {"RUBRIC.md": "pinned"},
+            "samples_sha256": version,
+            "fixed_anchors_sha256": "anchors",
+            "fresh_case_ids": [f"{version}-{i}" for i in range(24)],
+            "fixed_accuracy": dict.fromkeys(
+                ("union", "N", "M"),
+                {
+                    "numerator": int(before),
+                    "denominator": 2,
+                    "cases": scores,
+                },
+            ),
+            "agreement": {},
+            "gates_admitted": {},
+            "synthetic_scores": {},
+            "unadjudicated_cases": [],
+            "case_outcomes": outcomes,
+            "critical_admitted_cases": {"lost": {}} if before else {"kept": {}},
+        },
+    }
+
+
+def test_revision_comparison_keeps_deleted_critical_and_gate_regressions() -> None:
+    before = _comparison_report("old", before=True)
+    after = _comparison_report("new", before=False)
+    delta = compare_reviews(before, after, kind="revision")
+    assert delta["fixed_accuracy"]["union"]["transitions"] == {
+        "fail:missing": 1,
+        "pass:fail": 1,
+    }
+    assert delta["critical_admitted"]["unresolved_or_unpaired_prior_cases"] == ["lost"]
+    assert delta["critical_admitted"]["verified_fixed_without_critical"] == []
+    assert delta["fixed_gate_regressions"] == {"kept": {"source_support": "fail"}}
+    assert delta["mixtures"]["N"]["newly_met_cells"] == [("tennis", "bounce")]
+    after["audit"]["fresh_case_ids"][0] = before["audit"]["fresh_case_ids"][0]
+    with pytest.raises(ValueError, match="disjoint fresh cases"):
+        compare_reviews(before, after, kind="revision")
+
+
+def test_rubric_comparison_requires_the_same_original_sample() -> None:
+    before = _comparison_report("old", before=True)
+    after = _comparison_report("old", before=False)
+    before["audit"]["rubric"] = RUBRIC
+    assert compare_reviews(before, after, kind="rubric")["kind"] == "rubric"
+    after["audit"]["samples_sha256"] = "other sample"
+    with pytest.raises(ValueError, match="same v1 sample"):
+        compare_reviews(before, after, kind="rubric")
 
 
 def test_rule_coverage_does_not_inherit_qualification_from_same_group() -> None:

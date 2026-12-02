@@ -8,7 +8,12 @@ from pathlib import Path
 from src.tasks.event_vlm.domain_corpus.curation_jobs import publish_json
 from src.tasks.event_vlm.domain_corpus.curation_release import BodyTokenizer
 from src.tasks.event_vlm.domain_corpus.evaluation_exclusion import file_hash
-from src.tasks.event_vlm.domain_corpus.review_judges import run_judges
+from src.tasks.event_vlm.domain_corpus.review_judges import (
+    LIMITS,
+    RUBRIC,
+    load_rubric,
+    run_judges,
+)
 from src.tasks.event_vlm.domain_corpus.review_release import (
     checked_json,
     load_release,
@@ -16,6 +21,7 @@ from src.tasks.event_vlm.domain_corpus.review_release import (
 )
 from src.tasks.event_vlm.domain_corpus.review_results import (
     collect_votes,
+    compare_reviews,
     load_adjudication,
     summarize_review,
 )
@@ -32,6 +38,8 @@ def main() -> None:
     parser.add_argument("--version", required=True)
     parser.add_argument("--pins", type=Path, required=True)
     parser.add_argument("--round-dir", required=True)
+    parser.add_argument("--rubric-lock", type=Path)
+    parser.add_argument("--rubric-lock-sha256")
     stages = parser.add_subparsers(dest="command", required=True)
     measure = stages.add_parser("measure")
     measure.add_argument("--hub-cache", type=Path, required=True)
@@ -44,6 +52,9 @@ def main() -> None:
     judge.add_argument("--sample-sha256", required=True)
     judge.add_argument("--stage", choices=("pilot", "remaining"), required=True)
     judge.add_argument("--parallel", type=int, default=2)
+    judge.add_argument(
+        "--token-limits", type=int, nargs=3, metavar=("INPUT", "UNCACHED", "OUTPUT")
+    )
     collect = stages.add_parser("collect")
     collect.add_argument("--sample-sha256", required=True)
     collect.add_argument("--snapshot", required=True)
@@ -52,7 +63,20 @@ def main() -> None:
     report.add_argument("--snapshot", required=True)
     report.add_argument("--ballots-sha256", required=True)
     report.add_argument("--adjudication-name", required=True)
+    compare = stages.add_parser("compare")
+    compare.add_argument("--kind", choices=("rubric", "revision"), required=True)
+    compare.add_argument("--snapshot", required=True)
+    compare.add_argument("--report-sha256", required=True)
+    compare.add_argument("--baseline-report", type=Path, required=True)
+    compare.add_argument("--baseline-sha256", required=True)
     args = parser.parse_args()
+    if bool(args.rubric_lock) != bool(args.rubric_lock_sha256):
+        parser.error("--rubric-lock and --rubric-lock-sha256 must be supplied together")
+    rubric = (
+        load_rubric(PROJECT, args.rubric_lock, args.rubric_lock_sha256)
+        if args.rubric_lock
+        else None
+    )
     release = load_release(args.root.resolve(), args.version, load_json(args.pins))
     work = release.private / validate_id(args.round_dir)
     if not work.name.startswith("review-"):
@@ -101,23 +125,59 @@ def main() -> None:
             },
         )
         print(f"fixed anchors SHA-256 {file_hash(anchors)}")
+    elif args.command == "compare":
+        snapshot = validate_id(args.snapshot)
+        previous = checked_json(args.baseline_report, args.baseline_sha256)
+        current = checked_json(work / f"review-{snapshot}.json", args.report_sha256)
+        if current["release"]["manifest_sha256"] != release.pins:
+            raise ValueError("report refers to a different release")
+        if rubric is None or (
+            current["audit"]["rubric"],
+            current["audit"]["rubric_sha256"],
+        ) != (rubric.id, rubric.pins):
+            raise ValueError("comparison requires the pinned v2 rubric")
+        output = work / f"comparison-{args.kind}-{snapshot}.json"
+        publish_json(
+            output,
+            {
+                "before_report_sha256": args.baseline_sha256,
+                "after_report_sha256": args.report_sha256,
+                **compare_reviews(previous, current, kind=args.kind),
+            },
+        )
     else:
         output = work / "samples.json"
         samples = checked_json(output, args.sample_sha256)
         if samples["manifest_sha256"] != release.pins:
             raise ValueError("sample was fixed against a different release")
         if args.command == "judge":
-            run_judges(PROJECT, work, samples, stage=args.stage, parallel=args.parallel)
+            if rubric is not None and args.token_limits is None:
+                parser.error("rubric v2 judging requires --token-limits")
+            run_judges(
+                PROJECT,
+                work,
+                samples,
+                stage=args.stage,
+                parallel=args.parallel,
+                rubric=rubric or load_rubric(PROJECT),
+                limits=dict(zip(LIMITS, args.token_limits, strict=True))
+                if args.token_limits
+                else LIMITS,
+            )
         else:
             snapshot = validate_id(args.snapshot)
             ballot_path = work / f"ballots-{snapshot}.json"
             if args.command == "collect":
                 output = ballot_path
-                publish_json(output, collect_votes(release, work, samples))
+                publish_json(output, collect_votes(release, work, samples, rubric))
             else:
                 ballots = checked_json(ballot_path, args.ballots_sha256)
                 if ballots["samples_sha256"] != args.sample_sha256:
                     raise ValueError("ballots referred to a different sample")
+                if ballots["rubric"] != (rubric.id if rubric else RUBRIC) or (
+                    rubric is not None and ballots["rubric_sha256"] != rubric.pins
+                ):
+                    raise ValueError("ballots refer to a different rubric")
                 packets = checked_json(
                     work / "case-packets.json", samples["case_packets_sha256"]
                 )

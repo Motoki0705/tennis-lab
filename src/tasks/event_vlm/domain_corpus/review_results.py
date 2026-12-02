@@ -15,6 +15,8 @@ from .review_judges import (
     AXES,
     GATES,
     RUBRIC,
+    RUBRIC_V2,
+    ReviewRubric,
     Vote,
     agreement,
     judge_cost,
@@ -69,13 +71,17 @@ def _ledger_with_text(release: Release) -> dict[str, Any]:
 
 
 def collect_votes(
-    release: Release, work: Path, sample: dict[str, Any]
+    release: Release,
+    work: Path,
+    sample: dict[str, Any],
+    rubric: ReviewRubric | None = None,
 ) -> dict[str, Any]:
     first: dict[str, Vote] = {}
     second: dict[str, Vote] = {}
     receipts = {}
     unpaired = {}
     fixed_rubric = None
+    rubric_id = rubric.id if rubric else RUBRIC
     for group, ids in planned_batches(sample).items():
         base = work / "judges" / group
         paths = [base / role / "result.json" for role in ("judge-1", "judge-2")]
@@ -85,11 +91,11 @@ def collect_votes(
         if any(load_json(path)["result"] != "completed" for path in paths):
             unpaired[group] = ids
             continue
-        a, b = read_pair(base, ids)
-        rubric = rubric_pins(base)
-        if fixed_rubric is not None and rubric != fixed_rubric:
+        pins = rubric_pins(base, rubric)
+        if fixed_rubric is not None and pins != fixed_rubric:
             raise ValueError(f"paired batches use different rubrics: {group}")
-        fixed_rubric = rubric
+        fixed_rubric = pins
+        a, b = read_pair(base, ids, rubric_id=rubric_id)
         if first.keys() & a.keys():
             raise ValueError(f"audit claim was repeated across paired batches: {group}")
         first.update(a)
@@ -102,8 +108,8 @@ def collect_votes(
             for role in ("judge-1", "judge-2")
         }
     return {
-        "rubric": RUBRIC,
-        "rubric_sha256": fixed_rubric,
+        "rubric": rubric_id,
+        "rubric_sha256": rubric.pins if rubric else fixed_rubric,
         "version": release.version,
         "samples_sha256": file_hash(work / "samples.json"),
         "receipts": receipts,
@@ -112,8 +118,8 @@ def collect_votes(
         "comparison": agreement(first, second),
         "judgments": {
             key: [
-                first[key].model_dump(mode="json"),
-                second[key].model_dump(mode="json"),
+                first[key].model_dump(mode="json", exclude_unset=True),
+                second[key].model_dump(mode="json", exclude_unset=True),
             ]
             for key in first
         },
@@ -130,6 +136,8 @@ def load_adjudication(
     decisions: dict[str, Decision] = {}
     for raw in result["decisions"]:
         decision = Decision.model_validate(raw)
+        if ballots["rubric"] == RUBRIC_V2:
+            decision.vote.check_score_reasons()
         key = decision.vote.id
         if key in decisions or key not in ballots["judgments"]:
             raise ValueError(f"missing dual votes or duplicate adjudication: {key}")
@@ -302,8 +310,25 @@ def summarize_review(
         }
         for key, votes in ballots["judgments"].items()
     }
+    supplemental = {}
+    if ballots["rubric"] == RUBRIC_V2:
+        supplemental = {
+            "fresh_case_ids": [item["id"] for item in fresh],
+            "case_outcomes": {
+                key: {
+                    "gates": d.vote.gates,
+                    "scores": d.vote.scores,
+                    "judge_score_reasons": [
+                        vote["score_reasons"] for vote in ballots["judgments"][key]
+                    ],
+                    "adjudicated_score_reasons": d.vote.score_reasons,
+                    "alignment": d.vote.alignment,
+                }
+                for key, d in decisions.items()
+            },
+        }
     return {
-        "rubric": RUBRIC,
+        "rubric": ballots["rubric"],
         "rubric_sha256": ballots["rubric_sha256"],
         "version": sample["version"],
         "samples_sha256": ballots["samples_sha256"],
@@ -354,4 +379,147 @@ def summarize_review(
         },
         "corpus_filter_errors": _filter_errors(anchors, decisions),
         "source_ledger_completeness": _inventory(packets["cases"], decisions),
+        **supplemental,
+    }
+
+
+def compare_reviews(
+    previous: dict[str, Any], current: dict[str, Any], *, kind: str
+) -> dict[str, Any]:
+    """Compare a repeated rubric audit or a later release using the same rubric."""
+    before, after = previous["audit"], current["audit"]
+    old_release, new_release = previous["release"], current["release"]
+    if before["fixed_anchors_sha256"] != after["fixed_anchors_sha256"]:
+        raise ValueError("review comparison requires the same fixed anchors")
+    if old_release["tokenizer"] != new_release["tokenizer"]:
+        raise ValueError("review comparison requires the same Qwen token scope")
+    same_release = old_release["manifest_sha256"] == new_release["manifest_sha256"]
+    if kind == "rubric":
+        if (
+            not same_release
+            or before["version"] != after["version"]
+            or before["samples_sha256"] != after["samples_sha256"]
+            or (before["rubric"], after["rubric"]) != (RUBRIC, RUBRIC_V2)
+        ):
+            raise ValueError("rubric comparison requires rejudging the same v1 sample")
+    elif kind == "revision":
+        if (
+            same_release
+            or before["version"] == after["version"]
+            or before["rubric"] != RUBRIC_V2
+            or after["rubric"] != RUBRIC_V2
+            or before["rubric_sha256"] != after["rubric_sha256"]
+        ):
+            raise ValueError(
+                "revision comparison requires different releases and the same v2 rubric"
+            )
+        old_fresh, new_fresh = (
+            set(audit["fresh_case_ids"]) for audit in (before, after)
+        )
+        if len(old_fresh) != 24 or len(new_fresh) != 24 or old_fresh & new_fresh:
+            raise ValueError(
+                "revision comparison requires 24 disjoint fresh cases per release"
+            )
+    else:
+        raise ValueError(f"unknown review comparison: {kind}")
+
+    fixed = {}
+    for mixture in ("union", *MIXTURES):
+        old = before["fixed_accuracy"][mixture]
+        new = after["fixed_accuracy"][mixture]
+        old_cases, new_cases = old["cases"], new["cases"]
+        if old_cases.keys() != new_cases.keys():
+            raise ValueError(f"fixed cases do not align for {mixture}")
+        transitions = Counter((old_cases[key], new_cases[key]) for key in old_cases)
+        fixed[mixture] = {
+            "before": ratio(old["numerator"], old["denominator"]),
+            "after": ratio(new["numerator"], new["denominator"]),
+            "transitions": {f"{a}:{b}": count for (a, b), count in transitions.items()},
+            "changed_cases": {
+                key: [old_cases[key], new_cases[key]]
+                for key in old_cases
+                if old_cases[key] != new_cases[key]
+            },
+        }
+
+    old_critical, new_critical = (
+        audit["critical_admitted_cases"].keys() for audit in (before, after)
+    )
+    current_fixed = after["fixed_accuracy"]["union"]["cases"]
+    new_outcomes = after["case_outcomes"]
+    verified = {
+        key
+        for key in old_critical - new_critical
+        if current_fixed.get(key) == "pass"
+        and all(val == "pass" for val in new_outcomes[key]["gates"].values())
+    }
+    gate_regressions = {}
+    if kind == "revision":
+        old_outcomes = before["case_outcomes"]
+        for key in sorted(
+            current_fixed.keys() & old_outcomes.keys() & new_outcomes.keys()
+        ):
+            changed = {
+                gate: new_outcomes[key]["gates"][gate]
+                for gate in GATES
+                if old_outcomes[key]["gates"][gate] == "pass"
+                and new_outcomes[key]["gates"][gate] != "pass"
+            }
+            if changed:
+                gate_regressions[key] = changed
+    mixtures = {}
+    for variant in MIXTURES:
+        metrics = (old_release["mixtures"][variant], new_release["mixtures"][variant])
+        old_met, new_met = (
+            {
+                (row["sport"], row["cell"])
+                for row in value["required_cells"]["cells"]
+                if row["training_linked_source_floor"]
+            }
+            for value in metrics
+        )
+        mixtures[variant] = {
+            "before_after": [
+                {
+                    "D_m": value["total"]["D_m"],
+                    "training_linked_source_floor": value["required_cells"][
+                        "training_linked_source_floor"
+                    ],
+                    "redundancy": value["redundancy"],
+                    "recorded_retention": value["recorded_retention"],
+                }
+                for value in metrics
+            ],
+            "newly_met_cells": sorted(new_met - old_met),
+            "newly_unmet_cells": sorted(old_met - new_met),
+        }
+    return {
+        "kind": kind,
+        "review_before_after": [
+            {
+                key: audit[key]
+                for key in (
+                    "version",
+                    "rubric",
+                    "rubric_sha256",
+                    "samples_sha256",
+                    "agreement",
+                    "gates_admitted",
+                    "synthetic_scores",
+                    "unadjudicated_cases",
+                )
+            }
+            for audit in (before, after)
+        ],
+        "fixed_accuracy": fixed,
+        "fixed_gate_regressions": gate_regressions,
+        "critical_admitted": {
+            "observed_in_both": sorted(old_critical & new_critical),
+            "observed_in_current_only": sorted(new_critical - old_critical),
+            "verified_fixed_without_critical": sorted(verified),
+            "unresolved_or_unpaired_prior_cases": sorted(
+                old_critical - new_critical - verified
+            ),
+        },
+        "mixtures": mixtures,
     }
