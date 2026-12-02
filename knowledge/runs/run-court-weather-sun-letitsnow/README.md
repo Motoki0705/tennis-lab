@@ -8,9 +8,10 @@ alignment. The [scene export](https://github.com/Motoki0705/tennis-lab/pull/3193
 [weather generation contract](../run-court-weather-sun-generation/README.md)
 define the inputs and common output layers.
 
-Local preparation stopped at the full-shape rain Video-SDS memory check.
-Both effects finished the small Video-SDS and 259-tick B00 MPM probes. The
-common-box mesh and the 32 calibration views are available for proxy review.
+Local preparation is blocked by full-shape Video-SDS memory and gradient
+parity. Both effects finished the original small Video-SDS and 259-tick B00
+MPM probes. The common-box mesh and the 32 calibration views are available
+for proxy review.
 [Full-shape result and cost](#measured-cost-and-preparation-decision)
 
 ## Verification design
@@ -445,19 +446,32 @@ The predeclared small-case limits are latent relative L2 ≤0.005, SDS RGB
 gradient relative L2 ≤0.05 and cosine ≥0.999. Both use batch CFG, block
 checkpointing, model CPU offload and host saved autograd activations.
 
-The 32-row strategy produced relative latent L2 of 0.000688 for rain and
-0.000678 for fog. RGB gradient relative L2 was 0.13863 and 0.10779, with
-cosines of 0.99056 and 0.99434 respectively. These paired results leave
-the 32-row strategy ineligible for full-shape SDS. The scope used 39.540 s
-for the rain job and 30.267 s for the fog job. Cumulative occupancy through
-these comparisons is 1,598.255 s (0.44396 GPU hours). [Paired timings and peaks](cost-evidence.json)
+| Countermeasure, 5 frames at 352×240 | Effect | Latent relative L2 | RGB gradient relative L2 / cosine | Torch allocated / reserved peak GiB | Probe seconds / peak process RSS GiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Unchanged convolution, paired references | Both | Reference | Reference | 7.72 / 9.77 | 4.68–12.29 / 7.36–8.08 |
+| 32-row convolutions | Rain | 0.000688 | 0.13863 / 0.99056 | 5.48 / 6.99 | 4.380 / 8.08 |
+| 32-row convolutions | Fog | 0.000678 | 0.10779 / 0.99434 | 5.48 / 6.99 | 4.665 / 7.94 |
+| cuDNN layout, first down block | Rain | 0.000996 | 0.14605 / 0.98951 | 5.15 / 6.35 | 3.845 / 7.36 |
+| cuDNN layout, first down block | Fog | 0.001042 | 0.11750 / 0.99331 | 5.15 / 6.35 | 3.624 / 7.91 |
 
-The 29 attempts through the baseline full-shape trial occupied
-**1,528.448 s (0.42457 GPU hours)**, including failed launches and the
-cancelled mesh extraction. The balance within the 2.5-hour W2 allocation
-at that point was **2.07543 GPU hours**.
-The measured-component p50 scenario already exceeds that balance before
-full capture-cache preparation, Video-SDS, rollout and image rendering.
+The small probes time a sampled latent and an SDS gradient, with process RSS
+covering both branches of the pair. GPU-wide sampled peaks were 7.48–10.21
+GiB. Both memory strategies failed the end-to-end gradient gate. Their
+full-shape peak memory and seconds per update are unavailable. The last
+full-shape result is the original 20.02 GiB failed allocation. [Paired timings and peaks](cost-evidence.json)
+
+The 34 attempts through the two parity comparisons and the cache timing
+occupied **1,705.763 s (0.47382 GPU hours)**. This includes failed launches and
+the cancelled mesh extraction. Turn 4 used 177.315 s of exclusive queue
+occupancy. The balance within the 2.5-hour W2 allocation is **2.02618 GPU
+hours**. The partial p50 scenario plus actual occupancy is 2.670 GPU hours.
+
+The capture-cost probe timed 48 observed B00 cameras in three independent
+16-camera NHT calls. The job occupied 40.662 s, with sampled 2.33 GiB GPU
+total and 1.65 GiB process RSS. All 48 RGB and camera-Z pairs matched the
+manifest and receipt. The 429-view estimate is one observed unassigned
+setup cost, 27 times the measured batch p10/p50/p90 wall time, and
+`429/48` times the measured proxy raycast time. [Cache timing and pins](cost-evidence.json)
 
 | Remaining stage | Timing basis | p10 / p50 / p90 GPU hours |
 | --- | --- | ---: |
@@ -467,11 +481,11 @@ full capture-cache preparation, Video-SDS, rollout and image rendering.
 | Rain MPM, 500 ticks | 0.134 / 0.156 / 0.225 s/tick plus launch overhead | 0.025 / 0.028 / 0.037 |
 | Fog MPM, 500 ticks | 0.356 / 0.468 / 1.040 s/tick plus launch overhead | 0.061 / 0.077 / 0.156 |
 | Extra MPM for frozen training edits | 2 clips per effect, 96 rain and 224 fog ticks with separate launches | 0.062 / 0.069 / 0.107 |
-| Capture cache, 429 inputs | Combined 4-capture and 32-reference diagnostic only | Pending |
-| Video-SDS, 1,000 updates per effect | Rain OOM, fog trial held | Unavailable |
-| Rollout | At least 96 rain and 224 fog ticks if each train episode's state is reused | Pending |
-| Training edits | 512 views per effect at 959×539, shared proxy and A0 inputs | Pending |
-| **Measured-component subtotal** | Static fits, TSDF and training-edit MPM | **1.759 / 2.126 / 3.257** |
+| Capture cache, 429 inputs | 48 timed captures and proxy, three 16-camera calls | 0.069 / 0.071 / 0.089 |
+| Video-SDS, 1,000 updates per effect | Full-shape baseline OOM and small-case parity failure on both alternatives | Unavailable |
+| Rollout | 755 rain and 1,786 fog ticks in the current 128-view shard path | Unavailable |
+| Training edits | 512 views per effect at 959×539, shared proxy and A0 inputs | Unavailable |
+| **Measured-component subtotal** | Static fits, TSDF, MPM and capture cache | **1.828 / 2.197 / 3.347** |
 | **Full remaining time** | Needs a working full-shape SDS recipe and rollout / render measurements | **Unavailable** |
 
 The p10/p50/p90 values describe scenario inputs. The static rates are the
@@ -481,6 +495,13 @@ forecast adds the observed queue time outside those runs' tick events per
 independent episode. Calibration and stress episodes each add 12 rain and
 28 fog ticks, plus launches. Late densification, reloads, weather QA and
 stress rendering remain outside the subtotal. [Exact rates and frozen episode counts](cost-evidence.json)
+
+Each full-cost scenario adds `[1000 × (rain + fog SDS seconds/update)
++ 755 × rain rollout seconds/tick + 1786 × fog rollout seconds/tick
++ 512 × (rain + fog seconds/view)] / 3600` to the subtotal. Rollout in the
+64-view path would require 1,484 rain and 3,553 fog ticks. Reusing one state
+history per train episode would reduce these counts to 96 and 224. The
+render rates await an eligible full-shape checkpoint.
 
 Local preparation is blocked by GPU memory and the cost scenario. A revised
 execution plan would need to measure the same full-shape SDS recipe under
