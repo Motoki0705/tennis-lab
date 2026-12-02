@@ -65,7 +65,7 @@ Use the same smoke command with `model=codino-vit-l` for the second weight. Each
 
 ## Full-cohort commands
 
-After qualification and the parent's GPU decision, run each model and backend as fresh queue jobs. PT32計測はスコープ外（ユーザー判断 2026-11-25）。Use the [fixed 4cam scorer and input contract](../run-meiji-player-model-comparison/README.md) and hash-pinned 96 images, PyTorch 4/OpenCV 1 threads, 30 warm-ups and 300 synchronized iterations. The timing receipt records the raw batch sequence and stage times. Keep B=1 accuracy and B=1/B=2 speed in separate cases.
+After qualification and the parent's GPU decision, run each model and backend as fresh queue jobs. PT32計測はスコープ外（ユーザー判断 2026-11-25）。Use the fixed 4cam scorer and the hash-pinned 96 images, PyTorch 4/OpenCV 1 threads, 30 warm-ups and 300 synchronized iterations. The timing receipt records the raw batch sequence and stage times. This round uses B=1 for accuracy and speed. [Baseline scoring and timing contract](../run-meiji-player-model-comparison/README.md)
 
 ```bash
 speed_inputs="$main/.worktree-outputs/parent-2492-issue-2496-primary/person-model-speed-baseline-v1/inputs"
@@ -131,14 +131,16 @@ enqueue cuda-precision-b1 precision-parity \
   --inputs "$speed_inputs" --output "$result/precision-parity-b1.json"
 ```
 
-Use the matching passed parity receipt for TRT16 accuracy and speed. For an optional B=2 speed result, use `--batch-size 2` with a distinct engine, export/build/parity receipts, and a separate speed process. Qualify B=2 memory before scheduling speed.
+Use the matching passed parity receipt from the 4 GiB qualification for TRT16 accuracy and speed. Batch 2 remains unmeasured. The comparison prioritizes the B=1 main conditions, and ViT-L's dense attention matrix alone doubles from 2.53 to 5.06 GiB in FP16 at B=2.
 
 ```bash
+qualified="$result/trt-workspace-4gib"
+engine="$qualified/engine-b1"
 enqueue trt16-accuracy accuracy --backend TRT16 --engine-dir "$engine" \
-  --parity "$result/parity-b1.json" --output "$result/trt16"
+  --parity "$qualified/parity-b1.json" --output "$result/trt16"
 enqueue trt16-speed-b1 speed --backend TRT16 --engine-dir "$engine" \
-  --parity "$result/parity-b1.json" --inputs "$speed_inputs" --output "$result/trt16" \
-  --conversion "$result/onnx-b1.json" --conversion "$result/build-b1.json"
+  --parity "$qualified/parity-b1.json" --inputs "$speed_inputs" --output "$result/trt16" \
+  --conversion "$result/onnx-b1.json" --conversion "$qualified/build-b1.json"
 ```
 
 ## Qualification results
@@ -253,15 +255,16 @@ Each retry's logged request rose by exactly 1 GiB with the cap. Both retries sta
 
 The archived RT-DETRv4, EdgeCrafter and RF-DETR builds use 1 GiB, 1.5 GiB and 2 GiB of workspace respectively. They share the strongly typed builder, disabled TF32 and the default optimization level 3. Co-DINO retains its fixed B=1 ONNX shape and uses the RT-DETRv4 workspace for the first diagnostic builds. RT-DETRv4 and EdgeCrafter tested FP32 score and softmax regions in separate attention experiments. Co-DINO's ONNX already keeps GridSample, Softmax and explicit LayerNormalization in FP32. Changing layer precision would define a separate condition. [RT-DETRv4](../run-meiji-player-model-comparison/rtdetrv4.md) · [EdgeCrafter](../run-meiji-player-model-comparison/EDGECRAFTER.md) · [RF-DETR builder](../run-meiji-player-model-comparison/rfdetr.py) · [Builder optimization levels](https://docs.nvidia.com/deeplearning/tensorrt/10.x.x/performance/builder-performance.html)
 
-The verbose full-detector builds for Swin-L and ViT-L reached Myelin tactic profiling. TensorRT fused each detector to one `ForeignNode[graph_input_cast0...graph_output_cast0]`. The node metadata spans the backbone, neck, encoder and decoder. In `pass.cpp:2006: run_passes` the planner exceeded its internal budget, skipped the only timed tactic and returned Error Code 10. The compiler's budget and reported need are separate from the configured workspace and sampled NVML peak. All three builds used the 14 GiB device and host RAM guards and a 14-minute limit. [Verbose logs, build receipts and graph hashes](trt-diagnostic-evidence.json)
+The verbose full-detector builds for Swin-L and ViT-L reached Myelin tactic profiling. TensorRT fused each detector to one `ForeignNode[graph_input_cast0...graph_output_cast0]`. The node metadata spans the backbone, neck, encoder and decoder. In `pass.cpp:2006: run_passes` the planner exceeded its internal budget, skipped the only timed tactic and returned Error Code 10. The compiler's budget and reported need are separate from the configured workspace and sampled NVML peak. The four diagnostic builds used the 14 GiB device and host RAM guards and a 14-minute limit. [Verbose logs, build receipts and graph hashes](trt-diagnostic-evidence.json)
 
 | Scope | Workspace (GiB) | Optimization level | Myelin budget / need (bytes) | Build wall (s) | Sampled NVML peak (GiB) |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Swin-L full detector | 1 | 3 | 1,540,067,216 / 2,950,310,912 | 206.84 | 4.917 |
 | Swin-L full detector | 1 | 0 | 1,540,067,216 / 2,871,855,104 | 99.65 | 0.906 |
 | ViT-L full detector | 2 | 3 | 2,844,145,008 / 2,896,959,488 | 162.02 | 4.738 |
+| Swin-L query head | 1 | 3 | 1,117,737,488 / 2,872,595,584 | 85.94 | 4.683 |
 
-Level 0 changed Swin-L's tactic search while retaining the graph and tensor types. It reduced the reported need by 78,455,808 bytes. In ViT-L the internal budget exactly matches the earlier 2 GiB retry's skipped-tactic request. The planner reported a deficit of 52,814,480 bytes with at least 24.572 GiB of host RAM available. These values identify the immediate failure in the fused graph. A passing workspace setting and per-layer costs remain unmeasured. Both full-detector plans and their parity remain unavailable.
+Level 0 changed Swin-L's tactic search while retaining the graph and tensor types. It reduced the reported need by 78,455,808 bytes. In ViT-L the internal budget exactly matches the earlier 2 GiB retry's skipped-tactic request. The planner reported a deficit of 52,814,480 bytes with at least 24.572 GiB of host RAM available. The Swin-L query head reproduced the same Myelin budget failure, and its reported need was 97.37% of the full Swin-L graph's at the matching settings. This localizes most of the reported memory need to the query head, which includes deformable attention. The cost of each operator within it remains unmeasured.
 
 ```bash
 for level in 3 0; do
@@ -296,6 +299,25 @@ bash "$run/codino_run.sh" "$model" export \
   --engine-dir "$diag/engine-b1" --receipt "$diag/export-query-head-b1.json"
 enqueue trt-query-head-level3 build --workspace-gib 1 --diagnostic-optimization-level 3 \
   --diagnostic-query-head --engine-dir "$diag/engine-b1" --receipt "$diag/build-b1.json"
+```
+
+#### Full-detector qualification at 4 GiB
+
+The parent authorized one additional build for each full B=1 detector at 4 GiB of tactic workspace. This changes the build resource limit and keeps the verified ONNX graph, tensor precision, strongly typed builder and default optimization level 3. The 14 GiB device and host RAM guards and 14-minute build limit apply to each model. The qualification invokes parity after each successful build, using the first four fixed timing inputs and repeating TRT16 in reverse order. Verbose output stays in each model's build log so a planner failure retains the budget and need. The same queue job runs both models in separate processes and records their results separately.
+
+```bash
+full="$PWD/outputs/tennis_scene/evaluate/co-detr-dinov3/full-v1"
+for model in codino-swin-l codino-vit-l; do
+  qualified="$full/$model/trt-workspace-4gib"
+  mkdir -p "$qualified"
+  mkdir "$qualified/engine-b1"
+  cp --reflink=auto -- "$full/$model/trt-workspace-2gib/engine-b1/"{export.json,model.onnx,model.onnx.data} \
+    "$qualified/engine-b1/"
+done
+printf -v command '%q ' env "CODINO_ASSETS=$CODINO_ASSETS" \
+  bash "$run/codino_trt16_qualify.sh" "$full" "$speed_inputs"
+bash "$queue" add "$command" --name i2702-codino-trt16-qualify-4gib-b1 --resource all \
+  --provider codex --session "$CODEX_SESSION_ID" --issue 2702
 ```
 
 ### Limited CUDA FP32/PT16 comparison

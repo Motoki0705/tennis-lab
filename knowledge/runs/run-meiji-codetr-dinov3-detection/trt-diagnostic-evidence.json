@@ -181,6 +181,66 @@
       },
       "status": "conversion_failed",
       "workspace_gib": 2.0
+    },
+    {
+      "build_receipt": {
+        "bytes": 3526,
+        "path": "codino-swin-l/trt-query-head-b1/build-b1.json",
+        "sha256": "ba8f41a54a359a0794118162499bacffb2f0812c8cfb6e381d72fa6acffd080f"
+      },
+      "completion": {
+        "bytes": 264,
+        "path": "control/completions/0-8203830527600763262_2026-12-01T23-57-52-399236737Z_407248_i2702-codino-swin-l-trt-query-head-level3.json",
+        "sha256": "34f2f88216136862a68b6bde89ecb11efe9e87d4db876414fed811af87a996bc"
+      },
+      "elapsed_sec": 85.94174175999797,
+      "execution_head": "9447f09a10ffa3b92c1cbae9fd21ad94b4f548ea",
+      "export_manifest": {
+        "bytes": 1385,
+        "path": "codino-swin-l/trt-query-head-b1/engine-b1/export.json",
+        "sha256": "3de9932335df3b080d3220cbe948f85b11aae255973fb5d58066feb22410b055"
+      },
+      "full_detector_parity": "not_run",
+      "graph_scope": "query_head",
+      "host_min_available_bytes": 32879259648,
+      "host_peak_process_tree_rss_bytes": 5001920512,
+      "job_id": "0-8203830527600763262_2026-12-01T23-57-52-399236737Z_407248_i2702-codino-swin-l-trt-query-head-level3.job",
+      "log": {
+        "bytes": 11489524,
+        "path": "logs/0-8203830527600763262_2026-12-01T23-57-52-399236737Z_407248_i2702-codino-swin-l-trt-query-head-level3.log",
+        "sha256": "bc381e68e26b85301730c40464a9763eb365d15a1a2f287a15a3a4babce2b474"
+      },
+      "model": "codino-swin-l",
+      "myelin": {
+        "budget_bytes": 1117737488,
+        "error_code": 10,
+        "need_bytes": 2872595584,
+        "optimized_layers": 1,
+        "region": "ForeignNode[/query/query_head/transformer/Reshape_8 + /query/query_head/transformer/Transpose_8...graph_output_cast0]"
+      },
+      "nvml_peak_sampled_bytes": 5028380672,
+      "onnx_files": {
+        "model.onnx": {
+          "bytes": 8719294,
+          "path": "codino-swin-l/trt-query-head-b1/engine-b1/model.onnx",
+          "sha256": "12c5331a63060d9d832aac03c828f296d735ddd608e9078644faffb14922f3e6"
+        },
+        "model.onnx.data": {
+          "bytes": 459554560,
+          "path": "codino-swin-l/trt-query-head-b1/engine-b1/model.onnx.data",
+          "sha256": "7cae947fd2a70c7414d39685bbeadde14ddd6f664ea904982f7a03887a541053"
+        }
+      },
+      "optimization_level": 3,
+      "plan_sha256": null,
+      "queue_exit_code": 1,
+      "repro": {
+        "bytes": 2122,
+        "path": "repro/0-8203830527600763262_2026-12-01T23-57-52-399236737Z_407248_i2702-codino-swin-l-trt-query-head-level3/repro.sh",
+        "sha256": "6dd9cafb35cc2a75da60903ae28d6ee0f0dd29b91d2dc8bc11c3ef009779e501"
+      },
+      "status": "conversion_failed",
+      "workspace_gib": 1.0
     }
   ],
   "diagnostic_attempt_limit": 4,

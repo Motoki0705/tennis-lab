@@ -671,9 +671,21 @@ def _build(args: argparse.Namespace, assets: Assets, device: torch.device) -> No
     export = ExportManifest.model_validate_json(
         (args.engine_dir / EXPORT_MANIFEST).read_bytes()
     )
-    if not 0 < args.workspace_gib <= 2:
-        raise ValueError("Co-DINO build allows up to 2 GiB of tactic workspace")
+    workspace = args.workspace_gib
     level = args.diagnostic_optimization_level
+    if not (
+        0 < workspace <= 2
+        or (
+            workspace == 4
+            and level == 3
+            and args.batch_size == 1
+            and not args.diagnostic_query_head
+        )
+    ):
+        raise ValueError(
+            "Use up to 2 GiB of workspace, or 4 GiB for the guarded full detector "
+            "at batch 1 with --diagnostic-optimization-level 3"
+        )
     if args.diagnostic_query_head:
         settings = _query_head_settings(assets, args.batch_size)
         if (
@@ -698,7 +710,7 @@ def _build(args: argparse.Namespace, assets: Assets, device: torch.device) -> No
                 for name, shape in shapes.items()
             },
             device=device,
-            workspace_bytes=int(args.workspace_gib * GIB),
+            workspace_bytes=int(workspace * GIB),
         )
 
 

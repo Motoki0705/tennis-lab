@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import runpy
 import subprocess
 import sys
@@ -399,6 +400,117 @@ def test_query_head_build_requires_explicit_diagnostic_mode(
             (1, 256, 18, 32),
         )
     ]
+
+
+@pytest.mark.parametrize(
+    ("workspace", "batch", "level", "query_head", "accepted"),
+    [
+        (4, 1, 3, False, True),
+        (4, 1, None, False, False),
+        (4, 1, 0, False, False),
+        (4, 2, 3, False, False),
+        (4, 1, 3, True, False),
+        (5, 1, 3, False, False),
+    ],
+)
+def test_four_gib_workspace_requires_full_batch_one_diagnostic_build(
+    adapter, tmp_path, monkeypatch, workspace, batch, level, query_head, accepted
+):
+    assets = adapter.Assets("codino-vit-l", tmp_path, tmp_path / "weights.pth")
+    model = adapter.ExportManifest(
+        model=assets.model_id,
+        settings=adapter._settings(batch),
+        sources={"checkpoint": assets.weight_sha256},
+        onnx_files={adapter.ONNX_FILE: "b" * 64},
+        inputs={
+            "pixels": adapter.TensorSpec(dtype="float32", shape=(batch, 3, 1152, 2048))
+        },
+        outputs={
+            "pred_boxes": adapter.TensorSpec(dtype="float32", shape=(batch, 1500, 4))
+        },
+    )
+    (tmp_path / adapter.EXPORT_MANIFEST).write_text(model.model_dump_json())
+    args = SimpleNamespace(
+        engine_dir=tmp_path,
+        batch_size=batch,
+        workspace_gib=workspace,
+        diagnostic_query_head=query_head,
+        diagnostic_optimization_level=level,
+    )
+
+    @contextmanager
+    def verbose(optimization_level):
+        assert optimization_level == 3
+        yield
+
+    calls = []
+
+    def build(directory, profiles, *, device, workspace_bytes):
+        calls.append((directory, profiles["pixels"].optimum, device, workspace_bytes))
+
+    globals_ = adapter._build.__globals__
+    monkeypatch.setitem(globals_, "_verbose_trt_builder", verbose)
+    monkeypatch.setitem(globals_, "build_bundle", build)
+    device = torch.device("cuda:0")
+    if accepted:
+        adapter._build(args, assets, device)
+        assert calls == [(tmp_path, (1, 3, 1152, 2048), device, 4 * 1024**3)]
+    else:
+        with pytest.raises(ValueError, match="4 GiB for the guarded full detector"):
+            adapter._build(args, assets, device)
+        assert not calls
+
+
+@pytest.mark.parametrize("failure", ["", "build", "parity"])
+def test_four_gib_qualification_runs_parity_only_for_a_built_plan(tmp_path, failure):
+    entrypoint = tmp_path / "codino_trt16_qualify.sh"
+    entrypoint.write_bytes((RUN / entrypoint.name).read_bytes())
+    (tmp_path / "codino_run.sh").write_text(
+        """#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\\t%s\\n' "$1" "$2" >> "$ATTEMPTS"
+if [[ $1 == codino-swin-l && $2 == "$FAILURE" ]]; then
+    printf 'Exceeded mem budget of 123. Need 456\\n'
+    exit 7
+fi
+"""
+    )
+    out = tmp_path / "out"
+    inputs = tmp_path / "timing inputs"
+    repro = tmp_path / "repro"
+    repro.mkdir()
+    attempts = tmp_path / "attempts.txt"
+    swin = out / "codino-swin-l" / "trt-workspace-4gib"
+    vit = out / "codino-vit-l" / "trt-workspace-4gib"
+    for path in (swin, vit):
+        (path / "engine-b1").mkdir(parents=True)
+
+    result = subprocess.run(
+        ["bash", str(entrypoint), str(out), str(inputs)],
+        env={
+            **os.environ,
+            "TENNIS_RUN_ID": "test-job",
+            "TENNIS_REPRO_DIR": str(repro),
+            "ATTEMPTS": str(attempts),
+            "FAILURE": failure,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    expected = ["codino-swin-l\tbuild", "codino-vit-l\tbuild", "codino-vit-l\tparity"]
+    if failure != "build":
+        expected.insert(1, "codino-swin-l\tparity")
+    assert attempts.read_text().splitlines() == expected
+    assert result.returncode == bool(failure)
+    assert (repro / "output_dir.txt").read_text().strip() == str(out)
+    if failure == "build":
+        assert (
+            "Exceeded mem budget of 123. Need 456"
+            in (swin / "build-b1.log").read_text()
+        )
+        assert "Exceeded mem budget of 123. Need 456" in result.stdout
 
 
 @pytest.mark.parametrize("breach", [None, "memory", "time"])
