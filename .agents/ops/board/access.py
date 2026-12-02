@@ -20,17 +20,17 @@ from .storage import Store, directory
 
 @contextmanager
 def ownership_fence(env: Mapping[str, str]) -> Iterator[None]:
-    with _registry_store(env).ownership():
+    with registry_store(env).ownership():
         yield
 
 
-def _registry_store(env: Mapping[str, str]) -> ParentStore:
+def registry_store(env: Mapping[str, str]) -> ParentStore:
     return ParentStore(directory(env).parent / "parent-sessions")
 
 
 def registry(env: Mapping[str, str]) -> dict[str, dict[str, Any]]:
     """Read the validated ownership index without taking a writer lock."""
-    with _registry_store(env).snapshot() as store:
+    with registry_store(env).snapshot() as store:
         owners: dict[str, dict[str, Any]] = store.ownership_index()
     return owners
 
@@ -39,7 +39,7 @@ def registry(env: Mapping[str, str]) -> dict[str, dict[str, Any]]:
 def parent_registry(env: Mapping[str, str]) -> Iterator[ParentStore]:
     # Keep the authorization view stable through the SQLite transaction.
     # Parent writers release their registry lock before board synchronization.
-    store = _registry_store(env)
+    store = registry_store(env)
     with store.consistent_snapshot(hold_lock=True) as owners:
         yield owners
 

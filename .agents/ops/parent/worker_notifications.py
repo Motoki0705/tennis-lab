@@ -12,8 +12,9 @@ from typing import Any
 from herdr_labels.coordination import owner_token
 from lib.identity import PARENT_ENGINES
 
-from . import worker_result
+from . import notification_owners, worker_result
 from .policy import digest
+from .session_records import dispatcher_owned
 from .state import Store
 
 FIELD = "worker_result_notifications"
@@ -115,12 +116,8 @@ def _owned(row: Mapping[str, Any], identity: str | None) -> bool:
         identity is not None
         and row.get("status") == "active"
         and row.get("session") == identity
-        and not row.get("dispatch")
+        and not dispatcher_owned(row)
     )
-
-
-def _matches(notice: Mapping[str, Any], owner: str, generation: int) -> bool:
-    return bool(notice["owner"] == owner and notice["generation"] == generation)
 
 
 def _owned_notice(
@@ -129,8 +126,8 @@ def _owned_notice(
     if identity is None or not _owned(row, identity):
         return None
     notice: dict[str, Any] | None = row.get(FIELD, {}).get(identifier)
-    if notice is not None and _matches(
-        notice, owner_token(identity), row["generation"]
+    if notice is not None and notification_owners.matches(
+        notification_owners.sources(row), notice
     ):
         return notice
     return None
@@ -184,13 +181,22 @@ def mark_handled(
 def pending(row: Mapping[str, Any], identity: str | None) -> list[dict[str, Any]]:
     if identity is None or not _owned(row, identity) or not row.get(FIELD):
         return []
-    owner = owner_token(identity)
+    owners = notification_owners.sources(row)
     notices = [
         {field: notice[field] for field in PUBLIC_FIELDS}
         for notice in row[FIELD].values()
-        if _matches(notice, owner, row["generation"]) and not notice["acknowledged"]
+        if notification_owners.matches(owners, notice) and not notice["acknowledged"]
     ]
     return sorted(notices, key=lambda notice: (notice["finished_at"], notice["id"]))
+
+
+def session_pending(
+    records: Mapping[str, dict[str, Any]], identity: str
+) -> list[dict[str, Any]]:
+    return sorted(
+        (notice for row in records.values() for notice in pending(row, identity)),
+        key=lambda notice: (notice["finished_at"], notice["id"]),
+    )
 
 
 def summary(notices: list[dict[str, Any]]) -> dict[str, Any]:

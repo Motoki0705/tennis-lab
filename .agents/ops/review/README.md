@@ -75,6 +75,11 @@ controllerと標準review runnerは固定した版を使い、保存済みの `c
 
 ## 手動親への通知
 
-`major`、`parent_wait`、`completed`、`publication_warning` は、手動親のローカル担当記録にrunとイベントIDごとに保存する。ClaudeとCodexには、担当と世代が一致する登録済み経路へ [呼び鈴](../board/README.md#呼び鈴の実経路と受信hook) を送る。Claudeとagyのhookは、掲示板に名前がない担当にも未確認件数を表示する。
+`major`、`parent_wait`、`completed`、`publication_warning` は、手動親のローカル担当記録にrunとイベントIDごとに保存する。ClaudeとCodexには、担当と世代が一致する登録済み経路へ [呼び鈴](../board/README.md#呼び鈴の実経路と受信hook) を送る。Claudeとagyのhookは各担当の未確認件数を親番号付きで表示する。掲示板の名前が未割当でも進行通知は参照できる。
+自律親はdispatcherのwakeを使う。dispatcherの記録を持つ手動引継ぎ先には現在のセッション役割を照合し、手動親の経路へ送る。
+固定世代のcontrollerが旧形式のイベントを保存した場合は、保存済みrunのrepo・親番号・担当世代とイベントの一致を確認してhookへ表示する。
+引継ぎ前にイベントだけが保存されていた場合も、対象のrunと引継ぎ履歴を照合して受領側に表示する。
+配送結果を確定できない旧形式のイベントには `legacy_controller_event` を表示する。
 
 `merge-status` の `progression_notifications` で呼び鈴の受理、経路不明、受信拒否、配送結果不明、agyのhook待ちを確認できる。`status` には現在の担当世代で未対応の通知を表示する。`merge-status` と `wait-merge` は読み取り専用で、`merge-continue` が再開対象とrun全体の確認済みイベントIDを進行状態と同時に保存する。
+再開時の配送はこの位置を照合する。確認済みの呼び鈴は送信を省略して処理済みとし、他のPRの未確認通知は配送対象に残す。

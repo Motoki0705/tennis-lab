@@ -111,7 +111,7 @@ class World:
         self.labels.set_registry(data["parents"])
 
     def share_session(self, parent: int, with_parent: int) -> None:
-        """Build a verified manual multi-assignment fixture without enabling register."""
+        """Build a verified manual multi-assignment fixture without GitHub setup."""
         parents = json.loads(self.labels.registry.read_text())["parents"]
         owner = parents[f"o/r#{with_parent}"]
         key = f"o/r#{parent}"
@@ -340,6 +340,39 @@ def test_v8_rename_by_parent_rejects_released_assignment(message_world: World) -
     assert json.loads(renamed.stdout)["assignment_id"] == original.id
 
 
+def test_v8_retires_name_allocated_before_dispatcher_acceptance(
+    message_world: World,
+) -> None:
+    w = message_world
+    w.migrate_sessions()
+    reservation = "dispatcher-reservation:pending-root"
+    w.change(4, session=reservation, status="active")
+    # A compatibility-generation peer sync could allocate this name after
+    # SQLite committed v8 and before the active generation switched.
+    with w.store.transaction() as connection:
+        unused = w.board.names.ensure_name(
+            connection, "o/r", 4, None, now=NOW, identity=reservation
+        )
+    before = w.message_rows()
+    with pytest.raises(
+        w.board.errors.BoardError, match="invalid recipient engine identity"
+    ):
+        w.post(to=[unused.name])
+    assert w.message_rows() == before
+
+    retirement = importlib.import_module("board.retirement")
+    retirement.reconcile_departed(w.env(), now=NOW)
+    with w.store.read() as connection:
+        assert w.board.names.for_session(connection, reservation) is None
+        assert w.board.names.by_id(connection, unused.id).retired_at is not None
+        for parent in (1, 2, 3):
+            assert (
+                w.board.names.by_id(connection, w.assignments[parent].id).retired_at
+                is None
+            )
+    assert w.message_rows() == before
+
+
 def test_v8_board_inbox_and_name_follow_session_membership(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -358,6 +391,10 @@ def test_v8_board_inbox_and_name_follow_session_membership(
     sync = w.board.service.sync_parent
     original = w.assignments[2]
     assert sync(w.env(7), "o/r", 7, now=clock)["name"] == original.name
+    w.labels.save_session_summary("codex:board-owner-2", "二つの担当")
+    pane = w.live_parent(2)
+    displayed = w.labels.run("sync", env={**w.env(7), "HERDR_PANE_ID": pane})
+    assert displayed.returncode == 0, displayed.stderr
     sender = w.env()
     sent = w.post(to=["all"], kind="request")
     assert [(row["assignment_id"], row["parent"]) for row in sent["recipients"]] == [
@@ -403,7 +440,10 @@ def test_v8_board_inbox_and_name_follow_session_membership(
         w.env(7), "rename", "--current", original.name, "--name", "Gabriel"
     )
     assert renamed.returncode == 0, renamed.stderr
-    assert json.loads(renamed.stdout)["assignment_id"] == original.id
+    rename_result = json.loads(renamed.stdout)
+    assert rename_result["assignment_id"] == original.id
+    assert rename_result["display_sync"]["status"] == "updated"
+    assert w.labels.read()["panes"][pane]["display_agent"] == "Gabriel · 二つの担当"
     rename = importlib.import_module("board.renaming").rename
     with pytest.raises(w.board.errors.BoardError, match="reserved"):
         rename(sender, current=w.assignments[3].name, name=original.name, now=clock)

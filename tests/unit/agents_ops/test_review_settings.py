@@ -12,10 +12,13 @@ from typing import Any
 import pytest
 
 from tests.support.agents_ops.model_pins import (
+    CODEX_REVIEW_MODEL,
     OLD_ASTRA,
     OLD_SOL,
-    REVIEW_FIXED_MODEL,
     REVIEW_OTHER_MODEL,
+    codex_review_config,
+    previous_config,
+    switched_review_config,
 )
 
 OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
@@ -38,40 +41,55 @@ def pins(mode: str = "fixed") -> dict[str, str]:
     }
 
 
-def test_fixed_rollback_and_matching_choice_preserve_astra(
+def test_fixed_codex_reviewer_keeps_its_service_tier(
     settings: Any, tmp_path: Path
 ) -> None:
-    config = tmp_path / "fixed.conf"
-    config.write_text(
-        (OPS / "lib/agents.conf")
-        .read_text()
-        .replace('REVIEW_SELECTION_MODE="select"', 'REVIEW_SELECTION_MODE="fixed"')
-    )
-    policy = settings.load_policy(config)
+    policy = settings.load_policy(codex_review_config(tmp_path / "fixed.conf"))
+    assert settings.policy_agent(policy) == "codex"
     implicit = settings.choose(policy)
     assert implicit["selected"] == {
-        "model": REVIEW_FIXED_MODEL,
+        "model": CODEX_REVIEW_MODEL,
         "effort": "xhigh",
         "service_tier": "default",
     }
     assert implicit["specified_by"] == "settings"
-    explicit = settings.choose(policy, model=REVIEW_FIXED_MODEL, reason="固定値を明示")
+    explicit = settings.choose(policy, model=CODEX_REVIEW_MODEL, reason="固定値を明示")
     assert explicit["selected"] == implicit["selected"]
     assert explicit["specified_by"] == "parent_choice"
     with pytest.raises(ValueError, match="allowed pair|fixed"):
         settings.choose(policy, model=REVIEW_OTHER_MODEL, reason="通常の確認")
 
 
-def test_repository_defaults_pin_sol_without_a_reason(settings: Any) -> None:
+def test_repository_reviewer_is_sol_and_its_agent_pin_switches_to_opus(
+    settings: Any, tmp_path: Path
+) -> None:
     policy = settings.load_policy()
     assert policy["mode"] == "fixed"
-    assert settings.choose(policy)["selected"]["model"] == "gpt-6.2-sol"
+    assert (policy["version"], settings.policy_agent(policy)) == (2, "codex")
+    implicit = settings.choose(policy)
+    assert implicit["selected"] == {
+        "model": CODEX_REVIEW_MODEL,
+        "effort": "xhigh",
+        "service_tier": "default",
+    }
+    assert implicit["specified_by"] == "settings"
+    assert settings.validate_selection(implicit) == implicit
     for reason in (None, "", " \n"):
         with pytest.raises(ValueError, match="--model-reason-file"):
             settings.choose(policy, model=REVIEW_OTHER_MODEL, reason=reason)
     for model in (OLD_SOL, OLD_ASTRA):
         with pytest.raises(ValueError, match="allowed pair"):
             settings.choose(policy, model=model, effort="xhigh", reason="旧モデル")
+    # The Opus pins already sit in agents.conf: REVIEW_AGENT alone switches.
+    opus = settings.load_policy(
+        switched_review_config(tmp_path / "opus.conf", "claude")
+    )
+    assert (opus["version"], settings.policy_agent(opus)) == (2, "claude")
+    # Claude has no service tier: the choice holds exactly the model/effort pair.
+    assert settings.choose(opus)["selected"] == {
+        "model": "claude-opus-5-5",
+        "effort": "xhigh",
+    }
 
 
 def test_fixed_effort_stays_pinned_when_select_would_be_ambiguous(
@@ -243,7 +261,7 @@ def test_invalid_review_policy_is_never_replaced_with_defaults(
     if mutation == "mode":
         data["REVIEW_SELECTION_MODE"] = "automatic"
     elif mutation == "version":
-        data["REVIEW_SELECTION_POLICY_VERSION"] = "2"
+        data["REVIEW_SELECTION_POLICY_VERSION"] = "3"
     elif mutation == "missing":
         del data["REVIEW_CODEX_ALLOWED_PAIRS"]
     elif mutation == "duplicate":
@@ -252,6 +270,96 @@ def test_invalid_review_policy_is_never_replaced_with_defaults(
         data["REVIEW_CODEX_ALLOWED_PAIRS"] = "gpt-6-astra"
     with pytest.raises(ValueError):
         settings.policy_from_pins(data)
+
+
+def claude_pins() -> dict[str, str]:
+    return {
+        "REVIEW_SELECTION_MODE": "fixed",
+        "REVIEW_SELECTION_POLICY_VERSION": "2",
+        "REVIEW_AGENT": "claude",
+        "REVIEW_CLAUDE_MODEL": "claude-opus-5-5",
+        "REVIEW_CLAUDE_EFFORT": "xhigh",
+        "REVIEW_CLAUDE_ALLOWED_PAIRS": "claude-opus-5-5:xhigh",
+    }
+
+
+@pytest.mark.parametrize(
+    "mutation", ["no_agent", "unknown_agent", "other_agent_pins", "service_tier"]
+)
+def test_agent_policy_reads_only_its_reviewer_pins(
+    settings: Any, mutation: str
+) -> None:
+    data = claude_pins()
+    if mutation == "no_agent":
+        del data["REVIEW_AGENT"]
+    elif mutation == "unknown_agent":
+        data["REVIEW_AGENT"] = "agy"
+    elif mutation == "other_agent_pins":
+        # Another reviewer's pins never stand in for the selected one's.
+        data = {**pins(), **data, "REVIEW_AGENT": "codex"}
+        del data["REVIEW_CODEX_SERVICE_TIER"]
+    else:
+        policy = settings.policy_from_pins(data)
+        policy["fixed"]["service_tier"] = "default"
+        with pytest.raises(ValueError, match="fields"):
+            settings.validate_policy(policy)
+        return
+    with pytest.raises(ValueError):
+        settings.policy_from_pins(data)
+
+
+def test_frozen_selection_keeps_its_reviewer_across_the_switch(
+    settings: Any, tmp_path: Path
+) -> None:
+    # A request frozen under the version-1 Codex policy stays valid history.
+    codex = settings.choose(
+        settings.load_policy(previous_config(tmp_path / "previous.conf")),
+        model=OLD_SOL,
+        reason="保存済みの選択",
+    )
+    assert settings.validate_selection(codex) == codex
+    assert settings.policy_agent(codex["policy"]) == "codex"
+    claude = settings.choose(settings.policy_from_pins(claude_pins()))
+    assert settings.policy_agent(claude["policy"]) == "claude"
+    # Selected settings must match the frozen policy's reviewer exactly.
+    for selection, selected in (
+        (claude, {**claude["selected"], "service_tier": "default"}),
+        (codex, {"model": OLD_SOL, "effort": "xhigh"}),
+    ):
+        changed = {**selection, "selected": selected}
+        with pytest.raises(ValueError, match="fields"):
+            settings.validate_selection(changed)
+
+
+def test_runner_never_launches_another_reviewer_than_configured(
+    settings: Any,
+) -> None:
+    both = {**pins(), **claude_pins()}
+    claude = settings.choose(settings.policy_from_pins(claude_pins()))
+    assert settings.runner_selection(both, "claude", claude, None) == (
+        claude["selected"],
+        False,
+    )
+    assert settings.runner_selection(both, "claude", None, None) == (
+        claude["selected"],
+        False,
+    )
+    with pytest.raises(ValueError, match="different reviewer agent"):
+        settings.runner_selection(both, "codex", claude, None)
+    with pytest.raises(ValueError, match="configured reviewer agent is claude"):
+        settings.runner_selection(both, "codex", None, None)
+
+
+def test_saved_codex_review_continues_only_through_its_continuation_pin(
+    settings: Any,
+) -> None:
+    saved = {"model": OLD_SOL, "effort": "xhigh", "service_tier": "default"}
+    data = {**pins(), **claude_pins()}
+    with pytest.raises(ValueError, match="configured reviewer agent is claude"):
+        settings.runner_selection(data, "codex", None, saved)
+    data["REVIEW_CODEX_CONTINUATION_PAIRS"] = f"{OLD_SOL}:xhigh"
+    assert settings.runner_selection(data, "codex", None, saved) == (saved, True)
+    assert settings.continuation_pin("codex") == "REVIEW_CODEX_CONTINUATION_PAIRS"
 
 
 @pytest.mark.parametrize(

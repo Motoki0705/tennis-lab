@@ -6,7 +6,7 @@
 `web`だけがFastAPI・uvicornを読み込む。
 Claude / Codexへの呼び鈴、Claude / agyの受信hook、Herdrの未読表示を含む。
 Herdrの名前表示は[herdr_labels](../herdr_labels/README.md)へ投影する。
-移行前は[DB v7の互換動作](#保存と拡張点)で稼働する。
+DBの更新は[共有DBのschemaを更新する](#共有dbのschemaを更新する)を参照する。
 Web UIの起動・人間の書き込みAPI・unitの扱いは[Web UI](#web-ui)を参照する。unitの有効化は人間が判断する。
 
 ## 親の運用
@@ -567,12 +567,16 @@ v8で旧bindingを読むときは、その親が現在activeで、担当世代�
 検証できない場合は経路エラーを返す。接続を再登録した後の保留配送も保存済みの冪等キーを使う。
 同じプロセスまたは同じsocketを別の会話が登録した場合、古い経路を拒否する。
 clearはsession ID/socket/tokenが同じでもbindingを外し、その会話自身の`parent register`を必要とする。
-resumeは現在のactive担当を再照合して保存する。compactは世代もbindingも変更しない。
+resumeは現在のactiveな担当集合を再照合し、経路を保存して同じ受信箱の保留分を配送する。
+SessionEndでは既存の `tl herdr-claude-hook` が終了したルートの経路を外す。この入口は旧checkoutでも同じで、
+有効世代の処理が使われる。SessionEndが実行されなかった場合も配送前のprocess照合とsocket検査で経路を拒否し、
+新しいSessionStartが経路を取り直す。compactは世代とbindingを保持する。
 Herdr内では既存のforeground祖先検査、Herdr外では唯一のnative Claude祖先の検査を使い、
 環境の子マーカーがない入れ子も拒否する。権限区分をpayloadに宣言しない。
 LF区切りのauth行とuser行を送り、同期ACKは待たない。成功は`notified`まで。
 
-UserPromptSubmitとSessionStartは未読・配送失敗・保留の件数を`additionalContext`へ添える。
+UserPromptSubmitとSessionStartは、宛先のセッション名と未読・配送失敗・保留の合計を `additionalContext` に添える。
+レビュー進行とワーカー結果は、現在の各担当を照合して親ごとに案内する。
 本文やsubject、socket、token、runtime identityを出力しない。
 未担当の会話には掲示板文脈を追加しない。hookはregistry/GitHubを書き換えない。
 
@@ -592,6 +596,13 @@ sessions全走査・metadataとrollout境界の検証中はregistry/DB/routesロ
 探索失敗時も旧経路を復活させない。無効化と保存の短い区間はownership fence→registry→routesの順を保つ。
 Claudeの経路捕捉も同じ順に参加し、配送のroutesを待つ間はregistryを取得しない。
 sessions探索中はownership fenceも解放するため、並行する探索epochの照合は引き続き必要。
+
+[Codex TUIのライフサイクルcallback](../herdr_labels/README.md#codexのclear通知) は、
+会話切替時にそれまでの経路を保留する。保留中に届いた掲示板通知は `held / recipient_unavailable` に保存する。
+復帰時は受信経路を登録してから、callbackとは別のプロセスセッションで保留分の配送を始める。
+配送は各投稿で現在の所属と経路を再照合し、保存済みの冪等キーを使う。callbackの10秒制限は配送の実行時間にかからない。
+通常の親CLI登録で `receiver.status: held` が返る場合は、
+[Codexの再開時の手順](../herdr_labels/README.md#codexのclear通知)で経路を復元する。
 
 段階記録とrolloutの境界検証・投入処理は[共通Codex queue部品](../lib/README.md#codex-queueの共通部品)を使用する。
 boardの冪等キーごとに1つのprivate receiptを持ち、旧bindingで作ったreceiptも保存済みキーで読む。
@@ -613,7 +624,7 @@ SQLiteや投稿の公開出力へruntimeの所在を保存しない。受信記�
 
 [agyの手動親ランチャー](../herdr_labels/README.md#agyの手動起動と表示)が `PreInvocation` を有効にする。
 ターンの最初のinvocationで、入力と環境の会話IDを単一の前景TUIが保持する会話ロックと照合する。
-担当登録済みのactiveなルート会話に未読があれば、未読件数と `tl parent board inbox --unread` の案内を会話へ渡す。
+担当登録済みのactiveなルート会話に未読があれば、セッション名と未読合計を会話へ渡し、`tl parent board inbox --unread` を案内する。
 本文の取得と既読は `tl parent board read` / `thread` などの通常操作で行う。hookは配送記録・本文・既読を更新しない。
 想定内の対象外や旧会話のイベントは空応答にし、照合異常は診断と非ゼロ終了値を返す。
 
@@ -629,7 +640,7 @@ paneの会話・process世代と、そのengineのnative参照または会話ロ
 対応がなければ`not_configured`を返す。
 assignmentごとの表示操作ロックをregistryの外で取り、snapshot取得からreadbackまで直列化する。
 Herdr呼出しとpane guardの待機中はregistry/DBロックを保持しない。
-固定した名前・未読数・担当generation・確認済みterminalを表示の前後で再照合し、
+固定した名前・セッションの未読合計・activeな担当集合と各世代・確認済みterminalを表示の前後で再照合し、
 変更を検出したら表示の失敗を返す。別paneへ切り替えて適用せず、古い未読数で後続の表示を上書きしない。
 sourceは`tennis-board`、管理するtokenは`tl_inbox`（数値）と`tl_inbox_label`（例`未読:2`）だけ。
 0件では数値0を保持しラベルを削除する。同じ内容は書き直さない。
@@ -719,7 +730,8 @@ tl parent board rename --current Adam --name Barry
 結果JSONは`assignment_id`・`old_name`・`new_name`・
 `status`（`renamed` / `unchanged`）と、対象親のHerdr表示更新結果`display_sync`を返す。
 表示は保存済みの確認済みserver/terminalの対応と会話・process世代を再照合し、
-`tennis-parent` sourceで表示名（`新名 · 要約`）と`tl_name`だけを更新する。要約は親記録の`display_summary`を使い、未登録・表示中の`tl_topic`との不一致（旧版の題名tokenを含む）では拒否する。未読・他のtokenを保持する。
+`tennis-parent` sourceで表示名（`新名 · 要約`）と`tl_name`を更新する。`missing_legacy` のセッションでは名前だけを表示名に使う。
+現在の要約と表示中の `tl_topic` が食い違う場合は拒否し、未読と他のtokenを保持する。
 対応がない場合は`not_configured`を返す。従来の親1件用表示を投影できない場合は`recipient_unavailable`を返す。
 表示更新の失敗は`error`を返して終了値1にし、改名は取り消さない（成功0、入力・改名失敗2）。
 表示を修復するときは同じ`--name 新名`を再指定するか、対象の親自身がHerdr表示のsyncを実行する。
@@ -730,8 +742,7 @@ tl parent board rename --current Adam --name Barry
 全worktreeで共有し、ディレクトリ0700・DBと補助ファイル0600。
 SQLite WALと`BEGIN IMMEDIATE`で、名前の選択・再利用判定・更新を1トランザクションにする。
 最初のファイル作成とmigrationは専用flockで直列化する。失敗したtransactionはrollbackする。
-通常の書き込みは初回にv7のDBを作成し、既存のv7・v8を読み書きできる。
-世代の有効化が自動で適用する対象はv7まで。
+世代の有効化がv8のDBを準備する。互換世代の通常の書き込みは、DBを初回に作成する場合はv7を使い、既存のv7・v8を読み書きできる。
 読み取りは`mode=ro`と`query_only`によるsnapshotで、初期化やmigrationをしない。
 未知version・既存の未version化DB・破損を空状態で置換しない。
 
@@ -756,33 +767,30 @@ version 6→7は質問の3項目を格納する表を追加し、既存の投稿
 [storage.py](storage.py)の`MIGRATIONS`はこれらの世代有効化用migrationを保持する。
 明示的なv7→v8移行は[Store.migrate_sessions](storage.py)を呼び、
 現在の所有者索引を渡す。共有stateへ適用する呼出側は、担当変更fenceとregistryロックで索引を固定してからSQLiteを開く。
-現在の担当に名前があれば同じ割当IDを結び付ける。引退済みの行や、会話との対応を確定できない旧行は履歴として保持する。
+担当中・引継ぎ待ちの担当に名前があれば同じ割当IDを結び付ける。引退済みの行や、受理前の予約など会話との対応を確定できない旧行は元の割当IDで履歴に保持する。
 一時解除済みの名前は引退させ、その会話に現在の所属がなく旧割当を一意に照合できる場合は同じIDでの復帰を許す。
-投稿、既読・応答、配送、改名、スタンプ、質問の行と外部キーを1つのtransactionで維持し、途中失敗ではschemaとversionをrollbackする。
-v8で再実行した場合は整合性の確認で終わる。
+`BEGIN IMMEDIATE` の中で投稿とスレッド、宛先ごとの既読・応答、未読の割当IDと投稿IDの組、配送、改名、スタンプ、質問を照合する。
+行・外部キー・schema version・照合件数を一緒に確定する。世代の再検査では確定済みの件数を読み出せる。
 
 ### 共有DBのschemaを更新する
 
 初回だけ、[Stable Core の更新](../native/README.md#stable-core-の更新)に従って有効化時の移行に対応した版を導入する。
 対応前の `tl-runtime` は既存DBに移行が必要な場合、導入手順を `status` に出して候補を保留する。
 
-1. schema変更をマージしたら、通常の更新周期を待つか、共有DBを使う環境で `tl-runtime update` を実行する。
-   `tl-runtime` はDBとWALの一時コピーで候補を検査する。合格後に共有DBの版を確認し、必要な移行を行ってから有効世代を切り替える。
-2. `tl-runtime status` で `active.source_sha` と `last_update.pending` を確認する。
-   掲示板の検査または共有DBの移行に失敗した場合は旧世代が残り、`last_update.pending.reason` が `state_incompatible`、
-   `detail` が理由を示す。原因を解消して `tl-runtime update --recheck` を実行する。
-   移行の確定後に `update`・`pin`・`enable` の切替が中断した場合、`activation` が途中の操作と世代を示す。
-   切替を妨げた原因を解消して `tl-runtime update --recheck` を実行すると、その世代への切替が再開する。
-3. `tl parent board questions` が成功することを確認する。常駐Webは[世代切替時の入替え](../native/README.md#常駐serviceの入替え)で新しいコードへ移る。
-   手動起動のWebは新しい有効世代で起動し直す。
-   `curl -fsS -o /dev/null http://127.0.0.1:8790/api/changes` の成功と、既存の投稿・質問が表示されることを確認する。
-
-v8への切替は互換世代の稼働を確認してから別段階で行う。
-切替前にこの版より古い固定世代のmerge controller・worker monitor・配送処理が終了したことを確認する。
-systemdの常駐Webは[世代切替時の入替え](../native/README.md#常駐serviceの入替え)で互換世代に移る。
-手動で起動した常駐Webや配送プロセスは、新しい有効世代から起動し直す。
-旧世代の読み取りと書き込みはv8を未知の版として拒否する。`BEGIN IMMEDIATE`の直後にも版を確認する旧世代では、
-接続を開いた後に移行が確定した場合も書き込みを拒否する。
+1. 移行前に候補worktreeから `tl --dev "$PWD" board migration-check` を実行する。worktreeにも[開発用の `tl-registry`](../native/README.md#検証)を配置する。
+   検査はregistry・セッション記録・DB/WALを同じ時点の一時ディレクトリにコピーし、件数だけを返してコピーを削除する。
+   `status` が `dry_run_passed`、`counts.mismatches` が0であることを確認する。
+2. 掲示板とHerdr・hookの互換段階を含む世代が既に有効であることを `tl-runtime status` で確認する。最初の対応版は [#3219 のマージ](https://github.com/Motoki0705/tennis-lab/pull/3219)。
+   v8移行のコードをマージすると、通常の `tl-runtime update` がコピーでの照合を繰り返す。共有stateを触る旧固定世代のプロセスやuser serviceが残る場合は保留する。
+   通過後、`ownership.lock`、`registry.lock`、`BEGIN IMMEDIATE` の順に担当・要約・掲示板を確定時点で照合する。この区間でGitHubやHerdrと通信しない。
+3. `tl-runtime status` の `active.source_sha` と `last_update.pending` を確認する。`held/state_incompatible` の場合は `detail` を確認する。
+   互換世代の前提がまだ揃わなければ既存の互換世代を `pin` または `enable --generation` で有効にする。旧固定世代の処理が残る場合は完了を確認し、手動起動のWebは有効世代で起動し直す。
+   照合不一致なら該当する担当・要約や保存stateを確認する。SQLiteの確定前の失敗はrollbackされ、準備済みのセッション記録は保存値と照合し直す。
+   原因を解消したら `tl-runtime update --recheck` を実行する。一時的に指定したpinは `tl-runtime pin --clear` で解除する。
+4. SQLite確定後に有効世代の切替だけが中断した場合、`tl-runtime status` の `activation` で途中の操作と世代を確認する。
+   切替を妨げた原因を解消し、`tl-runtime update --recheck` で再開する。移行後の投稿を含む共有DBをそのまま使う。
+5. `tl parent board migration-check` が `already_migrated` とSQLite確定時の件数を返し、`counts.mismatches` が0であることを確認する。
+   `tl parent board agents`、`tl parent board questions`、Herdrの名前・担当番号・未読を確認する。Webは[世代切替時の入替え](../native/README.md#常駐serviceの入替え)後に `/api/changes` と既存の投稿・質問を確認する。
 
 ### テーブルの契約
 

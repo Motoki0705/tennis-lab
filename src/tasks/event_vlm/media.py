@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Iterator
 from fractions import Fraction
+from itertools import islice
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import cast
@@ -297,6 +298,119 @@ def _presentation_windows(
             windows[start, stop] = _window_view(
                 output, path, view, _decoded_clock(actual)
             )
+    return windows
+
+
+def _presentation_packets(
+    reader: av.container.InputContainer, stream: VideoStream
+) -> Iterator[av.Packet]:
+    return (packet for packet in reader.demux(stream) if packet.size > 0)
+
+
+def _check_presentation_packet(
+    packet: av.Packet, clock: PresentationClock, index: int
+) -> None:
+    base = packet.time_base
+    expected_base = Fraction(*clock.time_base)
+    if (
+        base is None
+        or packet.pts is None
+        or packet.dts != packet.pts
+        or packet.pts * base != clock.pts(index) * expected_base
+        or packet.duration * base != clock.duration(index) * expected_base
+        or (index == 0 and not packet.is_keyframe)
+    ):
+        raise ValueError(f"Encoded presentation packet disagrees at frame {index}")
+
+
+def _cut_presentation_gop(
+    encoded: Path,
+    path: Path,
+    view: SourceView,
+    sequence: PresentationClock,
+    start: int,
+    stop: int,
+) -> PresentationClock:
+    expected = sequence.window(start, stop)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with av.open(str(encoded)) as reader:
+        source = _video_stream(reader)
+        if source.time_base is None:
+            raise ValueError("Encoded video lacks a time base")
+        offset = sequence.pts(start) * Fraction(*sequence.time_base) / source.time_base
+        if offset.denominator != 1:
+            raise ValueError("Encoded video cannot represent the cut point")
+        reader.seek(int(offset), stream=source, backward=True, any_frame=False)
+        options = {
+            "video_track_timescale": str(source.time_base.denominator),
+            "movflags": "faststart",
+        }
+        with av.open(str(path), "w", options=options) as writer:
+            stream = writer.add_stream_from_template(source)
+            stream.time_base = source.time_base
+            packets = islice(_presentation_packets(reader, source), stop - start)
+            for index, packet in zip(range(start, stop), packets, strict=True):
+                if index == start and not packet.is_keyframe:
+                    raise ValueError("The window must start on an independent frame")
+                _check_presentation_packet(packet, sequence, index)
+                assert packet.pts is not None
+                packet.pts = packet.dts = packet.pts - int(offset)
+                packet.stream = stream
+                writer.mux(packet)
+    with av.open(str(path)) as reader:
+        stream = _video_stream(reader)
+        if (stream.width, stream.height, stream.frames) != (*view.size, stop - start):
+            raise ValueError("Remuxed video dimensions or frame count changed")
+        for index, packet in zip(
+            range(stop - start), _presentation_packets(reader, stream), strict=True
+        ):
+            _check_presentation_packet(packet, expected, index)
+    return expected
+
+
+def materialize_presentation_frames(
+    output: Path,
+    clip_id: str,
+    view: SourceView,
+    fps: Ratio,
+    spans: Iterable[Span],
+    read_frame: Callable[[int], VideoFrame],
+) -> dict[Span, WindowView]:
+    """Encode an ordered frame source once, then remux cuts at forced IDRs."""
+    source = view.clock
+    unique = tuple(sorted(set(spans)))
+    if (
+        not isinstance(source, PresentationClock)
+        or not unique
+        or any(not 0 <= start < stop <= len(source.frame_pts) for start, stop in unique)
+    ):
+        raise ValueError("Require nonempty windows on a presentation clock")
+    first, last = unique[0][0], max(stop for _, stop in unique)
+    sequence = source.window(first, last)
+    keyframe_pts = frozenset(sequence.pts(start - first) for start, _ in unique)
+    with TemporaryDirectory(dir=output, prefix=".gop-") as directory:
+        encoded = Path(directory) / "source.mp4"
+        encode_video(
+            encoded,
+            width=view.size[0],
+            height=view.size[1],
+            time_base=Fraction(*sequence.time_base),
+            rate=Fraction(*fps),
+            frames=(
+                (read_frame(first + i), pts, sequence.duration(i))
+                for i, pts in enumerate(sequence.frame_pts)
+            ),
+            crf=int(ENCODER["crf"]),
+            preset=ENCODER["preset"],
+            keyframe_pts=keyframe_pts,
+        )
+        windows = {}
+        for start, stop in unique:
+            path = _window_path(output, clip_id, view, start, stop)
+            clock = _cut_presentation_gop(
+                encoded, path, view, sequence, start - first, stop - first
+            )
+            windows[start, stop] = _window_view(output, path, view, clock)
     return windows
 
 

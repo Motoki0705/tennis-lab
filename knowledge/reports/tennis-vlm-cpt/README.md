@@ -11,6 +11,10 @@
 | C　合成教材と混合 | 教材の形式、章節の構成、混合比、loss対象の選び方は別々の操作。形式変換や教材の構成で改善する実験がある。日英のテニス文書では出典・前提・例外を保ったまま加工できるかを先に監査する。 | [レビュー](axis-c-synthetic-data-review.md) · [採否案](axis-c-proposals.md) |
 | D　スポーツ映像と資料の利用条件 | 接触時刻、打法、規則による判定、説明を支持する映像の根拠には異なる観測が必要。撮影視点と元の試合を追跡し、硬式とソフトテニスの規則・用語の対応、資料へのアクセス条件を出典ごとに確認した。 | [レビュー](axis-d-sports-video-review.md) · [資料の所在と利用条件](axis-d-source-survey.md) · [採否案](axis-d-proposals.md) |
 
+## 追加調査 E　DAPTのデータ量と審査
+
+#3261で、文献上の知識獲得の条件と、方針内で取得できるテニス本文の量を調べた。#3149の監査費用・欠陥と照合して、検証済み知識、広い本文、合成教材の受入条件と、根拠提示を先行する比較を提案した。 [文献レビュー](axis-e-dapt-scale-review.md) · [供給量と再現手順](axis-e-supply-inventory.md) · [採否案](axis-e-proposals.md)
+
 ## テキストのみのCPTがVLMへ与える影響
 
 - **効果。** PITでは先に指示学習したテキストLLMが、新しい文書のCPT後に、学習した事実を質問から取り出す成績を改善した。VFAの既存VLMへのテキストSFTでも、画像を伴う推論課題の一部が改善した。実験で使った目的関数と入力は異なり、親指定のVLMへの自然文CPTが短時間のテニス映像の認識・時系列への依存を改善するかは未確認。 [PIT](axis-a-domain-adaptation-review.md#pit) · [VFA](axis-a-domain-adaptation-review.md#vfa) · [スポーツ映像研究の比較条件](axis-d-sports-video-review.md#テキスト-cpt-と映像による認識)

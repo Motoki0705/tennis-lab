@@ -436,24 +436,26 @@ review以外では選択値と異なる実効値もエラーにする。他モ�
 
 `CODEX_CONTINUATION_MODELS` は保存済み実装workerの照合と同一sessionの再開に使えるモデルを追加する。
 `CODEX_SELECTABLE_MODELS` は、新しい実装workerを `--model` で明示したときだけ使えるモデルを追加する。既定値にはならず、`CODEX_MODEL`・`CODEX_CONTINUATION_MODELS` と重複させない。effortはmaxに固定する。
-`REVIEW_CODEX_CONTINUATION_PAIRS` は保存済みreviewの同一sessionで再開できるmodel:effortの組を追加する。
+`REVIEW_<AGENT>_CONTINUATION_PAIRS`（例 `REVIEW_CODEX_CONTINUATION_PAIRS`）は、保存済みreviewの同一sessionで再開できるmodel:effortの組を追加する。
 新規起動は `CODEX_MODEL` と `CODEX_SELECTABLE_MODELS` だけを使う。実装workerのsession付替えは委任に保存されたモデルが現行pinにもある場合に受理する。
 再開では前回の `selected.model` を固定し、`selection_sources.model` と `overrides.model` は元の選択を表す。
 reviewは保存済みの選択と方針を復元する。継続専用の許可を使ったターンでは `contract.settings.model_continuation` に根拠となるpin名を記録する。
 
 ### レビュー専用の選択入力
 
-`agents.conf`の`REVIEW_SELECTION_MODE`は`fixed`（Sol）。履歴の読み取りでは旧設定 `select` も扱う。
-`REVIEW_SELECTION_POLICY_VERSION`と`REVIEW_CODEX_ALLOWED_PAIRS`は方針の版と許可するmodel:effortの組を定義する。
-固定値・tierは既存の`REVIEW_CODEX_*`を使い、固定値自身も許可された組であることを必須とする。
-select時の実行model/effortは明示選択を使い、`REVIEW_CODEX_MODEL`を省略時の振替先にしない。
+`agents.conf`の`REVIEW_AGENT`が正式レビューのreviewer（`codex` / `claude`）を選び、そのreviewerのpinだけを読む。両方のpinを置いたまま`REVIEW_AGENT`だけで切り替えられる。`REVIEW_SELECTION_MODE`は`fixed`。履歴の読み取りでは旧設定 `select` も扱う。
+`REVIEW_SELECTION_POLICY_VERSION`は方針の版。版2は`REVIEW_AGENT`と`REVIEW_<AGENT>_MODEL` / `_EFFORT` / `_ALLOWED_PAIRS`（Codexは`_SERVICE_TIER`も）を使う。
+版1はreviewerをCodexに限る旧形式で、`REVIEW_AGENT`を使わず`REVIEW_CODEX_*`を読む。保存済みの依頼と[比較harness](../review/evaluation/README.ja.md)のために受理する。
+固定値自身も許可された組であることを必須とする。
+select時の実行model/effortは明示選択を使い、`REVIEW_<AGENT>_MODEL`を省略時の振替先にしない。
 現行のモデル指定と使用量確認は[モデル選択手順](../../skills/parent-session/references/review.md)を参照。
 同名の環境変数を読まず、設定欠落・未知の版・不正な組・重複を拒否する。
 
 正式レビューは親CLIが固定した選択を`--review-selection-file FILE`で渡す。
-この入力はCodexのreview profileかつread-onlyでだけ受理する。
+この入力はreview profileかつread-onlyでだけ受理し、方針のreviewerと`--agent`が異なれば拒否する。
+controllerは保存された方針のreviewerを`--agent`に渡す。
 JSONの`kind=run`は`policy,selected,specified_by,reason,human,handoff`を持つ。
-`policy`は`version,mode,fixed,allowed_pairs`、`selected`は`model,effort,service_tier`。
+`policy`は`version,mode,fixed,allowed_pairs`（版2は`agent`も）。`selected`はClaudeが`model,effort`、Codexが`model,effort,service_tier`。
 `specified_by`は`settings / parent_choice / human_instruction`。
 人間の拘束は`human={model,effort,reference}`。不要ならnull。
 旧handoff metadataは保存記録の読取り用に保持するが、新規の自動進行ではnullを使う。
@@ -527,6 +529,7 @@ Codexのreview profileは、初回・再開とも `-c 'web_search="disabled"'` �
 指定値は `contract.settings.web_search` と `invocation.json` の実引数に残す。
 この値がない旧review runや異なる値のrunは実行契約が異なるため、resumeで黙って設定を変えない。
 他profileと実装workerのWeb検索設定は変更しない。
+Claudeのreviewはread-onlyの許可ツール（Read・Grep・Globとreview MCP）にWeb検索を含まない。
 
 公式の[設定仕様](https://learn.chatgpt.com/docs/config-file/config-reference)では既定はcached検索であり、
 read-only sandboxの指定だけでは組込み検索を無効化しない。
@@ -538,9 +541,10 @@ Codex CLI 0.168.0の `exec --help` / `exec resume --help` と
 
 ### JSON Schemaによる構造化出力
 
-`--mcp-config FILE` はread-onlyのCodex `review` / `ops_scout` とClaude `ops_report` で使うホスト提供MCP接続。
+`--mcp-config FILE` はread-onlyのCodex `review` / `ops_scout` とClaude `review` / `ops_report` で使うホスト提供MCP接続。
 JSONはserver名をキーにcommand/args/envを指定する。Codexはtool_timeout_sec/startup_timeout_secも指定できる。
-Claudeの調査親には固定の `ops_report` サーバーだけを登録し、そのツールの利用を許可する。
+Claudeにはprofileと同名の固定サーバー（`review` / `ops_report`）だけを登録し、そのツールの利用を許可する。
+Claudeはtool_timeout_secを受け付け、Claude Codeのserver設定 `timeout`（ミリ秒）に変換する。
 原文をrun dirへ保存し、SHA-256をcontractへ固定する。resume時の変更は拒否する。
 この指定でsandboxや追加agentの設定を変更しない。
 

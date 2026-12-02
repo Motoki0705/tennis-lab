@@ -5,7 +5,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-from collections.abc import Iterable, Iterator, MutableMapping
+from collections.abc import Iterable, Iterator, Mapping, MutableMapping
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -50,7 +50,7 @@ def assignment_timestamp() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def assignment_matches(row: dict[str, Any]) -> bool:
+def assignment_matches(row: Mapping[str, Any]) -> bool:
     binding = row.get("assignment_binding")
     return (
         isinstance(binding, dict)
@@ -59,7 +59,7 @@ def assignment_matches(row: dict[str, Any]) -> bool:
     )
 
 
-def confirmed_owner_mode(row: dict[str, Any]) -> OwnerMode | None:
+def confirmed_owner_mode(row: Mapping[str, Any]) -> OwnerMode | None:
     mode = row.get("owner_mode")
     return (
         cast(OwnerMode, mode)
@@ -100,6 +100,8 @@ def start_fresh_assignment(
     owner_mode: OwnerMode,
 ) -> dict[str, Any]:
     """Start a new owner generation while retaining prior work and ended jobs."""
+    from .notification_owners import FIELD
+
     row = {
         **previous,
         "session": session,
@@ -116,6 +118,8 @@ def start_fresh_assignment(
         "handoff_generation",
         "handoff_note_sha256",
         "handoff_recovery",
+        "handoff_display_predecessor",
+        FIELD,
     ):
         row.pop(field, None)
     dispatch = row.pop("dispatch", None)
@@ -572,10 +576,10 @@ class Store:
             except RegistryConflict as exc:
                 self.conflict(str(exc))
             except (ValueError, OSError, KeyError, TypeError) as exc:
-                if (
-                    isinstance(exc, RegistryStateError)
-                    and exc.reason == "registry_expiry_journal"
-                ):
+                if isinstance(exc, RegistryStateError) and exc.reason in {
+                    "registry_expiry_journal",
+                    "registry_ownership_journal",
+                }:
                     raise
                 raise RegistryConflict(
                     "parent registry could not be revalidated"
