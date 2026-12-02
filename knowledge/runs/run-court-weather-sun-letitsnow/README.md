@@ -156,8 +156,13 @@ Both retries completed all 16 ticks with a 4 GiB pool, now the fixture default.
 | B00 TSDF, registered common box | All 429 views fused. Post-processed mesh has 669,820 vertices and 1,133,806 triangles. | 87.861 s | 258.222 / 724.000 | 1,227.438 | 5,385.523 sampled |
 | Rain Video-SDS, five-frame VAE fix and CFG diagnostic | Finite RGB gradient and loss 306.372 at batch CFG. The sequential gradient differed by 11.93% relative L2 and the diagnostic stopped before the particle update. | 51.868 s | 7,919.219 / 10,010.000 | 10,463.438 | 8,123.871 |
 | Fog Video-SDS, five-frame VAE fix and CFG diagnostic | Finite RGB gradient and loss 476.409 at batch CFG. The sequential gradient differed by 9.47% relative L2 and the diagnostic stopped before the particle update. | 50.338 s | 7,919.219 / 10,010.000 | 10,463.438 | 8,147.469 |
+| Rain Video-SDS, 5 frames at 352×240, batch CFG | Three updates passed. Finite losses and nonzero appearance, motion and RGB gradients. Warm updates took 4.081 and 4.313 s. | 78.813 s | 7,920.839 / 10,012.000 | 10,465.438 | 9,534.098 |
+| Fog Video-SDS, 5 frames at 352×240, batch CFG | Three updates passed with the same checks. Warm updates took 4.074 and 4.493 s. | 69.355 s | 7,920.839 / 10,012.000 | 10,465.438 | 9,014.598 |
+| B00 NHT cache, first launch | Public request validation rejected an absolute executable path passed as a string. The renderer never launched. | 34.603 s | — | 274.340 | 1,241.367 sampled |
+| B00 rain MPM, 259 ticks | Production emission rate, 36,544 peak active particles. Late 50 ticks p10/p50/p90 0.134/0.156/0.225 s. | 106.224 s | — | 4,595.438 | 402.305 sampled |
+| B00 fog MPM, 259 ticks | Production emission rate, 629,496 peak active particles. Late 50 ticks p10/p50/p90 0.356/0.468/1.040 s. | 173.887 s | — | 4,595.438 | 577.785 sampled |
 
-Total queue occupancy for nineteen attempts was 849.446 seconds (0.23596 GPU hours),
+Total queue occupancy for twenty-four attempts was 1,312.326 seconds (0.36453 GPU hours),
 measured from log creation to terminal publication. NVML samples GPU-wide use
 every two seconds. Peak system-wide swap for the B00 static runs was 3.647 GiB.
 With warm progress-bar rates of 11.44 and 10.34 iterations/s, B00 3DGS and 2DGS
@@ -167,7 +172,7 @@ were 54.423 s and 41.449 s including startup. Each ran 99 optimizer steps over
 warm rates by 30k iterations gives an early-stage scenario of 0.73 h for 3DGS
 and 0.81 h for 2DGS before TSDF. Densified training and the remaining stages
 need measurements for a local cost range. Under this static scenario, the
-2.5 h allocation would leave at most about 1.30 s per update averaged over
+2.5 h allocation would leave at most about 1.07 s per update averaged over
 the two SDS runs, before counting TSDF, track preparation and rollout.
 
 Each successful 4 GiB fixture produced 63,552 bytes of per-tick arrays and a
@@ -195,6 +200,13 @@ pipeline reload took 9.433 s for rain and 8.984 s for fog. Re-encoding the
 two prompts once with the pinned BF16 T5 on CPU gave exact tensor agreement
 with both cached entries (60.980 s cumulative, peak RSS 11.63 GiB).
 [Cache reproduction](verify_t5_cache.py)
+
+Batch CFG completed all six small-clip updates. The recorded GradScaler scale
+remained at 128 with every optimizer step and appearance weight change
+confirmed. Both final checkpoints had finite moving weights and Adam step 3.
+The 332,776-byte rain and fog checkpoints have SHA-256
+`a9183a5f68ffbbb61fca5a295650d61be919abf6bf9f63b3c33851402100d6fd` and
+`fa6188511088eec37257e032d738d4bcb578bad6bd47c98cfbe87464f26e533e`.
 
 | B00 diagnostic artifact | Bytes | SHA-256 |
 | --- | ---: | --- |
@@ -293,12 +305,26 @@ mesh AABB and common weather box, out of 217,407 iter-100 Gaussians.
 diagnostic track length from 500 to 259 ticks. Rain emits 1,000 particles every
 two ticks and fog emits 5,000 on the same interval. The requested late clip is
 ticks 250–258. The probe uses the same ground rotation and origin as W1, in
-the MPM y-up frame. `b00-nht-probe` caches four fixed training captures at
+the MPM y-up frame. Both B00 probes finished from 78,538 stationary particles.
+The rain and fog manifests have SHA-256
+`35fff087cff00362b15870f8449310720e067147a40a754d779c1f486951ebfb` and
+`2550499eb482b4d196c7941c9013048b63ca6cc7bc502490658bdb12d91344b0`.
+The 259 tick arrays total 151,175,073 B and 1,745,351,286 B respectively.
+Hashes, sorted IDs, active counts and nonzero finite velocities were checked
+on the late clip. `b00-nht-probe` caches four fixed training captures at
 720×480 and public NHT expected Z for the 32 frozen calibration cameras.
 [mesh_qa.py](mesh_qa.py) compares the mesh against the alignment floor and net
 plane, and against expected Z in fixed net, post and fence ROIs. These checks
 use the 100-iteration diagnostic mesh. The NHT expected Z in these comparisons
 is a reference statistic for QA. [Public NHT depth contract](../../../src/synthetic_data_generation/rendering/nht/README.md)
+
+The NHT CLI adapter now converts a user-supplied absolute executable path to
+`Path`, while the literal command name uses the public PATH-lookup form. The
+full-shape SDS probes use batch CFG, VAE block checkpointing and CPU storage
+for saved autograd activations. This keeps the same frozen weights, dtype,
+input frames and loss while changing tensor residency. The QA summary is
+written after the NHT cache is published, so valid capture inputs stay
+available if the mesh comparison fails.
 
 Each smoke stage uses an exclusive shared-queue allocation and a process
 deadline of at most 14 minutes. Non-SDS stages use a verified cgroup

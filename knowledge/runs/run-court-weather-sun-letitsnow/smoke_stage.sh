@@ -61,12 +61,16 @@ case "$stage" in
     full_inputs=${W2_B00_SMOKE_INPUT:?Set the pinned B00 tracks and views directory}
     clip=${W2_B00_LATE_TICK:?Set the measured representative late start tick}
     if (( clip < 250 )); then printf 'Expected a late B00 tick\n' >&2; exit 2; fi
+    if [[ ! -s "$full_inputs/sds-inputs/views.json" ]]; then
+      printf 'Missing the completed B00 NHT capture cache\n' >&2
+      exit 2
+    fi
     command=("$letitsnow/venv/bin/python" "$run_dir/torch_entry.py" "$letitsnow/source/optimize.py"
              --fixed-weather --config "$full_inputs/$effect.json" --bg_path ""
              --tracks "$full_inputs/mpm-$effect" --views "$full_inputs/sds-inputs/views.json"
              --checkpoint "$results/$stage.pth" --embedding-cache "$results/$effect-t5.pth"
              --clip-start "$clip" --stop-after 3 --checkpoint-interval 1
-             --offload model --vae-checkpoint --vae-slicing)
+             --offload model --cfg-execution batch --vae-checkpoint --vae-slicing --host-activations)
     ;;
   b00-3dgs-100|b00-2dgs-100)
     inputs=${W2_B00_STATIC_INPUT:?Set the pinned train-only B00 COLMAP directory}
@@ -90,7 +94,7 @@ case "$stage" in
     ;;
   b00-nht-probe)
     inputs=${W2_B00_SMOKE_INPUT:?Set the pinned B00 diagnostic directory}
-    export PYTHONPATH="$run_dir:$PWD/knowledge/runs/run-court-weather-sun-generation:$PWD${PYTHONPATH:+:$PYTHONPATH}"
+    export PYTHONPATH="$run_dir:$PWD/knowledge/runs/run-court-weather-sun-weatheredit:$PWD/knowledge/runs/run-court-weather-sun-generation:$PWD${PYTHONPATH:+:$PYTHONPATH}"
     command=("$adapter_python" -u "$run_dir/prepare_sds_views.py"
              --scene-export "${W2_B00_SCENE_EXPORT:?Set the pinned scene export}"
              --nht-scene "${W2_B00_NHT_SCENE:?Set the pinned NHT scene}"
@@ -98,7 +102,8 @@ case "$stage" in
              --mesh "$inputs/mesh.ply" --mesh-sha256 "${W2_B00_MESH_SHA:?Set the mesh SHA}"
              --vendor-python "$root/vendor/2dgs/venv/bin/python"
              --output "$inputs/sds-inputs" --near 0.01 --far 10000000000 --smoke-views 4
-             --qa-views "${W2_B00_QA_VIEWS:?Set the frozen view manifest directory}")
+             --qa-views "${W2_B00_QA_VIEWS:?Set the frozen view manifest directory}"
+             --qa-anchors "${W2_B00_QA_ANCHORS:?Set the frozen QA anchors}")
     ;;
   *) printf 'Unknown smoke stage %s\n' "$stage" >&2; exit 2 ;;
 esac

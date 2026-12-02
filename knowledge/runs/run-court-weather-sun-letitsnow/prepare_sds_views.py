@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import subprocess
+import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -21,11 +22,16 @@ from prepare_inputs import (
 from src.synthetic_data_generation.dataset.court.assets import file_sha256
 from src.synthetic_data_generation.rendering.nht.client import NHTRenderClient
 from src.synthetic_data_generation.rendering.nht.contracts import (
+    NHT_RENDER_COMMAND,
     NHTRenderCamera,
     NHTRenderCommandRequest,
     NHTRenderRequest,
 )
 from src.synthetic_data_generation.scene_contract import RigidTransform
+
+
+def render_executable(value: str) -> str | Path:
+    return value if value == NHT_RENDER_COMMAND else Path(value)
 
 
 def prepare(args: argparse.Namespace) -> None:
@@ -209,6 +215,30 @@ def prepare(args: argparse.Namespace) -> None:
             )
         output_manifest.write_text(json.dumps(manifest, indent=2) + "\n")
         staging.rename(root)
+    if args.qa_anchors is not None:
+        subprocess.run(
+            [
+                sys.executable,
+                str(Path(__file__).with_name("mesh_qa.py")),
+                "--inputs",
+                str(args.qa_views),
+                "--scene-root",
+                str(scene_path.parents[2]),
+                "--mesh",
+                str(mesh),
+                "--mesh-sha256",
+                args.mesh_sha256,
+                "--anchors",
+                str(args.qa_anchors),
+                "--references",
+                str(root / "qa-reference"),
+                "--vendor-python",
+                str(args.vendor_python),
+                "--output",
+                str(root / "mesh-qa.json"),
+            ],
+            check=True,
+        )
 
 
 def main() -> None:
@@ -216,13 +246,17 @@ def main() -> None:
     for name in ("scene-export", "nht-scene", "mesh", "vendor-python", "output"):
         p.add_argument(f"--{name}", type=Path, required=True)
     p.add_argument("--mesh-sha256", required=True)
-    p.add_argument("--nht-executable", required=True)
+    p.add_argument("--nht-executable", required=True, type=render_executable)
     p.add_argument("--near", type=float, required=True)
     p.add_argument("--far", type=float, required=True)
     p.add_argument("--small-fixture", action="store_true")
     p.add_argument("--smoke-views", type=int)
     p.add_argument("--qa-views", type=Path)
-    prepare(p.parse_args())
+    p.add_argument("--qa-anchors", type=Path)
+    args = p.parse_args()
+    if args.qa_anchors is not None and args.qa_views is None:
+        p.error("--qa-anchors needs --qa-views")
+    prepare(args)
 
 
 if __name__ == "__main__":

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from mesh_qa import measure, plane_z
 from prepare_b00_mpm import b00_domain
 from prepare_inputs import VIEW_SHA
+from prepare_sds_views import render_executable
 
 
 def test_late_probe_preserves_floor_and_inverts_the_north_axis() -> None:
@@ -40,3 +43,8 @@ def test_mesh_qa_counts_misses_before_computing_paired_depth_statistics() -> Non
     ) == (3, 2, 2, 1)
     assert data["signed_p50_m"] == pytest.approx(-1.25)
     assert data["abs_p95_m"] == pytest.approx(1.25)
+
+
+def test_public_nht_command_keeps_path_and_path_lookup_distinct() -> None:
+    assert render_executable("nht-render") == "nht-render"
+    assert render_executable("/local/bin/nht-render") == Path("/local/bin/nht-render")
