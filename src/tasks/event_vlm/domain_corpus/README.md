@@ -67,6 +67,24 @@ releaseは自然文の抜粋と合成の各文を引用節に結び、審査が 
 
 N版は原文由来のみ。M版はN版の全原資料グループを維持し、Qwen3.5-4B本文tokenで自然文80%・合成20%になる章節のうち、本文tokenが最大の組を選ぶ。shardのSHA-256、採用行・文の出典と保持した条件・例外のID、4 tokenizerの本文token数と知識密度をmanifestに記録する。採択前に必要条件・例外の台帳を `curation/retention-ledger.json` に固定する。台帳とshardのSHA-256を照合し、保存したmanifestから保持率を再計算できる。台帳が出典全体を網羅するかは #3149 で標本検査する。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
 
+## 独立レビュー
+
+`scripts.analysis.review_domain_corpus` に対象版と5つの manifest の SHA-256 を記した JSON を渡す。出力先は対象の非公開版にある `--round-dir` の下になる。保存済み shard の本文を固定 Qwen tokenizer で数え直し、知識密度、分類別の行数・出典群、必須セルへのリンク、重複候補、既存台帳の保持率を集計する。
+
+```bash
+review_input=(--version "$CORPUS_VERSION" --pins "$MANIFEST_PINS" --round-dir "$REVIEW_DIR")
+.venv/bin/python -m scripts.analysis.review_domain_corpus "${review_input[@]}" measure --hub-cache "$TENNIS_VLM_HUB_CACHE"
+.venv/bin/python -m scripts.analysis.review_domain_corpus "${review_input[@]}" sample --seed "$SAMPLE_SEED"
+```
+
+初回は採用本文から固定48件、固定枠に入らなかった候補と除外・保留の記録から追加24件を選ぶ。固定標本は出典 ID・locator・主張のハッシュ・採用された混合版を保持する。次版の `sample` に前回の `--fixed-from` と `--fixed-from-sha256` を与えると、同一箇所の候補を追跡する。曖昧な対応は未確認となる。複数候補の対応を確認した場合は `--successors` に旧ケース ID から新ケース ID への JSON を渡し、審査で元の主張と再照合する。
+
+`judge --stage pilot --sample-sha256 "$SAMPLE_SHA256"` で固定12件の2人分の評定と費用を先に得る。残りは `--stage remaining` で実行する。各審査セッションには対応する入力と rubric が渡る。追加起動の予約は最も大きかった試行レシートを基に計算する。
+
+`collect --snapshot "$SNAPSHOT" --sample-sha256 "$SAMPLE_SHA256"` は独立評定と台帳を `ballots-$SNAPSHOT.json` に固定する。一次資料を参照して各ケースの判定と理由を記した JSON を作る。JSON は `ballots_sha256` と `decisions` を持つ。各 decision は `vote`、`reason`、`eligibility`、出典の条件・例外ごとの `ledger_checks` を持つ。台帳で確認できた場合は `status: present` と対応する `ids` を記し、該当項目がなければ `absent`、未確認なら `unverified` とする。`report` に同じ snapshot、標本・評定の各 SHA-256、`--adjudication-name` を渡すと、保存成果物に基づく統計と合わせて集計する。
+
+固定標本の正確性は、各版で存続する同じ主張のうち、根拠が支持し、必要条件・例外を保持したケースを数える。分母には欠落と未確認も含む。収集時に充足したセルと、採用本文の出典リンクが必要な原資料数に達したセルをそれぞれ示す。出典リンクによる集計は、本文にセルの定義・観測・対比が揃うかを確認するための上限として使う。
+
 ## Codex実行の費用記録
 
 収集・整備・監査の各工程で、成功・失敗を含む[共通ランナーの `result.json`](../../../../.agents/ops/lib/README.md) を全件集める。`load_codex_run_cost(path)` で読み、`summarize_codex_cost(runs, verified_knowledge_ids)` のJSONを版の工程別メタデータに保存する。
