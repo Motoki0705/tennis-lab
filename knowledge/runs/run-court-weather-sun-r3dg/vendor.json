@@ -1,0 +1,34 @@
+{
+  "schema": "court_weather_sun_r3dg_vendor_v1",
+  "upstream": {
+    "url": "https://github.com/NJU-3DV/Relightable3DGaussian",
+    "commit": "a102f14c7e34b7bd5e421990e6f1593d39ebab83"
+  },
+  "fork": {
+    "url": "https://github.com/Motoki0705/Relightable3DGaussian",
+    "branch": "tennis-lab-i2710",
+    "commit": "d09137a27f43f17383182310629adc572143e1fd"
+  },
+  "components": [
+    {
+      "path": "bvh/",
+      "licence": "MIT, bvh/LICENCE",
+      "files": ["bvh/__init__.py", "bvh/include/bvh.h", "bvh/include/trace.cuh", "bvh/src/bvh.cu", "bvh/src/trace.cu"]
+    },
+    {
+      "path": "r3dg-rasterization/",
+      "licence": "Inria/MPII Gaussian-Splatting License, LICENSE.md. Vendored GLM under r3dg-rasterization/third_party/glm/copying.txt",
+      "files": ["gaussian_renderer/r3dg_rasterization.py"]
+    },
+    {
+      "path": "submodules/simple-knn/",
+      "licence": "Inria/MPII Gaussian-Splatting License, LICENSE.md and source notices",
+      "files": []
+    },
+    {
+      "path": ".",
+      "licence": "Inria/MPII Gaussian-Splatting License, LICENSE.md",
+      "files": ["gaussian_renderer/neilf.py", "scene/cameras.py", "scene/dataset_readers.py", "scene/direct_light_map.py", "scene/envmap.py", "scene/gaussian_model.py", "tennis_s2/", "train.py"]
+    }
+  ]
+}

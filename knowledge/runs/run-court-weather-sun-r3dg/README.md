@@ -1,0 +1,82 @@
+# B00 S2 R3DG sunlight relighting
+
+This run uses the frozen B00 inputs from the [scene and lighting run](../run-court-weather-sun-scene/README.md) for [#2710](https://github.com/Motoki0705/tennis-lab/issues/2710). The official R3DG source and its CUDA extensions live in the external fork.
+
+## Verification design
+
+| Contract | Minimum check |
+|---|---|
+| Fixed capture split and unchanged K, poses and synthetic IDs | CPU tests use a small off-center camera and tampered file receipt. Reuse the scene run's independent COLMAP reprojection and solar-shadow tests. |
+| Explicit GPU renderer boundary | CPU tests verify matching camera/light orders, atomic publication, rejection of missing, corrupt and wrong-shaped linear arrays, and the shared display transform. The tests use no weights and take a few seconds each. |
+| Native CUDA and two real shadows | A small GPU fixture checks the real BVH with two directions, two occluders, analytic post shadow location, BRDF gradients, the actual rasterizer, and checkpoint reload. |
+| Frozen geometry and same-stage resume | Short GPU trials check geometry hashes across material steps and compare a resumed run against the uninterrupted step sequence. B00 then exercises four captured and four synthetic cameras. |
+
+## Source and environment
+
+| Component | Upstream commit | Fork / branch / pinned commit | Licence and scope |
+|---|---|---|---|
+| R3DG | `a102f14c7e34b7bd5e421990e6f1593d39ebab83` | [Motoki0705/Relightable3DGaussian](https://github.com/Motoki0705/Relightable3DGaussian), `tennis-lab-i2710`, `d09137a27f43f17383182310629adc572143e1fd` | [Inria/MPII Gaussian-Splatting License](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/LICENSE.md), non-commercial research. The changed files and exact pin are also in [vendor.json](vendor.json). |
+| BVH | In-tree at the same upstream commit | Built from the pinned fork | [MIT](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/bvh/LICENCE). An explicit wheel supplies the extension. The opacity trace accepts an origin offset and a minimum ray distance. |
+| Rasterizer and KNN | In-tree at the same upstream commit | Built from the pinned fork | The root Gaussian-Splatting License and the original Inria notices apply. GLM is bundled with [its own notices](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/r3dg-rasterization/third_party/glm/copying.txt). The Python rasterizer binding requires its built wheel. |
+
+The fork contains the modified loader, shader and native code. Its headless path uses PyTorch `grid_sample` for learned environment maps, so the unused `nvdiffrast` import is removed from the two environment modules. The EXR decoder comes from PyEXR and FreeImage is absent from initialization. The B00 path imports neither the GUI nor Vis-MVSNet. Torch Scatter is absent from the invoked code.
+
+The isolated [uv environment](vendor-environment.toml) and [lock](uv.lock) target Python 3.11.15, PyTorch 2.9.1+cu130, torchvision 0.24.1+cu130, CUDA 13.0 and `sm_120`. The build runs with GPU visibility disabled. It installs three wheels and records their SHA-256, compiler and package versions, and native `sm_120` ELF entries. The vendor checkout, isolated environment, wheels and extension cache belong in the worktree's ext4 output directory.
+
+```bash
+run=knowledge/runs/run-court-weather-sun-r3dg
+vendor=outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/r3dg
+head=d09137a27f43f17383182310629adc572143e1fd
+mkdir -p "$vendor"
+git clone https://github.com/Motoki0705/Relightable3DGaussian.git "$vendor/source"
+git -C "$vendor/source" switch --detach "$head"
+bash "$run/build_vendor.sh" "$vendor"
+```
+
+## S2 method
+
+- Geometry uses the same B00 COLMAP text cameras, undistorted 959×539 captures, sparse seed PLY and fixed 429/62 split from #3193. The trainer decodes RGB into a CPU cache and moves one image to the GPU at a time. MVS depth, MVS normals and the object mask are explicitly absent. All pixels enter the color loss. Geometry uses self-rendered depth-normal consistency and the upstream normal-based densification criterion. The projection adapts the rasterizer's half-pixel viewport while keeping the full K in rays and depth backprojection.
+- The target schedule is geometry 30,000 steps and material extraction 10,000 steps with 64 fixed FP32 Fibonacci directions per Gaussian. The optimizer and losses come from the fork's R3DG path. The duration and direction count follow paper §5.1. The public Tanks and Temples recipe uses 20,000 additional steps and 32 directions. [Paper §5.1](https://arxiv.org/html/2311.16043#S5.SS1) · [Public TnT recipe](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/script/run_tnt.sh)
+- During material fitting, geometry, opacity, normal, RGB SH and the density schedule are frozen. The fit uses the public BRDF and learned local incident SH and global environment. Geometry and material checkpoints save both optimizers where applicable, the camera draw remainder and Python, NumPy and Torch RNGs. A stage transition has its own initialization path. Same-stage resume verifies the settings and frozen tensors.
+- Visibility, directions and weights are written sequentially as FP32 memory-mapped arrays. BRDF training transfers a chunk and recomputes its per-ray intermediates for backward. The solar cache keys include frozen tensor SHA-256, exact scene directions in order, direction count and metric ray distances. The trace retains upstream one-sided occlusion and its 0.9 transmittance cutoff. The initial ray offset and minimum hit distance are each 5 mm, expressed in the B00 scene frame through its pinned scale.
+- Rendering uses the shared D65 sky and the prescribed 0.53° disk quadrature. The renderer adds the disk with the same R3DG BRDF and zero learned local incident SH. The no-edit PBR diagnostic retains the learned environment and local SH. Linear RGB includes alpha-premultiplied foreground and the common sky background. JPEG publication applies the common exposure and display transform once. Each successful linear view has a receipt and a digest for retry. The QA directory includes the original SH and PBR reconstructions, sky-only, base color and edited images.
+
+## Smoke and cost measurement
+
+Prepare requests from the read-only sun and foundation output roots. Set `SUN` to the campaign directory containing the scene and lighting receipts, and `INPUTS` to the foundation's frozen inputs directory.
+
+```bash
+export PYTHONPATH=knowledge/runs/run-court-weather-sun-r3dg:knowledge/runs/run-court-weather-sun-scene:.
+.venv/bin/python knowledge/runs/run-court-weather-sun-r3dg/prepare_run.py \
+  --output "$vendor/requests/fixture.json" fixture
+.venv/bin/python knowledge/runs/run-court-weather-sun-r3dg/prepare_run.py \
+  --output "$vendor/requests/b00-smoke.json" b00 --scene "$SUN/scene" \
+  --lighting "$SUN/lighting" --views "$INPUTS/view-manifest.json" --profile smoke
+.venv/bin/python knowledge/runs/run-court-weather-sun-r3dg/prepare_run.py \
+  --output "$vendor/requests/b00-full.json" b00 --scene "$SUN/scene" \
+  --lighting "$SUN/lighting" --views "$INPUTS/view-manifest.json" --profile full
+```
+
+Use absolute request, output and cache paths inside the queue command. The initial stage is `gpu_stage.sh <vendor> <stage> --request <fixture JSON> --output <stage> --cache <cache> fixture`. Submit it to the shared queue with resource `all`. When it passes, use `gpu_stage.sh <vendor> <stage> b00-smoke <B00 smoke JSON>`. The second job runs six geometry steps with a resume at step two, 64-direction visibility, four material steps and four exact synthetic cameras. The parent CLI monitors job completion.
+
+Measure geometry, visibility and material in independent jobs using the full request. The fit CLI accepts `fit geometry --stop-after N` and `fit material --stop-after N --initialize-from <geometry checkpoint>`. Subsequent chunks use `--resume <same-stage checkpoint>`. Use `bake --checkpoint <geometry checkpoint>` as the visibility dependency. Smoke material and render stages explicitly allow partial training with `--smoke`. Use `render --qa --checkpoint <material checkpoint>` after the production-length fit and bake for the 32 calibration views. Each command records its phase metrics, and the queue captures wall time. The wrapper limits the trial to fourteen minutes. Store the queue log with peak Torch allocation and reservation, device memory, nvidia-smi samples, host RSS, Gaussian count, time and output bytes.
+
+| Stage | Seconds per step or stage | Peak VRAM | Disk |
+|---|---:|---:|---:|
+| Analytic fixture | Pending CUDA wheel build | Pending | Pending |
+| B00 geometry and 64-direction bake | Pending fixture | Pending | Pending |
+| B00 material fitting and 4 render views | Pending fixture | Pending | Pending |
+
+For a production preparation, split geometry and material training at measured checkpoint intervals with each queue job below one hour. Bake geometry visibility once. Reuse caches across views and irradiance levels. Start that preparation only if the measured estimate including all trials, the 32-view QA and 1,024 planned images fits S2's 1.5 GPU-hour share. Keep the 13 GiB total GPU limit. The run's current scope ends with 32-view QA and decision evidence. Production image generation belongs to the integration step.
+
+```bash
+.venv/bin/python knowledge/runs/run-court-weather-sun-r3dg/publish_qa.py \
+  --request "$vendor/requests/b00-smoke.json" --rendered "$vendor/b00-smoke/rendered" \
+  --output "$vendor/b00-smoke/qa"
+.venv/bin/python -m pytest -n 0 -q --no-cov --durations=0 \
+  knowledge/runs/run-court-weather-sun-r3dg \
+  tests/unit/synthetic_data_generation/test_scene_contract.py::test_scene_camera_strict_json_round_trip_and_projection \
+  knowledge/runs/run-court-weather-sun-scene/test_lighting.py::test_metre_post_shadow_length_and_reversal
+```
+
+The local CPU check passed eight tests in 4.35 s, including four new bridge tests. The slowest new call took 0.02 s. In a temporary copy, replacing the recipe's exposure with 1.0 caused the JPEG-bytes assertion to fail. The original check passed. Both B00 requests were generated from the actual pinned inputs and matched the expected 4/4 and 429/32 capture/render counts.
