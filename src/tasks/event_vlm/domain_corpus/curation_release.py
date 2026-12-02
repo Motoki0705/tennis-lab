@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 from importlib.metadata import version as package_version
 from pathlib import Path
@@ -19,12 +19,13 @@ from src.utils.io import load_json
 
 from .curation_jobs import (
     cost_receipts,
+    pilot_predecessor,
     private_work_dir,
     publish_json,
     read_draft,
     read_review,
 )
-from .curation_records import Draft, Lesson, LessonFormat, Review
+from .curation_records import Draft, Finding, Lesson, LessonFormat, Review
 from .evaluation_exclusion import EvaluationIndex, file_hash
 from .extract import normalize_text
 from .schemas import (
@@ -48,6 +49,7 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
 _FACT_FIELDS = ("conditions", "exceptions")
 Item = TypeVar("Item")
 Key = TypeVar("Key")
+Check = TypeVar("Check", bound=Finding)
 
 
 class BodyTokenizer:
@@ -142,12 +144,19 @@ def _facts(items: Iterable[KnowledgeItem]) -> set[str]:
 
 
 def _valid_item(
-    item: KnowledgeItem, sources: Mapping[str, Any], sections: Mapping[Any, Any]
+    item: KnowledgeItem,
+    sources: Mapping[str, Any],
+    sections: Mapping[Any, Any],
+    unqualified_rule_cells: Mapping[str, list[str]],
 ) -> str | None:
     if not all(_source_locator(citation) in sections for citation in item.citations):
         return "missing_or_held_source_locator"
     if item.sport not in {sources[c.source_id]["sport"] for c in item.citations}:
         return "no_source_for_item_sport"
+    for citation in item.citations:
+        limit = sources[citation.source_id].get("scope_limit")
+        if limit and set(item.label_links).intersection(limit["excluded_label_links"]):
+            return "label_beyond_collection_source_scope"
     qualifications = {
         evidence.get("rule_qualification")
         for citation in item.citations
@@ -159,6 +168,14 @@ def _valid_item(
             return "rule_version_or_scope_missing"
         if not qualifications & {"target_rules", "competition_limited"}:
             return "no_qualified_rule_source"
+        rule_cells = set(item.label_links)
+        if item.topic_path[0] == "rules" and not rule_cells:
+            rule_cells.add("rules_progress")
+        if rule_cells.intersection(unqualified_rule_cells.get(item.sport, ())) and (
+            "competition_limited" not in qualifications
+            or "target_rules" in qualifications
+        ):
+            return "insufficient_general_rule_evidence"
     if "competition_limited" in qualifications and "target_rules" not in qualifications:
         scope = (item.scope or "").casefold()
         if not all(value in scope for value in ("lsu", "2025", "intramural")):
@@ -223,7 +240,9 @@ def apply_review(
     exclusions: list[dict[str, Any]] = []
     for key, item in candidates.items():
         review_item = item_reviews.get(key)
-        failure = _valid_item(item, sources, sections)
+        failure = _valid_item(
+            item, sources, sections, packet.get("unqualified_rule_cells", {})
+        )
         if review_item is None or review_item.status != "pass" or failure:
             exclusions.append(
                 {
@@ -381,7 +400,9 @@ def apply_review(
     )
 
 
-def load_reviewed_batch(work: Path, batch: str) -> ReviewedBatch:
+def _load_review_records(
+    work: Path, batch: str
+) -> tuple[dict[str, Any], Draft, Review, dict[str, str]]:
     base = work / "runs" / validate_id(batch)
     packet = work / f"packet-{batch}.json"
     author = load_json(base / "author.json")
@@ -415,12 +436,203 @@ def load_reviewed_batch(work: Path, batch: str) -> ReviewedBatch:
         "author_receipt_sha256": file_hash(author_root / "result.json"),
         "review_receipt_sha256": file_hash(review_root / "result.json"),
     }
-    return apply_review(
-        batch,
-        load_json(packet),
+    return (
+        _load_packet(work, packet),
         read_draft(author_root / "final.md"),
         read_review(review_root / "final.md"),
-        evidence=evidence,
+        evidence,
+    )
+
+
+def _load_packet(work: Path, path: Path) -> dict[str, Any]:
+    packet: dict[str, Any] = load_json(path)
+    manifest = work.parents[2] / work.parent.name / "clean-manifest.json"
+    if packet["clean_manifest_sha256"] != file_hash(manifest):
+        raise ValueError(f"packet does not match its clean manifest: {path.name}")
+    return packet
+
+
+def _restrict_approval(check: Check, allowed: bool) -> Check:
+    if check.status == "pass" and not allowed:
+        retained: Check = check.model_copy(
+            update={"status": "hold", "reason": "not_admitted_by_predecessor"}
+        )
+        return retained
+    return check
+
+
+def reconcile_review(
+    batch: str,
+    original_packet: dict[str, Any],
+    current_packet: dict[str, Any],
+    draft: Draft,
+    review: Review,
+    identical_registries: set[str],
+    *,
+    evidence: dict[str, str],
+) -> tuple[ReviewedBatch, dict[str, Any]]:
+    """Replay only prior admissions whose cited input is still eligible."""
+    earlier = apply_review(batch, original_packet, draft, review, evidence=evidence)
+    original_sources = original_packet["train_sources"]
+    revised_sources = current_packet["train_sources"]
+    eligible_locators = set()
+    revision_exclusions = []
+    for source_id, source in original_sources.items():
+        revised = revised_sources.get(source_id, {}).get("sections", {})
+        for locator, section in source["sections"].items():
+            if source_id in identical_registries and revised.get(locator) == section:
+                eligible_locators.add((source_id, locator))
+                continue
+            reason = (
+                "section_removed_by_collection_review"
+                if locator not in revised
+                else "section_or_source_record_changed"
+            )
+            revision_exclusions.append(
+                {
+                    "layer": "natural",
+                    "source_id": source_id,
+                    "locator": locator,
+                    "reason": reason,
+                }
+            )
+    for source_id, source in revised_sources.items():
+        previous_locators = original_sources.get(source_id, {}).get("sections", {})
+        for locator in sorted(source["sections"].keys() - previous_locators.keys()):
+            revision_exclusions.append(
+                {
+                    "layer": "natural",
+                    "source_id": source_id,
+                    "locator": locator,
+                    "reason": "section_added_without_independent_review",
+                }
+            )
+    restricted_sources = {
+        source_id: source
+        | {
+            "sections": {
+                locator: section
+                for locator, section in source["sections"].items()
+                if (source_id, locator) in eligible_locators
+            },
+        }
+        for source_id, source in revised_sources.items()
+    }
+    restricted = current_packet | {"train_sources": restricted_sources}
+    approved_sections = {
+        (row.source_ids[0], row.natural_locator) for row in earlier.natural
+    }
+    approved_sentences = {
+        (row.id, number)
+        for row in earlier.synthetic
+        for number, _ in row.reviewed_citations
+    }
+    status = Review(
+        items=tuple(
+            _restrict_approval(check, check.key in earlier.items)
+            for check in review.items
+        ),
+        sections=tuple(
+            _restrict_approval(
+                check, (check.source_id, check.locator) in approved_sections
+            )
+            for check in review.sections
+            if (check.source_id, check.locator) in eligible_locators
+        ),
+        sentences=tuple(
+            _restrict_approval(
+                check, (check.lesson_id, check.number) in approved_sentences
+            )
+            for check in review.sentences
+        ),
+    )
+    current = apply_review(batch, restricted, draft, status, evidence=evidence)
+    unsupported = {
+        (row["source_id"], row["locator"]): row["reason"] for row in revision_exclusions
+    }
+    affected_items = {
+        item_key(item): [
+            cite.model_dump()
+            for cite in item.citations
+            if _source_locator(cite) in unsupported
+        ]
+        for item in draft.items
+        if any(_source_locator(cite) in unsupported for cite in item.citations)
+    }
+    affected_sentences = [
+        {
+            "lesson_id": lesson.id,
+            "sentence": number,
+            "citations": [
+                cite.model_dump()
+                for cite in sentence.citations
+                if _source_locator(cite) in unsupported
+            ],
+        }
+        for lesson in draft.lessons
+        for number, sentence in enumerate(lesson.sentences, 1)
+        if any(_source_locator(cite) in unsupported for cite in sentence.citations)
+    ]
+    receipt = {
+        "predecessor_admissions": {
+            "items": len(earlier.items),
+            "natural": len(earlier.natural),
+            "sentences": earlier.approved_sentences,
+        },
+        "retained_admissions": {
+            "items": len(current.items),
+            "natural": len(current.natural),
+            "sentences": current.approved_sentences,
+        },
+        "eligible_sections": len(eligible_locators),
+        "removed_or_changed_sections": revision_exclusions,
+        "draft_items_with_changed_citations": affected_items,
+        "draft_sentences_with_changed_citations": affected_sentences,
+        "changed_scope_sources": sorted(
+            source_id
+            for source_id, source in revised_sources.items()
+            if source["evidence"] != original_sources.get(source_id, {}).get("evidence")
+            or source.get("scope_limit")
+            != original_sources.get(source_id, {}).get("scope_limit")
+        ),
+    }
+    return replace(
+        current, exclusions=current.exclusions + tuple(revision_exclusions)
+    ), receipt
+
+
+def load_reviewed_batch(work: Path, batch: str) -> ReviewedBatch:
+    batch = validate_id(batch)
+    plan = load_json(work / "plan.json")
+    predecessor = pilot_predecessor(work) if batch in plan["pilot"] else None
+    if predecessor is None:
+        packet, draft, review, evidence = _load_review_records(work, batch)
+        return apply_review(batch, packet, draft, review, evidence=evidence)
+    packet, draft, review, history = _load_review_records(predecessor, batch)
+    path = work / f"packet-{batch}.json"
+    current = _load_packet(work, path)
+    root = work.parents[2]
+    old_registry = root / predecessor.parent.name / "registry"
+    new_registry = root / work.parent.name / "registry"
+    identical = {
+        source_id
+        for source_id in current["train_sources"].keys()
+        & packet["train_sources"].keys()
+        if file_hash(old_registry / f"{validate_id(source_id)}.json")
+        == file_hash(new_registry / f"{source_id}.json")
+    }
+    evidence = history | {
+        "packet_sha256": file_hash(path),
+        "predecessor_packet_sha256": history["packet_sha256"],
+        "predecessor_version": predecessor.parent.name,
+    }
+    result, receipt = reconcile_review(
+        batch, packet, current, draft, review, identical, evidence=evidence
+    )
+    receipt_path = work / f"reconciliation-{batch}.json"
+    publish_json(receipt_path, evidence | receipt)
+    return replace(
+        result, evidence=evidence | {"reconciliation_sha256": file_hash(receipt_path)}
     )
 
 

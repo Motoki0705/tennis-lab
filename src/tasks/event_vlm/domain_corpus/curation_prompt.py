@@ -54,6 +54,13 @@ removed, each remaining sentence must still identify the relevant sport,
 scope and conditions. Explain a positive example and a near alternative
 separately and state which observation justifies each conclusion.
 
+Treat the packet's collection notes, scope limits and unqualified rule cells
+as evidence boundaries. For a partial or supporting passage, state only the
+fact it directly supports. A competition-limited passage applies only to that
+tournament edition. In an unqualified rule cell, restrict rule-dependent
+knowledge to a documented competition scope. A direction-anticipation study
+cannot substantiate an unknown event subtype or contact-detection behavior.
+
 For a rule-dependent item, supply the organization, confirmed edition OR the
 named edition/scope of a qualified official explainer, and applicable
 competition mode in the item and its lessons. LSU is 2025 LSU UREC intramural
@@ -80,6 +87,10 @@ official explainer snapshot says in the verified scope, and an unconfirmed
 edition. A scoped explainer can support only a statement about its own example
 or explanation. Hold an asserted general rule when its applicable edition or
 competition mode is unknown, even if the source describes a similar behavior.
+Use the packet's collection notes and scope limits when checking assertions.
+Keep a partial or supporting source within its observed evidence. Check that
+unqualified rule cells have no general rule statements and that every
+tournament-specific row retains its stated edition and format.
 
 Return one JSON object, without Markdown fences. Top-level keys:
 - "items": exactly one object for every candidate item. Key is the

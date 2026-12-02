@@ -18,8 +18,13 @@ from src.tasks.event_vlm.domain_corpus.curation_records import (
 from src.tasks.event_vlm.domain_corpus.curation_release import (
     apply_review,
     choose_mixture,
+    reconcile_review,
 )
-from src.tasks.event_vlm.domain_corpus.schemas import Citation, KnowledgeItem
+from src.tasks.event_vlm.domain_corpus.schemas import (
+    Citation,
+    KnowledgeItem,
+    RuleVersion,
+)
 
 _CITE = Citation(source_id="guide", locator="section:2")
 
@@ -151,3 +156,159 @@ def test_mixture_uses_whole_rows_and_retains_every_source_group() -> None:
 
     with pytest.raises(ValueError, match="no exact"):
         choose_mixture([("g1", 13), ("g2", 8)], [("chapter", 5)])
+
+
+def test_collection_revision_drops_references_to_removed_or_changed_sections() -> None:
+    old_sections = {
+        "section:1": {"text": "A review later removed this section."},
+        "section:2": {"text": "A passage about taking a tennis ball in the air."},
+        "section:3": {"text": "An original account of the drill."},
+    }
+    source = {
+        "sport": "tennis",
+        "language": "en",
+        "evidence": {},
+        "sections": old_sections,
+        "held_rule_locators": [],
+    }
+    old = {"train_sources": {"guide": source}}
+    new_sections = {
+        "section:2": old_sections["section:2"],
+        "section:3": {"text": "A revised account of the drill."},
+        "section:4": {"text": "This addition needs independent review."},
+    }
+    current = {"train_sources": {"guide": source | {"sections": new_sections}}}
+    items = tuple(
+        KnowledgeItem(
+            id=f"item-{number}",
+            sport="tennis",
+            language="en",
+            rule_version=None,
+            topic_path=("technique", "volleys", f"drill-{number}"),
+            definition=f"The draft description for drill {number}.",
+            citations=(Citation(source_id="guide", locator=f"section:{number}"),),
+        )
+        for number in (1, 2, 3)
+    )
+    lesson = Lesson(
+        id="l",
+        kind="chapter",
+        language="en",
+        anchor_id="item-2",
+        sentences=tuple(
+            Sentence(
+                text=item.definition, citations=item.citations, knowledge_ids=(item.id,)
+            )
+            for item in items
+        ),
+    )
+    review = Review(
+        items=tuple(
+            ItemCheck(key=f"{item.id}.en", status="pass", reason="supported")
+            for item in items
+        ),
+        sections=tuple(
+            SectionCheck(
+                source_id="guide",
+                locator=item.citations[0].locator,
+                status="pass",
+                reason="standalone passage",
+                topic_path=item.topic_path,
+            )
+            for item in items
+        ),
+        sentences=tuple(
+            SentenceCheck(
+                lesson_id=lesson.id, number=i, status="pass", reason="supported"
+            )
+            for i in (1, 2, 3)
+        ),
+    )
+    result, receipt = reconcile_review(
+        "technique",
+        old,
+        current,
+        Draft(items=items, lessons=(lesson,)),
+        review,
+        {"guide"},
+        evidence={},
+    )
+    assert set(result.items) == {"item-2.en"}
+    assert result.natural[0].natural_locator == "section:2"
+    assert result.synthetic[0].reviewed_citations == ((2, items[1].citations),)
+    assert receipt["retained_admissions"] == {"items": 1, "natural": 1, "sentences": 1}
+    assert {
+        entry["locator"]: entry["reason"]
+        for entry in receipt["removed_or_changed_sections"]
+    } == {
+        "section:1": "section_removed_by_collection_review",
+        "section:3": "section_or_source_record_changed",
+        "section:4": "section_added_without_independent_review",
+    }
+
+
+@pytest.mark.parametrize(
+    ("qualification", "labels", "expected_reason"),
+    [
+        ("target_rules", ("service_let",), "insufficient_general_rule_evidence"),
+        ("competition_limited", ("service_let",), None),
+        ("partial", ("service_let",), "no_qualified_rule_source"),
+        (None, ("unknown",), "label_beyond_collection_source_scope"),
+    ],
+)
+def test_revised_collection_scope_gates_apply_even_to_passed_review(
+    qualification: str | None,
+    labels: tuple[str, ...],
+    expected_reason: str | None,
+) -> None:
+    packet = {
+        "unqualified_rule_cells": {"tennis": ["service_let"]},
+        "train_sources": {
+            "guide": {
+                "sport": "tennis",
+                "language": "en",
+                "evidence": {
+                    "service_let": {
+                        "locators": ["section:2"],
+                        "rule_qualification": qualification,
+                    }
+                },
+                "scope_limit": {"excluded_label_links": ["unknown"]}
+                if qualification is None
+                else None,
+                "sections": {"section:2": {"text": "This is the source text."}},
+                "held_rule_locators": [],
+            },
+        },
+    }
+    item = KnowledgeItem(
+        id="item",
+        sport="tennis",
+        language="en",
+        rule_version=(
+            RuleVersion(organization="LSU UREC", edition="2025")
+            if qualification is not None
+            else None
+        ),
+        scope="LSU UREC intramural competition in 2025",
+        topic_path=(
+            "rules" if qualification is not None else "boundaries",
+            "service",
+            "scope",
+        ),
+        definition="A held observation requires adequate evidence.",
+        label_links=labels,
+        citations=(_CITE,),
+    )
+    review = Review(
+        items=(ItemCheck(key="item.en", status="pass", reason="supported"),),
+        sections=(),
+        sentences=(),
+    )
+    result = apply_review(
+        "rules", packet, Draft(items=(item,), lessons=()), review, evidence={}
+    )
+    assert bool(result.items) == (expected_reason is None)
+    assert [e["reason"] for e in result.exclusions if e["layer"] == "knowledge"] == (
+        [] if expected_reason is None else [expected_reason]
+    )

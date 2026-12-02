@@ -1,7 +1,7 @@
 {
-  "source_version": "expanded-3145-v1",
-  "selection_sha256": "93b8877bf0e7853715faad74c44d507816d7fc2496db8a7f40396c837ccb66fd",
-  "version": "curated-3146-v1",
+  "source_version": "expanded-3145-v2",
+  "selection_sha256": "40126d482f3137d4096cc344f8f91a07adcec2224e175cbd583a93ecb681defe",
+  "version": "curated-3146-v2",
   "meiji_manifest": "data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4/manifest.json",
   "meiji_gt_dirs": [
     "data/tennis_multiview/processed/meiji_4cam/dataset/videos/video_000/clip_000-068_ball_events",
@@ -37,7 +37,9 @@
     "other_full_document_candidates": "45 Frontiers cross-article candidates from publisher interface and notices, held outside selected body. UNNES PDF and HTML abstract share DOI and original group.",
     "translated_or_other_rule_edition_matches": "No acquired translated pair or edition pair found from bibliographic lineage and selected passages; the two JSTA coaching manuals are distinct publications.",
     "holdouts": "Each provisional holdout contains one publication per sport and language without drawing on the scarce rule sources. Test passages are excluded from the author/reviewer packets.",
-    "teacher_inventory": "The Meiji V4 clips and both GT annotation revisions are available. #3142 is open with no published teacher production manifest; no teacher text supplied. Evaluation dataset provenance and all derivatives are blocked."
+    "teacher_inventory": "The Meiji V4 clips and both revisions of GT annotations are available. #3142 is restricted to train, with val/test teachers outside that task. Evaluation clip provenance, asset hashes and annotation text are screened.",
+    "review_delta_sha256": "480727b1c825fad3d1ade0737671120f077d547cb1794d289b05c158d35062b0",
+    "collection_revision": "The reviewed collection retains the original publication families and removes one conflicting Tennis Canada section. It narrows the scope of three evidence entries. See the sealed collection revision and per-cell audit."
   },
   "pilot": [
     "rules",
@@ -101,6 +103,19 @@
       "synthetic_body_tokens": 1000,
       "source_ids": [
         "unnes-soft-tennis-bounce-2026-full"
+      ]
+    }
+  },
+  "collection_manifest_sha256": "9329fc8fb3e8e620725bd8bd1888800dec9619fb403d9a98432aae4ad21a8718",
+  "pilot_predecessor": {
+    "version": "curated-3146-v1",
+    "clean_manifest_sha256": "e63b478c3b8798228dd7eaae5e82edd762cd76e50498ee275de9061f2e216d05"
+  },
+  "source_scope_limits": {
+    "jalali-tennis-occlusion-2019": {
+      "description": "Restricted to predictions of forehand ball direction from pre-contact evidence in the published temporal masking study, with video end at contact. The authors did not test detection of contact or classification of event kind. This is not evidence for the tennis unknown cell.",
+      "excluded_label_links": [
+        "unknown"
       ]
     }
   }

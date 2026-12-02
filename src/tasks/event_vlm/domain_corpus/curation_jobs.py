@@ -38,6 +38,27 @@ def private_work_dir(store: CorpusStore) -> Path:
     return result
 
 
+def pilot_predecessor(work: Path) -> Path | None:
+    plan_path = work / "plan.json"
+    if not plan_path.is_file():
+        return None
+    reference = load_json(plan_path).get("pilot_predecessor")
+    if reference is None:
+        return None
+    version: str = validate_id(reference["version"])
+    root = work.parents[2]
+    if (
+        version == work.parent.name
+        or file_hash(root / version / "clean-manifest.json")
+        != reference["clean_manifest_sha256"]
+    ):
+        raise ValueError("predecessor pilot clean manifest does not match the plan")
+    predecessor = root / ".private" / version / "curation"
+    if not (predecessor / "pilot-metrics.json").is_file():
+        raise ValueError("predecessor pilot is incomplete")
+    return predecessor
+
+
 def publish_json(path: Path, value: Any) -> None:
     """Resume a stage only when its immutable evidence matches."""
     if path.exists():
@@ -56,6 +77,15 @@ def make_packets(
     clean_path = store.registry_dir.parent / "clean-manifest.json"
     clean = load_json(clean_path)
     assignment = clean["assignments"]
+    revision = "collection-review-delta.json" in collection.hashes
+    unqualified_cells: dict[str, list[str]] = {}
+    if revision:
+        rows = load_json(
+            collection.store.registry_dir.parent / "collection-audit.json"
+        )["coverage"]
+        for row in rows:
+            if row["official_scope_required"] and row["status"] != "met":
+                unqualified_cells.setdefault(row["sport"], []).append(row["cell"])
     owners: dict[str, str] = {}
     packets = {}
     for batch, spec in plan["batches"].items():
@@ -111,6 +141,12 @@ def make_packets(
                     holds & {section.locator for section in document.sections}
                 ),
             }
+            if revision:
+                sources[source_id].update(
+                    collection_note=selected.get("note"),
+                    scope_limit=plan.get("source_scope_limits", {}).get(source_id),
+                )
+        policy = {"unqualified_rule_cells": unqualified_cells} if revision else {}
         path = work / f"packet-{validate_id(batch)}.json"
         publish_json(
             path,
@@ -119,6 +155,7 @@ def make_packets(
                 "train_sources": sources,
                 "advisory_body_token_target": spec["synthetic_body_tokens"],
                 "clean_manifest_sha256": file_hash(clean_path),
+                **policy,
             },
         )
         packets[batch] = path
@@ -225,17 +262,21 @@ def cost_receipts(
     *,
     include_coordination: bool = False,
 ) -> dict[str, Any]:
-    paths = [
-        path
-        for path in work.glob("runs/*/*/result.json")
-        if batches is None or path.parent.parent.name in batches
-    ]
-    coordination = work / "coordinator-receipt-paths.json"
-    if include_coordination and coordination.is_file():
-        for value in load_json(coordination):
-            path = Path(value)
-            if path.is_file() and load_json(path)["result"] != "running":
-                paths.append(path)
+    predecessor = pilot_predecessor(work)
+    versions = (work, predecessor) if predecessor else (work,)
+    paths: list[Path] = []
+    for version in versions:
+        paths.extend(
+            path
+            for path in version.glob("runs/*/*/result.json")
+            if batches is None or path.parent.parent.name in batches
+        )
+        coordination = version / "coordinator-receipt-paths.json"
+        if include_coordination and coordination.is_file():
+            for value in load_json(coordination):
+                path = Path(value)
+                if path.is_file() and load_json(path)["result"] != "running":
+                    paths.append(path)
     costs = [load_codex_run_cost(path) for path in paths]
     report: dict[str, Any] = summarize_codex_cost(costs, ids)
     return report
@@ -287,7 +328,9 @@ def _prepare(
     plan = load_json(plan_path)
     root = project / "data/tennis_domain_corpus"
     collection = load_collection(
-        CorpusStore(plan["source_version"], root=root), plan["selection_sha256"]
+        CorpusStore(plan["source_version"], root=root),
+        plan["selection_sha256"],
+        plan.get("collection_manifest_sha256"),
     )
     evaluation = load_meiji_evaluation(
         project / plan["meiji_manifest"],
@@ -349,6 +392,11 @@ def main() -> None:
         )
         return
     pilot = plan["pilot"]
+    if args.phase == "pilot" and pilot_predecessor(work):
+        from .curation_release import measure_pilot
+
+        measure_pilot(store, pilot, args.hub_cache)
+        return
     if args.phase == "remaining" and not (work / "pilot-metrics.json").is_file():
         raise ValueError(
             "measure independent pilot review before starting remaining batches"

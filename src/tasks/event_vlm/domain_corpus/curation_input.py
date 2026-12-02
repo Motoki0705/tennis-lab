@@ -29,14 +29,21 @@ class Collection:
     sources: dict[str, SourceRecord]
     hashes: dict[str, str]
     ocr_content_hashes: dict[str, str]
+    extraction_file_hashes: dict[str, str]
 
 
-def load_collection(store: CorpusStore, expected_selection: str) -> Collection:
+def load_collection(
+    store: CorpusStore, expected_selection: str, expected_manifest: str | None = None
+) -> Collection:
     visible = store.registry_dir.parent
     selection_path = visible / "collection-selection.json"
     if file_hash(selection_path) != expected_selection:
         raise ValueError("collection selection does not match the pinned SHA-256")
-    manifest = load_json(visible / "collection-manifest.json")
+    manifest_path = visible / "collection-manifest.json"
+    manifest_digest = file_hash(manifest_path)
+    if expected_manifest and manifest_digest != expected_manifest:
+        raise ValueError("collection manifest does not match the pinned SHA-256")
+    manifest = load_json(manifest_path)
     hashes = {
         name: file_hash(visible / name)
         for name in (
@@ -46,6 +53,9 @@ def load_collection(store: CorpusStore, expected_selection: str) -> Collection:
             "collection-audit.json",
         )
     }
+    revision_file = "collection-review-delta.json"
+    if revision_file in manifest["stable_metadata_sha256"]:
+        hashes[revision_file] = file_hash(visible / revision_file)
     if any(
         manifest["stable_metadata_sha256"].get(name) != digest
         for name, digest in hashes.items()
@@ -68,8 +78,15 @@ def load_collection(store: CorpusStore, expected_selection: str) -> Collection:
                 raise ValueError(f"collection OCR evidence changed: {name}")
             receipt = load_json(path)
             ocr_content_hashes[receipt["raw_sha256"]] = receipt["normalized_sha256"]
-    hashes["collection-manifest.json"] = file_hash(visible / "collection-manifest.json")
-    return Collection(store, selection, sources, hashes, ocr_content_hashes)
+    hashes["collection-manifest.json"] = manifest_digest
+    return Collection(
+        store,
+        selection,
+        sources,
+        hashes,
+        ocr_content_hashes,
+        manifest.get("clean_sha256", {}),
+    )
 
 
 def section_document(
@@ -90,6 +107,13 @@ def clean_selection(
     selected = collection.selection[source_id]["sections"]
     if source.raw is None or source.status != "acquired":
         raise ValueError(f"selected source is not acquired: {source_id}")
+    if collection.extraction_file_hashes:
+        visible = store.registry_dir.parent
+        extraction = (
+            visible.parent / ".private" / visible.name / "clean" / f"{source_id}.json"
+        )
+        if file_hash(extraction) != collection.extraction_file_hashes.get(source_id):
+            raise ValueError(f"selected extraction file changed: {source_id}")
     pinned = store.load_clean(source_id)
     if pinned.raw_hash != source.raw.content_hash or (
         pinned.sport,
@@ -342,6 +366,12 @@ def prepare_clean(
     ):
         raise ValueError(
             "source-family review refers to a different deduplication result"
+        )
+    if family_review.get("review_delta_sha256") != collection.hashes.get(
+        "collection-review-delta.json"
+    ):
+        raise ValueError(
+            "source-family review refers to a different collection revision"
         )
 
     extracted = {}
