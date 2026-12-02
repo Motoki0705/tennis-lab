@@ -27,29 +27,81 @@ from .web_windows import WebArchive, build_web_windows
 _INPUT_ROOT = "data/event_vlm"
 _DATASET = f"{_INPUT_ROOT}/{VERSION}"
 
+# The configuration catalog reads these declarations directly from source.
 PATH_BOUNDARY = NonHydraPathBoundary(
     name="event_vlm.sft",
     fields=(
-        *(
-            BoundaryPathField(
-                name,
-                role,
-                PathDirection.INPUT,
-                PathKind.DIRECTORY,
-                required=False,
-                must_exist=True,
-                allow_role_root=True,
-            )
-            for name, role in (
-                ("dataset", PathRole.ARTIFACT),
-                ("campaign", PathRole.ARTIFACT),
-                ("prepared", PathRole.ARTIFACT),
-                ("evidence_cache", PathRole.ARTIFACT),
-                ("web_windows", PathRole.ARTIFACT),
-                ("inputs", PathRole.DATA),
-                ("meiji_raw", PathRole.EXTERNAL_ASSET),
-                ("cache", PathRole.CACHE),
-            )
+        BoundaryPathField(
+            "dataset",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "campaign",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "prepared",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "evidence_cache",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "web_windows",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "inputs",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "meiji_raw",
+            PathRole.EXTERNAL_ASSET,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "cache",
+            PathRole.CACHE,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
         ),
         BoundaryPathField(
             "output",
