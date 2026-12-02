@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Score one approved PT16 condition under its host memory limit.
+# Score one approved condition under its host memory limit.
 set -euo pipefail
 umask 077
 
-if [[ $# -ne 5 ]]; then
-  printf 'Usage: %s <condition> <assets> <benchmarks> <output-dir> <git-head>\n' "$0" >&2
+if [[ $# -ne 5 && $# -ne 7 ]]; then
+  printf 'Usage: %s <condition> <assets> <benchmarks> <output-dir> <git-head> [<graphs> <parity>]\n' "$0" >&2
   exit 2
 fi
 condition=$1
@@ -12,18 +12,26 @@ assets=$2
 benchmarks=$3
 output=$4
 head=$5
+model_options=()
 case "$condition" in
-  taq-pt16-stride1|taq-pt16-stride2|taq-pt16-qpn-minus1|memotr-pt16-stride1|memotr-pt16-stride2|memotr-pt16-memory-0|memotr-pt16-memory-0.04) ;;
-  *) printf 'Unknown PT16 accuracy condition: %s\n' "$condition" >&2; exit 2 ;;
+  taq-pt16-stride1|taq-pt16-stride2|taq-pt16-qpn-minus1|memotr-pt16-stride1|memotr-pt16-stride2|memotr-pt16-memory-0|memotr-pt16-memory-0.04)
+    [[ $# -eq 5 ]] || exit 2
+    : "${TENNIS_LAB_DINO_EXTENSION:?Set the pinned CUDA extension path}"
+    [[ "$TENNIS_LAB_DINO_EXTENSION" = /* ]] || exit 2
+    ;;
+  memotr-trt16-stride1)
+    [[ $# -eq 7 && "$6" = /* && "$7" = /* ]] || exit 2
+    model_options=(--graphs "$6" --parity "$7")
+    ;;
+  *) printf 'Unknown approved accuracy condition: %s\n' "$condition" >&2; exit 2 ;;
 esac
 : "${TENNIS_RUN_ID:?Run this payload via the shared training queue}"
 : "${TENNIS_REPRO_DIR:?Run this payload via the shared training queue}"
-: "${TENNIS_LAB_DINO_EXTENSION:?Set the pinned CUDA extension path}"
 if [[ "${TENNIS_GPU_RESOURCE:-}" != half ]]; then
-  printf 'Use a half queue reservation for the PT16 accuracy job.\n' >&2
+  printf 'Use a half queue reservation for the accuracy job.\n' >&2
   exit 2
 fi
-for path in "$assets" "$benchmarks" "$output" "$TENNIS_LAB_DINO_EXTENSION"; do
+for path in "$assets" "$benchmarks" "$output"; do
   [[ "$path" = /* ]] || { printf 'Expected an absolute path: %s\n' "$path" >&2; exit 2; }
 done
 
@@ -45,4 +53,4 @@ exec systemd-run --user --quiet --scope --property=MemoryMax=6G -- \
   --format='peak_rss_kib=%M\nwall_seconds=%e\nexit_code=%x' \
   "$assets/temporal-adapter-venv/bin/python" -B -u "$run/run_sequence.py" \
   --cohort "$benchmarks/multiview-player-evaluation-v1" --output "$output" \
-  accuracy --condition "$condition" --source "$benchmarks/multiview-v1" --assets "$assets"
+  accuracy --condition "$condition" --source "$benchmarks/multiview-v1" --assets "$assets" "${model_options[@]}"

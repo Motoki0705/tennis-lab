@@ -1,4 +1,4 @@
-"""Render the #2636 crossing windows with synchronized source-frame panels."""
+"""Render synchronized source-frame panels for the fixed evaluation cohort."""
 
 from __future__ import annotations
 
@@ -18,6 +18,8 @@ from baseline_inputs import open_baseline
 from media_plan import MediaSeries, decode_frames, open_series
 from numpy.typing import NDArray
 from protocol import (
+    CAMERAS,
+    CLIP_FRAMES,
     COMMON_SCORE,
     EVALUATION_SHA256,
     FPS_DENOMINATOR,
@@ -297,7 +299,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("cohort", "source", "artifacts", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
-    parser.add_argument("--clip", choices=FOCUS, required=True)
+    parser.add_argument("--clip", choices=CLIP_FRAMES, required=True)
+    parser.add_argument("--camera", choices=CAMERAS)
+    parser.add_argument("--center", type=int, help="Zero-based source frame")
     parser.add_argument("--radius", type=int, default=12)
     parser.add_argument("--control", default="dino-swin-l/trt16")
     parser.add_argument("--codino", type=Path)
@@ -309,6 +313,12 @@ def main() -> None:
         help="Temporal condition sequence directory. Repeat to compare conditions.",
     )
     args = parser.parse_args()
+    if args.camera is not None and args.center is not None:
+        camera, center = args.camera, args.center
+    elif args.camera is None and args.center is None and args.clip in FOCUS:
+        camera, center = FOCUS[args.clip]
+    else:
+        parser.error("Choose both --camera and --center for a custom window")
     if args.radius < 1 or args.output.suffix != ".mp4":
         parser.error("Provide a positive radius and an .mp4 output")
     receipt_path = args.output.with_suffix(".json")
@@ -317,7 +327,6 @@ def main() -> None:
             raise FileExistsError(dest)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     cv2.setNumThreads(1)
-    camera, center = FOCUS[args.clip]
     (series,) = [
         item
         for item in open_series(args.cohort, args.source)

@@ -4,12 +4,21 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from math import isfinite
 from pathlib import Path
+from statistics import median, quantiles
 from typing import Any
 
-from paired_speed import SCHEMA, steady_metrics
+from paired_speed import (
+    QUIET_SCHEMA,
+    SCHEMA,
+    _steady_samples,
+    assess_steady_load,
+    model_gpu_metrics,
+    steady_metrics,
+)
 from protocol import EVALUATION_ID, EVALUATION_IMAGES, EVALUATION_SHA256
 
 from src.tennis_scene.evaluation.player_pose.bundle import pinned_file
@@ -135,6 +144,160 @@ def _legacy_smoke(path: Path) -> tuple[str, dict[str, float], dict[str, str]]:
     return report["queue"]["job_id"], times, {}
 
 
+def _timing_distribution(values: list[float]) -> dict[str, Any] | None:
+    if not values:
+        return None
+    if any(not isfinite(value) or value <= 0 for value in values):
+        raise ValueError("A steady timing sample must be finite and positive")
+    return {
+        "p50_ms": median(values),
+        "p95_ms": quantiles(values, n=100, method="inclusive")[94],
+        "samples": len(values),
+    }
+
+
+def rank_repeat(
+    path: Path,
+    suite: Mapping[str, Any],
+    accuracy: Mapping[str, dict[str, float]],
+    job_id: str | None,
+) -> dict[str, Any]:
+    """Pool eligible wall samples and both rounds of CUDA events independently."""
+    root = path.parent.resolve()
+    job = suite["job_id"]
+    plan, rounds = suite["plan"], suite["rounds"]
+    order = plan["conditions"]
+    if (
+        (job_id is not None and job != job_id)
+        or [trial["round"] for trial in rounds] != [1, 2]
+        or [[row["condition"] for row in trial["conditions"]] for trial in rounds]
+        != [order, order[::-1]]
+    ):
+        raise ValueError(
+            "The repeat must contain both opposite orders from the same job"
+        )
+    by_condition: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    wall: dict[str, list[float]] = defaultdict(list)
+    eligible: dict[str, list[float]] = defaultdict(list)
+    gpu: dict[str, list[float]] = defaultdict(list)
+    seen = set()
+    for trial in rounds:
+        for row in trial["conditions"]:
+            name = row["condition"]
+            if row["job_id"] != job or row["attempt"] in seen:
+                raise ValueError("The repeat mixes different jobs or reuses attempts")
+            seen.add(row["attempt"])
+            saved = {
+                key: row[key] for key in ("attempt", "status", "preflight", "load")
+            }
+            saved["round"] = trial["round"]
+            by_condition[name].append(saved)
+            if row["status"] != "ok":
+                continue
+            receipt_path = pinned_file(root, row["receipt"])
+            receipt = json.loads(receipt_path.read_bytes())
+            attempt_path = (root / row["attempt"]).resolve(strict=True)
+            log_path = (root / row["log"]).resolve(strict=True)
+            if not (
+                attempt_path.is_relative_to(root)
+                and receipt_path.is_relative_to(attempt_path)
+                and log_path.is_relative_to(attempt_path)
+            ):
+                raise ValueError(
+                    f"Receipt belongs to a different attempt: {receipt_path}"
+                )
+            record_path = attempt_path / "attempt.json"
+            record = json.loads(record_path.read_bytes())
+            short = receipt["short"]
+            load = assess_steady_load(
+                record["cpu_samples"], record["before"], record["after"], short
+            )
+            if (
+                load != row["load"]
+                or steady_metrics(receipt, name, plan) != row["stage_wall"]
+                or model_gpu_metrics(short) != row["model_gpu"]
+            ):
+                raise ValueError(
+                    f"Repeat timing, load or CUDA events differ from receipt for {name}"
+                )
+            steady = _steady_samples(short)
+            wall_samples = [sample["wall_ms"] for sample in steady]
+            wall[name].extend(wall_samples)
+            if load["status"] == "clean":
+                eligible[name].extend(wall_samples)
+            gpu[name].extend(
+                sum(
+                    stage["gpu_ms"]
+                    for stage in sample["stages"]
+                    if stage["stage"] == "forward"
+                )
+                for sample in steady
+            )
+            saved.update(
+                stage_wall=row["stage_wall"],
+                model_gpu=row["model_gpu"],
+                receipt=row["receipt"],
+                attempt_sha256=dual_sha256(record_path),
+                log_sha256=dual_sha256(log_path),
+                nvml_sampled_peak_delta_bytes=short["nvml_sampled_peak_delta_bytes"],
+                torch_peak_reserved_bytes=short["torch_peak_reserved_bytes"],
+                load_ms=receipt["load_ms"],
+                short_windows=[
+                    {
+                        key: window[key]
+                        for key in (
+                            "window",
+                            "whole_window_ms",
+                            "first_output_ms_from_reset_start",
+                        )
+                    }
+                    for window in short["windows"]
+                ],
+                lookahead_source_frames=receipt.get("boundary", {}).get(
+                    "lookahead_source_frames", 0
+                ),
+                long_series=receipt.get("long"),
+            )
+
+    summary = {}
+    choices: dict[str, dict[str, dict[str, float]]] = {
+        "stage_wall": {},
+        "model_gpu": {},
+    }
+    for name, attempts in by_condition.items():
+        stats = {
+            "stage_wall": _timing_distribution(eligible[name]),
+            "shared_load_wall": _timing_distribution(wall[name])
+            if not eligible[name]
+            else None,
+            "model_gpu": _timing_distribution(gpu[name]),
+        }
+        summary[name] = {**stats, "accuracy": accuracy.get(name), "attempts": attempts}
+        for metric, rows in choices.items():
+            if name in accuracy and (timing := stats[metric]) is not None:
+                rows[name] = {**accuracy[name], "ms_per_frame": timing["p50_ms"]}
+    return {
+        "schema": "meiji_temporal_detection_repeat_pareto_v1",
+        "job_id": job,
+        "speed_manifest_sha256": plan["manifest_sha256"],
+        "suite_sha256": dual_sha256(path),
+        "prerequisite": suite["prerequisite"],
+        "load_policy": plan["load_policy"],
+        "initial_cpu_wait": suite["initial_cpu_wait"],
+        "total_wait_seconds": suite["total_wait_seconds"],
+        "score_policy": "raw person score >= 0.50",
+        "measurements": summary,
+        "rankings": {
+            metric: {
+                "conditions": rows,
+                "frontiers": {axis: frontier(rows, (axis,)) for axis in ACCURACY_AXES},
+                "joint_frontier": frontier(rows, ACCURACY_AXES),
+            }
+            for metric, rows in choices.items()
+        },
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
@@ -156,6 +319,13 @@ def main() -> None:
         job, speed, excluded = _legacy_smoke(timing)
     else:
         timing = args.paired_suite
+        suite = json.loads(timing.read_bytes())
+        if suite["schema"] == QUIET_SCHEMA:
+            write_json_atomic(
+                args.output,
+                rank_repeat(timing, suite, accuracy, args.job_id),
+            )
+            return
         job, speed, excluded = read_suite(timing, args.job_id)
     rows = {}
     for name, latency in speed.items():

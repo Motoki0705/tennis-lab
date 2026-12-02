@@ -7,7 +7,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from src.tennis_scene.evaluation.player_pose.scoring import FrameKey, Predictions
+from src.tennis_scene.evaluation.player_pose.scoring import (
+    FrameKey,
+    Predictions,
+    ReferenceFrame,
+)
 from src.utils.checksum import dual_sha256
 
 RUN = (
@@ -29,6 +33,7 @@ def tools(monkeypatch):
                 "paired_speed",
                 "pareto",
                 "protocol",
+                "recall_audit",
                 "render_overlay",
                 "sequence_contract",
             )
@@ -189,6 +194,8 @@ def test_paired_codino_uses_two_isolated_pt16_cases_with_pinned_source(
     args = SimpleNamespace(
         manifest=manifest,
         codino_assets=root,
+        codino_inventory=None,
+        quiet_repeat=None,
         trt16=[],
         cohort=tmp_path / "cohort",
         source=tmp_path / "source",
@@ -223,6 +230,173 @@ def test_paired_codino_uses_two_isolated_pt16_cases_with_pinned_source(
         "Co-DETR"
         not in runner._case_environment("taq-pt16-stride1", plan)["PYTHONPATH"]
     )
+
+
+def test_query_audit_separates_low_score_from_missing_geometry(tools):
+    reference = ReferenceFrame(
+        np.arange(3),
+        np.array([[1, 2, 11, 12], [20, 20, 38, 30], [60, 20, 80, 40]]),
+        np.zeros((3, 17, 2)),
+        np.ones((3, 17), dtype=bool),
+    )
+    raw = {
+        "boxes_xyxy": [[1, 2, 11, 12], [22, 20, 38, 30], [0, 0, 5, 5]],
+        "scores": [0.50, 0.12, 0.99],
+    }
+    counts = tools.recall_audit.frame_counts(reference, raw, 0.8)
+    assert counts["references"] == 3
+    assert counts["unfiltered_0.50"] == 2
+    assert counts["unfiltered_0.75"] == 2
+    assert counts["references_with_localized_query"] == 2
+    assert counts["references_with_only_low_score_query"] == 1
+    assert counts["common_0.50"] == 1
+    assert counts["official_0.50"] == 0
+
+
+def test_steady_cpu_load_checks_the_window_and_retains_legacy_decision(tools):
+    runner = tools.paired_speed
+    edge = {"gpu_compute_processes": {"available": True, "processes": []}}
+    short = {
+        "windows": [
+            {
+                "started_at_utc": "2026-12-02T01:00:00+00:00",
+                "step_start_offsets_ms": [0.0, 4000.0, 8000.0],
+                "window": {"warmup_frames": 1},
+            }
+        ],
+        "samples": [{}, {}, {"wall_ms": 1000.0}],
+    }
+    intervals = [
+        {
+            "at_utc": f"2026-12-02T01:00:{end:02}+00:00",
+            "seconds": 2,
+            "external_cpu_cores": cores,
+        }
+        for end, cores in ((2, 8.0), (4, 8.0), (6, 1.0), (8, 3.0), (10, 9.0))
+    ]
+    load = runner.assess_steady_load(intervals, edge, edge, short)
+    assert load["status"] == "clean"
+    assert load["samples"] == 2
+    assert load["median_external_cores"] == 2.0
+    assert load["p95_external_cores"] == pytest.approx(2.9)
+    assert load["legacy"] == {
+        "status": "contended",
+        "reasons": ["external_cpu_sustained"],
+    }
+
+
+def test_quiet_wait_and_round_two_reverse_order_share_the_total_budget(
+    tools, monkeypatch, tmp_path
+):
+    runner = tools.paired_speed
+    observed = []
+    monkeypatch.setattr(
+        runner,
+        "_cpu_intervals",
+        lambda stop, limit: iter(
+            {"seconds": 2.0, "external_cpu_cores": cores}
+            for cores in [8.0] * 15 + [2.0] * 15
+        ),
+    )
+    assert runner.wait_for_quiet(300)["status"] == "quiet"
+    assert runner.wait_for_quiet(29)["status"] == "budget_exhausted"
+
+    def wait(limit):
+        observed.append(limit)
+        return {"wait_seconds": limit}
+
+    monkeypatch.setattr(runner, "wait_for_quiet", wait)
+    monkeypatch.setattr(
+        runner,
+        "_run_attempt",
+        lambda root, name, job, plan: {"condition": name, "status": "ok"},
+    )
+    plan = {"conditions": ["A", "B", "C"]}
+    assert runner.run_reverse_suite(
+        tmp_path / "suite", "job", plan, {"job_id": "accuracy"}
+    )
+    report = json.loads((tmp_path / "suite/suite.json").read_bytes())
+    assert observed == [1800, 300, 300, 300, 0, 0, 0]
+    assert report["total_wait_seconds"] == 2700
+    assert [row["condition"] for row in report["rounds"][1]["conditions"]] == [
+        "C",
+        "B",
+        "A",
+    ]
+
+
+def test_model_gpu_metrics_requires_events_for_every_steady_frame(tools):
+    gpu_stats = {"items": 300, "samples": 300}
+    samples = [{"stages": [{"stage": "forward", "gpu_ms": 1.25}]}] * 300
+    short = {
+        "windows": [{"processed_frames": 100, "window": {"warmup_frames": 0}}] * 3,
+        "samples": samples,
+        "steady": {"summary": {"model_gpu": gpu_stats}},
+    }
+    assert tools.paired_speed.model_gpu_metrics(short) == gpu_stats
+    samples[299] = {"stages": [{"stage": "forward", "gpu_ms": 0.0}]}
+    with pytest.raises(ValueError, match="CUDA event"):
+        tools.paired_speed.model_gpu_metrics(short)
+
+
+def test_speed_repeat_requires_full_scoring_at_the_same_head_and_parity(
+    tools, tmp_path
+):
+    runner = tools.paired_speed
+    job = "memotr.job"
+    output = tmp_path / "accuracy"
+    head = "e" * 40
+    plan = {
+        "execution_head": head,
+        "quiet_repeat": {"accuracy_job": job, "accuracy_directory": str(output)},
+        "trt16": {runner.MEMOTR_TRT: {"parity_sha256": "expected-parity"}},
+    }
+    with pytest.raises(ValueError, match="must complete before timing"):
+        runner.completed_accuracy(plan, tmp_path)
+    (tmp_path / "done").mkdir()
+    (tmp_path / "done" / job).touch()
+    capture = tmp_path / "repro" / "memotr"
+    capture.mkdir(parents=True)
+    (capture / "run.json").write_text(json.dumps({"commit": head}))
+    (capture / "output_dir.txt").write_text(f"{output}\n")
+    (output / "sequence").mkdir(parents=True)
+    execution = {"execution_head": head, "execution_tracked_changes": False}
+    evaluation = {"manifest_sha256": tools.protocol.EVALUATION_SHA256}
+    sequence = {
+        "provenance": {
+            **execution,
+            "parity_receipt_sha256": "expected-parity",
+            "engine_plan_sha256": {"frame": "frame-plan", "memory": "memory-plan"},
+        },
+        "backend": "trt16",
+        "settings": {"condition": runner.MEMOTR_TRT},
+        "input": {"evaluation": evaluation, "images": 13656, "nominal_stride": 1},
+        "series": [{}] * 24,
+    }
+    sequence_path = output / "sequence/receipt.json"
+    sequence_path.write_text(json.dumps(sequence))
+    score = {
+        "condition": runner.MEMOTR_TRT,
+        "scoring_images": 6844,
+        "evaluation": evaluation,
+        "sequence_receipt_sha256": dual_sha256(sequence_path),
+        "scoring_execution": execution,
+        "diagnostics": {
+            "raw": {
+                "official": {
+                    "spatial": {"overall": {"detection": {"references": 26276}}}
+                }
+            }
+        },
+    }
+    score_path = output / "accuracy.json"
+    score_path.write_text(json.dumps(score))
+    assert runner.completed_accuracy(plan, tmp_path)["accuracy_sha256"] == dual_sha256(
+        score_path
+    )
+    score_path.write_text(json.dumps({**score, "scoring_images": 6843}))
+    with pytest.raises(ValueError, match="Inconsistent"):
+        runner.completed_accuracy(plan, tmp_path)
 
 
 def test_resume_preserves_success_and_pareto_rejects_mixed_job_ids(

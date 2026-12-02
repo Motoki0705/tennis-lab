@@ -61,7 +61,7 @@ The speed manifest uses `003/cam0 0–129`, `004/cam3 200–329` and `028/cam1 5
 
 Use one shared training queue job with `--resource all` for `paired_speed.py`. Its fixed order interleaves the two standard stride 1 PT16 temporal models with eight existing single-frame controls and Co-DINO Swin-L and ViT-L PT16 at batch 1. A single interleaved pass spreads the model families across the run and limits GPU time. Each condition executes in a fresh process, including each Co-DINO model. The common short path calls each model exactly 390 times, with 30 prefix calls and 100 steady calls per window. The temporal cases additionally profile the long sequence for state persistence. [Execution order](paired_speed.py) · [Co-DINO adapter and assets](CODINO_BASELINES.md)
 
-Set `codino_assets` to the read-only absolute path of #2702's `co-detr-dinov3/assets`. The Co-DINO cases use the pinned `codino.py` from `829cda0d08fde4b5347a26e28a565d8f7c31266a`, its original resize and allocator checks, and OMP/MKL 4, OpenBLAS 1, Torch 4 and OpenCV 1. Asset verification precedes the timed window. The two temporal TRT16 configurations require a later qualifying job. The existing DINO and RF-DETR TRT16 controls retain their published settings.
+Set `codino_assets` to the read-only absolute path of the copied asset tree in `.worktree-outputs/parent-2707-issue-2707-primary/codino-assets-from-2702`. The Co-DINO cases use the pinned `codino.py` from `829cda0d08fde4b5347a26e28a565d8f7c31266a`, its original resize and allocator checks, and OMP/MKL 4, OpenBLAS 1, Torch 4 and OpenCV 1. Asset verification precedes the timed window. The existing DINO and RF-DETR TRT16 controls retain their published settings.
 
 Before and after each attempt the runner records UTC, loadavg, top CPU processes and the GPU compute process list. The interval sampler uses per-process CPU deltas every two seconds and excludes the benchmark process tree. Two consecutive intervals with external processes totaling at least one logical core flag contention. A sustained one-core burden can compete with the four Torch threads or the one OpenCV thread. One burst by itself leaves the timing eligible. Another GPU compute process at either boundary also flags contention. A flagged successful attempt is measured once more. The selected receipt retains its load status and the first attempt remains on disk. The Pareto calculation uses timings with observed clean load. Conditions with incomplete observations or persistent contention remain in the report with an exclusion reason. The sampler can miss a process that starts and exits between two reads.
 
@@ -81,6 +81,30 @@ printf -v paired_payload '%q ' "${paired_job[@]}"
 Use the same output folder and unchanged plan to resume failed cases. The suite retains the original queue job ID on each successful case. An interrupted run can therefore produce a suite with several job IDs. The Pareto command requires a single job selection and records exclusions from the other jobs. Use a fresh output folder to measure a complete comparison group together.
 
 The eight archived controls used 390.19 s of synchronized step wall and 47.33 s to load. Their CUDA event intervals total 193.11 s. The two standard PT16 temporal models bring the projection to 14.5–16.3 minutes. Scaling the previous Co-DINO steady means to 390 inputs adds about 11.8 minutes before Co-DINO model loads. Decoding, asset verification, process startup and telemetry add wall time. One repeat per contended case can add up to another pass. [Control traces](baseline-speed-results.json) · [GPU qualification](TRT16.md#qualification-results)
+
+### Same-job speed repeat
+
+The repeat adds the qualified MeMOTR TRT16 engine to the previous twelve conditions. Use a fresh output directory and an exclusive `--resource all` job. The job requires a completed full-cohort MeMOTR TRT16 accuracy job at the same HEAD with the same parity receipt. It runs the fixed order once and the reverse order once, with a fresh process per condition in each pass. The Co-DINO asset inventory covers 4,087 copied files and has SHA-256 `39d32f564bbb086e311e22c2489cd8122ce7364915c6031d0a49f04b281d5189`.
+
+- At job start, wait up to 30 minutes for a 30-second rolling median of external CPU use ≤2 logical cores. Before each condition in each pass, apply the same check with a five-minute limit. Total waiting is capped at 45 minutes. At a limit, record the last observation and proceed with the measurement.
+- Sample CPU use every two seconds. Exclude the timing process tree. For each measured pass, summarize CPU intervals with midpoints in the three 100-frame steady windows. Record median and P95. A pass qualifies at median ≤2 with observed CPU samples and no observed competing GPU compute process. Keep the previous criterion for comparison using its full attempt window and two consecutive intervals ≥1 core. The new criterion accommodates the shared host while retaining the measured load on each pass.
+- Rank synchronized stage wall from the eligible passes of each condition. Pool the 300 wall samples per eligible pass. Preserve a shared-load reference result when neither pass qualifies. Also pool the CUDA-event model times from both passes and calculate a second frontier. These sum the frame forward and any learned memory calls or TRT engine calls for each input, excluding host-only lifecycle. TRT engine intervals include device transfers in the engine wrapper. CPU dispatch can still affect event intervals. Each run stores per-pass wall, events, load, warm-up, initialization and memory evidence. The two passes constitute the only scheduled repeat.
+
+Set `graphs` and `parity` from the MeMOTR handoff, `trt_accuracy_dir` to its output directory, and `trt_accuracy_job_id` to its queue filename including `.job`. [Qualified engine](TRT16.md#memotr-full-cohort-handoff)
+
+```bash
+codino_assets="$artifacts/parent-2707-issue-2707-primary/codino-assets-from-2702"
+paired_repeat=(env "PYTHONPATH=$PWD" "TENNIS_LAB_DINO_EXTENSION=$TENNIS_LAB_DINO_EXTENSION"
+  "$PWD/.venv/bin/python" -B -u "$run/paired_speed.py"
+  --cohort "$bench/multiview-player-evaluation-v1" --source "$bench/multiview-v1"
+  --artifacts "$artifacts" --assets "$assets" --manifest "$out/speed-inputs.json"
+  --codino-assets "$codino_assets" --codino-inventory "$codino_assets.SHA256SUMS"
+  --temporal-python "$assets/temporal-adapter-venv/bin/python" --output "$out/paired-repeat"
+  --trt16 memotr-trt16-stride1 "$graphs" "$parity"
+  --quiet-repeat "$trt_accuracy_dir" "$trt_accuracy_job_id")
+"${paired_repeat[@]}" --plan-only
+printf -v paired_payload '%q ' "${paired_repeat[@]}"
+```
 
 ### Pareto and crossing review
 
@@ -138,8 +162,8 @@ Each condition runs in a fresh process. The three TAQ-MOTR and four MeMOTR PT16 
 | `memotr-pt16-stride2` | 2 | Official `long_memory_lambda=0.01` |
 | `memotr-pt16-memory-0` | 1 | `long_memory_lambda=0` |
 | `memotr-pt16-memory-0.04` | 1 | `long_memory_lambda=0.04` |
-| `taq-trt16-stride1` | 1 | Official history, qualification stopped on a nonfinite valid decoder logit |
-| `memotr-trt16-stride1` | 1 | Official history, BBox and score parity thresholds failed |
+| `taq-trt16-stride1` | 1 | TRT16 parity 不合格（2回の修正後も IoU P05 0.975） |
+| `memotr-trt16-stride1` | 1 | Fixed FP32 transformer, 61-frame parity passed at IoU P05 0.988826 |
 | ARUDet PT16/TRT16 | — | 公開資産なし・未実測 |
 | MotionDETR PT16/TRT16 | — | 公開資産なし・未実測 |
 
@@ -149,7 +173,7 @@ Each condition runs in a fresh process. The three TAQ-MOTR and four MeMOTR PT16 
 
 ### Queue payloads
 
-Use the corresponding asset environment from [ASSETS.md](ASSETS.md) and the verified `TENNIS_LAB_DINO_EXTENSION` for PT16. Run the payloads from the worktree with absolute paths. Submit each PT16 accuracy payload to the shared queue as a `half` job for issue 2707. The separate speed payload accepts one stride 1 condition. Set `assets` to the absolute directory holding the pinned checkouts and checkpoints and `condition` to an eligible condition name. Each invocation uses its own output directory.
+Use the corresponding asset environment from [ASSETS.md](ASSETS.md) and the verified `TENNIS_LAB_DINO_EXTENSION` for PT16. Run the payloads from the worktree with absolute paths. Submit each accuracy payload to the shared queue as a `half` job for issue 2707. For MeMOTR TRT16, append the qualified graph directory and parity receipt to the accuracy launcher and pass the same paths with flags to the separate speed payload. Set `assets` to the absolute directory holding the pinned checkouts and checkpoints and `condition` to an eligible condition name. Each invocation uses its own output directory.
 
 ```bash
 run="$PWD/knowledge/runs/run-meiji-temporal-detr-detection"
@@ -162,11 +186,15 @@ fi
 gpu_inputs=(--source "$bench/multiview-v1" --assets "$assets")
 
 backend_inputs=()
-# For TRT16, use the exact graph directory and successful parity receipt from the smoke test.
-# backend_inputs=(--graphs "$graphs" --parity "$parity")
+accuracy_assets=()
+if [[ "$condition" == memotr-trt16-stride1 ]]; then
+  backend_inputs=(--graphs "$graphs" --parity "$parity")
+  accuracy_assets=("$graphs" "$parity")
+fi
 head="$(git rev-parse HEAD)"
-accuracy_job=(env "TENNIS_LAB_DINO_EXTENSION=$TENNIS_LAB_DINO_EXTENSION"
-  bash "$run/queue_accuracy.sh" "$condition" "$assets" "$bench" "$out/accuracy/$condition" "$head")
+accuracy_job=("${runtime[@]}"
+  bash "$run/queue_accuracy.sh" "$condition" "$assets" "$bench" "$out/accuracy/$condition" "$head"
+  "${accuracy_assets[@]}")
 speed_job=("${runtime[@]}" "$python" -B -u "$run/temporal_speed.py"
   --cohort "$bench/multiview-player-evaluation-v1" --output "$out/speed/$condition"
   --condition "$condition" --manifest "$out/speed-inputs.json"
@@ -191,6 +219,6 @@ PT16 projections multiply the mean and P95 of the synchronized steps after the f
 | MeMOTR PT16 stride 1, standard or either memory perturbation | 26.6–32.6 each | 3.5–4.3 each | 0.88 | 503 each |
 | MeMOTR PT16 stride 2 | 13.5–16.5 | — | 0.88 | 334 |
 
-The seven planned PT16 accuracy runs project to about 2.7–3.4 hours of load and adapter work and about 2.87 GiB for predictions and sidecars. The measured VRAM figures are sampled device-wide increases on one camera series. The checkpoints occupy 188 MiB for TAQ-MOTR and 576 MiB for MeMOTR, shared across conditions. A speed receipt needs under 1 MiB of local output and short predecoding uses about 2.26 GiB of host image storage. TRT16 full-cohort projections are unavailable after the failed qualifications. [TRT16 timings and plan sizes](TRT16.md#trt16)
+The seven planned PT16 accuracy runs project to about 2.7–3.4 hours of load and adapter work and about 2.87 GiB for predictions and sidecars. The measured VRAM figures are sampled device-wide increases on one camera series. The checkpoints occupy 188 MiB for TAQ-MOTR and 576 MiB for MeMOTR, shared across conditions. A speed receipt needs under 1 MiB of local output and short predecoding uses about 2.26 GiB of host image storage. MeMOTR TRT16 qualification observed a 548 MiB capture peak delta. Its two existing plans need about 156 MiB, and the PT16 archive suggests about 0.5 GiB of prediction output for the same cohort. The full-cohort TRT16 run retains the six-GiB host memory limit. [TRT16 timings and plan sizes](TRT16.md#precision-only-trial-2)
 
 Allocate an estimated upper bound of 6 GiB of host RAM per PT16 accuracy job. This covers the observed checkpoint sizes, per-frame numeric rows and JSON archive cache, plus headroom for the CPU model, decoder, scoring and native libraries. Two `half` jobs can consume up to 12 GiB together. The launch host reported 39.2 GiB total and about 27 GiB available during preflight. The queue payload enforces 6 GiB per job via a systemd user scope within the owned process group and records peak process RSS and wall time in `host-usage.txt`. Reserve separate `half` jobs for the seven conditions and enqueue the two standard stride 1 conditions first. [PT16 queue payload](queue_accuracy.sh)

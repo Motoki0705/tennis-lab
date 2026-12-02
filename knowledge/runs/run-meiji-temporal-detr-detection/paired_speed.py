@@ -7,12 +7,15 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections import deque
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from itertools import pairwise
+from math import isfinite
 from pathlib import Path
+from statistics import median, quantiles
 from threading import Event, Thread
 from time import monotonic
 from typing import Any
@@ -25,7 +28,7 @@ from codino_speed import (
     verify_ops,
 )
 from codino_speed import CONDITIONS as CODINO_CONTROLS
-from protocol import RUN_DIR
+from protocol import EVALUATION_BOXES, EVALUATION_IMAGES, EVALUATION_SHA256, RUN_DIR
 from speed import expected_ids
 
 from src.tennis_scene.evaluation.player_pose.bundle import pinned_file
@@ -34,8 +37,15 @@ from src.utils.inference_benchmark_inputs import timed_batch_sha256
 from src.utils.io import write_json_atomic
 
 SCHEMA = "meiji_paired_detector_speed_suite_v1"
+QUIET_SCHEMA = "meiji_paired_detector_speed_suite_v2"
 SAMPLE_INTERVAL_SEC = 2.0
 EXTERNAL_CPU_CORE_LIMIT = 1.0
+QUIET_CORES = 2.0
+QUIET_WINDOW_SEC = 30
+QUIET_START_SEC = 30 * 60
+QUIET_CASE_SEC = 5 * 60
+QUIET_TOTAL_SEC = 45 * 60
+MEMOTR_TRT = "memotr-trt16-stride1"
 CONDITION_ORDER = (
     "dino-swin-l/pt16",
     "taq-pt16-stride1",
@@ -121,27 +131,84 @@ def external_cpu(
     }
 
 
+def _cpu_intervals(
+    stop: Event, limit_seconds: float | None = None
+) -> Iterator[dict[str, Any]]:
+    ticks = os.sysconf("SC_CLK_TCK")
+    since, previous = monotonic(), _process_times()
+    deadline = None if limit_seconds is None else since + limit_seconds
+    while deadline is None or (remaining := deadline - monotonic()) > 0:
+        delay = (
+            SAMPLE_INTERVAL_SEC
+            if deadline is None
+            else min(SAMPLE_INTERVAL_SEC, remaining)
+        )
+        if stop.wait(delay):
+            return
+        now, current = monotonic(), _process_times()
+        yield {
+            "at_utc": _utc_now(),
+            **external_cpu(
+                previous,
+                current,
+                observer_pid=os.getpid(),
+                seconds=now - since,
+                ticks_per_sec=ticks,
+            ),
+        }
+        since, previous = now, current
+
+
 def _sample_cpu(stop: Event, samples: list[dict[str, Any]]) -> None:
     try:
-        ticks = os.sysconf("SC_CLK_TCK")
-        since, previous = monotonic(), _process_times()
-        while not stop.wait(SAMPLE_INTERVAL_SEC):
-            now, current = monotonic(), _process_times()
-            samples.append(
-                {
-                    "at_utc": _utc_now(),
-                    **external_cpu(
-                        previous,
-                        current,
-                        observer_pid=os.getpid(),
-                        seconds=now - since,
-                        ticks_per_sec=ticks,
-                    ),
-                }
-            )
-            since, previous = now, current
+        samples.extend(_cpu_intervals(stop))
     except (OSError, ValueError, IndexError) as error:
         samples.append({"at_utc": _utc_now(), "error": str(error)})
+
+
+def _load_distribution(samples: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    values = [row["external_cpu_cores"] for row in samples]
+    return {
+        "samples": len(values),
+        "median_external_cores": median(values) if values else None,
+        "p95_external_cores": (
+            quantiles(values, n=100, method="inclusive")[94]
+            if len(values) > 1
+            else (values[0] if values else None)
+        ),
+    }
+
+
+def wait_for_quiet(limit_seconds: float) -> dict[str, Any]:
+    """Wait for a rolling 30-second window under the agreed CPU ceiling."""
+    if limit_seconds < QUIET_WINDOW_SEC:
+        return {
+            "status": "budget_exhausted",
+            "limit_seconds": limit_seconds,
+            "wait_seconds": 0.0,
+            **_load_distribution(()),
+        }
+    window = deque(maxlen=int(QUIET_WINDOW_SEC / SAMPLE_INTERVAL_SEC))
+    started = monotonic()
+    outcome = "timed_out"
+    try:
+        for sample in _cpu_intervals(Event(), limit_seconds):
+            window.append(sample)
+            if (
+                len(window) == window.maxlen
+                and sum(row["seconds"] for row in window) >= QUIET_WINDOW_SEC
+                and median(row["external_cpu_cores"] for row in window) <= QUIET_CORES
+            ):
+                outcome = "quiet"
+                break
+    except (OSError, ValueError, IndexError) as error:
+        outcome = f"unobserved: {error}"
+    return {
+        "status": outcome,
+        "limit_seconds": limit_seconds,
+        "wait_seconds": min(monotonic() - started, limit_seconds),
+        **_load_distribution(tuple(window)),
+    }
 
 
 def _gpu_processes() -> dict[str, Any]:
@@ -205,6 +272,56 @@ def assess_load(
     return {"status": "unobserved" if reasons else "clean", "reasons": reasons}
 
 
+def assess_steady_load(
+    samples: Sequence[Mapping[str, Any]],
+    before: Mapping[str, Any],
+    after: Mapping[str, Any],
+    short: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Use CPU interval midpoints inside the three measured post-warmup windows."""
+    windows = []
+    sample_index = 0
+    for block in short["windows"]:
+        start = datetime.fromisoformat(block["started_at_utc"])
+        offsets = block["step_start_offsets_ms"]
+        sample_index += len(offsets)
+        last = short["samples"][sample_index - 1]
+        windows.append(
+            (
+                start
+                + timedelta(milliseconds=offsets[block["window"]["warmup_frames"]]),
+                start + timedelta(milliseconds=offsets[-1] + last["wall_ms"]),
+            )
+        )
+    measured = []
+    for row in samples:
+        if "error" not in row:
+            at = datetime.fromisoformat(row["at_utc"]) - timedelta(
+                seconds=row["seconds"] / 2
+            )
+            if any(start <= at < end for start, end in windows):
+                measured.append(row)
+    distribution = _load_distribution(measured)
+    legacy = assess_load(samples, before, after)
+    reasons = []
+    if len(measured) < 2 or any("error" in row for row in samples):
+        reasons.append("cpu_load_unobserved")
+    elif distribution["median_external_cores"] > QUIET_CORES:
+        reasons.append("external_cpu_median_above_limit")
+    if "external_gpu_compute_process" in legacy["reasons"]:
+        reasons.append("external_gpu_compute_process")
+    return {
+        "status": "unobserved"
+        if "cpu_load_unobserved" in reasons
+        else "contended"
+        if reasons
+        else "clean",
+        "reasons": reasons,
+        **distribution,
+        "legacy": legacy,
+    }
+
+
 def steady_metrics(
     receipt: Mapping[str, Any], condition: str, plan: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -244,6 +361,37 @@ def steady_metrics(
             f"Speed receipt lacks the fixed steady samples for {condition}"
         )
     return statistics
+
+
+def model_gpu_metrics(short: Mapping[str, Any]) -> dict[str, Any]:
+    """Require CUDA events on every measured forward, including memory calls."""
+    stats = short["steady"]["summary"]["model_gpu"]
+    steady_samples = _steady_samples(short)
+    for sample in steady_samples:
+        forwards = [
+            row["gpu_ms"] for row in sample["stages"] if row["stage"] == "forward"
+        ]
+        if not forwards or any(
+            ms is None or not isfinite(ms) or ms <= 0 for ms in forwards
+        ):
+            raise ValueError("Missing or invalid CUDA event timing")
+    if len(steady_samples) != 300 or stats["samples"] != 300 or stats["items"] != 300:
+        raise ValueError("CUDA event timings must cover all 300 steady frames")
+    return stats
+
+
+def _steady_samples(short: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    result = []
+    first = 0
+    for block in short["windows"]:
+        count = block["processed_frames"]
+        result.extend(
+            short["samples"][first + block["window"]["warmup_frames"] : first + count]
+        )
+        first += count
+    if first != len(short["samples"]):
+        raise ValueError("Speed window samples do not cover the recorded measurements")
+    return result
 
 
 def _command(
@@ -375,7 +523,14 @@ def _run_attempt(
     }
     if code == 0:
         try:
-            stats = steady_metrics(json.loads(receipt.read_bytes()), condition, plan)
+            measured = json.loads(receipt.read_bytes())
+            stats = steady_metrics(measured, condition, plan)
+            if "quiet_repeat" in plan:
+                short = measured["short"]
+                info.update(
+                    load=assess_steady_load(samples, before, after, short),
+                    model_gpu=model_gpu_metrics(short),
+                )
             info.update(
                 status="ok",
                 stage_wall=stats,
@@ -434,6 +589,13 @@ def _plan(args: argparse.Namespace) -> dict[str, Any]:
             "commit": CODINO_SPEED_COMMIT,
             "sha256": CODINO_CODE_SHA256,
         }
+        if args.codino_inventory is not None:
+            inventory = args.codino_inventory.resolve(strict=True)
+            codino["assets_inventory"] = {
+                "path": str(inventory),
+                "sha256": dual_sha256(inventory),
+                "files": len(inventory.read_bytes().splitlines()),
+            }
     trt = {}
     for name, directory, receipt in args.trt16:
         if name not in OPTIONAL_TRT or name in trt:
@@ -450,7 +612,7 @@ def _plan(args: argparse.Namespace) -> dict[str, Any]:
             "parity_sha256": dual_sha256(parity),
             "export_sha256": dual_sha256(graphs / "export-receipt.json"),
         }
-    return {
+    plan = {
         "execution_head": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], text=True
         ).strip(),
@@ -483,6 +645,123 @@ def _plan(args: argparse.Namespace) -> dict[str, Any]:
             "load_retries_per_condition": 1,
         },
     }
+    if args.quiet_repeat is not None:
+        accuracy, prerequisite_job = args.quiet_repeat
+        if (
+            set(trt) != {MEMOTR_TRT}
+            or codino is None
+            or "assets_inventory" not in codino
+            or Path(prerequisite_job).name != prerequisite_job
+            or not prerequisite_job.endswith(".job")
+        ):
+            raise ValueError(
+                "The repeat requires the MeMOTR TRT16 gate and copied Co-DINO inventory"
+            )
+        plan["quiet_repeat"] = {
+            "accuracy_directory": str(Path(accuracy).resolve()),
+            "accuracy_job": prerequisite_job,
+            "order": ["forward", "reverse"],
+        }
+        plan["load_policy"].update(
+            load_retries_per_condition=0,
+            quiet_window_seconds=QUIET_WINDOW_SEC,
+            job_start_wait_limit_seconds=QUIET_START_SEC,
+            pass_condition_wait_limit_seconds=QUIET_CASE_SEC,
+            total_wait_limit_seconds=QUIET_TOTAL_SEC,
+            steady_external_cpu_median_max=QUIET_CORES,
+        )
+    return plan
+
+
+def completed_accuracy(plan: Mapping[str, Any], queue: Path) -> dict[str, Any]:
+    prerequisite = plan["quiet_repeat"]
+    job = prerequisite["accuracy_job"]
+    if not (queue / "done" / job).is_file():
+        raise ValueError(
+            f"MeMOTR TRT16 accuracy job must complete before timing: {job}"
+        )
+    capture = queue / "repro" / job.removesuffix(".job")
+    output = Path(prerequisite["accuracy_directory"])
+    sequence_path, score_path = (
+        output / "sequence/receipt.json",
+        output / "accuracy.json",
+    )
+    sequence = json.loads(sequence_path.read_bytes())
+    score = json.loads(score_path.read_bytes())
+    provenance = sequence["provenance"]
+    sequence_sha = dual_sha256(sequence_path)
+    input_plan = sequence["input"]
+    scoring = score["scoring_execution"]
+    if (
+        not Path((capture / "output_dir.txt").read_text().strip()).samefile(output)
+        or json.loads((capture / "run.json").read_bytes())["commit"]
+        != plan["execution_head"]
+        or sequence["backend"] != "trt16"
+        or sequence["settings"]["condition"] != MEMOTR_TRT
+        or score["condition"] != MEMOTR_TRT
+        or score["scoring_images"] != EVALUATION_IMAGES
+        or score["diagnostics"]["raw"]["official"]["spatial"]["overall"]["detection"][
+            "references"
+        ]
+        != EVALUATION_BOXES
+        or score["sequence_receipt_sha256"] != sequence_sha
+        or score["evaluation"] != input_plan["evaluation"]
+        or input_plan["evaluation"]["manifest_sha256"] != EVALUATION_SHA256
+        or input_plan["images"] != 13656
+        or input_plan["nominal_stride"] != 1
+        or len(sequence["series"]) != 24
+        or provenance["parity_receipt_sha256"]
+        != plan["trt16"][MEMOTR_TRT]["parity_sha256"]
+        or any(
+            row["execution_head"] != plan["execution_head"]
+            or row["execution_tracked_changes"]
+            for row in (provenance, scoring)
+        )
+    ):
+        raise ValueError(f"Inconsistent MeMOTR TRT16 accuracy evidence from {job}")
+    return {
+        "job_id": job,
+        "sequence_receipt_sha256": sequence_sha,
+        "accuracy_sha256": dual_sha256(score_path),
+        "engine_plan_sha256": provenance["engine_plan_sha256"],
+    }
+
+
+def run_reverse_suite(
+    root: Path, job_id: str, plan: dict[str, Any], prerequisite: Mapping[str, Any]
+) -> bool:
+    root.mkdir(parents=True, exist_ok=False)
+    write_json_atomic(root / "plan.json", plan)
+    total_wait = 0.0
+
+    def preflight(limit: int) -> dict[str, Any]:
+        nonlocal total_wait
+        result = wait_for_quiet(min(limit, max(0.0, QUIET_TOTAL_SEC - total_wait)))
+        total_wait += result["wait_seconds"]
+        print(f"CPU preflight {result}", flush=True)
+        return result
+
+    rounds = []
+    report = {
+        "schema": QUIET_SCHEMA,
+        "plan": plan,
+        "job_id": job_id,
+        "prerequisite": dict(prerequisite),
+        "initial_cpu_wait": preflight(QUIET_START_SEC),
+        "rounds": rounds,
+    }
+    write_json_atomic(root / "suite.json", report)
+    order = plan["conditions"]
+    for index, ordered in enumerate((order, reversed(order)), 1):
+        trial: dict[str, Any] = {"round": index, "conditions": []}
+        rounds.append(trial)
+        for condition in ordered:
+            wait = preflight(QUIET_CASE_SEC)
+            result = _run_attempt(root, condition, job_id, plan)
+            trial["conditions"].append({**result, "preflight": wait})
+            report["total_wait_seconds"] = total_wait
+            write_json_atomic(root / "suite.json", report)
+    return all(row["status"] == "ok" for trial in rounds for row in trial["conditions"])
 
 
 def run_suite(root: Path, job_id: str, plan: dict[str, Any]) -> bool:
@@ -543,6 +822,10 @@ def main() -> None:
         metavar=("CONDITION", "GRAPHS", "PARITY"),
     )
     parser.add_argument("--codino-assets", type=Path)
+    parser.add_argument("--codino-inventory", type=Path)
+    parser.add_argument(
+        "--quiet-repeat", nargs=2, metavar=("ACCURACY_DIR", "ACCURACY_JOB")
+    )
     parser.add_argument("--plan-only", action="store_true")
     args = parser.parse_args()
     plan = _plan(args)
@@ -572,7 +855,12 @@ def main() -> None:
         raise RuntimeError("The paired speed run requires a clean tracked checkout")
     output = args.output.resolve()
     (capture / "output_dir.txt").write_text(str(output) + "\n", encoding="utf-8")
-    if not run_suite(output, job_id, plan):
+    if "quiet_repeat" in plan:
+        prerequisite = completed_accuracy(plan, capture.resolve().parents[1])
+        ok = run_reverse_suite(output, job_id, plan, prerequisite)
+    else:
+        ok = run_suite(output, job_id, plan)
+    if not ok:
         raise SystemExit(1)
 
 

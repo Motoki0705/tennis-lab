@@ -8,6 +8,8 @@
 
 公式の decoder 列に使う birth score は TAQ が 0.80、MeMOTR が 0.50。track の公式列は各モデルの lifecycle と出力フィルタを通した結果を使う。共通列は各ストリームに score ≥0.50 を適用する。Co-DINO の公式出力は cutoffなし。decoder には detection query と tracking query の両方を含めた。標準 stride 1 の detection query だけの Recall@0.50 は公式・共通の順に TAQ 0.26%・0.66%、MeMOTR 0.10%・0.10% だった。query別、clip・camera・選手別、matched IoU の分布は、ハッシュ付きの各条件の `accuracy.json` に保存した。 [採点と各出力の SHA-256](pt16/pt16-evidence.json)
 
+保存済み全 query を使った追試では、Recall@0.50 は TAQ 98.26%、MeMOTR 43.47%。TAQでは箱がある参照の低scoreが主な欠測要因で、MeMOTRでは箱の位置とscoreの両方に差があった。媒体・reset・時刻・公式前処理の照合では評価配線の不整合は見つからなかった。 [低 Recall の確認と24系列の結果](RECALL_AUDIT.md)
+
 | PT16 標準 stride 1 と Co-DINO 対照 | 出力 | 公式 R50 / R75 / 小人物 R50 (%) | score ≥0.50 R50 / R75 / 小人物 R50 (%) |
 | --- | --- | ---: | ---: |
 | Co-DINO Swin-L | 単フレーム | 99.04 / 49.00 / 98.78 | 97.51 / 47.80 / 96.31 |
@@ -94,7 +96,7 @@ TAQ と MeMOTR のモデル初期化は6.26秒と7.94秒。長系列 028/cam3 �
 
 ## 未測定条件と再現
 
-- TAQ・MeMOTR TRT16 は初回 engine qualification で parity 不合格。FP32固定での調査は別担当の結果待ち。 [構築・parity の証拠](TRT16.md#qualification-results)
+- TAQ は TRT16 parity 不合格（2回の修正後も IoU P05 0.975）。MeMOTR は FP32 transformer を使った最終試行で61フレームの parity に合格した。全件採点と新しい速度測定は別実行で扱う。 [構築・parity の証拠](TRT16.md#precision-only-trial-2)
 - Co-DINO TRT16 は「parity不合格・診断点」。DINOv3 7B は「RTX 5060 Ti では実行不能（VRAM超過）」。 [#2702 の結果](../../nodes/player_detection/000012-run-meiji-codetr-dinov3-detection.md)
 - ARUDet、MotionDETR は「公開資産なし・未実測」。 [調査した公開先と確認日](ASSETS.md)
 
