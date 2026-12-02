@@ -14,6 +14,7 @@ from itertools import accumulate
 from pathlib import Path
 from time import monotonic
 from typing import Any
+from xml.etree import ElementTree as ET
 
 from src.utils.io import load_json, write_json_atomic
 from src.utils.paths import PROJECT_ROOT
@@ -22,7 +23,10 @@ from .costs import load_codex_run_cost, summarize_codex_cost
 from .curation_jobs import publish_json
 from .curation_release import BodyTokenizer
 from .evaluation_exclusion import file_hash
+from .extract import normalize_text
+from .schemas import SourceAssignment, TrainingRow
 from .store import CorpusStore, exclusive_file, validate_id
+from .training import validate_training_rows
 from .wide_audit import audit_draw, comparison_can_advance, score_audit, train_yield
 from .wide_supply import DISK_LIMIT
 
@@ -87,6 +91,8 @@ zero-based character spans replaced by their original values. An empty list
 means exact equality. Use left and right to locate each change in the section.
 Read the exact original for that section ID from originals.json if the edits
 need more context. Each original is available in full.
+For JATS, the compared original is its visible paragraph text, including
+inline elements removed by the extractor. The original XML is in originals.json.
 
 Judge each section ID once. Compare the complete extracted section to its
 original. Check tennis vs soft tennis, language, edition and rule scope,
@@ -209,6 +215,12 @@ def _section_case(
     source_id = section["source_id"]
     if sha256(text.encode()).hexdigest() != section["text_sha256"]:
         raise ValueError(f"audit section text differs: {section['id']}")
+    source_text = original
+    if original is not None and source["route"] == "pmc":
+        fragment = ET.fromstring(f"<source>{original}</source>")
+        source_text = normalize_text(
+            "\n\n".join("".join(part.itertext()) for part in fragment)
+        )
     row = {
         "id": section["id"],
         "cohort": cohort,
@@ -226,8 +238,10 @@ def _section_case(
         "source_sha256": record["raw"]["content_hash"],
         "source_url": source["evidence"].get("attribution_url") or record["url"],
         "text": text,
-        **_original_fields(text, original),
+        **_original_fields(text, source_text),
     }
+    if source_text != original:
+        row["original_format"] = "jats_paragraph_text"
     if " + tesseract " in source["evidence"].get("extractor", ""):
         locator = section["locator"]
         if not locator.startswith("#page=") or not locator[6:].isdecimal():
@@ -253,7 +267,9 @@ def _write_packet(
     packet = packet_dir / "packet.json"
     publish_json(packet, {"layer": layer, "sections": rows})
     exact_originals = {
-        row["id"]: originals[row["id"]] for row in rows if "original_edits" in row
+        row["id"]: originals[row["id"]]
+        for row in rows
+        if "original_edits" in row or "original_format" in row
     }
     reference = packet_dir / "originals.json"
     if exact_originals:
@@ -503,6 +519,59 @@ def _run_packet(work: Path, batch: Mapping[str, Any]) -> dict[str, Any]:
     return _check_judgments(load_json(packet / "packet.json"), response)
 
 
+def _accepted_rows(
+    work: Path,
+    store: CorpusStore,
+    population: Mapping[str, Any],
+    report: Mapping[str, Any],
+) -> str | None:
+    if report["stage"] != "acceptance":
+        return None
+    layers = {name for name, value in report["layers"].items() if value["accepted"]}
+    if not layers:
+        return None
+    saved = _read_pinned(
+        work.parent / "pending-rows.json",
+        population["artifact_sha256"]["pending-rows.json"],
+    )
+    selected = {
+        row["id"]: row
+        for row in population["sections"]
+        if row["disposition"] == "candidate"
+        and f"{row['sport']}.{row['language']}" in layers
+    }
+    rows = []
+    for item in saved:
+        row = TrainingRow.model_validate(item)
+        if row.id not in selected:
+            continue
+        evidence = selected[row.id]
+        if (
+            row.quality_status != "pending"
+            or row.admission_layer != "wide_text"
+            or row.split != evidence["split"]
+            or row.sport != evidence["sport"]
+            or row.language != evidence["language"]
+            or row.content_hash != evidence["text_sha256"]
+            or row.source_ids != (evidence["source_id"],)
+        ):
+            raise ValueError(
+                f"accepted pilot row differs from its population: {row.id}"
+            )
+        rows.append(TrainingRow.model_validate(item | {"quality_status": "approved"}))
+    if {row.id for row in rows} != selected.keys():
+        raise ValueError("accepted pilot rows do not cover their audited populations")
+    approvals = {
+        key: SourceAssignment.model_validate(population["assignments"][key])
+        for key in {source for row in rows for source in row.source_ids}
+    }
+    approved = validate_training_rows(rows, store.sources(), approvals)
+    path = work / "approved-pilot-rows.json"
+    publish_json(path, [row.model_dump(mode="json") for row in approved])
+    digest: str = file_hash(path)
+    return digest
+
+
 def run_review(
     plan_path: Path, registration: Path, draw_path: Path, parallel: int
 ) -> Path:
@@ -596,6 +665,9 @@ def run_review(
         train = train_yield(
             population, draw, report, roles["primary"], roles["recheck"]
         )
+        approved_sha256 = _accepted_rows(
+            work, CorpusStore(version.name), population, report
+        )
         phase_costs = {}
         for layer in draw["layers"]:
             summary = summarize_codex_cost(
@@ -625,6 +697,7 @@ def run_review(
                 "cost_sha256": file_hash(work / "cost.json"),
                 "phase_costs": phase_costs,
                 "train_yield": train,
+                "approved_pilot_rows_sha256": approved_sha256,
                 "minimum_train_tokens_met": sum(
                     row["accepted_train_tokens"] for row in train.values()
                 )
