@@ -289,6 +289,47 @@ def _write_packet(
     }
 
 
+def _reusable_decisions(
+    draw: Mapping[str, Any], prior: Mapping[str, Mapping[str, Any]]
+) -> dict[str, list[str]]:
+    available: dict[str, set[str]] = {"primary": set(), "recheck": set()}
+    for layer in draw["layers"].values():
+        for cohort in layer["sections"].values():
+            for group, ids in cohort.items():
+                available["primary"].update(ids)
+                if group in layer["recheck_groups"]:
+                    available["recheck"].update(ids)
+    return {role: sorted(ids & prior[role].keys()) for role, ids in available.items()}
+
+
+def _reuse_comparison(root: Path, draw: Mapping[str, Any]) -> dict[str, Any] | None:
+    directory = root / "review-comparison"
+    result_path = directory / _RESULT
+    if draw["stage"] != "acceptance" or not result_path.is_file():
+        return None
+    report = load_json(result_path)
+    if not comparison_can_advance(report, draw["population_sha256"]):
+        raise ValueError("comparison gates must pass before preparing acceptance")
+    plan = _read_pinned(directory / "review-plan.json", report["review_plan_sha256"])
+    config = PROJECT_ROOT / ".agents/ops/lib/agents.conf"
+    prompt = directory / "prompt.txt"
+    if (
+        plan["runner_config_sha256"] != file_hash(config)
+        or file_hash(prompt) != plan["prompt_sha256"]
+        or prompt.read_text() != _PROMPT
+        or _read_pinned(
+            directory / "response-schema.json", plan["response_schema_sha256"]
+        )
+        != _SCHEMA
+    ):
+        raise ValueError("comparison judgments use different review settings")
+    prior = _read_pinned(directory / "judgments.json", report["judgments_sha256"])
+    return {
+        "comparison_result_sha256": file_hash(result_path),
+        "ids": _reusable_decisions(draw, prior),
+    }
+
+
 def prepare_review(
     population_path: Path,
     population_sha256: str,
@@ -318,6 +359,7 @@ def prepare_review(
         )
     )
     sections = {row["id"]: row for row in population["sections"]}
+    reuse = _reuse_comparison(root, draw)
     work = root / f"review-{draw['stage']}"
     _private_dir(work)
     with exclusive_file(work / "review.lock"):
@@ -326,6 +368,7 @@ def prepare_review(
         batches = []
         for layer, sample in draw["layers"].items():
             for role in ("primary", "recheck"):
+                reused = set(reuse["ids"][role]) if reuse else set()
                 size = 0
                 rows: list[dict[str, Any]] = []
                 slot = 0
@@ -334,6 +377,8 @@ def prepare_review(
                         if role == "recheck" and group not in sample["recheck_groups"]:
                             continue
                         for section_id in ids:
+                            if section_id in reused:
+                                continue
                             section = sections[section_id]
                             case = _section_case(
                                 section,
@@ -402,6 +447,7 @@ def prepare_review(
                 ),
                 "batches": batches,
                 "estimate": _estimated(batches),
+                "reuse": reuse,
             },
         )
     return plan_path
@@ -585,6 +631,7 @@ def run_review(
     population = _read_pinned(
         work.parent / "population.json", plan["population_sha256"]
     )
+    roles: dict[str, dict[str, Any]] = {"primary": {}, "recheck": {}}
     if plan["stage"] == "acceptance":
         comparison = _read_pinned(
             work.parent / "review-comparison" / _RESULT,
@@ -594,6 +641,22 @@ def run_review(
             comparison, plan["population_sha256"]
         ):
             raise ValueError("comparison gates must pass before the acceptance audit")
+        reuse = _reuse_comparison(work.parent, draw)
+        if (
+            reuse != plan["reuse"]
+            or not reuse
+            or reuse["comparison_result_sha256"]
+            != registered["comparison_result_sha256"]
+        ):
+            raise ValueError(
+                "acceptance packet plan differs from the pinned comparison"
+            )
+        prior_judgments = _read_pinned(
+            work.parent / "review-comparison" / "judgments.json",
+            comparison["judgments_sha256"],
+        )
+        for role, ids in reuse["ids"].items():
+            roles[role] = {section: prior_judgments[role][section] for section in ids}
     for path, expected in (
         (work / "prompt.txt", plan["prompt_sha256"]),
         (work / "response-schema.json", plan["response_schema_sha256"]),
@@ -630,7 +693,6 @@ def run_review(
             else {"elapsed_seconds": 0}
         )
         start = monotonic()
-        roles: dict[str, dict[str, Any]] = {"primary": {}, "recheck": {}}
         try:
             for offset in range(0, len(batches), parallel):
                 wave = batches[offset : offset + parallel]
@@ -696,6 +758,11 @@ def run_review(
                 "judgments_sha256": file_hash(work / "judgments.json"),
                 "cost_sha256": file_hash(work / "cost.json"),
                 "phase_costs": phase_costs,
+                "reused_section_counts": {
+                    role: len(ids) for role, ids in plan["reuse"]["ids"].items()
+                }
+                if plan["reuse"]
+                else {},
                 "train_yield": train,
                 "approved_pilot_rows_sha256": approved_sha256,
                 "minimum_train_tokens_met": sum(

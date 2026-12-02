@@ -11,6 +11,7 @@ from src.tasks.event_vlm.domain_corpus.wide_review import (
     _check_judgments,
     _check_packet,
     _original_fields,
+    _reusable_decisions,
 )
 
 
@@ -87,3 +88,27 @@ def test_source_edits_preserve_the_original_and_all_inline_qualifiers() -> None:
             + reconstructed[edit["end"] :]
         )
     assert reconstructed == original
+
+
+def test_comparison_reuse_preserves_the_independent_role() -> None:
+    draw = {
+        "layers": {
+            "tennis.ja": {
+                "sections": {
+                    "candidate": {"a": ["first"], "b": ["second"], "c": ["third"]},
+                    "excluded": {"a": ["omitted"]},
+                },
+                "recheck_groups": ["a", "b"],
+            }
+        }
+    }
+    first_pass = {
+        "primary": dict.fromkeys(
+            ("first", "second", "third", "omitted", "out_of_draw")
+        ),
+        "recheck": dict.fromkeys(("first", "third")),
+    }
+    assert _reusable_decisions(draw, first_pass) == {
+        "primary": ["first", "omitted", "second", "third"],
+        "recheck": ["first"],
+    }
