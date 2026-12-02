@@ -17,6 +17,14 @@ from threading import Event, Thread
 from time import monotonic
 from typing import Any
 
+from codino_speed import (
+    CODINO_CODE_SHA256,
+    CODINO_SPEED_COMMIT,
+    pinned_source,
+    upstream_pythonpath,
+    verify_ops,
+)
+from codino_speed import CONDITIONS as CODINO_CONTROLS
 from protocol import RUN_DIR
 from speed import expected_ids
 
@@ -33,6 +41,7 @@ CONDITION_ORDER = (
     "taq-pt16-stride1",
     "rfdetr-l/trt16",
     "ecdet-l-o365/pt16",
+    "codino-swin-l/pt16",
     "taq-trt16-stride1",
     "rtdetrv4-l/pt16",
     "dino-swin-l/trt16",
@@ -41,6 +50,7 @@ CONDITION_ORDER = (
     "ecdet-x-o365/pt16",
     "memotr-trt16-stride1",
     "rtdetrv4-x/pt16",
+    "codino-vit-l/pt16",
 )
 OPTIONAL_TRT = ("taq-trt16-stride1", "memotr-trt16-stride1")
 
@@ -211,6 +221,17 @@ def steady_metrics(
         or receipt["environment"]["execution_tracked_changes"]
     ):
         raise ValueError(f"Speed receipt differs from the pinned plan for {condition}")
+    if condition in CODINO_CONTROLS:
+        source = plan["codino"]
+        assets = receipt["assets"]
+        if (
+            assets["adapter_commit"] != source["commit"]
+            or assets["adapter_sha256"] != source["sha256"]
+            or assets["batch_size"] != 1
+        ):
+            raise ValueError(
+                f"Co-DINO receipt differs from the pinned adapter for {condition}"
+            )
     steady = receipt["short"]["steady"]
     statistics = steady["summary"]["stage_wall"]
     if (
@@ -229,6 +250,25 @@ def _command(
     condition: str, plan: Mapping[str, Any], attempt: Path
 ) -> tuple[list[str], Path]:
     base = ["--cohort", plan["cohort"], "--source", plan["source"]]
+    if condition in CODINO_CONTROLS:
+        receipt = attempt / "paired-speed.json"
+        return [
+            plan["control_python"],
+            "-B",
+            "-u",
+            str(RUN_DIR / "codino_speed.py"),
+            *base,
+            "--model",
+            condition.removesuffix("/pt16"),
+            "--codino-assets",
+            plan["codino"]["assets"],
+            "--manifest",
+            plan["manifest"],
+            "--plan-sha256",
+            plan["manifest_sha256"],
+            "--output",
+            str(receipt),
+        ], receipt
     if "/" in condition:
         model, backend = condition.split("/")
         return [
@@ -272,6 +312,24 @@ def _command(
     return command, attempt / "timing" / "speed.json"
 
 
+def _case_environment(condition: str, plan: Mapping[str, Any]) -> dict[str, str]:
+    environment = {
+        **os.environ,
+        "PYTHONPATH": f"{Path.cwd()}:{RUN_DIR}",
+        "OMP_NUM_THREADS": "4",
+        "OPENBLAS_NUM_THREADS": "2",
+        "MKL_NUM_THREADS": "2",
+        "HF_HUB_OFFLINE": "1",
+    }
+    if condition in CODINO_CONTROLS:
+        environment.update(
+            PYTHONPATH=upstream_pythonpath(Path(plan["codino"]["assets"])),
+            MKL_NUM_THREADS="4",
+            OPENBLAS_NUM_THREADS="1",
+        )
+    return environment
+
+
 def _run_attempt(
     root: Path, condition: str, job_id: str, plan: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -281,14 +339,6 @@ def _run_attempt(
     attempt.mkdir()
     command, receipt = _command(condition, plan, attempt)
     samples: list[dict[str, Any]] = []
-    environment = {
-        **os.environ,
-        "PYTHONPATH": f"{Path.cwd()}:{RUN_DIR}",
-        "OMP_NUM_THREADS": "4",
-        "OPENBLAS_NUM_THREADS": "2",
-        "MKL_NUM_THREADS": "2",
-        "HF_HUB_OFFLINE": "1",
-    }
     log = attempt / "command.log"
     before = _snapshot()
     start_error = None
@@ -299,7 +349,7 @@ def _run_attempt(
                 command,
                 stdout=handle,
                 stderr=subprocess.STDOUT,
-                env=environment,
+                env=_case_environment(condition, plan),
             ) as process,
         ):
             stop = Event()
@@ -374,6 +424,16 @@ def _plan(args: argparse.Namespace) -> dict[str, Any]:
     )
     if len(steady) != 300 or manifest["measured_before_warmup_filter"] != 390:
         raise ValueError("The paired suite requires the fixed 390-frame plan")
+    codino = None
+    if args.codino_assets is not None:
+        root = args.codino_assets.resolve(strict=True)
+        pinned_source()
+        verify_ops(root)
+        codino = {
+            "assets": str(root),
+            "commit": CODINO_SPEED_COMMIT,
+            "sha256": CODINO_CODE_SHA256,
+        }
     trt = {}
     for name, directory, receipt in args.trt16:
         if name not in OPTIONAL_TRT or name in trt:
@@ -409,8 +469,12 @@ def _plan(args: argparse.Namespace) -> dict[str, Any]:
         "manifest_sha256": dual_sha256(args.manifest),
         "steady_ids_sha256": timed_batch_sha256(steady, len(steady)),
         "conditions": [
-            name for name in CONDITION_ORDER if name not in OPTIONAL_TRT or name in trt
+            name
+            for name in CONDITION_ORDER
+            if (name not in OPTIONAL_TRT or name in trt)
+            and (name not in CODINO_CONTROLS or codino is not None)
         ],
+        "codino": codino,
         "trt16": trt,
         "load_policy": {
             "sample_interval_sec": SAMPLE_INTERVAL_SEC,
@@ -478,6 +542,7 @@ def main() -> None:
         nargs=3,
         metavar=("CONDITION", "GRAPHS", "PARITY"),
     )
+    parser.add_argument("--codino-assets", type=Path)
     parser.add_argument("--plan-only", action="store_true")
     args = parser.parse_args()
     plan = _plan(args)
