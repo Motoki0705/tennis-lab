@@ -15,9 +15,9 @@ This run uses the frozen B00 inputs from the [scene and lighting run](../run-cou
 
 | Component | Upstream commit | Fork / branch / pinned commit | Licence and scope |
 |---|---|---|---|
-| R3DG | `a102f14c7e34b7bd5e421990e6f1593d39ebab83` | [Motoki0705/Relightable3DGaussian](https://github.com/Motoki0705/Relightable3DGaussian), `tennis-lab-i2710`, `4ddbbe80bd43513eb2a988f3da3b0317c5f5cae3` | [Inria/MPII Gaussian-Splatting License](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/LICENSE.md), non-commercial research. The changed files and exact pin are also in [vendor.json](vendor.json). |
+| R3DG | `a102f14c7e34b7bd5e421990e6f1593d39ebab83` | [Motoki0705/Relightable3DGaussian](https://github.com/Motoki0705/Relightable3DGaussian), `tennis-lab-i2710`, `1748452ecc1d159c0c29587d92a0d6177748ccb3` | [Inria/MPII Gaussian-Splatting License](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/LICENSE.md), non-commercial research. The changed files and exact pin are also in [vendor.json](vendor.json). |
 | BVH | In-tree at the same upstream commit | Built from the pinned fork | [MIT](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/bvh/LICENCE). An explicit wheel supplies the extension. The opacity trace accepts an origin offset and a minimum ray distance. The AABB reduction declares its return type for CUDA 13 CCCL. |
-| Rasterizer and KNN | In-tree at the same upstream commit | Built from the pinned fork | The root Gaussian-Splatting License and the original Inria notices apply. GLM is bundled with [its own notices](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/r3dg-rasterization/third_party/glm/copying.txt). The Python rasterizer binding requires its built wheel. |
+| Rasterizer and KNN | In-tree at the same upstream commit | Built from the pinned fork | The root Gaussian-Splatting License and the original Inria notices apply. GLM is bundled with [its own notices](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/r3dg-rasterization/third_party/glm/copying.txt). The Python rasterizer binding requires its built wheel. Its CUDA header includes `<cstdint>` for the fixed-width integer types. |
 
 The fork contains the modified loader, shader and native code. Its headless path uses PyTorch `grid_sample` for learned environment maps, so the unused `nvdiffrast` import is removed from the two environment modules. The EXR decoder comes from PyEXR and FreeImage is absent from initialization. The B00 path imports neither the GUI nor Vis-MVSNet. Torch Scatter is absent from the invoked code.
 
@@ -26,14 +26,14 @@ The isolated [uv environment](vendor-environment.toml) and [lock](uv.lock) targe
 ```bash
 run=knowledge/runs/run-court-weather-sun-r3dg
 vendor=outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/r3dg
-head=4ddbbe80bd43513eb2a988f3da3b0317c5f5cae3
+head=1748452ecc1d159c0c29587d92a0d6177748ccb3
 mkdir -p "$vendor"
 git clone https://github.com/Motoki0705/Relightable3DGaussian.git "$vendor/source"
 git -C "$vendor/source" switch --detach "$head"
 bash "$run/build_vendor.sh" "$vendor"
 ```
 
-The first build produced a KNN wheel, then CUDA 13 CCCL rejected the BVH AABB reduction because its extended device lambda had a deduced return type. The fork declares the existing `aabb_type` result for that lambda. The retry uses the installed locked environment.
+The first build produced a KNN wheel, then CUDA 13 CCCL rejected the BVH AABB reduction because its extended device lambda had a deduced return type. The fork declares the existing `aabb_type` result for that lambda. The second build produced the BVH wheel. It exposed a missing `<cstdint>` include in the rasterizer header for `uintptr_t`, `uint32_t` and `uint64_t`. The next build uses the same locked environment and surviving objects.
 
 ## S2 method
 

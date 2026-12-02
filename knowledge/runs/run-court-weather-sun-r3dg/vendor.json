@@ -7,7 +7,7 @@
   "fork": {
     "url": "https://github.com/Motoki0705/Relightable3DGaussian",
     "branch": "tennis-lab-i2710",
-    "commit": "4ddbbe80bd43513eb2a988f3da3b0317c5f5cae3"
+    "commit": "1748452ecc1d159c0c29587d92a0d6177748ccb3"
   },
   "components": [
     {
@@ -18,7 +18,7 @@
     {
       "path": "r3dg-rasterization/",
       "licence": "Inria/MPII Gaussian-Splatting License, LICENSE.md. Vendored GLM under r3dg-rasterization/third_party/glm/copying.txt",
-      "files": ["gaussian_renderer/r3dg_rasterization.py"]
+      "files": ["gaussian_renderer/r3dg_rasterization.py", "r3dg-rasterization/cuda_rasterizer/rasterizer_impl.h"]
     },
     {
       "path": "submodules/simple-knn/",
