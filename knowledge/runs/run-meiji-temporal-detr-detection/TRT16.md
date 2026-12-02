@@ -116,7 +116,7 @@ All three `plugin-fp16` engines built with the 1 GiB tactic workspace. The build
 
 The TAQ failure receipt identifies the decoder output check. The source frame and the distinction between NaN and infinity were not captured. Its 61-frame PT16 reference was finite. MeMOTR matched 60 boxes per stream with zero missing or extra boxes. Across the window, both streams had IoU P05 0.949135 and score absolute error P95 0.021995 against limits of 0.98 and 0.01. Coordinate absolute error P95 was 1.1748 px. The score error P95 was 0.001879 during the crossing and 0.039798 in frames 299–310. The long-memory absolute difference had P95 0.05756 and maximum 0.45626 in the recorded slot order. [Failure receipt and interval distributions](gpu-qualification-results.json)
 
-The full-cohort gate requires a passing engine-specific parity receipt. These two TRT16 attempts stopped at qualification. Paired speed and Pareto results remain pending.
+The full-cohort gate requires a passing engine-specific parity receipt. The original TRT16 plans stopped at qualification. The final trial and the qualified MeMOTR plans are documented below.
 
 ## TensorRT discrepancy investigation
 
@@ -168,3 +168,52 @@ Trial 1 retained FP16 round trips on edges entering the promoted regions. In TAQ
 | MeMOTR | `/model/transformer/` | Valid ratios and encoder reference grid, encoder and decoder attention, and iterative reference refinement. The backbone, input projections, and prediction heads retain mixed precision. |
 
 The second trial uses the same plugin, capacity and crossing qualification. If valid decoder logits are nonfinite, the job replays that same failed plan to record the source frame and the NaN and infinity counts. Trial 2 is the final repair attempt per model.
+
+Both trial 2 builds ran on 2026-12-02 JST at `bf6e2cde2127e7705f554ff2a392d40577f9dbf9`. The frame export promoted 167 TAQ operators and 148 MeMOTR operators. It bypassed 1,397 and 1,462 internal FP16 round trips respectively. The exact node names and region counts are in `build.json` and `export-receipt.json` under each model's `outputs/temporal-trt-precision-bf6e2cde2127e7705f554ff2a392d40577f9dbf9/attempt-2/<model>/` artifacts.
+
+| Model | Build wall (s) | Device-wide NVML peak delta during build / TRT16 capture (MiB) | Frame plan SHA-256 | Memory plan SHA-256 |
+| --- | ---: | ---: | --- | --- |
+| TAQ-MOTR Mix | 753.49 | 802 / 524 | `051328f161aed9230fd1b515308308875184d25c3e4db9abb282957e9385f99b` | N/A |
+| MeMOTR | 359.13 | 864 / 548 | `41a8fe71cb0c7a1023e2c827e874d9a88b6385c57e2d14dc7e985f52e8a3825e` | `f2db79589902eca05296c22bf508cf37f8e33c79cb24e850066977fe1a537d02` |
+
+Both candidates captured all 61 frames of `004/cam3` (250–310, stride 1, 60000/1001 fps). Tensor shapes, dtypes, discrete state and native track IDs matched the PT16 reference. Both captures stayed finite and replayed exactly after reset. The shared detection rules use IoU P05 ≥0.98, absolute score error P95 ≤0.01 and separate missing and extra fractions ≤0.01. The receipt's `reference.backend` records the PT16 reference used here. The nested shared criteria carry the generic PT32 label.
+
+| Model and output | Matched boxes | IoU P05 | Absolute score error P95 | Absolute coordinate error P95 (px) | Qualification |
+| --- | ---: | ---: | ---: | ---: | --- |
+| TAQ-MOTR Mix raw score ≥0.50 | 246 | 0.975206 | 0.002585 | 0.4332 | Failed IoU |
+| TAQ-MOTR Mix native tracks | 244 | 0.975198 | 0.002585 | 0.4330 | Failed IoU |
+| MeMOTR raw score ≥0.50 | 60 | 0.988826 | 0.001613 | 0.2637 | Passed |
+| MeMOTR native tracks | 60 | 0.988826 | 0.001613 | 0.2637 | Passed |
+
+All four comparisons had zero missing and zero extra boxes. During the crossing (272–298), native-track IoU P05 was 0.974781 for TAQ and 0.988821 for MeMOTR. TAQ's IoU P05 also stayed below 0.98 in each of the two flanking intervals. In native slot order, the long-memory absolute error P95 / max was 0.71485 / 2.37527 for TAQ and 0.00981 / 0.08334 for MeMOTR. Across all raw query rows in slot order, including scores below 0.50, coordinate error P95 was 1,094.04 px for TAQ and 1.58 px for MeMOTR. The shared IoU comparison matches eligible boxes by geometry. For TRT16, the floating state statistics are diagnostic.
+
+With the wider TAQ decoder FP32 region, the candidate stayed finite throughout this window. The exact operator that first produced NaNs remains unresolved because exposing intermediate outputs changed the original plan's result, and trial 2 promoted multiple operators together. TAQ exhausted both precision trials and remains unqualified for full-cohort execution. With the wider MeMOTR transformer FP32 region, both output streams met the shared detection thresholds and the long-memory difference decreased.
+
+| Model | Queue job ID | Queue log SHA-256 | `parity.json` SHA-256 |
+| --- | --- | --- | --- |
+| TAQ-MOTR Mix | `0-8203804702936148826_2026-12-02T07-08-17-063851173Z_170498_i2707-trt-taq-motr-mix-fp32-trial2.job` | `be241fe747e8bb65cc894566514daa0f6a62e6e2aae42093cecee5c7b0af8f79` | `f4487bbd76bc1f5287002aa7f8ba5677fce528879c159293e93165ff8a4dc928` |
+| MeMOTR | `0-8203804702342456112_2026-12-02T07-08-17-657543887Z_170600_i2707-trt-memotr-fp32-trial2.job` | `5981cd0e03cab9097b790eb4b6e4afd78835b4cc663874e90107b3d9e404b3ae` | `84fcfd54a6a96907f0f296145c18471be5dfce9e621821c84d851601a44c39cd` |
+
+### MeMOTR full-cohort handoff
+
+Use the original trial 2 MeMOTR frame and memory plans with `memotr-trt16-stride1` (batch 1, 800×1422, capacity 32, `LONG_MEMORY_LAMBDA=0.01`, `plugin-fp16` with FP32 transformer and memory update). Recomputing the receipt from the saved traces reproduced it byte for byte. The runner's parity gate accepted the source, graph and plan hashes for MeMOTR and rejected the TAQ candidate. Integrate the sources pinned by the trial 2 receipt before submitting the full-cohort job. The runner compares those files by content.
+
+Run the accuracy payload through the shared GPU queue from the integrated worktree. Set `output` to a new absolute result directory.
+
+```bash
+checkout="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+run="$PWD/knowledge/runs/run-meiji-temporal-detr-detection"
+bench="$PWD/data/tennis_multiview/processed/meiji_4cam/benchmarks"
+worker_outputs="$checkout/.worktree-outputs/parent-2707-issue-2707-assets"
+assets="$worker_outputs/asset-audit"
+trial="$worker_outputs/temporal-trt-precision-bf6e2cde2127e7705f554ff2a392d40577f9dbf9/attempt-2/memotr"
+graphs="$trial/export/memotr/plugin-fp16"
+parity="$trial/parity.json"
+
+PYTHONPATH="$PWD:$run" "$assets/temporal-adapter-venv/bin/python" -B -u "$run/run_sequence.py" \
+  --cohort "$bench/multiview-player-evaluation-v1" --output "$output" accuracy \
+  --source "$bench/multiview-v1" --assets "$assets" \
+  --condition memotr-trt16-stride1 --graphs "$graphs" --parity "$parity"
+```
+
+Use the same two paths for `paired_speed.py --trt16 memotr-trt16-stride1 "$graphs" "$parity"`. The crossing-window qualification leaves full-cohort correctness, speed and Pareto placement to those measurements. [Timing protocol](README.md)

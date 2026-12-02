@@ -48,8 +48,9 @@ CUDA_VISIBLE_DEVICES='' OMP_NUM_THREADS=1 "$py" -B -u "$run/export_temporal_onnx
 graphs="$out/export/$model/plugin-fp16"
 verify=("$py" -B -u "$run/verify_temporal_onnx.py")
 "${verify[@]}" build --model "$model" --graphs "$graphs" --workspace-mib 1024 --receipt "$out/build.json"
+media="$source/videos/video_000/clips/clip_004/media/cam3.mp4"
 common=(--assets "$assets" --model "$model" --clip video_000/clip_004 --camera cam3
-    --media "$source/videos/video_000/clips/clip_004/media/cam3.mp4"
+    --media "$media"
     --media-sha256 2c0ca07ec45c641a055aabaffbb0753dfc4e82559443d19c3486269d8c9b25c6
     --start 250 --count 61)
 "${verify[@]}" capture "${common[@]}" --backend pt16 --out "$out/pt16.npz"
@@ -61,7 +62,7 @@ if ! "${verify[@]}" capture "${common[@]}" --backend trt16 --graphs "$graphs" --
         plans=$(jq -ec '.graphs | map_values(.plan_sha256)' "$out/build.json")
         "$py" -B -u "$run/diagnose_temporal_trt.py" replay \
             --model "$model" --assets "$assets" --graphs "$graphs" \
-            --media "$source/videos/video_000/clip_004/media/cam3.mp4" \
+            --media "$media" \
             --out "$out" --plan-sha256 "$plans" --sample-frames 250
     fi
     test -s "$out/trt16.npz" && test -s "$out/trt16.json" || exit 1
