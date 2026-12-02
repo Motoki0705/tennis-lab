@@ -11,7 +11,13 @@ from typing import Any, cast
 import pytest
 
 from src.tasks.event_vlm.domain_corpus.curation_jobs import check_token_budget
-from src.tasks.event_vlm.domain_corpus.review_judges import AXES, GATES, Vote, agreement
+from src.tasks.event_vlm.domain_corpus.review_judges import (
+    AXES,
+    GATES,
+    Vote,
+    agreement,
+    judge_cost,
+)
 from src.tasks.event_vlm.domain_corpus.review_release import (
     MANIFESTS,
     REQUIRED_CELLS,
@@ -255,3 +261,18 @@ def test_budget_reserves_both_judges_before_starting(tmp_path: Path) -> None:
         )
     assert '"reservation"' in status.read_text()
     check_token_budget(status, {"input": 12}, {"input": 6}, {"input": 3}, invocations=2)
+
+
+def test_partial_report_excludes_running_usage_but_budget_requires_terminal_evidence(
+    tmp_path: Path,
+) -> None:
+    receipt = tmp_path / "judges" / "batch-01" / "judge-1" / "result.json"
+    receipt.parent.mkdir(parents=True)
+    receipt.write_text(
+        '{"schema_version":1,"result":"running","contract":{"settings":{"agent":"codex"}}}'
+    )
+    snapshot = judge_cost(tmp_path, snapshot=True)
+    assert snapshot["running_receipts"] == 1
+    assert snapshot["invocation_count"] == 0
+    with pytest.raises(ValueError, match="expected a terminal"):
+        judge_cost(tmp_path)

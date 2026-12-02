@@ -128,10 +128,17 @@ beyond these cases. Each reason should be concise.
 """
 
 
-def judge_cost(work: Path) -> dict[str, Any]:
+def judge_cost(work: Path, *, snapshot: bool = False) -> dict[str, Any]:
+    paths = list(work.glob("judges/*/*/result.json"))
+    running = []
+    if snapshot:
+        running = [path for path in paths if load_json(path)["result"] == "running"]
+    terminal = set(paths) - set(running)
     result: dict[str, Any] = summarize_codex_cost(
-        (load_codex_run_cost(path) for path in work.glob("judges/*/*/result.json")), ()
+        (load_codex_run_cost(path) for path in sorted(terminal)), ()
     )
+    if snapshot:
+        result["running_receipts"] = len(running)
     return result
 
 

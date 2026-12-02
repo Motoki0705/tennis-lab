@@ -8,7 +8,7 @@ from pathlib import Path
 from src.tasks.event_vlm.domain_corpus.curation_jobs import publish_json
 from src.tasks.event_vlm.domain_corpus.curation_release import BodyTokenizer
 from src.tasks.event_vlm.domain_corpus.evaluation_exclusion import file_hash
-from src.tasks.event_vlm.domain_corpus.review_judges import judge_cost, run_judges
+from src.tasks.event_vlm.domain_corpus.review_judges import run_judges
 from src.tasks.event_vlm.domain_corpus.review_release import (
     checked_json,
     load_release,
@@ -140,7 +140,7 @@ def main() -> None:
                             decisions,
                             adjudication_sha256=file_hash(adjudication),
                         ),
-                        "judge_cost": judge_cost(work),
+                        "judge_cost": ballots["judge_cost"],
                     },
                 )
     print(f"{output} SHA-256 {file_hash(output)}")

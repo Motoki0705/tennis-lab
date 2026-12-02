@@ -17,6 +17,7 @@ from .review_judges import (
     RUBRIC,
     Vote,
     agreement,
+    judge_cost,
     planned_batches,
     read_pair,
     rubric_pins,
@@ -107,6 +108,7 @@ def collect_votes(
         "samples_sha256": file_hash(work / "samples.json"),
         "receipts": receipts,
         "unpaired_batches": unpaired,
+        "judge_cost": judge_cost(work, snapshot=True),
         "comparison": agreement(first, second),
         "judgments": {
             key: [
