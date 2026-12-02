@@ -30,6 +30,7 @@ from .labels import (
     LABEL_SCHEMA,
     RARE_SUBTYPES,
     Adjudication,
+    Agreement,
     ClipLabels,
     Review,
     compare_reviews,
@@ -337,36 +338,9 @@ class Campaign:
             partial = directory / ".review.partial.mp4"
             render_overlay(clip, evidence, labels, partial)
             partial.replace(overlay)
-        result = {
-            "clip_id": clip.clip_id,
-            "youtube_id": clip.youtube_id,
-            "channel": clip.channel.name,
-            "split": labels.split,
-            "evidence": _reference(self.output, receipt),
-            "primary": _reference(self.output, primary.run_path / "final.md"),
-            "audit": _reference(self.output, audit.run_path / "final.md"),
-            "agreement": agreement,
-            "adjudication": (
-                _reference(self.output, adjudication.run_path / "final.md")
-                if adjudication is not None
-                else None
-            ),
-            "adjudication_rationale": adjudication.rationale
-            if adjudication is not None
-            else None,
-            "labels": _reference(self.output, directory / "labels.json"),
-            "overlay": _reference(self.output, overlay),
-            "subtypes": Counter(event.subtype for event in labels.events),
-            "excluded": len(labels.excluded_events),
-            "unlabelable": len(labels.unlabelable),
-        }
-        normalization = [
-            _reference(self.output, attempt.normalization)
-            for attempt in (primary, audit, adjudication)
-            if attempt is not None and attempt.normalization is not None
-        ]
-        if normalization:
-            result["normalization"] = normalization
+        result = clip_result(
+            self.output, clip, labels, receipt, primary, audit, agreement, adjudication
+        )
         _freeze(directory / "result.json", result)
         return result
 
@@ -420,6 +394,10 @@ class Campaign:
         store: BallFrameStore,
         inventory: Path,
     ) -> dict[str, object]:
+        if (self.output / "stopped-by-parent.json").exists():
+            raise ValueError(
+                "stopped campaign is sealed; use the offline finalize command"
+            )
         guide = guide_text(self.repo)
         started = time.monotonic()
         inventory_hash = sha256_file(inventory)
@@ -528,6 +506,50 @@ def _reference(root: Path, path: Path) -> dict[str, str]:
     return {"path": path.relative_to(root).as_posix(), "sha256": sha256_file(path)}
 
 
+def clip_result(
+    root: Path,
+    clip: InputClip,
+    labels: ClipLabels,
+    receipt: Path,
+    primary: Attempt,
+    audit: Attempt,
+    agreement: Agreement,
+    adjudication: Attempt | None,
+) -> dict[str, Any]:
+    directory = root / "clips" / clip.clip_id
+    result = {
+        "clip_id": clip.clip_id,
+        "youtube_id": clip.youtube_id,
+        "channel": clip.channel.name,
+        "split": labels.split,
+        "evidence": _reference(root, receipt),
+        "primary": _reference(root, primary.run_path / "final.md"),
+        "audit": _reference(root, audit.run_path / "final.md"),
+        "agreement": agreement,
+        "adjudication": (
+            _reference(root, adjudication.run_path / "final.md")
+            if adjudication is not None
+            else None
+        ),
+        "adjudication_rationale": adjudication.rationale
+        if adjudication is not None
+        else None,
+        "labels": _reference(root, directory / "labels.json"),
+        "overlay": _reference(root, directory / "review.mp4"),
+        "subtypes": Counter(event.subtype for event in labels.events),
+        "excluded": len(labels.excluded_events),
+        "unlabelable": len(labels.unlabelable),
+    }
+    normalization = [
+        _reference(root, attempt.normalization)
+        for attempt in (primary, audit, adjudication)
+        if attempt is not None and attempt.normalization is not None
+    ]
+    if normalization:
+        result["normalization"] = normalization
+    return result
+
+
 def _read_attempt(
     path: Path,
     stage: Stage,
@@ -536,6 +558,7 @@ def _read_attempt(
     *,
     context: tuple[str, ...],
     prompt: str | None = None,
+    read_only: bool = False,
 ) -> Attempt:
     run = read_json(path / "result.json")
     if run["result"] != "completed":
@@ -587,6 +610,8 @@ def _read_attempt(
     normalization = None
     if omitted:
         normalization = path.with_name(f"{path.name}-normalization.json")
+        if read_only and not normalization.is_file():
+            raise ValueError(f"missing saved normalization: {normalization}")
         _freeze(
             normalization,
             {

@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, TypedDict
 
 from pydantic import Field
 
@@ -246,10 +246,8 @@ def to_labels(
     return labels
 
 
-def read_labels(value: Any, clip: InputClip) -> ClipLabels:
-    """Validate serialized output against the authoritative clip timeline."""
-    labels: ClipLabels = ClipLabels.model_validate(value)
-    review = Review.model_validate(
+def labels_as_review(labels: ClipLabels) -> Review:
+    review: Review = Review.model_validate(
         {
             "clip_id": labels.clip_id,
             "events": [
@@ -264,7 +262,13 @@ def read_labels(value: Any, clip: InputClip) -> ClipLabels:
             "notes": labels.notes,
         }
     )
-    validate_review(review, clip.clip_id, len(clip.manifest.frames))
+    return review
+
+
+def read_labels(value: Any, clip: InputClip) -> ClipLabels:
+    """Validate serialized output against the authoritative clip timeline."""
+    labels: ClipLabels = ClipLabels.model_validate(value)
+    validate_review(labels_as_review(labels), clip.clip_id, len(clip.manifest.frames))
     if (
         labels.frames != len(clip.manifest.frames)
         or labels.fps != float(Fraction(clip.manifest.nominal_fps))
@@ -294,9 +298,16 @@ def read_labels(value: Any, clip: InputClip) -> ClipLabels:
     return labels
 
 
+class MatchedEvents(TypedDict):
+    primary_frame: int
+    audit_frame: int
+    delta_seconds: float
+    differences: list[str]
+
+
 @dataclass(frozen=True)
 class Agreement:
-    matched: list[dict[str, object]]
+    matched: list[MatchedEvents]
     primary_only: list[int]
     audit_only: list[int]
     excluded_boundary_disagreement: bool
@@ -348,7 +359,7 @@ def compare_reviews(
                 )
             scores[i][j], edges[i][j] = max(options, key=lambda item: item[0])
 
-    matches = []
+    matches: list[MatchedEvents] = []
     primary_only = []
     audit_only = []
     i = j = 0

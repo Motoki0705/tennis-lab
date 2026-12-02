@@ -1,4 +1,4 @@
-"""Inventory or annotate the retained Web tennis clips."""
+"""Inventory, annotate or publish the retained Web tennis clips."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from src.utils.io import json_value, write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
 from .campaign import Campaign
+from .finalize import finalize_stopped
 from .inventory import inventory_document, read_inventory
 from .labels import read_labels
 from .retry import RetryPolicy
@@ -88,6 +89,31 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
             required=False,
         ),
+        BoundaryPathField(
+            "stopped_campaign",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "pilot_output",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "dataset_output",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.DIRECTORY,
+            required=False,
+        ),
     ),
 )
 
@@ -113,6 +139,10 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--retry-initial-seconds", type=float, default=30.0)
     run.add_argument("--retry-max-seconds", type=float, default=240.0)
     run.add_argument("--retry-reason")
+    finalize = subs.add_parser("finalize", help="publish a stopped campaign offline")
+    finalize.add_argument("--campaign", type=Path, required=True)
+    finalize.add_argument("--dataset", type=Path, required=True)
+    finalize.add_argument("--pilot", type=Path)
     validate = subs.add_parser("validate")
     validate.add_argument("--labels", type=Path, required=True)
     return parser
@@ -133,6 +163,12 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
         if args.evidence_cache is not None:
             cache_root = args.evidence_cache.expanduser().resolve()
             inputs["evidence_cache"] = cache_root
+    elif args.command == "finalize":
+        inputs["stopped_campaign"] = args.campaign.expanduser().resolve()
+        inputs["dataset_output"] = args.dataset.expanduser().resolve()
+        output_root = inputs["dataset_output"].parent
+        if args.pilot is not None:
+            inputs["pilot_output"] = args.pilot.expanduser().resolve()
     else:
         inputs["labels"] = args.labels.expanduser().resolve()
         output_root = PROJECT_ROOT
@@ -153,7 +189,13 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
     )
     root = paths.declared("source_root").path
     store_root = paths.declared("ball_store").path
-    for name in ("inventory_output", "campaign_output", "evidence_cache"):
+    for name in (
+        "inventory_output",
+        "campaign_output",
+        "evidence_cache",
+        "dataset_output",
+        "stopped_campaign",
+    ):
         if name in paths and any(
             paths.declared(name).path.is_relative_to(path)
             for path in (root, store_root)
@@ -172,6 +214,15 @@ def _execute(args: argparse.Namespace) -> dict[str, Any]:
         output = paths.declared("inventory_output").path
         write_json_atomic(output, document)
         return {"inventory": str(output), "clips": len(clips)}
+    if args.command == "finalize":
+        return finalize_stopped(
+            PROJECT_ROOT,
+            paths.declared("stopped_campaign").path,
+            paths.declared("dataset_output").path,
+            clips,
+            document,
+            paths.declared("pilot_output").path if "pilot_output" in paths else None,
+        )
     if args.command != "run":
         raise ValueError(f"unknown command {args.command}")
     inventory = paths.declared("inventory").path

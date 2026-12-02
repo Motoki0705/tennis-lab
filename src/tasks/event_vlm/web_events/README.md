@@ -74,6 +74,37 @@ manifest appears when every requested clip has passed review. Inspect
 `report.json` for failures and consumption by attempt.
 Review the pilot videos and measurements with the parent before expanding the run.
 
+## Publish a stopped campaign
+
+`finalize` takes a stopped, incomplete campaign and the same source and ball store.
+It requires the parent stop record and launch receipt, a quiescent campaign lock,
+and the original plan over the pinned inventory. Only labels saved before the stop
+can enter the partial dataset. The command revalidates the independent reviews and
+any necessary adjudication and checks their hashes, timeline and label projection.
+It can reconstruct missing result receipts and render missing review videos from the
+hashed visual inputs. Reviewers are never launched by this command.
+
+```bash
+.venv/bin/python -m src.tasks.event_vlm.web_events \
+  --source-root "$source_root" --ball-store "$ball_store" \
+  finalize --campaign outputs/event_vlm/web-events-v1 \
+  --dataset data/event_vlm/web-events-v1 --pilot "$pilot"
+```
+
+The partial manifest records the stop time, target and confirmed counts, and each
+excluded clip with its saved stages. Its dataset directory is published atomically and
+repeated finalization checks the existing bytes. The report records coverage by split
+and channel, class counts, pre-adjudication agreement, and attempt times and tokens.
+For interrupted attempts without terminal usage it uses the last saved cumulative
+count, when available. These totals are observed usage and billing is unavailable.
+The optional pilot comparison measures reproducibility on shared clips. The pilot
+remains a separate dataset.
+
+Use `sft/train/manifest.json` for training and `sft/val/manifest.json` for validation
+and configuration selection. `evaluation/test/manifest.json` and its labels are
+reserved for evaluation. Paths in each split manifest are relative to that split
+directory. The dataset card describes the coverage bias from processing order.
+
 ## Outputs
 
 | File | Contents |
