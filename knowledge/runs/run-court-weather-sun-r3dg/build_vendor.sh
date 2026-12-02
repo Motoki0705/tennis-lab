@@ -8,11 +8,7 @@ export CUDA_VISIBLE_DEVICES='' CUDA_HOME=/usr/local/cuda-13.0 TORCH_CUDA_ARCH_LI
 export TORCH_EXTENSIONS_DIR="$vendor/torch-extensions"
 export MAX_JOBS="${MAX_JOBS:-2}"
 cp "$run_dir/vendor-environment.toml" "$vendor/pyproject.toml"
-if [[ -f "$run_dir/uv.lock" ]]; then
-    cp "$run_dir/uv.lock" "$vendor/uv.lock"
-else
-    uv lock --project "$vendor" --python 3.11.15
-fi
+cp "$run_dir/uv-lock.toml" "$vendor/uv.lock"
 uv sync --project "$vendor" --locked --no-install-project --inexact --python 3.11.15
 py="$vendor/.venv/bin/python"
 build_id=$(git -C "$source_dir" rev-parse HEAD)

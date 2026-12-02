@@ -24,7 +24,9 @@ PYTHON
 printf '%s\n' "$S2_FORK_COMMIT" > "$stage/fork-head.txt"
 export TORCH_EXTENSIONS_DIR="$vendor/torch-extensions"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export PYTORCH_ALLOC_CONF=expandable_segments:True
+export PATH="/usr/lib/wsl/lib:$PATH"
+command -v nvidia-smi >/dev/null
 printf '%s\n' "$stage" > "$TENNIS_REPRO_DIR/output_dir.txt"
 stdbuf -oL nvidia-smi -i 0 --query-gpu=timestamp,memory.used --format=csv,noheader,nounits -l 5 > "$stage/nvidia-smi.csv" &
 sampler=$!

@@ -21,7 +21,7 @@ This run uses the frozen B00 inputs from the [scene and lighting run](../run-cou
 
 The fork contains the modified loader, shader and native code. Its headless path uses PyTorch `grid_sample` for learned environment maps, so the unused `nvdiffrast` import is removed from the two environment modules. The EXR decoder comes from PyEXR and FreeImage is absent from initialization. The B00 path imports neither the GUI nor Vis-MVSNet. Torch Scatter is absent from the invoked code. Matplotlib loads only when the optional depth visualizer runs.
 
-The isolated [uv environment](vendor-environment.toml) and [lock](uv.lock) target Python 3.11.15, PyTorch 2.9.1+cu130, torchvision 0.24.1+cu130, CUDA 13.0 and `sm_120`. The build runs with GPU visibility disabled. It installs three wheels and records their SHA-256, compiler and package versions, and native `sm_120` ELF entries. The vendor checkout, isolated environment, wheels and extension cache belong in the worktree's ext4 output directory.
+The isolated [uv environment](vendor-environment.toml) and [lock](uv-lock.toml) target Python 3.11.15, PyTorch 2.9.1+cu130, torchvision 0.24.1+cu130, CUDA 13.0 and `sm_120`. The build copies the archived TOML lock to uv.lock and runs with GPU visibility disabled. It installs three wheels and records their SHA-256, compiler and package versions, and native `sm_120` ELF entries. The vendor checkout, isolated environment, wheels and extension cache belong in the worktree's ext4 output directory.
 
 ```bash
 run=knowledge/runs/run-court-weather-sun-r3dg
@@ -74,9 +74,11 @@ Measure geometry, visibility and material in independent jobs using the full req
 
 | Stage | Seconds per step or stage | Peak VRAM | Disk |
 |---|---:|---:|---:|
-| Analytic fixture | CUDA wheels verified, GPU trial pending | Pending | Pending |
+| Analytic fixture attempt 1 | 21.4 s queue wall, stopped before rendering | No nvidia-smi samples | 41 bytes |
 | B00 geometry and 64-direction bake | Pending fixture | Pending | Pending |
 | B00 material fitting and 4 render views | Pending fixture | Pending | Pending |
+
+The first fixture queue job `0-8203823813468814225_2026-12-02T01-49-46-531185774Z_2238968_i2710-r3dg-fixture-v1.job` ran against tennis-lab `1184e08724c664c527cb13b02dc8344994895df3`. Its queue log records exit 1 during VRAM initialization because the service PATH omitted the WSL driver binary `nvidia-smi`. The 21.4 s charge runs from queue log creation to terminal publication. The next attempt uses the explicit WSL binary directory.
 
 For a production preparation, split geometry and material training at measured checkpoint intervals with each queue job below one hour. Bake geometry visibility once. Reuse caches across views and irradiance levels. Start that preparation only if the measured estimate including all trials, the 32-view QA and 1,024 planned images fits S2's 1.5 GPU-hour share. Keep the 13 GiB total GPU limit. The run's current scope ends with 32-view QA and decision evidence. Production image generation belongs to the integration step.
 
