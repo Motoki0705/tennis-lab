@@ -155,6 +155,8 @@ def build(
         export = _artifacts(directory, model, {"plugin-fp16", "grid-fp16"})
         report["export_receipt_sha256"] = dual_sha256(directory / EXPORT_RECEIPT)
         report["variant"] = export["variant"]
+        if "fp32_trial" in export["graphs"]["frame"]:
+            report["fp32_trial"] = export["graphs"]["frame"]["fp32_trial"]
         with (
             _cuda_measurements("cuda:0", environment) as cuda,
             sampled_device_peak(cuda, memory),
@@ -228,7 +230,10 @@ def _capture(
     detector.reset(series)
     result: dict[str, np.ndarray] = {}
     for source_frame, frame in enumerate(frames, start):
-        (observed,) = detector.step(frame, source_frame)
+        try:
+            (observed,) = detector.step(frame, source_frame)
+        except ValueError as error:
+            raise ValueError(f"Source frame {source_frame}: {error}") from error
         if (
             observed.source_frame != source_frame
             or observed.last_consumed_frame != source_frame

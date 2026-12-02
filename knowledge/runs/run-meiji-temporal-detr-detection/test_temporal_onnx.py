@@ -157,6 +157,57 @@ def test_typed_fp16_preserves_sampling_and_float32_io(tmp_path: Path) -> None:
     assert sum(node.op_type == PLUGIN for node in graph.node) == 1
 
 
+def test_targeted_fp32_keeps_layer_edges_and_leaves_other_compute_fp16(
+    tmp_path: Path,
+) -> None:
+    """The override covers precision between operators in that layer only."""
+    onnx = pytest.importorskip("onnx")
+    pytest.importorskip("onnxruntime")
+    helper = onnx.helper
+    f32 = onnx.TensorProto.FLOAT
+    f16 = onnx.TensorProto.FLOAT16
+    graph = helper.make_graph(
+        [
+            helper.make_node(
+                "MatMul", ["image", "weights"], ["projected"], name="/attention/MatMul"
+            ),
+            helper.make_node(
+                "Add", ["projected", "bias"], ["attended"], name="/attention/Add"
+            ),
+            helper.make_node(
+                "MatMul", ["attended", "head_weights"], ["output"], name="/head/MatMul"
+            ),
+        ],
+        "test_fp32_attention",
+        [helper.make_tensor_value_info("image", f32, [1, 2])],
+        [helper.make_tensor_value_info("output", f32, [1, 2])],
+        [
+            helper.make_tensor("weights", f32, [2, 2], [1, 0, 0, 1]),
+            helper.make_tensor("head_weights", f32, [2, 2], [1, 0, 0, 1]),
+            helper.make_tensor("bias", f32, [2], [0.0002, 0.0003]),
+        ],
+    )
+    source, target = tmp_path / "source.onnx", tmp_path / "typed.onnx"
+    onnx.save_model(
+        helper.make_model(graph, opset_imports=[helper.make_opsetid("", 19)]), source
+    )
+    report = type_frame_fp16(source, target, ("/attention/",))
+    onnx.checker.check_model(str(target), full_check=True)
+    lowered = onnx.load(target).graph
+    operators = {n.name: n for n in lowered.node}
+    data_types = {
+        item.name: item.type.tensor_type.elem_type
+        for item in (*lowered.input, *lowered.output, *lowered.value_info)
+    } | {item.name: item.data_type for item in lowered.initializer}
+    assert report["compute_nodes"] == ["/attention/MatMul"]
+    assert report["removed_roundtrips_by_region"]["/attention/"] >= 1
+    assert (
+        operators["/attention/Add"].input[0] == operators["/attention/MatMul"].output[0]
+    )
+    assert {data_types[i] for i in operators["/attention/MatMul"].input} == {f32}
+    assert {data_types[i] for i in operators["/head/MatMul"].input} == {f16}
+
+
 class _ToyMemory(nn.Module):
     hidden_dim = 4
     long_memory_lambda = 0.01
