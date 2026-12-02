@@ -213,6 +213,14 @@ Use a changed_fact ID only for such a contrast. Do not use superficial
 rewrites to fill the token target. Include grounding for each of the four
 lesson formats if enough material exists.
 
+Use a compact draft. Preserve distinctions that change a conclusion and
+group conditions of the same claim under one knowledge ID. Prefer one or
+two short lessons per distinct observation contributed by the batch, with
+roughly four to eight standalone sentences per lesson. Additional lessons
+need distinct source-backed content. Use short cues only where the format
+benefits from them. Keep ancillary coaching or study detail only where it
+constrains a claim that will appear in the body.
+
 Reconsider locators found eligible in the fixed collection (see evidence).
 Tennis Canada Tennis 101 can support scoped examples of its own ordinary
 point play. An attributed source description must include the named source
@@ -255,6 +263,8 @@ span is null or outside the extract, hold that claim or choose a safe range
 that does not make it. Check figure-dependent and OCR-dependent claims.
 Reconsider all selected locators with eligible collection evidence, and
 record specific holds for candidates that cannot be preserved.
+The shelf of qualifications is already fixed. Check the relevant source
+spans and keep each diagnostic reason short. Record one decision per input.
 
 For every passing section return positive_labels (possibly empty).
 For every passing sentence infer positive_labels and contrast_labels
