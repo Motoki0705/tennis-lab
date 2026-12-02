@@ -55,37 +55,38 @@ if (engine_socket := os.environ.get("MERGE_GATE_TEST_POLL")):
 
     Engine = TestEngine
 """
-FAKE_CODEX = r"""
+FAKE_CLAUDE = r"""
 import json, os, socket, sys
-from pathlib import Path
 
 with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
     channel.settimeout(12)
     channel.connect(os.environ["MERGE_GATE_TEST_REVIEW"])
     channel.sendall(b"reviewing")
     assert channel.recv(1) == b"C"
-result = json.dumps({"verdict": "approve", "summary": "Passed", "major": []})
-Path(sys.argv[sys.argv.index("--output-last-message") + 1]).write_text(result)
+sys.stdin.read()
 session = "review-fixture"
-context = {
-    "turn_id": "test-turn",
-    "cwd": str(Path.cwd()),
-    "model": sys.argv[sys.argv.index("--model") + 1],
-    "effort": next(
-        json.loads(arg.removeprefix("model_reasoning_effort="))
-        for arg in sys.argv if arg.startswith("model_reasoning_effort=")
-    ),
-}
-transcript = Path(os.environ["CODEX_HOME"]) / "sessions" / (session + ".jsonl")
-transcript.parent.mkdir(parents=True)
-transcript.write_text("".join(json.dumps(event) + "\n" for event in (
-    {"type": "session_meta", "payload": {"id": session}},
-    {"type": "turn_context", "payload": context},
-)))
+result = {"verdict": "approve", "summary": "Passed", "major": []}
 for event in (
-    {"type": "thread.started", "thread_id": session},
-    {"type": "item.completed", "item": {"type": "agent_message", "text": result}},
-    {"type": "turn.completed", "usage": {"input_tokens": 1, "output_tokens": 1}},
+    {
+        "type": "system",
+        "subtype": "init",
+        "session_id": session,
+        "model": sys.argv[sys.argv.index("--model") + 1],
+    },
+    {
+        "type": "result",
+        "subtype": "success",
+        "session_id": session,
+        "is_error": False,
+        "result": json.dumps(result),
+        "structured_output": result,
+        "usage": {
+            "input_tokens": 1,
+            "cache_creation_input_tokens": 2,
+            "cache_read_input_tokens": 3,
+            "output_tokens": 4,
+        },
+    },
 ):
     print(json.dumps(event), flush=True)
 """
@@ -187,7 +188,7 @@ def test_git_sync_during_merge_wait_neither_stops_the_controller_nor_the_waiter(
 ) -> None:
     p = primary
     prepared(p)
-    executable(p.root / "bin/codex", FAKE_CODEX)
+    executable(p.root / "bin/claude", FAKE_CLAUDE)
     pending = p.state()
     pending["prs"][0]["statusCheckRollup"][0].update(status="QUEUED", conclusion="")
     p.save(pending)
@@ -301,6 +302,12 @@ def test_git_sync_during_merge_wait_neither_stops_the_controller_nor_the_waiter(
             )
             assert joined["status"] == "completed", joined
             assert joined["review_usage"]["confirmed_launches"] == 1
+            (usage,) = joined["review_usage"]["rounds"]
+            # The repository reviewer is Claude; its cache tokens count as input.
+            assert {
+                key: usage[key]
+                for key in ("input_tokens", "cached_input_tokens", "output_tokens")
+            } == {"input_tokens": 6, "cached_input_tokens": 3, "output_tokens": 4}
             assert len([call for call in p.calls() if call[:2] == ["pr", "merge"]]) == 1
             with connected(done) as notice:
                 assert notice.recv(64) == b"0"
