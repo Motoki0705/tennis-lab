@@ -1,0 +1,22 @@
+{
+  "main_commit": "d396f0a9f4d2da158f4450a0c2c4f13fbbf44a5c",
+  "clips": {
+    "video_000/clip_007": 401,
+    "video_000/clip_022": 1044,
+    "video_000/clip_027": 235,
+    "video_000/clip_030": 515,
+    "video_000/clip_035": 2108,
+    "video_000/clip_037": 292,
+    "video_000/clip_041": 781
+  },
+  "threads": {
+    "OMP_NUM_THREADS": "2",
+    "MKL_NUM_THREADS": "2",
+    "OPENBLAS_NUM_THREADS": "2"
+  },
+  "placement": {
+    "max_nfev": 800,
+    "orientation_mode": "correction_yaw",
+    "solver_method": "whole"
+  }
+}
