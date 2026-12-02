@@ -131,10 +131,8 @@ def _coefficients(count: int) -> NDArray[np.uint64]:
 def _minhash(
     tokens: Sequence[str], profile: MinHashProfile
 ) -> NDArray[np.uint64] | None:
-    size = profile.ngram
     shingles = {
-        _hash("\0".join(tokens[start : start + size])) % _PRIME
-        for start in range(len(tokens) - size + 1)
+        _hash("\0".join(gram)) % _PRIME for gram in _ngrams(tokens, profile.ngram)
     }
     if len(shingles) < profile.min_shingles:
         return None
@@ -149,6 +147,20 @@ def _minhash(
         hashes = (coeff[:, None] * batch + offsets[:, None]) % _PRIME
         np.minimum(signature, hashes.min(axis=1), out=signature)
     return signature
+
+
+def _tokens(text: str, language: Language) -> list[str]:
+    return (
+        re.findall(r"\w+|[^\w\s]", text)
+        if language == "en"
+        else list(re.sub(r"\s+", "", text))
+    )
+
+
+def _ngrams(tokens: Sequence[str], size: int) -> set[tuple[str, ...]]:
+    return {
+        tuple(tokens[index : index + size]) for index in range(len(tokens) - size + 1)
+    }
 
 
 def _long_windows(tokens: Sequence[str], size: int) -> set[int]:
@@ -166,6 +178,64 @@ def _long_windows(tokens: Sequence[str], size: int) -> set[int]:
         ) & _ROLLING_MASK
         windows.add(rolling)
     return windows
+
+
+@dataclass(frozen=True)
+class _OverlapFeatures:
+    text: str
+    ngrams: set[tuple[str, ...]]
+    signature: NDArray[np.uint64] | None
+    windows: set[int]
+
+
+def _overlap_features(text: str, lang: Language) -> _OverlapFeatures:
+    normalized = " ".join(normalize_text(text).split())
+    tokens = _tokens(normalized, lang)
+    profile = DEFAULT_PROFILES[lang]
+    return _OverlapFeatures(
+        normalized,
+        _ngrams(tokens, profile.ngram),
+        _minhash(tokens, profile),
+        _long_windows(tokens, profile.long_match_tokens),
+    )
+
+
+class HoldoutIndex:
+    """Compare only against dev/test with the same language profiles as dedup."""
+
+    def __init__(self, sections: Iterable[tuple[Language, str]]) -> None:
+        self._sections = [
+            (lang, _overlap_features(text, lang)) for lang, text in sections
+        ]
+
+    def unsupported_overlap(
+        self, text: str, language: Language, cited_texts: Sequence[str]
+    ) -> str | None:
+        candidate = _overlap_features(text, language)
+        cited = [_overlap_features(body, language) for body in cited_texts]
+        supported_grams = set().union(*(piece.ngrams for piece in cited))
+        supported_windows = set().union(*(piece.windows for piece in cited))
+        for lang, held in self._sections:
+            if lang != language:
+                continue
+            for shorter, longer in ((candidate, held), (held, candidate)):
+                if (
+                    shorter.ngrams
+                    and shorter.text in longer.text
+                    and all(shorter.text not in piece.text for piece in cited)
+                ):
+                    return "holdout_text_exact"
+            if (
+                candidate.signature is not None
+                and held.signature is not None
+                and float(np.mean(candidate.signature == held.signature))
+                >= DEFAULT_PROFILES[lang].threshold
+                and (candidate.ngrams & held.ngrams) - supported_grams
+            ):
+                return "holdout_text_near"
+            if (candidate.windows & held.windows) - supported_windows:
+                return "holdout_long_overlap"
+        return None
 
 
 def scan_duplicates(
@@ -213,11 +283,7 @@ def scan_duplicates(
     for unit, text, digest in zip(units, normalized, text_hashes, strict=True):
         key = (digest, unit.language)
         if key not in feature_cache:
-            tokens = (
-                re.findall(r"\w+|[^\w\s]", text)
-                if unit.language == "en"
-                else list(re.sub(r"\s+", "", text))
-            )
+            tokens = _tokens(text, unit.language)
             profile = profiles[unit.language]
             feature_cache[key] = (
                 _minhash(tokens, profile),

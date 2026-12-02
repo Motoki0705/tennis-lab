@@ -106,7 +106,11 @@ def _html_sections(
 
 
 def extract(
-    store: CorpusStore, source_id: str, *, html_selector: str | None = None
+    store: CorpusStore,
+    source_id: str,
+    *,
+    html_selector: str | None = None,
+    persist: bool = True,
 ) -> CleanDocument:
     source = store.source(source_id)
     payload = store.read_raw(source_id)
@@ -146,5 +150,6 @@ def extract(
         sections=tuple(sections),
         empty_pages=tuple(empty_pages),
     )
-    store.save_clean(document)
+    if persist:
+        store.save_clean(document)
     return document

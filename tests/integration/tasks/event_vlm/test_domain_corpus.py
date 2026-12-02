@@ -25,7 +25,21 @@ from scripts.analysis.audit_domain_corpus_pilot import (
 )
 from src.tasks.event_vlm.domain_corpus import store as corpus_storage
 from src.tasks.event_vlm.domain_corpus.collector import Collector, Response
-from src.tasks.event_vlm.domain_corpus.dedup import scan_duplicates
+from src.tasks.event_vlm.domain_corpus.curation_records import (
+    Draft,
+    ItemCheck,
+    Lesson,
+    Review,
+    Sentence,
+    SentenceCheck,
+)
+from src.tasks.event_vlm.domain_corpus.curation_release import apply_review
+from src.tasks.event_vlm.domain_corpus.dedup import HoldoutIndex, scan_duplicates
+from src.tasks.event_vlm.domain_corpus.evaluation_exclusion import (
+    EvaluationIndex,
+    TrainingExclusion,
+    load_meiji_evaluation,
+)
 from src.tasks.event_vlm.domain_corpus.extract import extract
 from src.tasks.event_vlm.domain_corpus.schemas import (
     Citation,
@@ -53,6 +67,102 @@ _HTML_BODY = (
     b"<div id='boundary'><h2>Boundaries</h2>"
     b"<p>Ball contact before the first bounce.</p></div></main></body></html>"
 )
+
+
+@pytest.mark.parametrize("meiji", [False, True], ids=["fixture", "meiji-v4"])
+def test_training_admission_rejects_short_gt_and_misattributed_holdout(
+    meiji: bool,
+) -> None:
+    short = "Contact is hidden."
+    if meiji:
+        plan_path = (
+            Path(__file__).resolve().parents[4]
+            / "knowledge/runs/run-i3146-tennis-domain-corpus-curation/plan.json"
+        )
+        root = plan_path.parents[3]
+        plan = json.loads(plan_path.read_text())
+        manifest = root / plan["meiji_manifest"]
+        gt_dirs = [root / path for path in plan["meiji_gt_dirs"]]
+        teachers = [root / path for path in plan["meiji_teacher_files"]]
+        if not all(path.exists() for path in (manifest, *gt_dirs, *teachers)):
+            pytest.skip("local Meiji v4 evaluation assets are unavailable")
+        evaluation = load_meiji_evaluation(manifest, gt_dirs, teachers)
+        shorts = [phrase for phrase in evaluation.texts if 8 <= len(phrase) < 32]
+        assert shorts
+        assert len(evaluation.text_matches(shorts)) == len(shorts)
+        short = min(shorts, key=len)
+    else:
+        evaluation = EvaluationIndex(
+            frozenset(), frozenset(), (short.casefold(),), {}, 1, 0
+        )
+
+    held_passage = "The racket face remained open throughout the high backhand volley."
+    screen = TrainingExclusion(evaluation, HoldoutIndex([("en", held_passage)]))
+    citation = Citation(source_id="train-guide", locator="section:0")
+    grounded = Citation(source_id=citation.source_id, locator="section:1")
+    item = KnowledgeItem(
+        id="volley",
+        rule_version=None,
+        sport="tennis",
+        language="en",
+        definition="After the approach, the player intercepts the ball in the air.",
+        topic_path=("technique", "volley", "timing"),
+        citations=(citation, grounded),
+    )
+    packet = {
+        "train_sources": {
+            citation.source_id: {
+                "sport": item.sport,
+                "language": item.language,
+                "evidence": {},
+                "held_rule_locators": [],
+                "sections": {
+                    citation.locator: {"text": item.definition},
+                    grounded.locator: {"text": f"Observation. {short}"},
+                },
+            },
+        },
+    }
+    candidates = ((short, citation), (held_passage, citation), (short, grounded))
+    lesson = Lesson(
+        id="observations",
+        kind="faq",
+        language=item.language,
+        anchor_id=item.id,
+        sentences=tuple(
+            Sentence(text=value, citations=(source,), knowledge_ids=(item.id,))
+            for value, source in candidates
+        ),
+    )
+    review = Review(
+        items=(ItemCheck(key="volley.en", status="pass", reason="source checked"),),
+        sections=(),
+        sentences=tuple(
+            SentenceCheck(
+                lesson_id=lesson.id,
+                number=number,
+                status="pass",
+                reason="claimed support",
+            )
+            for number in range(1, len(candidates) + 1)
+        ),
+    )
+
+    result = apply_review(
+        "technique",
+        packet,
+        Draft(items=(item,), lessons=(lesson,)),
+        review,
+        evidence={},
+        screen=screen,
+    )
+
+    assert result.approved_sentences == 1
+    assert {
+        entry["sentence"]: entry["reason"]
+        for entry in result.exclusions
+        if entry["layer"] == "synthetic"
+    } == {1: "evaluation_text_exact", 2: "holdout_text_exact"}
 
 
 def _candidate(source_id: str = "rules", /, **updates: object) -> SourceCandidate:
@@ -714,7 +824,11 @@ def test_html_round_trip_pins_raw_and_selects_main_over_recommendations(
     with pytest.raises(ValueError, match="selector is missing"):
         extract(store, source.id, html_selector="#does-not-exist")
 
+    dry_run = extract(store, source.id, persist=False)
+    with pytest.raises(FileNotFoundError):
+        store.load_clean(source.id)
     document = extract(store, source.id)
+    assert document == dry_run
     assert [section.locator for section in document.sections] == [
         "section:1#rules",
         "section:2#boundary",

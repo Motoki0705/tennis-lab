@@ -2,7 +2,7 @@
 id: run-i3142-meiji-v4-teacher-pilot-s3142
 type: run
 task: event_vlm
-sequence: 3
+sequence: 4
 recorded_at: '2026-12-02'
 title: 明治V4の映像根拠付きイベント教師の生成・監査pilot
 issue: 3142
