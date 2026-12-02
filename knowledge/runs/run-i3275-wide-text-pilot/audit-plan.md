@@ -4,6 +4,8 @@
 
 Wikipediaのカテゴリ表の転送が完了しない場合は、同じ公式版の索引で題名候補を選び、対応するRangeの本文と記事内のカテゴリを使う。その場合の母集団は題名条件に該当した記事の章節に限定する。論文はEurope PMCのCC BY枠から最大48件を層内のハッシュ順と層の交互選択で固定する。train候補が40万tokenを超える場合は、群数が小さい層を先に、同順位では固定ハッシュ順で原資料群を収める。容量で保留した分は関連性の取りこぼし率の分母から外す。
 
+初回比較の母集団と標本、判定用packetのSHA-256、層別の抽出数を固定した。費用見積もりはpacketを固定Qwen tokenizerで数え、OCR画像、判定モデルでのtoken数の差、原文の追加参照を見込む。受入までの見積もりは、同じ役割で照合済みの節を再利用できる場合の追加分を足している。 [初回比較の事前登録](comparison-registration.json)
+
 ## 抽出と判定
 
 - 4層は硬式／ソフト×日本語／英語。原資料群IDを層内で重複なく並べ、UTF-8で `3275-wide-text-v1\0<標本種別>\0<競技>\0<言語>\0<群ID>` をSHA-256に通した値の昇順を使う。同値時は群ID順。
@@ -18,5 +20,7 @@ Wikipediaのカテゴリ表の転送が完了しない場合は、同じ公式�
 ## 検証の範囲
 
 判定実行のテストでは固定標本の節を各役割のpacketへ一度ずつ入れること、再判定のpacketから先行結果を読めないこと、節・原文・packetの変更と不完全な回答を拒否することを確認する。外部の判定は起動せず、小さな固定例と計数だけを使う。監査の統計計算は既存の抽出テストと共有する。
+
+監査資料では、同じ出典の版・利用条件・ハッシュをpacket内で一度だけ持ち、節から出典IDで引けるようにする。`test_review_packet_hash_pins_exact_contents` と `test_source_edits_preserve_the_original_and_all_inline_qualifiers` を再実行する。小さな単体テスト1件で、同じ出典の複数節、別の出典IDと、分割後のpacketにも照合情報が残ることを確認する。外部資産は不要で、1件5秒以内を目安とする。
 
 取得層では既存の `test_collect_stops_on_disallow_or_uninterpretable_robots` と `test_robots_specific_exception_and_persistent_host_interval` を再実行する。新規の小さいHTTP・SQL・XML fixtureでは、Range無視・異なるContent-Range・robots拒否時に本文を読まないこと、保存済みバイトの改変を拒否すること、カテゴリ同名の異なる名前空間やfile項目を取り込まないこと、索引とrev IDの取り違えを検出することを確認する。在来の `test_pmc_frame_is_unique_license_filtered_and_complete`、`test_oai_holds_inconsistent_license_or_identity`、`test_meiji_contamination_screen_finds_lineage_exact_text_and_near_variant`、`test_minhash_requires_review_and_supports_per_language_calibration` を関連付けて実行する。追加の単体確認は、日英の誤判定、同じ原典のsplit漏れ、監査の標本数と全数の境界を合成入力で確かめる。実サイトとQwenのtokenizerを使う確認は実測runで行い、pytestのfixtureは外部通信なし・1ケース5秒以内を目安とする。

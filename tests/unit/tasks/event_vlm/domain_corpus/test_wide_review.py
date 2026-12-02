@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from src.tasks.event_vlm.domain_corpus import wide_review
 from src.tasks.event_vlm.domain_corpus.evaluation_exclusion import file_hash
 from src.tasks.event_vlm.domain_corpus.wide_review import (
     LIMITS,
@@ -11,6 +12,7 @@ from src.tasks.event_vlm.domain_corpus.wide_review import (
     _check_judgments,
     _check_packet,
     _original_fields,
+    _packet_batches,
     _reusable_decisions,
 )
 
@@ -29,6 +31,30 @@ def test_review_packet_hash_pins_exact_contents(tmp_path: Path) -> None:
     (packet / "prior-judgments.json").write_text("{}")
     with pytest.raises(ValueError, match="packet directory changed"):
         _check_packet(tmp_path, batch)
+
+
+def test_packet_keeps_one_source_record_per_id_and_repeats_it_after_a_split(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(wide_review, "_PACKET_TARGET", 7)
+    old = {"edition": "2005", "source_sha256": "old digest"}
+    new = {"edition": "2025", "source_sha256": "new digest"}
+    sections = [
+        {"id": "a1", "source_id": "a"},
+        {"id": "a2", "source_id": "a"},
+        {"id": "a3", "source_id": "a"},
+        {"id": "b1", "source_id": "b"},
+    ]
+    batches = list(
+        _packet_batches(
+            sections, {"a": old, "b": new}, lambda text: 3 if "edition" in text else 2
+        )
+    )
+    assert batches == [
+        (sections[:2], {"a": old}, 7),
+        ([sections[2]], {"a": old}, 5),
+        ([sections[3]], {"b": new}, 5),
+    ]
 
 
 def test_review_outcomes_must_cover_every_section_in_the_original_cohort() -> None:
