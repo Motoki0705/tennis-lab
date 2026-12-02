@@ -1,0 +1,415 @@
+{
+  "job_head_for_nht_and_full_sds": "5cb3b428f78c33c200199e6c0688b0ddd8024184",
+  "queue_occupancy_rule": "Log birth through queue completion, including failure and cancellation. FIFO waiting excluded.",
+  "jobs": [
+    {
+      "job": "0-8203823715479284442_2026-12-02T01-51-24-520715557Z_2267094_i2710-w2-mpm-rain-fixture.job",
+      "state": "failed",
+      "queue_ns": 970835559
+    },
+    {
+      "job": "0-8203823715102880940_2026-12-02T01-51-24-897119059Z_2267184_i2710-w2-mpm-fog-fixture.job",
+      "state": "failed",
+      "queue_ns": 744691930
+    },
+    {
+      "job": "0-8203811921206505571_2026-12-02T05-07-58-793494428Z_2975255_i2710-w2-static-3dgs-fixture-v1.job",
+      "state": "done",
+      "queue_ns": 14328078759
+    },
+    {
+      "job": "0-8203811920784259870_2026-12-02T05-07-59-215740129Z_2975349_i2710-w2-static-2dgs-fixture-v1.job",
+      "state": "done",
+      "queue_ns": 4694244645
+    },
+    {
+      "job": "0-8203811920396190974_2026-12-02T05-07-59-603809025Z_2975468_i2710-w2-mpm-rain-fixture-v2.job",
+      "state": "failed",
+      "queue_ns": 1763139135
+    },
+    {
+      "job": "0-8203811919996322493_2026-12-02T05-08-00-003677506Z_2975553_i2710-w2-mpm-fog-fixture-v2.job",
+      "state": "failed",
+      "queue_ns": 1546336580
+    },
+    {
+      "job": "0-8203809924496433931_2026-12-02T05-41-15-503566068Z_3415822_i2710-w2-mpm-rain-v3.job",
+      "state": "failed",
+      "queue_ns": 7280902992
+    },
+    {
+      "job": "0-8203809924117494487_2026-12-02T05-41-15-882505512Z_3415872_i2710-w2-mpm-fog-v3.job",
+      "state": "failed",
+      "queue_ns": 6041049444
+    },
+    {
+      "job": "0-8203809923754167353_2026-12-02T05-41-16-245832646Z_3415997_i2710-w2-b00-3dgs-100-v1.job",
+      "state": "done",
+      "queue_ns": 60466786023
+    },
+    {
+      "job": "0-8203809923405074828_2026-12-02T05-41-16-594925171Z_3416193_i2710-w2-b00-2dgs-100-v1.job",
+      "state": "done",
+      "queue_ns": 46030101429
+    },
+    {
+      "job": "0-8203809298461351762_2026-12-02T05-51-41-538648237Z_3519713_i2710-w2-mpm-rain-4gib.job",
+      "state": "done",
+      "queue_ns": 26841137790
+    },
+    {
+      "job": "0-8203809298104388381_2026-12-02T05-51-41-895611618Z_3519759_i2710-w2-mpm-fog-4gib.job",
+      "state": "done",
+      "queue_ns": 24817301245
+    },
+    {
+      "job": "0-8203809297769270961_2026-12-02T05-51-42-230729038Z_3519710_i2710-w2-b00-tsdf-100.job",
+      "state": "failed",
+      "queue_ns": 146921713287
+    },
+    {
+      "job": "0-8203808697816705422_2026-12-02T06-01-42-183294577Z_3643664_i2710-w2-sds-small-rain-v1.job",
+      "state": "failed",
+      "queue_ns": 50255192275
+    },
+    {
+      "job": "0-8203808697293146537_2026-12-02T06-01-42-706853462Z_3643807_i2710-w2-sds-small-fog-v1.job",
+      "state": "failed",
+      "queue_ns": 54498936509
+    },
+    {
+      "job": "0-8203808696798083230_2026-12-02T06-01-43-201916769Z_3643661_i2710-w2-b00-tsdf-100-stream.job",
+      "state": "cancelled",
+      "queue_ns": 212177792219
+    },
+    {
+      "job": "0-8203806035752658542_2026-12-02T06-46-04-247341457Z_4170261_i2710-w2-b00-tsdf-common.job",
+      "state": "done",
+      "queue_ns": 87860558543
+    },
+    {
+      "job": "0-8203806035216721919_2026-12-02T06-46-04-783278080Z_4170357_i2710-w2-sds-small-rain-capped-v2.job",
+      "state": "failed",
+      "queue_ns": 51868297329
+    },
+    {
+      "job": "0-8203806034821921241_2026-12-02T06-46-05-178078758Z_4170462_i2710-w2-sds-small-fog-capped-v2.job",
+      "state": "failed",
+      "queue_ns": 50338467448
+    },
+    {
+      "job": "0-8203803754476168272_2026-12-02T07-24-05-523831727Z_342582_i2710-w2-sds-small-rain-batch-v3.job",
+      "state": "done",
+      "queue_ns": 78812727582
+    },
+    {
+      "job": "0-8203803753175822823_2026-12-02T07-24-06-824177176Z_342961_i2710-w2-sds-small-fog-batch-v3.job",
+      "state": "done",
+      "queue_ns": 69354914963
+    },
+    {
+      "job": "0-8203803752372935374_2026-12-02T07-24-07-627064625Z_343626_i2710-w2-b00-nht-probe.job",
+      "state": "failed",
+      "queue_ns": 34602548640
+    },
+    {
+      "job": "0-8203803751025514575_2026-12-02T07-24-08-974485424Z_344018_i2710-w2-b00-mpm-rain-259.job",
+      "state": "done",
+      "queue_ns": 106223609169
+    },
+    {
+      "job": "0-8203803750299370224_2026-12-02T07-24-09-700629775Z_344717_i2710-w2-b00-mpm-fog-259.job",
+      "state": "done",
+      "queue_ns": 173886624420
+    },
+    {
+      "job": "0-8203784078640329298_2026-12-02T12-52-01-359670701Z_1122615_i2710-w2-b00-nht-qa-v2.job",
+      "state": "failed",
+      "queue_ns": 62212593752
+    },
+    {
+      "job": "0-8203784078241948213_2026-12-02T12-52-01-758051786Z_1122804_i2710-w2-sds-full-rain-batch-v1.job",
+      "state": "failed",
+      "queue_ns": 1039858907
+    },
+    {
+      "job": "0-8203784077833108307_2026-12-02T12-52-02-166891692Z_1122930_i2710-w2-sds-full-fog-batch-v1.job",
+      "state": "failed",
+      "queue_ns": 814818957
+    },
+    {
+      "job": "0-8203782964231621896_2026-12-02T13-10-35-768378103Z_1334017_i2710-w2-b00-nht-qa-v3.job",
+      "state": "done",
+      "queue_ns": 110258928082
+    },
+    {
+      "job": "0-8203782675385738372_2026-12-02T13-15-24-614261627Z_1389465_i2710-w2-sds-full-rain-batch-v2.job",
+      "state": "failed",
+      "queue_ns": 41795635458
+    }
+  ],
+  "queue_occupancy_seconds": 1528.447823071,
+  "static": {
+    "3dgs": {
+      "job_name": "i2710-w2-b00-3dgs-100-v1",
+      "capture_count": 429,
+      "gaussian_count": 217407,
+      "progress_iterations_per_second": {
+        "40": 3.53,
+        "50": 4.84,
+        "60": 6.24,
+        "70": 7.67,
+        "80": 9.04,
+        "90": 10.31,
+        "100": 11.44
+      },
+      "seconds_per_iteration": {
+        "p10": 0.093160961250195,
+        "p50": 0.1303780964797914,
+        "p90": 0.23728138974082835
+      },
+      "30k_gpu_hours": {
+        "p10": 0.776341343751625,
+        "p50": 1.086484137331595,
+        "p90": 1.9773449145069029
+      }
+    },
+    "2dgs": {
+      "job_name": "i2710-w2-b00-2dgs-100-v1",
+      "capture_count": 429,
+      "gaussian_count": 217407,
+      "progress_iterations_per_second": {
+        "40": 8.34,
+        "50": 9.0,
+        "60": 9.63,
+        "70": 9.91,
+        "80": 10.24,
+        "90": 10.21,
+        "100": 10.34
+      },
+      "seconds_per_iteration": {
+        "p10": 0.09727846953578337,
+        "p50": 0.10090817356205853,
+        "p90": 0.1146282973621103
+      },
+      "30k_gpu_hours": {
+        "p10": 0.8106539127981948,
+        "p50": 0.8409014463504877,
+        "p90": 0.9552358113509192
+      }
+    }
+  },
+  "view_manifest_sha256": "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b",
+  "mpm": {
+    "rain": {
+      "job_name": "i2710-w2-b00-mpm-rain-259",
+      "queue_seconds_outside_tick_events": 21.52221980482939,
+      "sampled_tick_range": [
+        209,
+        258
+      ],
+      "seconds_per_tick": {
+        "p10": 0.13367418439884204,
+        "p50": 0.15588723199471133,
+        "p90": 0.22497057750151725
+      },
+      "probe_track_manifest_sha256": "35fff087cff00362b15870f8449310720e067147a40a754d779c1f486951ebfb",
+      "frozen_episodes": {
+        "train": {
+          "views": 512,
+          "ticks_per_clip": {
+            "train-rain-weak": 32,
+            "train-rain-medium": 64
+          }
+        },
+        "calibration": {
+          "views": 16,
+          "ticks_per_clip": {
+            "calibration-rain-weak": 4,
+            "calibration-rain-medium": 8
+          }
+        },
+        "stress": {
+          "views": 16,
+          "ticks_per_clip": {
+            "stress-rain-weak": 4,
+            "stress-rain-medium": 8
+          }
+        }
+      },
+      "500_tick_gpu_hours": {
+        "p10": 0.024544253334514002,
+        "p50": 0.02762939883394029,
+        "p90": 0.03722430793210778
+      },
+      "extra_training_edit_episodes_gpu_hours": {
+        "p10": 0.015521433697763227,
+        "p50": 0.016113781633653075,
+        "p90": 0.017956004180501233
+      }
+    },
+    "fog": {
+      "job_name": "i2710-w2-b00-mpm-fog-259",
+      "queue_seconds_outside_tick_events": 43.45059693509771,
+      "sampled_tick_range": [
+        209,
+        258
+      ],
+      "seconds_per_tick": {
+        "p10": 0.35565928480500586,
+        "p50": 0.4679656949956552,
+        "p90": 1.0395264240069082
+      },
+      "probe_track_manifest_sha256": "2550499eb482b4d196c7941c9013048b63ca6cc7bc502490658bdb12d91344b0",
+      "frozen_episodes": {
+        "train": {
+          "views": 512,
+          "ticks_per_clip": {
+            "train-fog-medium": 128,
+            "train-fog-weak": 96
+          }
+        },
+        "calibration": {
+          "views": 16,
+          "ticks_per_clip": {
+            "calibration-fog-medium": 16,
+            "calibration-fog-weak": 12
+          }
+        },
+        "stress": {
+          "views": 16,
+          "ticks_per_clip": {
+            "stress-fog-medium": 16,
+            "stress-fog-weak": 12
+          }
+        }
+      },
+      "500_tick_gpu_hours": {
+        "p10": 0.06146673314933351,
+        "p50": 0.07706484567581258,
+        "p90": 0.15644828026070884
+      },
+      "extra_training_edit_episodes_gpu_hours": {
+        "p10": 0.04626913157403242,
+        "p50": 0.05325708598589505,
+        "p90": 0.08882086467992857
+      }
+    }
+  },
+  "common_box_tsdf": {
+    "job_name": "i2710-w2-b00-tsdf-common",
+    "queue_seconds": 87.860558543,
+    "mesh_sha256": "3f85120cf6d6486d1670ad9f2b55483f543869f599d6737680ebf1c342240b64",
+    "mesh_path_from_worktree": "outputs/court_detection/campaign/weather-sun-ablation-v1/w2-smoke-results/b00-tsdf-common/fuse_post.ply"
+  },
+  "nht_and_mesh_qa": {
+    "job_name": "i2710-w2-b00-nht-qa-v3",
+    "queue_seconds": 110.258928082,
+    "memory_and_time": {
+      "event": "gpu_end",
+      "exit_code": 0,
+      "stop_reason": null,
+      "seconds": 108.48972954700002,
+      "peak_gpu_used_bytes": 2574712832,
+      "peak_rss_bytes": 2233905152,
+      "peak_system_swap_bytes": 3839197184,
+      "min_host_available_bytes": 27405754368,
+      "cgroup_memory_peak_bytes": 3139096576,
+      "cgroup_memory_events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "nvidia_smi_end_bytes": 14680064
+    },
+    "cache": {
+      "event": "b00_nht_cache_published",
+      "receipt_sha256": "58db7c7cce9943902cae78d8d971fa4db9f387d0e1cc95e012c265252eac5689",
+      "schema": "w2_b00_nht_capture_cache_v1",
+      "views_sha256": "155c0dfeed8025c74a4fc0c538ee8456a9dab2c81133e8922f6d82e5c36ca8cc",
+      "qa_reference_sha256": "86f74680f8c65973544c23dd50efcdcf4ab8f1f3b2da6e2714c8358b9379d4ca",
+      "capture_view_count": 4,
+      "calibration_view_count": 32
+    },
+    "mesh_qa_sha256": "fcaf4a058317e97bc1a2146404348437ab0e2c335d09d53037e00da49a2476c1",
+    "output_file_bytes": 154524351
+  },
+  "full_shape_sds": {
+    "shape_frames_height_width": [
+      9,
+      480,
+      720
+    ],
+    "clip_first_tick": 250,
+    "cfg_execution": "batch",
+    "seed": 42,
+    "planned_updates_per_effect": 1000,
+    "rain": {
+      "job_name": "i2710-w2-sds-full-rain-batch-v2",
+      "queue_seconds": 41.795635458,
+      "memory_and_time": {
+        "event": "gpu_end",
+        "exit_code": 1,
+        "stop_reason": null,
+        "seconds": 32.38522035400092,
+        "peak_gpu_used_bytes": 9453371392,
+        "peak_rss_bytes": 6199214080,
+        "peak_system_swap_bytes": 4113174528,
+        "min_host_available_bytes": 24855191552,
+        "cgroup_memory_peak_bytes": 9047183360,
+        "cgroup_memory_events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0
+        },
+        "nvidia_smi_end_bytes": 14680064
+      },
+      "torch_process": {
+        "event": "torch_process",
+        "seconds": 26.504620599996997,
+        "torch_allocated_bytes": 7210411520,
+        "torch_reserved_bytes": 9126805504,
+        "rss_peak_kib": 8231568
+      },
+      "updates_completed": 0,
+      "failed_allocation_gib": 20.02,
+      "failing_operation": "VAE encoder conv3d",
+      "reported_torch_limit_gib": 11.73,
+      "reported_device_capacity_gib": 15.9,
+      "seconds_per_update": null
+    },
+    "fog": {
+      "state": "held_after_rain_out_of_memory",
+      "seconds_per_update": null
+    }
+  },
+  "forecast": {
+    "units": "exclusive GPU hours",
+    "total_remaining": null,
+    "completed_cost_scope": "No production-stage checkpoints were made.",
+    "scenario": "For geometry, use inverse tqdm rates at iterations 40 to 100 before densification. For MPM, use the last 50 measured tick durations (209 to 258) plus the observed queue time outside logged ticks per new episode. TSDF uses a single 100-iteration-mesh time.",
+    "measured_component_subtotal": {
+      "p10": 1.7592025190118519,
+      "p50": 2.1258564065177725,
+      "p90": 3.2574358936174574
+    },
+    "excluded": [
+      "full capture cache",
+      "both full-size SDS runs",
+      "rollout",
+      "1024 training edits",
+      "calibration and stress generation",
+      "late densification and checkpoint I/O overhead"
+    ],
+    "minimum_train_rollout_ticks": {
+      "rain": 96,
+      "fog": 224
+    }
+  }
+}

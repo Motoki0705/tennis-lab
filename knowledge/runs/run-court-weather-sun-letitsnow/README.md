@@ -8,6 +8,11 @@ alignment. The [scene export](https://github.com/Motoki0705/tennis-lab/pull/3193
 [weather generation contract](../run-court-weather-sun-generation/README.md)
 define the inputs and common output layers.
 
+Local preparation stopped at the full-shape rain Video-SDS memory check.
+Both effects finished the small Video-SDS and 259-tick B00 MPM probes. The
+common-box mesh and the 32 calibration views are available for proxy review.
+[Full-shape result and cost](#measured-cost-and-preparation-decision)
+
 ## Verification design
 
 | Contract | Failure | Smallest check |
@@ -342,8 +347,27 @@ cache.
 The prior NHT attempt `i2710-w2-b00-nht-qa-v2` occupied 62.213 s and peaked
 at 2.40 GiB total VRAM. The two dependent SDS launches found no cache and
 occupied 1.855 s in the queue before exiting without GPU initialization.
-Total exclusive queue occupancy through those attempts was **1,376.393 s
-(0.38233 GPU hours)**, measured from log creation through queue completion.
+The successful NHT and mesh QA job occupied 110.259 s with a sampled 2.40 GiB
+GPU total and 2.08 GiB peak RSS. It produced four 720×480 capture inputs and
+all 32 fixed calibration references. The queue-logged receipt SHA-256 is
+`58db7c7cce9943902cae78d8d971fa4db9f387d0e1cc95e012c265252eac5689`.
+We checked the hashes of the receipt, both manifests, all RGB and proxy files,
+all 32 reference rasters, and the frozen views and ROI masks. [Hashes and queue ledger](cost-evidence.json)
+
+| Calibration ROI, 32 views | Mesh hits / ROI pixels | Median across views of p95 absolute camera-Z error |
+| --- | ---: | ---: |
+| Court floor vs alignment plane | 4,070,751 / 6,109,924 | 0.873 m |
+| Net body vs NHT expected Z | 458,343 / 579,245 | 4.919 m |
+| Post candidate vs NHT expected Z | 24,119 / 43,972 | 9.822 m |
+| Fence candidate vs NHT expected Z | 152,179 / 507,840 | 7.549 m |
+
+The net plane probe found 44,159 pixels (7.6%) within two voxels (14.3 cm)
+normal to the plane, 400,708 (69.2%) beyond that tolerance behind it and
+120,902 (20.9%) with no mesh hit. Per-view near-plane coverage was 2.9% to 28.7%.
+The diagnostic mesh misses much of the net plane and may omit short-range
+occluders. NHT expected Z and the post and fence candidate ROIs are diagnostic
+references. Mesh acceptance and the 32-view weather-image QA remain pending.
+[Per-view mesh QA](mesh-qa-evidence.json)
 
 Each smoke stage uses an exclusive shared-queue allocation and a process
 deadline of at most 14 minutes. Non-SDS stages use a verified cgroup
@@ -358,25 +382,56 @@ small-SDS update probe runs 3 updates with batch CFG. Full-shape probes need
 a real B00 NHT RGB/proxy cache and late
 MPM ticks with measured particle counts. [Smoke driver](smoke_stage.sh)
 
-| Stage | GPU hours from the design's hypothetical rates | Required local measurements |
-| --- | --- | --- |
-| Static 3DGS 30k | 0.33–1.00 | seconds/update at warmed/densified shape, peak, PLY and checkpoint bytes |
-| 2DGS 30k and TSDF | 0.58–1.75 | seconds/update and separate mesh time, peak, TSDF and PLY bytes |
-| Rain MPM 500 ticks | 0.03–0.17 | seconds/tick at the live late count, warm compilation, peak and track bytes |
-| Fog MPM 500 ticks | 0.08–0.42 | same measurements at the larger live count |
-| Rain Video-SDS 1,000 updates | 0.83–1.67 | late-clip seconds/update, allocated/reserved and total VRAM, host RSS/swap |
-| Fog Video-SDS 1,000 updates | 0.83–1.67 | late-clip seconds/update, allocated/reserved and total VRAM, host RSS/swap |
-| Rollout and capture-cache preparation | Pending | seconds/episode and capture, peak and cache bytes |
-| Still images, 512 each | 0.10–0.58 | seconds/image and peak at 959×539, JPEG bytes and proxy hit QA |
+## Measured cost and preparation decision
 
-The hypothetical subtotal is 2.8–7.3 GPU hours before rollout, capture cache,
-smoke and per-episode track preparation. Measurements must establish the
-revised estimate before committing any preparation against the 2.5 GPU-hour
-W2 allocation and the combined 6 GPU-hour allowance. If measured cost fits,
-split static training and MPM at saved checkpoints, run TSDF and RGB cache as
-separate jobs, split Video-SDS at optimizer updates and render the 32 fixed QA
-views. Preparation jobs are limited to roughly one hour each. The four-method
-QA decision gates the 1,024 training renders.
+The full-shape rain trial used 9 frames at 720×480, tick 250, batch CFG,
+the cached T5 embeddings and a three-update diagnostic stop. At the first
+update the VAE encoder `conv3d` requested **20.02 GiB** and raised CUDA OOM.
+Torch live allocation was 6.56 GiB at the failed operation. The process cap
+was 11.73 GiB and the device capacity reported 15.90 GiB. The failed allocation
+is separate from the 8.80 GiB sampled GPU total peak. Peak Torch allocated /
+reserved was 6.72 / 8.50 GiB. Process high-water RSS was 7.85 GiB and the
+scope reached 8.43 GiB with zero host OOM events. The job occupied 41.796 s,
+completed zero updates and produced no checkpoint. Full-shape seconds per
+update and fog's full-shape memory remain unmeasured. [Attempt IDs, metrics and logs to locate](cost-evidence.json)
+
+All 29 attempts occupied **1,528.448 s (0.42457 GPU hours)** in total,
+including failed launches and the cancelled mesh extraction. The budget
+remaining within the 2.5-hour W2 allocation is **2.07543 GPU hours**.
+The measured-component p50 scenario already exceeds that balance before
+full capture-cache preparation, Video-SDS, rollout and image rendering.
+
+| Remaining stage | Timing basis | p10 / p50 / p90 GPU hours |
+| --- | --- | ---: |
+| Static 3DGS, 30,000 iterations | 0.093 / 0.130 / 0.237 s/iteration, 217,407 Gaussians | 0.776 / 1.086 / 1.977 |
+| Static 2DGS, 30,000 iterations | 0.097 / 0.101 / 0.115 s/iteration, 217,407 Gaussians | 0.811 / 0.841 / 0.955 |
+| Common-box TSDF, 429 captures | 87.861 s with diagnostic geometry | 0.024 / 0.024 / 0.024 |
+| Rain MPM, 500 ticks | 0.134 / 0.156 / 0.225 s/tick plus launch overhead | 0.025 / 0.028 / 0.037 |
+| Fog MPM, 500 ticks | 0.356 / 0.468 / 1.040 s/tick plus launch overhead | 0.061 / 0.077 / 0.156 |
+| Extra MPM for frozen training edits | 2 clips per effect, 96 rain and 224 fog ticks with separate launches | 0.062 / 0.069 / 0.107 |
+| Capture cache, 429 inputs | Combined 4-capture and 32-reference diagnostic only | Pending |
+| Video-SDS, 1,000 updates per effect | Rain OOM, fog trial held | Unavailable |
+| Rollout | At least 96 rain and 224 fog ticks if each train episode's state is reused | Pending |
+| Training edits | 512 views per effect at 959×539, shared proxy and A0 inputs | Pending |
+| **Measured-component subtotal** | Static fits, TSDF and training-edit MPM | **1.759 / 2.126 / 3.257** |
+| **Full remaining time** | Needs a working full-shape SDS recipe and rollout / render measurements | **Unavailable** |
+
+The p10/p50/p90 values describe scenario inputs. The static rates are the
+inverse smoothed progress rates at iterations 40–100, before densification.
+The MPM rates use the last 50 measured tick times in each 259-tick run. The
+forecast adds the observed queue time outside those runs' tick events per
+independent episode. Calibration and stress episodes each add 12 rain and
+28 fog ticks, plus launches. Late densification, reloads, weather QA and
+stress rendering remain outside the subtotal. [Exact rates and frozen episode counts](cost-evidence.json)
+
+Local preparation is blocked by GPU memory and the cost scenario. A revised
+execution plan would need to measure the same full-shape SDS recipe under
+its new memory budget and confirm both effects before committing resources
+to the 30k fits. If the parent approves preparation, save and resume each
+static fit and MPM run at checkpoints, keep TSDF and capture-cache work in
+separate stages, and split each 1,000-update SDS run at optimizer checkpoints.
+Keep each preparation job within roughly one hour. Parent review of the
+mesh and four-method weather / relighting QA gates the 1,024 edits.
 
 ## Run-local CPU tests
 
@@ -389,5 +444,6 @@ export CUDA_VISIBLE_DEVICES=''
 .venv/bin/python -B -m pytest -q -n 0 --durations=10 \
   knowledge/runs/run-court-weather-sun-letitsnow \
   knowledge/runs/run-court-weather-sun-generation/test_composite.py \
-  tests/unit/synthetic_data_generation/dataset/court/test_metric_scene_boundary.py::test_captured_and_planned_cameras_round_trip_at_nht_boundary
+  tests/unit/synthetic_data_generation/dataset/court/test_metric_scene_boundary.py::test_captured_and_planned_cameras_round_trip_at_nht_boundary \
+  tests/unit/synthetic_data_generation/rendering/nht/test_client.py::test_client_uses_file_boundary_and_validates_all_result_arrays
 ```
