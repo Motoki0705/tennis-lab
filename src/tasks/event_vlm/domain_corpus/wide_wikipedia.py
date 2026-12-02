@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from hashlib import sha1, sha256
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import quote
 from xml.etree import ElementTree as ET
 
@@ -45,6 +45,7 @@ DUMP_DATES: dict[Language, str] = {"ja": "20261201", "en": "20261101"}
 _MAX_STREAM_BYTES = 4 * 1024**2
 _MAX_XML_BYTES = 32 * 1024**2
 _ARCHIVE_PART_BYTES = 32 * 1024**2
+CategorySource = Literal["tables", "articles"]
 
 
 class WikiUnavailable(ValueError):
@@ -132,9 +133,9 @@ def _fetch_archive(
         # remain decisions from Collector and preserve the host's cooldown.
         if not (
             result.receipt["status"] == "held"
-            and result.receipt["robots"]["verdict"] == "allow"
+            and result.receipt.get("robots", {}).get("verdict") == "allow"
             and (
-                result.receipt.get("reason_code") == "timeout"
+                result.receipt.get("reason_code") in {"timeout", "transport"}
                 or result.receipt.get("reason") == "The read operation timed out"
             )
         ):
@@ -381,6 +382,16 @@ _TOPIC_TITLES = {
         r"フォアハンド|バックハンド|タイブレーク)$"
     ),
 }
+_ARTICLE_TITLE_SEEDS = {
+    "en": re.compile(
+        r"\bsoft[- ]tennis\b|^tennis\b|\(tennis\)$",
+        re.IGNORECASE,
+    ),
+    "ja": re.compile(r"ソフトテニス|軟式庭球|^(?:硬式)?テニス|[（(]テニス[）)]$"),
+}
+_ARTICLE_CATEGORIES = re.compile(
+    r"\[\[\s*(?:Category|カテゴリ)\s*:\s*([^|\]\r\n]+)", re.IGNORECASE
+)
 
 
 @dataclass(frozen=True)
@@ -392,7 +403,12 @@ class IndexPage:
 
 
 def article_ranges(
-    index: Path, length: int, categories: dict[int, set[str]], language: Language
+    index: Path,
+    length: int,
+    categories: dict[int, set[str]],
+    language: Language,
+    *,
+    category_source: CategorySource = "tables",
 ) -> Iterator[tuple[int, int, tuple[IndexPage, ...]]]:
     offset = -1
     pages: list[IndexPage] = []
@@ -409,6 +425,10 @@ def article_ranges(
                 offset = start
             names = tuple(sorted(categories.get(page_id, ())))
             by_title = _TOPIC_TITLES[language].fullmatch(title) is not None
+            if category_source == "articles":
+                by_title = (
+                    by_title or _ARTICLE_TITLE_SEEDS[language].search(title) is not None
+                )
             if names or by_title:
                 pages.append(IndexPage(page_id, title, names, by_title))
     if pages:
@@ -479,15 +499,20 @@ def range_spec(size: int, start: int, end: int) -> BlobSpec:
 
 
 def collect_wikipedia(
-    downloads: WideDownloads, language: Language, *, index_only: bool = False
+    downloads: WideDownloads,
+    language: Language,
+    *,
+    index_only: bool = False,
+    category_source: CategorySource = "tables",
 ) -> dict[str, Any]:
     checked_at = datetime.now(UTC)
     files = dump_files(downloads, language, checked_at)
-    suffixes = {
-        "linktarget": "linktarget.sql.gz",
-        "categorylinks": "categorylinks.sql.gz",
-        "index": "pages-articles-multistream-index.txt.bz2",
-    }
+    suffixes = {"index": "pages-articles-multistream-index.txt.bz2"}
+    if category_source == "tables":
+        suffixes |= {
+            "linktarget": "linktarget.sql.gz",
+            "categorylinks": "categorylinks.sql.gz",
+        }
     if language == "ja":
         suffixes["langlinks"] = "langlinks.sql.gz"
     archive = files["pages-articles-multistream.xml.bz2"]
@@ -509,12 +534,27 @@ def collect_wikipedia(
             or frame["archive"] != asdict(archive)
             or frame["category_rule"] != _CATEGORIES[language].pattern
             or frame["title_rule"] != _TOPIC_TITLES[language].pattern
+            or frame["category_source"] != category_source
         ):
             raise ValueError(f"index inputs changed for {language}")
     else:
-        categories = choose_categories(language, paths["linktarget"])
-        links = page_categories(paths["categorylinks"], categories)
-        ranges = list(article_ranges(paths["index"], archive.size, links, language))
+        categories = (
+            choose_categories(language, paths["linktarget"])
+            if category_source == "tables"
+            else {}
+        )
+        links = (
+            page_categories(paths["categorylinks"], categories) if categories else {}
+        )
+        ranges = list(
+            article_ranges(
+                paths["index"],
+                archive.size,
+                links,
+                language,
+                category_source=category_source,
+            )
+        )
         pages = {page.page_id for _, _, group in ranges for page in group}
         titles = english_titles(paths["langlinks"], pages) if language == "ja" else {}
         frame = {
@@ -523,6 +563,10 @@ def collect_wikipedia(
             "categories": categories,
             "category_rule": _CATEGORIES[language].pattern,
             "title_rule": _TOPIC_TITLES[language].pattern,
+            "category_source": category_source,
+            "article_title_seeds": _ARTICLE_TITLE_SEEDS[language].pattern
+            if category_source == "articles"
+            else None,
             "english_titles": {str(page): title for page, title in titles.items()},
             "ranges": [
                 {"start": start, "end": end, "pages": [asdict(page) for page in group]}
@@ -548,13 +592,25 @@ def collect_wikipedia(
         "frame_sha256": file_hash(frame_path),
         "articles": {},
         "excluded": {},
+        "held": {},
     }
     archive_tag = None
     for number, item in enumerate(frame["ranges"], start=1):
         start, end = item["start"], item["end"]
         source = wiki_source(language, archive.name, f"range-{start}", checked_at)
         blob = _fetch_archive(downloads, source, range_spec(archive.size, start, end))
-        payload = _required(blob)
+        if blob.payload is None:
+            if (
+                blob.receipt.get("http") in {403, 429, 503}
+                or blob.receipt.get("robots", {}).get("verdict") != "allow"
+            ):
+                raise WikiUnavailable(
+                    f"Wikimedia {language} range {start}: {blob.receipt.get('reason')}"
+                )
+            for page in item["pages"]:
+                result["held"][page["page_id"]] = blob.receipt["reason"]
+            continue
+        payload = blob.payload
         current_tag = blob.receipt.get("etag")
         if not current_tag or (archive_tag is not None and archive_tag != current_tag):
             raise WikiUnavailable("Wikimedia archive validator changed across ranges")
@@ -575,6 +631,16 @@ def collect_wikipedia(
             if article.redirect:
                 result["excluded"][page_id] = "redirect"
                 continue
+            article_categories = tuple(
+                sorted(
+                    set(article.page.categories)
+                    | {
+                        name.strip().replace(" ", "_")
+                        for name in _ARTICLE_CATEGORIES.findall(article.content)
+                        if name.strip()
+                    }
+                )
+            )
             result["articles"][page_id] = {
                 "revision_id": article.revision_id,
                 "timestamp": article.timestamp,
@@ -582,6 +648,7 @@ def collect_wikipedia(
                 "artifact": payload.stem,
                 "artifact_sha256": blob.receipt["sha256"],
                 "english_title": frame["english_titles"].get(str(page_id)),
+                "categories": article_categories,
             }
         for page in wanted:
             if page.page_id not in observed:
@@ -601,6 +668,9 @@ def main() -> None:
     parser.add_argument("--version", required=True)
     parser.add_argument("--language", required=True, choices=tuple(DUMP_DATES))
     parser.add_argument("--index-only", action="store_true")
+    parser.add_argument(
+        "--category-source", choices=("tables", "articles"), default="tables"
+    )
     args = parser.parse_args()
     store = CorpusStore(args.version)
     root = store.request_state_dir.parent / args.version
@@ -610,6 +680,7 @@ def main() -> None:
                 WideDownloads(root, Collector(store, user_agent=WIKI_AGENT)),
                 args.language,
                 index_only=args.index_only,
+                category_source=args.category_source,
             )
         except (WikiUnavailable, SupplyLimit) as error:
             parser.exit(2, f"{error}\n")

@@ -24,7 +24,7 @@ NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)
 Language = Literal["ja", "en"]
 Sport = Literal["tennis", "soft_tennis"]
 Split = Literal["train", "dev", "test"]
-MediaType = Literal["text/html", "application/pdf"]
+MediaType = Literal["text/html", "application/pdf", "application/xml"]
 BlockedStatus = Literal["held", "excluded"]
 AdmissionLayer = Literal["verified_knowledge", "wide_text", "synthetic"]
 AuditLevel = Literal["full_gate", "group_sampled"]

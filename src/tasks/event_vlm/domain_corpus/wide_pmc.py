@@ -86,6 +86,10 @@ def _reuse_receipt(
         "reused_bytes": route["size"],
         "bytes_read": 0,
         "robots": robots.model_dump(mode="json"),
+        "acquired_at": datetime.fromtimestamp(
+            original.stat().st_mtime, UTC
+        ).isoformat(),
+        "acquired_at_basis": "original snapshot payload write time",
         "inventory_sha256": inventory_sha,
     }
     with exclusive_file(downloads.ledger / "acquisition.lock"):

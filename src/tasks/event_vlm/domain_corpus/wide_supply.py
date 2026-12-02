@@ -18,7 +18,7 @@ from src.utils.io import load_json, write_json_atomic
 
 from .collector import Collector, Response, _open
 from .evaluation_exclusion import file_hash
-from .schemas import Language, SourceCandidate, Sport
+from .schemas import Language, RobotsCheck, SourceCandidate, Sport
 from .store import exclusive_file
 
 DOWNLOAD_LIMIT = 25_000_000_000
@@ -118,12 +118,13 @@ class WideDownloads:
         self.opener = opener
         self.download_limit = download_limit
         self.disk_limit = disk_limit
+        self._robots: dict[str, RobotsCheck] = {}
 
     def download_counts(self) -> tuple[int, int]:
+        records = (load_json(path) for path in self.ledger.glob("*.json"))
         accounted = sum(
             max(record["bytes_read"], record.get("charged_bytes", 0))
-            for path in self.ledger.glob("*.json")
-            if (record := load_json(path))
+            for record in records
         )
         stored = sum(
             path.lstat().st_size for path in self.root.rglob("*") if path.is_file()
@@ -192,7 +193,16 @@ class WideDownloads:
 
             url = candidate.url
             assert url is not None
-            robots = self.collector.check_robots(url)
+            robots = self._robots.get(url)
+            if (
+                robots is None
+                or not 0
+                <= self.collector.clock() - robots.checked_at.timestamp()
+                <= 120
+            ):
+                robots = self.collector.check_robots(url)
+            if robots.verdict == "allow":
+                self._robots[url] = robots
             receipt["robots"] = robots.model_dump(mode="json")
             if robots.verdict != "allow":
                 receipt.update(
@@ -224,11 +234,11 @@ class WideDownloads:
                     if validate is not None:
                         temporary.flush()
                         validate(Path(temporary.name))
-                except TimeoutError as error:
+                except (TimeoutError, ConnectionError) as error:
                     receipt.update(
                         status="held",
                         reason=str(error),
-                        reason_code="timeout",
+                        reason_code="transport",
                         charged_bytes=spec.max_bytes,
                     )
                 except (OSError, HTTPException, ValueError) as error:

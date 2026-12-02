@@ -75,6 +75,7 @@ dependencies = [
     "jsonschema>=4.26.0",
     "markdown-it-py>=4.0.0",
     "lap>=0.5.12",
+    "mwparserfromhell==0.7.2",
 ]
 
 [project.optional-dependencies]
