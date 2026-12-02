@@ -21,6 +21,7 @@ common-box mesh and the 32 calibration views are available for proxy review.
 | Train capture split and exact edited IDs/teachers survive the filesystem boundary | A held-out capture or another sample's RGB is consumed | Small run-local manifest and hash fixtures. Reuse the common frozen view and shard tests. |
 | Track IDs preserve correct previous positions and birth velocity, and collision IDs never enter the visible rain layer | Position matched by row and a newly emitted particle starts at origin | Vendor CPU tests with nonconsecutive IDs. Rain/foam suppression is checked on the collision tick. Paired MPM continuation smoke checks persisted state. |
 | Recurrent physics losses and Video-SDS reach moving parameters for both effects | Invalid gradient, silent GradScaler skip, or missing optimizer schedule and RNG on resume | Small GPU clips, then both effects at 9 frames, 720×480 and representative late ticks. Check actual parameter change and the next update after resuming. |
+| Encoder memory changes preserve the sampled latent and the SDS RGB gradient | Numeric changes from a different convolution kernel or accumulation order | CPU tests for the convolution overlap, gradient and layout. Paired 5-frame 352×240 GPU probes with identical latent, diffusion timestep and noise RNG. |
 | Weather RGB uses the same display-linear, depth-gated composition as W1 | Hidden rain behind a surface contributes or alpha gradients omit transmittance | Use the common `test_composite.py` nodes. GPU fixture has particles in front of and behind a planar proxy and compares opacity gradients to finite differences. |
 
 CPU fixtures are small and target at most a few seconds per case. GPU tests use
@@ -369,6 +370,35 @@ occluders. NHT expected Z and the post and fence candidate ROIs are diagnostic
 references. Mesh acceptance and the 32-view weather-image QA remain pending.
 [Per-view mesh QA](mesh-qa-evidence.json)
 
+### Court-000 floor depth
+
+The initial -0.21 m figure is the median across views of the mesh error
+against the alignment floor. The follow-up reuses the same 32 held-out
+views and compares both depths to court-000's aligned `z=0` plane. The
+5,888,224 floor ROI pixels exclude the projected net body and post
+candidates. The signed error is `source camera Z - plane camera Z`, in
+metres. Negative values place the source hit closer to the camera.
+
+| Source and support | Valid / ROI pixels | Coverage | Signed p50 / p95 | Absolute p95 |
+| --- | ---: | ---: | ---: | ---: |
+| TSDF, all valid | 3,856,669 / 5,888,224 | 65.50% | -0.167 / -0.056 m | 0.662 m |
+| NHT expected Z, all valid | 5,888,224 / 5,888,224 | 100.00% | +0.605 / +2.539 m | 2.630 m |
+| TSDF, paired | 3,856,669 / 5,888,224 | 65.50% | -0.167 / -0.056 m | 0.662 m |
+| NHT expected Z, paired | 3,856,669 / 5,888,224 | 65.50% | +0.609 / +2.526 m | 2.645 m |
+
+TSDF is closer on the shared floor pixels by both absolute p50 and p95.
+Its paired p95 is smaller in all 32 views. TSDF coverage ranges from 19.9%
+to 87.2%. The aligned plane could fill court-floor holes and terminate
+W1 fog visibility at the nearer of the plane and an above-floor TSDF hit.
+The depth would change the fog path length along those rays. Keep the
+court support and clip bounds when deciding which pixels the plane covers.
+W2 MPM already imposes a sticky plane at the aligned y-up floor. Changing
+the rendering proxy leaves that collider in place. Its stationary 3DGS
+point selection uses the mesh AABB, so a separate collision-input change
+would need to preserve or explicitly repin the particle domain and tracks.
+Mesh adoption and the plane proposal are decisions for the parent.
+[Court-000 evidence](floor-depth-evidence.json)
+
 Each smoke stage uses an exclusive shared-queue allocation and a process
 deadline of at most 14 minutes. Non-SDS stages use a verified cgroup
 `MemoryMax=10G`, an 8 GiB process RSS guard and disabled cgroup swap. The
@@ -395,9 +425,37 @@ scope reached 8.43 GiB with zero host OOM events. The job occupied 41.796 s,
 completed zero updates and produced no checkpoint. Full-shape seconds per
 update and fog's full-shape memory remain unmeasured. [Attempt IDs, metrics and logs to locate](cost-evidence.json)
 
-All 29 attempts occupied **1,528.448 s (0.42457 GPU hours)** in total,
-including failed launches and the cancelled mesh extraction. The budget
-remaining within the 2.5-hour W2 allocation is **2.07543 GPU hours**.
+### VAE memory probes
+
+The runtime is PyTorch 2.9.1+cu130 with cuDNN 9.13. PyTorch's backend selection
+excludes cuDNN 9.8–9.14 for contiguous FP16/BF16 3D convolutions with a
+nontrivial spatial or temporal kernel. For the first 128-channel 3×3×3 VAE
+convolution, a dense FP16 column buffer of 128 × 27 × 9 × 480 × 720 elements
+is 20.023 GiB, consistent with the failed allocation. [PyTorch v2.9.1 backend selection](https://raw.githubusercontent.com/pytorch/pytorch/v2.9.1/aten/src/ATen/native/Convolution.cpp)
+
+The 32-row strategy partitions only the convolution. Each band reads the
+overlap required by the stride, dilation and kernel. Encoder normalization
+still receives the full activation. The cuDNN layout strategy converts the
+weights of the first down block's causal convolutions to channels-last 3D
+and restores contiguous outputs at those convolution boundaries.
+
+Each strategy is compared against the original on the same rain or fog
+video, with fixed RNG for the sampled latent, timestep and diffusion noise.
+The predeclared small-case limits are latent relative L2 ≤0.005, SDS RGB
+gradient relative L2 ≤0.05 and cosine ≥0.999. Both use batch CFG, block
+checkpointing, model CPU offload and host saved autograd activations.
+
+The 32-row strategy produced relative latent L2 of 0.000688 for rain and
+0.000678 for fog. RGB gradient relative L2 was 0.13863 and 0.10779, with
+cosines of 0.99056 and 0.99434 respectively. These paired results leave
+the 32-row strategy ineligible for full-shape SDS. The scope used 39.540 s
+for the rain job and 30.267 s for the fog job. Cumulative occupancy through
+these comparisons is 1,598.255 s (0.44396 GPU hours). [Paired timings and peaks](cost-evidence.json)
+
+The 29 attempts through the baseline full-shape trial occupied
+**1,528.448 s (0.42457 GPU hours)**, including failed launches and the
+cancelled mesh extraction. The balance within the 2.5-hour W2 allocation
+at that point was **2.07543 GPU hours**.
 The measured-component p50 scenario already exceeds that balance before
 full capture-cache preparation, Video-SDS, rollout and image rendering.
 

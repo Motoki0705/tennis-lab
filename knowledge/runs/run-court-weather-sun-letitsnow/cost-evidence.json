@@ -146,9 +146,19 @@
       "job": "0-8203782675385738372_2026-12-02T13-15-24-614261627Z_1389465_i2710-w2-sds-full-rain-batch-v2.job",
       "state": "failed",
       "queue_ns": 41795635458
+    },
+    {
+      "job": "0-8203781429098032413_2026-12-02T13-36-10-901967586Z_1542838_i2710-w2-sds-stripe-parity-rain.job",
+      "state": "failed",
+      "queue_ns": 39540337550
+    },
+    {
+      "job": "0-8203781428757731944_2026-12-02T13-36-11-242268055Z_1542900_i2710-w2-sds-stripe-parity-fog.job",
+      "state": "failed",
+      "queue_ns": 30266602783
     }
   ],
-  "queue_occupancy_seconds": 1528.447823071,
+  "queue_occupancy_seconds": 1598.254763404,
   "static": {
     "3dgs": {
       "job_name": "i2710-w2-b00-3dgs-100-v1",
@@ -411,5 +421,91 @@
       "rain": 96,
       "fog": 224
     }
+  },
+  "turn4_measurements": {
+    "state": "layout_and_cache_cost_tests_queued",
+    "vae_parity": {
+      "stripe": {
+        "fork_sha": "dbabc751b7d2f32a3d76cca18502a94c83459ebf",
+        "tennis_lab_sha": "52a5f0a3aef3e4809f5993587edc3cc7543d701c",
+        "effects": {
+          "rain": {
+            "job": "0-8203781429098032413_2026-12-02T13-36-10-901967586Z_1542838_i2710-w2-sds-stripe-parity-rain.job",
+            "state": "failed",
+            "queue_ns": 39540337550,
+            "comparison": {
+              "event": "vae_stripe_comparison",
+              "effect": "rain",
+              "rows": 32,
+              "latent_relative_l2": 0.0006880156579427421,
+              "rgb_gradient_relative_l2": 0.13862967491149902,
+              "rgb_gradient_cosine": 0.9905591011047363,
+              "losses": [
+                306.37237548828125,
+                308.8893737792969
+              ]
+            },
+            "gpu_end": {
+              "event": "gpu_end",
+              "exit_code": 1,
+              "stop_reason": null,
+              "seconds": 38.660587944003055,
+              "peak_gpu_used_bytes": 8031502336,
+              "peak_rss_bytes": 8570261504,
+              "peak_system_swap_bytes": 4621242368,
+              "min_host_available_bytes": 25199468544,
+              "cgroup_memory_peak_bytes": 10354057216,
+              "cgroup_memory_events": {
+                "low": 0,
+                "high": 0,
+                "max": 0,
+                "oom": 0,
+                "oom_kill": 0,
+                "oom_group_kill": 0
+              },
+              "nvidia_smi_end_bytes": 14680064
+            }
+          },
+          "fog": {
+            "job": "0-8203781428757731944_2026-12-02T13-36-11-242268055Z_1542900_i2710-w2-sds-stripe-parity-fog.job",
+            "state": "failed",
+            "queue_ns": 30266602783,
+            "comparison": {
+              "event": "vae_stripe_comparison",
+              "effect": "fog",
+              "rows": 32,
+              "latent_relative_l2": 0.0006777341477572918,
+              "rgb_gradient_relative_l2": 0.1077926978468895,
+              "rgb_gradient_cosine": 0.9943407773971558,
+              "losses": [
+                476.40948486328125,
+                478.44097900390625
+              ]
+            },
+            "gpu_end": {
+              "event": "gpu_end",
+              "exit_code": 1,
+              "stop_reason": null,
+              "seconds": 29.429562093995628,
+              "peak_gpu_used_bytes": 10965417984,
+              "peak_rss_bytes": 8194535424,
+              "peak_system_swap_bytes": 4857106432,
+              "min_host_available_bytes": 25139826688,
+              "cgroup_memory_peak_bytes": 8714485760,
+              "cgroup_memory_events": {
+                "low": 0,
+                "high": 0,
+                "max": 0,
+                "oom": 0,
+                "oom_kill": 0,
+                "oom_group_kill": 0
+              },
+              "nvidia_smi_end_bytes": 14680064
+            }
+          }
+        }
+      }
+    },
+    "floor_comparison_sha256": "303803cb67e78f940927d0f93df73519eab7cc24f1810f0755800e4b71a08bbb"
   }
 }
