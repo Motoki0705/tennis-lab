@@ -14,8 +14,9 @@ from pathlib import Path
 import pytest
 
 from tests.support.agents_ops.model_pins import (
-    REVIEW_FIXED_MODEL,
+    CODEX_REVIEW_MODEL,
     WORKER_DEFAULT_MODEL,
+    codex_review_config,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -163,12 +164,7 @@ def _codex_args(tmp_path: Path, *extra: str) -> subprocess.CompletedProcess[str]
 
 
 def test_profile_uses_its_own_pins(tmp_path: Path) -> None:
-    config = tmp_path / "fixed.conf"
-    config.write_text(
-        (ROOT / ".agents/ops/lib/agents.conf")
-        .read_text()
-        .replace('REVIEW_SELECTION_MODE="select"', 'REVIEW_SELECTION_MODE="fixed"')
-    )
+    config = codex_review_config(tmp_path / "fixed.conf")
     result = _codex_args(
         tmp_path,
         "--mode",
@@ -181,7 +177,7 @@ def test_profile_uses_its_own_pins(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     args = (tmp_path / "args.txt").read_text(encoding="utf-8").splitlines()
-    assert args[args.index("--model") + 1] == REVIEW_FIXED_MODEL
+    assert args[args.index("--model") + 1] == CODEX_REVIEW_MODEL
     # xhigh, not the default CODEX_EFFORT (max): the profile's own pin is used.
     assert 'model_reasoning_effort="xhigh"' in args
     assert 'service_tier="default"' in args
@@ -578,20 +574,22 @@ def test_installer_installs_only_current_report_units(tmp_path: Path) -> None:
 
 def _review_selection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[str, str]:
+) -> tuple[str, ...]:
+    """Arguments of a Codex review: its config and an explicit choice."""
     monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
     settings = importlib.import_module("lib.review_settings")
+    config = codex_review_config(tmp_path / "codex-review.conf")
     path = tmp_path / "review-choice.json"
     path.write_text(
         json.dumps(
             settings.choose(
-                settings.load_policy(),
-                model=REVIEW_FIXED_MODEL,
-                reason="取得ツールと実行権限の境界を確認するためAstraを選ぶ。",
+                settings.load_policy(config),
+                model=CODEX_REVIEW_MODEL,
+                reason="取得ツールと実行権限の境界を確認するためSolを選ぶ。",
             )
         )
     )
-    return "--review-selection-file", str(path)
+    return "--config-file", str(config), "--review-selection-file", str(path)
 
 
 def test_review_mcp_is_read_only_and_records_frozen_configuration(
@@ -621,14 +619,23 @@ def test_review_mcp_is_read_only_and_records_frozen_configuration(
     saved = list((tmp_path / "logs").rglob("mcp-config.json"))
     assert len(saved) == 1 and saved[0].read_bytes() == config.read_bytes()
     rejected = _codex_args(
-        tmp_path, "--mode", "write", "--profile", "review", "--mcp-config", str(config)
+        tmp_path,
+        "--mode",
+        "write",
+        "--profile",
+        "review",
+        "--config-file",
+        str(tmp_path / "codex-review.conf"),
+        "--mcp-config",
+        str(config),
     )
     assert rejected.returncode == 2
+    assert "read-only review" in rejected.stderr
 
 
 @pytest.mark.parametrize(
     "profile,model,effort",
-    [(None, WORKER_DEFAULT_MODEL, "max"), ("review", REVIEW_FIXED_MODEL, "xhigh")],
+    [(None, WORKER_DEFAULT_MODEL, "max"), ("review", CODEX_REVIEW_MODEL, "xhigh")],
 )
 def test_audit_mcp_does_not_change_other_profile_or_implementation_argv(
     tmp_path: Path,

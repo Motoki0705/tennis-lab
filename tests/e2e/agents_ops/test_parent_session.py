@@ -2473,7 +2473,7 @@ if os.environ.get("REVIEW_EFFECTIVE_UNAVAILABLE"):
     "prompt_sha256": hashlib.sha256(pathlib.Path(opt("--prompt-file")).read_bytes()).hexdigest(),
     "run_dir": str(runtime), "output_path": opt("--out"), "final_path": str(runtime / "final.md"),
     "contract": {"json_schema_sha256": hashlib.sha256(schema).hexdigest(), "cwd": str(cwd),
-                 "mode":"read-only", "settings":{"agent":"codex", "profile":"review", "selected":selected},
+                 "mode":"read-only", "settings":{"agent":opt("--agent"), "profile":"review", "selected":selected},
                  **({"review_selection":choice} if choice is not None else {})},
     "runtime": {"session_id":session_id, "turn_id":turn_id, "requested_session_id":None,
                 "runtime_errors":errors, "effective":effective}

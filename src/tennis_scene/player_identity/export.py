@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 
@@ -77,11 +78,7 @@ def write_identity_outputs(directory: Path, result: LinkingResult, config: Playe
     write_json_atomic(registry_path, {"schema": IDENTITY_REGISTRY_SCHEMA, **common, **provenance})
     write_json_atomic(gallery_path, {**result.gallery.document(), **provenance})
     registry_digest, gallery_digest = dual_sha256(registry_path), dual_sha256(gallery_path)
-    settings = json_value(config)
-    settings.pop("external_registry")
     window = config.scope_mode == WINDOW_CLUSTERING
-    if not window:
-        settings.update(min_score=config.min_score, min_margin=config.min_margin)
     write_json_atomic(links_path, {
         "schema": PLAYER_IDENTITY_LINKS_SCHEMA, **common,
         "source": "auto_link", "method": f"player_identity_linking/{config.encoder}/{config.scope_mode}",
@@ -89,7 +86,7 @@ def write_identity_outputs(directory: Path, result: LinkingResult, config: Playe
         "identity_registry_sha256": registry_digest, "base_manifest_sha256": base_manifest_sha256,
         "identity_gallery_sha256": gallery_digest,
         "feature_identity": result.gallery.feature_identity, "anchor_clip_id": result.anchor_clip_id,
-        "settings": settings,
+        "settings": identity_link_settings(config),
         **provenance,
         "decision_scores_sha256": document_digest(result.links),
         "links": [{"clip_id": clip, **_row(p, item)}
@@ -98,6 +95,15 @@ def write_identity_outputs(directory: Path, result: LinkingResult, config: Playe
     digests = IdentitySidecarDigests(registry_digest, dual_sha256(links_path), gallery_digest)
     digests.open(directory)
     return digests
+
+
+def identity_link_settings(config: PlayerIdentityLinkingConfig) -> dict[str, Any]:
+    """The complete settings recorded in the standard links document."""
+    settings: dict[str, Any] = json_value(config)
+    settings.pop("external_registry")
+    if config.scope_mode != WINDOW_CLUSTERING:
+        settings.update(min_score=config.min_score, min_margin=config.min_margin)
+    return settings
 
 
 def write_pipeline_identity_outputs(

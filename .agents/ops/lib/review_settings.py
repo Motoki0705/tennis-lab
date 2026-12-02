@@ -2,6 +2,9 @@
 
 Historical verification uses the policy frozen in the request. An actual launch
 checks the current policy or the explicit continuation pin for a saved session.
+
+Policy version 1 is the historical Codex-only form. Version 2 names its reviewer
+agent, whose pins are ``REVIEW_<AGENT>_*``; only Codex has a service tier.
 """
 
 from __future__ import annotations
@@ -11,10 +14,12 @@ import re
 from pathlib import Path
 from typing import Any
 
-FIELDS = {"model", "effort", "service_tier"}
-LEGACY_FIXED = {"model": "gpt-6-astra", "effort": "xhigh", "service_tier": "default"}
+# Selected settings per reviewer agent, in their canonical order.
+AGENT_FIELDS: dict[str, tuple[str, ...]] = {
+    "claude": ("model", "effort"),
+    "codex": ("model", "effort", "service_tier"),
+}
 SOURCES = {"settings", "parent_choice", "human_instruction"}
-CONTINUATION_PAIRS_PIN = "REVIEW_CODEX_CONTINUATION_PAIRS"
 
 
 def obj(value: Any) -> dict[str, Any]:
@@ -68,8 +73,25 @@ def read_object(path: Path) -> dict[str, Any]:
     )
 
 
-def validate_values(value: Any) -> dict[str, str]:
-    data = exact(value, FIELDS)
+def agent_fields(agent: Any) -> tuple[str, ...]:
+    if not isinstance(agent, str) or agent not in AGENT_FIELDS:
+        raise ValueError("invalid review agent")
+    return AGENT_FIELDS[agent]
+
+
+def continuation_pin(agent: str) -> str:
+    """Pairs a saved session of ``agent`` may continue after leaving the policy."""
+    agent_fields(agent)
+    return f"REVIEW_{agent.upper()}_CONTINUATION_PAIRS"
+
+
+def policy_agent(policy: dict[str, Any]) -> str:
+    """The reviewer agent of an already validated policy."""
+    return "codex" if policy["version"] == 1 else str(policy["agent"])
+
+
+def validate_values(value: Any, agent: str) -> dict[str, str]:
+    data = exact(value, set(agent_fields(agent)))
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]*", text(data["model"], "model")):
         raise ValueError("invalid review model")
     if not isinstance(data["effort"], str) or data["effort"] not in {
@@ -80,30 +102,38 @@ def validate_values(value: Any) -> dict[str, str]:
         "max",
     }:
         raise ValueError("invalid review effort")
-    if not isinstance(data["service_tier"], str) or data["service_tier"] not in {
-        "default",
-        "fast",
-        "flex",
-        "priority",
-    }:
+    tier = data.get("service_tier")
+    if "service_tier" in data and (
+        not isinstance(tier, str) or tier not in {"default", "fast", "flex", "priority"}
+    ):
         raise ValueError("invalid review service tier")
     return data
 
 
+def fixed_extras(policy: dict[str, Any]) -> dict[str, str]:
+    """Policy-wide settings outside the model/effort pair (Codex service tier)."""
+    return {k: v for k, v in policy["fixed"].items() if k not in {"model", "effort"}}
+
+
 def validate_policy(value: Any) -> dict[str, Any]:
-    policy = exact(value, {"version", "mode", "fixed", "allowed_pairs"})
-    if type(policy["version"]) is not int or policy["version"] != 1:
+    version = obj(value).get("version")
+    if type(version) is not int or version not in {1, 2}:
         raise ValueError("unknown review selection policy version")
+    keys = {"version", "mode", "fixed", "allowed_pairs"}
+    policy = exact(value, (keys | {"agent"}) if version == 2 else keys)
+    if version == 2:
+        agent_fields(policy["agent"])
+    agent = policy_agent(policy)
     if not isinstance(policy["mode"], str) or policy["mode"] not in {"fixed", "select"}:
         raise ValueError("invalid review selection mode")
-    fixed = validate_values(policy["fixed"])
+    fixed = validate_values(policy["fixed"], agent)
     pairs = policy["allowed_pairs"]
     if not isinstance(pairs, list) or not pairs:
         raise ValueError("review allowed pairs must be nonempty")
     seen: list[tuple[str, str]] = []
     for pair in pairs:
         pair = exact(pair, {"model", "effort"})
-        validate_values({**pair, "service_tier": fixed["service_tier"]})
+        validate_values({**fixed, **pair}, agent)
         seen.append((pair["model"], pair["effort"]))
     if seen != sorted(set(seen)):
         raise ValueError("review allowed pairs must be unique and sorted")
@@ -127,14 +157,22 @@ def policy_from_pins(pins: dict[str, str]) -> dict[str, Any]:
     def pin(key: str) -> str:
         return text(pins.get(key), key)
 
-    if pin("REVIEW_SELECTION_POLICY_VERSION") != "1":
+    version = pin("REVIEW_SELECTION_POLICY_VERSION")
+    if version == "1":
+        agent, head = "codex", {"version": 1}
+    elif version == "2":
+        agent = pin("REVIEW_AGENT")
+        agent_fields(agent)
+        head = {"version": 2, "agent": agent}
+    else:
         raise ValueError("unknown review selection policy version")
+    prefix = f"REVIEW_{agent.upper()}_"
     return validate_policy(
         {
-            "version": 1,
+            **head,
             "mode": pin("REVIEW_SELECTION_MODE"),
-            "fixed": {k: pin("REVIEW_CODEX_" + k.upper()) for k in FIELDS},
-            "allowed_pairs": _parse_pairs(pin("REVIEW_CODEX_ALLOWED_PAIRS")),
+            "fixed": {k: pin(prefix + k.upper()) for k in agent_fields(agent)},
+            "allowed_pairs": _parse_pairs(pin(prefix + "ALLOWED_PAIRS")),
         }
     )
 
@@ -207,10 +245,10 @@ def validate_selection(value: Any) -> dict[str, Any]:
     if selection["kind"] != "run":
         raise ValueError("unknown review selection kind")
     policy = validate_policy(selection["policy"])
-    selected = validate_values(selection["selected"])
+    selected = validate_values(selection["selected"], policy_agent(policy))
     if {k: selected[k] for k in ("model", "effort")} not in policy["allowed_pairs"]:
         raise ValueError("review selection is not an allowed pair")
-    if selected["service_tier"] != policy["fixed"]["service_tier"]:
+    if any(selected[k] != v for k, v in fixed_extras(policy).items()):
         raise ValueError("review service tier differs from policy")
     if policy["mode"] == "fixed" and selected != policy["fixed"]:
         raise ValueError("review selection differs from fixed settings")
@@ -317,7 +355,7 @@ def choose(
             "selected": {
                 "model": selected_model,
                 "effort": effort,
-                "service_tier": policy["fixed"]["service_tier"],
+                **fixed_extras(policy),
             },
             "specified_by": source,
             "reason": text(reason, "model reason")
@@ -335,33 +373,46 @@ def choose(
     )
 
 
-def _allows_continuation(pins: dict[str, str], saved: dict[str, str]) -> bool:
-    raw = pins.get(CONTINUATION_PAIRS_PIN)
+def _allows_continuation(
+    pins: dict[str, str], agent: str, saved: dict[str, str]
+) -> bool:
+    raw = pins.get(continuation_pin(agent))
     if raw is None:
         return False
     pairs = _parse_pairs(raw)
     for pair in pairs:
-        validate_values({**pair, "service_tier": saved["service_tier"]})
+        validate_values({**saved, **pair}, agent)
     if len(pairs) != len({(p["model"], p["effort"]) for p in pairs}):
         raise ValueError("review continuation pairs must be unique")
     return {k: saved[k] for k in ("model", "effort")} in pairs
 
 
 def runner_selection(
-    pins: dict[str, str], selection: Any, saved: dict[str, str] | None
+    pins: dict[str, str],
+    agent: str,
+    selection: Any,
+    saved: dict[str, str] | None,
 ) -> tuple[dict[str, str], bool]:
     """Resolve new launches and the exact selection from a previous run."""
     policy = policy_from_pins(pins)
     data = validate_selection(selection) if selection is not None else None
     if data is not None and data["kind"] != "run":
         raise ValueError("recovery request cannot launch an agent")
+    if data is not None and policy_agent(data["policy"]) != agent:
+        raise ValueError("review selection names a different reviewer agent")
     if saved is not None:
-        validate_values(saved)
+        validate_values(saved, agent)
         if data is not None and data["selected"] != saved:
             raise ValueError("resume review selection differs from the saved contract")
         pair = {k: saved[k] for k in ("model", "effort")}
-        if pair not in policy["allowed_pairs"] and _allows_continuation(pins, saved):
+        if pair not in policy["allowed_pairs"] and _allows_continuation(
+            pins, agent, saved
+        ):
             return dict(saved), True
+    if policy_agent(policy) != agent:
+        raise ValueError(
+            f"configured reviewer agent is {policy_agent(policy)}, not {agent}"
+        )
     if data is None:
         if policy["mode"] != "fixed":
             raise ValueError("select review profile requires --review-selection-file")
@@ -374,16 +425,17 @@ def runner_selection(
 def runtime_view(runtime: dict[str, Any]) -> dict[str, Any]:
     """Display observations even when they disagree, excluding private sources."""
     settings = obj(obj(runtime.get("contract", {})).get("settings", {}))
+    fields = sorted(agent_fields(settings.get("agent")))
     selected = obj(settings.get("selected", {}))
     effective = obj(obj(runtime.get("runtime", {})).get("effective", {}))
     return {
-        "selected": {key: selected.get(key) for key in sorted(FIELDS)},
+        "selected": {key: selected.get(key) for key in fields},
         "effective": {
             key: {
                 k: v
                 for k, v in obj(effective.get(key, {})).items()
                 if k in {"status", "value", "reason"}
             }
-            for key in sorted(FIELDS)
+            for key in fields
         },
     }

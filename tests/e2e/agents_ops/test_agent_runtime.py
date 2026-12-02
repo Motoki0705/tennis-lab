@@ -16,9 +16,9 @@ from typing import Any
 import pytest
 
 from tests.support.agents_ops.model_pins import (
+    CODEX_REVIEW_MODEL,
     OLD_ASTRA,
     OLD_SOL,
-    REVIEW_FIXED_MODEL,
     WORKER_ALTERNATE_MODEL,
     WORKER_DEFAULT_MODEL,
     previous_config,
@@ -915,8 +915,8 @@ def test_read_dirs_do_not_change_codex_profile_arguments(
     if profile == "review":
         from tests.e2e.agents_ops.test_review_model_selection import choice_files
 
-        _, path, _ = choice_files(h, monkeypatch, REVIEW_FIXED_MODEL, mode="fixed")
-        extra += ("--review-selection-file", str(path))
+        config, path, _ = choice_files(h, monkeypatch, CODEX_REVIEW_MODEL, mode="fixed")
+        extra += ("--config-file", str(config), "--review-selection-file", str(path))
     initial = h.run(extra=extra)
     assert initial.returncode == 0, initial.stderr
     assert h.result()["contract"]["read_dirs"] == []
@@ -1034,8 +1034,8 @@ def test_web_search_completes_and_resumes_without_losing_raw_events(
     if profile == "review":
         from tests.e2e.agents_ops.test_review_model_selection import choice_files
 
-        _, path, _ = choice_files(h, monkeypatch, REVIEW_FIXED_MODEL, mode="fixed")
-        extra += ("--review-selection-file", str(path))
+        config, path, _ = choice_files(h, monkeypatch, CODEX_REVIEW_MODEL, mode="fixed")
+        extra += ("--config-file", str(config), "--review-selection-file", str(path))
     proc = h.run(scenario="web_search", extra=extra)
     assert proc.returncode == 0, proc.stderr
     initial = h.result()
@@ -1069,8 +1069,15 @@ def test_review_resume_rejects_missing_or_changed_search_contract_before_launch(
 ) -> None:
     from tests.e2e.agents_ops.test_review_model_selection import choice_files
 
-    _, path, _ = choice_files(h, monkeypatch, REVIEW_FIXED_MODEL, mode="fixed")
-    extra = ("--profile", "review", "--review-selection-file", str(path))
+    config, path, _ = choice_files(h, monkeypatch, CODEX_REVIEW_MODEL, mode="fixed")
+    extra = (
+        "--profile",
+        "review",
+        "--config-file",
+        str(config),
+        "--review-selection-file",
+        str(path),
+    )
     assert h.run(extra=extra).returncode == 0
     previous = h.result()
     if web_search is None:
