@@ -16,7 +16,12 @@ from src.utils.paths import PROJECT_ROOT
 from .curation_jobs import publish_json
 from .curation_release import BodyTokenizer
 from .dedup import DEFAULT_PROFILES, HoldoutIndex, UnitRef, scan_duplicates
-from .evaluation_exclusion import EvaluationIndex, file_hash, load_meiji_evaluation
+from .evaluation_exclusion import (
+    EvaluationIndex,
+    file_hash,
+    load_meiji_evaluation,
+    with_sft_evaluation,
+)
 from .schemas import (
     CleanDocument,
     CleanSection,
@@ -339,6 +344,7 @@ def prepare_population(
         raise ValueError("population directory must be owner-only")
     rows = []
     private_text = {}
+    originals = {}
     training = []
     metadata = {}
     for source in sources:
@@ -383,6 +389,7 @@ def prepare_population(
                 raise ValueError(f"repeated sample ID: {section_id}")
             rows.append(detail)
             private_text[section_id] = section.text
+            originals[section_id] = section.original
             if result.disposition == "candidate":
                 assert (
                     result.language is not None
@@ -420,6 +427,7 @@ def prepare_population(
         and item["split"] == "train"
     )
     needed_bytes = sum(len(text.encode()) for text in private_text.values()) * 4
+    needed_bytes += sum(len(text.encode()) * 2 for text in originals.values() if text)
     needed_bytes += sum(len(source.raw) for source in sources) + 2 * 1024**2
     present_bytes = sum(
         path.stat().st_size for path in root.rglob("*") if path.is_file()
@@ -433,6 +441,7 @@ def prepare_population(
     # These are audit inputs, so even the proposed rows remain private and pending.
     parts = {
         "section-text.json": private_text,
+        "section-original.json": originals,
         "pending-rows.json": training,
         "source-evidence.json": metadata,
         "overlaps.json": overlaps,
@@ -451,6 +460,7 @@ def prepare_population(
             "teacher_files": evaluation.teacher_files,
             "reference_segments": len(evaluation.texts),
             "prior_holdout_sections": len(holdout),
+            "sft_evaluation_examples": evaluation.sft_evaluation_examples,
         },
         "settings": DEFAULT_SETTINGS.manifest(),
         "dedup": {
@@ -508,6 +518,13 @@ def main() -> None:
             PROJECT_ROOT / pinned["manifest"],
             [PROJECT_ROOT / dirname for dirname in pinned["gt_dirs"]],
             [PROJECT_ROOT / name for name in pinned["teacher_files"]],
+        )
+        sft = config["known_sft_evaluation"]
+        evaluation = with_sft_evaluation(
+            evaluation,
+            PROJECT_ROOT / sft["manifest"],
+            manifest_sha256=sft["manifest_sha256"],
+            checksums_sha256=sft["sha256sums_sha256"],
         )
         reference = config["previous_holdout_groups"]
         inherited: dict[str, Split] = {source.group: "train" for source in existing}

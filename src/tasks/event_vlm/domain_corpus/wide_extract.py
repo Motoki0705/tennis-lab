@@ -55,6 +55,7 @@ class WideSection:
     heading: str
     text: str
     extraction_risks: tuple[str, ...] = ()
+    original: str | None = None
 
 
 def _plain_wikitext(code: Wikicode) -> tuple[str, tuple[str, ...]]:
@@ -97,6 +98,7 @@ def wiki_sections(wikitext: str, revision_id: int) -> Iterator[WideSection]:
         if pending and not any(
             _SKIP_HEADINGS.fullmatch(title) for _, title in chapters
         ):
+            original = "".join(map(str, pending))
             text, risks = _plain_wikitext(mwparserfromhell.parse(pending))
             if text:
                 yield WideSection(
@@ -104,6 +106,7 @@ def wiki_sections(wikitext: str, revision_id: int) -> Iterator[WideSection]:
                     " / ".join(title for _, title in chapters),
                     text,
                     risks,
+                    original,
                 )
         pending = []
         if isinstance(node, Heading):
@@ -115,6 +118,10 @@ def wiki_sections(wikitext: str, revision_id: int) -> Iterator[WideSection]:
 
 
 def jats_sections(article: JatsArticle) -> Iterator[WideSection]:
+    originals = {
+        paragraph: ET.tostring(paragraph, encoding="unicode")
+        for paragraph in article.body.iter("p")
+    }
     remove_jats_material(article.body, _JATS_DROP)
 
     def visit(
@@ -125,19 +132,20 @@ def jats_sections(article: JatsArticle) -> Iterator[WideSection]:
             normalize_text("".join(heading.itertext())) if heading is not None else ""
         )
         here = (*parents, title) if title else parents
-        pending = []
+        pending: list[tuple[str, str]] = []
         part = 1
         for child in [*node, None]:
             if child is not None and child.tag == "p":
                 body = normalize_text("".join(child.itertext()))
                 if body:
-                    pending.append(body)
+                    pending.append((body, originals[child]))
             elif child is None or child.tag == "sec":
                 if pending:
                     yield WideSection(
                         f"jats:{path}:part{part}",
                         " / ".join(here),
-                        "\n\n".join(pending),
+                        "\n\n".join(text for text, _ in pending),
+                        original="\n\n".join(original for _, original in pending),
                     )
                 pending = []
                 if child is not None:

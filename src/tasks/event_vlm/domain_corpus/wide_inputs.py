@@ -76,6 +76,10 @@ def existing_sources(
             blocked[source_id] = "collection_has_no_selected_section"
             continue
         doc, evidence = clean_selection(collection, source_id)
+        original = {
+            section.locator: section.text
+            for section in store.load_clean(source_id).sections
+        }
         risks = ("ocr",) if " + tesseract " in doc.extractor else ()
         held = frozenset(
             locator
@@ -98,6 +102,7 @@ def existing_sources(
                         next(iter(section.text.splitlines()), ""),
                         section.text,
                         risks,
+                        original[section.locator],
                     )
                     for section in doc.sections
                 ),

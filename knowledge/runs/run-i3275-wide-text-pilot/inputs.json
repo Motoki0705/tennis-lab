@@ -12,6 +12,11 @@
     ],
     "teacher_files": []
   },
+  "known_sft_evaluation": {
+    "manifest": "data/event_vlm/event-vlm-sft-v1/manifest.json",
+    "manifest_sha256": "6676ad3a2b895449a1b8f2e04b1531caec91eafe3d0b101063b5c0c13629c285",
+    "sha256sums_sha256": "2850abc11e235ddbd160ae0054e9409b009c4828014800aa970b928e4aac64f8"
+  },
   "previous_holdout_groups": {
     "dev": ["crespo-tennis-competency-2024", "ishikawa-age-group-soft-tennis"],
     "test": ["expansion-1dfff51b6edae1", "kudo-soft-tennis-anticipation-2017"]

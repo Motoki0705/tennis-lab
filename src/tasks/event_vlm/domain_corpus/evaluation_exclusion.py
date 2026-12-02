@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from hashlib import file_digest, sha256
 from pathlib import Path
@@ -75,6 +75,7 @@ class EvaluationIndex:
     input_hashes: dict[str, str]
     gt_annotations: int
     teacher_files: int
+    sft_evaluation_examples: int = 0
 
     def blocked_source(self, source: SourceRecord) -> bool:
         return bool(
@@ -85,7 +86,7 @@ class EvaluationIndex:
 
     def mentions_clip(self, text: str) -> bool:
         normalized = text.lower().replace("%2f", "/")
-        return any(clip in normalized for clip in self.clip_ids)
+        return any(clip.lower() in normalized for clip in self.clip_ids)
 
     @cached_property
     def _near_index(self) -> tuple[dict[str, set[int]], list[set[str]]]:
@@ -213,4 +214,78 @@ def load_meiji_evaluation(
         inputs,
         len(clips) * len(annotation_dirs),
         len(teacher_paths),
+    )
+
+
+def with_sft_evaluation(
+    index: EvaluationIndex,
+    manifest_path: Path,
+    *,
+    manifest_sha256: str,
+    checksums_sha256: str,
+) -> EvaluationIndex:
+    """Index the pinned SFT val/test examples and their declared media digests."""
+    sums_path = manifest_path.with_name("SHA256SUMS")
+    for path, expected in (
+        (manifest_path, manifest_sha256),
+        (sums_path, checksums_sha256),
+    ):
+        if file_hash(path) != expected:
+            raise ValueError(f"SFT evaluation SHA-256 differs: {path.name}")
+    manifest = load_json(manifest_path)
+    if manifest["schema_version"] != "event_vlm.sft_dataset.v1":
+        raise ValueError("expected the frozen SFT dataset manifest")
+    sums = {}
+    for line in sums_path.read_text().splitlines():
+        digest, name = line.split(maxsplit=1)
+        if name.startswith(("val/", "test/")):
+            if name in sums or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+                raise ValueError("invalid or repeated SFT evaluation checksum")
+            sums[name] = digest
+
+    inputs = index.input_hashes | {
+        "sft_eval_manifest": manifest_sha256,
+        "sft_eval_sha256sums": checksums_sha256,
+    }
+    texts = set(index.texts)
+    clips: set[str] = set()
+    examples = 0
+    for split in ("val", "test"):
+        part = manifest["partitions"][split]
+        relative_path = f"{split}/examples.jsonl"
+        digest = part["examples"]["sha256"]
+        if (
+            part["examples"]["path"] != relative_path
+            or sums.get(relative_path) != digest
+            or file_hash(manifest_path.parent / relative_path) != digest
+        ):
+            raise ValueError(f"SFT evaluation examples changed: {split}")
+        count = 0
+        split_clips = set()
+        for row in read_jsonl(manifest_path.parent / relative_path):
+            candidate, window = row["candidate"], row["window"]
+            clip = candidate["clip_id"]
+            if (
+                candidate["split"] != split
+                or window["split"] != split
+                or window["clip_id"] != clip
+                or not isinstance(clip, str)
+                or not clip
+            ):
+                raise ValueError(f"SFT example has incorrect clip or split: {split}")
+            split_clips.add(clip)
+            texts.update(_text_values(row))
+            count += 1
+        if count == 0 or count != part["candidate_count"] or split_clips & clips:
+            raise ValueError(f"SFT evaluation inventory differs: {split}")
+        clips.update(split_clips)
+        examples += count
+        inputs[f"sft_eval_{split}"] = digest
+    return replace(
+        index,
+        clip_ids=index.clip_ids | frozenset(clips),
+        asset_hashes=index.asset_hashes | frozenset(sums.values()),
+        texts=tuple(sorted(texts)),
+        input_hashes=inputs,
+        sft_evaluation_examples=examples,
     )

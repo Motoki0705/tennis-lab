@@ -22,6 +22,7 @@ def test_wikipedia_sections_keep_order_and_remove_non_prose() -> None:
     )
     lead, equipment, tactics = wiki_sections(source, 81)
     assert lead.text == "The ball is hit after it bounces."
+    assert lead.original == source.split("== Equipment ==", 1)[0]
     assert equipment.heading == "Equipment"
     assert "not prose" not in equipment.text
     assert equipment.extraction_risks == ("unrendered_inline_wiki_template",)
@@ -54,6 +55,8 @@ def test_jats_sections_preserve_heading_and_body_parts() -> None:
         "The player turns first.",
         "Then the player follows through.",
     ]
+    assert sections[0].original == "<p>Before <xref>1</xref> impact.</p>"
+    assert sections[1].original == "<p>The player turns first.</p>"
 
 
 def test_screen_retains_soft_tennis_instruction_and_holds_unknown_rules() -> None:
