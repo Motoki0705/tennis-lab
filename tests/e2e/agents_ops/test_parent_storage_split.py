@@ -6,6 +6,8 @@ import importlib
 import json
 import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -13,6 +15,40 @@ import pytest
 
 from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+
+INTERRUPT_PUBLICATION = """
+import json, os, runpy
+from parent.registry_native import NativeRegistry
+from parent.state import digest
+
+original = NativeRegistry.request
+after = None
+
+def request(self, op, **fields):
+    global after
+    if op == 'prepare':
+        after = fields['updates']['o/r#1']
+    if op == 'publish':
+        directory = self.path.parent
+        journal = list(directory.glob('.worktree-expiry-transaction.json.*.tmp'))
+        if journal:
+            (prepared,) = journal
+            prepared.replace(directory / 'worktree-expiry-transaction.json')
+        row = directory / 'parents' / (digest('o/r#1') + '.json')
+        (prepared,) = [p for p in row.parent.glob(f'.{row.name}.*.tmp')
+                       if json.loads(p.read_bytes()) == after]
+        prepared.replace(row)
+        if os.environ.get('INTERRUPT_AFTER_INDEX') == '1':
+            (index,) = directory.glob('.registry.json.*.tmp')
+            index.replace(self.path)
+        self.process.kill()
+        self.process.wait()
+        os._exit(81)
+    return original(self, op, **fields)
+
+NativeRegistry.request = request
+runpy.run_module('parent', run_name='__main__')
+"""
 
 
 def record(session: str) -> dict:
@@ -136,6 +172,135 @@ def test_v2_index_failure_preserves_split_registry_for_retry(
     assert (
         module.Store(directory).read_data()["parents"]["o/r#1"]["status"] == "released"
     )
+
+
+@pytest.mark.parametrize(
+    ("operation", "after_index", "expected", "generation"),
+    [
+        ("release", False, "released", 1),
+        ("register", False, "active", 2),
+        ("handoff", False, "handoff_pending", 1),
+        ("accept", False, "active", 2),
+        ("release", True, "released", 1),
+    ],
+    ids=["release", "register", "handoff", "accept", "committed-index"],
+)
+def test_interrupted_split_owner_save_preserves_peer_and_can_be_retried(
+    parent_env: ParentEnv,
+    operation: str,
+    after_index: bool,
+    expected: str,
+    generation: int,
+) -> None:
+    p = parent_env
+    state = importlib.import_module("parent.state")
+    directory = Path(p.env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
+    store = state.Store(directory)
+    outgoing = (
+        {"CLAUDE_CODE_SESSION_ID": "outgoing-split-owner"}
+        if operation == "accept"
+        else {}
+    )
+    p.cli("register", extra=outgoing)
+    p.migrate_board()
+    p.agreed(parent="2")
+    note = p.note("担当の変更を記録する。")
+    if operation == "accept":
+        p.cli("handoff", "--note-file", note, extra=outgoing)
+    elif operation == "register":
+        p.cli("release", "--note-file", note)
+    args = {
+        "release": ("release", "--note-file", note),
+        "register": ("register",),
+        "handoff": ("handoff", "--note-file", note),
+        "accept": ("handoff", "--accept", "--note-file", note),
+    }[operation]
+    with store.locked():
+        store.migrate()
+    index = directory / "registry.json"
+    rows = directory / "parents"
+    target = rows / f"{state.digest('o/r#1')}.json"
+    peer = rows / f"{state.digest('o/r#2')}.json"
+    before = index.read_bytes(), target.read_bytes(), peer.read_bytes()
+    comments = p.comments(2)
+    interrupted = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            INTERRUPT_PUBLICATION,
+            "--repo",
+            "o/r",
+            "--parent",
+            "1",
+            *args,
+        ],
+        env={**p.env, "INTERRUPT_AFTER_INDEX": "1" if after_index else "0"},
+        cwd=p.repo,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert interrupted.returncode == 81, interrupted.stderr + interrupted.stdout
+    assert (index.read_bytes() != before[0]) is after_index
+    assert target.read_bytes() != before[1] and peer.read_bytes() == before[2]
+    physical = index.read_bytes(), target.read_bytes()
+    peer_status = p.cli("status", parent="2", ok=None)
+    assert (index.read_bytes(), target.read_bytes()) == physical
+    retry = p.cli(*args, ok=None, summary=None)
+    assert (peer_status.returncode, retry.returncode) == (0, 0), (
+        peer_status.stderr,
+        retry.stderr,
+        retry.stdout,
+    )
+    assert json.loads(peer_status.stdout)["current_session_is_owner"] is True
+    assert p.comments(2) == comments and peer.read_bytes() == before[2]
+    final = json.loads(target.read_bytes())
+    assert (final["status"], final["generation"]) == (expected, generation)
+    assert not (directory / "worktree-expiry-transaction.json").exists()
+    p.cli("note", "--body-file", p.note("残った親の作業を続ける。"), parent="2")
+    assert len(p.comments(2)) == len(comments) + 1
+
+
+def test_split_owner_recovery_preserves_an_unrecorded_change(
+    parent_env: ParentEnv,
+) -> None:
+    state = importlib.import_module("parent.state")
+    directory = parent_env.root / "split"
+    store = state.Store(directory)
+    owner = record("claude:owner")
+    with store.locked():
+        store.parents["o/r#1"] = owner
+        store.migrate()
+    index = directory / "registry.json"
+    row = directory / "parents" / f"{state.digest('o/r#1')}.json"
+    before = json.loads(index.read_bytes())
+    after = json.loads(index.read_bytes())
+    after["parents"]["o/r#1"]["status"] = "released"
+    journal = directory / "worktree-expiry-transaction.json"
+    state.Store.write_json(
+        journal,
+        {
+            "schema_version": 2,
+            "changes": [
+                {
+                    "path": str(row.relative_to(directory)),
+                    "before": owner,
+                    "after": {**owner, "status": "released"},
+                },
+                {"path": index.name, "before": before, "after": after},
+            ],
+        },
+    )
+    state.Store.write_json(
+        row, {**owner, "tasks": {"10": {"evidence": "newer evidence"}}}
+    )
+    saved = {path: path.read_bytes() for path in (index, row, journal)}
+    for access in (store.snapshot, store.locked):
+        with pytest.raises(state.RegistryStateError) as conflict, access():
+            pytest.fail("the unrecorded row was treated as part of the transaction")
+        assert conflict.value.reason == "registry_ownership_journal"
+        assert {path: path.read_bytes() for path in saved} == saved
 
 
 @pytest.mark.parametrize("migrate", [False, True])

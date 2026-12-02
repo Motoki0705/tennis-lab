@@ -68,7 +68,7 @@ def fake_reviewer(p: ParentEnv) -> tuple[Path, Path]:
 
 
 def request(
-    p: ParentEnv, numbers: list[int], fake: Path, **extra: str
+    p: ParentEnv, numbers: list[int], fake: Path, *, parent: int | str = 1, **extra: str
 ) -> dict[str, Any]:
     result = p.cli(
         "review-request",
@@ -82,6 +82,7 @@ def request(
         "--agent-exec",
         str(fake),
         "--wait",
+        parent=str(parent),
         extra=extra,
     )
     return cast(dict[str, Any], json.loads(result.stdout))
@@ -408,6 +409,13 @@ def test_public_major_continue_and_history_display(parent_env: ParentEnv) -> Non
     assert f"対象 PR #{numbers[0]}。参照 PR #999。" in comment
     assert p.comments(999) == []
     assert not any(c[:2] == ["pr", "merge"] for c in p.calls())
+    note = p.note("保存済みのレビューと指摘を引き継ぐ。")
+    p.cli("handoff", "--note-file", note)
+    p.env["CLAUDE_CODE_SESSION_ID"] = "fixture-review-successor"
+    p.cli("handoff", "--accept", "--note-file", note)
+    assert json.loads(p.cli("status").stdout)["progression_notifications"] == [
+        {**major, "generation": major["generation"] + 1}
+    ]
     Path(p.env["REVIEW_AGENT_OUTPUT"]).write_text(
         json.dumps({"verdict": "approve", "summary": "修正確認済み", "major": []})
     )

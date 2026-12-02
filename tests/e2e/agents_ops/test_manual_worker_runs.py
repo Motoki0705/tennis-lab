@@ -120,7 +120,12 @@ def update(p: ParentEnv, **values: Any) -> None:
 
 
 def manual(
-    p: ParentEnv, *args: str, ok: bool = True, runner: Path | None = None, **extra: str
+    p: ParentEnv,
+    *args: str,
+    ok: bool = True,
+    runner: Path | None = None,
+    parent: int | str = 1,
+    **extra: str,
 ) -> subprocess.CompletedProcess[str]:
     if runner is None:
         runner = p.root / "fake-runner"
@@ -138,13 +143,14 @@ def manual(
             "--repo",
             "o/r",
             "--parent",
-            "1",
+            str(parent),
             *args,
         ],
         cwd=p.repo,
         env={
             **p.env,
             "MANUAL_STATE_DIR": str(state_dir(p)),
+            "MANUAL_PARENT_KEY": f"o/r#{parent}",
             "MANUAL_RUNNER_CALLS": str(p.root / "runner-calls.jsonl"),
             "MANUAL_RUNNER_PROMPTS": str(p.root / "runner-prompts.jsonl"),
             **extra,

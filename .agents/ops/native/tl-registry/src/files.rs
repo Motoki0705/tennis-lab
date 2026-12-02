@@ -344,13 +344,20 @@ impl Files {
     }
 
     pub fn remove_journal(&self) -> Result<()> {
-        let root = self
-            .root
-            .as_ref()
-            .ok_or_else(|| Error::protocol("missing journal directory"))?;
-        fs::unlinkat(root, JOURNAL, AtFlags::empty())
-            .and_then(|()| fs::fsync(root))
-            .map_err(|err| io_error(JOURNAL, "write_failed", err))
+        self.remove(JOURNAL)?;
+        let (root, _) = self
+            .directory(JOURNAL)
+            .expect("journal directory is pinned");
+        fs::fsync(root).map_err(|err| io_error(JOURNAL, "write_failed", err))
+    }
+
+    pub fn remove(&self, path: &str) -> Result<()> {
+        self.stat(path)?;
+        let (dir, prefix) = self
+            .directory(path)
+            .ok_or_else(|| Error::protocol("missing pinned registry directory"))?;
+        fs::unlinkat(dir, &path[prefix.len()..], AtFlags::empty())
+            .map_err(|err| io_error(path, "write_failed", err))
     }
 }
 
