@@ -6,6 +6,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import cast
 
+import numpy as np
+
 from src.tennis_scene.analytics.player_observations.candidates import (
     build_observations_from_windows,
 )
@@ -36,6 +38,26 @@ class PlayerWindows:
     fixed_document_sha256: str
 
 
+def _copy_window_arrays(window: FrozenWindow) -> FrozenWindow:
+    scene = window.scene
+    ids = scene.players.track_ids
+    # The pose reader already materializes the combined landmarks and validity.
+    # Copy the remaining file-backed columns before retaining this window.
+    return replace(
+        window,
+        scene=replace(
+            scene,
+            ball=np.array(scene.ball, copy=True),
+            ball_valid=np.array(scene.ball_valid, copy=True),
+            players=replace(
+                scene.players,
+                track_ids=None if ids is None else np.array(ids, copy=True),
+            ),
+        ),
+        placed=None if window.placed is None else np.array(window.placed, copy=True),
+    )
+
+
 def load_player_windows(
     meiji: Path, fixed_players: Path, original: MeijiObservations
 ) -> PlayerWindows:
@@ -49,7 +71,7 @@ def load_player_windows(
     opening_a_end = fixed["settings"]["opening_a_end"]
     if type(opening_a_end) is not int or opening_a_end not in (-1, 1):
         raise ValueError("C16 opening label convention must identify a court end")
-    windows = tuple(inputs.windows(identity))
+    windows = tuple(_copy_window_arrays(window) for window in inputs.windows(identity))
     return PlayerWindows(
         identity, windows, cast(CourtEnd, opening_a_end), digest_json(fixed)
     )

@@ -5,6 +5,8 @@ from pathlib import Path
 from runpy import run_path
 from subprocess import run
 from sys import executable
+from types import SimpleNamespace
+from weakref import ReferenceType, ref
 
 import numpy as np
 import pytest
@@ -13,8 +15,14 @@ from numpy.typing import NDArray
 from src.tennis_scene.analytics.comparison.contact_alignment import AlignedContact
 from src.tennis_scene.analytics.events import StreamEvent
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.hitter import HitterScene
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event
+from src.tennis_scene.analytics.player_observations.inputs import (
+    FrozenInputs,
+    FrozenWindow,
+)
 from src.tennis_scene.analytics.point_outcome.inputs import ObservationClip
+from src.tennis_scene.ball_events.observations import PlayerEvidence
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.utils.paths import PROJECT_ROOT
 
@@ -181,3 +189,90 @@ held_out.read_bytes()
         "PermissionError: Scoring reference opened in an isolated job: test-reference.json"
         in result.stderr
     )
+
+
+def test_cached_player_windows_release_their_source_mappings(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    bundle = PROJECT_ROOT / "knowledge/runs/run-i3449-sequence-error-propagation"
+    load_windows = run_path(str(bundle / "player_inputs.py"))["load_player_windows"]
+    matching = tmp_path / "match-default.json"
+    pinned = {
+        "input_sha256": {"auto_binding": "a" * 64},
+        "settings": {"opening_a_end": -1},
+    }
+    monkeypatch.setitem(
+        load_windows.__globals__,
+        "read_pinned_json",
+        lambda path, _: pinned if path == matching else {},
+    )
+    monkeypatch.setattr(FrozenInputs, "identity", lambda *_args, **_kw: object())
+    info = ClipManifest(
+        tmp_path,
+        "meiji",
+        "video_000/clip_000",
+        "video_000",
+        "clip_000",
+        30.0,
+        2,
+        640,
+        360,
+        (),
+        (),
+        (),
+    )
+    clip = V4Clip(info, "train", 0.0, 2 / 30, (), np.ones(2, dtype=np.bool_), {})
+    expected: dict[str, NDArray] = {
+        "ball": np.array([[1, 2, 3], [5, 7, 11]], dtype=np.float32),
+        "visible": np.array([True, False]),
+        "ids": np.array([17, 34], dtype=np.int32),
+        "placed": np.array([[True, False], [False, True]]),
+    }
+    for name, values in expected.items():
+        np.save(tmp_path / f"{name}.npy", values)
+    mappings: list[ReferenceType] = []
+    retained_during_load: list[int] = []
+
+    def windows(*_args):
+        for _ in range(12):
+            retained_during_load.append(
+                sum(mapping() is not None for mapping in mappings)
+            )
+            arrays = {
+                name: np.load(
+                    tmp_path / f"{name}.npy", mmap_mode="r", allow_pickle=False
+                )
+                for name in expected
+            }
+            mappings.extend(ref(values) for values in arrays.values())
+            yield FrozenWindow(
+                clip,
+                HitterScene(
+                    arrays["ball"],
+                    arrays["visible"],
+                    PlayerEvidence(
+                        np.zeros((2, 2, 3, 3), dtype=np.float32),
+                        np.ones((2, 2, 3), dtype=np.bool_),
+                        arrays["ids"],
+                    ),
+                    30.0,
+                ),
+                [],
+                arrays["placed"],
+                {},
+            )
+
+    monkeypatch.setattr(FrozenInputs, "windows", windows)
+    loaded = load_windows(tmp_path, matching, SimpleNamespace(release=None))
+    assert len(loaded.windows) == 12
+    assert max(retained_during_load) <= len(expected)
+    assert all(mapping() is None for mapping in mappings)
+    for item in loaded.windows:
+        for name, array in (
+            ("ball", item.scene.ball),
+            ("visible", item.scene.ball_valid),
+            ("ids", item.scene.players.track_ids),
+            ("placed", item.placed),
+        ):
+            assert array.dtype == expected[name].dtype
+            np.testing.assert_array_equal(array, expected[name])
