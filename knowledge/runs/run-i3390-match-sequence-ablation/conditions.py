@@ -95,7 +95,7 @@ def player_filename(condition: Condition) -> str:
 
 
 def prepare_players(dataset: Path, output: Path) -> dict[str, str]:
-    root = dataset / "benchmarks" / "multiview-v6"
+    root = (dataset / "benchmarks" / "multiview-v6").resolve(strict=True)
     frozen = FrozenInputs(
         root,
         read_pinned_json(root / "manifest.json", V6_MANIFEST),

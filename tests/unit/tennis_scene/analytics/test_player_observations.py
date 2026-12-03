@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import replace
 from importlib import import_module
 from pathlib import Path
@@ -231,7 +232,10 @@ def test_roster_only_keeps_pair_ends_without_contact_votes(
         assert attempt["return_event_id"] is None
 
 
-def test_coarse_annotations_drop_let_roles_before_point_and_player_projection() -> None:
+def test_coarse_annotations_drop_let_roles_before_point_and_player_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
     conditions = import_module(
         "knowledge.runs.run-i3390-match-sequence-ablation.conditions"
     )

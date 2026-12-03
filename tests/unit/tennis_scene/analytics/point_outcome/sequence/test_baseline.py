@@ -3,6 +3,7 @@ from __future__ import annotations
 import builtins
 import io
 import json
+import sys
 from argparse import Namespace
 from dataclasses import asdict, replace
 from importlib import import_module
@@ -466,6 +467,7 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     monkeypatch: pytest.MonkeyPatch,
     runner: str,
 ) -> None:
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
     source = PROJECT_ROOT / "knowledge/runs/run-i3353-match-sequence/compare.py"
     if runner == "c18":
         # A file import can cache bytecode next to the script.
@@ -674,6 +676,7 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
 )
 def test_diagnostic_connects_legal_moves_across_only_the_selected_field(
     constraint: RelaxedConstraint,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     first = _clip(0, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
     gap = _clip(1, (), {0: ORIGIN})
@@ -730,6 +733,7 @@ def test_diagnostic_connects_legal_moves_across_only_the_selected_field(
                 found.append(arc)
     assert found
     assert graph.relaxed_constraint == constraint
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
     report = import_module("knowledge.runs.run-i3390-match-sequence-ablation.report")
     joins = report.diagnostic_connections(graph, support, match, {last.clip_id})
     assert any(
