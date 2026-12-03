@@ -326,12 +326,29 @@ def coordination_receipts(work: Path) -> dict[str, Any]:
 def _check_budget(
     work: Path, reservation: Mapping[str, int] | None = None, *, invocations: int = 0
 ) -> None:
-    used = cost_receipts(work)["token_totals"]
-    reserved = {key: 0 for key in _LIMITS}
+    check_token_budget(
+        work / "budget-status.json",
+        _LIMITS,
+        cost_receipts(work)["token_totals"],
+        reservation,
+        invocations=invocations,
+    )
+
+
+def check_token_budget(
+    status_path: Path,
+    limits: Mapping[str, int],
+    used: Mapping[str, int | None],
+    reservation: Mapping[str, int] | None,
+    *,
+    invocations: int = 0,
+) -> None:
+    """Reserve an entire wave before launch and check actual usage afterwards."""
+    reserved = {key: 0 for key in limits}
     if invocations:
         if (
             reservation is None
-            or set(reservation) != set(_LIMITS)
+            or set(reservation) != set(limits)
             or any(
                 type(value) is not int or value <= 0 for value in reservation.values()
             )
@@ -341,14 +358,15 @@ def _check_budget(
             )
         reserved = {key: value * invocations for key, value in reservation.items()}
     reached = any(
-        used[key] is None or used[key] >= limit or used[key] + reserved[key] > limit
-        for key, limit in _LIMITS.items()
+        value is None or value >= limit or value + reserved[key] > limit
+        for key, limit in limits.items()
+        for value in (used[key],)
     )
     write_json_atomic(
-        work / "budget-status.json",
+        status_path,
         {
             "status": "limit_reached" if reached else "within_limits",
-            "limits": _LIMITS,
+            "limits": limits,
             "observed": used,
             "reservation": reserved,
         },

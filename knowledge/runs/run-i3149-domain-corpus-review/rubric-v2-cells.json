@@ -1,0 +1,517 @@
+{
+  "baseline_release": "curated-3146-v2-r1",
+  "baseline_measurement_sha256": "3fb782fb659a9b37088e82544c1f3bb1b7022ce65cfa9654428dc340f7708da2",
+  "collection_audit_sha256": "ed5bc2e807f17c69e1fb88d3b540ba4a12444064c4d1a6262b04237b4595c535",
+  "cells": [
+    {
+      "sport": "soft_tennis",
+      "cell": "serve_overhead",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 2,
+        "N": 2
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "serve_underhand",
+      "required_sources": 1,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 2,
+        "N": 2
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "groundstroke_forehand",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 2,
+        "N": 2
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "groundstroke_backhand",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 2,
+        "N": 2
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "volley_forehand",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 2,
+        "N": 2
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "volley_backhand",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 2,
+        "N": 2
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "volley_center",
+      "required_sources": 1,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 1,
+        "N": 1
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "smash",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 2,
+        "N": 2
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "service_let",
+      "required_sources": 1,
+      "official_scope_required": true,
+      "collection_status": "edition_unconfirmed",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 0,
+        "N": 0
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "net_in",
+      "required_sources": 2,
+      "official_scope_required": true,
+      "collection_status": "edition_unconfirmed",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 0,
+        "N": 0
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "net_fault",
+      "required_sources": 2,
+      "official_scope_required": true,
+      "collection_status": "edition_unconfirmed",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 0,
+        "N": 0
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "bounce",
+      "required_sources": 2,
+      "official_scope_required": true,
+      "collection_status": "edition_unconfirmed",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 0,
+        "N": 0
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "unknown",
+      "required_sources": 1,
+      "official_scope_required": false,
+      "collection_status": "insufficient",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 0,
+        "N": 0
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "rules_progress",
+      "required_sources": 2,
+      "official_scope_required": true,
+      "collection_status": "edition_unconfirmed",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 0,
+        "N": 0
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "terminology",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 4,
+        "N": 4
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "equipment_court",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 2,
+        "N": 2
+      }
+    },
+    {
+      "sport": "soft_tennis",
+      "cell": "tactics_context",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 2,
+        "N": 3
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "serve_overhead",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 2,
+        "N": 2
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "serve_underhand",
+      "required_sources": 1,
+      "official_scope_required": false,
+      "collection_status": "insufficient",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 0,
+        "N": 0
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "groundstroke_forehand",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 4,
+        "N": 4
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "groundstroke_backhand",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 4,
+        "N": 4
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "volley_forehand",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 2,
+        "N": 2
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "volley_backhand",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 2,
+        "N": 2
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "volley_center",
+      "required_sources": 1,
+      "official_scope_required": false,
+      "collection_status": "insufficient",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 0,
+        "N": 0
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "smash",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 2,
+        "N": 2
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "service_let",
+      "required_sources": 1,
+      "official_scope_required": true,
+      "collection_status": "insufficient",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 0,
+        "N": 0
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "net_in",
+      "required_sources": 2,
+      "official_scope_required": true,
+      "collection_status": "insufficient",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 0,
+        "N": 0
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "net_fault",
+      "required_sources": 2,
+      "official_scope_required": true,
+      "collection_status": "insufficient",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 0,
+        "N": 0
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "bounce",
+      "required_sources": 2,
+      "official_scope_required": true,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 1,
+        "N": 1
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "unknown",
+      "required_sources": 1,
+      "official_scope_required": false,
+      "collection_status": "insufficient",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 0,
+        "N": 0
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "rules_progress",
+      "required_sources": 2,
+      "official_scope_required": true,
+      "collection_status": "insufficient",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 0,
+        "N": 0
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "terminology",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 4,
+        "N": 4
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "equipment_court",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": false,
+        "N": false
+      },
+      "linked_original_count": {
+        "M": 0,
+        "N": 0
+      }
+    },
+    {
+      "sport": "tennis",
+      "cell": "tactics_context",
+      "required_sources": 2,
+      "official_scope_required": false,
+      "collection_status": "met",
+      "source_floor_met": {
+        "M": true,
+        "N": true
+      },
+      "linked_original_count": {
+        "M": 2,
+        "N": 2
+      }
+    }
+  ]
+}

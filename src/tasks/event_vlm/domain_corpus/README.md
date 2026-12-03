@@ -80,6 +80,36 @@ releaseは自然文の抜粋と合成の各文を引用節に結び、審査が 
 
 `curate_domain_corpus` のreleaseは初版のN/Mを再現する経路で、行は `TrainingRowV1`、混合manifestは `domain_corpus.mixture.v1`。N版は原文由来のみ。M版はN版の全原資料グループを維持し、Qwen3.5-4B本文tokenで自然文80%・合成20%になる章節のうち、本文tokenが最大の組を選ぶ。shardのSHA-256、採用行・文の出典と保持した条件・例外のID、4 tokenizerの本文token数と知識密度をmanifestに記録する。採択前に必要条件・例外の台帳を `curation/retention-ledger.json` に固定する。台帳とshardのSHA-256を照合し、保存したmanifestから保持率を再計算できる。台帳が出典全体を網羅するかは #3149 で標本検査する。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
 
+## 独立レビュー
+
+`scripts.analysis.review_domain_corpus` に対象版と5つの manifest の SHA-256 を記した JSON を渡す。出力先は対象の非公開版にある `--round-dir` の下になる。保存済み shard の本文を固定 Qwen tokenizer で数え直し、知識密度、分類別の行数・出典群、必須セルへのリンク、重複候補、既存台帳の保持率を集計する。
+
+```bash
+review_input=(--version "$CORPUS_VERSION" --pins "$MANIFEST_PINS" --round-dir "$REVIEW_DIR")
+.venv/bin/python -m scripts.analysis.review_domain_corpus "${review_input[@]}" measure --hub-cache "$TENNIS_VLM_HUB_CACHE"
+.venv/bin/python -m scripts.analysis.review_domain_corpus "${review_input[@]}" sample --seed "$SAMPLE_SEED"
+```
+
+初回は採用本文から固定48件、固定枠に入らなかった候補と除外・保留の記録から追加24件を選ぶ。固定標本は出典 ID・locator・主張のハッシュ・採用された混合版を保持する。次版の `sample` に前回の `--fixed-from` と `--fixed-from-sha256` を与えると、同一箇所の候補を追跡する。曖昧な対応は未確認となる。複数候補の対応を確認した場合は `--successors` に旧ケース ID から新ケース ID への JSON を渡し、審査で元の主張と再照合する。
+
+`judge --stage pilot --sample-sha256 "$SAMPLE_SHA256"` で固定12件の2人分の評定と費用を先に得る。残りは `--stage remaining` で実行する。各審査セッションには対応する入力と rubric が渡る。追加起動の予約は最も大きかった試行レシートを基に計算する。
+
+`collect --snapshot "$SNAPSHOT" --sample-sha256 "$SAMPLE_SHA256"` は独立評定と台帳を `ballots-$SNAPSHOT.json` に固定する。一次資料を参照して各ケースの判定と理由を記した JSON を作る。JSON は `ballots_sha256` と `decisions` を持つ。各 decision は `vote`、`reason`、`eligibility`、出典の条件・例外ごとの `ledger_checks` を持つ。台帳で確認できた場合は `status: present` と対応する `ids` を記し、該当項目がなければ `absent`、未確認なら `unverified` とする。`report` に同じ snapshot、標本・評定の各 SHA-256、`--adjudication-name` を渡すと、保存成果物に基づく統計と合わせて集計する。
+
+固定標本の正確性は、各版で存続する同じ主張のうち、根拠が支持し、必要条件・例外を保持したケースを数える。分母には欠落と未確認も含む。収集時に充足したセルと、採用本文の出典リンクが必要な原資料数に達したセルをそれぞれ示す。出典リンクによる集計は、本文にセルの定義・観測・対比が揃うかを確認するための上限として使う。
+
+### Rubric v2 での再採点と版比較
+
+`--rubric-lock` と `--rubric-lock-sha256` を `judge`、`collect`、`report`、`compare` の前に指定する。lockは判定文面、セル基準表、DESIGN.mdを固定する。判定役には同一の基準表と一次資料を渡す。v2の各判定には少数クラスへの寄与と、適用外・未確認の評点の理由を記録する。v2の `judge` には `--token-limits <総入力> <cache除外入力> <出力>` も渡す。固定の存続ケースが12件に満たない場合は追加標本から試行を補い、削除された固定ケースは正確性の分母に残る。
+
+同一版の再採点は、既存の `samples.json`、`case-packets.json`、`fixed-anchors.json`、`release-metrics.json` を同じ版の別の所有者専用ディレクトリに複製する。元の標本SHA-256で `judge`、`collect`、`report` を実行し、一次資料で裁定する。`compare --kind rubric --snapshot "$SNAPSHOT" --report-sha256 "$REPORT_SHA" --baseline-report "$V1_REPORT" --baseline-sha256 "$V1_REPORT_SHA"` で同一標本の判定と評点を比較する。
+
+改修版では対象のmanifestを固定し、`measure` と `sample --fixed-from "$BASELINE_SAMPLES" --fixed-from-sha256 "$BASELINE_SAMPLE_SHA" --seed "$REVISION_SEED"` を実行する。存続または変更した固定ケースを出典箇所と主張で照合し、改修後に別の24件を層化抽出する。rubric v2で採点・裁定し、`compare --kind revision` に旧版のv2レポートと両レポートのSHA-256を渡す。集計はrubric・固定標本・tokenizerの一致と追加標本の非重複を確認し、固定の正確性の変化、必須ゲートの回帰、重大欠陥、coverage、密度、冗長性、合成評点を記録する。個別裁定では新規標本に同じ種類の欠陥が残っていないかも確認する。
+
+`domain_corpus.training.v2` の版は `release-manifest.json` を含む6 manifestを固定する。`--root` には保存元、`--review-root` には保存元の外にあるレビュー専用ディレクトリを渡す。`verified_knowledge` と `synthetic` の `full_gate` を学習manifest・shard・来歴で照合する。各合成例の正例と対照ラベルを判定役に渡し、固定・新規標本と重なる例は同じ独立票を使って全数を集計する。複数親を持つ例は各親系列に数え、例としては1件に数える。
+
+現行DESIGN.mdの変更後に固定したrubricを再利用する場合は、以前のDESIGN.mdを `--rubric-design` に渡す。rubric v2の原本はコミット `d6984977ecc42b7d1461728f849c79f1c25a1a2b` の `src/tasks/event_vlm/domain_corpus/DESIGN.md` から取得できる。CLIでlock内のSHA-256と照合する。
+
 ## Codex実行の費用記録
 
 収集・整備・監査の各工程で、成功・失敗を含む[共通ランナーの `result.json`](../../../../.agents/ops/lib/README.md) を全件集める。`load_codex_run_cost(path)` で読み、`summarize_codex_cost(runs, verified_knowledge_ids)` のJSONを版の工程別メタデータに保存する。

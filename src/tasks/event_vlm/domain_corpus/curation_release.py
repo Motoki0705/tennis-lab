@@ -508,7 +508,11 @@ def apply_review(
 
 
 def _load_review_records(
-    work: Path, batch: str
+    work: Path,
+    batch: str,
+    *,
+    draft_reader: Callable[[Path], Draft] = read_draft,
+    review_reader: Callable[[Path], Review] = read_review,
 ) -> tuple[dict[str, Any], Draft, Review, dict[str, str]]:
     base = work / "runs" / validate_id(batch)
     packet = work / f"packet-{batch}.json"
@@ -550,8 +554,8 @@ def _load_review_records(
     }
     return (
         _load_packet(work, packet),
-        read_draft(author_root / "final.md"),
-        read_review(review_root / "final.md"),
+        draft_reader(author_root / "final.md"),
+        review_reader(review_root / "final.md"),
         evidence,
     )
 
