@@ -1,0 +1,7 @@
+#2707 の全件精度7条件と、12条件をまとめた速度計測1件を共有キューに登録しました。実行 HEAD は `6227a0b9a5e9028a3792fa9acfd458b8aa106893` です。
+
+- **精度**は各条件を `half` で登録し、TAQ-MOTR Mix と MeMOTR の標準 stride 1 を先頭に置きました。ホスト RAM は1件6 GiB、同時2件で最大12 GiBに制限します。 [実行手順とメモリ見積もり](https://github.com/Motoki0705/tennis-lab/blob/6227a0b9a5e9028a3792fa9acfd458b8aa106893/knowledge/runs/run-meiji-temporal-detr-detection/README.md)
+- **速度**は `all` の1ジョブで、既存の単フレーム対照8条件、時系列 PT16 の2条件、Co-DINO PT16 の2条件を順に測ります。Co-DINO は固定 commit からモデルごとに別プロセスで読み込みます。1080×1920の原画に対し、固定 adapter 内の実入力は1152×2048です。
+- 対象テスト43件成功・1件スキップ、再現手順テスト14件成功、pre-commit 通過。RAM 上限とキューのプロセスグループの維持は模擬実行で確認しました。
+
+PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203805332071338649_2026-12-02T06-57-47-928661350Z_84953_i2707-taq-pt16-stride1-accuracy.job","0-8203805331730106431_2026-12-02T06-57-48-269893568Z_85030_i2707-memotr-pt16-stride1-accuracy.job","0-8203805331405325910_2026-12-02T06-57-48-594674089Z_85109_i2707-taq-pt16-stride2-accuracy.job","0-8203805331068901943_2026-12-02T06-57-48-931098056Z_85181_i2707-memotr-pt16-stride2-accuracy.job","0-8203805330721202525_2026-12-02T06-57-49-278797474Z_85257_i2707-taq-pt16-qpn-minus1-accuracy.job","0-8203805330354387301_2026-12-02T06-57-49-645612698Z_85338_i2707-memotr-pt16-memory-0-accuracy.job","0-8203805329975217324_2026-12-02T06-57-50-024782675Z_85435_i2707-memotr-pt16-memory-0.04-accuracy.job","0-8203805329553673889_2026-12-02T06-57-50-446326110Z_73479_i2707-paired-pt16-speed.job"]}}

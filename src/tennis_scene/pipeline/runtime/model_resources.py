@@ -18,6 +18,7 @@ from src.submodules.models.rfdetr import person_detector as rfdetr
 from src.submodules.models.rtmpose import pose2d as rtmpose
 from src.submodules.people_model_assets import PEOPLE_MODEL_CHECKPOINTS
 from src.tasks.player_association.appearance.encoders import (
+    CLIP_REID_NORMALIZATION_VERSION,
     CLIP_REID_PROFILE,
     AppearanceEncoder,
     ClipReIDEncoder,
@@ -232,6 +233,8 @@ def appearance_model(name: str, checkpoint: Path, device: str,
         sources = dinov3_source_assets(repository)
     dtype = "float32"
     settings: dict[str, object] = {"profile": name, "input": "rgb_0_1", "embedding": "l2_normalized", "pose_prompt": False}
+    if name == CLIP_REID_PROFILE:
+        settings["normalization"] = CLIP_REID_NORMALIZATION_VERSION
     if name == CLIP_REID_PROFILE and clip is not None:
         if clip.batch_size != 64:
             settings["batch_size"] = clip.batch_size

@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -33,8 +34,15 @@ from worker_logs import service as worker_logs
 from worker_logs.ownership import publication_owner
 from worker_logs.sources import original as original_text
 from worker_logs.sources import read_original
+from worker_status.records import json_record
 
-from . import worker_followup, worker_notifications, worker_preflight, worker_slots
+from . import (
+    notification_owners,
+    worker_followup,
+    worker_notifications,
+    worker_preflight,
+    worker_slots,
+)
 from .execution import authorization, requirement_body
 from .github import GitHub
 from .launch import DEFAULT_LAUNCH_POLICY, active_reservations, launch_policy
@@ -48,6 +56,7 @@ from .policy import (
     object_value,
 )
 from .session import ParentSession
+from .session_records import dispatcher_owned
 from .snapshot import git, validate_worktree
 from .state import RegistryConflict, Store, unique_object
 from .worker_instruction import PreparedInstruction, prepare_instruction
@@ -173,11 +182,19 @@ def run_directory(store: Store, run: dict[str, Any]) -> Path:
     return resolved
 
 
+def run_directories(store: Store, task: dict[str, Any]) -> list[Path]:
+    return [
+        run_directory(store, run)
+        for run in worker_runs(task)
+        if run["delegation_id"] == task["delegation_id"]
+    ]
+
+
 def current_runs(session: ParentSession, task: dict[str, Any]) -> list[Path]:
-    runs = [r for r in worker_runs(task) if r["delegation_id"] == task["delegation_id"]]
-    if not runs:
+    directories = run_directories(session.store, task)
+    if not directories:
         raise ValueError("no recorded run for the current manual worker delegation")
-    return [run_directory(session.store, run) for run in runs]
+    return directories
 
 
 def latest_run(session: ParentSession, task: dict[str, Any]) -> Path:
@@ -255,6 +272,200 @@ def validate_run(task: dict[str, Any], directory: Path) -> dict[str, Any]:
         raise ValueError(
             "runner records unavailable or do not match the current delegation"
         ) from None
+
+
+def validate_result(record: dict[str, Any]) -> None:
+    """Check the runner's termination evidence independently of liveness."""
+    result = record.get("result")
+    reason, code = record.get("turn_end_reason"), record.get("exit_code")
+    if (
+        not SUMMARY_KEYS.issubset(record)
+        or type(record.get("schema_version")) is not int
+        or record["schema_version"] != 1
+        or not isinstance(record.get("run_id"), str)
+        or not re.fullmatch(r"[A-Za-z0-9._-]+", record["run_id"])
+        or result not in {"running", "completed", "failed"}
+        or record["task_success"] is not None
+        or type(record.get("cleanup_complete")) is not bool
+    ):
+        raise ValueError("invalid runner result evidence")
+    if result == "running":
+        if reason is not None or code is not None or record["cleanup_complete"]:
+            raise ValueError("invalid running evidence")
+    elif (
+        type(code) is not int
+        or not isinstance(reason, str)
+        or not re.fullmatch(r"[a-z_]+", reason)
+        or type(record.get("finished_at")) not in {int, float}
+        or not math.isfinite(record["finished_at"])
+        or (result == "completed" and (code != 0 or reason != "completed"))
+        or (result == "failed" and (code == 0 or reason == "completed"))
+    ):
+        raise ValueError("invalid runner termination evidence")
+
+
+def confirmed_result(
+    task: dict[str, Any], directory: Path, proof: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    result, _ = json_record(directory / "result.json")
+    validate_result(result)
+    if (
+        result["result"] == "running"
+        or not result["cleanup_complete"]
+        or result.get("run_dir") != str(directory)
+    ):
+        raise ValueError("runner termination or cleanup is unconfirmed")
+    settings = validate_run(task, directory)
+    runtime = Runtime(RUNNER)
+    observed = proof if proof is not None else runtime.inspect(directory)
+    if (
+        observed["record"] != result
+        or model_settings(task, result) != settings
+        or not runtime.ended(observed)
+    ):
+        raise ValueError("runner termination or cleanup is unconfirmed")
+    return result
+
+
+def refused_launch_turn(
+    store: Store,
+    task: dict[str, Any],
+    directories: list[Path],
+    result: dict[str, Any],
+) -> dict[str, Any]:
+    """Bind pre-start evidence to the reserved turn before releasing its slot."""
+    directory = directories[-1]
+    run = worker_runs(task)[-1]
+    turn = worker_preflight.state(task)["turns"][-1]
+    previous = directories[-2] if run["kind"] == "resume" else None
+    if (
+        run["delegation_id"] != task["delegation_id"]
+        or run_directory(store, run) != directory
+        or directory.parent
+        != store.directory.resolve() / "worker-runs" / task["delegation_id"]
+        or not re.fullmatch(r"[0-9a-f]{32}", directory.name)
+        or run["kind"] == "registered"
+        or turn.get("source") != str(directory)
+        or turn.get("cancelled")
+        or turn["snapshot"] != run.get("preflight")
+        or result["previous_run"] != (str(previous) if previous is not None else None)
+        or result["contract"].get("repair") is not None
+        or "repair" in turn
+        or result["prompt_sha256"] != turn["prompt_sha256"]
+    ):
+        raise ValueError("capacity refusal does not match the manual reservation")
+    return turn
+
+
+@dataclass(frozen=True)
+class FollowupRecovery:
+    followup: dict[str, Any]
+    notice: dict[str, Any] | None
+
+
+def recover_followup(
+    store: Store,
+    key: str,
+    row: dict[str, Any],
+    child: int,
+    worker: str,
+    *,
+    proof: dict[str, Any] | None = None,
+) -> FollowupRecovery | None:
+    """Settle an abandoned follow-up using the latest run's terminal evidence."""
+    try:
+        task = worker_slots.record(row, child, worker)
+        followup = worker_followup.current(task)
+        if (
+            row.get("dispatch") is not None
+            or dispatcher_owned(row)
+            or followup is None
+            or followup["state"] not in worker_followup.ACTIVE
+            or not worker_followup.inherited_owner(row, followup)
+        ):
+            return None
+        require_launcher_exited({"process": followup["process"]})
+        reserved_task(row, child, worker)
+        directories = run_directories(store, task)
+        if not directories or followup["run_dir"] != str(directories[-1]):
+            return None
+        directory = directories[-1]
+        result = confirmed_result(task, directory, proof)
+        capacity_reason = capacity_refusal(result)
+        previous_ended = None
+        turn = None
+        if result["turn_end_reason"] == "capacity_blocked":
+            if not capacity_reason or followup["state"] != "running":
+                return None
+            turn = refused_launch_turn(store, task, directories, result)
+            if len(directories) > 1:
+                confirmed_result(task, directories[-2])
+                previous_ended = {
+                    "delegation_id": task["delegation_id"],
+                    "evidence": "Common runner confirmed termination and cleanup.",
+                }
+    except (
+        OSError,
+        ValueError,
+        IndexError,
+        KeyError,
+        TypeError,
+        OverflowError,
+        subprocess.SubprocessError,
+    ):
+        return None
+
+    with store.operation(key), store.locked():
+        current = store.parents.get(key, {})
+        target = worker_slots.record(current, child, worker)
+        if (
+            notification_owners.assignment(current)
+            != notification_owners.assignment(row)
+            or current.get("dispatch") is not None
+            or dispatcher_owned(current)
+            or target != task
+            or not worker_followup.inherited_owner(current, followup)
+        ):
+            return None
+        try:
+            latest, _ = json_record(directory / "result.json")
+        except (ValueError, OverflowError):
+            return None
+        if latest != result:
+            return None
+        recovered = target["manual_followup"]
+        if turn is not None and capacity_reason is not None:
+            rollback_launch(
+                store,
+                target,
+                directory,
+                code=REFUSED,
+                stderr=capacity_reason.encode(),
+                reason="capacity_blocked",
+                evidence="Common runner confirmed the worker was not started.",
+                previous_ended=previous_ended,
+                capacity_reason=capacity_reason,
+            )
+            worker_logs.reject_unstarted(turn.get("log", {}).get("journal"), directory)
+        else:
+            if worker_runs(target)[-1]["kind"] == "replacement" and result.get(
+                "runtime", {}
+            ).get("session_id"):
+                worker_preflight.bind_runtime(
+                    target["preflight"], result, directory=directory
+                )
+            worker_followup.finish_orphan(recovered, directory, result["exit_code"])
+            target["worker_ended"] = {
+                "delegation_id": task["delegation_id"],
+                "evidence": "Common runner confirmed termination and cleanup.",
+            }
+            if target.get("manual_launcher", {}).get("directory") == str(directory):
+                target.pop("manual_launcher")
+        notice = worker_followup.terminal_notice(
+            current, recovered, child, worker, recovered=True
+        )
+        store.save()
+    return FollowupRecovery(recovered, notice)
 
 
 def append_run(
@@ -1148,10 +1359,6 @@ def rollback_launch(
     followup = worker_followup.current(task)
     if followup and followup["run_dir"] == str(directory):
         automatic = followup["id"] != directory.name
-        if "run_dirs" in followup:
-            followup["run_dirs"] = [
-                path for path in followup["run_dirs"] if path != str(directory)
-            ]
         previous = (
             run_directory(store, runs[-2])
             if automatic
@@ -1160,16 +1367,12 @@ def rollback_launch(
             else None
         )
         if capacity_reason:
-            worker_followup.defer_capacity(
-                followup, directory, previous, automatic=automatic
-            )
-        else:
-            followup.update(
-                state="needs_parent" if automatic else "error",
-                reason=reason
-                + (": " + stderr.decode(errors="replace") if automatic else ""),
-                run_dir=str(previous) if previous is not None else None,
-            )
+            reason = "capacity_blocked"
+        elif automatic:
+            reason += ": " + stderr.decode(errors="replace")
+        worker_followup.reject_reserved_launch(
+            followup, directory, previous, automatic=automatic, reason=reason
+        )
 
 
 def directory_absent(directory: Path) -> bool:
@@ -1703,7 +1906,9 @@ def run_worker(
             session.worker = worker
             current = current_task(session, child)
             if (
-                current["delegation_id"] != delegation
+                notification_owners.assignment(session.row)
+                != notification_owners.assignment(reserved_owner)
+                or current["delegation_id"] != delegation
                 or latest_run(session, current) != directory
             ):
                 raise ValueError("worker reservation changed during execution")
@@ -1800,7 +2005,14 @@ def inspect_manual(
                         if followup
                         else {}
                     ),
-                    **({"worker_result_id": identifier} if identifier else {}),
+                    **(
+                        {
+                            "worker_result_id": identifier,
+                            "worker_result_generation": session.row["generation"],
+                        }
+                        if identifier is not None
+                        else {}
+                    ),
                 }
         raise ValueError("worker result does not match a run of the current worker")
 
@@ -1823,6 +2035,7 @@ def inspect_manual(
         validate_run(task, directory)
     runtime = Runtime(RUNNER)
     proof = runtime.inspect(directory, stop=stop)
+    notice = None
     with session.store.locked() if stop else session.store.snapshot():
         task = current_task(session, child)
         observed_directory, result_fields = locate(task)
@@ -1835,14 +2048,17 @@ def inspect_manual(
         matching_contract(task, proof["record"])
         terminated = runtime.ended(proof)
         if stop and terminated:
-            worker_followup.stop(task)
+            stopped = worker_followup.stop(task, directory)
+            notice = worker_followup.terminal_notice(
+                session.row, stopped, child, session.worker
+            )
             task["worker_ended"] = {
                 "delegation_id": delegation,
                 "evidence": "Runner confirmed termination and cleanup.",
             }
             session.store.save()
             _, result_fields = locate(task)
-        return {
+        response = {
             "child": child,
             "worker": session.worker,
             "delegation_id": delegation,
@@ -1854,6 +2070,18 @@ def inspect_manual(
             if (directory / "final.md").is_file()
             else None,
         }
+    if notice is not None:
+        # Keep the caller's operation lock through the delivery receipt update.
+        # The original run-worker may still be recording the same termination.
+        worker_notifications.publish(
+            os.environ,
+            session.store,
+            session.gh.repo,
+            session.parent,
+            nonempty(session.session, "parent identity"),
+            notice,
+        )
+    return response
 
 
 def repair_receipt(

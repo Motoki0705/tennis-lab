@@ -56,6 +56,7 @@ from src.tennis_scene.pipeline.runtime.batching import (
     BatchAddress,
     BatchSource,
     BatchUnit,
+    DeferredBatch,
     SourceMemory,
 )
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
@@ -264,22 +265,20 @@ class PersonPoseFeaturesModule(InferenceComponent[PersonFeaturesInput, PersonPos
         if len(rows):
             if (detections.boxes_xyxy[:, 2:] <= detections.boxes_xyxy[:, :2]).any():
                 raise ValueError('Feature boxes must have positive area')
-            # Only boxes/indices and numeric outputs span the camera. The model's
-            # shared crop iterator retains one decoded image and one crop batch.
+            # Only boxes, indices and numeric outputs span the camera.
             indices: NDArray[np.int64] = np.repeat(np.arange(video.num_frames, dtype=np.int64), np.diff(detections.frame_offsets))
-            frames = iter_source_frames(video)
-            if self.people.pose == "rtmpose-x":
-                rtm: RTMPoseXPose2D = models.borrow("pose")
-                result = rtm.predict(RTMPoseBoxSequenceRequest(
-                    frames, torch.from_numpy(np.array(detections.boxes_xyxy, copy=True)), torch.from_numpy(indices)))
-            else:
-                model: ViTPosePose2D = models.borrow("pose")
-                result = model.predict(Pose2DFrameSequenceRequest(frames, pose_boxes(detections.boxes_xyxy, self.config),
-                                                                 torch.from_numpy(indices)))
-            # Inference stops at the last requested detection. Validate the rest of
-            # the camera too, including empty trailing frames, without retaining RGB.
-            for _ in frames:
-                pass
+            with closing(iter_source_frames(video)) as frames:
+                if self.people.pose == "rtmpose-x":
+                    rtm: RTMPoseXPose2D = models.borrow("pose")
+                    result = rtm.predict(RTMPoseBoxSequenceRequest(
+                        frames, torch.from_numpy(np.array(detections.boxes_xyxy, copy=True)), torch.from_numpy(indices)))
+                else:
+                    model: ViTPosePose2D = models.borrow("pose")
+                    result = model.predict(Pose2DFrameSequenceRequest(frames, pose_boxes(detections.boxes_xyxy, self.config),
+                                                                     torch.from_numpy(indices)))
+                # Validate empty trailing frames without retaining RGB.
+                for _ in frames:
+                    pass
             if result.keypoints.shape != poses.shape:
                 raise ValueError('Pose model changed the detection row axis')
             poses = result.keypoints.detach().cpu().numpy().astype(np.float32)
@@ -310,6 +309,9 @@ class PersonPoseFeaturesModule(InferenceComponent[PersonFeaturesInput, PersonPos
         flip = self.people.pose_runtime.flip_test
         heatmap_bytes = HALPE_JOINTS * (HEIGHT + WIDTH) * SIMCC_SPLIT * 4 if rtmpose else 17 * 64 * 48 * 4
         item_bytes = crop_bytes * (7 if flip else 4) + heatmap_bytes * (5 if flip else 2)
+        prefetch = not rtmpose and bool(len(rows))
+        if prefetch:
+            memory.reserve(item_bytes)
 
         def units() -> Generator[BatchUnit, None, None]:
             if not len(rows):
@@ -346,15 +348,25 @@ class PersonPoseFeaturesModule(InferenceComponent[PersonFeaturesInput, PersonPos
             return PersonPoseFeaturesOutput(video.camera_id, detections.frame_offsets, rows, poses, identity,
                                             document_digest(self.cache_identity()))
 
-        return BatchSource(units(), write, finish)
+        def submit(units: Sequence[BatchUnit]) -> DeferredBatch:
+            pose: ViTPosePose2D = models.borrow(self.batch_alias)
+            images, boxes = zip(*(unit.payload for unit in units), strict=True)
+            pending = pose.submit_crops(torch.cat(images), torch.cat(boxes))
+            return DeferredBatch(lambda: _pose_rows(pending.decode().keypoints, len(units)), pending.wait, pending.close)
+
+        return BatchSource(units(), write, finish, prefetch=prefetch, submit=None if rtmpose else submit)
 
     def infer_batch(self, units: Sequence[BatchUnit], models: ModelBorrower) -> Sequence[Any]:
         pose: ViTPosePose2D | RTMPoseXPose2D = models.borrow(self.batch_alias)
         images, boxes = zip(*(unit.payload for unit in units), strict=True)
-        result = pose.predict_crops(torch.cat(images), torch.cat(boxes)).keypoints.detach().cpu().numpy()
-        if result.shape != (len(units), 17, 3) or result.dtype != np.float32:
-            raise ValueError('Pose model changed the detection row contract')
-        return list(result)
+        return _pose_rows(pose.predict_crops(torch.cat(images), torch.cat(boxes)).keypoints, len(units))
+
+
+def _pose_rows(keypoints: torch.Tensor, count: int) -> Sequence[NDArray[np.float32]]:
+    result = keypoints.detach().cpu().numpy()
+    if result.shape != (count, 17, 3) or result.dtype != np.float32:
+        raise ValueError('Pose model changed the detection row contract')
+    return list(result)
 
 
 class PersonAppearanceFeaturesModule(InferenceComponent[PersonAppearanceFeaturesInput, PersonAppearanceFeaturesOutput]):

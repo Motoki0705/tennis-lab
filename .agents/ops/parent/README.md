@@ -101,13 +101,19 @@ registry lock と読み書きは同じディレクトリに固定し、名前が
 
 ## ワーカー終端通知
 
-手動親が起動した自動再開の系列が `done`、`needs_parent`、`runtime_failed`、`error` に達すると、終端の記録と同時に担当世代の通知を保存する。人間への確認が必要なワーカーは `needs_parent` で返す。通知には委任・系列・最後のrunを結び付け、系列とrunから作ったIDを使う。監視の起動拒否は呼出元が、受付後の異常終了は同じsystemd invocationの `ExecStopPost` が終端通知を記録する。
+手動親のワーカーが `done`、`needs_parent`、`runtime_failed`、`error` に達すると、終端の記録と同時に担当世代の通知を保存する。待機を宣言せず手動起動のターンで終了した場合も、自動再開系列の最後のターンで終了した場合も、委任・系列・最後のrunを結び付け、系列とrunから作ったIDで通知を一意にする。監視の起動拒否は呼出元が記録する。監視受付後の終了では、同じsystemd invocationの `ExecStopPost` と担当親のCLIが同じ回収判定を使う。
 
-呼び鈴とCLIで提示する通知は、親Issue・担当session・generationを照合する。呼び鈴の受理は `delivery.state: notified`、経路不明・受信拒否・結果不明はそれぞれ理由付きで残す。配信を確定できない通知も、受信先の次の親CLI応答に載る。agyでは受信hookにも載る。
+担当親の `status`・ワーカー照会や再開、受信経路の復帰時に、確定処理が中断したrunを照合する。終了・回収の両方を確認したrunは、終端と通知を同時に保存する。監視を失った待機宣言は `needs_parent`（`followup_controller_lost`）とし、job ID・観測・消費済みイベントを保ったまま担当親へ返す。共通runnerの記録で起動前の容量拒否を確認できた場合は、起動予約とその予約に対応するイベント消費を差し戻す。
+
+呼び鈴とCLIで提示する通知は、親Issue・担当session・generationを照合する。呼び鈴は試行を保存してから送り、受理すると `delivery.state: notified` を記録する。再配送は、送信前の記録または経路不在などの未送信の証拠がある未対応通知を対象にする。送信結果が不明の場合はCodexの既存の受理記録を照合し、CLIや受信hookで対応を待つ。受理と対応済みは別々に記録する。
 
 担当sessionの `status` は `worker_results.count` と `worker_results.pending` を返す。各結果には `id`、`child`、`worker`、`result`、`reason`、`finished_at`（Unix時刻）、`age_seconds`、`delivery` がある。
 
-`inspect-worker` と終端まで待った `wait-worker` は、取得したrunの `worker_result_id` を返してから対応済みを保存する。`run-worker --resume`・`--replace-session` は再開・置換したターンの完了時、`stop-worker` は終了確認時、`review-request` はレビュー対象登録時に、操作の根拠にしたrunの通知を対応済みにする。`ack-worker-result --id` でも個別に対応済みにできる。確認手順は [ワーカーの受入](../../skills/parent-session/references/workers.md#待つ追加する受け入れる) を参照する。
+`inspect-worker`、終端まで待った `wait-worker`、終了と回収を確認した `stop-worker` は、取得したrunの `worker_result_id` と照会時の `worker_result_generation` を返す。同じ担当世代を照合できれば対応済みを保存する。停止で `needs_parent` に達したrunの通知も保存・配送する。`run-worker --resume`・`--replace-session` は再開・置換したターンの完了時、`review-request` はレビュー対象登録時に、操作の根拠にしたrunの通知を対応済みにする。`ack-worker-result --id` でも個別に対応済みにできる。確認手順は [ワーカーの受入](../../skills/parent-session/references/workers.md#待つ追加する受け入れる) を参照する。
+
+## 自動再開の上限
+
+初回起動、`--resume`、`--replace-session` から始まる各系列で、自動再開は10回まで。`followup.auto_resumes` はその系列の自動再開回数を返す。消費済みの CI・queue・local イベントは委任の間保存し、手動起動で上限が回復しても再消費しない。起動前の拒否や取消が確定した自動再開では、その予約で追加したイベントを差し戻す。旧形式の記録では、次の手動起動までは保存済みの累積回数を判定と表示に使う。
 
 ## 引継ぎ時の運用通知
 
@@ -187,6 +193,7 @@ tl parent-local-jobs status "$job_id"
 
 - ホスト初期値は論理CPU数から2を引いた枠（最小1）と、物理RAMの3分の2をMiBに切り捨てた枠。12 vCPUならCPUは10枠。枠を調整する場合は、共有ディレクトリの `limits.json` に正整数の `cpu_slots` と `memory_mib` を置く。runtimeディレクトリが再作成されたときは設定を置き直す。
 - 直接の `pytest`、`python -m pytest`、ラッパーの呼出しはxdist worker数をCPU枠とし、1 workerあたり2048 MiBと制御プロセス用1024 MiBを見積もる。直列実行では1枠を使う。ラッパー既定は枠内の最大4 worker。`auto`・`logical` はxdist既定と `PYTEST_XDIST_AUTO_NUM_WORKERS` から求め、枠内に収める。計画済みのworker数は `-n` で実行引数に渡すため、detached jobが旧worktreeのラッパーを直接呼ぶ場合にも適用される。`--tx`・`--px` は理由を返して拒否する。
+- 直接の `python -m scripts.ci_metrics.prepush` は、内部で直列pytestを実行するため1枠・3072 MiBを見積もる。内部のラッパーは外側の予約を使う。
 - その他のコマンドは最大4枠と9216 MiBを初期見積もりに使う。`--cpu-slots` と `--memory-mib` で指定できる。パイプや複合コマンドを `--shell` で実行するときは、同時に動く子プロセスの合計ピークを見積もる。内側のpytestラッパーは外側の予約を使い、単独でその予約を超える要求を拒否する。枠は投入時の見積もりで、プロセスの実使用量は可変。
 - 枠待ち中も `start` はjob IDを返す。`status` は `state: waiting_resources`、要求量と `resources.wait_reasons` を表示する。状態は `running.json` に、待機理由は `output.log` にも記録し、`completion.json` に残す。枠より大きい要求は実行前に失敗し、理由をjob記録に残す。
 

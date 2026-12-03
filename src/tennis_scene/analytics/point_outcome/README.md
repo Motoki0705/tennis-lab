@@ -2,6 +2,25 @@
 
 This baseline takes the pinned Meiji multiview-v4 release, its clip-local court coordinates and the Clip Studio match settings. It emits a point outcome in court coordinates and an estimated score chain for each anchor policy. The evaluation joins these outputs to the confirmed Clip Studio ledger and, when supplied, to the separately frozen point outcome labels.
 
+## Match sequence benchmark with detailed annotations
+
+The offline `detailed_annotations` condition takes the Meiji V6 adopted contact labels, frame uncertainties, annotation coverage, ball trajectory and detached `match_default` player links. Inference reads the sparse annotation components and the scene assembly. The V6 scene export and its human identity metadata stay unopened. The S3 court pair assignments connect opening and terminal court sides to team candidates. The annotation adapter passes contact labels into the C3 state machine. The C4 score prefix uses the C12 match state, branches over unresolved winners, and stops when a missing or contradictory observation makes the scored point uncertain. Later observations can prune edges inside the accepted prefix.
+
+The service call requires coverage of the full annotated contact window. When the service call is unresolved, the first bounce and the receiving shot can document continued play. The point evidence retains those contact IDs and the reason that holds the serve result and the dependent winner and terminal cause.
+
+Run from the repository root. `--opening unknown` starts the match at 0–0 with both serving-team and court-end hypotheses. `--opening c2` applies the separate opening prior that A served from +Y. `--boundaries observed` searches for points within the supplied clips. `--boundaries oracle_clip` supplies one point per clip as a separate diagnostic.
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics.point_outcome.sequence \
+  --boundaries observed --opening unknown
+```
+
+To evaluate another estimator, pass a callable taking `MatchInput` and returning `MatchPrediction` to `evaluate_sequence`. Return one clip prediction per input clip, including empty clips, and retain candidate edges with their before and after states. The evaluator reads the reference callback after inference. A point matches the segment containing its reference opening frame, or its reference terminal frame when the opening is missing. Serve attempts are paired one to one across all segments in the clip, nearest first within 0.425 s, as in C3. The evaluator counts connected score paths and computes the same metrics for the full match and the original splits. The [V6 run record](../../../../knowledge/runs/run-meiji-v6-annotated-sequence/README.md) documents reference provenance and the results.
+
+### Joint match sequence comparison
+
+`sequence.joint.build_graph` combines the annotated observations and C16 player candidates in a sparse lattice of legal C12 states. `sequence.lattice.reachability` returns the minimum-rejection prefixes and the candidates connected across the match. `sequence.joint_evaluation.score_candidates` projects a clip and frame to candidate facts, score bounds and confirmation status. `weighted_paths` returns a best path and arc weights for the connected support. The Meiji evaluation uses the published clip sequence as a continuous match and treats unobserved points within reported observation gaps as hypotheses. See the fixed inputs, commands and adoption decision in the [comparison record](../../../../knowledge/runs/run-i3353-match-sequence/README.md).
+
 ## Inputs and rule evidence
 
 - `oracle_v4` feeds the adopted V4 contact types, time windows, court sides and statuses into S4 geometry. Out-of-point and excluded contacts bound the usable flight. A unique, gapless 3D rule contact within the annotation window can corroborate a probable contact. Measured shot and bounce candidates narrow the spatial check to their intersection with the annotation window and a one-frame guard. The output retains the original V4 event ID and time.

@@ -252,6 +252,8 @@ Use `metrics generate --mode gt|hybrid|auto` with the matching ingest scope. Eve
 - **Hybrid** requires `--input-policy` with all eight facts specified. Each clip uses one annotation stream. Selecting `point_rule` for the winner, terminal cause or serve attempts raises an input-policy error because those facts require a rule stream. To use annotations and confirmed scores with detached automatic IDs, run `ingest --mode hybrid` with the native SceneResult v5 release, `--projects`, `--auto-identity-dir` and `--identity-links-sha256`. Run `hitter` and `geometry` against that ingest, then pass the same detached sidecar options to `identity`. This creates its own match context, separate from the original GT run. A linked SceneResult v5 release already carrying `source=auto_link` also supports Hybrid generation after the normal annotation ingest and S3 derivation.
 - **Auto** ingests a label-free observation graph. It uses the selected rule or model event stream, the hitter rule, automatic IDs and geometric flight evidence. The state machine supplies `point_rule` winners, causes and serve attempts for rule streams. The score source is `auto_score` with anchor policy `P0`, and `outcome_gt` is null.
 
+The offline [detailed annotation sequence benchmark](point_outcome/README.md#match-sequence-benchmark-with-detailed-annotations) uses its own input condition and evaluation entry point.
+
 Save this JSON as the Hybrid policy for the current producers.
 
 ```json

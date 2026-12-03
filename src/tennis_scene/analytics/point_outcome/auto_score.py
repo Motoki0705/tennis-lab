@@ -13,6 +13,7 @@ from src.tennis_scene.analytics.point_outcome.score_candidates import (
     MAX_SCORE_CANDIDATES,
     CandidateStep,
     ObservationPolicy,
+    ScoreTransition,
     reconstruct_score_candidates,
 )
 from src.tennis_scene.analytics.point_outcome.scoring import (
@@ -86,7 +87,7 @@ _SCORE_STOP_BY_POINT_HOLD: dict[str | None, bool] = {
 }
 
 # These holds can make the first detected serve disagree with the actual point's server.
-_UNRELIABLE_SERVICE_HOLDS = frozenset({
+UNRELIABLE_SERVICE_HOLDS = frozenset({
     "ambiguous_event_order",
     "legal_serve_followed_by_serve",
     "multiple_points_or_server_conflict",
@@ -94,6 +95,13 @@ _UNRELIABLE_SERVICE_HOLDS = frozenset({
     "serve_restart_unknown_contact",
     "serve_restart_unresolved",
 })
+
+
+def stops_on_point_hold(hold: str | None) -> bool:
+    try:
+        return _SCORE_STOP_BY_POINT_HOLD[hold]
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"Unknown rule point hold reason {hold!r}") from exc
 
 
 def score_configuration(rules: Row, first_server: Side, *, legacy: bool = False) -> dict[str, Any]:
@@ -194,9 +202,9 @@ def _candidate_input(
     evidence = point["evidence_json"]
     hold = evidence.get("hold_reason")
     try:
-        stop = _SCORE_STOP_BY_POINT_HOLD[hold]
-    except (KeyError, TypeError) as exc:
-        raise ValueError(f"{key}: Unknown rule point hold reason {hold!r}") from exc
+        stop = stops_on_point_hold(hold)
+    except ValueError as exc:
+        raise ValueError(f"{key}: {exc}") from exc
     observations = {"point_inference_hold": hold}
     if stop and not oracle:
         return ScoreInput(key, hold_reason=hold), observations
@@ -211,7 +219,7 @@ def _candidate_input(
     service_hold = None
     if binding["server_team_missing_reason"] == "court_side_team_conflict":
         service_hold = "court_side_team_conflict"
-    elif hold in _UNRELIABLE_SERVICE_HOLDS:
+    elif hold in UNRELIABLE_SERVICE_HOLDS:
         service_hold = hold
     if service_hold is not None:
         observations["service_observation_hold"] = service_hold
@@ -238,7 +246,7 @@ def _candidate_input(
 
 @dataclass(frozen=True)
 class CandidateScoreState:
-    step: CandidateStep
+    step: CandidateStep[ScoreTransition]
     observations: dict[str, Any]
 
 
@@ -283,6 +291,9 @@ def reconstruct_auto_ledger(
     timeline: list[ScoreInput] = []
     locations: list[tuple[int, int | None]] = []
     observations: list[dict[str, Any]] = []
+    score_gap = summary.get("score_gap_before_clip")
+    if score_gap is not None and not any(clip["clip_id"] == score_gap for clip in clips):
+        raise ValueError("Score gap does not precede a retained clip")
     for clip in sorted(
         clips, key=lambda clip: (clip["global_start_sec"], clip["global_end_sec"], clip["clip_id"])
     ):
@@ -292,17 +303,26 @@ def reconstruct_auto_ledger(
             raise ValueError(f"{clip['clip_id']}: Point boundaries disagree with the Auto ingest")
         if inference["points"] != len(local):
             raise ValueError(f"{clip['clip_id']}: saved point count differs from inference")
+        gap_before = clip["clip_id"] == score_gap
         if not local:
             locations.append((clip["id"], None))
             observations.append({})
             timeline.append(
                 ScoreInput(
                     clip["clip_id"], status="point_missing",
-                    hold_reason=inference["missing_reason"],
+                    hold_reason="excluded_split_gap" if gap_before else inference["missing_reason"],
                 )
             )
-        for point in local:
+        for index, point in enumerate(local):
             locations.append((clip["id"], point["id"]))
+            if gap_before and index == 0:
+                timeline.append(ScoreInput(
+                    point["match_point_key"] or clip["clip_id"],
+                    status="point_missing",
+                    hold_reason="excluded_split_gap",
+                ))
+                observations.append({})
+                continue
             if legacy:
                 item = _point_input(clip, point, initial_a_side, opening=not timeline)
             else:

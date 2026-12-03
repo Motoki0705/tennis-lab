@@ -37,6 +37,7 @@ from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.capacity_admission import REAL_RUNNER
 from tests.support.d_capacity import GIB, set_available
+from tests.support.time_limit import time_limit
 from tests.unit.agents_ops.test_repair_turn import report as repair_report
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -106,7 +107,7 @@ def message(connection: socket.socket) -> bytes:
         return reader.readline()
 
 
-@pytest.mark.parametrize("mode", ["initial", "resume", "repair"])
+@pytest.mark.parametrize("mode", ["initial", "resume", "repair", "initial-interrupted"])
 def test_manual_worker_retries_same_delegation_after_runner_refusal(
     reserved: ParentEnv, fake_d_drive: Path, mode: str
 ) -> None:
@@ -124,7 +125,8 @@ def test_manual_worker_retries_same_delegation_after_runner_refusal(
     )
     args: tuple[str, ...] = ("run-worker", "--child", "10", "--prompt-file", p.note())
     delegation = task(p)["delegation_id"]
-    resume = mode != "initial"
+    interrupted = mode == "initial-interrupted"
+    resume = mode in {"resume", "repair"}
     if resume:
         manual(p, *args, runner=REAL_RUNNER)
         previous = latest(p)
@@ -148,9 +150,9 @@ def test_manual_worker_retries_same_delegation_after_runner_refusal(
     previous_ended = task(p).get("worker_ended")
 
     set_available(fake_d_drive, 20 * GIB - 1)
-    rejected = manual(p, *args, runner=REAL_RUNNER, ok=False)
-    assert rejected.returncode == 75, rejected.stderr
-    observed = json.loads(rejected.stdout)
+    fault = {"MANUAL_TEST_INTERRUPT": "runner-result"} if interrupted else {}
+    rejected = manual(p, *args, runner=REAL_RUNNER, ok=False, **fault)
+    assert rejected.returncode == (89 if interrupted else 75), rejected.stderr
     refused_path = next(
         path
         for path in (state_dir(p) / "worker-runs" / delegation).glob("*/result.json")
@@ -159,10 +161,27 @@ def test_manual_worker_retries_same_delegation_after_runner_refusal(
     refused = json.loads(refused_path.read_text())
     assert refused["turn_end_reason"] == "capacity_blocked"
     assert refused["agent_spawned"] is False
+    if interrupted:
+        assert task(p)["manual_followup"]["state"] == "running"
+        waited = manual(p, "wait-worker", "--child", "10", runner=REAL_RUNNER, ok=False)
+        assert waited.returncode == 2
+        response = json.loads(waited.stdout)
+        assert response["wait_state"] == "launch_rejected"
+        assert response["runner_summary"]["exit_code"] == 75
+        for _ in range(2):
+            manual(p, "status", runner=REAL_RUNNER)
+            assert task(p)["worker_runs"] == previous_runs
+            (failure,) = task(p)["launch_failures"]
+            assert failure["runtime_dir"] == str(refused_path.parent)
+            assert task(p)["preflight"]["turns"][-1]["cancelled"]
+        assert task(p)["manual_followup"]["run_dir"] is None
+        assert task(p)["manual_followup"]["state"] == "needs_parent"
+    else:
+        observed = json.loads(rejected.stdout)
+        assert observed["next_action"] == "retry_same_operation"
+        assert observed["log_publication"]["stage"] == "not_started"
     assert task(p)["worker_runs"] == previous_runs
     assert task(p).get("worker_ended") == previous_ended
-    assert observed["next_action"] == "retry_same_operation"
-    assert observed["log_publication"]["stage"] == "not_started"
     if previous is not None:
         assert (previous / "session.json").read_bytes() == session
         waited = manual(
@@ -389,6 +408,51 @@ def test_already_ended_returns_without_wait_or_state_writes(
     assert p.calls() == gh_calls
 
 
+def test_wait_reports_when_the_current_run_finishes_without_a_successor(
+    reserved: ParentEnv,
+) -> None:
+    with running(reserved) as worker:
+        anchor = latest(reserved)
+        waiter = subprocess.Popen(
+            command(
+                worker.runner,
+                "wait-worker",
+                "--child",
+                "10",
+                "--after-run",
+                str(anchor),
+                "--timeout",
+                "120",
+            ),
+            cwd=reserved.repo,
+            env=worker.env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        try:
+            assert waiter.stderr is not None
+            with time_limit(5):
+                before = json.loads(waiter.stderr.readline())["wait_target"]
+            assert before["anchor_state"] == "running_recorded"
+            assert before["state"] == "successor_unregistered"
+            worker.connection.sendall(b"F")
+            _, stderr = worker.process.communicate(timeout=10)
+            assert worker.process.returncode == 0, stderr
+            with time_limit(5):
+                after = json.loads(waiter.stderr.readline())["wait_target"]
+            assert after["anchor_state"] == "termination_recorded"
+            assert after["state"] == "successor_unregistered"
+            assert after["after_run"] == str(anchor)
+            assert "Omit --after-run" in after["hint"]
+            current = worker.wait("--timeout", "2")
+            assert current.returncode == 0, current.stderr
+            assert json.loads(current.stdout)["run_dir"] == str(anchor)
+        finally:
+            waiter.terminate()
+            waiter.communicate(timeout=5)
+
+
 def test_no_current_run_requires_explicit_wait_for_first_run(
     reserved: ParentEnv,
 ) -> None:
@@ -469,6 +533,13 @@ def test_wait_after_run_starts_before_new_run_is_recorded(
             pending = stack.enter_context(connected(pending_server))
             assert message(pending) == b"pending\n"
             assert waiter.poll() is None
+            assert waiter.stderr is not None
+            with time_limit(5):
+                initial = json.loads(waiter.stderr.readline())["wait_target"]
+            assert initial["state"] == "successor_unregistered"
+            assert initial["after_run"] == after_run
+            if mode == "resume":
+                assert initial["anchor_state"] == "termination_recorded"
 
         with running(p, mode, before_record=start_waiter) as worker:
             directory = latest(p)

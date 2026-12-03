@@ -26,6 +26,9 @@ from src.utils.tennis_scoring import ScoreCount, advance_point, match_over
 
 TIME_TOLERANCE_SEC = 1e-9
 POINT_KEY = "point"
+MEIJI_PROJECTS_SHA256 = (
+    "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0"
+)
 
 
 @dataclass(frozen=True)

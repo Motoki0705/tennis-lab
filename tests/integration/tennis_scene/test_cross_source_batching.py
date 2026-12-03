@@ -14,7 +14,8 @@ import numpy as np
 import pytest
 import torch
 
-from src.submodules.models import PersonDetectionRequest, PersonDetectionResult
+from src.submodules.models import PersonDetectionResult
+from src.submodules.models.dino.person_detector import DinoPreparedFrame
 from src.tasks.ball_detection.inference.x3d_dpt import X3DDPTPredictor
 from src.tasks.ball_detection.model_io.contracts import (
     BallCandidateConfig,
@@ -130,9 +131,8 @@ def test_dino_batches_only_compatible_sources_and_preserves_every_frame(
     batches: list[list[int]] = []
 
     class Detector:
-        def predict_batch(self, requests: Sequence[PersonDetectionRequest], *, batch_size: int) -> list[PersonDetectionResult]:
-            assert len(requests) == batch_size
-            codes = [int(item.frame_bgr[0, 0, 0]) for item in requests]
+        def predict_prepared_batch(self, frames: Sequence[DinoPreparedFrame]) -> list[PersonDetectionResult]:
+            codes = [round((float(item.pixels[0, 0, 0]) * .229 + .485) * 255) for item in frames]
             batches.append(codes)
             return [PersonDetectionResult(
                 np.array([[code, code + 1, code + 2, code + 3]], np.float32) if code else np.empty((0, 4), np.float32),
@@ -142,7 +142,9 @@ def test_dino_batches_only_compatible_sources_and_preserves_every_frame(
         def model_specs(self) -> dict[str, ModelSpec[Detector]]:
             return {"detector": ModelSpec("dino", {}, "fake", "cpu", "float32", {}, Detector)}
 
-    component = Component(make_people_config(tmp_path))
+    people = make_people_config(tmp_path)
+    runtime = replace(people.runtime, dino_detector=replace(people.runtime.dino_detector, short_side=8, max_long_side=16))
+    component = Component(replace(people, runtime=runtime))
     settings = {"models": model_identities(component.model_specs(), lambda path: {})}
 
     errors: list[tuple[str, Exception]] = []
@@ -215,7 +217,7 @@ def test_dino_batches_only_compatible_sources_and_preserves_every_frame(
         batches.append([])
         raise torch.OutOfMemoryError("fake CUDA OOM")
 
-    monkeypatch.setattr(Detector, "predict_batch", oom)
+    monkeypatch.setattr(Detector, "predict_prepared_batch", oom)
     batches.clear()
     with pytest.raises(torch.OutOfMemoryError, match="fake CUDA OOM"):
         run(3, isolate=True)
@@ -404,9 +406,10 @@ def test_pose_and_clip_keep_sparse_rows_and_invalid_crop_masks(
     clip_batches: list[int] = []
 
     class Pose:
-        def predict_crops(self, pixels: torch.Tensor, boxes: torch.Tensor) -> Any:
+        def submit_crops(self, pixels: torch.Tensor, boxes: torch.Tensor) -> Any:
             pose_batches.append(len(pixels))
-            return SimpleNamespace(keypoints=boxes[:, None].expand(-1, 17, -1).clone())
+            result = SimpleNamespace(keypoints=boxes[:, None].expand(-1, 17, -1).clone())
+            return SimpleNamespace(decode=lambda: result, wait=lambda: None, close=lambda: None)
 
     class Encoder:
         name = person_features.CLIP_ENCODER

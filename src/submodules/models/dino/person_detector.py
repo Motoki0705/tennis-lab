@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -24,6 +25,7 @@ from src.submodules.models.dino.architecture import (
 from src.utils.inference_recording import span
 from src.utils.models.tensorrt_artifacts import PLAN_FILE, EngineBundle
 from src.utils.models.tensorrt_runtime import TensorRTRunner
+from src.utils.video.prefetch import prefetch_one
 
 
 @dataclass(frozen=True)
@@ -39,6 +41,25 @@ class PersonDetectionResult:
 
     boxes_xyxy: NDArray[np.float32]
     scores: NDArray[np.float32]
+
+
+@dataclass(frozen=True)
+class DinoPreparedFrame:
+    pixels: torch.Tensor
+    image_size: tuple[int, int]
+
+
+def prepare_dino_frame(
+    request: PersonDetectionRequest, *, short_side: int, max_long_side: int,
+) -> DinoPreparedFrame:
+    frame = request.frame_bgr
+    if frame.ndim != 3 or frame.shape[2] != 3:
+        raise ValueError(f"frame_bgr must have shape (H, W, 3), got {frame.shape}")
+    if frame.dtype != np.uint8:
+        raise TypeError(f"frame_bgr must have dtype uint8, got {frame.dtype}")
+    with span("preprocess", model="DINO", operation="resize_and_normalize"):
+        image = preprocess_frame(frame, short_side=short_side, max_long_side=max_long_side)
+    return DinoPreparedFrame(image, (frame.shape[0], frame.shape[1]))
 
 
 class DinoPersonDetector(
@@ -130,53 +151,62 @@ class DinoPersonDetector(
         ``batch_size=1`` to explicitly run one image per forward pass. Empty
         requests return an empty list without loading the model.
         """
+        with prefetch_one(self._compatible_batches(requests, batch_size)) as batches:
+            return [result for batch in batches for result in self.predict_prepared_batch(batch)]
+
+    def _predict_impl(self, request: PersonDetectionRequest) -> PersonDetectionResult:
+        return self.predict_prepared_batch([self._prepare_frame(request)])[0]
+
+    def _prepare_frame(self, request: PersonDetectionRequest) -> DinoPreparedFrame:
+        return prepare_dino_frame(request, short_side=self.short_side, max_long_side=self.max_long_side)
+
+    def predict_frames(
+        self, requests: Iterable[PersonDetectionRequest], *, batch_size: int,
+    ) -> Generator[PersonDetectionResult, None, None]:
+        """Prefetch one camera window, splitting resize shapes within each window."""
+        frames = iter(requests)
+
+        def windows() -> Generator[list[list[DinoPreparedFrame]], None, None]:
+            while window := list(self._compatible_batches(islice(frames, batch_size), batch_size)):
+                yield window
+
+        with prefetch_one(windows()) as prepared_windows:
+            for window in prepared_windows:
+                for batch in window:
+                    yield from self.predict_prepared_batch(batch)
+
+    def _compatible_batches(
+        self, requests: Iterable[PersonDetectionRequest], batch_size: int,
+    ) -> Generator[list[DinoPreparedFrame], None, None]:
         if type(batch_size) is not int:
             raise TypeError("batch_size must be an integer.")
         if batch_size <= 0:
             raise ValueError("batch_size must be positive.")
-        if not requests:
-            return []
+
+        batch: list[DinoPreparedFrame] = []
+        for request in requests:
+            prepared = self._prepare_frame(request)
+            if batch and prepared.pixels.shape != batch[0].pixels.shape:
+                yield batch
+                batch = []
+            batch.append(prepared)
+            if len(batch) == batch_size:
+                yield batch
+                batch = []
+        if batch:
+            yield batch
+
+    def predict_prepared_batch(
+        self, frames: Sequence[DinoPreparedFrame],
+    ) -> list[PersonDetectionResult]:
+        """Infer one batch of shape-compatible, CPU-preprocessed frames."""
         self.load()
         with torch.no_grad():
-            return self._predict_batch_impl(requests, batch_size=batch_size)
-
-    def _predict_impl(self, request: PersonDetectionRequest) -> PersonDetectionResult:
-        return self._predict_batch_impl([request], batch_size=1)[0]
-
-    def _predict_batch_impl(
-        self, requests: Sequence[PersonDetectionRequest], *, batch_size: int
-    ) -> list[PersonDetectionResult]:
-        results: list[PersonDetectionResult] = []
-        images: list[torch.Tensor] = []
-        image_sizes: list[tuple[int, int]] = []
-        for request in requests:
-            frame = request.frame_bgr
-            if frame.ndim != 3 or frame.shape[2] != 3:
-                raise ValueError(
-                    f"frame_bgr must have shape (H, W, 3), got {frame.shape}"
-                )
-            if frame.dtype != np.uint8:
-                raise TypeError(f"frame_bgr must have dtype uint8, got {frame.dtype}")
-            with span("preprocess", model="DINO", operation="resize_and_normalize"):
-                image = preprocess_frame(
-                    frame, short_side=self.short_side, max_long_side=self.max_long_side
-                )
-            if images and image.shape != images[0].shape:
-                results.extend(self._predict_compatible_batch(images, image_sizes))
-                images.clear()
-                image_sizes.clear()
-            images.append(image)
-            image_sizes.append((frame.shape[0], frame.shape[1]))
-            if len(images) == batch_size:
-                results.extend(self._predict_compatible_batch(images, image_sizes))
-                images.clear()
-                image_sizes.clear()
-        if images:
-            results.extend(self._predict_compatible_batch(images, image_sizes))
-        return results
+            return self._predict_compatible_batch(
+                [frame.pixels for frame in frames], [frame.image_size for frame in frames])
 
     def _predict_compatible_batch(
-        self, images: Sequence[torch.Tensor], image_sizes: Sequence[tuple[int, int]]
+        self, images: Sequence[torch.Tensor], image_sizes: Sequence[tuple[int, int]],
     ) -> list[PersonDetectionResult]:
         with span("preprocess", model="DINO", operation="stack_frames"):
             batch = torch.stack(list(images))

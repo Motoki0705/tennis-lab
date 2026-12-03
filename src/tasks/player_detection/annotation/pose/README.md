@@ -20,7 +20,9 @@ player/pose `generation_policy` に固定する。存在率の分母はレビュ
    `id_review` はbbox workerの `WorkOutcome.receipt`（`IdReviewBinding`）。版・観測ID・画像証拠を再検証する。
    canonical clip/source・media・geometry・native frame/PTSを照合し、JPEG shardを参照する。
 2. `track_corrected(..., models=TrackingModels(clip_reid, aflink), extractor=..., aflink=...)`。
-   poseなし `FeatureExtractor` を注入する。入力・重み・profileごとに追跡receiptを保存し、再開時も照合する。
+   poseなし `FeatureExtractor` を注入する。入力・重み・profile・CLIP-ReID正規化の版ごとに追跡receiptを保存する。
+   campaignを再開するときは生成時の版を照合する。旧版で生成したcampaignから追跡をやり直す場合は、
+   同じ固定bbox入力で新しいcampaignを作る。承認済みの教師は固定参照を通して読み込める。
 3. `IdentityReview(tracking, decision, images, required_sheets)` を保存する。
    decision形式は [reviews.py](reviews.py) の `REVIEW_SCHEMA`、画像レビュー指示は [WORKER.md](WORKER.md)。
    全実観測を区間ごとにplayer/non_player/duplicate/unknownへ分類し、匿名 `player_N` を割り当てる。

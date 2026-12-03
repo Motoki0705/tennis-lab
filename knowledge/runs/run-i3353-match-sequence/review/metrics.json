@@ -1,0 +1,4276 @@
+{
+  "conditions": {
+    "observed-c2-gt_id": {
+      "adoption": {
+        "test": {
+          "advances_after_clip_011": true,
+          "boundary_losses": [],
+          "candidate_ratio": 0.00404040404040404,
+          "inclusion_gains": {
+            "score_after": 10,
+            "scored_transition": 10
+          },
+          "new_correct_winner_ends": [
+            "video_000/clip_028"
+          ],
+          "passes": true,
+          "safety_failures": [],
+          "winner_ends_resolved_with_backward": [
+            "video_000/clip_028"
+          ]
+        },
+        "val": {
+          "advances_after_clip_011": true,
+          "boundary_losses": [],
+          "candidate_ratio": 0.00404040404040404,
+          "inclusion_gains": {
+            "score_after": 10,
+            "scored_transition": 10
+          },
+          "new_correct_winner_ends": [
+            "video_000/clip_033"
+          ],
+          "passes": false,
+          "safety_failures": [],
+          "winner_ends_resolved_with_backward": [
+            "video_000/clip_033"
+          ]
+        }
+      },
+      "condition": {
+        "boundaries": "observed",
+        "events": "detailed_annotations",
+        "identity": "gt_id",
+        "opening": "c2",
+        "rules": "jsta-2021.v1"
+      },
+      "execution": {
+        "arcs": 1158630,
+        "cpu_seconds": 11.906324764999997,
+        "peak_rss_kib": 1056228,
+        "states": 12584,
+        "wall_seconds": 11.930081723985495
+      },
+      "graph": {
+        "graph_seconds": 4.755980564979836,
+        "layers": 121,
+        "local_seconds": 1.0075432880257722,
+        "minimum_rejected_groups": 1,
+        "observed_support_arcs": 182,
+        "peak_arcs_at_layer": 90324,
+        "rules_support_arcs": 1144558
+      },
+      "input_sha256": {
+        "c16": "f624c730f559099b712fc5a06e25df08b5bf3834f4a2ba44a57d927b771f102c",
+        "player_identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+        "player_identity_registry_sha256": "5619345de5645505d5821e859364f42bd53e272644b6962f4f59f7605d516cf5",
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      },
+      "methods": {
+        "baseline": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.1111111111111111,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced": 11,
+                "incoming_peak": 8,
+                "interrupted": 62,
+                "interrupted_clips": 58,
+                "interrupted_rate": 0.8378378378378378,
+                "outgoing_peak": 8,
+                "outgoing_total": 46,
+                "pruned_points_in_prefix": 5,
+                "reasons": {
+                  "first_fault_without_second_serve": 1,
+                  "score_chain_interrupted": 62
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 1,
+                "resume_rate": 0.0,
+                "retained_edges": 44,
+                "steps": 74,
+                "stop_rate": 0.013513513513513514,
+                "stopped": 1
+              },
+              "point_detection": {
+                "matched": 69,
+                "precision": 0.9324324324324325,
+                "predicted": 74,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "serve_detections": {
+                "matched": 85,
+                "precision": 1.0,
+                "predicted": 85,
+                "recall": 0.9042553191489362,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.5,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced": 1,
+                "incoming_peak": 4,
+                "interrupted": 11,
+                "interrupted_clips": 10,
+                "interrupted_rate": 0.9166666666666666,
+                "outgoing_peak": 4,
+                "outgoing_total": 4,
+                "pruned_points_in_prefix": 1,
+                "reasons": {
+                  "score_chain_interrupted": 11
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 4,
+                "steps": 12,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 11,
+                "precision": 0.9166666666666666,
+                "predicted": 12,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "serve_detections": {
+                "matched": 15,
+                "precision": 1.0,
+                "predicted": 15,
+                "recall": 0.9375,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced": 9,
+                "incoming_peak": 8,
+                "interrupted": 40,
+                "interrupted_clips": 38,
+                "interrupted_rate": 0.8,
+                "outgoing_peak": 8,
+                "outgoing_total": 38,
+                "pruned_points_in_prefix": 3,
+                "reasons": {
+                  "first_fault_without_second_serve": 1,
+                  "score_chain_interrupted": 40
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 1,
+                "resume_rate": 0.0,
+                "retained_edges": 38,
+                "steps": 50,
+                "stop_rate": 0.02,
+                "stopped": 1
+              },
+              "point_detection": {
+                "matched": 47,
+                "precision": 0.94,
+                "predicted": 50,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "serve_detections": {
+                "matched": 54,
+                "precision": 1.0,
+                "predicted": 54,
+                "recall": 0.9,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced": 1,
+                "incoming_peak": 4,
+                "interrupted": 11,
+                "interrupted_clips": 10,
+                "interrupted_rate": 0.9166666666666666,
+                "outgoing_peak": 4,
+                "outgoing_total": 4,
+                "pruned_points_in_prefix": 1,
+                "reasons": {
+                  "score_chain_interrupted": 11
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 2,
+                "steps": 12,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 11,
+                "precision": 0.9166666666666666,
+                "predicted": 12,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 0.8888888888888888,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 3,
+          "median_score_after_candidates": 0,
+          "timing": {
+            "local_seconds": 0.7367398870119359,
+            "score_seconds": 0.002559610002208501
+          },
+          "whole_score_path_included": false
+        },
+        "connected_dp": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 8,
+                "precision": 1.0,
+                "predicted": 8,
+                "recall": 0.8888888888888888,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced_clips": 69,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 9,
+                  "no_decisive_contact": 5,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 8,
+                  "serve_restart_unresolved": 1,
+                  "tracking_gap": 4,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 182,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.00404040404040404,
+              "point_detection": {
+                "matched": 69,
+                "precision": 1.0,
+                "predicted": 69,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "score_after_candidate_ratio_points": 69,
+              "serve_detections": {
+                "matched": 94,
+                "precision": 1.0,
+                "predicted": 94,
+                "recall": 1.0,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 2,
+                "precision": 1.0,
+                "predicted": 2,
+                "recall": 1.0,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "serve_restart_tracking_gap": 2,
+                  "tracking_gap": 2
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 25,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.00404040404040404,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 1.0,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 5,
+                "precision": 1.0,
+                "predicted": 5,
+                "recall": 0.8333333333333334,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced_clips": 47,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 6,
+                  "no_decisive_contact": 4,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 4,
+                  "tracking_gap": 2,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 128,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.00404040404040404,
+              "point_detection": {
+                "matched": 47,
+                "precision": 1.0,
+                "predicted": 47,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "score_after_candidate_ratio_points": 47,
+              "serve_detections": {
+                "matched": 60,
+                "precision": 1.0,
+                "predicted": 60,
+                "recall": 1.0,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "near_line": 3,
+                  "no_decisive_contact": 1,
+                  "serve_restart_tracking_gap": 2,
+                  "serve_restart_unresolved": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 29,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.00404040404040404,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 18,
+                "precision": 1.0,
+                "predicted": 18,
+                "recall": 1.0,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 4,
+          "median_score_after_candidates": 1,
+          "whole_score_path_included": true
+        },
+        "forward_dp": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.1111111111111111,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced_clips": 69,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 9,
+                  "no_decisive_contact": 6,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 8,
+                  "serve_restart_unresolved": 1,
+                  "tracking_gap": 4,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 17
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 500,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006060606060606061,
+              "point_detection": {
+                "matched": 69,
+                "precision": 1.0,
+                "predicted": 69,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "score_after_candidate_ratio_points": 69,
+              "serve_detections": {
+                "matched": 94,
+                "precision": 1.0,
+                "predicted": 94,
+                "recall": 1.0,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "serve_restart_tracking_gap": 2,
+                  "tracking_gap": 2,
+                  "unobserved_point_in_gap": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 65,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.004750593824228029,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 1.0,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.16666666666666666,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced_clips": 47,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 6,
+                  "no_decisive_contact": 5,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 4,
+                  "tracking_gap": 2,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 10
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 321,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006060606060606061,
+              "point_detection": {
+                "matched": 47,
+                "precision": 1.0,
+                "predicted": 47,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "score_after_candidate_ratio_points": 47,
+              "serve_detections": {
+                "matched": 60,
+                "precision": 1.0,
+                "predicted": 60,
+                "recall": 1.0,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "near_line": 3,
+                  "no_decisive_contact": 1,
+                  "serve_restart_tracking_gap": 2,
+                  "serve_restart_unresolved": 1,
+                  "unobserved_point_in_gap": 6
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 114,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006134969325153374,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 18,
+                "precision": 1.0,
+                "predicted": 18,
+                "recall": 1.0,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 7,
+          "median_score_after_candidates": 2,
+          "whole_score_path_included": true
+        }
+      },
+      "plan_commit": "c1752ec4ba17d06ea3b7152560afab5bf7e2690b",
+      "raw_sha256": "ade7d1321b5cd9fbdb65eeb5fa6ac7cf5893f56999fc8aab25a05efa73658e99",
+      "reference_audit": {
+        "complete_match": true,
+        "game_boundaries": 9,
+        "known_serve_numbers": 78,
+        "known_serve_results": 79,
+        "known_terminal_causes": 62,
+        "ledger_points": 69,
+        "ledger_score_links": 68,
+        "ledger_server_source": {
+          "auto": 69
+        },
+        "point_start_frames": 69,
+        "point_terminal_frames": 56,
+        "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+        "serve_attempts": 94,
+        "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+        "serve_result_basis": {
+          "returned_after_bounce": 68,
+          "selected_visual_observation": 10,
+          "unknown": 15,
+          "visual_ace": 1
+        },
+        "terminal_confidence": {
+          "high": 58,
+          "low": 11
+        },
+        "terminal_gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+        "terminal_provenance": {
+          "ai_draft": 68,
+          "human_corrected": 1
+        },
+        "v4_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
+      },
+      "source_head": "78d885b9c7b4e7dddd285b1484d1919fca21004d",
+      "weighted": {
+        "groups": {
+          "test": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 0.33989186776030245,
+            "viterbi_score_after_correct": 9
+          },
+          "train": {
+            "clips": 47,
+            "score_after_mean_negative_log_mass": 0.3085579954059987,
+            "viterbi_score_after_correct": 39
+          },
+          "val": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 0.5477524591769946,
+            "viterbi_score_after_correct": 9
+          }
+        },
+        "inference_seconds": 0.0008899630047380924,
+        "player_weight": 0.5,
+        "repair_weight": 2.0
+      }
+    },
+    "observed-c2-match_default": {
+      "adoption": {
+        "test": {
+          "advances_after_clip_011": true,
+          "boundary_losses": [],
+          "candidate_ratio": 0.00404040404040404,
+          "inclusion_gains": {
+            "score_after": 10,
+            "scored_transition": 10
+          },
+          "new_correct_winner_ends": [
+            "video_000/clip_028"
+          ],
+          "passes": true,
+          "safety_failures": [],
+          "winner_ends_resolved_with_backward": [
+            "video_000/clip_028"
+          ]
+        },
+        "val": {
+          "advances_after_clip_011": true,
+          "boundary_losses": [],
+          "candidate_ratio": 0.00404040404040404,
+          "inclusion_gains": {
+            "score_after": 10,
+            "scored_transition": 10
+          },
+          "new_correct_winner_ends": [
+            "video_000/clip_033"
+          ],
+          "passes": false,
+          "safety_failures": [],
+          "winner_ends_resolved_with_backward": [
+            "video_000/clip_033"
+          ]
+        }
+      },
+      "condition": {
+        "boundaries": "observed",
+        "events": "detailed_annotations",
+        "identity": "match_default",
+        "opening": "c2",
+        "rules": "jsta-2021.v1"
+      },
+      "execution": {
+        "arcs": 1158630,
+        "cpu_seconds": 10.117731232,
+        "peak_rss_kib": 1056556,
+        "states": 12584,
+        "wall_seconds": 10.142744144017342
+      },
+      "graph": {
+        "graph_seconds": 4.9527816940099,
+        "layers": 121,
+        "local_seconds": 0.8810422130045481,
+        "minimum_rejected_groups": 1,
+        "observed_support_arcs": 182,
+        "peak_arcs_at_layer": 90324,
+        "rules_support_arcs": 1144558
+      },
+      "input_sha256": {
+        "c16": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4",
+        "player_identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
+        "player_identity_registry_sha256": "7778e72263d5c2d400de14b7083a6cbb44a32a9fadcf71bd7e99c6e574c86264",
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      },
+      "methods": {
+        "baseline": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.1111111111111111,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced": 11,
+                "incoming_peak": 8,
+                "interrupted": 62,
+                "interrupted_clips": 58,
+                "interrupted_rate": 0.8378378378378378,
+                "outgoing_peak": 8,
+                "outgoing_total": 46,
+                "pruned_points_in_prefix": 5,
+                "reasons": {
+                  "first_fault_without_second_serve": 1,
+                  "score_chain_interrupted": 62
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 1,
+                "resume_rate": 0.0,
+                "retained_edges": 44,
+                "steps": 74,
+                "stop_rate": 0.013513513513513514,
+                "stopped": 1
+              },
+              "point_detection": {
+                "matched": 69,
+                "precision": 0.9324324324324325,
+                "predicted": 74,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "serve_detections": {
+                "matched": 85,
+                "precision": 1.0,
+                "predicted": 85,
+                "recall": 0.9042553191489362,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.5,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced": 1,
+                "incoming_peak": 4,
+                "interrupted": 11,
+                "interrupted_clips": 10,
+                "interrupted_rate": 0.9166666666666666,
+                "outgoing_peak": 4,
+                "outgoing_total": 4,
+                "pruned_points_in_prefix": 1,
+                "reasons": {
+                  "score_chain_interrupted": 11
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 4,
+                "steps": 12,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 11,
+                "precision": 0.9166666666666666,
+                "predicted": 12,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "serve_detections": {
+                "matched": 15,
+                "precision": 1.0,
+                "predicted": 15,
+                "recall": 0.9375,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced": 9,
+                "incoming_peak": 8,
+                "interrupted": 40,
+                "interrupted_clips": 38,
+                "interrupted_rate": 0.8,
+                "outgoing_peak": 8,
+                "outgoing_total": 38,
+                "pruned_points_in_prefix": 3,
+                "reasons": {
+                  "first_fault_without_second_serve": 1,
+                  "score_chain_interrupted": 40
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 1,
+                "resume_rate": 0.0,
+                "retained_edges": 38,
+                "steps": 50,
+                "stop_rate": 0.02,
+                "stopped": 1
+              },
+              "point_detection": {
+                "matched": 47,
+                "precision": 0.94,
+                "predicted": 50,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "serve_detections": {
+                "matched": 54,
+                "precision": 1.0,
+                "predicted": 54,
+                "recall": 0.9,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced": 1,
+                "incoming_peak": 4,
+                "interrupted": 11,
+                "interrupted_clips": 10,
+                "interrupted_rate": 0.9166666666666666,
+                "outgoing_peak": 4,
+                "outgoing_total": 4,
+                "pruned_points_in_prefix": 1,
+                "reasons": {
+                  "score_chain_interrupted": 11
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 2,
+                "steps": 12,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 11,
+                "precision": 0.9166666666666666,
+                "predicted": 12,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 0.8888888888888888,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 3,
+          "median_score_after_candidates": 0,
+          "timing": {
+            "local_seconds": 0.6393267959938385,
+            "score_seconds": 0.0024965110060293227
+          },
+          "whole_score_path_included": false
+        },
+        "connected_dp": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 8,
+                "precision": 1.0,
+                "predicted": 8,
+                "recall": 0.8888888888888888,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced_clips": 69,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 9,
+                  "no_decisive_contact": 5,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 8,
+                  "serve_restart_unresolved": 1,
+                  "tracking_gap": 4,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 182,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.00404040404040404,
+              "point_detection": {
+                "matched": 69,
+                "precision": 1.0,
+                "predicted": 69,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "score_after_candidate_ratio_points": 69,
+              "serve_detections": {
+                "matched": 94,
+                "precision": 1.0,
+                "predicted": 94,
+                "recall": 1.0,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 2,
+                "precision": 1.0,
+                "predicted": 2,
+                "recall": 1.0,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "serve_restart_tracking_gap": 2,
+                  "tracking_gap": 2
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 25,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.00404040404040404,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 1.0,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 5,
+                "precision": 1.0,
+                "predicted": 5,
+                "recall": 0.8333333333333334,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced_clips": 47,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 6,
+                  "no_decisive_contact": 4,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 4,
+                  "tracking_gap": 2,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 128,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.00404040404040404,
+              "point_detection": {
+                "matched": 47,
+                "precision": 1.0,
+                "predicted": 47,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "score_after_candidate_ratio_points": 47,
+              "serve_detections": {
+                "matched": 60,
+                "precision": 1.0,
+                "predicted": 60,
+                "recall": 1.0,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "near_line": 3,
+                  "no_decisive_contact": 1,
+                  "serve_restart_tracking_gap": 2,
+                  "serve_restart_unresolved": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 29,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.00404040404040404,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 18,
+                "precision": 1.0,
+                "predicted": 18,
+                "recall": 1.0,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 4,
+          "median_score_after_candidates": 1,
+          "whole_score_path_included": true
+        },
+        "forward_dp": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.1111111111111111,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced_clips": 69,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 9,
+                  "no_decisive_contact": 6,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 8,
+                  "serve_restart_unresolved": 1,
+                  "tracking_gap": 4,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 17
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 500,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006060606060606061,
+              "point_detection": {
+                "matched": 69,
+                "precision": 1.0,
+                "predicted": 69,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "score_after_candidate_ratio_points": 69,
+              "serve_detections": {
+                "matched": 94,
+                "precision": 1.0,
+                "predicted": 94,
+                "recall": 1.0,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "serve_restart_tracking_gap": 2,
+                  "tracking_gap": 2,
+                  "unobserved_point_in_gap": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 65,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.004750593824228029,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 1.0,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.16666666666666666,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced_clips": 47,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 6,
+                  "no_decisive_contact": 5,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 4,
+                  "tracking_gap": 2,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 10
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 321,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006060606060606061,
+              "point_detection": {
+                "matched": 47,
+                "precision": 1.0,
+                "predicted": 47,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "score_after_candidate_ratio_points": 47,
+              "serve_detections": {
+                "matched": 60,
+                "precision": 1.0,
+                "predicted": 60,
+                "recall": 1.0,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "near_line": 3,
+                  "no_decisive_contact": 1,
+                  "serve_restart_tracking_gap": 2,
+                  "serve_restart_unresolved": 1,
+                  "unobserved_point_in_gap": 6
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 114,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006134969325153374,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 18,
+                "precision": 1.0,
+                "predicted": 18,
+                "recall": 1.0,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 7,
+          "median_score_after_candidates": 2,
+          "whole_score_path_included": true
+        }
+      },
+      "plan_commit": "c1752ec4ba17d06ea3b7152560afab5bf7e2690b",
+      "raw_sha256": "9461abe1d16a0823ec3e315b3496cdca59f471ca4d195057bb3611da8045fbf4",
+      "reference_audit": {
+        "complete_match": true,
+        "game_boundaries": 9,
+        "known_serve_numbers": 78,
+        "known_serve_results": 79,
+        "known_terminal_causes": 62,
+        "ledger_points": 69,
+        "ledger_score_links": 68,
+        "ledger_server_source": {
+          "auto": 69
+        },
+        "point_start_frames": 69,
+        "point_terminal_frames": 56,
+        "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+        "serve_attempts": 94,
+        "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+        "serve_result_basis": {
+          "returned_after_bounce": 68,
+          "selected_visual_observation": 10,
+          "unknown": 15,
+          "visual_ace": 1
+        },
+        "terminal_confidence": {
+          "high": 58,
+          "low": 11
+        },
+        "terminal_gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+        "terminal_provenance": {
+          "ai_draft": 68,
+          "human_corrected": 1
+        },
+        "v4_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
+      },
+      "source_head": "78d885b9c7b4e7dddd285b1484d1919fca21004d",
+      "weighted": {
+        "groups": {
+          "test": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 0.33989186776030245,
+            "viterbi_score_after_correct": 9
+          },
+          "train": {
+            "clips": 47,
+            "score_after_mean_negative_log_mass": 0.3085579954059987,
+            "viterbi_score_after_correct": 39
+          },
+          "val": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 0.5477524591769946,
+            "viterbi_score_after_correct": 9
+          }
+        },
+        "inference_seconds": 0.0006434569950215518,
+        "player_weight": 0.5,
+        "repair_weight": 2.0
+      }
+    },
+    "observed-unknown-gt_id": {
+      "adoption": {
+        "test": {
+          "advances_after_clip_011": true,
+          "boundary_losses": [],
+          "candidate_ratio": 0.00808080808080808,
+          "inclusion_gains": {
+            "score_after": 10,
+            "scored_transition": 10
+          },
+          "new_correct_winner_ends": [
+            "video_000/clip_028"
+          ],
+          "passes": true,
+          "safety_failures": [],
+          "winner_ends_resolved_with_backward": [
+            "video_000/clip_028"
+          ]
+        },
+        "val": {
+          "advances_after_clip_011": true,
+          "boundary_losses": [],
+          "candidate_ratio": 0.00808080808080808,
+          "inclusion_gains": {
+            "score_after": 10,
+            "scored_transition": 10
+          },
+          "new_correct_winner_ends": [
+            "video_000/clip_033"
+          ],
+          "passes": false,
+          "safety_failures": [],
+          "winner_ends_resolved_with_backward": [
+            "video_000/clip_033"
+          ]
+        }
+      },
+      "condition": {
+        "boundaries": "observed",
+        "events": "detailed_annotations",
+        "identity": "gt_id",
+        "opening": "unknown",
+        "rules": "jsta-2021.v1"
+      },
+      "execution": {
+        "arcs": 4634520,
+        "cpu_seconds": 24.650240229999998,
+        "peak_rss_kib": 1520744,
+        "states": 50336,
+        "wall_seconds": 26.31613904700498
+      },
+      "graph": {
+        "graph_seconds": 15.144569840980694,
+        "layers": 121,
+        "local_seconds": 0.8472421590122394,
+        "minimum_rejected_groups": 1,
+        "observed_support_arcs": 364,
+        "peak_arcs_at_layer": 361296,
+        "rules_support_arcs": 4578232
+      },
+      "input_sha256": {
+        "c16": "f624c730f559099b712fc5a06e25df08b5bf3834f4a2ba44a57d927b771f102c",
+        "player_identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+        "player_identity_registry_sha256": "5619345de5645505d5821e859364f42bd53e272644b6962f4f59f7605d516cf5",
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      },
+      "methods": {
+        "baseline": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.1111111111111111,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced": 11,
+                "incoming_peak": 16,
+                "interrupted": 62,
+                "interrupted_clips": 58,
+                "interrupted_rate": 0.8378378378378378,
+                "outgoing_peak": 16,
+                "outgoing_total": 92,
+                "pruned_points_in_prefix": 5,
+                "reasons": {
+                  "first_fault_without_second_serve": 1,
+                  "score_chain_interrupted": 62
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 1,
+                "resume_rate": 0.0,
+                "retained_edges": 88,
+                "steps": 74,
+                "stop_rate": 0.013513513513513514,
+                "stopped": 1
+              },
+              "point_detection": {
+                "matched": 69,
+                "precision": 0.9324324324324325,
+                "predicted": 74,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "serve_detections": {
+                "matched": 85,
+                "precision": 1.0,
+                "predicted": 85,
+                "recall": 0.9042553191489362,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.5,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced": 1,
+                "incoming_peak": 8,
+                "interrupted": 11,
+                "interrupted_clips": 10,
+                "interrupted_rate": 0.9166666666666666,
+                "outgoing_peak": 8,
+                "outgoing_total": 8,
+                "pruned_points_in_prefix": 1,
+                "reasons": {
+                  "score_chain_interrupted": 11
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 8,
+                "steps": 12,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 11,
+                "precision": 0.9166666666666666,
+                "predicted": 12,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "serve_detections": {
+                "matched": 15,
+                "precision": 1.0,
+                "predicted": 15,
+                "recall": 0.9375,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced": 9,
+                "incoming_peak": 16,
+                "interrupted": 40,
+                "interrupted_clips": 38,
+                "interrupted_rate": 0.8,
+                "outgoing_peak": 16,
+                "outgoing_total": 76,
+                "pruned_points_in_prefix": 3,
+                "reasons": {
+                  "first_fault_without_second_serve": 1,
+                  "score_chain_interrupted": 40
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 1,
+                "resume_rate": 0.0,
+                "retained_edges": 76,
+                "steps": 50,
+                "stop_rate": 0.02,
+                "stopped": 1
+              },
+              "point_detection": {
+                "matched": 47,
+                "precision": 0.94,
+                "predicted": 50,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "serve_detections": {
+                "matched": 54,
+                "precision": 1.0,
+                "predicted": 54,
+                "recall": 0.9,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced": 1,
+                "incoming_peak": 8,
+                "interrupted": 11,
+                "interrupted_clips": 10,
+                "interrupted_rate": 0.9166666666666666,
+                "outgoing_peak": 8,
+                "outgoing_total": 8,
+                "pruned_points_in_prefix": 1,
+                "reasons": {
+                  "score_chain_interrupted": 11
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 4,
+                "steps": 12,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 11,
+                "precision": 0.9166666666666666,
+                "predicted": 12,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 0.8888888888888888,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 6,
+          "median_score_after_candidates": 0,
+          "timing": {
+            "local_seconds": 0.6478867330006324,
+            "score_seconds": 0.006573187012691051
+          },
+          "whole_score_path_included": false
+        },
+        "connected_dp": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 8,
+                "precision": 1.0,
+                "predicted": 8,
+                "recall": 0.8888888888888888,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced_clips": 69,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 9,
+                  "no_decisive_contact": 5,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 8,
+                  "serve_restart_unresolved": 1,
+                  "tracking_gap": 4,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 364,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.007017543859649123,
+              "point_detection": {
+                "matched": 69,
+                "precision": 1.0,
+                "predicted": 69,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "score_after_candidate_ratio_points": 69,
+              "serve_detections": {
+                "matched": 94,
+                "precision": 1.0,
+                "predicted": 94,
+                "recall": 1.0,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 2,
+                "precision": 1.0,
+                "predicted": 2,
+                "recall": 1.0,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "serve_restart_tracking_gap": 2,
+                  "tracking_gap": 2
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 50,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.00808080808080808,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 1.0,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 5,
+                "precision": 1.0,
+                "predicted": 5,
+                "recall": 0.8333333333333334,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced_clips": 47,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 6,
+                  "no_decisive_contact": 4,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 4,
+                  "tracking_gap": 2,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 256,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006097560975609756,
+              "point_detection": {
+                "matched": 47,
+                "precision": 1.0,
+                "predicted": 47,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "score_after_candidate_ratio_points": 47,
+              "serve_detections": {
+                "matched": 60,
+                "precision": 1.0,
+                "predicted": 60,
+                "recall": 1.0,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "near_line": 3,
+                  "no_decisive_contact": 1,
+                  "serve_restart_tracking_gap": 2,
+                  "serve_restart_unresolved": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 58,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.00808080808080808,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 18,
+                "precision": 1.0,
+                "predicted": 18,
+                "recall": 1.0,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 8,
+          "median_score_after_candidates": 2,
+          "whole_score_path_included": true
+        },
+        "forward_dp": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.1111111111111111,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced_clips": 69,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 9,
+                  "no_decisive_contact": 6,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 8,
+                  "serve_restart_unresolved": 1,
+                  "tracking_gap": 4,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 17
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 1000,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.010101010101010102,
+              "point_detection": {
+                "matched": 69,
+                "precision": 1.0,
+                "predicted": 69,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "score_after_candidate_ratio_points": 69,
+              "serve_detections": {
+                "matched": 94,
+                "precision": 1.0,
+                "predicted": 94,
+                "recall": 1.0,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "serve_restart_tracking_gap": 2,
+                  "tracking_gap": 2,
+                  "unobserved_point_in_gap": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 130,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.009501187648456057,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 1.0,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.16666666666666666,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced_clips": 47,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 6,
+                  "no_decisive_contact": 5,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 4,
+                  "tracking_gap": 2,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 10
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 642,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.010050251256281407,
+              "point_detection": {
+                "matched": 47,
+                "precision": 1.0,
+                "predicted": 47,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "score_after_candidate_ratio_points": 47,
+              "serve_detections": {
+                "matched": 60,
+                "precision": 1.0,
+                "predicted": 60,
+                "recall": 1.0,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "near_line": 3,
+                  "no_decisive_contact": 1,
+                  "serve_restart_tracking_gap": 2,
+                  "serve_restart_unresolved": 1,
+                  "unobserved_point_in_gap": 6
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 228,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.012,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 18,
+                "precision": 1.0,
+                "predicted": 18,
+                "recall": 1.0,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 13,
+          "median_score_after_candidates": 4,
+          "whole_score_path_included": true
+        }
+      },
+      "plan_commit": "c1752ec4ba17d06ea3b7152560afab5bf7e2690b",
+      "raw_sha256": "e718ed1a80308d7e2d1dab8aa0b25956dd8cca088f195e2b7181959d24a19922",
+      "reference_audit": {
+        "complete_match": true,
+        "game_boundaries": 9,
+        "known_serve_numbers": 78,
+        "known_serve_results": 79,
+        "known_terminal_causes": 62,
+        "ledger_points": 69,
+        "ledger_score_links": 68,
+        "ledger_server_source": {
+          "auto": 69
+        },
+        "point_start_frames": 69,
+        "point_terminal_frames": 56,
+        "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+        "serve_attempts": 94,
+        "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+        "serve_result_basis": {
+          "returned_after_bounce": 68,
+          "selected_visual_observation": 10,
+          "unknown": 15,
+          "visual_ace": 1
+        },
+        "terminal_confidence": {
+          "high": 58,
+          "low": 11
+        },
+        "terminal_gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+        "terminal_provenance": {
+          "ai_draft": 68,
+          "human_corrected": 1
+        },
+        "v4_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
+      },
+      "source_head": "78d885b9c7b4e7dddd285b1484d1919fca21004d",
+      "weighted": {
+        "groups": {
+          "test": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 0.9002583462925909,
+            "viterbi_score_after_correct": 9
+          },
+          "train": {
+            "clips": 47,
+            "score_after_mean_negative_log_mass": 0.8450559914627351,
+            "viterbi_score_after_correct": 39
+          },
+          "val": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 1.1221016234049541,
+            "viterbi_score_after_correct": 9
+          }
+        },
+        "inference_seconds": 0.00099574399064295,
+        "player_weight": 0.5,
+        "repair_weight": 2.0
+      }
+    },
+    "observed-unknown-match_default": {
+      "adoption": {
+        "test": {
+          "advances_after_clip_011": true,
+          "boundary_losses": [],
+          "candidate_ratio": 0.00808080808080808,
+          "inclusion_gains": {
+            "score_after": 10,
+            "scored_transition": 10
+          },
+          "new_correct_winner_ends": [
+            "video_000/clip_028"
+          ],
+          "passes": true,
+          "safety_failures": [],
+          "winner_ends_resolved_with_backward": [
+            "video_000/clip_028"
+          ]
+        },
+        "val": {
+          "advances_after_clip_011": true,
+          "boundary_losses": [],
+          "candidate_ratio": 0.00808080808080808,
+          "inclusion_gains": {
+            "score_after": 10,
+            "scored_transition": 10
+          },
+          "new_correct_winner_ends": [
+            "video_000/clip_033"
+          ],
+          "passes": false,
+          "safety_failures": [],
+          "winner_ends_resolved_with_backward": [
+            "video_000/clip_033"
+          ]
+        }
+      },
+      "condition": {
+        "boundaries": "observed",
+        "events": "detailed_annotations",
+        "identity": "match_default",
+        "opening": "unknown",
+        "rules": "jsta-2021.v1"
+      },
+      "execution": {
+        "arcs": 4634520,
+        "cpu_seconds": 25.901971099,
+        "peak_rss_kib": 1520472,
+        "states": 50336,
+        "wall_seconds": 27.420370370993624
+      },
+      "graph": {
+        "graph_seconds": 16.879779565002536,
+        "layers": 121,
+        "local_seconds": 0.8096666439960245,
+        "minimum_rejected_groups": 1,
+        "observed_support_arcs": 364,
+        "peak_arcs_at_layer": 361296,
+        "rules_support_arcs": 4578232
+      },
+      "input_sha256": {
+        "c16": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4",
+        "player_identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
+        "player_identity_registry_sha256": "7778e72263d5c2d400de14b7083a6cbb44a32a9fadcf71bd7e99c6e574c86264",
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      },
+      "methods": {
+        "baseline": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.1111111111111111,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced": 11,
+                "incoming_peak": 16,
+                "interrupted": 62,
+                "interrupted_clips": 58,
+                "interrupted_rate": 0.8378378378378378,
+                "outgoing_peak": 16,
+                "outgoing_total": 92,
+                "pruned_points_in_prefix": 5,
+                "reasons": {
+                  "first_fault_without_second_serve": 1,
+                  "score_chain_interrupted": 62
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 1,
+                "resume_rate": 0.0,
+                "retained_edges": 88,
+                "steps": 74,
+                "stop_rate": 0.013513513513513514,
+                "stopped": 1
+              },
+              "point_detection": {
+                "matched": 69,
+                "precision": 0.9324324324324325,
+                "predicted": 74,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "serve_detections": {
+                "matched": 85,
+                "precision": 1.0,
+                "predicted": 85,
+                "recall": 0.9042553191489362,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.5,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced": 1,
+                "incoming_peak": 8,
+                "interrupted": 11,
+                "interrupted_clips": 10,
+                "interrupted_rate": 0.9166666666666666,
+                "outgoing_peak": 8,
+                "outgoing_total": 8,
+                "pruned_points_in_prefix": 1,
+                "reasons": {
+                  "score_chain_interrupted": 11
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 8,
+                "steps": 12,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 11,
+                "precision": 0.9166666666666666,
+                "predicted": 12,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "serve_detections": {
+                "matched": 15,
+                "precision": 1.0,
+                "predicted": 15,
+                "recall": 0.9375,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced": 9,
+                "incoming_peak": 16,
+                "interrupted": 40,
+                "interrupted_clips": 38,
+                "interrupted_rate": 0.8,
+                "outgoing_peak": 16,
+                "outgoing_total": 76,
+                "pruned_points_in_prefix": 3,
+                "reasons": {
+                  "first_fault_without_second_serve": 1,
+                  "score_chain_interrupted": 40
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 1,
+                "resume_rate": 0.0,
+                "retained_edges": 76,
+                "steps": 50,
+                "stop_rate": 0.02,
+                "stopped": 1
+              },
+              "point_detection": {
+                "matched": 47,
+                "precision": 0.94,
+                "predicted": 50,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "serve_detections": {
+                "matched": 54,
+                "precision": 1.0,
+                "predicted": 54,
+                "recall": 0.9,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced": 1,
+                "incoming_peak": 8,
+                "interrupted": 11,
+                "interrupted_clips": 10,
+                "interrupted_rate": 0.9166666666666666,
+                "outgoing_peak": 8,
+                "outgoing_total": 8,
+                "pruned_points_in_prefix": 1,
+                "reasons": {
+                  "score_chain_interrupted": 11
+                },
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 4,
+                "steps": 12,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 11,
+                "precision": 0.9166666666666666,
+                "predicted": 12,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 0.8888888888888888,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 6,
+          "median_score_after_candidates": 0,
+          "timing": {
+            "local_seconds": 0.6367818170110695,
+            "score_seconds": 0.004433834983501583
+          },
+          "whole_score_path_included": false
+        },
+        "connected_dp": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 8,
+                "precision": 1.0,
+                "predicted": 8,
+                "recall": 0.8888888888888888,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced_clips": 69,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 9,
+                  "no_decisive_contact": 5,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 8,
+                  "serve_restart_unresolved": 1,
+                  "tracking_gap": 4,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 364,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.007017543859649123,
+              "point_detection": {
+                "matched": 69,
+                "precision": 1.0,
+                "predicted": 69,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "score_after_candidate_ratio_points": 69,
+              "serve_detections": {
+                "matched": 94,
+                "precision": 1.0,
+                "predicted": 94,
+                "recall": 1.0,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 2,
+                "precision": 1.0,
+                "predicted": 2,
+                "recall": 1.0,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "serve_restart_tracking_gap": 2,
+                  "tracking_gap": 2
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 50,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.00808080808080808,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 1.0,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 5,
+                "precision": 1.0,
+                "predicted": 5,
+                "recall": 0.8333333333333334,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced_clips": 47,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 6,
+                  "no_decisive_contact": 4,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 4,
+                  "tracking_gap": 2,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 256,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006097560975609756,
+              "point_detection": {
+                "matched": 47,
+                "precision": 1.0,
+                "predicted": 47,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "score_after_candidate_ratio_points": 47,
+              "serve_detections": {
+                "matched": 60,
+                "precision": 1.0,
+                "predicted": 60,
+                "recall": 1.0,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "near_line": 3,
+                  "no_decisive_contact": 1,
+                  "serve_restart_tracking_gap": 2,
+                  "serve_restart_unresolved": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 58,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.00808080808080808,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 18,
+                "precision": 1.0,
+                "predicted": 18,
+                "recall": 1.0,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 8,
+          "median_score_after_candidates": 2,
+          "whole_score_path_included": true
+        },
+        "forward_dp": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.1111111111111111,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced_clips": 69,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 9,
+                  "no_decisive_contact": 6,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 8,
+                  "serve_restart_unresolved": 1,
+                  "tracking_gap": 4,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 17
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 1000,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.010101010101010102,
+              "point_detection": {
+                "matched": 69,
+                "precision": 1.0,
+                "predicted": 69,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "score_after_candidate_ratio_points": 69,
+              "serve_detections": {
+                "matched": 94,
+                "precision": 1.0,
+                "predicted": 94,
+                "recall": 1.0,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "serve_restart_tracking_gap": 2,
+                  "tracking_gap": 2,
+                  "unobserved_point_in_gap": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 130,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.009501187648456057,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 1.0,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.16666666666666666,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced_clips": 47,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 6,
+                  "no_decisive_contact": 5,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 4,
+                  "tracking_gap": 2,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3,
+                  "unobserved_point_in_gap": 10
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 642,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.010050251256281407,
+              "point_detection": {
+                "matched": 47,
+                "precision": 1.0,
+                "predicted": 47,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "score_after_candidate_ratio_points": 47,
+              "serve_detections": {
+                "matched": 60,
+                "precision": 1.0,
+                "predicted": 60,
+                "recall": 1.0,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "near_line": 3,
+                  "no_decisive_contact": 1,
+                  "serve_restart_tracking_gap": 2,
+                  "serve_restart_unresolved": 1,
+                  "unobserved_point_in_gap": 6
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 228,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.012,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 18,
+                "precision": 1.0,
+                "predicted": 18,
+                "recall": 1.0,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 13,
+          "median_score_after_candidates": 4,
+          "whole_score_path_included": true
+        }
+      },
+      "plan_commit": "c1752ec4ba17d06ea3b7152560afab5bf7e2690b",
+      "raw_sha256": "f809d6c4aee913c49b8e99c23fc4d8d21f91c68481d0b83d3964f66e71f89476",
+      "reference_audit": {
+        "complete_match": true,
+        "game_boundaries": 9,
+        "known_serve_numbers": 78,
+        "known_serve_results": 79,
+        "known_terminal_causes": 62,
+        "ledger_points": 69,
+        "ledger_score_links": 68,
+        "ledger_server_source": {
+          "auto": 69
+        },
+        "point_start_frames": 69,
+        "point_terminal_frames": 56,
+        "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+        "serve_attempts": 94,
+        "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+        "serve_result_basis": {
+          "returned_after_bounce": 68,
+          "selected_visual_observation": 10,
+          "unknown": 15,
+          "visual_ace": 1
+        },
+        "terminal_confidence": {
+          "high": 58,
+          "low": 11
+        },
+        "terminal_gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+        "terminal_provenance": {
+          "ai_draft": 68,
+          "human_corrected": 1
+        },
+        "v4_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
+      },
+      "source_head": "78d885b9c7b4e7dddd285b1484d1919fca21004d",
+      "weighted": {
+        "groups": {
+          "test": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 0.9002583462925909,
+            "viterbi_score_after_correct": 9
+          },
+          "train": {
+            "clips": 47,
+            "score_after_mean_negative_log_mass": 0.8450559914627351,
+            "viterbi_score_after_correct": 39
+          },
+          "val": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 1.1221016234049541,
+            "viterbi_score_after_correct": 9
+          }
+        },
+        "inference_seconds": 0.0013885950029361993,
+        "player_weight": 0.5,
+        "repair_weight": 2.0
+      }
+    },
+    "oracle_clip-c2-gt_id": {
+      "adoption": {
+        "test": {
+          "advances_after_clip_011": true,
+          "boundary_losses": [],
+          "candidate_ratio": 0.002857142857142857,
+          "inclusion_gains": {
+            "score_after": 0,
+            "scored_transition": 0
+          },
+          "new_correct_winner_ends": [
+            "video_000/clip_028"
+          ],
+          "passes": false,
+          "safety_failures": [],
+          "winner_ends_resolved_with_backward": [
+            "video_000/clip_028"
+          ]
+        },
+        "val": {
+          "advances_after_clip_011": true,
+          "boundary_losses": [],
+          "candidate_ratio": 0.006622516556291391,
+          "inclusion_gains": {
+            "score_after": 0,
+            "scored_transition": 0
+          },
+          "new_correct_winner_ends": [
+            "video_000/clip_033"
+          ],
+          "passes": false,
+          "safety_failures": [],
+          "winner_ends_resolved_with_backward": [
+            "video_000/clip_033"
+          ]
+        }
+      },
+      "condition": {
+        "boundaries": "oracle_clip",
+        "events": "detailed_annotations",
+        "identity": "gt_id",
+        "opening": "c2",
+        "rules": "jsta-2021.v1"
+      },
+      "execution": {
+        "arcs": 276300,
+        "cpu_seconds": 6.490991659,
+        "peak_rss_kib": 933272,
+        "states": 1280,
+        "wall_seconds": 6.5102880359918345
+      },
+      "graph": {
+        "graph_seconds": 1.1869357200048398,
+        "layers": 70,
+        "local_seconds": 0.604500507004559,
+        "minimum_rejected_groups": 1,
+        "observed_support_arcs": 155,
+        "peak_arcs_at_layer": 17862,
+        "rules_support_arcs": 265288
+      },
+      "input_sha256": {
+        "c16": "f624c730f559099b712fc5a06e25df08b5bf3834f4a2ba44a57d927b771f102c",
+        "player_identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+        "player_identity_registry_sha256": "5619345de5645505d5821e859364f42bd53e272644b6962f4f59f7605d516cf5",
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      },
+      "methods": {
+        "baseline": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 7,
+                "precision": 1.0,
+                "predicted": 7,
+                "recall": 0.7777777777777778,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced": 69,
+                "incoming_peak": 24,
+                "interrupted": 0,
+                "interrupted_clips": 0,
+                "interrupted_rate": 0.0,
+                "outgoing_peak": 24,
+                "outgoing_total": 514,
+                "pruned_points_in_prefix": 40,
+                "reasons": {},
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 448,
+                "steps": 69,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 69,
+                "precision": 1.0,
+                "predicted": 69,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "serve_detections": {
+                "matched": 81,
+                "precision": 1.0,
+                "predicted": 81,
+                "recall": 0.8617021276595744,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 2,
+                "precision": 1.0,
+                "predicted": 2,
+                "recall": 1.0,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced": 11,
+                "incoming_peak": 20,
+                "interrupted": 0,
+                "interrupted_clips": 0,
+                "interrupted_rate": 0.0,
+                "outgoing_peak": 24,
+                "outgoing_total": 86,
+                "pruned_points_in_prefix": 6,
+                "reasons": {},
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 74,
+                "steps": 11,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "serve_detections": {
+                "matched": 14,
+                "precision": 1.0,
+                "predicted": 14,
+                "recall": 0.875,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 4,
+                "precision": 1.0,
+                "predicted": 4,
+                "recall": 0.6666666666666666,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced": 47,
+                "incoming_peak": 24,
+                "interrupted": 0,
+                "interrupted_clips": 0,
+                "interrupted_rate": 0.0,
+                "outgoing_peak": 20,
+                "outgoing_total": 350,
+                "pruned_points_in_prefix": 26,
+                "reasons": {},
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 300,
+                "steps": 47,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 47,
+                "precision": 1.0,
+                "predicted": 47,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "serve_detections": {
+                "matched": 52,
+                "precision": 1.0,
+                "predicted": 52,
+                "recall": 0.8666666666666667,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced": 11,
+                "incoming_peak": 16,
+                "interrupted": 0,
+                "interrupted_clips": 0,
+                "interrupted_rate": 0.0,
+                "outgoing_peak": 20,
+                "outgoing_total": 78,
+                "pruned_points_in_prefix": 8,
+                "reasons": {},
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 74,
+                "steps": 11,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "serve_detections": {
+                "matched": 15,
+                "precision": 1.0,
+                "predicted": 15,
+                "recall": 0.8333333333333334,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 4,
+          "median_score_after_candidates": 2,
+          "timing": {
+            "local_seconds": 0.7090349250065628,
+            "score_seconds": 0.028159773995867
+          },
+          "whole_score_path_included": true
+        },
+        "connected_dp": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 8,
+                "precision": 1.0,
+                "predicted": 8,
+                "recall": 0.8888888888888888,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced_clips": 69,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 9,
+                  "no_decisive_contact": 5,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 8,
+                  "serve_restart_unresolved": 1,
+                  "tracking_gap": 3,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 155,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.005420054200542005,
+              "point_detection": {
+                "matched": 69,
+                "precision": 1.0,
+                "predicted": 69,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "score_after_candidate_ratio_points": 69,
+              "serve_detections": {
+                "matched": 94,
+                "precision": 1.0,
+                "predicted": 94,
+                "recall": 1.0,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 2,
+                "precision": 1.0,
+                "predicted": 2,
+                "recall": 1.0,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "serve_restart_tracking_gap": 2,
+                  "tracking_gap": 2
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 22,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.002857142857142857,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 1.0,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 5,
+                "precision": 1.0,
+                "predicted": 5,
+                "recall": 0.8333333333333334,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced_clips": 47,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 6,
+                  "no_decisive_contact": 4,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 4,
+                  "tracking_gap": 1,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 104,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006535947712418301,
+              "point_detection": {
+                "matched": 47,
+                "precision": 1.0,
+                "predicted": 47,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "score_after_candidate_ratio_points": 47,
+              "serve_detections": {
+                "matched": 60,
+                "precision": 1.0,
+                "predicted": 60,
+                "recall": 1.0,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "near_line": 3,
+                  "no_decisive_contact": 1,
+                  "serve_restart_tracking_gap": 2,
+                  "serve_restart_unresolved": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 29,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006622516556291391,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 18,
+                "precision": 1.0,
+                "predicted": 18,
+                "recall": 1.0,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 4,
+          "median_score_after_candidates": 1,
+          "whole_score_path_included": true
+        },
+        "forward_dp": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.1111111111111111,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced_clips": 69,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 9,
+                  "no_decisive_contact": 5,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 8,
+                  "serve_restart_unresolved": 1,
+                  "tracking_gap": 3,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 260,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006696428571428571,
+              "point_detection": {
+                "matched": 69,
+                "precision": 1.0,
+                "predicted": 69,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "score_after_candidate_ratio_points": 69,
+              "serve_detections": {
+                "matched": 94,
+                "precision": 1.0,
+                "predicted": 94,
+                "recall": 1.0,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "serve_restart_tracking_gap": 2,
+                  "tracking_gap": 2
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 41,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.005509641873278237,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 1.0,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.16666666666666666,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced_clips": 47,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 6,
+                  "no_decisive_contact": 4,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 4,
+                  "tracking_gap": 1,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 175,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006741573033707865,
+              "point_detection": {
+                "matched": 47,
+                "precision": 1.0,
+                "predicted": 47,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "score_after_candidate_ratio_points": 47,
+              "serve_detections": {
+                "matched": 60,
+                "precision": 1.0,
+                "predicted": 60,
+                "recall": 1.0,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "near_line": 3,
+                  "no_decisive_contact": 1,
+                  "serve_restart_tracking_gap": 2,
+                  "serve_restart_unresolved": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 44,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.009708737864077669,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 18,
+                "precision": 1.0,
+                "predicted": 18,
+                "recall": 1.0,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 6,
+          "median_score_after_candidates": 2,
+          "whole_score_path_included": true
+        }
+      },
+      "plan_commit": "c1752ec4ba17d06ea3b7152560afab5bf7e2690b",
+      "raw_sha256": "79fdd1b84a0858a3c4511c899976f2aacf90aba42f41f97ef3dbc06f57269cb2",
+      "reference_audit": {
+        "complete_match": true,
+        "game_boundaries": 9,
+        "known_serve_numbers": 78,
+        "known_serve_results": 79,
+        "known_terminal_causes": 62,
+        "ledger_points": 69,
+        "ledger_score_links": 68,
+        "ledger_server_source": {
+          "auto": 69
+        },
+        "point_start_frames": 69,
+        "point_terminal_frames": 56,
+        "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+        "serve_attempts": 94,
+        "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+        "serve_result_basis": {
+          "returned_after_bounce": 68,
+          "selected_visual_observation": 10,
+          "unknown": 15,
+          "visual_ace": 1
+        },
+        "terminal_confidence": {
+          "high": 58,
+          "low": 11
+        },
+        "terminal_gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+        "terminal_provenance": {
+          "ai_draft": 68,
+          "human_corrected": 1
+        },
+        "v4_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
+      },
+      "source_head": "78d885b9c7b4e7dddd285b1484d1919fca21004d",
+      "weighted": {
+        "groups": {
+          "test": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 0.32596973903824455,
+            "viterbi_score_after_correct": 9
+          },
+          "train": {
+            "clips": 47,
+            "score_after_mean_negative_log_mass": 0.3054495095645746,
+            "viterbi_score_after_correct": 39
+          },
+          "val": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 0.5477524591769946,
+            "viterbi_score_after_correct": 9
+          }
+        },
+        "inference_seconds": 0.0004564629925880581,
+        "player_weight": 0.5,
+        "repair_weight": 2.0
+      }
+    },
+    "oracle_clip-c2-match_default": {
+      "adoption": {
+        "test": {
+          "advances_after_clip_011": true,
+          "boundary_losses": [],
+          "candidate_ratio": 0.002857142857142857,
+          "inclusion_gains": {
+            "score_after": 0,
+            "scored_transition": 0
+          },
+          "new_correct_winner_ends": [
+            "video_000/clip_028"
+          ],
+          "passes": false,
+          "safety_failures": [],
+          "winner_ends_resolved_with_backward": [
+            "video_000/clip_028"
+          ]
+        },
+        "val": {
+          "advances_after_clip_011": true,
+          "boundary_losses": [],
+          "candidate_ratio": 0.006622516556291391,
+          "inclusion_gains": {
+            "score_after": 0,
+            "scored_transition": 0
+          },
+          "new_correct_winner_ends": [
+            "video_000/clip_033"
+          ],
+          "passes": false,
+          "safety_failures": [],
+          "winner_ends_resolved_with_backward": [
+            "video_000/clip_033"
+          ]
+        }
+      },
+      "condition": {
+        "boundaries": "oracle_clip",
+        "events": "detailed_annotations",
+        "identity": "match_default",
+        "opening": "c2",
+        "rules": "jsta-2021.v1"
+      },
+      "execution": {
+        "arcs": 276300,
+        "cpu_seconds": 4.8780928139999995,
+        "peak_rss_kib": 932924,
+        "states": 1280,
+        "wall_seconds": 4.917508544982411
+      },
+      "graph": {
+        "graph_seconds": 0.9987372010073159,
+        "layers": 70,
+        "local_seconds": 0.4425237219838891,
+        "minimum_rejected_groups": 1,
+        "observed_support_arcs": 155,
+        "peak_arcs_at_layer": 17862,
+        "rules_support_arcs": 265288
+      },
+      "input_sha256": {
+        "c16": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4",
+        "player_identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
+        "player_identity_registry_sha256": "7778e72263d5c2d400de14b7083a6cbb44a32a9fadcf71bd7e99c6e574c86264",
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      },
+      "methods": {
+        "baseline": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 7,
+                "precision": 1.0,
+                "predicted": 7,
+                "recall": 0.7777777777777778,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced": 69,
+                "incoming_peak": 24,
+                "interrupted": 0,
+                "interrupted_clips": 0,
+                "interrupted_rate": 0.0,
+                "outgoing_peak": 24,
+                "outgoing_total": 470,
+                "pruned_points_in_prefix": 39,
+                "reasons": {},
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 428,
+                "steps": 69,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 69,
+                "precision": 1.0,
+                "predicted": 69,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "serve_detections": {
+                "matched": 81,
+                "precision": 1.0,
+                "predicted": 81,
+                "recall": 0.8617021276595744,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 2,
+                "precision": 1.0,
+                "predicted": 2,
+                "recall": 1.0,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced": 11,
+                "incoming_peak": 20,
+                "interrupted": 0,
+                "interrupted_clips": 0,
+                "interrupted_rate": 0.0,
+                "outgoing_peak": 24,
+                "outgoing_total": 76,
+                "pruned_points_in_prefix": 7,
+                "reasons": {},
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 72,
+                "steps": 11,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "serve_detections": {
+                "matched": 14,
+                "precision": 1.0,
+                "predicted": 14,
+                "recall": 0.875,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 4,
+                "precision": 1.0,
+                "predicted": 4,
+                "recall": 0.6666666666666666,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced": 47,
+                "incoming_peak": 24,
+                "interrupted": 0,
+                "interrupted_clips": 0,
+                "interrupted_rate": 0.0,
+                "outgoing_peak": 20,
+                "outgoing_total": 316,
+                "pruned_points_in_prefix": 24,
+                "reasons": {},
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 282,
+                "steps": 47,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 47,
+                "precision": 1.0,
+                "predicted": 47,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "serve_detections": {
+                "matched": 52,
+                "precision": 1.0,
+                "predicted": 52,
+                "recall": 0.8666666666666667,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced": 11,
+                "incoming_peak": 16,
+                "interrupted": 0,
+                "interrupted_clips": 0,
+                "interrupted_rate": 0.0,
+                "outgoing_peak": 20,
+                "outgoing_total": 78,
+                "pruned_points_in_prefix": 8,
+                "reasons": {},
+                "restarted": 0,
+                "resume_clips": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 74,
+                "steps": 11,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "serve_detections": {
+                "matched": 15,
+                "precision": 1.0,
+                "predicted": 15,
+                "recall": 0.8333333333333334,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 4,
+          "median_score_after_candidates": 1,
+          "timing": {
+            "local_seconds": 0.5038843170041218,
+            "score_seconds": 0.01900241000112146
+          },
+          "whole_score_path_included": true
+        },
+        "connected_dp": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 8,
+                "precision": 1.0,
+                "predicted": 8,
+                "recall": 0.8888888888888888,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced_clips": 69,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 9,
+                  "no_decisive_contact": 5,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 8,
+                  "serve_restart_unresolved": 1,
+                  "tracking_gap": 3,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 155,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.005420054200542005,
+              "point_detection": {
+                "matched": 69,
+                "precision": 1.0,
+                "predicted": 69,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "score_after_candidate_ratio_points": 69,
+              "serve_detections": {
+                "matched": 94,
+                "precision": 1.0,
+                "predicted": 94,
+                "recall": 1.0,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 2,
+                "precision": 1.0,
+                "predicted": 2,
+                "recall": 1.0,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "serve_restart_tracking_gap": 2,
+                  "tracking_gap": 2
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 22,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.002857142857142857,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 1.0,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 5,
+                "precision": 1.0,
+                "predicted": 5,
+                "recall": 0.8333333333333334,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced_clips": 47,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 6,
+                  "no_decisive_contact": 4,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 4,
+                  "tracking_gap": 1,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 104,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006535947712418301,
+              "point_detection": {
+                "matched": 47,
+                "precision": 1.0,
+                "predicted": 47,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "score_after_candidate_ratio_points": 47,
+              "serve_detections": {
+                "matched": 60,
+                "precision": 1.0,
+                "predicted": 60,
+                "recall": 1.0,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 1.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "near_line": 3,
+                  "no_decisive_contact": 1,
+                  "serve_restart_tracking_gap": 2,
+                  "serve_restart_unresolved": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 29,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006622516556291391,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 18,
+                "precision": 1.0,
+                "predicted": 18,
+                "recall": 1.0,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 4,
+          "median_score_after_candidates": 1,
+          "whole_score_path_included": true
+        },
+        "forward_dp": {
+          "groups": {
+            "overall": {
+              "clips": 69,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.1111111111111111,
+                "reference": 9
+              },
+              "ledger": {
+                "advanced_clips": 69,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 9,
+                  "no_decisive_contact": 5,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 8,
+                  "serve_restart_unresolved": 1,
+                  "tracking_gap": 3,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 260,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006696428571428571,
+              "point_detection": {
+                "matched": 69,
+                "precision": 1.0,
+                "predicted": 69,
+                "recall": 1.0,
+                "reference": 69
+              },
+              "score_after_candidate_ratio_points": 69,
+              "serve_detections": {
+                "matched": 94,
+                "precision": 1.0,
+                "predicted": 94,
+                "recall": 1.0,
+                "reference": 94
+              }
+            },
+            "test": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 2
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "serve_restart_tracking_gap": 2,
+                  "tracking_gap": 2
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 41,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.005509641873278237,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 16,
+                "precision": 1.0,
+                "predicted": 16,
+                "recall": 1.0,
+                "reference": 16
+              }
+            },
+            "train": {
+              "clips": 47,
+              "game_boundaries": {
+                "matched": 1,
+                "precision": 1.0,
+                "predicted": 1,
+                "recall": 0.16666666666666666,
+                "reference": 6
+              },
+              "ledger": {
+                "advanced_clips": 47,
+                "holds": {
+                  "legal_serve_followed_by_serve": 1,
+                  "near_line": 6,
+                  "no_decisive_contact": 4,
+                  "point_replay_in_gap": 2,
+                  "same_side_or_unresolved_consecutive_contacts": 1,
+                  "self_court_bounce": 1,
+                  "serve_contact_uncertain": 1,
+                  "serve_restart_tracking_gap": 4,
+                  "tracking_gap": 1,
+                  "uncertain_contact": 2,
+                  "unobserved_point_completion": 3
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 175,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.006741573033707865,
+              "point_detection": {
+                "matched": 47,
+                "precision": 1.0,
+                "predicted": 47,
+                "recall": 1.0,
+                "reference": 47
+              },
+              "score_after_candidate_ratio_points": 47,
+              "serve_detections": {
+                "matched": 60,
+                "precision": 1.0,
+                "predicted": 60,
+                "recall": 1.0,
+                "reference": 60
+              }
+            },
+            "val": {
+              "clips": 11,
+              "game_boundaries": {
+                "matched": 0,
+                "precision": null,
+                "predicted": 0,
+                "recall": 0.0,
+                "reference": 1
+              },
+              "ledger": {
+                "advanced_clips": 11,
+                "holds": {
+                  "near_line": 3,
+                  "no_decisive_contact": 1,
+                  "serve_restart_tracking_gap": 2,
+                  "serve_restart_unresolved": 1
+                },
+                "restarted": 0,
+                "resume_eligible": 0,
+                "resume_rate": null,
+                "retained_edges": 44,
+                "stop_rate": 0.0,
+                "stopped": 0
+              },
+              "median_score_after_candidate_ratio": 0.009708737864077669,
+              "point_detection": {
+                "matched": 11,
+                "precision": 1.0,
+                "predicted": 11,
+                "recall": 1.0,
+                "reference": 11
+              },
+              "score_after_candidate_ratio_points": 11,
+              "serve_detections": {
+                "matched": 18,
+                "precision": 1.0,
+                "predicted": 18,
+                "recall": 1.0,
+                "reference": 18
+              }
+            }
+          },
+          "max_score_after_candidates": 6,
+          "median_score_after_candidates": 2,
+          "whole_score_path_included": true
+        }
+      },
+      "plan_commit": "c1752ec4ba17d06ea3b7152560afab5bf7e2690b",
+      "raw_sha256": "26be37eb673012be9e2f5e053bc62f9bb9193d3052b1f724cacd2e61a2d0782e",
+      "reference_audit": {
+        "complete_match": true,
+        "game_boundaries": 9,
+        "known_serve_numbers": 78,
+        "known_serve_results": 79,
+        "known_terminal_causes": 62,
+        "ledger_points": 69,
+        "ledger_score_links": 68,
+        "ledger_server_source": {
+          "auto": 69
+        },
+        "point_start_frames": 69,
+        "point_terminal_frames": 56,
+        "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+        "serve_attempts": 94,
+        "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+        "serve_result_basis": {
+          "returned_after_bounce": 68,
+          "selected_visual_observation": 10,
+          "unknown": 15,
+          "visual_ace": 1
+        },
+        "terminal_confidence": {
+          "high": 58,
+          "low": 11
+        },
+        "terminal_gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+        "terminal_provenance": {
+          "ai_draft": 68,
+          "human_corrected": 1
+        },
+        "v4_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
+      },
+      "source_head": "78d885b9c7b4e7dddd285b1484d1919fca21004d",
+      "weighted": {
+        "groups": {
+          "test": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 0.32596973903824455,
+            "viterbi_score_after_correct": 9
+          },
+          "train": {
+            "clips": 47,
+            "score_after_mean_negative_log_mass": 0.3054495095645746,
+            "viterbi_score_after_correct": 39
+          },
+          "val": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 0.5477524591769946,
+            "viterbi_score_after_correct": 9
+          }
+        },
+        "inference_seconds": 0.0006402700091712177,
+        "player_weight": 0.5,
+        "repair_weight": 2.0
+      }
+    }
+  },
+  "development": {
+    "adoption": {
+      "val": {
+        "advances_after_clip_011": true,
+        "boundary_losses": [],
+        "candidate_ratio": 0.00808080808080808,
+        "inclusion_gains": {
+          "score_after": 10,
+          "scored_transition": 10
+        },
+        "new_correct_winner_ends": [
+          "video_000/clip_033"
+        ],
+        "passes": false,
+        "safety_failures": [],
+        "winner_ends_resolved_with_backward": [
+          "video_000/clip_033"
+        ]
+      }
+    },
+    "execution": {
+      "arcs": 4634520,
+      "cpu_seconds": 28.598819375,
+      "peak_rss_kib": 1520396,
+      "states": 50336,
+      "wall_seconds": 32.93447409698274
+    },
+    "sha256": "431a0d73cbd672cf21d0ed165df10d86d0ea8e57e838ead4f162da2d6c3d5e96",
+    "source_head": "0e3a9ff3e8be44ca70113d7a77c433554971dbf4",
+    "weighted": [
+      {
+        "groups": {
+          "train": {
+            "clips": 47,
+            "score_after_mean_negative_log_mass": 0.8581688515154535,
+            "viterbi_score_after_correct": 39
+          },
+          "val": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 1.122101623404953,
+            "viterbi_score_after_correct": 9
+          }
+        },
+        "inference_seconds": 0.0009783100103959441,
+        "player_weight": 0.5,
+        "repair_weight": 1.0
+      },
+      {
+        "groups": {
+          "train": {
+            "clips": 47,
+            "score_after_mean_negative_log_mass": 0.8450559914627351,
+            "viterbi_score_after_correct": 39
+          },
+          "val": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 1.1221016234049541,
+            "viterbi_score_after_correct": 9
+          }
+        },
+        "inference_seconds": 0.000522407004609704,
+        "player_weight": 0.5,
+        "repair_weight": 2.0
+      },
+      {
+        "groups": {
+          "train": {
+            "clips": 47,
+            "score_after_mean_negative_log_mass": 0.8581688515154535,
+            "viterbi_score_after_correct": 39
+          },
+          "val": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 1.122101623404953,
+            "viterbi_score_after_correct": 9
+          }
+        },
+        "inference_seconds": 0.0005187710048630834,
+        "player_weight": 1.0,
+        "repair_weight": 1.0
+      },
+      {
+        "groups": {
+          "train": {
+            "clips": 47,
+            "score_after_mean_negative_log_mass": 0.8450559914627351,
+            "viterbi_score_after_correct": 39
+          },
+          "val": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 1.1221016234049541,
+            "viterbi_score_after_correct": 9
+          }
+        },
+        "inference_seconds": 0.03415014699567109,
+        "player_weight": 1.0,
+        "repair_weight": 2.0
+      },
+      {
+        "groups": {
+          "train": {
+            "clips": 47,
+            "score_after_mean_negative_log_mass": 0.8581688515154535,
+            "viterbi_score_after_correct": 39
+          },
+          "val": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 1.122101623404953,
+            "viterbi_score_after_correct": 9
+          }
+        },
+        "inference_seconds": 0.0006793450156692415,
+        "player_weight": 2.0,
+        "repair_weight": 1.0
+      },
+      {
+        "groups": {
+          "train": {
+            "clips": 47,
+            "score_after_mean_negative_log_mass": 0.8450559914627351,
+            "viterbi_score_after_correct": 39
+          },
+          "val": {
+            "clips": 11,
+            "score_after_mean_negative_log_mass": 1.1221016234049541,
+            "viterbi_score_after_correct": 9
+          }
+        },
+        "inference_seconds": 0.0005025109858252108,
+        "player_weight": 2.0,
+        "repair_weight": 2.0
+      }
+    ]
+  }
+}

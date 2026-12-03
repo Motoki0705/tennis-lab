@@ -7,8 +7,9 @@ from pathlib import Path
 from typing import Any, cast
 
 from dispatcher.runtime import alive, process_identity
+from herdr_labels.coordination import owner_token
 
-from . import worker_notifications, worker_result
+from . import notification_owners, worker_notifications, worker_result
 from .policy import digest
 
 ACTIVE = ("running", "waiting", "resuming")
@@ -86,6 +87,13 @@ def same_owner(row: dict[str, Any], record: dict[str, Any]) -> bool:
     )
 
 
+def inherited_owner(row: dict[str, Any], record: dict[str, Any]) -> bool:
+    return row.get("status") == "active" and notification_owners.matches(
+        notification_owners.sources(row),
+        {"owner": owner_token(record["owner"]), "generation": record["generation"]},
+    )
+
+
 def check_admission(
     row: dict[str, Any], task: dict[str, Any], automatic: str | None
 ) -> None:
@@ -114,12 +122,15 @@ def reserve(
     if automatic is None:
         if record is not None:
             task.setdefault("manual_followup_history", {})[record["id"]] = record
+        # Keep consumed events from earlier series for deduplication.
+        resumptions = list(record["resumptions"]) if record else []
         record = {
             "id": directory.name,
             "delegation_id": task["delegation_id"],
             "owner": row["session"],
             "generation": row["generation"],
-            "resumptions": list(record["resumptions"]) if record else [],
+            "resumptions": resumptions,
+            "resumptions_at_start": len(resumptions),
             "wait": None,
             "monitor_started": False,
             "run_dirs": [],
@@ -127,8 +138,8 @@ def reserve(
         task["manual_followup"] = record
     assert record is not None
     if automatic is not None:
-        # Consume the observed event only when this transaction claims a slot
-        # and saves the new turn. A full parent can leave it pending.
+        # Reserve the event together with the slot and turn. A confirmed
+        # pre-start rejection releases it with the rest of the reservation.
         record["resumptions"].append(event_key(record["wait"]))
     if "run_dirs" in record:
         record["run_dirs"].append(str(directory))
@@ -159,48 +170,77 @@ def finish(record: dict[str, Any], directory: Path, exit_code: int) -> int:
 
 
 def terminal_notice(
-    row: dict[str, Any], record: dict[str, Any] | None, child: int, worker: str
+    row: dict[str, Any],
+    record: dict[str, Any] | None,
+    child: int,
+    worker: str,
+    *,
+    recovered: bool = False,
 ) -> dict[str, Any] | None:
     if (
         record is not None
-        and (record["monitor_started"] or record["wait"] is not None)
+        and record["run_dir"] is not None
         and record["state"] in worker_result.TERMINAL_STATES
-        and same_owner(row, record)
+        and (inherited_owner(row, record) if recovered else same_owner(row, record))
         and not row.get("dispatch")
     ):
         return worker_notifications.record(row, record, child, worker)
     return None
 
 
-def defer_capacity(
+def finish_orphan(record: dict[str, Any], directory: Path, exit_code: int) -> None:
+    if record["state"] == "running":
+        finish(record, directory, exit_code)
+    if record["state"] in ACTIVE:
+        # Retain the job request, any observation, and the spent resume events.
+        record.update(state="needs_parent", reason="followup_controller_lost")
+
+
+def reject_reserved_launch(
     record: dict[str, Any],
     directory: Path,
     previous: Path | None,
     *,
     automatic: bool,
+    reason: str,
 ) -> None:
     if record["run_dir"] != str(directory):
-        raise ValueError("worker follow-up changed before recording capacity refusal")
+        raise ValueError("worker follow-up changed before rejecting its launch")
     if automatic:
         if record["resumptions"][-1:] != [event_key(record["wait"])]:
-            raise ValueError("automatic resume event does not match the deferred turn")
+            raise ValueError("automatic resume event does not match the rejected turn")
         record["resumptions"].pop()
-    if record["reason"] != "worker_stopped":
-        record.update(state="needs_parent", reason="capacity_blocked")
+    if "run_dirs" in record:
+        record["run_dirs"].remove(str(directory))
     record["run_dir"] = str(previous) if previous is not None else None
+    if record["reason"] != "worker_stopped":
+        state = "needs_parent" if automatic or reason == "capacity_blocked" else "error"
+        record.update(state=state, reason=reason)
 
 
-def stop(task: dict[str, Any]) -> None:
+def stop(task: dict[str, Any], directory: Path) -> dict[str, Any] | None:
     record = current(task)
-    if record and record["state"] in ACTIVE:
+    if (
+        record is not None
+        and record["run_dir"] == str(directory)
+        and record["state"] in ACTIVE
+    ):
         record.update(state="needs_parent", reason="worker_stopped")
+        return record
+    return None
+
+
+def automatic_resume_count(record: dict[str, Any]) -> int:
+    # Old series keep their cumulative count until the next manual launch.
+    resumptions_at_start: int = record.get("resumptions_at_start", 0)
+    return len(record["resumptions"]) - resumptions_at_start
 
 
 def public_view(record: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": record["id"],
         "state": record["state"],
-        "auto_resumes": len(record["resumptions"]),
+        "auto_resumes": automatic_resume_count(record),
         "wait": record["wait"],
         "reason": record["reason"],
         "observation": record.get("observation"),

@@ -1,0 +1,1097 @@
+{
+  "observed-c2": {
+    "boundaries": "observed",
+    "cli_wall_seconds": 5.77,
+    "condition": "detailed_annotations",
+    "court_profile": {
+      "ball_radius_m": 0.033,
+      "net_height_center_m": 1.07,
+      "net_height_post_m": 1.07,
+      "net_post_offset_x_m": 0.914,
+      "net_profile_kind": "flat",
+      "parameters_json": {
+        "court_length_m": 23.77,
+        "doubles_width_m": 10.97,
+        "net_samples_x_height_m": [],
+        "service_line_m": 6.4,
+        "singles_width_m": 8.23,
+        "source_reference": null
+      },
+      "profile_key": "soft_tennis_standard",
+      "source_kind": "rule_default",
+      "sport_type": "soft_tennis"
+    },
+    "diagnostics": {
+      "groups": {
+        "overall": {
+          "affected_with_next_clip": 63,
+          "by_signal": {
+            "next_court_end": {"observation_missing": 1, "resolves_truth": 6, "unchanged": 56},
+            "next_game_boundary_reference": {"resolves_truth": 17, "unchanged": 46},
+            "next_serving_team": {"observation_missing": 1, "resolves_truth": 16, "unchanged": 46}
+          },
+          "local_affected": 33,
+          "resolves_by_any_signal": 17,
+          "score_affected": 62
+        },
+        "test": {
+          "affected_with_next_clip": 10,
+          "by_signal": {
+            "next_court_end": {"resolves_truth": 1, "unchanged": 9},
+            "next_game_boundary_reference": {"resolves_truth": 3, "unchanged": 7},
+            "next_serving_team": {"resolves_truth": 3, "unchanged": 7}
+          },
+          "local_affected": 4,
+          "resolves_by_any_signal": 3,
+          "score_affected": 10
+        },
+        "train": {
+          "affected_with_next_clip": 43,
+          "by_signal": {
+            "next_court_end": {"observation_missing": 1, "resolves_truth": 5, "unchanged": 37},
+            "next_game_boundary_reference": {"resolves_truth": 11, "unchanged": 32},
+            "next_serving_team": {"observation_missing": 1, "resolves_truth": 10, "unchanged": 32}
+          },
+          "local_affected": 22,
+          "resolves_by_any_signal": 11,
+          "score_affected": 42
+        },
+        "val": {
+          "affected_with_next_clip": 10,
+          "by_signal": {
+            "next_court_end": {"unchanged": 10},
+            "next_game_boundary_reference": {"resolves_truth": 3, "unchanged": 7},
+            "next_serving_team": {"resolves_truth": 3, "unchanged": 7}
+          },
+          "local_affected": 7,
+          "resolves_by_any_signal": 3,
+          "score_affected": 10
+        }
+      }
+    },
+    "estimator": "annotation_point_rules_score_prefix.v2",
+    "groups": {
+      "overall": {
+        "clips": 69,
+        "extra_point_candidates": 5,
+        "facts": {
+          "game_boundary": {"accuracy": 1.0, "candidate_inclusion_rate": 0.15942028985507245, "correct": 10, "coverage": 0.14492753623188406, "decided": 10, "eligible": 69, "emitted": 10, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.14492753623188406, "population": 69, "single_correct_rate": 0.14492753623188406, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_after": {"accuracy": 1.0, "candidate_inclusion_rate": 0.15942028985507245, "correct": 10, "coverage": 0.14492753623188406, "decided": 10, "eligible": 69, "emitted": 10, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.14492753623188406, "population": 69, "single_correct_rate": 0.14492753623188406, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.15942028985507245, "correct": 11, "coverage": 0.15942028985507245, "decided": 11, "eligible": 69, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.15942028985507245, "population": 69, "single_correct_rate": 0.15942028985507245, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "point_end_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6428571428571429, "correct": 36, "coverage": 0.6428571428571429, "decided": 36, "eligible": 56, "emitted": 36, "false_confirmation_rate": 0.0, "included": 36, "output_coverage": 0.5217391304347826, "population": 69, "single_correct_rate": 0.6428571428571429, "with_candidates": 36, "without_reference": 13, "wrong": 0, "wrong_fraction": 0.0},
+          "point_start_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9855072463768116, "correct": 68, "coverage": 0.9855072463768116, "decided": 68, "eligible": 69, "emitted": 68, "false_confirmation_rate": 0.0, "included": 68, "output_coverage": 0.9855072463768116, "population": 69, "single_correct_rate": 0.9855072463768116, "with_candidates": 68, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_after": {"accuracy": 1.0, "candidate_inclusion_rate": 0.15942028985507245, "correct": 6, "coverage": 0.08695652173913043, "decided": 6, "eligible": 69, "emitted": 6, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.08695652173913043, "population": 69, "single_correct_rate": 0.08695652173913043, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.15942028985507245, "correct": 7, "coverage": 0.10144927536231885, "decided": 7, "eligible": 69, "emitted": 7, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.10144927536231885, "population": 69, "single_correct_rate": 0.10144927536231885, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "scored_transition": {"accuracy": 1.0, "candidate_inclusion_rate": 0.15942028985507245, "correct": 6, "coverage": 0.08695652173913043, "decided": 6, "eligible": 69, "emitted": 6, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.08695652173913043, "population": 69, "single_correct_rate": 0.08695652173913043, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9855072463768116, "correct": 68, "coverage": 0.9855072463768116, "decided": 68, "eligible": 69, "emitted": 68, "false_confirmation_rate": 0.0, "included": 68, "output_coverage": 0.9855072463768116, "population": 69, "single_correct_rate": 0.9855072463768116, "with_candidates": 68, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_team": {"accuracy": 1.0, "candidate_inclusion_rate": 0.15942028985507245, "correct": 11, "coverage": 0.15942028985507245, "decided": 11, "eligible": 69, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.15942028985507245, "population": 69, "single_correct_rate": 0.15942028985507245, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "service_court": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9855072463768116, "correct": 68, "coverage": 0.9855072463768116, "decided": 68, "eligible": 69, "emitted": 68, "false_confirmation_rate": 0.0, "included": 68, "output_coverage": 0.9855072463768116, "population": 69, "single_correct_rate": 0.9855072463768116, "with_candidates": 68, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5645161290322581, "correct": 35, "coverage": 0.5645161290322581, "decided": 35, "eligible": 62, "emitted": 35, "false_confirmation_rate": 0.0, "included": 35, "output_coverage": 0.5072463768115942, "population": 69, "single_correct_rate": 0.5645161290322581, "with_candidates": 35, "without_reference": 7, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5217391304347826, "correct": 36, "coverage": 0.5217391304347826, "decided": 36, "eligible": 69, "emitted": 36, "false_confirmation_rate": 0.0, "included": 36, "output_coverage": 0.5217391304347826, "population": 69, "single_correct_rate": 0.5217391304347826, "with_candidates": 36, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team": {"accuracy": 1.0, "candidate_inclusion_rate": 0.15942028985507245, "correct": 8, "coverage": 0.11594202898550725, "decided": 8, "eligible": 69, "emitted": 8, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.11594202898550725, "population": 69, "single_correct_rate": 0.11594202898550725, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team_local": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5072463768115942, "correct": 35, "coverage": 0.5072463768115942, "decided": 35, "eligible": 69, "emitted": 35, "false_confirmation_rate": 0.0, "included": 35, "output_coverage": 0.5072463768115942, "population": 69, "single_correct_rate": 0.5072463768115942, "with_candidates": 35, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "game_boundaries": {"matched": 1, "precision": 1.0, "predicted": 1, "recall": 0.1111111111111111, "reference": 9},
+        "high_confidence_terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5517241379310345, "correct": 32, "coverage": 0.5517241379310345, "decided": 32, "eligible": 58, "emitted": 32, "false_confirmation_rate": 0.0, "included": 32, "output_coverage": 0.5517241379310345, "population": 58, "single_correct_rate": 0.5517241379310345, "with_candidates": 32, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+        "ledger": {
+          "advanced": 11,
+          "incoming_peak": 8,
+          "interrupted": 62,
+          "interrupted_clips": 58,
+          "interrupted_rate": 0.8378378378378378,
+          "outgoing_peak": 8,
+          "outgoing_total": 46,
+          "pruned_points_in_prefix": 5,
+          "reasons": {"first_fault_without_second_serve": 1, "score_chain_interrupted": 62},
+          "restarted": 0,
+          "resume_clips": 0,
+          "resume_eligible": 1,
+          "resume_rate": 0.0,
+          "retained_edges": 44,
+          "steps": 74,
+          "stop_rate": 0.013513513513513514,
+          "stopped": 1
+        },
+        "local_seconds": 0.8293059860297944,
+        "point_detection": {"matched": 69, "precision": 0.9324324324324325, "predicted": 74, "recall": 1.0, "reference": 69},
+        "point_holds": {"first_fault_without_second_serve": 5, "legal_serve_followed_by_serve": 1, "near_line": 9, "no_decisive_contact": 5, "same_side_or_unresolved_consecutive_contacts": 1, "self_court_bounce": 1, "serve_contact_uncertain": 1, "serve_restart_tracking_gap": 4, "serve_restart_unresolved": 1, "tracking_gap": 7, "uncertain_contact": 2, "uncertain_landing": 1},
+        "serve_attempts": {
+          "fault_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 6, "coverage": 1.0, "decided": 6, "eligible": 6, "emitted": 17, "false_confirmation_rate": 0.0, "included": 6, "output_coverage": 0.18085106382978725, "population": 94, "single_correct_rate": 1.0, "with_candidates": 6, "without_reference": 88, "wrong": 0, "wrong_fraction": 0.0},
+          "number": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9358974358974359, "correct": 73, "coverage": 0.9358974358974359, "decided": 73, "eligible": 78, "emitted": 80, "false_confirmation_rate": 0.0, "included": 73, "output_coverage": 0.851063829787234, "population": 94, "single_correct_rate": 0.9358974358974359, "with_candidates": 73, "without_reference": 16, "wrong": 0, "wrong_fraction": 0.0},
+          "replay_index": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9358974358974359, "correct": 73, "coverage": 0.9358974358974359, "decided": 73, "eligible": 78, "emitted": 80, "false_confirmation_rate": 0.0, "included": 73, "output_coverage": 0.851063829787234, "population": 94, "single_correct_rate": 0.9358974358974359, "with_candidates": 73, "without_reference": 16, "wrong": 0, "wrong_fraction": 0.0},
+          "result": {"accuracy": 1.0, "candidate_inclusion_rate": 0.759493670886076, "correct": 60, "coverage": 0.759493670886076, "decided": 60, "eligible": 79, "emitted": 72, "false_confirmation_rate": 0.0, "included": 60, "output_coverage": 0.7659574468085106, "population": 94, "single_correct_rate": 0.759493670886076, "with_candidates": 60, "without_reference": 15, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9042553191489362, "correct": 85, "coverage": 0.9042553191489362, "decided": 85, "eligible": 94, "emitted": 85, "false_confirmation_rate": 0.0, "included": 85, "output_coverage": 0.9042553191489362, "population": 94, "single_correct_rate": 0.9042553191489362, "with_candidates": 85, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "serve_detections": {"matched": 85, "precision": 1.0, "predicted": 85, "recall": 0.9042553191489362, "reference": 94},
+        "serve_result_by_basis": {
+          "returned_after_bounce": {"accuracy": 1.0, "candidate_inclusion_rate": 0.7205882352941176, "correct": 49, "coverage": 0.7205882352941176, "decided": 49, "eligible": 68, "emitted": 49, "false_confirmation_rate": 0.0, "included": 49, "output_coverage": 0.7205882352941176, "population": 68, "single_correct_rate": 0.7205882352941176, "with_candidates": 49, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "selected_visual_observation": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 10, "coverage": 1.0, "decided": 10, "eligible": 10, "emitted": 10, "false_confirmation_rate": 0.0, "included": 10, "output_coverage": 1.0, "population": 10, "single_correct_rate": 1.0, "with_candidates": 10, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "unknown": {"accuracy": null, "candidate_inclusion_rate": null, "correct": 0, "coverage": null, "decided": 0, "eligible": 0, "emitted": 12, "false_confirmation_rate": null, "included": 0, "output_coverage": 0.8, "population": 15, "single_correct_rate": null, "with_candidates": 0, "without_reference": 15, "wrong": 0, "wrong_fraction": null},
+          "visual_ace": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 1, "coverage": 1.0, "decided": 1, "eligible": 1, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 1.0, "population": 1, "single_correct_rate": 1.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "true_prefix": {"included": 11, "rate": 0.15942028985507245, "reference": 69}
+      },
+      "test": {
+        "clips": 11,
+        "extra_point_candidates": 1,
+        "facts": {
+          "game_boundary": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_after": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "point_end_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.7, "correct": 7, "coverage": 0.7, "decided": 7, "eligible": 10, "emitted": 7, "false_confirmation_rate": 0.0, "included": 7, "output_coverage": 0.6363636363636364, "population": 11, "single_correct_rate": 0.7, "with_candidates": 7, "without_reference": 1, "wrong": 0, "wrong_fraction": 0.0},
+          "point_start_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_after": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "scored_transition": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_team": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "service_court": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6, "correct": 6, "coverage": 0.6, "decided": 6, "eligible": 10, "emitted": 6, "false_confirmation_rate": 0.0, "included": 6, "output_coverage": 0.5454545454545454, "population": 11, "single_correct_rate": 0.6, "with_candidates": 6, "without_reference": 1, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6363636363636364, "correct": 7, "coverage": 0.6363636363636364, "decided": 7, "eligible": 11, "emitted": 7, "false_confirmation_rate": 0.0, "included": 7, "output_coverage": 0.6363636363636364, "population": 11, "single_correct_rate": 0.6363636363636364, "with_candidates": 7, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team_local": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6363636363636364, "correct": 7, "coverage": 0.6363636363636364, "decided": 7, "eligible": 11, "emitted": 7, "false_confirmation_rate": 0.0, "included": 7, "output_coverage": 0.6363636363636364, "population": 11, "single_correct_rate": 0.6363636363636364, "with_candidates": 7, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "game_boundaries": {"matched": 1, "precision": 1.0, "predicted": 1, "recall": 0.5, "reference": 2},
+        "high_confidence_terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6, "correct": 6, "coverage": 0.6, "decided": 6, "eligible": 10, "emitted": 6, "false_confirmation_rate": 0.0, "included": 6, "output_coverage": 0.6, "population": 10, "single_correct_rate": 0.6, "with_candidates": 6, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+        "ledger": {
+          "advanced": 1,
+          "incoming_peak": 4,
+          "interrupted": 11,
+          "interrupted_clips": 10,
+          "interrupted_rate": 0.9166666666666666,
+          "outgoing_peak": 4,
+          "outgoing_total": 4,
+          "pruned_points_in_prefix": 1,
+          "reasons": {"score_chain_interrupted": 11},
+          "restarted": 0,
+          "resume_clips": 0,
+          "resume_eligible": 0,
+          "resume_rate": null,
+          "retained_edges": 4,
+          "steps": 12,
+          "stop_rate": 0.0,
+          "stopped": 0
+        },
+        "local_seconds": 0.11068153704400174,
+        "point_detection": {"matched": 11, "precision": 0.9166666666666666, "predicted": 12, "recall": 1.0, "reference": 11},
+        "point_holds": {"first_fault_without_second_serve": 1, "serve_restart_tracking_gap": 1, "tracking_gap": 3},
+        "serve_attempts": {
+          "fault_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 2, "coverage": 1.0, "decided": 2, "eligible": 2, "emitted": 5, "false_confirmation_rate": 0.0, "included": 2, "output_coverage": 0.3125, "population": 16, "single_correct_rate": 1.0, "with_candidates": 2, "without_reference": 14, "wrong": 0, "wrong_fraction": 0.0},
+          "number": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 13, "coverage": 1.0, "decided": 13, "eligible": 13, "emitted": 14, "false_confirmation_rate": 0.0, "included": 13, "output_coverage": 0.875, "population": 16, "single_correct_rate": 1.0, "with_candidates": 13, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "replay_index": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 13, "coverage": 1.0, "decided": 13, "eligible": 13, "emitted": 14, "false_confirmation_rate": 0.0, "included": 13, "output_coverage": 0.875, "population": 16, "single_correct_rate": 1.0, "with_candidates": 13, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "result": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8461538461538461, "correct": 11, "coverage": 0.8461538461538461, "decided": 11, "eligible": 13, "emitted": 14, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.875, "population": 16, "single_correct_rate": 0.8461538461538461, "with_candidates": 11, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9375, "correct": 15, "coverage": 0.9375, "decided": 15, "eligible": 16, "emitted": 15, "false_confirmation_rate": 0.0, "included": 15, "output_coverage": 0.9375, "population": 16, "single_correct_rate": 0.9375, "with_candidates": 15, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "serve_detections": {"matched": 15, "precision": 1.0, "predicted": 15, "recall": 0.9375, "reference": 16},
+        "serve_result_by_basis": {
+          "returned_after_bounce": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8181818181818182, "correct": 9, "coverage": 0.8181818181818182, "decided": 9, "eligible": 11, "emitted": 9, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.8181818181818182, "population": 11, "single_correct_rate": 0.8181818181818182, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "selected_visual_observation": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 2, "coverage": 1.0, "decided": 2, "eligible": 2, "emitted": 2, "false_confirmation_rate": 0.0, "included": 2, "output_coverage": 1.0, "population": 2, "single_correct_rate": 1.0, "with_candidates": 2, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "unknown": {"accuracy": null, "candidate_inclusion_rate": null, "correct": 0, "coverage": null, "decided": 0, "eligible": 0, "emitted": 3, "false_confirmation_rate": null, "included": 0, "output_coverage": 1.0, "population": 3, "single_correct_rate": null, "with_candidates": 0, "without_reference": 3, "wrong": 0, "wrong_fraction": null}
+        },
+        "true_prefix": {"included": 1, "rate": 0.09090909090909091, "reference": 11}
+      },
+      "train": {
+        "clips": 47,
+        "extra_point_candidates": 3,
+        "facts": {
+          "game_boundary": {"accuracy": 1.0, "candidate_inclusion_rate": 0.19148936170212766, "correct": 8, "coverage": 0.1702127659574468, "decided": 8, "eligible": 47, "emitted": 8, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.1702127659574468, "population": 47, "single_correct_rate": 0.1702127659574468, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_after": {"accuracy": 1.0, "candidate_inclusion_rate": 0.19148936170212766, "correct": 8, "coverage": 0.1702127659574468, "decided": 8, "eligible": 47, "emitted": 8, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.1702127659574468, "population": 47, "single_correct_rate": 0.1702127659574468, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.19148936170212766, "correct": 9, "coverage": 0.19148936170212766, "decided": 9, "eligible": 47, "emitted": 9, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.19148936170212766, "population": 47, "single_correct_rate": 0.19148936170212766, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "point_end_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6756756756756757, "correct": 25, "coverage": 0.6756756756756757, "decided": 25, "eligible": 37, "emitted": 25, "false_confirmation_rate": 0.0, "included": 25, "output_coverage": 0.5319148936170213, "population": 47, "single_correct_rate": 0.6756756756756757, "with_candidates": 25, "without_reference": 10, "wrong": 0, "wrong_fraction": 0.0},
+          "point_start_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9787234042553191, "correct": 46, "coverage": 0.9787234042553191, "decided": 46, "eligible": 47, "emitted": 46, "false_confirmation_rate": 0.0, "included": 46, "output_coverage": 0.9787234042553191, "population": 47, "single_correct_rate": 0.9787234042553191, "with_candidates": 46, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_after": {"accuracy": 1.0, "candidate_inclusion_rate": 0.19148936170212766, "correct": 4, "coverage": 0.0851063829787234, "decided": 4, "eligible": 47, "emitted": 4, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.0851063829787234, "population": 47, "single_correct_rate": 0.0851063829787234, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.19148936170212766, "correct": 5, "coverage": 0.10638297872340426, "decided": 5, "eligible": 47, "emitted": 5, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.10638297872340426, "population": 47, "single_correct_rate": 0.10638297872340426, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "scored_transition": {"accuracy": 1.0, "candidate_inclusion_rate": 0.19148936170212766, "correct": 4, "coverage": 0.0851063829787234, "decided": 4, "eligible": 47, "emitted": 4, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.0851063829787234, "population": 47, "single_correct_rate": 0.0851063829787234, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9787234042553191, "correct": 46, "coverage": 0.9787234042553191, "decided": 46, "eligible": 47, "emitted": 46, "false_confirmation_rate": 0.0, "included": 46, "output_coverage": 0.9787234042553191, "population": 47, "single_correct_rate": 0.9787234042553191, "with_candidates": 46, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_team": {"accuracy": 1.0, "candidate_inclusion_rate": 0.19148936170212766, "correct": 9, "coverage": 0.19148936170212766, "decided": 9, "eligible": 47, "emitted": 9, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.19148936170212766, "population": 47, "single_correct_rate": 0.19148936170212766, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "service_court": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9787234042553191, "correct": 46, "coverage": 0.9787234042553191, "decided": 46, "eligible": 47, "emitted": 46, "false_confirmation_rate": 0.0, "included": 46, "output_coverage": 0.9787234042553191, "population": 47, "single_correct_rate": 0.9787234042553191, "with_candidates": 46, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6097560975609756, "correct": 25, "coverage": 0.6097560975609756, "decided": 25, "eligible": 41, "emitted": 25, "false_confirmation_rate": 0.0, "included": 25, "output_coverage": 0.5319148936170213, "population": 47, "single_correct_rate": 0.6097560975609756, "with_candidates": 25, "without_reference": 6, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5319148936170213, "correct": 25, "coverage": 0.5319148936170213, "decided": 25, "eligible": 47, "emitted": 25, "false_confirmation_rate": 0.0, "included": 25, "output_coverage": 0.5319148936170213, "population": 47, "single_correct_rate": 0.5319148936170213, "with_candidates": 25, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team": {"accuracy": 1.0, "candidate_inclusion_rate": 0.19148936170212766, "correct": 6, "coverage": 0.1276595744680851, "decided": 6, "eligible": 47, "emitted": 6, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.1276595744680851, "population": 47, "single_correct_rate": 0.1276595744680851, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team_local": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5106382978723404, "correct": 24, "coverage": 0.5106382978723404, "decided": 24, "eligible": 47, "emitted": 24, "false_confirmation_rate": 0.0, "included": 24, "output_coverage": 0.5106382978723404, "population": 47, "single_correct_rate": 0.5106382978723404, "with_candidates": 24, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "game_boundaries": {"matched": 0, "precision": null, "predicted": 0, "recall": 0.0, "reference": 6},
+        "high_confidence_terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5945945945945946, "correct": 22, "coverage": 0.5945945945945946, "decided": 22, "eligible": 37, "emitted": 22, "false_confirmation_rate": 0.0, "included": 22, "output_coverage": 0.5945945945945946, "population": 37, "single_correct_rate": 0.5945945945945946, "with_candidates": 22, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+        "ledger": {
+          "advanced": 9,
+          "incoming_peak": 8,
+          "interrupted": 40,
+          "interrupted_clips": 38,
+          "interrupted_rate": 0.8,
+          "outgoing_peak": 8,
+          "outgoing_total": 38,
+          "pruned_points_in_prefix": 3,
+          "reasons": {"first_fault_without_second_serve": 1, "score_chain_interrupted": 40},
+          "restarted": 0,
+          "resume_clips": 0,
+          "resume_eligible": 1,
+          "resume_rate": 0.0,
+          "retained_edges": 38,
+          "steps": 50,
+          "stop_rate": 0.02,
+          "stopped": 1
+        },
+        "local_seconds": 0.5729053840332199,
+        "point_detection": {"matched": 47, "precision": 0.94, "predicted": 50, "recall": 1.0, "reference": 47},
+        "point_holds": {"first_fault_without_second_serve": 3, "legal_serve_followed_by_serve": 1, "near_line": 6, "no_decisive_contact": 4, "same_side_or_unresolved_consecutive_contacts": 1, "self_court_bounce": 1, "serve_contact_uncertain": 1, "serve_restart_tracking_gap": 2, "tracking_gap": 3, "uncertain_contact": 2, "uncertain_landing": 1},
+        "serve_attempts": {
+          "fault_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 2, "coverage": 1.0, "decided": 2, "eligible": 2, "emitted": 8, "false_confirmation_rate": 0.0, "included": 2, "output_coverage": 0.13333333333333333, "population": 60, "single_correct_rate": 1.0, "with_candidates": 2, "without_reference": 58, "wrong": 0, "wrong_fraction": 0.0},
+          "number": {"accuracy": 1.0, "candidate_inclusion_rate": 0.94, "correct": 47, "coverage": 0.94, "decided": 47, "eligible": 50, "emitted": 51, "false_confirmation_rate": 0.0, "included": 47, "output_coverage": 0.85, "population": 60, "single_correct_rate": 0.94, "with_candidates": 47, "without_reference": 10, "wrong": 0, "wrong_fraction": 0.0},
+          "replay_index": {"accuracy": 1.0, "candidate_inclusion_rate": 0.94, "correct": 47, "coverage": 0.94, "decided": 47, "eligible": 50, "emitted": 51, "false_confirmation_rate": 0.0, "included": 47, "output_coverage": 0.85, "population": 60, "single_correct_rate": 0.94, "with_candidates": 47, "without_reference": 10, "wrong": 0, "wrong_fraction": 0.0},
+          "result": {"accuracy": 1.0, "candidate_inclusion_rate": 0.7647058823529411, "correct": 39, "coverage": 0.7647058823529411, "decided": 39, "eligible": 51, "emitted": 46, "false_confirmation_rate": 0.0, "included": 39, "output_coverage": 0.7666666666666667, "population": 60, "single_correct_rate": 0.7647058823529411, "with_candidates": 39, "without_reference": 9, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9, "correct": 54, "coverage": 0.9, "decided": 54, "eligible": 60, "emitted": 54, "false_confirmation_rate": 0.0, "included": 54, "output_coverage": 0.9, "population": 60, "single_correct_rate": 0.9, "with_candidates": 54, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "serve_detections": {"matched": 54, "precision": 1.0, "predicted": 54, "recall": 0.9, "reference": 60},
+        "serve_result_by_basis": {
+          "returned_after_bounce": {"accuracy": 1.0, "candidate_inclusion_rate": 0.7446808510638298, "correct": 35, "coverage": 0.7446808510638298, "decided": 35, "eligible": 47, "emitted": 35, "false_confirmation_rate": 0.0, "included": 35, "output_coverage": 0.7446808510638298, "population": 47, "single_correct_rate": 0.7446808510638298, "with_candidates": 35, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "selected_visual_observation": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 4, "coverage": 1.0, "decided": 4, "eligible": 4, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 1.0, "population": 4, "single_correct_rate": 1.0, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "unknown": {"accuracy": null, "candidate_inclusion_rate": null, "correct": 0, "coverage": null, "decided": 0, "eligible": 0, "emitted": 7, "false_confirmation_rate": null, "included": 0, "output_coverage": 0.7777777777777778, "population": 9, "single_correct_rate": null, "with_candidates": 0, "without_reference": 9, "wrong": 0, "wrong_fraction": null}
+        },
+        "true_prefix": {"included": 9, "rate": 0.19148936170212766, "reference": 47}
+      },
+      "val": {
+        "clips": 11,
+        "extra_point_candidates": 1,
+        "facts": {
+          "game_boundary": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_after": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "point_end_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.4444444444444444, "correct": 4, "coverage": 0.4444444444444444, "decided": 4, "eligible": 9, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.4444444444444444, "with_candidates": 4, "without_reference": 2, "wrong": 0, "wrong_fraction": 0.0},
+          "point_start_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_after": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "scored_transition": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_team": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "service_court": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.36363636363636365, "correct": 4, "coverage": 0.36363636363636365, "decided": 4, "eligible": 11, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.36363636363636365, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.36363636363636365, "correct": 4, "coverage": 0.36363636363636365, "decided": 4, "eligible": 11, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.36363636363636365, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team_local": {"accuracy": 1.0, "candidate_inclusion_rate": 0.36363636363636365, "correct": 4, "coverage": 0.36363636363636365, "decided": 4, "eligible": 11, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.36363636363636365, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "game_boundaries": {"matched": 0, "precision": null, "predicted": 0, "recall": 0.0, "reference": 1},
+        "high_confidence_terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.36363636363636365, "correct": 4, "coverage": 0.36363636363636365, "decided": 4, "eligible": 11, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.36363636363636365, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+        "ledger": {
+          "advanced": 1,
+          "incoming_peak": 4,
+          "interrupted": 11,
+          "interrupted_clips": 10,
+          "interrupted_rate": 0.9166666666666666,
+          "outgoing_peak": 4,
+          "outgoing_total": 4,
+          "pruned_points_in_prefix": 1,
+          "reasons": {"score_chain_interrupted": 11},
+          "restarted": 0,
+          "resume_clips": 0,
+          "resume_eligible": 0,
+          "resume_rate": null,
+          "retained_edges": 2,
+          "steps": 12,
+          "stop_rate": 0.0,
+          "stopped": 0
+        },
+        "local_seconds": 0.1457190649525728,
+        "point_detection": {"matched": 11, "precision": 0.9166666666666666, "predicted": 12, "recall": 1.0, "reference": 11},
+        "point_holds": {"first_fault_without_second_serve": 1, "near_line": 3, "no_decisive_contact": 1, "serve_restart_tracking_gap": 1, "serve_restart_unresolved": 1, "tracking_gap": 1},
+        "serve_attempts": {
+          "fault_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 2, "coverage": 1.0, "decided": 2, "eligible": 2, "emitted": 4, "false_confirmation_rate": 0.0, "included": 2, "output_coverage": 0.2222222222222222, "population": 18, "single_correct_rate": 1.0, "with_candidates": 2, "without_reference": 16, "wrong": 0, "wrong_fraction": 0.0},
+          "number": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8666666666666667, "correct": 13, "coverage": 0.8666666666666667, "decided": 13, "eligible": 15, "emitted": 15, "false_confirmation_rate": 0.0, "included": 13, "output_coverage": 0.8333333333333334, "population": 18, "single_correct_rate": 0.8666666666666667, "with_candidates": 13, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "replay_index": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8666666666666667, "correct": 13, "coverage": 0.8666666666666667, "decided": 13, "eligible": 15, "emitted": 15, "false_confirmation_rate": 0.0, "included": 13, "output_coverage": 0.8333333333333334, "population": 18, "single_correct_rate": 0.8666666666666667, "with_candidates": 13, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "result": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6666666666666666, "correct": 10, "coverage": 0.6666666666666666, "decided": 10, "eligible": 15, "emitted": 12, "false_confirmation_rate": 0.0, "included": 10, "output_coverage": 0.6666666666666666, "population": 18, "single_correct_rate": 0.6666666666666666, "with_candidates": 10, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8888888888888888, "correct": 16, "coverage": 0.8888888888888888, "decided": 16, "eligible": 18, "emitted": 16, "false_confirmation_rate": 0.0, "included": 16, "output_coverage": 0.8888888888888888, "population": 18, "single_correct_rate": 0.8888888888888888, "with_candidates": 16, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "serve_detections": {"matched": 16, "precision": 1.0, "predicted": 16, "recall": 0.8888888888888888, "reference": 18},
+        "serve_result_by_basis": {
+          "returned_after_bounce": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5, "correct": 5, "coverage": 0.5, "decided": 5, "eligible": 10, "emitted": 5, "false_confirmation_rate": 0.0, "included": 5, "output_coverage": 0.5, "population": 10, "single_correct_rate": 0.5, "with_candidates": 5, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "selected_visual_observation": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 4, "coverage": 1.0, "decided": 4, "eligible": 4, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 1.0, "population": 4, "single_correct_rate": 1.0, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "unknown": {"accuracy": null, "candidate_inclusion_rate": null, "correct": 0, "coverage": null, "decided": 0, "eligible": 0, "emitted": 2, "false_confirmation_rate": null, "included": 0, "output_coverage": 0.6666666666666666, "population": 3, "single_correct_rate": null, "with_candidates": 0, "without_reference": 3, "wrong": 0, "wrong_fraction": null},
+          "visual_ace": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 1, "coverage": 1.0, "decided": 1, "eligible": 1, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 1.0, "population": 1, "single_correct_rate": 1.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "true_prefix": {"included": 1, "rate": 0.09090909090909091, "reference": 11}
+      }
+    },
+    "inputs": {"player_identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10", "player_identity_registry_sha256": "7778e72263d5c2d400de14b7083a6cbb44a32a9fadcf71bd7e99c6e574c86264", "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955", "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"},
+    "observation_policy": "service",
+    "opening": "c2",
+    "point_rules": "point-outcome-v3/s4_geometry.v2",
+    "reference_audit": {
+      "complete_match": true,
+      "game_boundaries": 9,
+      "known_serve_numbers": 78,
+      "known_serve_results": 79,
+      "known_terminal_causes": 62,
+      "ledger_points": 69,
+      "ledger_score_links": 68,
+      "ledger_server_source": {"auto": 69},
+      "point_start_frames": 69,
+      "point_terminal_frames": 56,
+      "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+      "serve_attempts": 94,
+      "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+      "serve_result_basis": {"returned_after_bounce": 68, "selected_visual_observation": 10, "unknown": 15, "visual_ace": 1},
+      "terminal_confidence": {"high": 58, "low": 11},
+      "terminal_gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+      "terminal_provenance": {"ai_draft": 68, "human_corrected": 1},
+      "v4_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
+    },
+    "schema": "annotated_sequence_evaluation.v2",
+    "setup": {
+      "discipline": "doubles",
+      "initial": [{"count": {"games": [0, 0], "points": [0, 0], "sets": null}, "deciding_court": null, "first_players": [null, null], "first_server": "A", "point_phase": null, "service": {"in_play": false, "number": 1, "replay_index": 0}, "team_a_end": 1}],
+      "rules": {
+        "final_set": null,
+        "games_to_win": 5,
+        "match_format": "game_match",
+        "match_tie_break_points": null,
+        "net_service_let": true,
+        "point_scoring": "advantage",
+        "profile": {
+          "doubles_service": "two_points_in_game",
+          "end_changes": {"break_interval": 4, "first_break_point": 2},
+          "opening_break_service_points": 2,
+          "service_attempts": 2,
+          "sources": [{"clause": "Doubles Arts. 18\u201321", "rule": "match_format, score", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=10"}, {"clause": "Singles Arts. 1, 4\u20135", "rule": "discipline, singles service", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=20"}, {"clause": "Doubles Arts. 25\u201326", "rule": "service courts, doubles service", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=11"}, {"clause": "Doubles Arts. 27\u201329", "rule": "service faults and lets", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=12"}, {"clause": "Doubles Arts. 33\u201334", "rule": "opening service and ends, changes", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=13"}, {"clause": "Doubles Art. 38", "rule": "point replay", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=16"}],
+          "sport": "soft_tennis",
+          "version": "jsta-2021.v1"
+        },
+        "sets_to_win": null,
+        "standard_set": null,
+        "tie_break_end_changes": null
+      }
+    },
+    "source_head": "726fe7520e99386c1712ec7d6516d3a28d677f0f",
+    "state_limit": 1024,
+    "timing": {"inference_seconds": 0.8320968599873595, "local_seconds": 0.8293847700115293, "score_seconds": 0.0026872930175159127},
+    "whole_score_path_included": false
+  },
+  "observed-unknown": {
+    "boundaries": "observed",
+    "cli_wall_seconds": 6.78,
+    "condition": "detailed_annotations",
+    "court_profile": {
+      "ball_radius_m": 0.033,
+      "net_height_center_m": 1.07,
+      "net_height_post_m": 1.07,
+      "net_post_offset_x_m": 0.914,
+      "net_profile_kind": "flat",
+      "parameters_json": {
+        "court_length_m": 23.77,
+        "doubles_width_m": 10.97,
+        "net_samples_x_height_m": [],
+        "service_line_m": 6.4,
+        "singles_width_m": 8.23,
+        "source_reference": null
+      },
+      "profile_key": "soft_tennis_standard",
+      "source_kind": "rule_default",
+      "sport_type": "soft_tennis"
+    },
+    "diagnostics": {
+      "groups": {
+        "overall": {
+          "affected_with_next_clip": 68,
+          "by_signal": {
+            "next_court_end": {"observation_missing": 1, "resolves_truth": 7, "unchanged": 60},
+            "next_game_boundary_reference": {"resolves_truth": 18, "unchanged": 50},
+            "next_serving_team": {"observation_missing": 1, "resolves_truth": 17, "unchanged": 50}
+          },
+          "local_affected": 33,
+          "resolves_by_any_signal": 18,
+          "score_affected": 68
+        },
+        "test": {
+          "affected_with_next_clip": 11,
+          "by_signal": {
+            "next_court_end": {"resolves_truth": 2, "unchanged": 9},
+            "next_game_boundary_reference": {"resolves_truth": 4, "unchanged": 7},
+            "next_serving_team": {"resolves_truth": 4, "unchanged": 7}
+          },
+          "local_affected": 4,
+          "resolves_by_any_signal": 4,
+          "score_affected": 11
+        },
+        "train": {
+          "affected_with_next_clip": 46,
+          "by_signal": {
+            "next_court_end": {"observation_missing": 1, "resolves_truth": 5, "unchanged": 40},
+            "next_game_boundary_reference": {"resolves_truth": 11, "unchanged": 35},
+            "next_serving_team": {"observation_missing": 1, "resolves_truth": 10, "unchanged": 35}
+          },
+          "local_affected": 22,
+          "resolves_by_any_signal": 11,
+          "score_affected": 46
+        },
+        "val": {
+          "affected_with_next_clip": 11,
+          "by_signal": {
+            "next_court_end": {"unchanged": 11},
+            "next_game_boundary_reference": {"resolves_truth": 3, "unchanged": 8},
+            "next_serving_team": {"resolves_truth": 3, "unchanged": 8}
+          },
+          "local_affected": 7,
+          "resolves_by_any_signal": 3,
+          "score_affected": 11
+        }
+      }
+    },
+    "estimator": "annotation_point_rules_score_prefix.v2",
+    "groups": {
+      "overall": {
+        "clips": 69,
+        "extra_point_candidates": 5,
+        "facts": {
+          "game_boundary": {"accuracy": 1.0, "candidate_inclusion_rate": 0.15942028985507245, "correct": 10, "coverage": 0.14492753623188406, "decided": 10, "eligible": 69, "emitted": 10, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.14492753623188406, "population": 69, "single_correct_rate": 0.14492753623188406, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_after": {"accuracy": 1.0, "candidate_inclusion_rate": 0.15942028985507245, "correct": 4, "coverage": 0.057971014492753624, "decided": 4, "eligible": 69, "emitted": 4, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.057971014492753624, "population": 69, "single_correct_rate": 0.057971014492753624, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.15942028985507245, "correct": 5, "coverage": 0.07246376811594203, "decided": 5, "eligible": 69, "emitted": 5, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.07246376811594203, "population": 69, "single_correct_rate": 0.07246376811594203, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "point_end_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6428571428571429, "correct": 36, "coverage": 0.6428571428571429, "decided": 36, "eligible": 56, "emitted": 36, "false_confirmation_rate": 0.0, "included": 36, "output_coverage": 0.5217391304347826, "population": 69, "single_correct_rate": 0.6428571428571429, "with_candidates": 36, "without_reference": 13, "wrong": 0, "wrong_fraction": 0.0},
+          "point_start_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9855072463768116, "correct": 68, "coverage": 0.9855072463768116, "decided": 68, "eligible": 69, "emitted": 68, "false_confirmation_rate": 0.0, "included": 68, "output_coverage": 0.9855072463768116, "population": 69, "single_correct_rate": 0.9855072463768116, "with_candidates": 68, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_after": {"accuracy": 1.0, "candidate_inclusion_rate": 0.15942028985507245, "correct": 1, "coverage": 0.014492753623188406, "decided": 1, "eligible": 69, "emitted": 1, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.014492753623188406, "population": 69, "single_correct_rate": 0.014492753623188406, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.15942028985507245, "correct": 2, "coverage": 0.028985507246376812, "decided": 2, "eligible": 69, "emitted": 2, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.028985507246376812, "population": 69, "single_correct_rate": 0.028985507246376812, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "scored_transition": {"accuracy": null, "candidate_inclusion_rate": 0.15942028985507245, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 69, "emitted": 0, "false_confirmation_rate": null, "included": 11, "output_coverage": 0.0, "population": 69, "single_correct_rate": 0.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9855072463768116, "correct": 68, "coverage": 0.9855072463768116, "decided": 68, "eligible": 69, "emitted": 68, "false_confirmation_rate": 0.0, "included": 68, "output_coverage": 0.9855072463768116, "population": 69, "single_correct_rate": 0.9855072463768116, "with_candidates": 68, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_team": {"accuracy": null, "candidate_inclusion_rate": 0.15942028985507245, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 69, "emitted": 0, "false_confirmation_rate": null, "included": 11, "output_coverage": 0.0, "population": 69, "single_correct_rate": 0.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "service_court": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9855072463768116, "correct": 68, "coverage": 0.9855072463768116, "decided": 68, "eligible": 69, "emitted": 68, "false_confirmation_rate": 0.0, "included": 68, "output_coverage": 0.9855072463768116, "population": 69, "single_correct_rate": 0.9855072463768116, "with_candidates": 68, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5645161290322581, "correct": 35, "coverage": 0.5645161290322581, "decided": 35, "eligible": 62, "emitted": 35, "false_confirmation_rate": 0.0, "included": 35, "output_coverage": 0.5072463768115942, "population": 69, "single_correct_rate": 0.5645161290322581, "with_candidates": 35, "without_reference": 7, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5217391304347826, "correct": 36, "coverage": 0.5217391304347826, "decided": 36, "eligible": 69, "emitted": 36, "false_confirmation_rate": 0.0, "included": 36, "output_coverage": 0.5217391304347826, "population": 69, "single_correct_rate": 0.5217391304347826, "with_candidates": 36, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team": {"accuracy": null, "candidate_inclusion_rate": 0.15942028985507245, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 69, "emitted": 0, "false_confirmation_rate": null, "included": 11, "output_coverage": 0.0, "population": 69, "single_correct_rate": 0.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team_local": {"accuracy": null, "candidate_inclusion_rate": 0.5072463768115942, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 69, "emitted": 0, "false_confirmation_rate": null, "included": 35, "output_coverage": 0.0, "population": 69, "single_correct_rate": 0.0, "with_candidates": 35, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "game_boundaries": {"matched": 1, "precision": 1.0, "predicted": 1, "recall": 0.1111111111111111, "reference": 9},
+        "high_confidence_terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5517241379310345, "correct": 32, "coverage": 0.5517241379310345, "decided": 32, "eligible": 58, "emitted": 32, "false_confirmation_rate": 0.0, "included": 32, "output_coverage": 0.5517241379310345, "population": 58, "single_correct_rate": 0.5517241379310345, "with_candidates": 32, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+        "ledger": {
+          "advanced": 11,
+          "incoming_peak": 16,
+          "interrupted": 62,
+          "interrupted_clips": 58,
+          "interrupted_rate": 0.8378378378378378,
+          "outgoing_peak": 16,
+          "outgoing_total": 92,
+          "pruned_points_in_prefix": 5,
+          "reasons": {"first_fault_without_second_serve": 1, "score_chain_interrupted": 62},
+          "restarted": 0,
+          "resume_clips": 0,
+          "resume_eligible": 1,
+          "resume_rate": 0.0,
+          "retained_edges": 88,
+          "steps": 74,
+          "stop_rate": 0.013513513513513514,
+          "stopped": 1
+        },
+        "local_seconds": 0.7868195809714962,
+        "point_detection": {"matched": 69, "precision": 0.9324324324324325, "predicted": 74, "recall": 1.0, "reference": 69},
+        "point_holds": {"first_fault_without_second_serve": 5, "legal_serve_followed_by_serve": 1, "near_line": 9, "no_decisive_contact": 5, "same_side_or_unresolved_consecutive_contacts": 1, "self_court_bounce": 1, "serve_contact_uncertain": 1, "serve_restart_tracking_gap": 4, "serve_restart_unresolved": 1, "tracking_gap": 7, "uncertain_contact": 2, "uncertain_landing": 1},
+        "serve_attempts": {
+          "fault_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 6, "coverage": 1.0, "decided": 6, "eligible": 6, "emitted": 17, "false_confirmation_rate": 0.0, "included": 6, "output_coverage": 0.18085106382978725, "population": 94, "single_correct_rate": 1.0, "with_candidates": 6, "without_reference": 88, "wrong": 0, "wrong_fraction": 0.0},
+          "number": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9358974358974359, "correct": 73, "coverage": 0.9358974358974359, "decided": 73, "eligible": 78, "emitted": 80, "false_confirmation_rate": 0.0, "included": 73, "output_coverage": 0.851063829787234, "population": 94, "single_correct_rate": 0.9358974358974359, "with_candidates": 73, "without_reference": 16, "wrong": 0, "wrong_fraction": 0.0},
+          "replay_index": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9358974358974359, "correct": 73, "coverage": 0.9358974358974359, "decided": 73, "eligible": 78, "emitted": 80, "false_confirmation_rate": 0.0, "included": 73, "output_coverage": 0.851063829787234, "population": 94, "single_correct_rate": 0.9358974358974359, "with_candidates": 73, "without_reference": 16, "wrong": 0, "wrong_fraction": 0.0},
+          "result": {"accuracy": 1.0, "candidate_inclusion_rate": 0.759493670886076, "correct": 60, "coverage": 0.759493670886076, "decided": 60, "eligible": 79, "emitted": 72, "false_confirmation_rate": 0.0, "included": 60, "output_coverage": 0.7659574468085106, "population": 94, "single_correct_rate": 0.759493670886076, "with_candidates": 60, "without_reference": 15, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9042553191489362, "correct": 85, "coverage": 0.9042553191489362, "decided": 85, "eligible": 94, "emitted": 85, "false_confirmation_rate": 0.0, "included": 85, "output_coverage": 0.9042553191489362, "population": 94, "single_correct_rate": 0.9042553191489362, "with_candidates": 85, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "serve_detections": {"matched": 85, "precision": 1.0, "predicted": 85, "recall": 0.9042553191489362, "reference": 94},
+        "serve_result_by_basis": {
+          "returned_after_bounce": {"accuracy": 1.0, "candidate_inclusion_rate": 0.7205882352941176, "correct": 49, "coverage": 0.7205882352941176, "decided": 49, "eligible": 68, "emitted": 49, "false_confirmation_rate": 0.0, "included": 49, "output_coverage": 0.7205882352941176, "population": 68, "single_correct_rate": 0.7205882352941176, "with_candidates": 49, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "selected_visual_observation": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 10, "coverage": 1.0, "decided": 10, "eligible": 10, "emitted": 10, "false_confirmation_rate": 0.0, "included": 10, "output_coverage": 1.0, "population": 10, "single_correct_rate": 1.0, "with_candidates": 10, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "unknown": {"accuracy": null, "candidate_inclusion_rate": null, "correct": 0, "coverage": null, "decided": 0, "eligible": 0, "emitted": 12, "false_confirmation_rate": null, "included": 0, "output_coverage": 0.8, "population": 15, "single_correct_rate": null, "with_candidates": 0, "without_reference": 15, "wrong": 0, "wrong_fraction": null},
+          "visual_ace": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 1, "coverage": 1.0, "decided": 1, "eligible": 1, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 1.0, "population": 1, "single_correct_rate": 1.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "true_prefix": {"included": 11, "rate": 0.15942028985507245, "reference": 69}
+      },
+      "test": {
+        "clips": 11,
+        "extra_point_candidates": 1,
+        "facts": {
+          "game_boundary": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_after": {"accuracy": null, "candidate_inclusion_rate": 0.09090909090909091, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 11, "emitted": 0, "false_confirmation_rate": null, "included": 1, "output_coverage": 0.0, "population": 11, "single_correct_rate": 0.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "point_end_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.7, "correct": 7, "coverage": 0.7, "decided": 7, "eligible": 10, "emitted": 7, "false_confirmation_rate": 0.0, "included": 7, "output_coverage": 0.6363636363636364, "population": 11, "single_correct_rate": 0.7, "with_candidates": 7, "without_reference": 1, "wrong": 0, "wrong_fraction": 0.0},
+          "point_start_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_after": {"accuracy": null, "candidate_inclusion_rate": 0.09090909090909091, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 11, "emitted": 0, "false_confirmation_rate": null, "included": 1, "output_coverage": 0.0, "population": 11, "single_correct_rate": 0.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_before": {"accuracy": null, "candidate_inclusion_rate": 0.09090909090909091, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 11, "emitted": 0, "false_confirmation_rate": null, "included": 1, "output_coverage": 0.0, "population": 11, "single_correct_rate": 0.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "scored_transition": {"accuracy": null, "candidate_inclusion_rate": 0.09090909090909091, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 11, "emitted": 0, "false_confirmation_rate": null, "included": 1, "output_coverage": 0.0, "population": 11, "single_correct_rate": 0.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_team": {"accuracy": null, "candidate_inclusion_rate": 0.09090909090909091, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 11, "emitted": 0, "false_confirmation_rate": null, "included": 1, "output_coverage": 0.0, "population": 11, "single_correct_rate": 0.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "service_court": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6, "correct": 6, "coverage": 0.6, "decided": 6, "eligible": 10, "emitted": 6, "false_confirmation_rate": 0.0, "included": 6, "output_coverage": 0.5454545454545454, "population": 11, "single_correct_rate": 0.6, "with_candidates": 6, "without_reference": 1, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6363636363636364, "correct": 7, "coverage": 0.6363636363636364, "decided": 7, "eligible": 11, "emitted": 7, "false_confirmation_rate": 0.0, "included": 7, "output_coverage": 0.6363636363636364, "population": 11, "single_correct_rate": 0.6363636363636364, "with_candidates": 7, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team": {"accuracy": null, "candidate_inclusion_rate": 0.09090909090909091, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 11, "emitted": 0, "false_confirmation_rate": null, "included": 1, "output_coverage": 0.0, "population": 11, "single_correct_rate": 0.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team_local": {"accuracy": null, "candidate_inclusion_rate": 0.6363636363636364, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 11, "emitted": 0, "false_confirmation_rate": null, "included": 7, "output_coverage": 0.0, "population": 11, "single_correct_rate": 0.0, "with_candidates": 7, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "game_boundaries": {"matched": 1, "precision": 1.0, "predicted": 1, "recall": 0.5, "reference": 2},
+        "high_confidence_terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6, "correct": 6, "coverage": 0.6, "decided": 6, "eligible": 10, "emitted": 6, "false_confirmation_rate": 0.0, "included": 6, "output_coverage": 0.6, "population": 10, "single_correct_rate": 0.6, "with_candidates": 6, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+        "ledger": {
+          "advanced": 1,
+          "incoming_peak": 8,
+          "interrupted": 11,
+          "interrupted_clips": 10,
+          "interrupted_rate": 0.9166666666666666,
+          "outgoing_peak": 8,
+          "outgoing_total": 8,
+          "pruned_points_in_prefix": 1,
+          "reasons": {"score_chain_interrupted": 11},
+          "restarted": 0,
+          "resume_clips": 0,
+          "resume_eligible": 0,
+          "resume_rate": null,
+          "retained_edges": 8,
+          "steps": 12,
+          "stop_rate": 0.0,
+          "stopped": 0
+        },
+        "local_seconds": 0.10681341195595451,
+        "point_detection": {"matched": 11, "precision": 0.9166666666666666, "predicted": 12, "recall": 1.0, "reference": 11},
+        "point_holds": {"first_fault_without_second_serve": 1, "serve_restart_tracking_gap": 1, "tracking_gap": 3},
+        "serve_attempts": {
+          "fault_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 2, "coverage": 1.0, "decided": 2, "eligible": 2, "emitted": 5, "false_confirmation_rate": 0.0, "included": 2, "output_coverage": 0.3125, "population": 16, "single_correct_rate": 1.0, "with_candidates": 2, "without_reference": 14, "wrong": 0, "wrong_fraction": 0.0},
+          "number": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 13, "coverage": 1.0, "decided": 13, "eligible": 13, "emitted": 14, "false_confirmation_rate": 0.0, "included": 13, "output_coverage": 0.875, "population": 16, "single_correct_rate": 1.0, "with_candidates": 13, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "replay_index": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 13, "coverage": 1.0, "decided": 13, "eligible": 13, "emitted": 14, "false_confirmation_rate": 0.0, "included": 13, "output_coverage": 0.875, "population": 16, "single_correct_rate": 1.0, "with_candidates": 13, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "result": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8461538461538461, "correct": 11, "coverage": 0.8461538461538461, "decided": 11, "eligible": 13, "emitted": 14, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.875, "population": 16, "single_correct_rate": 0.8461538461538461, "with_candidates": 11, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9375, "correct": 15, "coverage": 0.9375, "decided": 15, "eligible": 16, "emitted": 15, "false_confirmation_rate": 0.0, "included": 15, "output_coverage": 0.9375, "population": 16, "single_correct_rate": 0.9375, "with_candidates": 15, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "serve_detections": {"matched": 15, "precision": 1.0, "predicted": 15, "recall": 0.9375, "reference": 16},
+        "serve_result_by_basis": {
+          "returned_after_bounce": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8181818181818182, "correct": 9, "coverage": 0.8181818181818182, "decided": 9, "eligible": 11, "emitted": 9, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.8181818181818182, "population": 11, "single_correct_rate": 0.8181818181818182, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "selected_visual_observation": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 2, "coverage": 1.0, "decided": 2, "eligible": 2, "emitted": 2, "false_confirmation_rate": 0.0, "included": 2, "output_coverage": 1.0, "population": 2, "single_correct_rate": 1.0, "with_candidates": 2, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "unknown": {"accuracy": null, "candidate_inclusion_rate": null, "correct": 0, "coverage": null, "decided": 0, "eligible": 0, "emitted": 3, "false_confirmation_rate": null, "included": 0, "output_coverage": 1.0, "population": 3, "single_correct_rate": null, "with_candidates": 0, "without_reference": 3, "wrong": 0, "wrong_fraction": null}
+        },
+        "true_prefix": {"included": 1, "rate": 0.09090909090909091, "reference": 11}
+      },
+      "train": {
+        "clips": 47,
+        "extra_point_candidates": 3,
+        "facts": {
+          "game_boundary": {"accuracy": 1.0, "candidate_inclusion_rate": 0.19148936170212766, "correct": 8, "coverage": 0.1702127659574468, "decided": 8, "eligible": 47, "emitted": 8, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.1702127659574468, "population": 47, "single_correct_rate": 0.1702127659574468, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_after": {"accuracy": 1.0, "candidate_inclusion_rate": 0.19148936170212766, "correct": 3, "coverage": 0.06382978723404255, "decided": 3, "eligible": 47, "emitted": 3, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.06382978723404255, "population": 47, "single_correct_rate": 0.06382978723404255, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.19148936170212766, "correct": 3, "coverage": 0.06382978723404255, "decided": 3, "eligible": 47, "emitted": 3, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.06382978723404255, "population": 47, "single_correct_rate": 0.06382978723404255, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "point_end_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6756756756756757, "correct": 25, "coverage": 0.6756756756756757, "decided": 25, "eligible": 37, "emitted": 25, "false_confirmation_rate": 0.0, "included": 25, "output_coverage": 0.5319148936170213, "population": 47, "single_correct_rate": 0.6756756756756757, "with_candidates": 25, "without_reference": 10, "wrong": 0, "wrong_fraction": 0.0},
+          "point_start_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9787234042553191, "correct": 46, "coverage": 0.9787234042553191, "decided": 46, "eligible": 47, "emitted": 46, "false_confirmation_rate": 0.0, "included": 46, "output_coverage": 0.9787234042553191, "population": 47, "single_correct_rate": 0.9787234042553191, "with_candidates": 46, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_after": {"accuracy": 1.0, "candidate_inclusion_rate": 0.19148936170212766, "correct": 1, "coverage": 0.02127659574468085, "decided": 1, "eligible": 47, "emitted": 1, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.02127659574468085, "population": 47, "single_correct_rate": 0.02127659574468085, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.19148936170212766, "correct": 1, "coverage": 0.02127659574468085, "decided": 1, "eligible": 47, "emitted": 1, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.02127659574468085, "population": 47, "single_correct_rate": 0.02127659574468085, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "scored_transition": {"accuracy": null, "candidate_inclusion_rate": 0.19148936170212766, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 47, "emitted": 0, "false_confirmation_rate": null, "included": 9, "output_coverage": 0.0, "population": 47, "single_correct_rate": 0.0, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9787234042553191, "correct": 46, "coverage": 0.9787234042553191, "decided": 46, "eligible": 47, "emitted": 46, "false_confirmation_rate": 0.0, "included": 46, "output_coverage": 0.9787234042553191, "population": 47, "single_correct_rate": 0.9787234042553191, "with_candidates": 46, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_team": {"accuracy": null, "candidate_inclusion_rate": 0.19148936170212766, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 47, "emitted": 0, "false_confirmation_rate": null, "included": 9, "output_coverage": 0.0, "population": 47, "single_correct_rate": 0.0, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "service_court": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9787234042553191, "correct": 46, "coverage": 0.9787234042553191, "decided": 46, "eligible": 47, "emitted": 46, "false_confirmation_rate": 0.0, "included": 46, "output_coverage": 0.9787234042553191, "population": 47, "single_correct_rate": 0.9787234042553191, "with_candidates": 46, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6097560975609756, "correct": 25, "coverage": 0.6097560975609756, "decided": 25, "eligible": 41, "emitted": 25, "false_confirmation_rate": 0.0, "included": 25, "output_coverage": 0.5319148936170213, "population": 47, "single_correct_rate": 0.6097560975609756, "with_candidates": 25, "without_reference": 6, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5319148936170213, "correct": 25, "coverage": 0.5319148936170213, "decided": 25, "eligible": 47, "emitted": 25, "false_confirmation_rate": 0.0, "included": 25, "output_coverage": 0.5319148936170213, "population": 47, "single_correct_rate": 0.5319148936170213, "with_candidates": 25, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team": {"accuracy": null, "candidate_inclusion_rate": 0.19148936170212766, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 47, "emitted": 0, "false_confirmation_rate": null, "included": 9, "output_coverage": 0.0, "population": 47, "single_correct_rate": 0.0, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team_local": {"accuracy": null, "candidate_inclusion_rate": 0.5106382978723404, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 47, "emitted": 0, "false_confirmation_rate": null, "included": 24, "output_coverage": 0.0, "population": 47, "single_correct_rate": 0.0, "with_candidates": 24, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "game_boundaries": {"matched": 0, "precision": null, "predicted": 0, "recall": 0.0, "reference": 6},
+        "high_confidence_terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5945945945945946, "correct": 22, "coverage": 0.5945945945945946, "decided": 22, "eligible": 37, "emitted": 22, "false_confirmation_rate": 0.0, "included": 22, "output_coverage": 0.5945945945945946, "population": 37, "single_correct_rate": 0.5945945945945946, "with_candidates": 22, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+        "ledger": {
+          "advanced": 9,
+          "incoming_peak": 16,
+          "interrupted": 40,
+          "interrupted_clips": 38,
+          "interrupted_rate": 0.8,
+          "outgoing_peak": 16,
+          "outgoing_total": 76,
+          "pruned_points_in_prefix": 3,
+          "reasons": {"first_fault_without_second_serve": 1, "score_chain_interrupted": 40},
+          "restarted": 0,
+          "resume_clips": 0,
+          "resume_eligible": 1,
+          "resume_rate": 0.0,
+          "retained_edges": 76,
+          "steps": 50,
+          "stop_rate": 0.02,
+          "stopped": 1
+        },
+        "local_seconds": 0.5359930870472454,
+        "point_detection": {"matched": 47, "precision": 0.94, "predicted": 50, "recall": 1.0, "reference": 47},
+        "point_holds": {"first_fault_without_second_serve": 3, "legal_serve_followed_by_serve": 1, "near_line": 6, "no_decisive_contact": 4, "same_side_or_unresolved_consecutive_contacts": 1, "self_court_bounce": 1, "serve_contact_uncertain": 1, "serve_restart_tracking_gap": 2, "tracking_gap": 3, "uncertain_contact": 2, "uncertain_landing": 1},
+        "serve_attempts": {
+          "fault_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 2, "coverage": 1.0, "decided": 2, "eligible": 2, "emitted": 8, "false_confirmation_rate": 0.0, "included": 2, "output_coverage": 0.13333333333333333, "population": 60, "single_correct_rate": 1.0, "with_candidates": 2, "without_reference": 58, "wrong": 0, "wrong_fraction": 0.0},
+          "number": {"accuracy": 1.0, "candidate_inclusion_rate": 0.94, "correct": 47, "coverage": 0.94, "decided": 47, "eligible": 50, "emitted": 51, "false_confirmation_rate": 0.0, "included": 47, "output_coverage": 0.85, "population": 60, "single_correct_rate": 0.94, "with_candidates": 47, "without_reference": 10, "wrong": 0, "wrong_fraction": 0.0},
+          "replay_index": {"accuracy": 1.0, "candidate_inclusion_rate": 0.94, "correct": 47, "coverage": 0.94, "decided": 47, "eligible": 50, "emitted": 51, "false_confirmation_rate": 0.0, "included": 47, "output_coverage": 0.85, "population": 60, "single_correct_rate": 0.94, "with_candidates": 47, "without_reference": 10, "wrong": 0, "wrong_fraction": 0.0},
+          "result": {"accuracy": 1.0, "candidate_inclusion_rate": 0.7647058823529411, "correct": 39, "coverage": 0.7647058823529411, "decided": 39, "eligible": 51, "emitted": 46, "false_confirmation_rate": 0.0, "included": 39, "output_coverage": 0.7666666666666667, "population": 60, "single_correct_rate": 0.7647058823529411, "with_candidates": 39, "without_reference": 9, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9, "correct": 54, "coverage": 0.9, "decided": 54, "eligible": 60, "emitted": 54, "false_confirmation_rate": 0.0, "included": 54, "output_coverage": 0.9, "population": 60, "single_correct_rate": 0.9, "with_candidates": 54, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "serve_detections": {"matched": 54, "precision": 1.0, "predicted": 54, "recall": 0.9, "reference": 60},
+        "serve_result_by_basis": {
+          "returned_after_bounce": {"accuracy": 1.0, "candidate_inclusion_rate": 0.7446808510638298, "correct": 35, "coverage": 0.7446808510638298, "decided": 35, "eligible": 47, "emitted": 35, "false_confirmation_rate": 0.0, "included": 35, "output_coverage": 0.7446808510638298, "population": 47, "single_correct_rate": 0.7446808510638298, "with_candidates": 35, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "selected_visual_observation": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 4, "coverage": 1.0, "decided": 4, "eligible": 4, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 1.0, "population": 4, "single_correct_rate": 1.0, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "unknown": {"accuracy": null, "candidate_inclusion_rate": null, "correct": 0, "coverage": null, "decided": 0, "eligible": 0, "emitted": 7, "false_confirmation_rate": null, "included": 0, "output_coverage": 0.7777777777777778, "population": 9, "single_correct_rate": null, "with_candidates": 0, "without_reference": 9, "wrong": 0, "wrong_fraction": null}
+        },
+        "true_prefix": {"included": 9, "rate": 0.19148936170212766, "reference": 47}
+      },
+      "val": {
+        "clips": 11,
+        "extra_point_candidates": 1,
+        "facts": {
+          "game_boundary": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_after": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "point_end_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.4444444444444444, "correct": 4, "coverage": 0.4444444444444444, "decided": 4, "eligible": 9, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.4444444444444444, "with_candidates": 4, "without_reference": 2, "wrong": 0, "wrong_fraction": 0.0},
+          "point_start_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_after": {"accuracy": null, "candidate_inclusion_rate": 0.09090909090909091, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 11, "emitted": 0, "false_confirmation_rate": null, "included": 1, "output_coverage": 0.0, "population": 11, "single_correct_rate": 0.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_before": {"accuracy": 1.0, "candidate_inclusion_rate": 0.09090909090909091, "correct": 1, "coverage": 0.09090909090909091, "decided": 1, "eligible": 11, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 0.09090909090909091, "population": 11, "single_correct_rate": 0.09090909090909091, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "scored_transition": {"accuracy": null, "candidate_inclusion_rate": 0.09090909090909091, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 11, "emitted": 0, "false_confirmation_rate": null, "included": 1, "output_coverage": 0.0, "population": 11, "single_correct_rate": 0.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_team": {"accuracy": null, "candidate_inclusion_rate": 0.09090909090909091, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 11, "emitted": 0, "false_confirmation_rate": null, "included": 1, "output_coverage": 0.0, "population": 11, "single_correct_rate": 0.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "service_court": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.36363636363636365, "correct": 4, "coverage": 0.36363636363636365, "decided": 4, "eligible": 11, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.36363636363636365, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.36363636363636365, "correct": 4, "coverage": 0.36363636363636365, "decided": 4, "eligible": 11, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.36363636363636365, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team": {"accuracy": null, "candidate_inclusion_rate": 0.09090909090909091, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 11, "emitted": 0, "false_confirmation_rate": null, "included": 1, "output_coverage": 0.0, "population": 11, "single_correct_rate": 0.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team_local": {"accuracy": null, "candidate_inclusion_rate": 0.36363636363636365, "correct": 0, "coverage": 0.0, "decided": 0, "eligible": 11, "emitted": 0, "false_confirmation_rate": null, "included": 4, "output_coverage": 0.0, "population": 11, "single_correct_rate": 0.0, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "game_boundaries": {"matched": 0, "precision": null, "predicted": 0, "recall": 0.0, "reference": 1},
+        "high_confidence_terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.36363636363636365, "correct": 4, "coverage": 0.36363636363636365, "decided": 4, "eligible": 11, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.36363636363636365, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+        "ledger": {
+          "advanced": 1,
+          "incoming_peak": 8,
+          "interrupted": 11,
+          "interrupted_clips": 10,
+          "interrupted_rate": 0.9166666666666666,
+          "outgoing_peak": 8,
+          "outgoing_total": 8,
+          "pruned_points_in_prefix": 1,
+          "reasons": {"score_chain_interrupted": 11},
+          "restarted": 0,
+          "resume_clips": 0,
+          "resume_eligible": 0,
+          "resume_rate": null,
+          "retained_edges": 4,
+          "steps": 12,
+          "stop_rate": 0.0,
+          "stopped": 0
+        },
+        "local_seconds": 0.14401308196829632,
+        "point_detection": {"matched": 11, "precision": 0.9166666666666666, "predicted": 12, "recall": 1.0, "reference": 11},
+        "point_holds": {"first_fault_without_second_serve": 1, "near_line": 3, "no_decisive_contact": 1, "serve_restart_tracking_gap": 1, "serve_restart_unresolved": 1, "tracking_gap": 1},
+        "serve_attempts": {
+          "fault_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 2, "coverage": 1.0, "decided": 2, "eligible": 2, "emitted": 4, "false_confirmation_rate": 0.0, "included": 2, "output_coverage": 0.2222222222222222, "population": 18, "single_correct_rate": 1.0, "with_candidates": 2, "without_reference": 16, "wrong": 0, "wrong_fraction": 0.0},
+          "number": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8666666666666667, "correct": 13, "coverage": 0.8666666666666667, "decided": 13, "eligible": 15, "emitted": 15, "false_confirmation_rate": 0.0, "included": 13, "output_coverage": 0.8333333333333334, "population": 18, "single_correct_rate": 0.8666666666666667, "with_candidates": 13, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "replay_index": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8666666666666667, "correct": 13, "coverage": 0.8666666666666667, "decided": 13, "eligible": 15, "emitted": 15, "false_confirmation_rate": 0.0, "included": 13, "output_coverage": 0.8333333333333334, "population": 18, "single_correct_rate": 0.8666666666666667, "with_candidates": 13, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "result": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6666666666666666, "correct": 10, "coverage": 0.6666666666666666, "decided": 10, "eligible": 15, "emitted": 12, "false_confirmation_rate": 0.0, "included": 10, "output_coverage": 0.6666666666666666, "population": 18, "single_correct_rate": 0.6666666666666666, "with_candidates": 10, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8888888888888888, "correct": 16, "coverage": 0.8888888888888888, "decided": 16, "eligible": 18, "emitted": 16, "false_confirmation_rate": 0.0, "included": 16, "output_coverage": 0.8888888888888888, "population": 18, "single_correct_rate": 0.8888888888888888, "with_candidates": 16, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "serve_detections": {"matched": 16, "precision": 1.0, "predicted": 16, "recall": 0.8888888888888888, "reference": 18},
+        "serve_result_by_basis": {
+          "returned_after_bounce": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5, "correct": 5, "coverage": 0.5, "decided": 5, "eligible": 10, "emitted": 5, "false_confirmation_rate": 0.0, "included": 5, "output_coverage": 0.5, "population": 10, "single_correct_rate": 0.5, "with_candidates": 5, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "selected_visual_observation": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 4, "coverage": 1.0, "decided": 4, "eligible": 4, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 1.0, "population": 4, "single_correct_rate": 1.0, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "unknown": {"accuracy": null, "candidate_inclusion_rate": null, "correct": 0, "coverage": null, "decided": 0, "eligible": 0, "emitted": 2, "false_confirmation_rate": null, "included": 0, "output_coverage": 0.6666666666666666, "population": 3, "single_correct_rate": null, "with_candidates": 0, "without_reference": 3, "wrong": 0, "wrong_fraction": null},
+          "visual_ace": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 1, "coverage": 1.0, "decided": 1, "eligible": 1, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 1.0, "population": 1, "single_correct_rate": 1.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "true_prefix": {"included": 1, "rate": 0.09090909090909091, "reference": 11}
+      }
+    },
+    "inputs": {"player_identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10", "player_identity_registry_sha256": "7778e72263d5c2d400de14b7083a6cbb44a32a9fadcf71bd7e99c6e574c86264", "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955", "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"},
+    "observation_policy": "service",
+    "opening": "unknown",
+    "point_rules": "point-outcome-v3/s4_geometry.v2",
+    "reference_audit": {
+      "complete_match": true,
+      "game_boundaries": 9,
+      "known_serve_numbers": 78,
+      "known_serve_results": 79,
+      "known_terminal_causes": 62,
+      "ledger_points": 69,
+      "ledger_score_links": 68,
+      "ledger_server_source": {"auto": 69},
+      "point_start_frames": 69,
+      "point_terminal_frames": 56,
+      "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+      "serve_attempts": 94,
+      "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+      "serve_result_basis": {"returned_after_bounce": 68, "selected_visual_observation": 10, "unknown": 15, "visual_ace": 1},
+      "terminal_confidence": {"high": 58, "low": 11},
+      "terminal_gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+      "terminal_provenance": {"ai_draft": 68, "human_corrected": 1},
+      "v4_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
+    },
+    "schema": "annotated_sequence_evaluation.v2",
+    "setup": {
+      "discipline": "doubles",
+      "initial": [{"count": {"games": [0, 0], "points": [0, 0], "sets": null}, "deciding_court": null, "first_players": [null, null], "first_server": null, "point_phase": null, "service": {"in_play": false, "number": 1, "replay_index": 0}, "team_a_end": null}],
+      "rules": {
+        "final_set": null,
+        "games_to_win": 5,
+        "match_format": "game_match",
+        "match_tie_break_points": null,
+        "net_service_let": true,
+        "point_scoring": "advantage",
+        "profile": {
+          "doubles_service": "two_points_in_game",
+          "end_changes": {"break_interval": 4, "first_break_point": 2},
+          "opening_break_service_points": 2,
+          "service_attempts": 2,
+          "sources": [{"clause": "Doubles Arts. 18\u201321", "rule": "match_format, score", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=10"}, {"clause": "Singles Arts. 1, 4\u20135", "rule": "discipline, singles service", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=20"}, {"clause": "Doubles Arts. 25\u201326", "rule": "service courts, doubles service", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=11"}, {"clause": "Doubles Arts. 27\u201329", "rule": "service faults and lets", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=12"}, {"clause": "Doubles Arts. 33\u201334", "rule": "opening service and ends, changes", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=13"}, {"clause": "Doubles Art. 38", "rule": "point replay", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=16"}],
+          "sport": "soft_tennis",
+          "version": "jsta-2021.v1"
+        },
+        "sets_to_win": null,
+        "standard_set": null,
+        "tie_break_end_changes": null
+      }
+    },
+    "source_head": "726fe7520e99386c1712ec7d6516d3a28d677f0f",
+    "state_limit": 1024,
+    "timing": {"inference_seconds": 0.7914543130027596, "local_seconds": 0.7868874340201728, "score_seconds": 0.004537191998679191},
+    "whole_score_path_included": false
+  },
+  "oracle_clip-c2": {
+    "boundaries": "oracle_clip",
+    "cli_wall_seconds": 5.45,
+    "condition": "detailed_annotations",
+    "court_profile": {
+      "ball_radius_m": 0.033,
+      "net_height_center_m": 1.07,
+      "net_height_post_m": 1.07,
+      "net_post_offset_x_m": 0.914,
+      "net_profile_kind": "flat",
+      "parameters_json": {
+        "court_length_m": 23.77,
+        "doubles_width_m": 10.97,
+        "net_samples_x_height_m": [],
+        "service_line_m": 6.4,
+        "singles_width_m": 8.23,
+        "source_reference": null
+      },
+      "profile_key": "soft_tennis_standard",
+      "source_kind": "rule_default",
+      "sport_type": "soft_tennis"
+    },
+    "diagnostics": {
+      "groups": {
+        "overall": {
+          "affected_with_next_clip": 48,
+          "by_signal": {
+            "next_court_end": {"observation_missing": 1, "resolves_truth": 5, "unchanged": 42},
+            "next_game_boundary_reference": {"resolves_truth": 11, "unchanged": 37},
+            "next_serving_team": {"observation_missing": 1, "resolves_truth": 10, "unchanged": 37}
+          },
+          "local_affected": 33,
+          "resolves_by_any_signal": 11,
+          "score_affected": 38
+        },
+        "test": {
+          "affected_with_next_clip": 7,
+          "by_signal": {
+            "next_court_end": {"resolves_truth": 1, "unchanged": 6},
+            "next_game_boundary_reference": {"resolves_truth": 2, "unchanged": 5},
+            "next_serving_team": {"resolves_truth": 2, "unchanged": 5}
+          },
+          "local_affected": 4,
+          "resolves_by_any_signal": 2,
+          "score_affected": 6
+        },
+        "train": {
+          "affected_with_next_clip": 33,
+          "by_signal": {
+            "next_court_end": {"observation_missing": 1, "resolves_truth": 4, "unchanged": 28},
+            "next_game_boundary_reference": {"resolves_truth": 8, "unchanged": 25},
+            "next_serving_team": {"observation_missing": 1, "resolves_truth": 7, "unchanged": 25}
+          },
+          "local_affected": 22,
+          "resolves_by_any_signal": 8,
+          "score_affected": 25
+        },
+        "val": {
+          "affected_with_next_clip": 8,
+          "by_signal": {
+            "next_court_end": {"unchanged": 8},
+            "next_game_boundary_reference": {"resolves_truth": 1, "unchanged": 7},
+            "next_serving_team": {"resolves_truth": 1, "unchanged": 7}
+          },
+          "local_affected": 7,
+          "resolves_by_any_signal": 1,
+          "score_affected": 7
+        }
+      }
+    },
+    "estimator": "annotation_point_rules_score_prefix.v2",
+    "groups": {
+      "overall": {
+        "clips": 69,
+        "extra_point_candidates": 0,
+        "facts": {
+          "game_boundary": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 66, "coverage": 0.9565217391304348, "decided": 66, "eligible": 69, "emitted": 66, "false_confirmation_rate": 0.0, "included": 69, "output_coverage": 0.9565217391304348, "population": 69, "single_correct_rate": 0.9565217391304348, "with_candidates": 69, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_after": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 67, "coverage": 0.9710144927536232, "decided": 67, "eligible": 69, "emitted": 67, "false_confirmation_rate": 0.0, "included": 69, "output_coverage": 0.9710144927536232, "population": 69, "single_correct_rate": 0.9710144927536232, "with_candidates": 69, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_before": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 68, "coverage": 0.9855072463768116, "decided": 68, "eligible": 69, "emitted": 68, "false_confirmation_rate": 0.0, "included": 69, "output_coverage": 0.9855072463768116, "population": 69, "single_correct_rate": 0.9855072463768116, "with_candidates": 69, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "point_end_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6428571428571429, "correct": 36, "coverage": 0.6428571428571429, "decided": 36, "eligible": 56, "emitted": 36, "false_confirmation_rate": 0.0, "included": 36, "output_coverage": 0.5217391304347826, "population": 69, "single_correct_rate": 0.6428571428571429, "with_candidates": 36, "without_reference": 13, "wrong": 0, "wrong_fraction": 0.0},
+          "point_start_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9855072463768116, "correct": 68, "coverage": 0.9855072463768116, "decided": 68, "eligible": 69, "emitted": 68, "false_confirmation_rate": 0.0, "included": 68, "output_coverage": 0.9855072463768116, "population": 69, "single_correct_rate": 0.9855072463768116, "with_candidates": 68, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_after": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 35, "coverage": 0.5072463768115942, "decided": 35, "eligible": 69, "emitted": 35, "false_confirmation_rate": 0.0, "included": 69, "output_coverage": 0.5072463768115942, "population": 69, "single_correct_rate": 0.5072463768115942, "with_candidates": 69, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_before": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 36, "coverage": 0.5217391304347826, "decided": 36, "eligible": 69, "emitted": 36, "false_confirmation_rate": 0.0, "included": 69, "output_coverage": 0.5217391304347826, "population": 69, "single_correct_rate": 0.5217391304347826, "with_candidates": 69, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "scored_transition": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 30, "coverage": 0.43478260869565216, "decided": 30, "eligible": 69, "emitted": 30, "false_confirmation_rate": 0.0, "included": 69, "output_coverage": 0.43478260869565216, "population": 69, "single_correct_rate": 0.43478260869565216, "with_candidates": 69, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9855072463768116, "correct": 68, "coverage": 0.9855072463768116, "decided": 68, "eligible": 69, "emitted": 68, "false_confirmation_rate": 0.0, "included": 68, "output_coverage": 0.9855072463768116, "population": 69, "single_correct_rate": 0.9855072463768116, "with_candidates": 68, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_team": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 68, "coverage": 0.9855072463768116, "decided": 68, "eligible": 69, "emitted": 68, "false_confirmation_rate": 0.0, "included": 69, "output_coverage": 0.9855072463768116, "population": 69, "single_correct_rate": 0.9855072463768116, "with_candidates": 69, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "service_court": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9855072463768116, "correct": 68, "coverage": 0.9855072463768116, "decided": 68, "eligible": 69, "emitted": 68, "false_confirmation_rate": 0.0, "included": 68, "output_coverage": 0.9855072463768116, "population": 69, "single_correct_rate": 0.9855072463768116, "with_candidates": 68, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5645161290322581, "correct": 35, "coverage": 0.5645161290322581, "decided": 35, "eligible": 62, "emitted": 35, "false_confirmation_rate": 0.0, "included": 35, "output_coverage": 0.5072463768115942, "population": 69, "single_correct_rate": 0.5645161290322581, "with_candidates": 35, "without_reference": 7, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5217391304347826, "correct": 36, "coverage": 0.5217391304347826, "decided": 36, "eligible": 69, "emitted": 36, "false_confirmation_rate": 0.0, "included": 36, "output_coverage": 0.5217391304347826, "population": 69, "single_correct_rate": 0.5217391304347826, "with_candidates": 36, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 45, "coverage": 0.6521739130434783, "decided": 45, "eligible": 69, "emitted": 45, "false_confirmation_rate": 0.0, "included": 69, "output_coverage": 0.6521739130434783, "population": 69, "single_correct_rate": 0.6521739130434783, "with_candidates": 69, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team_local": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5072463768115942, "correct": 35, "coverage": 0.5072463768115942, "decided": 35, "eligible": 69, "emitted": 35, "false_confirmation_rate": 0.0, "included": 35, "output_coverage": 0.5072463768115942, "population": 69, "single_correct_rate": 0.5072463768115942, "with_candidates": 35, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "game_boundaries": {"matched": 7, "precision": 1.0, "predicted": 7, "recall": 0.7777777777777778, "reference": 9},
+        "high_confidence_terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5517241379310345, "correct": 32, "coverage": 0.5517241379310345, "decided": 32, "eligible": 58, "emitted": 32, "false_confirmation_rate": 0.0, "included": 32, "output_coverage": 0.5517241379310345, "population": 58, "single_correct_rate": 0.5517241379310345, "with_candidates": 32, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+        "ledger": {
+          "advanced": 69,
+          "incoming_peak": 24,
+          "interrupted": 0,
+          "interrupted_clips": 0,
+          "interrupted_rate": 0.0,
+          "outgoing_peak": 24,
+          "outgoing_total": 470,
+          "pruned_points_in_prefix": 39,
+          "reasons": {},
+          "restarted": 0,
+          "resume_clips": 0,
+          "resume_eligible": 0,
+          "resume_rate": null,
+          "retained_edges": 428,
+          "steps": 69,
+          "stop_rate": 0.0,
+          "stopped": 0
+        },
+        "local_seconds": 0.5784595340082888,
+        "point_detection": {"matched": 69, "precision": 1.0, "predicted": 69, "recall": 1.0, "reference": 69},
+        "point_holds": {"legal_serve_followed_by_serve": 1, "near_line": 9, "no_decisive_contact": 5, "same_side_or_unresolved_consecutive_contacts": 1, "self_court_bounce": 1, "serve_contact_uncertain": 1, "serve_restart_tracking_gap": 8, "serve_restart_unresolved": 1, "tracking_gap": 3, "uncertain_contact": 2, "uncertain_landing": 1},
+        "serve_attempts": {
+          "fault_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 6, "coverage": 1.0, "decided": 6, "eligible": 6, "emitted": 17, "false_confirmation_rate": 0.0, "included": 6, "output_coverage": 0.18085106382978725, "population": 94, "single_correct_rate": 1.0, "with_candidates": 6, "without_reference": 88, "wrong": 0, "wrong_fraction": 0.0},
+          "number": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9358974358974359, "correct": 73, "coverage": 0.9358974358974359, "decided": 73, "eligible": 78, "emitted": 80, "false_confirmation_rate": 0.0, "included": 73, "output_coverage": 0.851063829787234, "population": 94, "single_correct_rate": 0.9358974358974359, "with_candidates": 73, "without_reference": 16, "wrong": 0, "wrong_fraction": 0.0},
+          "replay_index": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9358974358974359, "correct": 73, "coverage": 0.9358974358974359, "decided": 73, "eligible": 78, "emitted": 80, "false_confirmation_rate": 0.0, "included": 73, "output_coverage": 0.851063829787234, "population": 94, "single_correct_rate": 0.9358974358974359, "with_candidates": 73, "without_reference": 16, "wrong": 0, "wrong_fraction": 0.0},
+          "result": {"accuracy": 1.0, "candidate_inclusion_rate": 0.759493670886076, "correct": 60, "coverage": 0.759493670886076, "decided": 60, "eligible": 79, "emitted": 72, "false_confirmation_rate": 0.0, "included": 60, "output_coverage": 0.7659574468085106, "population": 94, "single_correct_rate": 0.759493670886076, "with_candidates": 60, "without_reference": 15, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8617021276595744, "correct": 81, "coverage": 0.8617021276595744, "decided": 81, "eligible": 94, "emitted": 81, "false_confirmation_rate": 0.0, "included": 81, "output_coverage": 0.8617021276595744, "population": 94, "single_correct_rate": 0.8617021276595744, "with_candidates": 81, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "serve_detections": {"matched": 81, "precision": 1.0, "predicted": 81, "recall": 0.8617021276595744, "reference": 94},
+        "serve_result_by_basis": {
+          "returned_after_bounce": {"accuracy": 1.0, "candidate_inclusion_rate": 0.7205882352941176, "correct": 49, "coverage": 0.7205882352941176, "decided": 49, "eligible": 68, "emitted": 49, "false_confirmation_rate": 0.0, "included": 49, "output_coverage": 0.7205882352941176, "population": 68, "single_correct_rate": 0.7205882352941176, "with_candidates": 49, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "selected_visual_observation": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 10, "coverage": 1.0, "decided": 10, "eligible": 10, "emitted": 10, "false_confirmation_rate": 0.0, "included": 10, "output_coverage": 1.0, "population": 10, "single_correct_rate": 1.0, "with_candidates": 10, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "unknown": {"accuracy": null, "candidate_inclusion_rate": null, "correct": 0, "coverage": null, "decided": 0, "eligible": 0, "emitted": 12, "false_confirmation_rate": null, "included": 0, "output_coverage": 0.8, "population": 15, "single_correct_rate": null, "with_candidates": 0, "without_reference": 15, "wrong": 0, "wrong_fraction": null},
+          "visual_ace": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 1, "coverage": 1.0, "decided": 1, "eligible": 1, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 1.0, "population": 1, "single_correct_rate": 1.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "true_prefix": {"included": 69, "rate": 1.0, "reference": 69}
+      },
+      "test": {
+        "clips": 11,
+        "extra_point_candidates": 0,
+        "facts": {
+          "game_boundary": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_after": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_before": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "point_end_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.7, "correct": 7, "coverage": 0.7, "decided": 7, "eligible": 10, "emitted": 7, "false_confirmation_rate": 0.0, "included": 7, "output_coverage": 0.6363636363636364, "population": 11, "single_correct_rate": 0.7, "with_candidates": 7, "without_reference": 1, "wrong": 0, "wrong_fraction": 0.0},
+          "point_start_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_after": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 5, "coverage": 0.45454545454545453, "decided": 5, "eligible": 11, "emitted": 5, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.45454545454545453, "population": 11, "single_correct_rate": 0.45454545454545453, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_before": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 6, "coverage": 0.5454545454545454, "decided": 6, "eligible": 11, "emitted": 6, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.5454545454545454, "population": 11, "single_correct_rate": 0.5454545454545454, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "scored_transition": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 5, "coverage": 0.45454545454545453, "decided": 5, "eligible": 11, "emitted": 5, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.45454545454545453, "population": 11, "single_correct_rate": 0.45454545454545453, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_team": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "service_court": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6, "correct": 6, "coverage": 0.6, "decided": 6, "eligible": 10, "emitted": 6, "false_confirmation_rate": 0.0, "included": 6, "output_coverage": 0.5454545454545454, "population": 11, "single_correct_rate": 0.6, "with_candidates": 6, "without_reference": 1, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6363636363636364, "correct": 7, "coverage": 0.6363636363636364, "decided": 7, "eligible": 11, "emitted": 7, "false_confirmation_rate": 0.0, "included": 7, "output_coverage": 0.6363636363636364, "population": 11, "single_correct_rate": 0.6363636363636364, "with_candidates": 7, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 8, "coverage": 0.7272727272727273, "decided": 8, "eligible": 11, "emitted": 8, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.7272727272727273, "population": 11, "single_correct_rate": 0.7272727272727273, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team_local": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6363636363636364, "correct": 7, "coverage": 0.6363636363636364, "decided": 7, "eligible": 11, "emitted": 7, "false_confirmation_rate": 0.0, "included": 7, "output_coverage": 0.6363636363636364, "population": 11, "single_correct_rate": 0.6363636363636364, "with_candidates": 7, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "game_boundaries": {"matched": 2, "precision": 1.0, "predicted": 2, "recall": 1.0, "reference": 2},
+        "high_confidence_terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6, "correct": 6, "coverage": 0.6, "decided": 6, "eligible": 10, "emitted": 6, "false_confirmation_rate": 0.0, "included": 6, "output_coverage": 0.6, "population": 10, "single_correct_rate": 0.6, "with_candidates": 6, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+        "ledger": {
+          "advanced": 11,
+          "incoming_peak": 20,
+          "interrupted": 0,
+          "interrupted_clips": 0,
+          "interrupted_rate": 0.0,
+          "outgoing_peak": 24,
+          "outgoing_total": 76,
+          "pruned_points_in_prefix": 7,
+          "reasons": {},
+          "restarted": 0,
+          "resume_clips": 0,
+          "resume_eligible": 0,
+          "resume_rate": null,
+          "retained_edges": 72,
+          "steps": 11,
+          "stop_rate": 0.0,
+          "stopped": 0
+        },
+        "local_seconds": 0.07524933296372183,
+        "point_detection": {"matched": 11, "precision": 1.0, "predicted": 11, "recall": 1.0, "reference": 11},
+        "point_holds": {"serve_restart_tracking_gap": 2, "tracking_gap": 2},
+        "serve_attempts": {
+          "fault_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 2, "coverage": 1.0, "decided": 2, "eligible": 2, "emitted": 5, "false_confirmation_rate": 0.0, "included": 2, "output_coverage": 0.3125, "population": 16, "single_correct_rate": 1.0, "with_candidates": 2, "without_reference": 14, "wrong": 0, "wrong_fraction": 0.0},
+          "number": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 13, "coverage": 1.0, "decided": 13, "eligible": 13, "emitted": 14, "false_confirmation_rate": 0.0, "included": 13, "output_coverage": 0.875, "population": 16, "single_correct_rate": 1.0, "with_candidates": 13, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "replay_index": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 13, "coverage": 1.0, "decided": 13, "eligible": 13, "emitted": 14, "false_confirmation_rate": 0.0, "included": 13, "output_coverage": 0.875, "population": 16, "single_correct_rate": 1.0, "with_candidates": 13, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "result": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8461538461538461, "correct": 11, "coverage": 0.8461538461538461, "decided": 11, "eligible": 13, "emitted": 14, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.875, "population": 16, "single_correct_rate": 0.8461538461538461, "with_candidates": 11, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.875, "correct": 14, "coverage": 0.875, "decided": 14, "eligible": 16, "emitted": 14, "false_confirmation_rate": 0.0, "included": 14, "output_coverage": 0.875, "population": 16, "single_correct_rate": 0.875, "with_candidates": 14, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "serve_detections": {"matched": 14, "precision": 1.0, "predicted": 14, "recall": 0.875, "reference": 16},
+        "serve_result_by_basis": {
+          "returned_after_bounce": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8181818181818182, "correct": 9, "coverage": 0.8181818181818182, "decided": 9, "eligible": 11, "emitted": 9, "false_confirmation_rate": 0.0, "included": 9, "output_coverage": 0.8181818181818182, "population": 11, "single_correct_rate": 0.8181818181818182, "with_candidates": 9, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "selected_visual_observation": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 2, "coverage": 1.0, "decided": 2, "eligible": 2, "emitted": 2, "false_confirmation_rate": 0.0, "included": 2, "output_coverage": 1.0, "population": 2, "single_correct_rate": 1.0, "with_candidates": 2, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "unknown": {"accuracy": null, "candidate_inclusion_rate": null, "correct": 0, "coverage": null, "decided": 0, "eligible": 0, "emitted": 3, "false_confirmation_rate": null, "included": 0, "output_coverage": 1.0, "population": 3, "single_correct_rate": null, "with_candidates": 0, "without_reference": 3, "wrong": 0, "wrong_fraction": null}
+        },
+        "true_prefix": {"included": 11, "rate": 1.0, "reference": 11}
+      },
+      "train": {
+        "clips": 47,
+        "extra_point_candidates": 0,
+        "facts": {
+          "game_boundary": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 44, "coverage": 0.9361702127659575, "decided": 44, "eligible": 47, "emitted": 44, "false_confirmation_rate": 0.0, "included": 47, "output_coverage": 0.9361702127659575, "population": 47, "single_correct_rate": 0.9361702127659575, "with_candidates": 47, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_after": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 45, "coverage": 0.9574468085106383, "decided": 45, "eligible": 47, "emitted": 45, "false_confirmation_rate": 0.0, "included": 47, "output_coverage": 0.9574468085106383, "population": 47, "single_correct_rate": 0.9574468085106383, "with_candidates": 47, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_before": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 46, "coverage": 0.9787234042553191, "decided": 46, "eligible": 47, "emitted": 46, "false_confirmation_rate": 0.0, "included": 47, "output_coverage": 0.9787234042553191, "population": 47, "single_correct_rate": 0.9787234042553191, "with_candidates": 47, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "point_end_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6756756756756757, "correct": 25, "coverage": 0.6756756756756757, "decided": 25, "eligible": 37, "emitted": 25, "false_confirmation_rate": 0.0, "included": 25, "output_coverage": 0.5319148936170213, "population": 47, "single_correct_rate": 0.6756756756756757, "with_candidates": 25, "without_reference": 10, "wrong": 0, "wrong_fraction": 0.0},
+          "point_start_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9787234042553191, "correct": 46, "coverage": 0.9787234042553191, "decided": 46, "eligible": 47, "emitted": 46, "false_confirmation_rate": 0.0, "included": 46, "output_coverage": 0.9787234042553191, "population": 47, "single_correct_rate": 0.9787234042553191, "with_candidates": 46, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_after": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 25, "coverage": 0.5319148936170213, "decided": 25, "eligible": 47, "emitted": 25, "false_confirmation_rate": 0.0, "included": 47, "output_coverage": 0.5319148936170213, "population": 47, "single_correct_rate": 0.5319148936170213, "with_candidates": 47, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_before": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 24, "coverage": 0.5106382978723404, "decided": 24, "eligible": 47, "emitted": 24, "false_confirmation_rate": 0.0, "included": 47, "output_coverage": 0.5106382978723404, "population": 47, "single_correct_rate": 0.5106382978723404, "with_candidates": 47, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "scored_transition": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 21, "coverage": 0.44680851063829785, "decided": 21, "eligible": 47, "emitted": 21, "false_confirmation_rate": 0.0, "included": 47, "output_coverage": 0.44680851063829785, "population": 47, "single_correct_rate": 0.44680851063829785, "with_candidates": 47, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9787234042553191, "correct": 46, "coverage": 0.9787234042553191, "decided": 46, "eligible": 47, "emitted": 46, "false_confirmation_rate": 0.0, "included": 46, "output_coverage": 0.9787234042553191, "population": 47, "single_correct_rate": 0.9787234042553191, "with_candidates": 46, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_team": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 46, "coverage": 0.9787234042553191, "decided": 46, "eligible": 47, "emitted": 46, "false_confirmation_rate": 0.0, "included": 47, "output_coverage": 0.9787234042553191, "population": 47, "single_correct_rate": 0.9787234042553191, "with_candidates": 47, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "service_court": {"accuracy": 1.0, "candidate_inclusion_rate": 0.9787234042553191, "correct": 46, "coverage": 0.9787234042553191, "decided": 46, "eligible": 47, "emitted": 46, "false_confirmation_rate": 0.0, "included": 46, "output_coverage": 0.9787234042553191, "population": 47, "single_correct_rate": 0.9787234042553191, "with_candidates": 46, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6097560975609756, "correct": 25, "coverage": 0.6097560975609756, "decided": 25, "eligible": 41, "emitted": 25, "false_confirmation_rate": 0.0, "included": 25, "output_coverage": 0.5319148936170213, "population": 47, "single_correct_rate": 0.6097560975609756, "with_candidates": 25, "without_reference": 6, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5319148936170213, "correct": 25, "coverage": 0.5319148936170213, "decided": 25, "eligible": 47, "emitted": 25, "false_confirmation_rate": 0.0, "included": 25, "output_coverage": 0.5319148936170213, "population": 47, "single_correct_rate": 0.5319148936170213, "with_candidates": 25, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 32, "coverage": 0.6808510638297872, "decided": 32, "eligible": 47, "emitted": 32, "false_confirmation_rate": 0.0, "included": 47, "output_coverage": 0.6808510638297872, "population": 47, "single_correct_rate": 0.6808510638297872, "with_candidates": 47, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team_local": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5106382978723404, "correct": 24, "coverage": 0.5106382978723404, "decided": 24, "eligible": 47, "emitted": 24, "false_confirmation_rate": 0.0, "included": 24, "output_coverage": 0.5106382978723404, "population": 47, "single_correct_rate": 0.5106382978723404, "with_candidates": 24, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "game_boundaries": {"matched": 4, "precision": 1.0, "predicted": 4, "recall": 0.6666666666666666, "reference": 6},
+        "high_confidence_terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5945945945945946, "correct": 22, "coverage": 0.5945945945945946, "decided": 22, "eligible": 37, "emitted": 22, "false_confirmation_rate": 0.0, "included": 22, "output_coverage": 0.5945945945945946, "population": 37, "single_correct_rate": 0.5945945945945946, "with_candidates": 22, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+        "ledger": {
+          "advanced": 47,
+          "incoming_peak": 24,
+          "interrupted": 0,
+          "interrupted_clips": 0,
+          "interrupted_rate": 0.0,
+          "outgoing_peak": 20,
+          "outgoing_total": 316,
+          "pruned_points_in_prefix": 24,
+          "reasons": {},
+          "restarted": 0,
+          "resume_clips": 0,
+          "resume_eligible": 0,
+          "resume_rate": null,
+          "retained_edges": 282,
+          "steps": 47,
+          "stop_rate": 0.0,
+          "stopped": 0
+        },
+        "local_seconds": 0.41399664999335073,
+        "point_detection": {"matched": 47, "precision": 1.0, "predicted": 47, "recall": 1.0, "reference": 47},
+        "point_holds": {"legal_serve_followed_by_serve": 1, "near_line": 6, "no_decisive_contact": 4, "same_side_or_unresolved_consecutive_contacts": 1, "self_court_bounce": 1, "serve_contact_uncertain": 1, "serve_restart_tracking_gap": 4, "tracking_gap": 1, "uncertain_contact": 2, "uncertain_landing": 1},
+        "serve_attempts": {
+          "fault_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 2, "coverage": 1.0, "decided": 2, "eligible": 2, "emitted": 8, "false_confirmation_rate": 0.0, "included": 2, "output_coverage": 0.13333333333333333, "population": 60, "single_correct_rate": 1.0, "with_candidates": 2, "without_reference": 58, "wrong": 0, "wrong_fraction": 0.0},
+          "number": {"accuracy": 1.0, "candidate_inclusion_rate": 0.94, "correct": 47, "coverage": 0.94, "decided": 47, "eligible": 50, "emitted": 51, "false_confirmation_rate": 0.0, "included": 47, "output_coverage": 0.85, "population": 60, "single_correct_rate": 0.94, "with_candidates": 47, "without_reference": 10, "wrong": 0, "wrong_fraction": 0.0},
+          "replay_index": {"accuracy": 1.0, "candidate_inclusion_rate": 0.94, "correct": 47, "coverage": 0.94, "decided": 47, "eligible": 50, "emitted": 51, "false_confirmation_rate": 0.0, "included": 47, "output_coverage": 0.85, "population": 60, "single_correct_rate": 0.94, "with_candidates": 47, "without_reference": 10, "wrong": 0, "wrong_fraction": 0.0},
+          "result": {"accuracy": 1.0, "candidate_inclusion_rate": 0.7647058823529411, "correct": 39, "coverage": 0.7647058823529411, "decided": 39, "eligible": 51, "emitted": 46, "false_confirmation_rate": 0.0, "included": 39, "output_coverage": 0.7666666666666667, "population": 60, "single_correct_rate": 0.7647058823529411, "with_candidates": 39, "without_reference": 9, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8666666666666667, "correct": 52, "coverage": 0.8666666666666667, "decided": 52, "eligible": 60, "emitted": 52, "false_confirmation_rate": 0.0, "included": 52, "output_coverage": 0.8666666666666667, "population": 60, "single_correct_rate": 0.8666666666666667, "with_candidates": 52, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "serve_detections": {"matched": 52, "precision": 1.0, "predicted": 52, "recall": 0.8666666666666667, "reference": 60},
+        "serve_result_by_basis": {
+          "returned_after_bounce": {"accuracy": 1.0, "candidate_inclusion_rate": 0.7446808510638298, "correct": 35, "coverage": 0.7446808510638298, "decided": 35, "eligible": 47, "emitted": 35, "false_confirmation_rate": 0.0, "included": 35, "output_coverage": 0.7446808510638298, "population": 47, "single_correct_rate": 0.7446808510638298, "with_candidates": 35, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "selected_visual_observation": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 4, "coverage": 1.0, "decided": 4, "eligible": 4, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 1.0, "population": 4, "single_correct_rate": 1.0, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "unknown": {"accuracy": null, "candidate_inclusion_rate": null, "correct": 0, "coverage": null, "decided": 0, "eligible": 0, "emitted": 7, "false_confirmation_rate": null, "included": 0, "output_coverage": 0.7777777777777778, "population": 9, "single_correct_rate": null, "with_candidates": 0, "without_reference": 9, "wrong": 0, "wrong_fraction": null}
+        },
+        "true_prefix": {"included": 47, "rate": 1.0, "reference": 47}
+      },
+      "val": {
+        "clips": 11,
+        "extra_point_candidates": 0,
+        "facts": {
+          "game_boundary": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_after": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "games_before": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "point_end_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 0.4444444444444444, "correct": 4, "coverage": 0.4444444444444444, "decided": 4, "eligible": 9, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.4444444444444444, "with_candidates": 4, "without_reference": 2, "wrong": 0, "wrong_fraction": 0.0},
+          "point_start_within_window": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_after": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 5, "coverage": 0.45454545454545453, "decided": 5, "eligible": 11, "emitted": 5, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.45454545454545453, "population": 11, "single_correct_rate": 0.45454545454545453, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "score_before": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 6, "coverage": 0.5454545454545454, "decided": 6, "eligible": 11, "emitted": 6, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.5454545454545454, "population": 11, "single_correct_rate": 0.5454545454545454, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "scored_transition": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 4, "coverage": 0.36363636363636365, "decided": 4, "eligible": 11, "emitted": 4, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.36363636363636365, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "server_team": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "service_court": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 11, "coverage": 1.0, "decided": 11, "eligible": 11, "emitted": 11, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 1.0, "population": 11, "single_correct_rate": 1.0, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.36363636363636365, "correct": 4, "coverage": 0.36363636363636365, "decided": 4, "eligible": 11, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.36363636363636365, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.36363636363636365, "correct": 4, "coverage": 0.36363636363636365, "decided": 4, "eligible": 11, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.36363636363636365, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 5, "coverage": 0.45454545454545453, "decided": 5, "eligible": 11, "emitted": 5, "false_confirmation_rate": 0.0, "included": 11, "output_coverage": 0.45454545454545453, "population": 11, "single_correct_rate": 0.45454545454545453, "with_candidates": 11, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "winner_team_local": {"accuracy": 1.0, "candidate_inclusion_rate": 0.36363636363636365, "correct": 4, "coverage": 0.36363636363636365, "decided": 4, "eligible": 11, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.36363636363636365, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "game_boundaries": {"matched": 1, "precision": 1.0, "predicted": 1, "recall": 1.0, "reference": 1},
+        "high_confidence_terminal_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 0.36363636363636365, "correct": 4, "coverage": 0.36363636363636365, "decided": 4, "eligible": 11, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 0.36363636363636365, "population": 11, "single_correct_rate": 0.36363636363636365, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+        "ledger": {
+          "advanced": 11,
+          "incoming_peak": 16,
+          "interrupted": 0,
+          "interrupted_clips": 0,
+          "interrupted_rate": 0.0,
+          "outgoing_peak": 20,
+          "outgoing_total": 78,
+          "pruned_points_in_prefix": 8,
+          "reasons": {},
+          "restarted": 0,
+          "resume_clips": 0,
+          "resume_eligible": 0,
+          "resume_rate": null,
+          "retained_edges": 74,
+          "steps": 11,
+          "stop_rate": 0.0,
+          "stopped": 0
+        },
+        "local_seconds": 0.0892135510512162,
+        "point_detection": {"matched": 11, "precision": 1.0, "predicted": 11, "recall": 1.0, "reference": 11},
+        "point_holds": {"near_line": 3, "no_decisive_contact": 1, "serve_restart_tracking_gap": 2, "serve_restart_unresolved": 1},
+        "serve_attempts": {
+          "fault_cause": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 2, "coverage": 1.0, "decided": 2, "eligible": 2, "emitted": 4, "false_confirmation_rate": 0.0, "included": 2, "output_coverage": 0.2222222222222222, "population": 18, "single_correct_rate": 1.0, "with_candidates": 2, "without_reference": 16, "wrong": 0, "wrong_fraction": 0.0},
+          "number": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8666666666666667, "correct": 13, "coverage": 0.8666666666666667, "decided": 13, "eligible": 15, "emitted": 15, "false_confirmation_rate": 0.0, "included": 13, "output_coverage": 0.8333333333333334, "population": 18, "single_correct_rate": 0.8666666666666667, "with_candidates": 13, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "replay_index": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8666666666666667, "correct": 13, "coverage": 0.8666666666666667, "decided": 13, "eligible": 15, "emitted": 15, "false_confirmation_rate": 0.0, "included": 13, "output_coverage": 0.8333333333333334, "population": 18, "single_correct_rate": 0.8666666666666667, "with_candidates": 13, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "result": {"accuracy": 1.0, "candidate_inclusion_rate": 0.6666666666666666, "correct": 10, "coverage": 0.6666666666666666, "decided": 10, "eligible": 15, "emitted": 12, "false_confirmation_rate": 0.0, "included": 10, "output_coverage": 0.6666666666666666, "population": 18, "single_correct_rate": 0.6666666666666666, "with_candidates": 10, "without_reference": 3, "wrong": 0, "wrong_fraction": 0.0},
+          "server_side": {"accuracy": 1.0, "candidate_inclusion_rate": 0.8333333333333334, "correct": 15, "coverage": 0.8333333333333334, "decided": 15, "eligible": 18, "emitted": 15, "false_confirmation_rate": 0.0, "included": 15, "output_coverage": 0.8333333333333334, "population": 18, "single_correct_rate": 0.8333333333333334, "with_candidates": 15, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "serve_detections": {"matched": 15, "precision": 1.0, "predicted": 15, "recall": 0.8333333333333334, "reference": 18},
+        "serve_result_by_basis": {
+          "returned_after_bounce": {"accuracy": 1.0, "candidate_inclusion_rate": 0.5, "correct": 5, "coverage": 0.5, "decided": 5, "eligible": 10, "emitted": 5, "false_confirmation_rate": 0.0, "included": 5, "output_coverage": 0.5, "population": 10, "single_correct_rate": 0.5, "with_candidates": 5, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "selected_visual_observation": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 4, "coverage": 1.0, "decided": 4, "eligible": 4, "emitted": 4, "false_confirmation_rate": 0.0, "included": 4, "output_coverage": 1.0, "population": 4, "single_correct_rate": 1.0, "with_candidates": 4, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0},
+          "unknown": {"accuracy": null, "candidate_inclusion_rate": null, "correct": 0, "coverage": null, "decided": 0, "eligible": 0, "emitted": 2, "false_confirmation_rate": null, "included": 0, "output_coverage": 0.6666666666666666, "population": 3, "single_correct_rate": null, "with_candidates": 0, "without_reference": 3, "wrong": 0, "wrong_fraction": null},
+          "visual_ace": {"accuracy": 1.0, "candidate_inclusion_rate": 1.0, "correct": 1, "coverage": 1.0, "decided": 1, "eligible": 1, "emitted": 1, "false_confirmation_rate": 0.0, "included": 1, "output_coverage": 1.0, "population": 1, "single_correct_rate": 1.0, "with_candidates": 1, "without_reference": 0, "wrong": 0, "wrong_fraction": 0.0}
+        },
+        "true_prefix": {"included": 11, "rate": 1.0, "reference": 11}
+      }
+    },
+    "inputs": {"player_identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10", "player_identity_registry_sha256": "7778e72263d5c2d400de14b7083a6cbb44a32a9fadcf71bd7e99c6e574c86264", "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955", "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"},
+    "observation_policy": "service",
+    "opening": "c2",
+    "point_rules": "point-outcome-v3/s4_geometry.v2",
+    "reference_audit": {
+      "complete_match": true,
+      "game_boundaries": 9,
+      "known_serve_numbers": 78,
+      "known_serve_results": 79,
+      "known_terminal_causes": 62,
+      "ledger_points": 69,
+      "ledger_score_links": 68,
+      "ledger_server_source": {"auto": 69},
+      "point_start_frames": 69,
+      "point_terminal_frames": 56,
+      "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+      "serve_attempts": 94,
+      "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+      "serve_result_basis": {"returned_after_bounce": 68, "selected_visual_observation": 10, "unknown": 15, "visual_ace": 1},
+      "terminal_confidence": {"high": 58, "low": 11},
+      "terminal_gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+      "terminal_provenance": {"ai_draft": 68, "human_corrected": 1},
+      "v4_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
+    },
+    "schema": "annotated_sequence_evaluation.v2",
+    "setup": {
+      "discipline": "doubles",
+      "initial": [{"count": {"games": [0, 0], "points": [0, 0], "sets": null}, "deciding_court": null, "first_players": [null, null], "first_server": "A", "point_phase": null, "service": {"in_play": false, "number": 1, "replay_index": 0}, "team_a_end": 1}],
+      "rules": {
+        "final_set": null,
+        "games_to_win": 5,
+        "match_format": "game_match",
+        "match_tie_break_points": null,
+        "net_service_let": true,
+        "point_scoring": "advantage",
+        "profile": {
+          "doubles_service": "two_points_in_game",
+          "end_changes": {"break_interval": 4, "first_break_point": 2},
+          "opening_break_service_points": 2,
+          "service_attempts": 2,
+          "sources": [{"clause": "Doubles Arts. 18\u201321", "rule": "match_format, score", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=10"}, {"clause": "Singles Arts. 1, 4\u20135", "rule": "discipline, singles service", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=20"}, {"clause": "Doubles Arts. 25\u201326", "rule": "service courts, doubles service", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=11"}, {"clause": "Doubles Arts. 27\u201329", "rule": "service faults and lets", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=12"}, {"clause": "Doubles Arts. 33\u201334", "rule": "opening service and ends, changes", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=13"}, {"clause": "Doubles Art. 38", "rule": "point replay", "url": "https://saga-sta.com/wp-content/uploads/2022/04/%EF%BD%BF%EF%BE%8C%EF%BE%84%EF%BE%83%EF%BE%86%EF%BD%BD%EF%BE%8A%EF%BE%9D%EF%BE%84%EF%BE%9E%EF%BE%8C%EF%BE%9E%EF%BD%AF%EF%BD%B821%E6%94%B9%E8%A8%8222%E4%BF%AE%E6%AD%A3%E4%BD%90%E8%B3%80%E7%9C%8C%E7%89%88.pdf#page=16"}],
+          "sport": "soft_tennis",
+          "version": "jsta-2021.v1"
+        },
+        "sets_to_win": null,
+        "standard_set": null,
+        "tie_break_end_changes": null
+      }
+    },
+    "source_head": "726fe7520e99386c1712ec7d6516d3a28d677f0f",
+    "state_limit": 1024,
+    "timing": {"inference_seconds": 0.5991247000056319, "local_seconds": 0.5785146120178979, "score_seconds": 0.020530748995952308},
+    "whole_score_path_included": true
+  }
+}

@@ -1,9 +1,8 @@
-"""Read-only waits for a pinned worker run or manual follow-up."""
+"""Wait for a pinned worker run or manual follow-up."""
 
 from __future__ import annotations
 
 import math
-import re
 import subprocess
 import time
 from collections.abc import Callable
@@ -12,8 +11,15 @@ from pathlib import Path
 from typing import Any
 
 from dispatcher.runtime import INSPECT_TIMEOUT, Runtime, alive
+from worker_status.records import json_record
 
-from . import manual_workers, worker_followup, worker_notifications, worker_slots
+from . import (
+    manual_workers,
+    notification_owners,
+    worker_followup,
+    worker_notifications,
+    worker_slots,
+)
 from .state import Store
 
 RECOVERY = ".agents/skills/parent-session/references/recovery.md"
@@ -81,7 +87,7 @@ def target(
         if not jobs or jobs[-1]["delegation_id"] != task.get("delegation_id"):
             raise ValueError("no job for the current worker delegation")
         return Target(task, Path(jobs[-1]["directory"]) / "runtime", jobs[-1])
-    parent_binding = tuple(row.get(k) for k in ("session", "generation", "status"))
+    parent_binding = notification_owners.assignment(row)
     if after_run == "none" and not worker_slots.record(row, child, name).get(
         "delegated"
     ):
@@ -89,15 +95,11 @@ def target(
             {}, None, worker=name, parent_binding=parent_binding, parent_row=row
         )
     task = manual_workers.reserved_task(row, child, name)
-    runs = [
-        run
-        for run in manual_workers.worker_runs(task)
-        if run["delegation_id"] == task["delegation_id"]
-    ]
+    directories = manual_workers.run_directories(store, task)
     if after_run is None:
-        if not runs:
+        if not directories:
             raise ValueError("no recorded run for the current manual worker delegation")
-        directory = manual_workers.run_directory(store, runs[-1])
+        directory = directories[-1]
         return Target(
             task,
             directory,
@@ -107,7 +109,6 @@ def target(
             parent_row=row,
         )
 
-    directories = [manual_workers.run_directory(store, run) for run in runs]
     index = 0
     if after_run != "none":
         matches = [i for i, path in enumerate(directories) if str(path) == after_run]
@@ -131,35 +132,20 @@ def target(
     )
 
 
-def validate_evidence(record: dict[str, Any]) -> None:
-    """Reject incomplete/contradictory end evidence rather than guessing."""
-    result = record.get("result")
-    reason, code = record.get("turn_end_reason"), record.get("exit_code")
-    if (
-        not manual_workers.SUMMARY_KEYS.issubset(record)
-        or type(record.get("schema_version")) is not int
-        or record["schema_version"] != 1
-        or not isinstance(record.get("run_id"), str)
-        or not re.fullmatch(r"[A-Za-z0-9._-]+", record["run_id"])
-        or result not in {"running", "completed", "failed"}
-        or "task_success" not in record
-        or record["task_success"] is not None
-        or type(record.get("cleanup_complete")) is not bool
-    ):
-        raise ValueError("invalid runner result evidence")
-    if result == "running":
-        if reason is not None or code is not None or record["cleanup_complete"]:
-            raise ValueError("invalid running evidence")
-    elif (
-        type(code) is not int
-        or not isinstance(reason, str)
-        or not re.fullmatch(r"[a-z_]+", reason)
-        or type(record.get("finished_at")) not in {int, float}
-        or not math.isfinite(record["finished_at"])
-        or (result == "completed" and (code != 0 or reason != "completed"))
-        or (result == "failed" and (code == 0 or reason == "completed"))
-    ):
-        raise ValueError("invalid runner termination evidence")
+def anchor_state(task: dict[str, Any], directory: Path) -> str:
+    try:
+        record, _ = json_record(directory / "result.json")
+        manual_workers.validate_result(record)
+        manual_workers.model_settings(task, record)
+        if record.get("run_dir", str(directory)) != str(directory):
+            return "unknown"
+        return (
+            "termination_recorded"
+            if record["result"] != "running"
+            else "running_recorded"
+        )
+    except (ValueError, OSError, KeyError, TypeError, OverflowError):
+        return "unknown"
 
 
 def repair_starting(
@@ -187,6 +173,7 @@ def wait_worker(
     timeout: float | None = None,
     after_run: str | None = None,
     recipient: str | None = None,
+    progress: Callable[[dict[str, Any]], None] | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[int, dict[str, Any]]:
@@ -207,6 +194,8 @@ def wait_worker(
     run_id = None
     proof: dict[str, Any] | None = None
     current = pinned
+    registration: dict[str, Any] | None = None
+    anchor_status = None
 
     def pause(remaining: float | None) -> None:
         sleep(1.0 if remaining is None else min(1.0, remaining))
@@ -256,6 +245,8 @@ def wait_worker(
             value.update(error=error, recovery=RECOVERY)
         if current.followup:
             value["followup"] = worker_followup.public_view(current.followup)
+        if registration is not None:
+            value["wait_target"] = registration
         identifier = worker_notifications.for_run(
             current.parent_row,
             recipient,
@@ -265,11 +256,46 @@ def wait_worker(
             directory,
         )
         if identifier is not None:
-            value["worker_result_id"] = identifier
+            value.update(
+                worker_result_id=identifier,
+                worker_result_generation=current.parent_row["generation"],
+            )
         value.update(
             worker_notifications.response_fields(current.parent_row, recipient)
         )
         return value
+
+    def report_registration(directory: Path | None, result_exists: bool) -> None:
+        nonlocal registration, anchor_status
+        if after_run is None:
+            return
+        detail: dict[str, Any] = {"after_run": after_run}
+        if after_run != "none":
+            if anchor_status != "termination_recorded":
+                anchor_status = anchor_state(current.task, Path(after_run))
+            detail["anchor_state"] = anchor_status
+        if directory is None:
+            followup = worker_followup.current(current.task)
+            if (
+                followup is not None
+                and followup["state"] == "resuming"
+                and followup["run_dir"] == after_run
+                and worker_followup.same_owner(current.parent_row, followup)
+            ):
+                detail["state"] = "successor_resuming"
+            else:
+                detail["state"] = "successor_unregistered"
+                if after_run != "none":
+                    detail["hint"] = "Omit --after-run to wait for the current run."
+        else:
+            detail.update(
+                state="successor_registered" if result_exists else "successor_reserved",
+                run_dir=str(directory),
+            )
+        if detail != registration:
+            registration = detail
+            if progress is not None:
+                progress(detail)
 
     while True:
         current = read_bound()
@@ -278,14 +304,16 @@ def wait_worker(
             or current.delegation != pinned.delegation
         ):
             pinned, run_id, proof = current, None, None
+        directory = pinned.directory
+        result_exists = directory is not None and (directory / "result.json").exists()
+        report_registration(directory, result_exists)
         remaining = None if deadline is None else deadline - clock()
         if remaining is not None and remaining <= 0:
             return 124, response("timeout", "wait_timeout")
-        directory = pinned.directory
         if directory is None:
             pause(remaining)
             continue
-        if not (directory / "result.json").exists():
+        if not result_exists:
             followup = current.followup
             repair = (
                 manual_workers.repair_for_run(current.task, directory)
@@ -331,7 +359,7 @@ def wait_worker(
                     else min(remaining, INSPECT_TIMEOUT),
                 )
                 record = observed["record"]
-                validate_evidence(record)
+                manual_workers.validate_result(record)
                 if pinned.job:
                     from dispatcher.supervisor import Supervisor
 
@@ -365,6 +393,23 @@ def wait_worker(
                 # A negative liveness result may therefore race its final save.
                 if read_bound().followup != followup:
                     continue
+                if (
+                    recipient is not None
+                    and current.parent_row.get("session") == recipient
+                ):
+                    recovered = manual_workers.recover_followup(
+                        store,
+                        key,
+                        current.parent_row,
+                        child,
+                        current.worker,
+                        proof=proof,
+                    )
+                    if recovered is not None:
+                        if recovered.followup["reason"] == "capacity_blocked":
+                            current.followup = recovered.followup
+                            return 2, response("launch_rejected", "capacity_blocked")
+                        continue
                 return 2, response(
                     "liveness_unknown", "followup_controller_unconfirmed"
                 )

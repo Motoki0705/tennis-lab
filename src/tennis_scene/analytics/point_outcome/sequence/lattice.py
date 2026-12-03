@@ -1,0 +1,161 @@
+"""Exact sparse passes over time-ordered match hypotheses."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import exp, inf, log1p
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceCost:
+    rejected: int = 0
+    local: float = 0.0
+    players: float = 0.0
+    repairs: int = 0
+    shared: tuple[tuple[float, float], ...] = ()
+
+    def log_weight(self, players: float, repairs: float) -> float:
+        shared = sum(max(local, players * vote) for local, vote in self.shared)
+        return -(self.local + players * self.players + repairs * self.repairs + shared)
+
+
+@dataclass(frozen=True, slots=True)
+class Arc:
+    before: int
+    after: int
+    stop: int
+    choice: int
+    cost: EvidenceCost
+
+
+@dataclass(frozen=True, slots=True)
+class Lattice:
+    initial: tuple[int, ...]
+    # Each layer contains outgoing arcs. The last layer has no outgoing arcs.
+    layers: tuple[tuple[Arc, ...], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Reachability:
+    forward: tuple[tuple[Arc, ...], ...]
+    connected: tuple[tuple[Arc, ...], ...]
+    rejected: int
+    prefix_endpoints: tuple[frozenset[int], ...]
+
+    def through_windows(
+        self, windows: tuple[tuple[int, int], ...]
+    ) -> tuple[tuple[Arc, ...], ...]:
+        """Report each window as it would be judged when that window ends."""
+        rows = [tuple[Arc, ...]() for _ in self.forward]
+        for first, stop in windows:
+            alive = {stop: set(self.prefix_endpoints[stop])}
+            for start in range(stop - 1, first - 1, -1):
+                rows[start] = tuple(
+                    arc for arc in self.forward[start] if arc.after in alive[arc.stop]
+                )
+                alive[start] = {arc.before for arc in rows[start]}
+        return tuple(rows)
+
+
+def reachability(lattice: Lattice, *, rules_only: bool = False) -> Reachability:
+    """Keep minimum-rejection prefixes, then complete minimum-rejection paths."""
+    costs: list[dict[int, int]] = [{} for _ in lattice.layers]
+    costs[0].update(dict.fromkeys(lattice.initial, 0))
+    for layer, best in zip(lattice.layers, costs, strict=True):
+        for arc in layer:
+            if arc.before not in best:
+                continue
+            candidate = best[arc.before] + (0 if rules_only else arc.cost.rejected)
+            following = costs[arc.stop]
+            if arc.after not in following or candidate < following[arc.after]:
+                following[arc.after] = candidate
+    if not costs[-1]:
+        raise ValueError("The match lattice has no reachable final layer")
+    minimum = min(costs[-1].values())
+    alive = [set[int]() for _ in lattice.layers]
+    prefix_endpoints = tuple(_minimum_states(row) for row in costs)
+    alive[-1].update(prefix_endpoints[-1])
+    connected = [tuple[Arc, ...]() for _ in lattice.layers]
+    prefixes = connected.copy()
+    for start in range(len(lattice.layers) - 2, -1, -1):
+        prefixes[start] = tuple(
+            arc
+            for arc in lattice.layers[start]
+            if arc.before in costs[start]
+            and costs[arc.stop][arc.after]
+            == costs[start][arc.before] + (0 if rules_only else arc.cost.rejected)
+        )
+        connected[start] = tuple(
+            arc for arc in prefixes[start] if arc.after in alive[arc.stop]
+        )
+        alive[start].update(arc.before for arc in connected[start])
+    return Reachability(tuple(prefixes), tuple(connected), minimum, prefix_endpoints)
+
+
+def _minimum_states(costs: dict[int, int]) -> frozenset[int]:
+    minimum = min(costs.values(), default=0)
+    return frozenset(state for state, value in costs.items() if value == minimum)
+
+
+def _log_add(left: float, right: float) -> float:
+    high, low = (left, right) if left >= right else (right, left)
+    return high if low == -inf else high + log1p(exp(low - high))
+
+
+@dataclass(frozen=True, slots=True)
+class WeightedPaths:
+    best: tuple[tuple[int, Arc], ...]
+    # The sum of the masses for an event can be below one when it is optional.
+    log_normalizer: float
+    marginal: tuple[tuple[float, ...], ...]
+
+
+def weighted_paths(
+    lattice: Lattice, support: Reachability, *, players: float, repairs: float
+) -> WeightedPaths:
+    """Run Viterbi and sum-product on the same complete-path support."""
+    alpha: list[dict[int, float]] = [{} for _ in lattice.layers]
+    best: list[dict[int, float]] = [{} for _ in lattice.layers]
+    back: list[dict[int, tuple[int, Arc]]] = [{} for _ in lattice.layers]
+    alpha[0].update(dict.fromkeys(lattice.initial, 0.0))
+    best[0].update(alpha[0])
+    weights = [
+        tuple(arc.cost.log_weight(players, repairs) for arc in layer)
+        for layer in support.connected
+    ]
+    for start, (layer, row_weights) in enumerate(
+        zip(support.connected, weights, strict=True)
+    ):
+        for arc, weight in zip(layer, row_weights, strict=True):
+            following = alpha[arc.stop]
+            value = alpha[start][arc.before] + weight
+            following[arc.after] = _log_add(following.get(arc.after, -inf), value)
+            score = best[start][arc.before] + weight
+            if score > best[arc.stop].get(arc.after, -inf):
+                best[arc.stop][arc.after] = score
+                back[arc.stop][arc.after] = start, arc
+
+    end = len(lattice.layers) - 1
+    state = max(best[end], key=best[end].__getitem__)
+    path = []
+    while end:
+        start, arc = back[end][state]
+        path.append((start, arc))
+        end, state = start, arc.before
+
+    normalizer = -inf
+    for score in alpha[-1].values():
+        normalizer = _log_add(normalizer, score)
+    beta: list[dict[int, float]] = [{} for _ in lattice.layers]
+    beta[-1].update(dict.fromkeys(alpha[-1], 0.0))
+    marginal = [tuple[float, ...]() for _ in lattice.layers]
+    for start in range(len(lattice.layers) - 2, -1, -1):
+        row = []
+        for arc, weight in zip(support.connected[start], weights[start], strict=True):
+            suffix = beta[arc.stop][arc.after] + weight
+            beta[start][arc.before] = _log_add(
+                beta[start].get(arc.before, -inf), suffix
+            )
+            row.append(exp(alpha[start][arc.before] + suffix - normalizer))
+        marginal[start] = tuple(row)
+    return WeightedPaths(tuple(reversed(path)), normalizer, tuple(marginal))

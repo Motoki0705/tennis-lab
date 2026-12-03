@@ -55,6 +55,66 @@ def _intervals(
         yield cursor, frames, None
 
 
+def _matches_observed_tracks(rows: list[PlayerIdentityRow], track_ids: list[int]) -> bool:
+    return track_ids == [row["player_track_id"] for row in rows]
+
+
+def _sidecar_spans(
+    clip_id: str,
+    frames: int,
+    rows: list[PlayerIdentityRow],
+    *,
+    include_frame_intervals: bool,
+) -> list[IdentitySpan]:
+    spans = []
+    for row in rows:
+        p, track = row["local_player_index"], row["player_track_id"]
+        intervals = (
+            _intervals(row, frames) if include_frame_intervals else ((0, frames, None),)
+        )
+        for start, end, index in intervals:
+            gid = (
+                row["global_player_id"] if index is None
+                else row["frame_intervals"][index]["global_player_id"]
+            )
+            evidence: dict[str, Any] = {
+                "sidecar_row": {"clip_id": clip_id, "local_player_index": p},
+                "identity_status": row["status"],
+                "purity": row["purity"],
+                "reason": (
+                    "mixed_track_gap" if index is None and row["status"] == "mixed_track"
+                    else row["reason"]
+                ),
+            }
+            if include_frame_intervals:
+                evidence["sidecar_frame_interval_index"] = index
+            else:
+                evidence["local_player_index"] = p
+            spans.append(IdentitySpan(p, track, start, end, gid, evidence))
+    return spans
+
+
+def auto_link_spans(
+    clip_id: str,
+    scene: SceneResult,
+    sidecars: PlayerIdentitySidecars,
+) -> list[IdentitySpan]:
+    """Read automatic identities that cover the entire observed track."""
+    rows = sidecars.per_clip[clip_id]
+    ids = scene.player_track_ids
+    if (
+        sidecars.links["source"] != "auto_link"
+        or ids is None
+        or not _matches_observed_tracks(rows, ids.tolist())
+        or any(
+            row["status"] not in ("accepted", "unresolved") or row["frame_intervals"]
+            for row in rows
+        )
+    ):
+        raise ValueError(f"{clip_id}: auto_link identities differ from the observed P axis")
+    return _sidecar_spans(clip_id, scene.num_frames, rows, include_frame_intervals=False)
+
+
 def sidecar_identity_spans(
     clip_id: str,
     frames: int,
@@ -68,27 +128,9 @@ def sidecar_identity_spans(
         location=clip_id,
         frames=frames,
     )
-    if track_ids != [row["player_track_id"] for row in rows]:
+    if not _matches_observed_tracks(rows, track_ids):
         raise ValueError(f"{clip_id}: identity sidecar differs from observed track IDs")
-    spans = []
-    for row in rows:
-        p, track = row["local_player_index"], row["player_track_id"]
-        for start, end, index in _intervals(row, frames):
-            gid = (
-                row["global_player_id"] if index is None
-                else row["frame_intervals"][index]["global_player_id"]
-            )
-            spans.append(IdentitySpan(p, track, start, end, gid, {
-                "sidecar_row": {"clip_id": clip_id, "local_player_index": p},
-                "sidecar_frame_interval_index": index,
-                "identity_status": row["status"],
-                "purity": row["purity"],
-                "reason": (
-                    "mixed_track_gap" if index is None and row["status"] == "mixed_track"
-                    else row["reason"]
-                ),
-            }))
-    return spans
+    return _sidecar_spans(clip_id, frames, rows, include_frame_intervals=True)
 
 
 def identity_spans(scene: SceneResult) -> list[IdentitySpan]:

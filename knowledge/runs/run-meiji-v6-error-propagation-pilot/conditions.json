@@ -1,0 +1,16 @@
+{
+  "schema": "meiji_v6_error_propagation_pilot.v1",
+  "manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+  "splits": ["train", "val"],
+  "control_seeds": [42, 43, 44],
+  "intervention_seeds": [42, 43],
+  "levels": {
+    "B1": [5, 20],
+    "B2": [0.01, 0.1],
+    "B4": [0.05, 0.25],
+    "B5": [0.01, 0.1],
+    "E1": [0.1, 0.3],
+    "E2": [0.1, 0.3],
+    "E4": [1, 5]
+  }
+}

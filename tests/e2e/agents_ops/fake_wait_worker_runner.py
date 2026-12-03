@@ -15,6 +15,13 @@ from pathlib import Path
 
 def main() -> int:
     args = sys.argv[1:]
+    if args[0] == "stop":
+        if address := os.environ.get("WAIT_STATUS_SOCKET"):
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+                connection.connect(address)
+                connection.sendall(b"stop\n")
+                assert connection.recv(1) == b"C"
+        return int(importlib.import_module("fake_manual_worker_runner").main())
     if args[0] == "status":
         # This synchronous status proxy delegates to the actual runner as the
         # parent CLI does: as the agent-runtime entry of the same launch.
@@ -64,9 +71,9 @@ def main() -> int:
         connection.connect(os.environ["WAIT_RUNNER_SOCKET"])
         connection.sendall(b"ready\n")
         assert connection.recv(1) == b"F"
-    (directory / "final.md").write_bytes(final)
-    terminal["finished_at"] = time.time()
-    writer(path, terminal)
+        (directory / "final.md").write_bytes(final)
+        terminal["finished_at"] = time.time()
+        writer(path, terminal)
     print(json.dumps({key: terminal[key] for key in boundary.SUMMARY_KEYS}))
     return code
 

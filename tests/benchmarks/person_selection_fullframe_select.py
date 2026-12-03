@@ -24,6 +24,8 @@ from src.tasks.person_tracking.linked_timeline import linked_timeline
 from src.tasks.person_tracking.selection_burden import track_burden
 from src.tasks.person_tracking.selection_metrics import selection_units
 from src.tasks.player_association.appearance.encoders import (
+    CLIP_REID_NORMALIZATION_VERSION,
+    CLIP_REID_PROFILE,
     build_encoder,
     encoder_weights,
 )
@@ -66,12 +68,13 @@ def select_next(repo: Path, report: Path, max_clips: int) -> None:
     config = LinkingConfig()
     sides_path = repo / 'outputs/court_side/evaluate/meiji_clips/i932-detector-v1-20260927/decisions_v2.json'
     sides = json.loads(sides_path.read_text())
-    encoder_name = 'clipreid_vitb16_market1501'
+    encoder_name = CLIP_REID_PROFILE
     weights = encoder_weights(encoder_name, checkpoint_root=repo / 'ckpt', external_root=repo / 'third_party')
     identity = {'sources_sha256': dual_sha256(report / 'sources.json'), 'tracks_sha256': dual_sha256(report / 'tracks.json'),
         'linking': asdict(config), 'association': json_value(association_config), 'association_config_sha256': dual_sha256(config_path),
         'side_decisions': str(sides_path), 'side_sha256': dual_sha256(sides_path),
-        'encoder': {'name': encoder_name, 'weights': str(weights), 'sha256': dual_sha256(weights), 'device': 'cpu'},
+        'encoder': {'name': encoder_name, 'weights': str(weights), 'sha256': dual_sha256(weights),
+                    'device': 'cpu', 'normalization': CLIP_REID_NORMALIZATION_VERSION},
         'selection_code_sha256': dual_sha256(CODE_ROOT / 'src/tasks/person_tracking/court_linking.py'),
         'appearance_code_sha256': dual_sha256(CODE_ROOT / 'src/tasks/person_tracking/appearance_cache.py'),
         'stage': 'linked dwell primary; existing CLIP cross-camera association secondary; undecided has no guessed IDs'}

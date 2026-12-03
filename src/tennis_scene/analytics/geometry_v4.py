@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from src.tennis_scene.analytics.ball_observation import assembly_observation_pins
 from src.tennis_scene.analytics.geometry import (
     BIN_VERSION,
     DEFINITION_VERSION,
@@ -74,7 +75,7 @@ def geometry_provenance(
         "scene_schema_version": clip["scene_schema_version"],
     }
     if "scene_assembly" in metadata:
-        return {**pins, "scene_assembly_sha256": metadata["scene_assembly"]["sha256"]}
+        return {**pins, **assembly_observation_pins(metadata)}
     return {
         **pins,
         "scene_npz_sha256": clip["scene_npz_sha256"],

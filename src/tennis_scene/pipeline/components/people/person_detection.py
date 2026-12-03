@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Generator, Sequence
+from contextlib import closing
 from dataclasses import dataclass
 from itertools import islice
 from pathlib import Path
@@ -20,6 +21,7 @@ from src.submodules.models import (
     dino_batch_item_requirements,
     dino_source_assets,
 )
+from src.submodules.models.dino.person_detector import prepare_dino_frame
 from src.submodules.models.rfdetr.person_detector import RESOLUTION as RFDETR_RESOLUTION
 from src.tasks.person_tracking.duplicate_boxes import DuplicateMerge, merge_person_boxes
 from src.tennis_scene.pipeline.contracts import ComponentIO, SourceVideo
@@ -144,10 +146,25 @@ class PersonDetectionModule(InferenceComponent[PersonDetectionInput, PersonDetec
         if not self.enabled:
             return PersonDetectionOutput(inputs.video.camera_id, np.zeros(inputs.video.num_frames + 1, np.int64),
                 np.zeros((0, 4), np.float32), np.zeros(0, np.float32), np.empty(0, np.int64))
-        detector: DinoPersonDetector | RFDetrPersonDetector = models.borrow("detector")
         output = _DetectionRows(inputs.video, self.merge_duplicates, self.config.detector)
-        packets = iter(OpenCVVideoFrameReader(inputs.video.path, max_frames=inputs.video.num_frames))
+        reader = OpenCVVideoFrameReader(inputs.video.path, max_frames=inputs.video.num_frames)
         batch_size = self.config.detector_runtime.batch_size
+        if self.config.detector == "dino":
+            dino: DinoPersonDetector = models.borrow(self.batch_alias)
+
+            def requests() -> Generator[PersonDetectionRequest, None, None]:
+                for frame, packet in enumerate(reader):
+                    if packet.index != frame:
+                        raise ValueError("Person detector frame order changed")
+                    yield PersonDetectionRequest(packet.frame)
+
+            with closing(requests()) as frames, closing(dino.predict_frames(frames, batch_size=batch_size)) as results:
+                for frame, result in enumerate(results):
+                    output.write(frame, result)
+            return output.finish()
+
+        detector: RFDetrPersonDetector = models.borrow(self.batch_alias)
+        packets = iter(reader)
         if batch_size == 1:
             for packet in packets:
                 output.write(packet.index, detector.predict(PersonDetectionRequest(packet.frame)))
@@ -166,35 +183,44 @@ class PersonDetectionModule(InferenceComponent[PersonDetectionInput, PersonDetec
                    memory: SourceMemory) -> BatchSource:
         video = inputs.video
         original_pixels = video.height * video.width
-        if self.config.detector == "rfdetr-l":
+        dino = self.config.detector == "dino"
+        config = self.config.runtime.dino_detector
+        if not dino:
             shape = (3, RFDETR_RESOLUTION, RFDETR_RESOLUTION)
             item_bytes = original_pixels * 18 + 3 * RFDETR_RESOLUTION ** 2 * 20
         else:
-            config = self.config.runtime.dino_detector
             shape, item_bytes = dino_batch_item_requirements(
                 video.height, video.width, short_side=config.short_side, max_long_side=config.max_long_side)
         # A reader can retain one decoded frame and a replacement.
         memory.reserve(original_pixels * 6 + (video.num_frames + 1) * 416)
+        if dino:
+            memory.reserve(item_bytes)  # One additional read and resize in the background.
         output = _DetectionRows(video, self.merge_duplicates, self.config.detector)
 
         def units() -> Generator[BatchUnit, None, None]:
             for packet in OpenCVVideoFrameReader(video.path, max_frames=video.num_frames):
                 if packet.frame.shape != (video.height, video.width, 3) or packet.frame.dtype != np.uint8:
                     raise ValueError("Detector video frame size or dtype changed")
-                yield BatchUnit(BatchAddress(clip_id, video.camera_id, packet.index), shape,
-                                PersonDetectionRequest(packet.frame), item_bytes)
+                request = PersonDetectionRequest(packet.frame)
+                payload = (prepare_dino_frame(request, short_side=config.short_side, max_long_side=config.max_long_side)
+                           if dino else request)
+                yield BatchUnit(BatchAddress(clip_id, video.camera_id, packet.index), shape, payload, item_bytes)
 
         def write(unit: BatchUnit, result: PersonDetectionResult) -> None:
             # Both scatter storage and the concatenated output coexist briefly.
             memory.reserve(len(result.scores) * (2 * (5 * 4 + 8) + (192 if self.merge_duplicates else 0)))
             output.write(unit.address.source_frame, result)
 
-        return BatchSource(units(), write, output.finish)
+        return BatchSource(units(), write, output.finish, prefetch=dino)
 
     def infer_batch(self, units: Sequence[BatchUnit], models: ModelBorrower) -> Sequence[Any]:
-        detector: DinoPersonDetector | RFDetrPersonDetector = models.borrow(self.batch_alias)
-        detections: list[PersonDetectionResult] = detector.predict_batch(
-            [unit.payload for unit in units], batch_size=len(units))
+        detections: list[PersonDetectionResult]
+        if self.config.detector == "dino":
+            dino: DinoPersonDetector = models.borrow(self.batch_alias)
+            detections = dino.predict_prepared_batch([unit.payload for unit in units])
+        else:
+            detector: RFDetrPersonDetector = models.borrow(self.batch_alias)
+            detections = detector.predict_batch([unit.payload for unit in units], batch_size=len(units))
         return detections
 
 

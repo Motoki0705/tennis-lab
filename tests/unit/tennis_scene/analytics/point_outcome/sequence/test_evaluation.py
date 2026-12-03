@@ -1,0 +1,333 @@
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from src.tennis_scene.analytics.geometry import BallTrajectory
+from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
+from src.tennis_scene.analytics.point_outcome.score_candidates import CandidateStep
+from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    ClipPrediction,
+    LocalPoint,
+    MatchInput,
+    MatchPrediction,
+    ObservedServe,
+    SequenceEdge,
+    SequenceState,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
+    Fact,
+    ReferenceAttempt,
+    ReferencePoint,
+    References,
+    evaluate_sequence,
+    fact_metrics,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.observations import (
+    ClipObservation,
+)
+from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+from src.utils.tennis_match import (
+    InitialCondition,
+    MatchSetup,
+    PointWon,
+    initial_states,
+    point_context,
+    transition,
+)
+from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_scoring import ScoreCount, Side
+
+ZERO_SCORE = ScoreCount()
+
+
+def _setup(count: ScoreCount = ZERO_SCORE) -> MatchSetup:
+    return MatchSetup(
+        ScoringRules.soft_tennis(9), "doubles", (InitialCondition(count, "A", 1),)
+    )
+
+
+def _observed(setup: MatchSetup, *ids: str) -> MatchInput:
+    track = BallTrajectory(np.zeros((90, 3)), np.ones(90, dtype=np.bool_), 30)
+    clips = tuple(
+        ClipObservation(key, i * 4, i * 4 + 3, track, ()) for i, key in enumerate(ids)
+    )
+    return MatchInput(setup, SOFT_TENNIS_STANDARD, clips, "observed")
+
+
+def _point(*, frame: int = 20, winner: int = 1) -> LocalPoint:
+    outcome = PointOutcome(
+        winner_side=1 if winner == 1 else -1,
+        terminal_frame=48,
+        terminal_cause="unreturned",
+    )
+    serve = ObservedServe(
+        frame, 1, "right", ServeAttempt(1, 0, "in", None, "serve", "bounce"), 1
+    )
+    return LocalPoint(frame, 60, outcome, (serve,), 1)
+
+
+def _edge(setup: MatchSetup, before: SequenceState, winner: Side) -> SequenceEdge:
+    result = transition(setup, before.match, PointWon(winner))
+    after = SequenceState(result.states[0], before.opening_a_end)
+    return SequenceEdge(
+        before,
+        after,
+        point_context(setup, before.match).server.team,
+        winner,
+        result.game_ended,
+    )
+
+
+def test_metrics_separate_unique_accuracy_coverage_and_inclusion() -> None:
+    facts = [
+        Fact("A", frozenset(("A",))),
+        Fact("A", frozenset(("B",))),
+        Fact("B", frozenset(("A", "B"))),
+        Fact("A", frozenset()),
+        Fact(None, frozenset(("A",))),
+    ]
+    result = fact_metrics(facts)
+    assert (
+        result["accuracy"]
+        == result["coverage"]
+        == result["false_confirmation_rate"]
+        == 0.5
+    )
+    assert result["wrong_fraction"] == result["single_correct_rate"] == 0.25
+    assert result["candidate_inclusion_rate"] == 0.5
+    assert result["output_coverage"] == 0.6
+    assert result["without_reference"] == 1
+    assert fact_metrics([])["accuracy"] is None
+
+
+def test_estimator_runs_before_reference_read_and_can_be_swapped() -> None:
+    observed = _observed(_setup(), "a")
+    point = _point()
+    prediction = MatchPrediction((ClipPrediction("a", (point,), (CandidateStep(),)),))
+    calls: list[str] = []
+
+    def estimate(admitted: MatchInput) -> MatchPrediction:
+        assert admitted is observed
+        calls.append("estimate")
+        return prediction
+
+    def quote(expected_side: int) -> References:
+        calls.append("reference")
+        return References(
+            (
+                ReferencePoint(
+                    "a",
+                    "train",
+                    start_frame=20,
+                    winner_side=1 if expected_side == 1 else -1,
+                    attempts=(ReferenceAttempt(19, 1, 0, "in", None, 1, "visual"),),
+                ),
+            ),
+            {},
+        )
+
+    first = evaluate_sequence(estimate, observed, lambda: quote(1))
+    changed = evaluate_sequence(estimate, observed, lambda: quote(-1))
+    assert calls == ["estimate", "reference", "estimate", "reference"]
+    assert first["rows"][0]["points"] == changed["rows"][0]["points"]
+    assert first["groups"]["train"]["facts"]["winner_side"]["correct"] == 1
+    assert changed["groups"]["train"]["facts"]["winner_side"]["wrong"] == 1
+    assert (
+        first["groups"]["train"]["facts"]["point_start_within_window"]["correct"] == 1
+    )
+    absent = evaluate_sequence(
+        lambda _: MatchPrediction(
+            (ClipPrediction("a", (), (CandidateStep(hold_reason="point_missing"),)),)
+        ),
+        observed,
+        lambda: quote(1),
+    )
+    assert absent["groups"]["train"]["facts"]["winner_side"]["coverage"] == 0
+    assert absent["groups"]["val"]["clips"] == 0
+
+
+def test_matching_pointwise_scores_does_not_imply_a_connected_true_path() -> None:
+    setup = _setup()
+    observed = _observed(setup, "a", "b")
+    left, right = initial_states(setup)
+    first = _edge(setup, SequenceState(left, 1), "A")
+    other = _edge(setup, SequenceState(right, 1), "A")
+    second = _edge(setup, other.after, "B")
+    point = _point()
+    prediction = MatchPrediction(
+        (
+            ClipPrediction("a", (point,), (CandidateStep((first,)),)),
+            ClipPrediction("b", (point,), (CandidateStep((second,)),)),
+        )
+    )
+    references = References(
+        (
+            ReferencePoint(
+                "a",
+                "train",
+                20,
+                before=ScoreCount(),
+                after=ScoreCount(points=(1, 0)),
+                server="A",
+                winner="A",
+                game_ended=False,
+            ),
+            ReferencePoint(
+                "b",
+                "test",
+                20,
+                before=ScoreCount(points=(1, 0)),
+                after=ScoreCount(points=(1, 1)),
+                server="A",
+                winner="B",
+                game_ended=False,
+            ),
+        ),
+        {},
+    )
+
+    report = evaluate_sequence(lambda _: prediction, observed, lambda: references)
+    group = report["groups"]["overall"]
+    assert group["facts"]["scored_transition"]["candidate_inclusion_rate"] == 1.0
+    assert group["true_prefix"] == {"included": 1, "reference": 2, "rate": 0.5}
+    assert report["whole_score_path_included"] is False
+
+
+def test_serve_attempts_match_across_both_segments_of_an_oversplit_point() -> None:
+    observed = _observed(_setup(), "a")
+    first = _point()
+    second = replace(_point(frame=70), start=65, end=90)
+    prediction = MatchPrediction(
+        (ClipPrediction("a", (first, second), (CandidateStep(), CandidateStep())),)
+    )
+    reference = ReferencePoint(
+        "a",
+        "train",
+        start_frame=20,
+        attempts=(
+            ReferenceAttempt(20, 1, 0, "in", None, 1, "visual"),
+            ReferenceAttempt(70, 2, 0, "in", None, 1, "visual"),
+        ),
+    )
+
+    report = evaluate_sequence(
+        lambda _: prediction, observed, lambda: References((reference,), {})
+    )
+    group = report["groups"]["overall"]
+    assert group["point_detection"]["precision"] == 0.5
+    assert group["serve_detections"]["matched"] == 2
+    assert group["serve_detections"]["predicted"] == 2
+    assert group["serve_attempts"]["number"]["wrong"] == 1
+
+
+def test_nearby_serve_does_not_match_a_point_outside_its_segment() -> None:
+    observed = _observed(_setup(), "a")
+    prediction = MatchPrediction(
+        (ClipPrediction("a", (_point(),), (CandidateStep(),)),)
+    )
+    reference = ReferencePoint(
+        "a",
+        "train",
+        start_frame=19,
+        terminal_frame=48,
+        winner_side=1,
+        attempts=(ReferenceAttempt(19, 1, 0, "in", None, 1, "visual"),),
+    )
+
+    report = evaluate_sequence(
+        lambda _: prediction, observed, lambda: References((reference,), {})
+    )
+    group = report["groups"]["overall"]
+    assert group["point_detection"]["matched"] == 0
+    assert group["facts"]["winner_side"]["coverage"] == 0
+    assert group["serve_detections"]["matched"] == 1
+
+
+def test_extra_segments_hurt_precision_and_restart_is_attributed_to_the_stop_split() -> (
+    None
+):
+    setup = _setup()
+    observed = _observed(setup, "a", "b", "c")
+    later = _edge(setup, SequenceState(initial_states(setup)[0], 1), "A")
+    point = _point()
+    prediction = MatchPrediction(
+        (
+            ClipPrediction("a", (point,), (CandidateStep(hold_reason="tracking_gap"),)),
+            ClipPrediction(
+                "b", (), (CandidateStep(hold_reason="score_chain_interrupted"),)
+            ),
+            ClipPrediction(
+                "c",
+                (point, LocalPoint(65, 90, PointOutcome())),
+                (CandidateStep((later,)), CandidateStep((later,))),
+            ),
+        )
+    )
+    refs = References(
+        (
+            ReferencePoint("a", "train", 20),
+            ReferencePoint("b", "val", 20),
+            ReferencePoint("c", "test", 20),
+        ),
+        {},
+    )
+
+    report = evaluate_sequence(lambda _: prediction, observed, lambda: refs)
+    assert report["groups"]["train"]["ledger"]["resume_rate"] == 1.0
+    assert report["groups"]["val"]["ledger"]["interrupted"] == 1
+    assert report["groups"]["test"]["ledger"]["resume_clips"] == 1
+    assert report["groups"]["test"]["point_detection"]["precision"] == 0.5
+    assert report["groups"]["overall"]["point_detection"]["recall"] == pytest.approx(
+        2 / 3
+    )
+
+
+def test_next_end_service_and_game_constraint_can_prune_an_ambiguous_game_point() -> (
+    None
+):
+    setup = _setup(ScoreCount(points=(3, 0)))
+    observed = _observed(setup, "a", "b")
+    states = initial_states(setup)
+    current = LocalPoint(0, 60, PointOutcome(hold_reason="no_decisive_contact"))
+    after = _point()
+    assert after.serves
+    serve = replace(after.serves[0], opening_pair_end=-1)
+    prediction = MatchPrediction(
+        (
+            ClipPrediction(
+                "a", (current,), (CandidateStep(hold_reason="tracking_gap"),)
+            ),
+            ClipPrediction(
+                "b",
+                (replace(after, serves=(serve,)),),
+                (CandidateStep(hold_reason="score_chain_interrupted"),),
+            ),
+        )
+    )
+    refs = References(
+        (
+            ReferencePoint(
+                "a",
+                "train",
+                20,
+                winner="A",
+                game_ended=True,
+                diagnostic_states=states,
+                reference_opening_a_end=1,
+            ),
+            ReferencePoint("b", "test", 20),
+        ),
+        {},
+    )
+
+    report = evaluate_sequence(lambda _: prediction, observed, lambda: refs)
+    [diagnostic] = report["diagnostics"]["rows"]
+    assert diagnostic["signals"] == {
+        "next_serving_team": "resolves_truth",
+        "next_court_end": "resolves_truth",
+        "next_game_boundary_reference": "resolves_truth",
+    }
+    assert report["groups"]["overall"]["ledger"]["advanced"] == 0

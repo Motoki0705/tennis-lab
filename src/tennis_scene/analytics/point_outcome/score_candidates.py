@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Literal
+from typing import Any, Generic, Literal, TypeVar
 
 from src.tennis_scene.analytics.point_outcome.scoring import (
     ScoreInput,
@@ -30,6 +30,9 @@ from src.utils.tennis_scoring import (
 ObservationPolicy = Literal["service", "service_and_end"]
 OBSERVATION_POLICIES: tuple[ObservationPolicy, ...] = ("service", "service_and_end")
 MAX_SCORE_CANDIDATES = 1024
+_Edge = TypeVar("_Edge")
+_State = TypeVar("_State")
+_Observation = TypeVar("_Observation")
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,12 +105,53 @@ class ScoreTransition:
 
 
 @dataclass(frozen=True, slots=True)
-class CandidateStep:
-    transitions: tuple[ScoreTransition, ...] = ()
+class CandidateStep(Generic[_Edge]):
+    transitions: tuple[_Edge, ...] = ()
     hold_reason: str | None = None
     incoming: int = 0
     matching: int = 0
     following: int = 0
+
+
+def forward_score_prefix(
+    timeline: Iterable[_Observation],
+    candidates: tuple[_State, ...],
+    advance: Callable[
+        [tuple[_State, ...], _Observation],
+        tuple[CandidateStep[_Edge], tuple[_State, ...]],
+    ],
+) -> tuple[CandidateStep[_Edge], ...]:
+    """Propagate candidates through the first uninterrupted run of points."""
+    steps: list[CandidateStep[_Edge]] = []
+    interrupted = False
+    for point in timeline:
+        if interrupted:
+            step: CandidateStep[_Edge] = CandidateStep(hold_reason="score_chain_interrupted")
+        else:
+            step, candidates = advance(candidates, point)
+        steps.append(step)
+        interrupted = step.hold_reason is not None
+    return tuple(steps)
+
+
+def retain_score_prefix(
+    steps: tuple[CandidateStep[_Edge], ...],
+    before: Callable[[_Edge], _State],
+    after: Callable[[_Edge], _State],
+) -> tuple[CandidateStep[_Edge], ...]:
+    """Keep the earlier edges that can still reach the end of the prefix."""
+    reachable: set[_State] | None = None
+    retained = list(steps)
+    for index in range(len(steps) - 1, -1, -1):
+        step = steps[index]
+        if not step.transitions:
+            continue
+        transitions = tuple(
+            edge for edge in step.transitions if reachable is None or after(edge) in reachable
+        )
+        reachable = {before(edge) for edge in transitions}
+        retained[index] = replace(step, transitions=transitions)
+    return tuple(retained)
 
 
 def _initial_candidates(
@@ -138,7 +182,7 @@ def _advance_candidates(
     point: ScoreInput,
     policy: ObservationPolicy,
     limit: int,
-) -> tuple[CandidateStep, tuple[ScoreCandidate, ...]]:
+) -> tuple[CandidateStep[ScoreTransition], tuple[ScoreCandidate, ...]]:
     incoming = len(candidates)
     playable = [
         (candidate, candidate.position.server(match.rules))
@@ -193,7 +237,7 @@ def reconstruct_score_candidates(
     team_a_court_side: CourtEnd | None,
     observation_policy: ObservationPolicy,
     limit: int = MAX_SCORE_CANDIDATES,
-) -> tuple[CandidateStep, ...]:
+) -> tuple[CandidateStep[ScoreTransition], ...]:
     """Return all transitions consistent with the longest accepted prefix.
 
     A later observation can prune earlier alternatives by making their next
@@ -210,39 +254,25 @@ def reconstruct_score_candidates(
     )
     if len(candidates) > limit:
         initial_hold = "score_candidate_limit_exceeded"
-    steps: list[CandidateStep] = []
-    seen: set[str] = set()
-    interrupted = False
-    for point in timeline:
-        if point.anchor is not None or point.initial:
-            raise ValueError("An explicit initial score rejects confirmed anchors")
-        if point.clip_id in seen:
-            raise ValueError(f"Duplicate clip in score timeline: {point.clip_id}")
-        seen.add(point.clip_id)
-        if interrupted:
-            step = CandidateStep(hold_reason="score_chain_interrupted")
-        elif point.hold_reason or point.status != "point" or initial_hold:
-            step = CandidateStep(
-                hold_reason=point.hold_reason or initial_hold or point.status,
-                incoming=len(candidates),
-            )
-        else:
-            step, candidates = _advance_candidates(
-                match, candidates, point, observation_policy, limit
-            )
-        steps.append(step)
-        interrupted = step.hold_reason is not None
+    def checked() -> Iterator[ScoreInput]:
+        seen: set[str] = set()
+        for point in timeline:
+            if point.anchor is not None or point.initial:
+                raise ValueError("An explicit initial score rejects confirmed anchors")
+            if point.clip_id in seen:
+                raise ValueError(f"Duplicate clip in score timeline: {point.clip_id}")
+            seen.add(point.clip_id)
+            yield point
 
-    reachable: set[ScoreCandidate] | None = None
-    for index in range(len(steps) - 1, -1, -1):
-        step = steps[index]
-        if not step.transitions:
-            continue
-        transitions = tuple(
-            edge
-            for edge in step.transitions
-            if reachable is None or edge.after in reachable
-        )
-        reachable = {edge.before for edge in transitions}
-        steps[index] = replace(step, transitions=transitions)
-    return tuple(steps)
+    def advance(
+        states: tuple[ScoreCandidate, ...], point: ScoreInput,
+    ) -> tuple[CandidateStep[ScoreTransition], tuple[ScoreCandidate, ...]]:
+        if point.hold_reason or point.status != "point" or initial_hold:
+            return CandidateStep(
+                hold_reason=point.hold_reason or initial_hold or point.status,
+                incoming=len(states),
+            ), ()
+        return _advance_candidates(match, states, point, observation_policy, limit)
+
+    steps = forward_score_prefix(checked(), candidates, advance)
+    return retain_score_prefix(steps, lambda edge: edge.before, lambda edge: edge.after)

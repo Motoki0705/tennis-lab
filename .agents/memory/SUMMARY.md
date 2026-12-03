@@ -19,7 +19,7 @@
 - 一度限りの実験進行用コードは常設のsrcから除き、再現に必要なscriptと実行時点の記録をknowledgeに残す。
 - 公開文書は英語を既定にし、日本語・簡体字中国語を別ファイルで維持する。資産のハッシュ値はコードに置く。
 - 実装名から機能・方式が伝わるようにし、Issue番号は追跡情報に置く。knowledgeの既存run IDは保全する。
-- 別機材・大容量取得・人間の操作が要る追加計測は、必須でなく採用候補にもならなければ欠測の根拠記録で済ませる。
+- 範囲・完了条件に必須でない追加計測は、安価でも推奨しない（2回繰り返された判断）。観測と未特定の点を記録して終える。
 - 学習用Web資料は、明示ライセンスに加え、収集が禁止されていない公開資料を30条の4で非公開の内部学習に使う。規約が個人利用に限る資料は除外し代替を探す。
 
 ## [environment](environment/index.md) — 環境の癖
@@ -34,7 +34,7 @@
 - 親CLIのE2Eで識別子の曖昧さが出たら、pytestから実セッションIDを外して同じテストを比べる。
 - 合意改訂でレビュー進行の権限が古くなる。同じPR集合のmerge-confirmが古い確認runを返したら、未確認の別の関連マージ済みPRも指定すると新しいrunを作れる。
 - 実行中のbashスクリプトを同じinodeに上書きすると、途中から変更後の処理を実行する場合がある。一時ファイルから置き換える。
-- run-workerは担当子Issueの本文（review-requestの証拠が入る「成果物・関連PR」を含む）を指示に同梱し、main公開済みのworkerログにも結果が残るため、独立判定は結果を書いていない新しい子Issueで委任し、実行記録で読んだファイルを監査する。
+- run-workerは子Issue本文（review-requestの証拠を含む）を指示に同梱し、workerログもmainに残る。独立判定は結果のない新しい子Issueで委任する。
 - boardは「回復/悪化」や「腰/肩」を受理する。「回復/悪化/coverage」は私的パスとして拒否されるため、中黒で区切る。
 - S1身体配置の成果物の診断に solver の wall_seconds が入り、artifact IDが実行ごとに変わる。下流の scene_assembly・event_detection のIDとexecution keyにも伝わる。成果物のバイト一致を比べるときは、この計時値を正規化するか、配列単位で比べる。
 - 別PRで互換表の対象ファイルが変わると表が適用されなくなる。実ソースの識別を固定するテストがある場合はマージ後のCIにも影響する。
@@ -47,6 +47,7 @@
 - 汎用のignore規則で新しいlib・runs・JSONが一括stageから抜けることがある。git check-ignoreで確認する。
 - 記録専用PRを開き直しても同じbaseのtest merge SHAがずれる場合がある。比較の修復が必要ならmainを取り込み、新HEADで実行証拠を更新する。
 - NHTのgitlinkと実checkoutのずれは実行版に影響する。submodule内の未追跡設定を整理する前にsceneの参照を確かめる。
+- 親CLIが「registry changed during GitHub retrieval」で終了値2なら同じ操作を再実行する。run-worker起動中は台帳を書く別操作を避ける。
 - pre-commitのmypyは対象のstagedファイルをfollow-imports=skipで検査する。全体検査と違う型エラーは同じ対象で再現する。
 - record-result の後に同じ子のworkerを再開すると、release --ended が子の検証不足で拒否される。最新turnの結果で record-result をやり直す。
 - kg_repro_paths は行頭の PYTHONPATH="$PWD..." \ をrepo rootと解釈せずERRORにする。export PYTHONPATH=... の独立した行にする。

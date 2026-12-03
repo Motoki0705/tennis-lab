@@ -11,6 +11,7 @@ from threading import Event
 from typing import Any
 
 from .evidence import prepare
+from .generation import verify_generation
 from .reviews import REVIEW_SCHEMA, accept_review
 from .selection import load_campaign
 from .storage import clip_root, digest, lock, read_json, verify_record, write_json
@@ -127,6 +128,7 @@ def review_clip(campaign: Path, index: int) -> dict[str, Any]:
     config, _, _ = load_campaign(campaign)
     root = clip_root(campaign, index)
     with lock(root / "review.lock", blocking=False):
+        verify_generation(root / "generation.json")
         if (root / "review.json").exists():
             receipt = verify_record(root / "review.json")
             approved_result: dict[str, Any] = accept_review(
@@ -140,7 +142,6 @@ def review_clip(campaign: Path, index: int) -> dict[str, Any]:
         ):
             saved_status: dict[str, Any] = read_json(status_path)
             return saved_status
-        verify_record(root / "generation.json")
         evidence = root / "evidence"
         packet = prepare(campaign, index, evidence)
         images = [evidence / name for name in packet["required_frame_sheets"]]
