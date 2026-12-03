@@ -1,0 +1,12 @@
+24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955  /home/kamimura/projects/tennis-lab/data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6/manifest.json
+6cd26882b242cdce2a3473e3261e6b52736b0e0083f530c6a9a7aa42cb4a2609  /home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3277-issue-3308-e015-evaluation/knowledge/runs/run-i2743-player-motion-d0/evaluation-manifest.json
+a17461009b424909c44503290be2ab3a3380e3225d336f600d1339c82e121d01  /home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3277-issue-3308-e015-evaluation/src/tennis_scene/evaluation/body_placement/validation_reference_sha256.json
+5fc57030ead0cdc135a7de674fc775cf7c9d9774636aa474d84df0081fcd1396  /home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3277-issue-3308-e015/outputs/e015/validation.D08gk3/G90F45.json
+95315a94525b510b85ae46752d164856093c72368f934a493022b080d8997faf  /home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3277-issue-3308-e015/outputs/e015/validation.D08gk3/refit-disabled.json
+0ea34057265a362c479856040b432b633909e3b8048fd874e07ab6c9865401e4  /home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3277-issue-3308-e015/outputs/e015/validation.D08gk3/reproduce.sh
+376021446ddc86e99acacd795182bbef903e61d33b76b9d8b359c2b0865bd992  /home/kamimura/projects/tennis-lab/ckpt/body_models/smplx/SMPLX_NEUTRAL.npz
+6fd6dd687800da946d0a0492383f973b92ec20f166a0b829775882868c35fcdd  /home/kamimura/projects/tennis-lab/ckpt/body_models/gvhmr/smpl_mean_params.npz
+0fc821a9e79ec3e76d6a9796b96d5bef8cd67055e18497bbe370d8aed9e07e06  /home/kamimura/projects/tennis-lab/ckpt/body_models/gvhmr/smplx2smpl_sparse.pt
+bacdaf756629493994cc869f4c27d179f5e4a5d06b8797ee3dcb94571522079f  /home/kamimura/projects/tennis-lab/ckpt/body_models/gvhmr/smpl_coco17_J_regressor.pt
+ef0ea64c470a1fea80adb5e4b866c78a792a04f5f98744c9367b15e57bfb4a4d  /home/kamimura/projects/tennis-lab/ckpt/body_models/gvhmr/smplx_verts437.pt
+70e3213bd30fe8d8ce37b54675282745e406f915a51511a003aeff99b6da04cf  /home/kamimura/projects/tennis-lab/ckpt/body_models/gvhmr/smpl_neutral_J_regressor.pt

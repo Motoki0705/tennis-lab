@@ -1,0 +1,63 @@
+{
+  "experiment_id": "E013",
+  "hypothesis": "H012",
+  "split": "val",
+  "start_commit": "849cdea7e6d973dab28ce6278d59cf8aaeead43b",
+  "implementation_commit": "1468a21baaa3c954358662987a00b48fae6a2e0e",
+  "evaluation_commit": "9bdf7f649946b5942475cb6eb52db7cb39ac7c28",
+  "benchmark_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+  "evaluation_manifest_sha256": "6cd26882b242cdce2a3473e3261e6b52736b0e0083f530c6a9a7aa42cb4a2609",
+  "preflight_summary_sha256": "dc3a0510f5d97a462eb175b28bb08f368b14f3e14afd0b80fa61fe72adb16540",
+  "replay_observer_sha256": "04a76b75a4582a20610a4b4b32a88bedc6ef24cb5da8f584a9a14ca5778e320c",
+  "disabled_control": {
+    "exclude_single_outlier_view": true,
+    "outlier_view_heading_window_frames": 8,
+    "outlier_view_heading_max_deg": 45,
+    "gvhmr_boundary_hold": "fixed_endpoint",
+    "gvhmr_yaw_deviation_max_deg": null,
+    "gvhmr_yaw_deviation_sigma_deg": null
+  },
+  "sigma_rationale": "閾値が異なる3条件で強さを固定。超過10°で、観測を持つ行での平均前に二乗損失0.5とする。",
+  "gate_rationale": "仮回転の新規40 px超は全件が支持3視点以上の単一視点超過。既存の E008 ゲートを評価し、左右交換は仮計算の診断に限る。",
+  "excluded": {
+    "T30": "clip_045 の P95 が15.86778°から16.15469°へ悪化した。"
+  },
+  "candidates": [
+    {
+      "id": "T45",
+      "overrides": {
+        "exclude_single_outlier_view": true,
+        "outlier_view_heading_window_frames": 8,
+        "outlier_view_heading_max_deg": 45,
+        "gvhmr_boundary_hold": "fixed_endpoint",
+        "gvhmr_yaw_deviation_max_deg": 45,
+        "gvhmr_yaw_deviation_sigma_deg": 10
+      },
+      "rationale": "事前診断に合格した最小閾値。135°以上の11行を解消し、P95 の clip 平均も低下。元ラベルで新規40 px超23行。"
+    },
+    {
+      "id": "T60",
+      "overrides": {
+        "exclude_single_outlier_view": true,
+        "outlier_view_heading_window_frames": 8,
+        "outlier_view_heading_max_deg": 45,
+        "gvhmr_boundary_hold": "fixed_endpoint",
+        "gvhmr_yaw_deviation_max_deg": 60,
+        "gvhmr_yaw_deviation_sigma_deg": 10
+      },
+      "rationale": "135°以上の11行を解消し、強い参照で基準誤差30°未満の行を変更しない。元ラベルで新規40 px超10行。"
+    },
+    {
+      "id": "T90",
+      "overrides": {
+        "exclude_single_outlier_view": true,
+        "outlier_view_heading_window_frames": 8,
+        "outlier_view_heading_max_deg": 45,
+        "gvhmr_boundary_hold": "fixed_endpoint",
+        "gvhmr_yaw_deviation_max_deg": 90,
+        "gvhmr_yaw_deviation_sigma_deg": 10
+      },
+      "rationale": "135°以上の11行を解消する中で影響する行が最少。元ラベルで新規40 px超5行。"
+    }
+  ]
+}

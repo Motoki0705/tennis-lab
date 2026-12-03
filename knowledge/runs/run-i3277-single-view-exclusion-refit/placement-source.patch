@@ -1,0 +1,482 @@
+diff --git a/src/tennis_scene/motion_alignment/temporal.py b/src/tennis_scene/motion_alignment/temporal.py
+index e59ced5ef6efb7a059cf3f453d76fd6f8226c2a7..9503bb583bd9150e224253c609d93849f4ada3df 100644
+--- a/src/tennis_scene/motion_alignment/temporal.py
++++ b/src/tennis_scene/motion_alignment/temporal.py
+@@ -3,7 +3,7 @@
+ from __future__ import annotations
+ 
+ import math
+-from dataclasses import dataclass
++from dataclasses import dataclass, replace
+ from enum import IntEnum
+ from typing import Any, Literal
+ 
+@@ -57,7 +57,9 @@ class TemporalPlacementConfig:
+         "correction_yaw"
+     )
+     orientation_weight: float | None = None
+-    solver_method: Literal["whole", "window_then_whole", "whole_then_window"] = "whole"
++    solver_method: Literal[
++        "whole", "window_then_whole", "whole_then_window", "whole_then_view_refit"
++    ] = "whole"
+     window_seconds: float = 2.0
+     window_overlap_seconds: float = 0.5
+     window_max_nfev: int = 200
+@@ -69,6 +71,7 @@ class TemporalPlacementConfig:
+             "whole",
+             "window_then_whole",
+             "whole_then_window",
++            "whole_then_view_refit",
+         ):
+             raise ValueError("Invalid placement.solver_method")
+         if self.orientation_mode == "off" and self.orientation_weight is not None:
+@@ -281,6 +284,9 @@ def fit_temporal_placement(
+     Source rotations map the posed body to court coordinates before yaw correction.
+     The caller supplies one contiguous interval within a single body segment.
+     """
++    # The view retry runs after placement, when the mesh gate can be evaluated.
++    if config.solver_method == "whole_then_view_refit":
++        config = replace(config, solver_method="whole")
+     _validate(source, target, weights)
+     if (
+         not len(source)
+diff --git a/src/tennis_scene/pipeline/components/body/reconstruction.py b/src/tennis_scene/pipeline/components/body/reconstruction.py
+index f7035e78ad6e4fc0a5bb3d744b9d011fb4f867c0..923bcc3ab9a6c85685487961d654b22386d9b7c6 100644
+--- a/src/tennis_scene/pipeline/components/body/reconstruction.py
++++ b/src/tennis_scene/pipeline/components/body/reconstruction.py
+@@ -17,8 +17,10 @@ from src.tennis_scene.motion_alignment.mesh_placement import (
+ )
+ from src.tennis_scene.motion_alignment.temporal import (
+     PlacementRejection,
++    PlacementUnavailable,
+     TemporalPlacementConfig,
+     fit_supported_track,
++    fit_temporal_placement,
+ )
+ from src.tennis_scene.pipeline.components.body.fasthmr import FastHMROutput
+ from src.tennis_scene.pipeline.components.body.gvhmr import GVHMROutput, RecoveredBody
+@@ -34,9 +36,15 @@ from src.tennis_scene.pipeline.observation_types import (
+ from src.utils.geometry.triangulation import (
+     PinholeCamera,
+     PointRejection,
++    PointTriangulationConfig,
+     TriangulatedPoints,
+     reject_excessive_speed,
++    triangulate_points,
+ )
++from src.utils.schema.player import COCO17_TORSO_TWIST_JOINTS
++
++_TORSO = COCO17_TORSO_TWIST_JOINTS
++_MAX_ROOT_SPEED_MPS = 12.0
+ 
+ 
+ class BodyGeometryModel(Protocol):
+@@ -144,15 +152,17 @@ def trace_player_placement(
+     body: BodyGeometryModel,
+     fps: float,
+     placement_config: TemporalPlacementConfig,
++    reprojection_px: float | None = None,
+ ) -> PlacementTrace:
+     """Return the canonical body and fitted transform for one identity.
+ 
+     This is the pure per-player placement computation behind
+     ``reconstruct_player_bodies``.  ``player`` indexes ``grouped`` and
+     ``skeleton``; ``recovered_person.person_id`` must match that identity.  It
+-    does not unload the body model, mutate the observations, or apply the mesh
+-    reprojection gate.  ``valid`` and ``reasons`` include the existing
+-    excessive-speed rejection, so they match
++    does not unload the body model or mutate the observations.
++    ``reprojection_px`` is required for outlier-view refits. The trace still
++    reports root validity independently of mesh acceptance. ``valid`` and
++    ``reasons`` include the existing excessive-speed rejection, so they match
+     ``ReconstructedPlayers.root_valid``/``root_reasons`` on ``frames``.
+     """
+     return _place_player(
+@@ -164,6 +174,7 @@ def trace_player_placement(
+         body=body,
+         fps=fps,
+         placement_config=placement_config,
++        reprojection_px=reprojection_px,
+     )
+ 
+ 
+@@ -217,8 +228,12 @@ def _place_player(
+     body: BodyGeometryModel,
+     fps: float,
+     placement_config: TemporalPlacementConfig,
++    reprojection_px: float | None,
+ ) -> _PlayerPlacement:
+     """Canonicalize, fit and place one identity; the sole per-player path."""
++    refit_enabled = placement_config.solver_method == "whole_then_view_refit"
++    if refit_enabled and reprojection_px is None:
++        raise ValueError("Outlier-view refits require the mesh reprojection threshold")
+     identity = int(grouped.identities[player])
+     if int(recovered_person.person_id) != identity:
+         raise ValueError("Recovered body does not match grouped identity")
+@@ -336,6 +351,7 @@ def _place_player(
+     orient: NDArray[np.float32] = np.zeros((frames, 3), np.float32)
+     mesh_error: NDArray[np.float32] = np.zeros(frames, np.float32)
+     error: NDArray[np.float64] = np.zeros(frames, np.float64)
++    camera_errors = np.zeros((len(cameras), frames)) if refit_enabled else None
+     roots_reason = fitted.reasons.copy()
+     placed_vertices = (
+         None if canonical_vertices is None else np.zeros_like(canonical_vertices)
+@@ -356,21 +372,15 @@ def _place_player(
+                 fitted.yaw_correction[selected],
+                 fitted.scale,
+             )
+-            errors: NDArray[np.float64] = np.zeros(len(selected), np.float64)
+-            for camera_index, camera in enumerate(cameras):
+-                projected, front = camera.project(placed.joints_court)
+-                visible = skeleton.inliers[player, camera_index, selected].copy()
+-                torso = np.zeros_like(visible)
+-                torso[:, [5, 6, 11, 12]] = True
+-                visible &= torso
+-                residual = np.linalg.norm(
+-                    projected - grouped.uv_px[player, camera_index, selected],
+-                    axis=-1,
+-                )
+-                camera_error = np.where(
+-                    visible, np.where(front, residual, np.inf), 0
+-                ).max(-1)
+-                errors = np.maximum(errors, camera_error)
++            per_camera = _torso_camera_errors(
++                placed.joints_court,
++                grouped.uv_px[player][:, selected],
++                skeleton.inliers[player][:, selected],
++                cameras,
++            )
++            errors = per_camera.max(axis=0)
++            if camera_errors is not None:
++                camera_errors[:, selected] = per_camera
+             root_valid[selected] = True
+             roots_reason[selected] = 0
+             heading_valid[selected] = placed.heading_valid
+@@ -385,17 +395,7 @@ def _place_player(
+             placed_vertices[selected] = placed.vertices_local
+     # Expose final root validity, including the excessive-speed gate that
+     # reconstruct_player_bodies applies after placing every player.
+-    traced = reject_excessive_speed(
+-        TriangulatedPoints(
+-            position,
+-            root_valid,
+-            roots_reason,
+-            np.zeros((len(cameras), frames), bool),
+-            np.zeros((len(cameras), frames), np.float32),
+-        ),
+-        fps=fps,
+-        max_speed_mps=12.0,
+-    )
++    traced = _root_speed_result(position, root_valid, roots_reason, fps)
+     trace_frames = np.flatnonzero(segment_ids >= 0).astype(np.int64, copy=False)
+     target_joints = np.where(
+         skeleton.valid[player, trace_frames, :, None],
+@@ -415,7 +415,7 @@ def _place_player(
+             )
+             + offsets[trace_frames, None, :]
+         ).astype(np.float32)
+-    return _PlayerPlacement(
++    placement = _PlayerPlacement(
+         identity,
+         trace_frames,
+         segment_ids[trace_frames].copy(),
+@@ -444,6 +444,206 @@ def _place_player(
+         error,
+         placed_vertices,
+     )
++    if (
++        camera_errors is not None
++        and reprojection_px is not None
++        and fitted.scale is not None
++        and canonical_vertices is not None
++    ):
++        player_diagnostics["view_refits"] = _refit_outlier_views(
++            placement,
++            CanonicalBody(canonical_vertices, local_joints, offsets, rotations),
++            grouped,
++            skeleton,
++            cameras,
++            player=player,
++            fps=fps,
++            reprojection_px=reprojection_px,
++            config=placement_config,
++            camera_errors=camera_errors,
++        )
++    return placement
++
++
++def _torso_camera_errors(
++    joints: NDArray[np.float32],
++    uv_px: NDArray[np.float32],
++    inliers: NDArray[np.bool_],
++    cameras: tuple[PinholeCamera, ...],
++) -> NDArray[np.float64]:
++    """Maximum shoulder/hip residual for each camera and frame, zero without support."""
++    errors: NDArray[np.float64] = np.zeros((len(cameras), len(joints)), np.float64)
++    for view, camera in enumerate(cameras):
++        projected, front = camera.project(joints)
++        residual = np.linalg.norm(projected - uv_px[view], axis=-1)
++        errors[view] = np.where(
++            inliers[view][..., _TORSO],
++            np.where(front[..., _TORSO], residual[..., _TORSO], np.inf),
++            0,
++        ).max(-1)
++    return errors
++
++
++def _root_speed_result(
++    positions: NDArray[np.float32],
++    valid: NDArray[np.bool_],
++    reasons: NDArray[np.uint8],
++    fps: float,
++) -> TriangulatedPoints:
++    return reject_excessive_speed(
++        TriangulatedPoints(
++            positions,
++            valid,
++            reasons,
++            np.zeros((0, len(positions)), bool),
++            np.zeros((0, len(positions)), np.float32),
++        ),
++        fps=fps,
++        max_speed_mps=_MAX_ROOT_SPEED_MPS,
++    )
++
++
++def _residual_record(
++    cameras: tuple[PinholeCamera, ...],
++    support: NDArray[np.bool_],
++    errors: NDArray[np.float64],
++) -> dict[str, float | str | None]:
++    report: dict[str, float | str | None] = {}
++    for camera, supported, error in zip(cameras, support, errors, strict=True):
++        value = float(error)
++        report[camera.camera_id] = (
++            (value if np.isfinite(value) else str(value)) if supported else None
++        )
++    return report
++
++
++def _refit_outlier_views(
++    placement: _PlayerPlacement,
++    canonical: CanonicalBody,
++    grouped: GroupedObservations,
++    skeleton: triangulation.PlayerSkeleton,
++    cameras: tuple[PinholeCamera, ...],
++    *,
++    player: int,
++    fps: float,
++    reprojection_px: float,
++    config: TemporalPlacementConfig,
++    camera_errors: NDArray[np.float64],
++) -> list[dict[str, Any]]:
++    """Retry isolated mesh-gate failures with fresh 3D joints and the fitted scale."""
++    assert placement.scale is not None and placement.vertices is not None
++    frames = placement.frames
++    rejected = (
++        placement.valid
++        & placement.heading_valid[frames]
++        & (placement.error[frames] > reprojection_px)
++    )
++    reports: list[dict[str, Any]] = []
++    point_config = PointTriangulationConfig(reprojection_px, (-0.5, 4.0))
++    for trace_index in np.flatnonzero(rejected):
++        frame = int(frames[trace_index])
++        before = camera_errors[:, frame]
++        outliers = before > reprojection_px
++        span = slice(frame, frame + 1)
++        inliers = skeleton.inliers[player, :, span]
++        support = inliers[:, 0][:, _TORSO].any(-1)
++        retained_support = support & ~outliers
++        if outliers.sum() != 1 or retained_support.sum() < 2:
++            continue
++        excluded = int(np.flatnonzero(outliers)[0])
++        report: dict[str, Any] = {
++            "frame": frame,
++            "excluded_camera_id": cameras[excluded].camera_id,
++            "gate_px": reprojection_px,
++            "before_px": _residual_record(cameras, support, before),
++        }
++        reports.append(report)
++        uv = grouped.uv_px[player, :, span]
++        confidence = grouped.confidence[player, ~outliers, span]
++        retained_cameras = tuple(
++            camera for index, camera in enumerate(cameras) if index != excluded
++        )
++        try:
++            points = triangulate_points(
++                uv[~outliers],
++                inliers[~outliers],
++                retained_cameras,
++                config=point_config,
++                confidence=confidence,
++            )
++        except np.linalg.LinAlgError:
++            report["status"] = "triangulation_failed"
++            continue
++        weights = _joint_weights(
++            points.positions,
++            points.valid,
++            points.inliers,
++            points.reprojection_px,
++            confidence,
++            config,
++        )
++        report["weighted_joints"] = int(np.count_nonzero(weights))
++        try:
++            fit = fit_temporal_placement(
++                canonical.joints[span],
++                points.positions.astype(np.float64),
++                weights,
++                scale=placement.scale,
++                fps=fps,
++                config=config,
++                source_rotations=canonical.rotation[span],
++            )
++        except PlacementUnavailable as exc:
++            report["status"] = exc.reason.name.lower()
++            continue
++        trial = place_canonical_body(
++            CanonicalBody(
++                canonical.vertices[span],
++                canonical.joints[span],
++                canonical.root_from_hip[span],
++                canonical.rotation[span],
++            ),
++            fit.hip_position,
++            fit.yaw_correction,
++            placement.scale,
++        )
++        # Use the same torso observations when comparing remaining-view errors.
++        # The new triangulation's inliers are used only for fitting joints.
++        after = _torso_camera_errors(trial.joints_court, uv, inliers, cameras)[:, 0]
++        report["after_px"] = _residual_record(cameras, support, after)
++        after_max = after[retained_support].max()
++        if not trial.heading_valid[0]:
++            report["status"] = "invalid_heading"
++            continue
++        if not after_max <= min(reprojection_px, before[retained_support].max()):
++            report["status"] = "retained_reprojection"
++            continue
++        # The regular speed gate drops both ends of a fast edge. Check the
++        # proposal against current neighbors in native frame order.
++        first = max(frame - 1, 0)
++        nearby = slice(first, frame + 2)
++        local = frame - first
++        positions = placement.position[nearby].copy()
++        positions[local] = trial.position[0]
++        if not _root_speed_result(
++            positions, placement.root_valid[nearby], placement.root_reasons[nearby], fps
++        ).valid[local]:
++            report["status"] = "excessive_speed"
++            continue
++        report["status"] = "accepted"
++        placement.hip_position[trace_index] = fit.hip_position[0]
++        placement.yaw_correction[trace_index] = fit.yaw_correction[0]
++        placement.target_joints[trace_index] = np.where(
++            points.valid[0, :, None], points.positions[0], np.nan
++        )
++        placement.target_weights[trace_index] = weights[0]
++        placement.position[frame] = trial.position[0]
++        placement.yaw[frame] = trial.yaw[0]
++        placement.global_orient[frame] = trial.global_orient[0]
++        placement.vertices[frame] = trial.vertices_local[0]
++        placement.error[frame] = after_max
++        placement.mesh_error[frame] = after_max
++    return reports
+ 
+ 
+ def reconstruct_player_bodies(
+@@ -459,7 +659,7 @@ def reconstruct_player_bodies(
+     trace_sink: Callable[[int, PlacementTrace], None] | None = None,
+ ) -> ReconstructedPlayers:
+     """Place all bodies, optionally sending read-only snapshots in player-axis order."""
+-    players, views, frames = grouped.raw_indices.shape
++    players, _, frames = grouped.raw_indices.shape
+     position = np.zeros((players, frames, 3), np.float32)
+     yaw = np.zeros((players, frames), np.float32)
+     root_valid = np.zeros((players, frames), bool)
+@@ -502,6 +702,7 @@ def reconstruct_player_bodies(
+                 body=body,
+                 fps=raw.fps,
+                 placement_config=placement_config,
++                reprojection_px=reprojection_px,
+             )
+             if not isinstance(placement, _PlayerPlacement):
+                 raise TypeError("Placement trace is missing production arrays")
+@@ -536,16 +737,8 @@ def reconstruct_player_bodies(
+                     )
+                 vertices[player, accepted] = placement.vertices[accepted]
+     for player in range(players):
+-        result = reject_excessive_speed(
+-            TriangulatedPoints(
+-                position[player],
+-                root_valid[player],
+-                roots_reason[player],
+-                np.zeros((views, frames), bool),
+-                np.zeros((views, frames), np.float32),
+-            ),
+-            fps=raw.fps,
+-            max_speed_mps=12.0,
++        result = _root_speed_result(
++            position[player], root_valid[player], roots_reason[player], raw.fps
+         )
+         position[player], root_valid[player], roots_reason[player] = (
+             result.positions,
+@@ -599,28 +792,43 @@ def placement_weights(
+     config: TemporalPlacementConfig,
+ ) -> NDArray[np.float64]:
+     """Use triangulation inliers, confidence and reprojection; absent values stay absent."""
+-    used = skeleton.inliers[player]
++    return _joint_weights(
++        skeleton.positions[player],
++        skeleton.valid[player],
++        skeleton.inliers[player],
++        skeleton.reprojection_px[player],
++        grouped.confidence[player],
++        config,
++    )
++
++
++def _joint_weights(
++    positions: NDArray[np.float32],
++    valid: NDArray[np.bool_],
++    used: NDArray[np.bool_],
++    reprojection_px: NDArray[np.float32],
++    confidence: NDArray[np.float32],
++    config: TemporalPlacementConfig,
++) -> NDArray[np.float64]:
+     count = used.sum(0)
++    denominator = np.maximum(count, 1)
+     rms = np.sqrt(
+-        np.sum(
+-            np.where(used, skeleton.reprojection_px[player].astype(np.float64) ** 2, 0),
+-            axis=0,
+-        )
+-        / np.maximum(count, 1)
++        np.sum(np.where(used, reprojection_px.astype(np.float64) ** 2, 0), axis=0)
++        / denominator
+     )
+-    confidence = np.sum(
+-        np.where(used, grouped.confidence[player], 0), axis=0
+-    ) / np.maximum(count, 1)
+-    height = skeleton.positions[player, :, :, 2]
+-    valid = (
+-        skeleton.valid[player]
++    confidence_mean = np.sum(np.where(used, confidence, 0), axis=0) / denominator
++    height = positions[..., 2]
++    usable = (
++        valid
+         & (count >= 2)
+         & (rms <= config.max_reprojection_rms_px)
+         & (height >= -0.25)
+         & (height < 3.5)
+     )
+     weights = np.where(
+-        valid, confidence / (1 + (rms / config.reprojection_weight_sigma_px) ** 2), 0
++        usable,
++        confidence_mean / (1 + (rms / config.reprojection_weight_sigma_px) ** 2),
++        0,
+     )
+     weights[:, :5] *= 0.5
+     return np.asarray(weights, np.float64)
