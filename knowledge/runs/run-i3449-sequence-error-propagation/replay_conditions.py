@@ -67,6 +67,49 @@ from src.utils.io import write_json_atomic
 
 Row = dict[str, Any]
 _TABLES = Base.metadata.tables
+RECOVERY_LABEL = "E4-5-s44"
+
+
+def read_recovery(
+    directory: Path, cases: tuple[Condition, ...]
+) -> tuple[Condition, dict[str, str]]:
+    audit = json.loads((RUN / "development-stopped-audit.json").read_bytes())
+    pins = audit["artifacts_sha256"]
+    replay = json.loads(fixed_bytes(directory / "replay.json", pins["replay.json"]))
+    case_dir = directory / RECOVERY_LABEL
+    failed = json.loads(
+        fixed_bytes(
+            case_dir / "condition.json", pins[f"{RECOVERY_LABEL}/condition.json"]
+        )
+    )
+    edits_pin = pins[f"{RECOVERY_LABEL}/edits.json"]
+    fixed_bytes(case_dir / "edits.json", edits_pin)
+    complete = [row["condition"] for row in replay["conditions"]]
+    planned = {case.label: case for case in cases}
+    case = planned[RECOVERY_LABEL]
+    if (
+        replay["status"] != "failed"
+        or replay["head"] != audit["head"]
+        or replay["c22_conditions_sha256"] != C22_CONDITIONS_SHA256
+        or len(complete) != audit["complete_conditions"]
+        or len(complete) != len(set(complete))
+        or set(complete) != planned.keys() - {RECOVERY_LABEL}
+        or failed["condition"] != asdict(case)
+        or failed["error"] != replay["error"]
+        or set(failed["methods"]) != {ESTIMATOR}
+        or "scope" in failed["methods"][ESTIMATOR]
+    ):
+        raise ValueError(
+            "Saved development replay does not match the approved one-condition recovery"
+        )
+    return case, {
+        "edits_sha256": edits_pin,
+        "observation_sha256": failed["observation_sha256"],
+        "observation_contents_sha256": failed["methods"][ESTIMATOR][
+            "consumed_observation_contents_sha256"
+        ],
+        "player_evidence_sha256": failed["player_evidence_sha256"],
+    }
 
 
 def open_scope(engine) -> int:
@@ -143,6 +186,8 @@ def run_condition(
     head: str,
     directory: Path,
     fixed_controls: dict[str, Path] | None,
+    *,
+    recovery_pins: dict[str, str] | None = None,
 ) -> Row:
     directory.mkdir()
     started = monotonic()
@@ -158,6 +203,25 @@ def run_condition(
     try:
         derived, players_sha = project_windows(windows, observed)
         report["player_evidence_sha256"] = players_sha
+        if recovery_pins is not None:
+            actual = {
+                "edits_sha256": sha256(
+                    (directory / "edits.json").read_bytes()
+                ).hexdigest(),
+                "observation_sha256": condition.sha256,
+                "observation_contents_sha256": expected,
+                "player_evidence_sha256": players_sha,
+            }
+            report["recovery_input_hashes"] = actual
+            if actual != recovery_pins:
+                changed = sorted(
+                    key
+                    for key, value in actual.items()
+                    if recovery_pins.get(key) != value
+                )
+                raise ValueError(
+                    f"Recovered inputs differ from the failed condition: {changed}"
+                )
         if case.axis == "B-control" and players_sha != windows.fixed_document_sha256:
             raise ValueError(
                 "Unedited C16 windows differ from the fixed wrists-auto evidence"
@@ -173,11 +237,15 @@ def run_condition(
             before = monotonic()
             comparison = SequenceComparison(method, condition.sha256, players_sha)
             if method == ESTIMATOR:
-                dp = DPBudget()
+                dp = DPBudget(measure_phase_rss=recovery_pins is not None)
                 try:
                     with dp.alarm():
                         projection = project_sequence(
-                            observed.match, derived, check_budget=dp.check
+                            observed.match,
+                            derived,
+                            check_budget=dp.check_layer
+                            if recovery_pins is not None
+                            else dp.check,
                         )
                 finally:
                     item["dp"] = dp.receipt()
@@ -293,6 +361,15 @@ def replay(args: argparse.Namespace) -> None:
     }
     engine = analytics_engine()
     try:
+        cases = development_conditions()
+        recovery_pins = None
+        if args.phase == "recover":
+            case, recovery_pins = read_recovery(args.stopped_output, cases)
+            cases = (case,)
+            receipt["recovery"] = {
+                "condition": case.label,
+                "expected_input_hashes": recovery_pins,
+            }
         receipt["initial_space"] = database_space(engine, args.compose_project, output)
         reserve = args.retained_db_bytes + 2 * C21_DB_BYTES
         check_space(receipt["initial_space"], reserve)
@@ -302,7 +379,6 @@ def replay(args: argparse.Namespace) -> None:
         identities = read_identity_inputs(args.meiji, players)
         receipt["input_wall_seconds"] = monotonic() - started
         fixed_controls = None
-        cases = development_conditions()
         if args.phase == "preflight":
             receipt["development_conditions"] = len(cases)
             before = monotonic()
@@ -339,6 +415,7 @@ def replay(args: argparse.Namespace) -> None:
                 head,
                 directory,
                 fixed_controls,
+                recovery_pins=recovery_pins,
             )
             space = database_space(engine, args.compose_project, output)
             elapsed = monotonic() - started
@@ -391,11 +468,12 @@ def replay(args: argparse.Namespace) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("preflight", "development"))
+    parser.add_argument("phase", choices=("preflight", "development", "recover"))
     for name in ("meiji", "players", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--fixed-statistics", type=Path)
     parser.add_argument("--fixed-c15-statistics", type=Path)
+    parser.add_argument("--stopped-output", type=Path)
     parser.add_argument("--compose-project", required=True)
     parser.add_argument("--prior-wall-seconds", type=int, required=True)
     parser.add_argument("--retained-db-bytes", type=int, required=True)
@@ -404,6 +482,8 @@ def main() -> None:
         args.fixed_statistics is None or args.fixed_c15_statistics is None
     ):
         parser.error("preflight requires the fixed C21 and accepted C15 statistics")
+    if (args.phase == "recover") != (args.stopped_output is not None):
+        parser.error("--stopped-output is required for recover and accepted only there")
     guard_reference_files()
     replay(args)
 

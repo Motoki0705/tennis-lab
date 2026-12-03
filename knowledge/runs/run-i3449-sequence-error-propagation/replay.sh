@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the score-free replay inside its dedicated PostgreSQL project.
 set -euo pipefail
-phase=${1:?preflight or development}
+phase=${1:?preflight, development, or recover}
 c23_overlay=${2:?locked dependency overlay}
 project=${3:?new dedicated Docker Compose project}
 shift 3

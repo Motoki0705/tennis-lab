@@ -56,19 +56,49 @@ def fixed_bytes(path: Path, expected: str) -> bytes:
 
 
 class DPBudget:
-    def __init__(self) -> None:
+    def __init__(self, *, measure_phase_rss: bool = False) -> None:
         self.arcs = self.states = 0
+        self.last_checked_layer = -1
+        self.pre_dp_peak_rss_kib: int | None = None
+        if measure_phase_rss:
+            self.pre_dp_peak_rss_kib = resource.getrusage(
+                resource.RUSAGE_SELF
+            ).ru_maxrss
+            # Linux resets VmHWM to the current RSS. Retain the preceding
+            # high-water mark as part of the original process-wide limit.
+            Path("/proc/self/clear_refs").write_text("5\n", encoding="ascii")
         self.started = monotonic()
         self.cpu = process_time()
 
     def receipt(self) -> dict[str, int | float]:
-        return {
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        usage: dict[str, int | float] = {
             "wall_seconds": monotonic() - self.started,
             "cpu_seconds": process_time() - self.cpu,
-            "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+            "peak_rss_kib": peak,
             "arcs": self.arcs,
             "states": self.states,
         }
+        if self.pre_dp_peak_rss_kib is not None:
+            [field] = [
+                line.split()
+                for line in Path("/proc/self/status").read_text().splitlines()
+                if line.startswith("VmHWM:")
+            ]
+            if len(field) != 3 or field[2] != "kB":
+                raise RuntimeError("Expected the Linux DP peak RSS in KiB")
+            dp_peak = int(field[1])
+            usage.update(
+                peak_rss_kib=max(peak, self.pre_dp_peak_rss_kib, dp_peak),
+                pre_dp_peak_rss_kib=self.pre_dp_peak_rss_kib,
+                dp_peak_rss_kib=dp_peak,
+                last_checked_layer=self.last_checked_layer,
+            )
+        return usage
+
+    def check_layer(self, arcs: int, states: int) -> None:
+        self.last_checked_layer += 1
+        self.check(arcs, states)
 
     def check(self, arcs: int, states: int) -> None:
         self.arcs, self.states = arcs, states
