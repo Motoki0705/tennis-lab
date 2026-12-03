@@ -149,23 +149,23 @@ def _assert_baseline(case: str, actual: dict[str, Any]) -> None:
                 "settings:e61cc0dec2b312997e9dad1bb45cd00a2a5b1bbb7babae6f506a3e1803a5cc7c",
             )
         elif node.startswith("body_placement "):
-            # Placement identity includes the orientation and solver settings.
-            # Recipes composed from pipeline.yaml use S1. The saved multiview batch uses S0.
+            # GVHMR recipes record G90F45 settings. FastHMR and the saved multiview
+            # batch record the disabled values for these options.
             node = node.replace(
                 "settings:cc87d9549b16c60463b6c9303b3e2c6011868175c0e76d9b5d25b761825dec95",
-                "settings:faa5beb9bafc5f926cd4e955915b6639dc5100bbbb10f1ac56070877ebafaa50",
+                "settings:c65be12686b98207aa2e417cf7d4064349167769c512b6a890b3210383fe5af9",
             )
             node = node.replace(
                 "settings:98ed87ea3e00970163cbb4d6e2e43c965f0b03a28544510d08fb0633a3c302ec",
-                "settings:84c2cbbbbb7f98b5966e6d2e8b957c4867e161ae311111d22affab31471ead11",
+                "settings:25f2f1abf63b9a381185ce9f7f43930704804c804f3139012a7fa68fccb0aa3c",
             )
             node = node.replace(
                 "settings:c011b73514ad57051aff7d42bb2601aff6232de199bb7cf4a7697866234f89db",
-                "settings:cfd62c0b8fca671ba362a581ed1d284381561e3fefc11438f914e07494df239c",
+                "settings:614bb89ed290f2b856f4811fb81302f299bea4b1195a7cd62f04dc38e7244d51",
             )
             node = node.replace(
                 "settings:a5f3bd19d68473a14eb3efef832fb612f4bd515fb248258cf724f3e1dc44cd08",
-                "settings:2e6d12e60ae9a85157aa3df9936f9cad7c62a93c74ccddbd9d038ab84eb3fc0c",
+                "settings:0facf8f87b3b6c22a1443050899fe53b47e34953f11d20d183d37dc57414e96c",
             )
         elif node.startswith(
             (

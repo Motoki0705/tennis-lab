@@ -1,0 +1,2075 @@
+{
+  "conditions": {
+    "ball": {
+      "diagnostic_connections": 0,
+      "diagnostic_only": false,
+      "groups": {
+        "overall": {
+          "forward_winner_recoveries": 2,
+          "game_boundaries": {
+            "matched": 4,
+            "precision": 1.0,
+            "predicted": 4,
+            "recall": 0.4444444444444444,
+            "reference": 9
+          },
+          "ledger": {
+            "advanced_clips": 69,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 9,
+              "no_decisive_contact": 5,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 8,
+              "serve_restart_unresolved": 1,
+              "tracking_gap": 8,
+              "uncertain_contact": 2,
+              "uncertain_landing": 1,
+              "unobserved_point_completion": 13,
+              "unobserved_point_in_gap": 11
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 4076,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 2,
+          "point_detection": {
+            "matched": 69,
+            "precision": 1.0,
+            "predicted": 69,
+            "recall": 1.0,
+            "reference": 69
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 18,
+            "median": 4
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 32,
+            "median": 8
+          },
+          "serve_detections": {
+            "matched": 94,
+            "precision": 1.0,
+            "predicted": 94,
+            "recall": 1.0,
+            "reference": 94
+          }
+        },
+        "test": {
+          "forward_winner_recoveries": 0,
+          "game_boundaries": {
+            "matched": 2,
+            "precision": 1.0,
+            "predicted": 2,
+            "recall": 1.0,
+            "reference": 2
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "serve_restart_tracking_gap": 2,
+              "tracking_gap": 3,
+              "unobserved_point_completion": 2,
+              "unobserved_point_in_gap": 2
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 684,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 0,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 16,
+            "median": 8
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 24,
+            "median": 10
+          },
+          "serve_detections": {
+            "matched": 16,
+            "precision": 1.0,
+            "predicted": 16,
+            "recall": 1.0,
+            "reference": 16
+          }
+        },
+        "train": {
+          "forward_winner_recoveries": 1,
+          "game_boundaries": {
+            "matched": 1,
+            "precision": 1.0,
+            "predicted": 1,
+            "recall": 0.16666666666666666,
+            "reference": 6
+          },
+          "ledger": {
+            "advanced_clips": 47,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 6,
+              "no_decisive_contact": 4,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 4,
+              "tracking_gap": 4,
+              "uncertain_contact": 2,
+              "uncertain_landing": 1,
+              "unobserved_point_completion": 7,
+              "unobserved_point_in_gap": 7
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 2504,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 1,
+          "point_detection": {
+            "matched": 47,
+            "precision": 1.0,
+            "predicted": 47,
+            "recall": 1.0,
+            "reference": 47
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 18,
+            "median": 4
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 32,
+            "median": 8
+          },
+          "serve_detections": {
+            "matched": 60,
+            "precision": 1.0,
+            "predicted": 60,
+            "recall": 1.0,
+            "reference": 60
+          }
+        },
+        "val": {
+          "forward_winner_recoveries": 1,
+          "game_boundaries": {
+            "matched": 1,
+            "precision": 1.0,
+            "predicted": 1,
+            "recall": 1.0,
+            "reference": 1
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "near_line": 3,
+              "no_decisive_contact": 1,
+              "serve_restart_tracking_gap": 2,
+              "serve_restart_unresolved": 1,
+              "tracking_gap": 1,
+              "unobserved_point_completion": 4,
+              "unobserved_point_in_gap": 2
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 888,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 1,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 10,
+            "median": 4
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 16,
+            "median": 8
+          },
+          "serve_detections": {
+            "matched": 18,
+            "precision": 1.0,
+            "predicted": 18,
+            "recall": 1.0,
+            "reference": 18
+          }
+        }
+      },
+      "minimum_rejected_groups": 1,
+      "whole_score_path_included": true
+    },
+    "coarse-events": {
+      "diagnostic_connections": 0,
+      "diagnostic_only": false,
+      "groups": {
+        "overall": {
+          "forward_winner_recoveries": 10,
+          "game_boundaries": {
+            "matched": 8,
+            "precision": 1.0,
+            "predicted": 8,
+            "recall": 0.8888888888888888,
+            "reference": 9
+          },
+          "ledger": {
+            "advanced_clips": 69,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 9,
+              "no_decisive_contact": 4,
+              "point_replay_in_gap": 6,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 4,
+              "serve_restart_unresolved": 10,
+              "tracking_gap": 3,
+              "uncertain_contact": 2,
+              "unknown_contact": 12,
+              "unobserved_point_completion": 3,
+              "unobserved_point_in_gap": 1
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 516,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 10,
+          "point_detection": {
+            "matched": 69,
+            "precision": 1.0,
+            "predicted": 69,
+            "recall": 1.0,
+            "reference": 69
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 10,
+            "median": 2
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 18,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 94,
+            "precision": 1.0,
+            "predicted": 94,
+            "recall": 1.0,
+            "reference": 94
+          }
+        },
+        "test": {
+          "forward_winner_recoveries": 2,
+          "game_boundaries": {
+            "matched": 2,
+            "precision": 1.0,
+            "predicted": 2,
+            "recall": 1.0,
+            "reference": 2
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "serve_restart_tracking_gap": 2,
+              "serve_restart_unresolved": 2,
+              "tracking_gap": 1,
+              "unknown_contact": 1
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 66,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 2,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 10,
+            "median": 2
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 16,
+            "median": 2
+          },
+          "serve_detections": {
+            "matched": 16,
+            "precision": 1.0,
+            "predicted": 16,
+            "recall": 1.0,
+            "reference": 16
+          }
+        },
+        "train": {
+          "forward_winner_recoveries": 6,
+          "game_boundaries": {
+            "matched": 5,
+            "precision": 1.0,
+            "predicted": 5,
+            "recall": 0.8333333333333334,
+            "reference": 6
+          },
+          "ledger": {
+            "advanced_clips": 47,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 6,
+              "no_decisive_contact": 3,
+              "point_replay_in_gap": 4,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 2,
+              "serve_restart_unresolved": 4,
+              "tracking_gap": 2,
+              "uncertain_contact": 2,
+              "unknown_contact": 11,
+              "unobserved_point_completion": 3,
+              "unobserved_point_in_gap": 1
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 352,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 6,
+          "point_detection": {
+            "matched": 47,
+            "precision": 1.0,
+            "predicted": 47,
+            "recall": 1.0,
+            "reference": 47
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 8,
+            "median": 2
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 18,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 60,
+            "precision": 1.0,
+            "predicted": 60,
+            "recall": 1.0,
+            "reference": 60
+          }
+        },
+        "val": {
+          "forward_winner_recoveries": 2,
+          "game_boundaries": {
+            "matched": 1,
+            "precision": 1.0,
+            "predicted": 1,
+            "recall": 1.0,
+            "reference": 1
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "near_line": 3,
+              "no_decisive_contact": 1,
+              "point_replay_in_gap": 2,
+              "serve_restart_unresolved": 4
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 98,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 2,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 6,
+            "median": 4
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 18,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 18,
+            "precision": 1.0,
+            "predicted": 18,
+            "recall": 1.0,
+            "reference": 18
+          }
+        }
+      },
+      "minimum_rejected_groups": 1,
+      "whole_score_path_included": true
+    },
+    "roots-auto": {
+      "diagnostic_connections": 0,
+      "diagnostic_only": false,
+      "groups": {
+        "overall": {
+          "forward_winner_recoveries": 4,
+          "game_boundaries": {
+            "matched": 8,
+            "precision": 1.0,
+            "predicted": 8,
+            "recall": 0.8888888888888888,
+            "reference": 9
+          },
+          "ledger": {
+            "advanced_clips": 69,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 9,
+              "no_decisive_contact": 5,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 8,
+              "serve_restart_unresolved": 1,
+              "tracking_gap": 8,
+              "uncertain_contact": 2,
+              "uncertain_landing": 1,
+              "unobserved_point_completion": 13,
+              "unobserved_point_in_gap": 10
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 1792,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 4,
+          "point_detection": {
+            "matched": 69,
+            "precision": 1.0,
+            "predicted": 69,
+            "recall": 1.0,
+            "reference": 69
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 8,
+            "median": 3
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 94,
+            "precision": 1.0,
+            "predicted": 94,
+            "recall": 1.0,
+            "reference": 94
+          }
+        },
+        "test": {
+          "forward_winner_recoveries": 0,
+          "game_boundaries": {
+            "matched": 2,
+            "precision": 1.0,
+            "predicted": 2,
+            "recall": 1.0,
+            "reference": 2
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "serve_restart_tracking_gap": 2,
+              "tracking_gap": 3,
+              "unobserved_point_completion": 2,
+              "unobserved_point_in_gap": 2
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 292,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 0,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 8,
+            "median": 4
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 16,
+            "precision": 1.0,
+            "predicted": 16,
+            "recall": 1.0,
+            "reference": 16
+          }
+        },
+        "train": {
+          "forward_winner_recoveries": 3,
+          "game_boundaries": {
+            "matched": 5,
+            "precision": 1.0,
+            "predicted": 5,
+            "recall": 0.8333333333333334,
+            "reference": 6
+          },
+          "ledger": {
+            "advanced_clips": 47,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 6,
+              "no_decisive_contact": 4,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 4,
+              "tracking_gap": 4,
+              "uncertain_contact": 2,
+              "uncertain_landing": 1,
+              "unobserved_point_completion": 7,
+              "unobserved_point_in_gap": 6
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 1072,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 3,
+          "point_detection": {
+            "matched": 47,
+            "precision": 1.0,
+            "predicted": 47,
+            "recall": 1.0,
+            "reference": 47
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 8,
+            "median": 3
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 12,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 60,
+            "precision": 1.0,
+            "predicted": 60,
+            "recall": 1.0,
+            "reference": 60
+          }
+        },
+        "val": {
+          "forward_winner_recoveries": 1,
+          "game_boundaries": {
+            "matched": 1,
+            "precision": 1.0,
+            "predicted": 1,
+            "recall": 1.0,
+            "reference": 1
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "near_line": 3,
+              "no_decisive_contact": 1,
+              "serve_restart_tracking_gap": 2,
+              "serve_restart_unresolved": 1,
+              "tracking_gap": 1,
+              "unobserved_point_completion": 4,
+              "unobserved_point_in_gap": 2
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 428,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 1,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 6,
+            "median": 4
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 18,
+            "precision": 1.0,
+            "predicted": 18,
+            "recall": 1.0,
+            "reference": 18
+          }
+        }
+      },
+      "minimum_rejected_groups": 1,
+      "whole_score_path_included": true
+    },
+    "roots-gt": {
+      "diagnostic_connections": 0,
+      "diagnostic_only": false,
+      "groups": {
+        "overall": {
+          "forward_winner_recoveries": 4,
+          "game_boundaries": {
+            "matched": 8,
+            "precision": 1.0,
+            "predicted": 8,
+            "recall": 0.8888888888888888,
+            "reference": 9
+          },
+          "ledger": {
+            "advanced_clips": 69,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 9,
+              "no_decisive_contact": 5,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 8,
+              "serve_restart_unresolved": 1,
+              "tracking_gap": 8,
+              "uncertain_contact": 2,
+              "uncertain_landing": 1,
+              "unobserved_point_completion": 13,
+              "unobserved_point_in_gap": 10
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 1792,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 4,
+          "point_detection": {
+            "matched": 69,
+            "precision": 1.0,
+            "predicted": 69,
+            "recall": 1.0,
+            "reference": 69
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 8,
+            "median": 3
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 94,
+            "precision": 1.0,
+            "predicted": 94,
+            "recall": 1.0,
+            "reference": 94
+          }
+        },
+        "test": {
+          "forward_winner_recoveries": 0,
+          "game_boundaries": {
+            "matched": 2,
+            "precision": 1.0,
+            "predicted": 2,
+            "recall": 1.0,
+            "reference": 2
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "serve_restart_tracking_gap": 2,
+              "tracking_gap": 3,
+              "unobserved_point_completion": 2,
+              "unobserved_point_in_gap": 2
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 292,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 0,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 8,
+            "median": 4
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 16,
+            "precision": 1.0,
+            "predicted": 16,
+            "recall": 1.0,
+            "reference": 16
+          }
+        },
+        "train": {
+          "forward_winner_recoveries": 3,
+          "game_boundaries": {
+            "matched": 5,
+            "precision": 1.0,
+            "predicted": 5,
+            "recall": 0.8333333333333334,
+            "reference": 6
+          },
+          "ledger": {
+            "advanced_clips": 47,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 6,
+              "no_decisive_contact": 4,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 4,
+              "tracking_gap": 4,
+              "uncertain_contact": 2,
+              "uncertain_landing": 1,
+              "unobserved_point_completion": 7,
+              "unobserved_point_in_gap": 6
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 1072,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 3,
+          "point_detection": {
+            "matched": 47,
+            "precision": 1.0,
+            "predicted": 47,
+            "recall": 1.0,
+            "reference": 47
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 8,
+            "median": 3
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 12,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 60,
+            "precision": 1.0,
+            "predicted": 60,
+            "recall": 1.0,
+            "reference": 60
+          }
+        },
+        "val": {
+          "forward_winner_recoveries": 1,
+          "game_boundaries": {
+            "matched": 1,
+            "precision": 1.0,
+            "predicted": 1,
+            "recall": 1.0,
+            "reference": 1
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "near_line": 3,
+              "no_decisive_contact": 1,
+              "serve_restart_tracking_gap": 2,
+              "serve_restart_unresolved": 1,
+              "tracking_gap": 1,
+              "unobserved_point_completion": 4,
+              "unobserved_point_in_gap": 2
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 428,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 1,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 6,
+            "median": 4
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 18,
+            "precision": 1.0,
+            "predicted": 18,
+            "recall": 1.0,
+            "reference": 18
+          }
+        }
+      },
+      "minimum_rejected_groups": 1,
+      "whole_score_path_included": true
+    },
+    "without-end-changes": {
+      "diagnostic_connections": 38,
+      "diagnostic_only": true,
+      "groups": {
+        "overall": {
+          "forward_winner_recoveries": 9,
+          "game_boundaries": {
+            "matched": 7,
+            "precision": 1.0,
+            "predicted": 7,
+            "recall": 0.7777777777777778,
+            "reference": 9
+          },
+          "ledger": {
+            "advanced_clips": 69,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 9,
+              "no_decisive_contact": 5,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 8,
+              "serve_restart_unresolved": 1,
+              "tracking_gap": 4,
+              "uncertain_contact": 2,
+              "unobserved_point_completion": 3,
+              "unobserved_point_in_gap": 1
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 404,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 9,
+          "point_detection": {
+            "matched": 69,
+            "precision": 1.0,
+            "predicted": 69,
+            "recall": 1.0,
+            "reference": 69
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 8,
+            "median": 2
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 94,
+            "precision": 1.0,
+            "predicted": 94,
+            "recall": 1.0,
+            "reference": 94
+          }
+        },
+        "test": {
+          "forward_winner_recoveries": 1,
+          "game_boundaries": {
+            "matched": 2,
+            "precision": 1.0,
+            "predicted": 2,
+            "recall": 1.0,
+            "reference": 2
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "serve_restart_tracking_gap": 2,
+              "tracking_gap": 2
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 52,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 1,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 8,
+            "median": 4
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 16,
+            "precision": 1.0,
+            "predicted": 16,
+            "recall": 1.0,
+            "reference": 16
+          }
+        },
+        "train": {
+          "forward_winner_recoveries": 7,
+          "game_boundaries": {
+            "matched": 4,
+            "precision": 1.0,
+            "predicted": 4,
+            "recall": 0.6666666666666666,
+            "reference": 6
+          },
+          "ledger": {
+            "advanced_clips": 47,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 6,
+              "no_decisive_contact": 4,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 4,
+              "tracking_gap": 2,
+              "uncertain_contact": 2,
+              "unobserved_point_completion": 3,
+              "unobserved_point_in_gap": 1
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 294,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 7,
+          "point_detection": {
+            "matched": 47,
+            "precision": 1.0,
+            "predicted": 47,
+            "recall": 1.0,
+            "reference": 47
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 8,
+            "median": 2
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 12,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 60,
+            "precision": 1.0,
+            "predicted": 60,
+            "recall": 1.0,
+            "reference": 60
+          }
+        },
+        "val": {
+          "forward_winner_recoveries": 1,
+          "game_boundaries": {
+            "matched": 1,
+            "precision": 1.0,
+            "predicted": 1,
+            "recall": 1.0,
+            "reference": 1
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "near_line": 3,
+              "no_decisive_contact": 1,
+              "serve_restart_tracking_gap": 2,
+              "serve_restart_unresolved": 1
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 58,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 1,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 6,
+            "median": 4
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 18,
+            "precision": 1.0,
+            "predicted": 18,
+            "recall": 1.0,
+            "reference": 18
+          }
+        }
+      },
+      "minimum_rejected_groups": 1,
+      "whole_score_path_included": true
+    },
+    "without-game-boundary": {
+      "diagnostic_connections": 3296,
+      "diagnostic_only": true,
+      "groups": {
+        "overall": {
+          "forward_winner_recoveries": 0,
+          "game_boundaries": {
+            "matched": 7,
+            "precision": 1.0,
+            "predicted": 7,
+            "recall": 0.7777777777777778,
+            "reference": 9
+          },
+          "ledger": {
+            "advanced_clips": 69,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 9,
+              "no_decisive_contact": 5,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 8,
+              "serve_restart_unresolved": 1,
+              "tracking_gap": 4,
+              "uncertain_contact": 2,
+              "unobserved_point_completion": 3,
+              "unobserved_point_in_gap": 2
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 1236,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 0,
+          "point_detection": {
+            "matched": 69,
+            "precision": 1.0,
+            "predicted": 69,
+            "recall": 1.0,
+            "reference": 69
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 20,
+            "median": 8
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 32,
+            "median": 14
+          },
+          "serve_detections": {
+            "matched": 94,
+            "precision": 1.0,
+            "predicted": 94,
+            "recall": 1.0,
+            "reference": 94
+          }
+        },
+        "test": {
+          "forward_winner_recoveries": 0,
+          "game_boundaries": {
+            "matched": 2,
+            "precision": 1.0,
+            "predicted": 2,
+            "recall": 1.0,
+            "reference": 2
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "serve_restart_tracking_gap": 2,
+              "tracking_gap": 2
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 150,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 0,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 8
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 32,
+            "median": 14
+          },
+          "serve_detections": {
+            "matched": 16,
+            "precision": 1.0,
+            "predicted": 16,
+            "recall": 1.0,
+            "reference": 16
+          }
+        },
+        "train": {
+          "forward_winner_recoveries": 0,
+          "game_boundaries": {
+            "matched": 4,
+            "precision": 1.0,
+            "predicted": 4,
+            "recall": 0.6666666666666666,
+            "reference": 6
+          },
+          "ledger": {
+            "advanced_clips": 47,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 6,
+              "no_decisive_contact": 4,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 4,
+              "tracking_gap": 2,
+              "uncertain_contact": 2,
+              "unobserved_point_completion": 3,
+              "unobserved_point_in_gap": 2
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 894,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 0,
+          "point_detection": {
+            "matched": 47,
+            "precision": 1.0,
+            "predicted": 47,
+            "recall": 1.0,
+            "reference": 47
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 20,
+            "median": 8
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 32,
+            "median": 14
+          },
+          "serve_detections": {
+            "matched": 60,
+            "precision": 1.0,
+            "predicted": 60,
+            "recall": 1.0,
+            "reference": 60
+          }
+        },
+        "val": {
+          "forward_winner_recoveries": 0,
+          "game_boundaries": {
+            "matched": 1,
+            "precision": 1.0,
+            "predicted": 1,
+            "recall": 1.0,
+            "reference": 1
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "near_line": 3,
+              "no_decisive_contact": 1,
+              "serve_restart_tracking_gap": 2,
+              "serve_restart_unresolved": 1
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 192,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 0,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 18,
+            "median": 8
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 32,
+            "median": 16
+          },
+          "serve_detections": {
+            "matched": 18,
+            "precision": 1.0,
+            "predicted": 18,
+            "recall": 1.0,
+            "reference": 18
+          }
+        }
+      },
+      "minimum_rejected_groups": 1,
+      "whole_score_path_included": true
+    },
+    "without-service-order": {
+      "diagnostic_connections": 2116,
+      "diagnostic_only": true,
+      "groups": {
+        "overall": {
+          "forward_winner_recoveries": 1,
+          "game_boundaries": {
+            "matched": 5,
+            "precision": 1.0,
+            "predicted": 5,
+            "recall": 0.5555555555555556,
+            "reference": 9
+          },
+          "ledger": {
+            "advanced_clips": 69,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 9,
+              "no_decisive_contact": 5,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 8,
+              "serve_restart_unresolved": 1,
+              "tracking_gap": 8,
+              "uncertain_contact": 3,
+              "uncertain_landing": 1,
+              "unobserved_point_completion": 10,
+              "unobserved_point_in_gap": 12
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 3772,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 1,
+          "point_detection": {
+            "matched": 69,
+            "precision": 1.0,
+            "predicted": 69,
+            "recall": 1.0,
+            "reference": 69
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 38,
+            "median": 8
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 60,
+            "median": 12
+          },
+          "serve_detections": {
+            "matched": 94,
+            "precision": 1.0,
+            "predicted": 94,
+            "recall": 1.0,
+            "reference": 94
+          }
+        },
+        "test": {
+          "forward_winner_recoveries": 0,
+          "game_boundaries": {
+            "matched": 2,
+            "precision": 1.0,
+            "predicted": 2,
+            "recall": 1.0,
+            "reference": 2
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "serve_restart_tracking_gap": 2,
+              "tracking_gap": 3,
+              "unobserved_point_completion": 2,
+              "unobserved_point_in_gap": 2
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 850,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 0,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 28,
+            "median": 8
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 42,
+            "median": 14
+          },
+          "serve_detections": {
+            "matched": 16,
+            "precision": 1.0,
+            "predicted": 16,
+            "recall": 1.0,
+            "reference": 16
+          }
+        },
+        "train": {
+          "forward_winner_recoveries": 1,
+          "game_boundaries": {
+            "matched": 3,
+            "precision": 1.0,
+            "predicted": 3,
+            "recall": 0.5,
+            "reference": 6
+          },
+          "ledger": {
+            "advanced_clips": 47,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 6,
+              "no_decisive_contact": 4,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 4,
+              "tracking_gap": 4,
+              "uncertain_contact": 3,
+              "uncertain_landing": 1,
+              "unobserved_point_completion": 6,
+              "unobserved_point_in_gap": 7
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 1846,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 1,
+          "point_detection": {
+            "matched": 47,
+            "precision": 1.0,
+            "predicted": 47,
+            "recall": 1.0,
+            "reference": 47
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 26,
+            "median": 6
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 50,
+            "median": 10
+          },
+          "serve_detections": {
+            "matched": 60,
+            "precision": 1.0,
+            "predicted": 60,
+            "recall": 1.0,
+            "reference": 60
+          }
+        },
+        "val": {
+          "forward_winner_recoveries": 0,
+          "game_boundaries": {
+            "matched": 0,
+            "precision": null,
+            "predicted": 0,
+            "recall": 0.0,
+            "reference": 1
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "near_line": 3,
+              "no_decisive_contact": 1,
+              "serve_restart_tracking_gap": 2,
+              "serve_restart_unresolved": 1,
+              "tracking_gap": 1,
+              "unobserved_point_completion": 2,
+              "unobserved_point_in_gap": 3
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 1076,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 0,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 38,
+            "median": 17
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 60,
+            "median": 20
+          },
+          "serve_detections": {
+            "matched": 18,
+            "precision": 1.0,
+            "predicted": 18,
+            "recall": 1.0,
+            "reference": 18
+          }
+        }
+      },
+      "minimum_rejected_groups": 1,
+      "whole_score_path_included": true
+    },
+    "wrists-auto": {
+      "diagnostic_connections": 0,
+      "diagnostic_only": false,
+      "groups": {
+        "overall": {
+          "forward_winner_recoveries": 10,
+          "game_boundaries": {
+            "matched": 8,
+            "precision": 1.0,
+            "predicted": 8,
+            "recall": 0.8888888888888888,
+            "reference": 9
+          },
+          "ledger": {
+            "advanced_clips": 69,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 9,
+              "no_decisive_contact": 5,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 8,
+              "serve_restart_unresolved": 1,
+              "tracking_gap": 4,
+              "uncertain_contact": 2,
+              "unobserved_point_completion": 3,
+              "unobserved_point_in_gap": 1
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 364,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 10,
+          "point_detection": {
+            "matched": 69,
+            "precision": 1.0,
+            "predicted": 69,
+            "recall": 1.0,
+            "reference": 69
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 8,
+            "median": 2
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 94,
+            "precision": 1.0,
+            "predicted": 94,
+            "recall": 1.0,
+            "reference": 94
+          }
+        },
+        "test": {
+          "forward_winner_recoveries": 1,
+          "game_boundaries": {
+            "matched": 2,
+            "precision": 1.0,
+            "predicted": 2,
+            "recall": 1.0,
+            "reference": 2
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "serve_restart_tracking_gap": 2,
+              "tracking_gap": 2
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 50,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 1,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 8,
+            "median": 2
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 2
+          },
+          "serve_detections": {
+            "matched": 16,
+            "precision": 1.0,
+            "predicted": 16,
+            "recall": 1.0,
+            "reference": 16
+          }
+        },
+        "train": {
+          "forward_winner_recoveries": 8,
+          "game_boundaries": {
+            "matched": 5,
+            "precision": 1.0,
+            "predicted": 5,
+            "recall": 0.8333333333333334,
+            "reference": 6
+          },
+          "ledger": {
+            "advanced_clips": 47,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 6,
+              "no_decisive_contact": 4,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 4,
+              "tracking_gap": 2,
+              "uncertain_contact": 2,
+              "unobserved_point_completion": 3,
+              "unobserved_point_in_gap": 1
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 256,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 8,
+          "point_detection": {
+            "matched": 47,
+            "precision": 1.0,
+            "predicted": 47,
+            "recall": 1.0,
+            "reference": 47
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 6,
+            "median": 2
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 12,
+            "median": 2
+          },
+          "serve_detections": {
+            "matched": 60,
+            "precision": 1.0,
+            "predicted": 60,
+            "recall": 1.0,
+            "reference": 60
+          }
+        },
+        "val": {
+          "forward_winner_recoveries": 1,
+          "game_boundaries": {
+            "matched": 1,
+            "precision": 1.0,
+            "predicted": 1,
+            "recall": 1.0,
+            "reference": 1
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "near_line": 3,
+              "no_decisive_contact": 1,
+              "serve_restart_tracking_gap": 2,
+              "serve_restart_unresolved": 1
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 58,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 1,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 6,
+            "median": 4
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 18,
+            "precision": 1.0,
+            "predicted": 18,
+            "recall": 1.0,
+            "reference": 18
+          }
+        }
+      },
+      "minimum_rejected_groups": 1,
+      "whole_score_path_included": true
+    },
+    "wrists-gt": {
+      "diagnostic_connections": 0,
+      "diagnostic_only": false,
+      "groups": {
+        "overall": {
+          "forward_winner_recoveries": 10,
+          "game_boundaries": {
+            "matched": 8,
+            "precision": 1.0,
+            "predicted": 8,
+            "recall": 0.8888888888888888,
+            "reference": 9
+          },
+          "ledger": {
+            "advanced_clips": 69,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 9,
+              "no_decisive_contact": 5,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 8,
+              "serve_restart_unresolved": 1,
+              "tracking_gap": 4,
+              "uncertain_contact": 2,
+              "unobserved_point_completion": 3,
+              "unobserved_point_in_gap": 1
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 364,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 10,
+          "point_detection": {
+            "matched": 69,
+            "precision": 1.0,
+            "predicted": 69,
+            "recall": 1.0,
+            "reference": 69
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 8,
+            "median": 2
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 94,
+            "precision": 1.0,
+            "predicted": 94,
+            "recall": 1.0,
+            "reference": 94
+          }
+        },
+        "test": {
+          "forward_winner_recoveries": 1,
+          "game_boundaries": {
+            "matched": 2,
+            "precision": 1.0,
+            "predicted": 2,
+            "recall": 1.0,
+            "reference": 2
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "serve_restart_tracking_gap": 2,
+              "tracking_gap": 2
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 50,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 1,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 8,
+            "median": 2
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 2
+          },
+          "serve_detections": {
+            "matched": 16,
+            "precision": 1.0,
+            "predicted": 16,
+            "recall": 1.0,
+            "reference": 16
+          }
+        },
+        "train": {
+          "forward_winner_recoveries": 8,
+          "game_boundaries": {
+            "matched": 5,
+            "precision": 1.0,
+            "predicted": 5,
+            "recall": 0.8333333333333334,
+            "reference": 6
+          },
+          "ledger": {
+            "advanced_clips": 47,
+            "holds": {
+              "legal_serve_followed_by_serve": 1,
+              "near_line": 6,
+              "no_decisive_contact": 4,
+              "point_replay_in_gap": 2,
+              "same_side_or_unresolved_consecutive_contacts": 1,
+              "self_court_bounce": 1,
+              "serve_contact_uncertain": 1,
+              "serve_restart_tracking_gap": 4,
+              "tracking_gap": 2,
+              "uncertain_contact": 2,
+              "unobserved_point_completion": 3,
+              "unobserved_point_in_gap": 1
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 256,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 8,
+          "point_detection": {
+            "matched": 47,
+            "precision": 1.0,
+            "predicted": 47,
+            "recall": 1.0,
+            "reference": 47
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 6,
+            "median": 2
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 12,
+            "median": 2
+          },
+          "serve_detections": {
+            "matched": 60,
+            "precision": 1.0,
+            "predicted": 60,
+            "recall": 1.0,
+            "reference": 60
+          }
+        },
+        "val": {
+          "forward_winner_recoveries": 1,
+          "game_boundaries": {
+            "matched": 1,
+            "precision": 1.0,
+            "predicted": 1,
+            "recall": 1.0,
+            "reference": 1
+          },
+          "ledger": {
+            "advanced_clips": 11,
+            "holds": {
+              "near_line": 3,
+              "no_decisive_contact": 1,
+              "serve_restart_tracking_gap": 2,
+              "serve_restart_unresolved": 1
+            },
+            "restarted": 0,
+            "resume_eligible": 0,
+            "resume_rate": null,
+            "retained_edges": 58,
+            "stop_rate": 0.0,
+            "stopped": 0
+          },
+          "local_winner_recoveries": 1,
+          "point_detection": {
+            "matched": 11,
+            "precision": 1.0,
+            "predicted": 11,
+            "recall": 1.0,
+            "reference": 11
+          },
+          "score_after_candidates": {
+            "empty": 0,
+            "maximum": 6,
+            "median": 4
+          },
+          "scored_transition_candidates": {
+            "empty": 0,
+            "maximum": 14,
+            "median": 4
+          },
+          "serve_detections": {
+            "matched": 18,
+            "precision": 1.0,
+            "predicted": 18,
+            "recall": 1.0,
+            "reference": 18
+          }
+        }
+      },
+      "minimum_rejected_groups": 1,
+      "whole_score_path_included": true
+    }
+  },
+  "reference_audit": {
+    "complete_match": true,
+    "game_boundaries": 9,
+    "known_serve_numbers": 78,
+    "known_serve_results": 79,
+    "known_terminal_causes": 62,
+    "ledger_points": 69,
+    "ledger_score_links": 68,
+    "ledger_server_source": {
+      "auto": 69
+    },
+    "point_start_frames": 69,
+    "point_terminal_frames": 56,
+    "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+    "serve_attempts": 94,
+    "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+    "serve_result_basis": {
+      "returned_after_bounce": 68,
+      "selected_visual_observation": 10,
+      "unknown": 15,
+      "visual_ace": 1
+    },
+    "terminal_confidence": {
+      "high": 58,
+      "low": 11
+    },
+    "terminal_gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+    "terminal_provenance": {
+      "ai_draft": 68,
+      "human_corrected": 1
+    },
+    "v4_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
+  }
+}

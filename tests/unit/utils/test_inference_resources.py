@@ -21,8 +21,11 @@ def test_resource_samples_report_delta_per_core_and_native_thread(monkeypatch: p
         [SimpleNamespace(id=11, user_time=1.25, system_time=.25),
          SimpleNamespace(id=47, user_time=.25, system_time=0.)],
     ])
+    child = SimpleNamespace(memory_info=lambda: SimpleNamespace(rss=4096))
+    exited_child = SimpleNamespace(memory_info=Mock(side_effect=resources.psutil.NoSuchProcess(123)))
+    children = Mock(return_value=[child, exited_child])
     monkeypatch.setattr(resources.psutil, "Process", lambda: SimpleNamespace(
-        threads=lambda: next(threads), memory_info=lambda: SimpleNamespace(rss=8192)))
+        threads=lambda: next(threads), memory_info=lambda: SimpleNamespace(rss=8192), children=children))
     cores = iter([
         [CpuTimes(1., 1., 2., 0., 0.), CpuTimes(1., 1., 2., 0., 0.)],
         [CpuTimes(2., 1., 2., 1., .5), CpuTimes(1., 2., 3., 0., 0.)],
@@ -40,6 +43,7 @@ def test_resource_samples_report_delta_per_core_and_native_thread(monkeypatch: p
         "system_core_cpu_percent": [50., 50.],
         "threads": [{"native_id": 11, "role": "main", "cpu_percent": 62.5},
                     {"native_id": 47, "role": "decode_prefetch", "cpu_percent": None}],
-        "gpu": gpu, "rss_bytes": 8192, "system_memory_available_bytes": 65536,
+        "gpu": gpu, "rss_bytes": 8192, "process_tree_rss_bytes": 12288, "system_memory_available_bytes": 65536,
         "system_memory_total_bytes": 131072,
     }
+    children.assert_called_with(recursive=True)

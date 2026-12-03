@@ -1,0 +1,577 @@
+{
+  "counts_by_location_and_distance": {
+    "last_distance_1": 16,
+    "seam_distance_1": 6,
+    "seam_distance_3": 2
+  },
+  "clips": [
+    {
+      "clip": "clip_002",
+      "fps": 59.94005994005994,
+      "last_native": 1515,
+      "last_samples": [
+        1508,
+        1510,
+        1512,
+        1514
+      ],
+      "sample_count": 759,
+      "scene_index_sha256": "2ef64409915a30770926ac0cf03a3397395b2d3fb6110c531b1303e1de8fa932",
+      "gvhmr_descriptor_sha256": "7ae003c46ecf162bc857ed42353fcd665ac3911a86175b87fb86fe6a7853585d"
+    },
+    {
+      "clip": "clip_012",
+      "fps": 59.94005994005994,
+      "last_native": 1016,
+      "last_samples": [
+        1009,
+        1011,
+        1013,
+        1015
+      ],
+      "sample_count": 509,
+      "scene_index_sha256": "1a1b59d5175903da23000b5acf99e2c97f816b6e1f88dd01ce21ee6162764bab",
+      "gvhmr_descriptor_sha256": "6cfa06a5005464bb071a9e141088c16061668a3be540328a49c3e69feaf3e145"
+    },
+    {
+      "clip": "clip_023",
+      "fps": 59.94005994005994,
+      "last_native": 1735,
+      "last_samples": [
+        1728,
+        1730,
+        1732,
+        1734
+      ],
+      "sample_count": 869,
+      "scene_index_sha256": "af38ba17d14cfd00cff671a3f7168ec40e4799147b35670c740edb9017a1897d",
+      "gvhmr_descriptor_sha256": "70f7a5855e0b0e73a52caa1196bb41c51f7841cf801a4db4c0c4db5b564f9356"
+    },
+    {
+      "clip": "clip_045",
+      "fps": 59.94005994005994,
+      "last_native": 342,
+      "last_samples": [
+        336,
+        338,
+        340,
+        342
+      ],
+      "sample_count": 172,
+      "scene_index_sha256": "30583ec44c0bdf09c56b8923079f5ec9c91aef073b11ba3f84c437557ea40105",
+      "gvhmr_descriptor_sha256": "addddc0825db1e0214f537ab73fb7315a1a6bf12b4e6deb24582ede592c49a19"
+    },
+    {
+      "clip": "clip_047",
+      "fps": 59.94005994005994,
+      "last_native": 844,
+      "last_samples": [
+        837,
+        839,
+        841,
+        843
+      ],
+      "sample_count": 423,
+      "scene_index_sha256": "57ad6895043b5b6bd0ca35556a2b011f49b7a19db7cb9cef9a35d515c65444ac",
+      "gvhmr_descriptor_sha256": "d01b4a2166c5f757dbab39f33a59f8629d20ff10468a7720dbda7d98e4c0ad6e"
+    }
+  ],
+  "cases": [
+    {
+      "clip": "clip_002",
+      "person_id": 0,
+      "frame": 1515,
+      "camera": "cam1",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 1514,
+      "distance": 1,
+      "previous_saved_frame": 1514,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 17,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_002",
+      "person_id": 1,
+      "frame": 1515,
+      "camera": "cam2",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 1514,
+      "distance": 1,
+      "previous_saved_frame": 1514,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 16,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_002",
+      "person_id": 2,
+      "frame": 1515,
+      "camera": "cam0",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 1514,
+      "distance": 1,
+      "previous_saved_frame": 1514,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 17,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_002",
+      "person_id": 5,
+      "frame": 1515,
+      "camera": "cam3",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 1514,
+      "distance": 1,
+      "previous_saved_frame": 1514,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 15,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_012",
+      "person_id": 0,
+      "frame": 1016,
+      "camera": "cam0",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 1015,
+      "distance": 1,
+      "previous_saved_frame": 1015,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 16,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_012",
+      "person_id": 1,
+      "frame": 1016,
+      "camera": "cam0",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 1015,
+      "distance": 1,
+      "previous_saved_frame": 1015,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 16,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_012",
+      "person_id": 3,
+      "frame": 776,
+      "camera": "cam0",
+      "is_last_frame": false,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 775,
+      "distance": 1,
+      "previous_saved_frame": 775,
+      "next_saved_frame": 779,
+      "missing_selection_samples": [
+        {
+          "frame": 777,
+          "selected_player": false,
+          "any_raw_player": true
+        }
+      ],
+      "adopted_t2_views": 3,
+      "measured_joints": 17,
+      "weighted_joints": 13,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_012",
+      "person_id": 3,
+      "frame": 778,
+      "camera": "cam0",
+      "is_last_frame": false,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 779,
+      "distance": 1,
+      "previous_saved_frame": 775,
+      "next_saved_frame": 779,
+      "missing_selection_samples": [
+        {
+          "frame": 777,
+          "selected_player": false,
+          "any_raw_player": true
+        }
+      ],
+      "adopted_t2_views": 2,
+      "measured_joints": 16,
+      "weighted_joints": 16,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_012",
+      "person_id": 3,
+      "frame": 1016,
+      "camera": "cam0",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 1015,
+      "distance": 1,
+      "previous_saved_frame": 1015,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 3,
+      "measured_joints": 17,
+      "weighted_joints": 16,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_012",
+      "person_id": 4,
+      "frame": 1016,
+      "camera": "cam3",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 1015,
+      "distance": 1,
+      "previous_saved_frame": 1015,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 17,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_023",
+      "person_id": 0,
+      "frame": 1735,
+      "camera": "cam0",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 1734,
+      "distance": 1,
+      "previous_saved_frame": 1734,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 17,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_023",
+      "person_id": 1,
+      "frame": 1735,
+      "camera": "cam0",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 1734,
+      "distance": 1,
+      "previous_saved_frame": 1734,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 17,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_023",
+      "person_id": 4,
+      "frame": 77,
+      "camera": "cam1",
+      "is_last_frame": false,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 74,
+      "distance": 3,
+      "previous_saved_frame": 74,
+      "next_saved_frame": 82,
+      "missing_selection_samples": [
+        {
+          "frame": 76,
+          "selected_player": false,
+          "any_raw_player": true
+        },
+        {
+          "frame": 78,
+          "selected_player": false,
+          "any_raw_player": true
+        },
+        {
+          "frame": 80,
+          "selected_player": false,
+          "any_raw_player": true
+        }
+      ],
+      "adopted_t2_views": 3,
+      "measured_joints": 17,
+      "weighted_joints": 17,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_023",
+      "person_id": 4,
+      "frame": 79,
+      "camera": "cam1",
+      "is_last_frame": false,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 82,
+      "distance": 3,
+      "previous_saved_frame": 74,
+      "next_saved_frame": 82,
+      "missing_selection_samples": [
+        {
+          "frame": 76,
+          "selected_player": false,
+          "any_raw_player": true
+        },
+        {
+          "frame": 78,
+          "selected_player": false,
+          "any_raw_player": true
+        },
+        {
+          "frame": 80,
+          "selected_player": false,
+          "any_raw_player": true
+        }
+      ],
+      "adopted_t2_views": 3,
+      "measured_joints": 17,
+      "weighted_joints": 17,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_023",
+      "person_id": 4,
+      "frame": 81,
+      "camera": "cam1",
+      "is_last_frame": false,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 82,
+      "distance": 1,
+      "previous_saved_frame": 74,
+      "next_saved_frame": 82,
+      "missing_selection_samples": [
+        {
+          "frame": 76,
+          "selected_player": false,
+          "any_raw_player": true
+        },
+        {
+          "frame": 78,
+          "selected_player": false,
+          "any_raw_player": true
+        },
+        {
+          "frame": 80,
+          "selected_player": false,
+          "any_raw_player": true
+        }
+      ],
+      "adopted_t2_views": 3,
+      "measured_joints": 17,
+      "weighted_joints": 17,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_023",
+      "person_id": 4,
+      "frame": 1735,
+      "camera": "cam1",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 1734,
+      "distance": 1,
+      "previous_saved_frame": 1734,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 14,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_023",
+      "person_id": 6,
+      "frame": 1735,
+      "camera": "cam0",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 1734,
+      "distance": 1,
+      "previous_saved_frame": 1734,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 15,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_045",
+      "person_id": 3,
+      "frame": 305,
+      "camera": "cam2",
+      "is_last_frame": false,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 304,
+      "distance": 1,
+      "previous_saved_frame": 304,
+      "next_saved_frame": 308,
+      "missing_selection_samples": [
+        {
+          "frame": 306,
+          "selected_player": false,
+          "any_raw_player": true
+        }
+      ],
+      "adopted_t2_views": 3,
+      "measured_joints": 16,
+      "weighted_joints": 10,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_045",
+      "person_id": 3,
+      "frame": 311,
+      "camera": "cam2",
+      "is_last_frame": false,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 310,
+      "distance": 1,
+      "previous_saved_frame": 310,
+      "next_saved_frame": 316,
+      "missing_selection_samples": [
+        {
+          "frame": 312,
+          "selected_player": false,
+          "any_raw_player": true
+        },
+        {
+          "frame": 314,
+          "selected_player": false,
+          "any_raw_player": true
+        }
+      ],
+      "adopted_t2_views": 2,
+      "measured_joints": 14,
+      "weighted_joints": 14,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_045",
+      "person_id": 3,
+      "frame": 315,
+      "camera": "cam2",
+      "is_last_frame": false,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 316,
+      "distance": 1,
+      "previous_saved_frame": 310,
+      "next_saved_frame": 316,
+      "missing_selection_samples": [
+        {
+          "frame": 312,
+          "selected_player": false,
+          "any_raw_player": true
+        },
+        {
+          "frame": 314,
+          "selected_player": false,
+          "any_raw_player": true
+        }
+      ],
+      "adopted_t2_views": 2,
+      "measured_joints": 13,
+      "weighted_joints": 13,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_047",
+      "person_id": 0,
+      "frame": 844,
+      "camera": "cam0",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 843,
+      "distance": 1,
+      "previous_saved_frame": 843,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 15,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_047",
+      "person_id": 1,
+      "frame": 844,
+      "camera": "cam1",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 843,
+      "distance": 1,
+      "previous_saved_frame": 843,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 14,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_047",
+      "person_id": 2,
+      "frame": 844,
+      "camera": "cam1",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 843,
+      "distance": 1,
+      "previous_saved_frame": 843,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 17,
+      "min_joints": 5
+    },
+    {
+      "clip": "clip_047",
+      "person_id": 4,
+      "frame": 844,
+      "camera": "cam2",
+      "is_last_frame": true,
+      "on_sample_grid": false,
+      "nearest_saved_frame": 843,
+      "distance": 1,
+      "previous_saved_frame": 843,
+      "next_saved_frame": null,
+      "missing_selection_samples": [],
+      "adopted_t2_views": 4,
+      "measured_joints": 17,
+      "weighted_joints": 17,
+      "min_joints": 5
+    }
+  ]
+}

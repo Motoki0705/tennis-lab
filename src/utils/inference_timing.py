@@ -4,29 +4,16 @@ from __future__ import annotations
 
 from bisect import bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
-from typing import Any
+from typing import Any, Literal
 
 Interval = tuple[int, int]
 Event = Mapping[str, Any]
+TimingClock = Literal["wall", "thread_cpu", "process_cpu"]
 _CPU_WORK = {"decode", "video_read", "preprocess", "postprocess", "artifact_load",
              "save", "publication", "planning", "progress_write"}
-
-
-def _union(intervals: Iterable[Interval]) -> Iterator[Interval]:
-    start = end = 0
-    for left, right in sorted(intervals):
-        if right <= left:
-            continue
-        if left > end:
-            if start < end:
-                yield start, end
-            start = left
-        end = max(end, right)
-    if start < end:
-        yield start, end
 
 
 class _GpuTimeline:
@@ -80,14 +67,6 @@ class _GroupTimes:
     gpu_active_ns: int
     gpu_percent_ns: int
 
-    def add(self, other: _GroupTimes) -> None:
-        self.wall_ns += other.wall_ns
-        self.thread_cpu_ns += other.thread_cpu_ns
-        self.process_cpu_ns += other.process_cpu_ns
-        self.gpu_observed_ns += other.gpu_observed_ns
-        self.gpu_active_ns += other.gpu_active_ns
-        self.gpu_percent_ns += other.gpu_percent_ns
-
     def result(self) -> dict[str, Any]:
         return {
             "wall_seconds": self.wall_ns / 1e9,
@@ -99,34 +78,11 @@ class _GroupTimes:
         }
 
 
-def _group(events: Sequence[Event], gpu: _GpuTimeline) -> _GroupTimes:
-    wall = covered = busy = utilization = 0
-    for start, end in _union((e["start_ns"], e["end_ns"]) for e in events):
-        wall += end - start
-        coverage, active, weighted = gpu.overlap(start, end)
-        covered += coverage
-        busy += active
-        utilization += weighted
-    threads: dict[int, list[Interval]] = defaultdict(list)
-    for event in events:
-        threads[event["native_thread_id"]].append(_clock_interval(event, "thread_cpu"))
-    thread_cpu = sum(end - start for times in threads.values() for start, end in _union(times))
-    process_cpu = sum(end - start for start, end in _union(_clock_interval(e, "process_cpu") for e in events))
-    return _GroupTimes(wall, thread_cpu, process_cpu, covered, busy, utilization)
-
-
 IdleKey = tuple[str, str, str, str, str]
 
 
 def _idle_cpu(events: Sequence[Event], gpu: _GpuTimeline, model_aliases: Mapping[str, str],
-              rows: dict[IdleKey, tuple[float, int]]) -> None:
-    by_id = {e["id"]: e for e in events}
-    children: dict[int, list[Event]] = defaultdict(list)
-    for event in events:
-        parent = by_id.get(event["parent_id"])
-        if parent is not None and parent["native_thread_id"] == event["native_thread_id"]:
-            children[parent["id"]].append(event)
-
+              rows: dict[IdleKey, tuple[float, int]], *, children: Callable[[int], Iterable[Event]]) -> None:
     for event in events:
         stage, attrs = event["stage"], event["attributes"]
         if stage not in _CPU_WORK or str(attrs.get("device", "")).startswith("cuda"):
@@ -138,7 +94,9 @@ def _idle_cpu(events: Sequence[Event], gpu: _GpuTimeline, model_aliases: Mapping
         idle = covered - busy
         if not idle or not cpu:
             continue
-        for child in children.get(event["id"], ()):
+        for child in children(event["id"]):
+            if child["native_thread_id"] != event["native_thread_id"]:
+                continue
             child_start, child_end = child["start_ns"], child["end_ns"]
             cpu -= child["thread_cpu_ns"]
             exclusive_wall -= child_end - child_start
@@ -153,7 +111,7 @@ def _idle_cpu(events: Sequence[Event], gpu: _GpuTimeline, model_aliases: Mapping
 
 
 class TimingSummary:
-    """Accumulate interval metrics for disjoint windows on the same clock."""
+    """Summarize interval unions and GPU sample overlap by inference group."""
 
     def __init__(self, samples: Sequence[Event], model_aliases: Mapping[str, str]) -> None:
         self.gpu = _GpuTimeline(samples)
@@ -164,42 +122,66 @@ class TimingSummary:
         self.models: dict[str, _GroupTimes] = {}
         self.idle: dict[IdleKey, tuple[float, int]] = {}
 
-    def _add_groups(self, output: dict[str, _GroupTimes], groups: Mapping[str, list[Event]]) -> None:
-        for key, group in groups.items():
-            new = _group(group, self.gpu)
-            old = output.get(key)
-            if old is None:
-                output[key] = new
-            else:
-                old.add(new)
-
     def add(self, events: Sequence[Event]) -> None:
-        stages: dict[str, list[Event]] = defaultdict(list)
-        nodes: dict[str, list[Event]] = defaultdict(list)
-        clip_nodes: dict[str, dict[str, list[Event]]] = defaultdict(lambda: defaultdict(list))
-        models: dict[str, list[Event]] = defaultdict(list)
+        by_parent: dict[int, list[Event]] = defaultdict(list)
         for event in events:
-            stages[event["stage"]].append(event)
-            attrs = event["attributes"]
-            if model := attrs.get("model"):
-                models[self.model_aliases.get(model, model)].append(event)
-            addresses = attrs.get("batch_nodes")
-            if addresses is None and attrs.get("node"):
-                addresses = ((attrs.get("clip_id"), attrs["node"]),)
-            if addresses is not None:
-                names = set()
-                for clip, node in addresses:
-                    names.add(node)
-                    if clip is not None:
-                        clip_nodes[clip][node].append(event)
-                for node in names:
-                    nodes[node].append(event)
-        self._add_groups(self.stages, stages)
-        self._add_groups(self.nodes, nodes)
-        self._add_groups(self.models, models)
-        for clip, groups in clip_nodes.items():
-            self._add_groups(self.clip_nodes[clip], groups)
-        _idle_cpu(events, self.gpu, self.model_aliases, self.idle)
+            if event["parent_id"] is not None:
+                by_parent[event["parent_id"]].append(event)
+
+        def ordered(clock: TimingClock) -> Iterable[Event]:
+            field = "start_ns" if clock == "wall" else f"{clock}_start_ns"
+            return sorted(events, key=lambda event: event[field])
+
+        self.add_ordered(ordered, lambda identifier: by_parent.get(identifier, ()))
+
+    def _event_groups(self, event: Event) -> Iterator[tuple[dict[str, _GroupTimes], str]]:
+        yield self.stages, event["stage"]
+        attrs = event["attributes"]
+        if model := attrs.get("model"):
+            yield self.models, self.model_aliases.get(model, model)
+        addresses = attrs.get("batch_nodes")
+        if addresses is None and attrs.get("node"):
+            addresses = ((attrs.get("clip_id"), attrs["node"]),)
+        if addresses is not None:
+            for clip, node in set(map(tuple, addresses)):
+                if clip is not None:
+                    yield self.clip_nodes[clip], node
+            for node in {node for _, node in addresses}:
+                yield self.nodes, node
+
+    def add_ordered(self, events: Callable[[TimingClock], Iterable[Event]],
+                    children: Callable[[int], Iterable[Event]]) -> None:
+        """Fold per-clock start order without retaining complete span groups."""
+        for clock in ("wall", "thread_cpu", "process_cpu"):
+            latest: dict[tuple[int, str, int], int] = {}
+            for event in events(clock):
+                if clock == "wall":
+                    start, end = event["start_ns"], event["end_ns"]
+                    domain = 0
+                    _idle_cpu((event,), self.gpu, self.model_aliases, self.idle, children=children)
+                else:
+                    start, end = _clock_interval(event, clock)
+                    domain = (event["native_thread_id"] if clock == "thread_cpu"
+                              else event["attributes"].get("worker_pid", 0))
+                for output, name in self._event_groups(event):
+                    if name not in output:
+                        output[name] = _GroupTimes(0, 0, 0, 0, 0, 0)
+                    key = id(output), name, domain
+                    left = max(start, latest.get(key, start))
+                    if end <= left:
+                        continue
+                    latest[key] = end
+                    group = output[name]
+                    if clock == "wall":
+                        group.wall_ns += end - left
+                        covered, active, utilization = self.gpu.overlap(left, end)
+                        group.gpu_observed_ns += covered
+                        group.gpu_active_ns += active
+                        group.gpu_percent_ns += utilization
+                    elif clock == "thread_cpu":
+                        group.thread_cpu_ns += end - left
+                    else:
+                        group.process_cpu_ns += end - left
 
     def result(self) -> dict[str, Any]:
         ranked = [

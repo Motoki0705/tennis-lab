@@ -59,7 +59,7 @@ def _projection(graph: JointGraph, arc: Arc) -> dict[str, Hashable | None]:
         return {}
     edge = graph.score_edge(arc)
     before = edge.before.match
-    context = graph.contexts[arc.before]
+    context = graph.point_context(arc)
     assert context is not None
     end = before.end_for(edge.winner)
     agrees = point.outcome.winner_side in (None, end)
@@ -137,6 +137,8 @@ def score_candidates(
     frame: int,
 ) -> dict[str, Any]:
     """Get an observation-time projection without any reference data."""
+    if graph.relaxed_constraint is not None:
+        raise ValueError("Relaxed connections are for diagnostic scoring only")
     first, stop = graph.window_layers[window]
     arcs = _covering(graph, (arc for row in layers[first:stop] for arc in row), frame)
     fields = ("score_before", "score_after", "winner_team", "game_boundary")
@@ -200,7 +202,7 @@ def _attempt_projections(
                 else None
             )
             present.append(attempt is not None)
-            context = graph.contexts[arc.before]
+            context = graph.point_context(arc)
             data = (
                 (
                     attempt.serve_number,
@@ -274,7 +276,10 @@ def _boundary_fact(expected: int | None, frame: Fact, window: int) -> Fact:
 
 
 def _reference_frame(ref: ReferencePoint) -> int | None:
-    return ref.start_frame if ref.start_frame is not None else ref.terminal_frame
+    frame: int | None = (
+        ref.start_frame if ref.start_frame is not None else ref.terminal_frame
+    )
+    return frame
 
 
 def _row(
@@ -318,7 +323,7 @@ def _row(
                 game_ends.add(start)
     matched_start = next(iter(opening.candidates)) if opening.confirmed else None
     rules_after = {
-        graph.states[arc.after].match.count
+        graph.score_after(arc).match.count
         for arc in _covering(
             graph, (arc for row in rules[first:stop] for arc in row), frame
         )
@@ -506,6 +511,7 @@ def evaluate_joint(
     references: References,
     *,
     splits: frozenset[str] | None = None,
+    include_fact_status: bool = False,
 ) -> dict[str, Any]:
     if tuple(ref.clip_id for ref in references.points) != tuple(
         clip.clip_id for clip in observed.clips
@@ -526,6 +532,26 @@ def evaluate_joint(
     }
     groups["overall"] = _groups(rows, stops)
     for row in rows:
+        if include_fact_status:
+            facts = {
+                **row["facts"],
+                **{
+                    f"attempt[{i}].{name}": fact
+                    for i, attempt in enumerate(row["attempts"])
+                    for name, fact in attempt.items()
+                },
+            }
+            row["correct_facts"] = sorted(
+                name
+                for name, fact in facts.items()
+                if fact.confirmed and fact.expected in fact.candidates
+            )
+            row["included_facts"] = sorted(
+                name for name, fact in facts.items() if fact.expected in fact.candidates
+            )
+            row["wrong_facts"] = sorted(
+                name for name, fact in facts.items() if fact.incorrect
+            )
         row["wrong"] = [
             name for name, fact in row.pop("facts").items() if fact.incorrect
         ]
@@ -570,7 +596,7 @@ def weighted_diagnostics(
                     or not choice.start_frame <= frame < choice.stop_frame
                 ):
                     continue
-                count = graph.states[arc.after].match.count
+                count = graph.score_after(arc).match.count
                 if count == ref.after:
                     mass += weight
                 if path.get(start) is arc:

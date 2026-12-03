@@ -1,0 +1,78 @@
+{
+  "split": "val",
+  "clips": 11,
+  "sums": {
+    "scored": 28906,
+    "strong_eligible": 28921,
+    "weak_finite_mesh": 3398,
+    "weak_ge90": 61,
+    "axis_unavailable_among_finite_mesh": 0,
+    "severe_baseline": 22,
+    "axis_flagged": 89,
+    "axis_strong_flagged": 29,
+    "axis_severe_overlap": 22,
+    "axis_weak_ge90_overlap": 58,
+    "axis_flipped_severe": 0,
+    "axis_new_severe": 0,
+    "direct_flagged": 41,
+    "direct_strong_flagged": 22,
+    "direct_severe_overlap": 22,
+    "direct_weak_ge90_overlap": 19,
+    "direct_flipped_severe": 0,
+    "direct_new_severe": 0
+  },
+  "clip_means": {
+    "p95_baseline_deg": 17.00393718232892,
+    "axis_flipped_p95_deg": 16.990309021055445,
+    "direct_flipped_p95_deg": 16.990309021055445
+  },
+  "axis_intervals": 29,
+  "direct_intervals": 16,
+  "e006_max_axis_offset_difference_deg": 6.572520305780927e-14,
+  "hypothetical_flip_bootstrap": {
+    "axis": {
+      "severe_ge135": {
+        "delta": -22.0,
+        "paired_delta_ci95": [
+          -40.0,
+          -6.0
+        ],
+        "improved_clips": 5,
+        "worsened_clips": 0
+      },
+      "clip_mean_p95_deg": {
+        "delta": -0.013628161273470047,
+        "paired_delta_ci95": [
+          -0.030612036270604905,
+          -0.0023533192684935308
+        ],
+        "improved_clips": 5,
+        "worsened_clips": 0
+      }
+    },
+    "direct": {
+      "severe_ge135": {
+        "delta": -22.0,
+        "paired_delta_ci95": [
+          -40.0,
+          -6.0
+        ],
+        "improved_clips": 5,
+        "worsened_clips": 0
+      },
+      "clip_mean_p95_deg": {
+        "delta": -0.013628161273470047,
+        "paired_delta_ci95": [
+          -0.030612036270604905,
+          -0.0023533192684935308
+        ],
+        "improved_clips": 5,
+        "worsened_clips": 0
+      }
+    }
+  },
+  "e008_recovered": 90,
+  "e008_flagged": 0,
+  "e008_interval_span": 2,
+  "e008_within_5_same_segment": 18
+}

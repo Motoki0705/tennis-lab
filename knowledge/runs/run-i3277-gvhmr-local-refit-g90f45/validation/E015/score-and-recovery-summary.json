@@ -1,0 +1,489 @@
+{
+  "improved_clips": {
+    "mesh_coverage_pct": [
+      "video_000/clip_002",
+      "video_000/clip_012",
+      "video_000/clip_023",
+      "video_000/clip_024",
+      "video_000/clip_032",
+      "video_000/clip_033",
+      "video_000/clip_045",
+      "video_000/clip_047",
+      "video_000/clip_063"
+    ],
+    "missing_episodes": [
+      "video_000/clip_002",
+      "video_000/clip_012",
+      "video_000/clip_023",
+      "video_000/clip_024",
+      "video_000/clip_032",
+      "video_000/clip_033",
+      "video_000/clip_047",
+      "video_000/clip_063"
+    ],
+    "severe_135_frames": [],
+    "heading_p95_deg": []
+  },
+  "changed_primary_metrics_vs_e008_by_clip": {
+    "video_000/clip_002": [],
+    "video_000/clip_012": [],
+    "video_000/clip_022": [],
+    "video_000/clip_023": [],
+    "video_000/clip_024": [],
+    "video_000/clip_029": [],
+    "video_000/clip_032": [],
+    "video_000/clip_033": [],
+    "video_000/clip_045": [],
+    "video_000/clip_047": [],
+    "video_000/clip_063": []
+  },
+  "fixed_point_p95_e008": 11.769368196917958,
+  "strong_135_pct": {
+    "baseline": [
+      22,
+      28906,
+      0.07610876634608732
+    ],
+    "candidate": [
+      22,
+      28906,
+      0.07610876634608732
+    ]
+  },
+  "heading_coverage": {
+    "heading_common": 28906,
+    "heading_eligible": 28921,
+    "heading_baseline_available": 28906,
+    "heading_candidate_available": 28918
+  },
+  "recovered_by_clip": {
+    "clip_002": {
+      "boundary_hold": 4,
+      "outlier_view": 11
+    },
+    "clip_012": {
+      "boundary_hold": 6,
+      "outlier_view": 19
+    },
+    "clip_023": {
+      "boundary_hold": 5
+    },
+    "clip_024": {
+      "outlier_view": 19
+    },
+    "clip_032": {
+      "outlier_view": 7
+    },
+    "clip_033": {
+      "outlier_view": 8
+    },
+    "clip_045": {
+      "boundary_hold": 3
+    },
+    "clip_047": {
+      "boundary_hold": 4,
+      "outlier_view": 1
+    },
+    "clip_063": {
+      "outlier_view": 3
+    }
+  },
+  "recovered_differing_bytes_vs_e008": [
+    [
+      "clip_002",
+      "1",
+      "404"
+    ],
+    [
+      "clip_002",
+      "1",
+      "405"
+    ],
+    [
+      "clip_002",
+      "1",
+      "406"
+    ],
+    [
+      "clip_012",
+      "1",
+      "227"
+    ],
+    [
+      "clip_012",
+      "1",
+      "228"
+    ],
+    [
+      "clip_012",
+      "1",
+      "229"
+    ],
+    [
+      "clip_012",
+      "1",
+      "230"
+    ],
+    [
+      "clip_012",
+      "1",
+      "231"
+    ],
+    [
+      "clip_012",
+      "1",
+      "232"
+    ],
+    [
+      "clip_012",
+      "1",
+      "233"
+    ],
+    [
+      "clip_012",
+      "1",
+      "325"
+    ],
+    [
+      "clip_012",
+      "1",
+      "326"
+    ],
+    [
+      "clip_012",
+      "1",
+      "327"
+    ],
+    [
+      "clip_012",
+      "1",
+      "328"
+    ],
+    [
+      "clip_012",
+      "1",
+      "329"
+    ],
+    [
+      "clip_012",
+      "1",
+      "338"
+    ],
+    [
+      "clip_063",
+      "3",
+      "312"
+    ],
+    [
+      "clip_063",
+      "3",
+      "313"
+    ],
+    [
+      "clip_063",
+      "3",
+      "314"
+    ]
+  ],
+  "recovered_heading": {
+    "strong": {
+      "e008": {
+        "n": 12,
+        "median": 5.188032267269198,
+        "max": 21.527353275359193,
+        "ge_45": 0,
+        "ge_90": 0,
+        "ge_135": 0
+      },
+      "candidate": {
+        "n": 12,
+        "median": 5.188032267269198,
+        "max": 21.527353275359193,
+        "ge_45": 0,
+        "ge_90": 0,
+        "ge_135": 0
+      }
+    },
+    "weak": {
+      "e008": {
+        "n": 56,
+        "median": 23.150461994025754,
+        "max": 175.67493118436514,
+        "ge_45": 20,
+        "ge_90": 15,
+        "ge_135": 5
+      },
+      "candidate": {
+        "n": 56,
+        "median": 23.150461994025754,
+        "max": 175.67493118436514,
+        "ge_45": 17,
+        "ge_90": 4,
+        "ge_135": 2
+      }
+    }
+  },
+  "recovered_no_finite_heading_pair": [
+    [
+      "clip_002",
+      "1",
+      "385"
+    ],
+    [
+      "clip_002",
+      "1",
+      "386"
+    ],
+    [
+      "clip_002",
+      "1",
+      "387"
+    ],
+    [
+      "clip_002",
+      "1",
+      "404"
+    ],
+    [
+      "clip_002",
+      "1",
+      "405"
+    ],
+    [
+      "clip_002",
+      "1",
+      "406"
+    ],
+    [
+      "clip_002",
+      "1",
+      "411"
+    ],
+    [
+      "clip_012",
+      "1",
+      "228"
+    ],
+    [
+      "clip_012",
+      "1",
+      "229"
+    ],
+    [
+      "clip_012",
+      "1",
+      "230"
+    ],
+    [
+      "clip_012",
+      "1",
+      "231"
+    ],
+    [
+      "clip_012",
+      "1",
+      "232"
+    ],
+    [
+      "clip_012",
+      "3",
+      "778"
+    ],
+    [
+      "clip_024",
+      "7",
+      "362"
+    ],
+    [
+      "clip_024",
+      "7",
+      "363"
+    ],
+    [
+      "clip_024",
+      "7",
+      "364"
+    ],
+    [
+      "clip_024",
+      "7",
+      "365"
+    ],
+    [
+      "clip_024",
+      "7",
+      "367"
+    ],
+    [
+      "clip_032",
+      "3",
+      "405"
+    ],
+    [
+      "clip_045",
+      "3",
+      "305"
+    ],
+    [
+      "clip_045",
+      "3",
+      "315"
+    ],
+    [
+      "clip_047",
+      "2",
+      "844"
+    ]
+  ],
+  "recovered_reference_kind": {
+    "strong": 12,
+    "absent": 22,
+    "weak": 56
+  },
+  "recovered_worst_reference": [
+    [
+      "clip_002",
+      "1",
+      "424",
+      175.67493118436514
+    ],
+    [
+      "clip_024",
+      "7",
+      "366",
+      140.09939663069343
+    ],
+    [
+      "clip_045",
+      "3",
+      "311",
+      128.32123654888719
+    ],
+    [
+      "clip_024",
+      "1",
+      "229",
+      127.18938397293756
+    ],
+    [
+      "clip_012",
+      "1",
+      "233",
+      87.03781936731986
+    ]
+  ],
+  "recovered_torso_residual": {
+    "cam0": {
+      "n": 87,
+      "gt_40": 1,
+      "min": 1.109772070440165,
+      "median": 3.7880906701718224,
+      "max": 52.43244654697327,
+      "argmax": [
+        "clip_047",
+        "1",
+        "831"
+      ]
+    },
+    "cam1": {
+      "n": 88,
+      "gt_40": 1,
+      "min": 1.3420475238958514,
+      "median": 4.2471461303762155,
+      "max": 41.97272481563202,
+      "argmax": [
+        "clip_024",
+        "1",
+        "229"
+      ]
+    },
+    "cam2": {
+      "n": 89,
+      "gt_40": 6,
+      "min": 1.567483761978512,
+      "median": 11.126540260078528,
+      "max": 44.865314857671414,
+      "argmax": [
+        "clip_012",
+        "3",
+        "824"
+      ]
+    },
+    "cam3": {
+      "n": 80,
+      "gt_40": 41,
+      "min": 2.461789515889377,
+      "median": 40.06912812277626,
+      "max": 64.49900085483935,
+      "argmax": [
+        "clip_024",
+        "7",
+        "362"
+      ]
+    }
+  },
+  "recovered_root": {
+    "unique_edges": 107,
+    "prev_next_values": 156,
+    "worst_edges": [
+      [
+        [
+          "clip_024",
+          7,
+          289,
+          290
+        ],
+        0.05990137207591967
+      ],
+      [
+        [
+          "clip_024",
+          7,
+          288,
+          289
+        ],
+        0.05946027454482426
+      ],
+      [
+        [
+          "clip_024",
+          7,
+          287,
+          288
+        ],
+        0.05884408272362355
+      ],
+      [
+        [
+          "clip_024",
+          7,
+          286,
+          287
+        ],
+        0.05773365884347621
+      ],
+      [
+        [
+          "clip_024",
+          7,
+          348,
+          349
+        ],
+        0.03548779192283013
+      ],
+      [
+        [
+          "clip_024",
+          7,
+          349,
+          350
+        ],
+        0.03543011434927801
+      ]
+    ]
+  },
+  "score_inputs_sha256": {
+    "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3277-issue-3308-e015/outputs/e015/validation.D08gk3/report.json": "2d55b2a12cab15cf8666dc87f005658669438e6e033fedb001d3c63016912c84",
+    "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3277-issue-3308-e015/../parent-3277-issue-3308-e011/outputs/e011/validation.iick6Y/report.json": "455645127c3ff7cd7003ec2ba1b88fca64d66cff6ebb0dc8b3d2e420dae61484"
+  }
+}

@@ -3,8 +3,10 @@ from __future__ import annotations
 import builtins
 import io
 import json
+import sys
 from argparse import Namespace
-from dataclasses import replace
+from dataclasses import asdict, replace
+from importlib import import_module
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from runpy import run_path
@@ -16,13 +18,19 @@ import pytest
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.ingest.v4_reader import V4Release
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import infer_baseline
+from src.tennis_scene.analytics.point_outcome.sequence.connections import (
+    RelaxedConstraint,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     ReferenceAttempt,
     ReferencePoint,
     References,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.joint import build_graph
+from src.tennis_scene.analytics.point_outcome.sequence.joint import (
+    DiagnosticArc,
+    build_graph,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
     evaluate_joint,
     score_candidates,
@@ -46,7 +54,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.utils.paths import PROJECT_ROOT
-from src.utils.tennis_match import InitialCondition, MatchSetup
+from src.utils.tennis_match import InitialCondition, MatchSetup, PointWon, transition
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
 
@@ -627,3 +635,79 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     assert "test" not in first["groups"]
     assert "whole_score_path_included" not in first
     assert [row["clip_id"] for row in first["rows"]] == [train.clip_id, val.clip_id]
+
+
+@pytest.mark.parametrize(
+    "constraint", ["service_order", "end_changes", "game_boundary"]
+)
+def test_diagnostic_connects_legal_moves_across_only_the_selected_field(
+    constraint: RelaxedConstraint,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = _clip(0, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    gap = _clip(1, (), {0: ORIGIN})
+    last = _clip(2, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    match = _match(first, gap, last)
+    evidence = PlayerEvidence({}, {}, {})
+    graph = build_graph(match, evidence, relaxed_constraint=constraint)
+    support = reachability(graph.lattice, rules_only=True)
+    first_layer, last_layer = support.connected[0], support.connected[2]
+    following = next(
+        arc
+        for arc in first_layer
+        if isinstance(arc, DiagnosticArc)
+        and graph.score_edge(arc).after.match.count == ScoreCount(points=(0, 1))
+    )
+    point = graph.score_edge(following)
+    actual = point.after.match
+    assert following.before in graph.lattice.initial
+    assert point.before.match.count == ScoreCount()
+
+    found = []
+    for arc in last_layer:
+        if arc.before != following.after or not isinstance(arc, DiagnosticArc):
+            continue
+        move = graph.score_edge(arc)
+        before = move.before.match
+        assert (
+            move.after.match
+            in transition(match.setup, before, PointWon(move.winner)).states
+        )
+        if constraint == "game_boundary":
+            assert (
+                replace(before, position=replace(before.position, count=actual.count))
+                == actual
+            )
+            if before.count.points == (3, 2) and move.game_ended:
+                found.append(arc)
+        elif constraint == "service_order":
+            assert (
+                replace(
+                    before,
+                    position=replace(
+                        before.position, first_server=actual.position.first_server
+                    ),
+                    first_players=actual.first_players,
+                )
+                == actual
+            )
+            if move.server == "B":
+                found.append(arc)
+        else:
+            assert replace(before, team_a_end=actual.team_a_end) == actual
+            if before.team_a_end == -1:
+                found.append(arc)
+    assert found
+    assert graph.relaxed_constraint == constraint
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    report = import_module("knowledge.runs.run-i3390-match-sequence-ablation.report")
+    joins = report.diagnostic_connections(graph, support, match, {last.clip_id})
+    assert any(
+        row["constraint"] == constraint
+        and row["previous_move_after"] == asdict(point.after)
+        and row["next_move_before"] == asdict(graph.score_edge(candidate).before)
+        for row in joins
+        for candidate in found
+    )
+    with pytest.raises(ValueError, match="diagnostic scoring"):
+        score_candidates(graph, support.connected, 2, 20)

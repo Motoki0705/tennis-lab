@@ -53,7 +53,10 @@ from src.tennis_scene.configuration.dataset import (
     GenerateDatasetRuntimeConfig,
     _generate_dataset_runtime,
 )
-from src.tennis_scene.motion_alignment.configuration import PLACEMENT_SCHEMA
+from src.tennis_scene.motion_alignment.configuration import (
+    GVHMR_PLACEMENT_FIELDS,
+    PLACEMENT_SCHEMA,
+)
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionConfig
 from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsConfig
@@ -656,7 +659,14 @@ class PipelineRuntimeConfig:
             if not math.isfinite(error) or error <= 0:
                 raise SemanticConfigurationError("Reprojection thresholds must be finite and positive")
         joint_confidence = float(cast(float, player["joint_confidence"]))
-        placement = TemporalPlacementConfig(**cast(dict[str, Any], dict(_mapping(player["placement"], name="player_reconstruction.placement"))))
+        placement_values = dict(_mapping(player["placement"], name="player_reconstruction.placement"))
+        placement = TemporalPlacementConfig(**cast(dict[str, Any], placement_values))
+        gvhmr_fields = placement_values.keys() & GVHMR_PLACEMENT_FIELDS.keys()
+        if recipe == FASTHMR_RECIPE and gvhmr_fields:
+            fields = ", ".join(sorted(gvhmr_fields))
+            raise SemanticConfigurationError(
+                f"recipe=fasthmr does not support GVHMR placement settings {fields}"
+            )
         _unit_interval(joint_confidence, name="joint_confidence")
         _positive(cast(int, ball["min_frames"]), name="ball_min_frames")
         enabled = {key: cast(bool, _mapping(value[key], name=key)["enabled"]) for key in OPTIONAL_FEATURES}

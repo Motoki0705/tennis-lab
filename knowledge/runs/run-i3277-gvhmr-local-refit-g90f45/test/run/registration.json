@@ -1,0 +1,32 @@
+{
+  "experiment_id": "E014-G90F45",
+  "commit": "dded860a3caec44aceab5609a3c1347e408f3de3",
+  "state_sha256": "99d37c7671f6867e778128adb53b1d96fdd3693c431c5cb417783f07cefc82ea",
+  "placement_overrides": {
+    "exclude_single_outlier_view": true,
+    "outlier_view_heading_window_frames": 8,
+    "outlier_view_heading_max_deg": 45,
+    "gvhmr_boundary_hold": "fixed_endpoint",
+    "gvhmr_flip_refit_seed_deg": 90,
+    "gvhmr_flip_refit_grow_deg": 90,
+    "gvhmr_flip_refit_max_deg": 45,
+    "gvhmr_flip_refit_sigma_deg": 10
+  },
+  "evaluation_command": [
+    "-m",
+    "src.tennis_scene.evaluation.body_placement",
+    "score",
+    "--split",
+    "test",
+    "--benchmark",
+    "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6",
+    "--reference",
+    "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-final-test-evaluation/final-test/reference",
+    "--baseline",
+    "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-final-test-evaluation/final-test/baseline",
+    "--candidate",
+    "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-final-test-evaluation/final-test/candidate",
+    "--output",
+    "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-final-test-evaluation/final-test/report.json"
+  ]
+}
