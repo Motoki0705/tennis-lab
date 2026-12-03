@@ -28,6 +28,8 @@ C14 の無介入照合では球 NPY 345件、V3 列69本、比較 JSON・打者�
 
 開発の先頭照合は、B 対照3条件の一致後、B1 5 px・seed 42 の C5 セルで停止した。C17 がその前に保存した E 対照3条件分だけ、根拠の `event_stream_ids` の採番値が348ずれていた。照合器を修正して、IDが指すクリップと種類、来歴、イベント列の内容を比較した。停止時に保存された4条件を読み取り専用で照合し、残る7条件を実行した。11条件・22境界が一致した。 [停止時の検証記録](https://github.com/Motoki0705/tennis-lab/issues/3402#issuecomment-7375129864) · [再照合の検証記録](https://github.com/Motoki0705/tennis-lab/issues/3402#issuecomment-7375627969)
 
+正式レビューで、除外行の所属単位とイベントが属するポイントも名前で比較するように直した。測定後に保存済みの11条件・22境界を読み直し、全件一致した。 [再照合の記録](review-overlap.json)
+
 ## 開発の再生と集計
 
 ローカルジョブ `20261203T104136Z_311c3ec2722d_c22-development` が残る79条件を両境界で保存した。開発90条件の保存JSONのSHA-256が予算台帳と一致し、DB上のスコープは180件だった。無介入照合から開発再生までの累積壁時計は3,200.920秒。開発終了時の台帳上の専用DBは1,377,635,686 B、直後の読み取り時点では1,377,643,878 Bだった。取得できたCPU時間の単純合計は処理プロセス2,011.164秒、PostgreSQL 764.041秒。初回照合の一部と停止条件のCPU計時は欠けている。
@@ -58,6 +60,8 @@ C14 の無介入照合では球 NPY 345件、V3 列69本、比較 JSON・打者�
 
 B4のtestではB対照の勝者4点を全seedで保持し、採点できた勝者は5〜6点に増えた。E2は全69本で各seedに123・188件を加え、支持された追加は0件だった。E4ではtestのE対照で確定した勝者4点が両水準で0点になった。観測境界のtestで、勝者は各条件0〜6点、得点後スコアは0〜1点が採点可能だった。採点できた値で誤確定は0件。分母0の率は未定義で、同じ点を繰り返すseedは独立標本に数えていない。観測境界のE対照で保留行を含むtest 8点のうち、勝者と終了原因が1点で正しく確定した。 [条件別結果](condition-results.csv) · [誤確定と採点数](point-scores.csv) · [保留点](held-contact-points.csv)
 
+B対照で勝者が確定した点は開発58本で31点、test 11本で4点だった。この分母では、介入で1点の確定を失うと勝者coverageが開発で3.23ポイント、testで25ポイント下がる。testでのB4の通過と、test全体の判定は、この刻み幅と採点可能な点数を踏まえて読む。
+
 ## 記録の読み方
 
 - 開発・testの判定表では各セルを `判定:値:支持数` で表す。Pは通過、Fは未達、Uは適用対象がある判定不能、Nは適用対象なしの判定不能。閾値・単位・分母条件を凍結ファイルで指定した。 [開発の観測境界](development-criteria-observed.csv) · [開発の既知境界](development-criteria-oracle_clip.csv) · [test](test-criteria.csv) · [基準](freeze.json)
@@ -82,3 +86,22 @@ B4のtestではB対照の勝者4点を全seedで保持し、採点できた勝�
 測定用の実装HEADは `da937cc20b75e78908aa860cb223ce66c49b1230`。先頭の保存4条件は `efe8096dcbee01b67d170c03a6b2fa733ff278f2`、残りの開発条件は `870a5870ccc92d5c9e90fbbe6faaf59b14be9c15` で再生した。PostgreSQL 17.12と移行版0008を使い、SQLAlchemy・psycopg・Alembicは固定版を共有venv外から読み込んだ。 [実装PR](https://github.com/Motoki0705/tennis-lab/pull/3427) · [入力と依存の固定](freeze.json)
 
 確認再生と採点は、測定用実装のcheckoutから、凍結commitに保存したrunの `repro.sh confirmation` と `repro.sh score-confirmation` をその順で呼び出した。環境変数 `C22_CODE_HEAD` と `C22_REPRO_COMMIT` に上記の実装・凍結commitを設定し、`DATA_ROOT`、`C22_OUTPUT`、専用DBの接続設定を渡す。`C22_OUTPUT` の `development`・`development-assessment`・`confirmation`・`confirmation-assessment` に全セルと対応単位・採用根拠の出力がある。Gitでは集計表と、ローカル出力を照合するハッシュを保存した。掲載した図表は測定済み出力から `publish_results.py` で生成できる。
+
+
+## レビューで見つかった実装の誤りの訂正による再集計（事前登録からの逸脱）
+
+この節と `review-*` の成果物は正式レビュー後の監査。凍結ファイル、登録時の判定表とtestの1回の採点を原本として保存した。監査では、再生済みの条件を読み取って照合・再集計した。
+
+- **C17の根拠**　除外単位は公開クリップIDとポイントキー等に、streamは来歴と内容の指紋に解決した。指紋には保存イベントが属するポイントも含めた。別々のDBで採番だけが異なる場合の一致と、除外先またはイベントの所属ポイントが変わる場合の不一致をテストした。未解決の参照は照合を失敗させる。測定後の読み取り専用照合では、開発と重なる11条件・22境界が一致した。 [保存済み条件のハッシュ](review-overlap.json)
+- **ゲーム率**　ゲームが完結したsplitは根拠点で決める。同じsplit内でペア帰属が不明なゲームは、候補と `game_subject_unknown` に残す。開発合算・train・val各180スコープとtest 96スコープで、サービスゲーム率とリターンゲーム率のC5セルを再集計した。セル、分母、候補数、保留理由、基準別のP/F/U/Nの差分は0件だった。 [セルと判定の差分](review-game-rates.json)
+- **目視打者**　固定参照のval 60打球とtest 51打球のうち、V6のトラックを一意に対応できた110打球（val 60、test 50）を採点した。testの `video_000/clip_056/e009` はトラックの対応を一意に決められなかった。Bは同種の±2フレームの一対一対応、Eは編集台帳の元の仮説を使い、トラックIDと配列位置の両方で採点した。対照と各条件の照合不能・打者保留・正答・誤りを372行に記録した。観測境界のseed 42では、B・E対照のvalはそれぞれ52/60・58/60打球で正答し、testは46/50・49/50打球で正答した。この4集計の残りは打球の対応が得られなかった。testの目視打者は登録した1回の採点の後に欠落を補った記述項目で、水準選択と判定には使っていない。 [条件別の打者採点](review-hitter-results.csv) · [固定参照と除外](review-hitter-evidence.json)
+- **採点ラベルの分離**　事前登録で測定前に求めていたハッシュ照合を測定後に行った。合成クリップでは実際の注釈とClip Studioのスコアを読ませ、粗分類・時刻・観測を固定したまま詳細ラベルと採点値を変更した。粗分類の読込を一時的に `serve_underhand` で選別すると推定ハッシュの比較でテストが失敗し、変更を戻すと通過した。固定V6のE対照seed 42でも実際の読込境界でラベルを入れ替え、開発58本の接触列と両境界の点推定のハッシュが一致した。元ラベル側の接触列と点推定への入力ハッシュを保存済みの実測出力にも照合した。 [固定入力でのハッシュと交換件数](review-label-boundary.json)
+
+| 監査 | コマンドの入口 | ローカルジョブID |
+| --- | --- | --- |
+| C17の再照合 | [recheck_overlap.py](recheck_overlap.py) | 直接実行 |
+| ゲーム率 | [reaggregate_game_rates.py](reaggregate_game_rates.py) | `20261203T134654Z_faf77189ac74_c22-review-game-rates` |
+| 目視打者 | [review_hitters.py](review_hitters.py) | `20261203T135420Z_781747ac178f_c22-review-hitters` |
+| ラベル交換 | [review_label_boundary.py](review_label_boundary.py) | `20261203T135419Z_8f0d98f0379c_c22-review-label-boundary` |
+
+コードは各JSONに記した実装HEADを使う。実装のcheckoutとC17の `pilot.py` があるrunを `PYTHONPATH` に加え、記録側の各スクリプトに `--work` で保存済み出力を渡す。`--output` は目視打者だけディレクトリ、他は監査JSONのパス。DB接続は `C22_REFERENCE_DATABASE_URL`、`C22_DEVELOPMENT_DATABASE_URL`、`C22_CONFIRMATION_DATABASE_URL` で指定する。C17の照合には `C22_C17_ARCHIVE` と `C22_C17_DATABASE_URL`、固定入力の照合には `DATA_ROOT` が必要。監査はCPUで実行した。

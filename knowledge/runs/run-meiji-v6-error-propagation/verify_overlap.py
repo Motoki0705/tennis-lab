@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -13,10 +13,6 @@ from audit_persisted import reference_points, score_points, stored_points
 from pilot import RUN as PILOT
 from pilot import Condition
 from sqlalchemy import Connection, Engine
-from src.tennis_scene.analytics.comparison.stream_evidence import (
-    read_stream_fingerprints,
-    resolve_stream_evidence,
-)
 from verify_b_results import (
     SECTIONS,
     canonical,
@@ -26,17 +22,40 @@ from verify_b_results import (
 )
 
 from src.tennis_scene.analytics.comparison.report import compare_cells
+from src.tennis_scene.analytics.comparison.stream_evidence import (
+    EvidenceReference,
+    ExcludedUnitReferences,
+    read_excluded_unit_references,
+    read_stream_fingerprints,
+    resolve_stream_evidence,
+)
 from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.point_outcome.auto_point import BOUNDARY_KINDS
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+
+
+@dataclass
+class ScopeReferences:
+    streams: dict[int, EvidenceReference] = field(default_factory=dict)
+    excluded_units: ExcludedUnitReferences = field(default_factory=dict)
+
+    def extend(self, other: ScopeReferences) -> None:
+        if self.streams.keys() & other.streams.keys():
+            raise ValueError("Comparison scopes share a database stream ID")
+        self.streams.update(other.streams)
+        for unit, incoming in other.excluded_units.items():
+            refs = self.excluded_units.setdefault(unit, {})
+            if refs.keys() & incoming.keys():
+                raise ValueError(f"Comparison scopes share a database {unit} ID")
+            refs.update(incoming)
 
 
 def _scope_references(
     connection: Connection,
     case_label: str,
     document: dict[str, Any],
-) -> dict[int, tuple[str, ...]]:
-    references = {}
+) -> ScopeReferences:
+    references = ScopeReferences()
     for boundary in BOUNDARY_KINDS:
         context = document["contexts"][boundary]
         scope = (
@@ -68,16 +87,29 @@ def _scope_references(
             len(fingerprints) != len(document["diagnostic_by_clip"])
             or {value[0] for value in fingerprints.values()}
             != document["diagnostic_by_clip"].keys()
-            or references.keys() & fingerprints.keys()
         ):
             raise ValueError(
                 f"Stream evidence inventory mismatch: {case_label} {boundary}"
             )
-        references.update(
-            {
-                stream_id: (case_label, boundary, *value)
-                for stream_id, value in fingerprints.items()
-            }
+        excluded = read_excluded_unit_references(
+            connection,
+            match_context_id=context["match_context_id"],
+            owner_team_id=scope["owner_team_id"],
+        )
+        references.extend(
+            ScopeReferences(
+                {
+                    key: (case_label, boundary, *value)
+                    for key, value in fingerprints.items()
+                },
+                {
+                    unit: {
+                        key: (case_label, boundary, *value)
+                        for key, value in units.items()
+                    }
+                    for unit, units in excluded.items()
+                },
+            )
         )
     return references
 
@@ -153,16 +185,23 @@ class OverlapCheck:
             old_references = _scope_references(archive_connection, case.label, archived)
             new_references = _scope_references(connection, case.label, document)
             if case.label != "B-control-0-s42":
-                old_references.update(
+                old_references.extend(
                     _scope_references(
                         archive_connection, "B-control-0-s42", self.archive_control
                     )
                 )
-                new_references.update(
+                new_references.extend(
                     _scope_references(connection, "B-control-0-s42", control)
                 )
-            if set(old_references.values()) != set(new_references.values()):
-                raise ValueError(f"C17 B stream content differs: {case.label}")
+            archived_streams = set(old_references.streams.values())
+            current_streams = set(new_references.streams.values())
+            if archived_streams != current_streams:
+                old = sorted(archived_streams - current_streams)
+                new = sorted(current_streams - archived_streams)
+                raise ValueError(
+                    f"C17 B stream content differs: {case.label} "
+                    f"archived {len(old)} {old[:3]}; current {len(new)} {new[:3]}"
+                )
 
             signatures = {}
             for field in SECTIONS:
@@ -174,9 +213,15 @@ class OverlapCheck:
                     raise ValueError(
                         f"C17 B canonical archive differs: {case.label} {field}"
                     )
-                old_value = resolve_stream_evidence(raw_reference, old_references)
+                old_value = resolve_stream_evidence(
+                    archived[field],
+                    old_references.streams,
+                    old_references.excluded_units,
+                )
                 new_value = resolve_stream_evidence(
-                    normalize(comparable[field]), new_references
+                    comparable[field],
+                    new_references.streams,
+                    new_references.excluded_units,
                 )
                 if old_value != new_value:
                     where = ".".join(first_difference(old_value, new_value))
@@ -211,7 +256,7 @@ class OverlapCheck:
         return {
             "canonical_sha256": signatures,
             "stream_evidence_sha256": sha256(
-                canonical(sorted(new_references.values())).encode()
+                canonical(sorted(new_references.streams.values())).encode()
             ).hexdigest(),
             "archived_sha256": self.archived[filename],
             "scores": boundary_scores,
