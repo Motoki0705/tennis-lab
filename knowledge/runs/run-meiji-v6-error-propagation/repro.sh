@@ -6,10 +6,10 @@ run_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 pilot=knowledge/runs/run-meiji-v6-error-propagation-pilot
 export PYTHONPATH="$PWD:$PWD/$pilot${PYTHONPATH:+:$PYTHONPATH}"
 export CUDA_VISIBLE_DEVICES='' PYTHONHASHSEED=0 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-phase=${1:?choose plan, overlap or development}
+phase=${1:?choose plan, overlap, overlap-resume or development}
 case "$phase" in
   plan) exec .venv/bin/python -B "$run_dir/replay.py" plan ;;
-  overlap|development) ;;
+  overlap|overlap-resume|development) ;;
   *) printf 'Unknown replay phase %s\n' "$phase" >&2; exit 2 ;;
 esac
 : "${C22_OUTPUT:?}" "${C22_CODE_HEAD:?}" "${C22_REPRO_COMMIT:?}" "${DATA_ROOT:?}"
@@ -22,9 +22,11 @@ export PGDATABASE=c22_development DATABASE_URL="$C22_DATABASE_PREFIX/c22_develop
 psql_c22() {
   docker exec -i "$PG_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 -U "$PGUSER" -d "$PGDATABASE" "$@"
 }
-if [[ "$phase" == overlap ]]; then
-  : "${C22_C17_ARCHIVE:?}"
+if [[ "$phase" == overlap || "$phase" == overlap-resume ]]; then
+  : "${C22_C17_ARCHIVE:?}" "${C22_C17_DATABASE_URL:?}"
   export C22_REFERENCE_DATABASE_URL="$C22_DATABASE_PREFIX/c22_control"
+fi
+if [[ "$phase" == overlap ]]; then
   docker exec "$PG_CONTAINER" createdb -U "$PGUSER" --template=template0 "$PGDATABASE"
   .venv/bin/python -B -m src.tennis_scene.analytics db upgrade
   OWNER=$(psql_c22 <<'SQL'
@@ -40,7 +42,7 @@ else
 fi
 export OWNER
 [[ "$OWNER" =~ ^[1-9][0-9]*$ ]]
-remaining_seconds=$(.venv/bin/python -B - "$C22_OUTPUT" <<'PY'
+remaining_seconds=$(.venv/bin/python -B - "$C22_OUTPUT" "$phase" "$run_dir/overlap-recovery.json" <<'PY'
 import json
 import math
 import os
@@ -55,7 +57,11 @@ if ledger.exists():
 else:
     prior = json.loads((path / "c14-control/receipt.json").read_bytes())
 startup = (time.monotonic_ns() - int(os.environ["C22_STARTED_NS"])) / 1e9
-print(math.floor(10800 - prior["cumulative_wall_seconds"] - startup))
+elapsed = prior["cumulative_wall_seconds"]
+if sys.argv[2] == "overlap-resume":
+    recovery = json.loads(Path(sys.argv[3]).read_bytes())
+    elapsed = max(elapsed, recovery["prior_wall_seconds"])
+print(math.floor(10800 - elapsed - startup))
 PY
 )
 (( remaining_seconds > 0 ))

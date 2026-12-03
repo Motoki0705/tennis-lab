@@ -28,9 +28,7 @@ from pilot import (
     _case_clips,
     _event_accuracy,
 )
-from plan import RUN, describe_plan, read_plan
-from verify_overlap import OverlapCheck
-
+from plan import RUN, Plan, describe_plan, read_plan
 from src.tennis_scene.analytics.comparison.contact_alignment import (
     AlignedContact,
     align_contact_hypotheses,
@@ -42,6 +40,8 @@ from src.tennis_scene.analytics.comparison.contact_edits import (
     select_contact_deletions,
     shift_contacts,
 )
+from verify_overlap import OverlapCheck
+
 from src.tennis_scene.analytics.comparison.inputs import FrozenRelease
 from src.tennis_scene.analytics.comparison.report import index_cells
 from src.tennis_scene.analytics.db.connection import analytics_engine
@@ -307,6 +307,7 @@ def read_approval(work: Path, plan) -> tuple[dict[str, Any], dict[str, Any]]:
     }
     if (
         sha256(pilot_raw).hexdigest() != c14["b_reference_sha256"]
+        or legacy["source"]["execution_head"] != c14["execution_head"]
         or len(legacy["archive"]["raw_results_sha256"]) != 19
         or c14["reference_sha256"] != pins
         or (c14["ball_npy_matches"], c14["rule_stream_matches"], c14["scopes"])
@@ -339,9 +340,75 @@ def check_execution() -> dict[str, Any]:
     return {"execution_head": code_head, "repro_commit": commit}
 
 
+def read_overlap_recovery(
+    work: Path,
+    output: Path,
+    plan: Plan,
+    execution: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    recovery = json.loads((RUN / "overlap-recovery.json").read_bytes())
+    diagnosis_raw = (work / "b-reference/overlap-stop-analysis.json").read_bytes()
+    diagnosis = json.loads(diagnosis_raw)
+    pins = recovery["saved_result_sha256"]
+    prefix = tuple(case.label for case in plan.overlap[: len(pins)])
+    old_execution = {
+        key: value for key, value in execution.items() if key != "c14_execution_head"
+    }
+    old_execution.update(
+        execution_head=execution["c14_execution_head"],
+        repro_commit=recovery["prior_repro_commit"],
+    )
+    if (
+        len(prefix) != 4
+        or set(prefix) != pins.keys()
+        or set(prefix) != {path.stem for path in output.glob("*.json")}
+        or recovery["condition"] != f"development/{prefix[-1]}"
+        or recovery["failed_exit_code"] != 1
+        or sha256(diagnosis_raw).hexdigest() != recovery["diagnosis_sha256"]
+        or sha256((work / "budget.jsonl").read_bytes()).hexdigest()
+        != recovery["budget_sha256"]
+        or diagnosis["c22_execution"] != old_execution
+        or diagnosis["c22_record_sha256"] != pins[prefix[-1]]
+        or diagnosis["remaining_differences_after_stream_resolution"]
+        or diagnosis["legacy_scores_equal"] is not True
+        or diagnosis["cumulative_wall_seconds_before_diagnosis"]
+        != recovery["stopped_wall_seconds"]
+        or recovery["prior_wall_seconds"]
+        < recovery["stopped_wall_seconds"] + diagnosis["diagnosis_wall_seconds"]
+    ):
+        raise ValueError(
+            "The stopped overlap differs from its authorized recovery evidence"
+        )
+
+    documents = {}
+    for case in plan.overlap[: len(prefix)]:
+        raw = (output / f"{case.label}.json").read_bytes()
+        document = json.loads(raw)
+        if (
+            sha256(raw).hexdigest() != pins[case.label]
+            or document["execution"] != old_execution
+            or document["scope"] != "development"
+            or document["condition"] != asdict(case)
+            or document["condition_sha256"]
+            != digest_json(
+                {
+                    "condition": document["condition"],
+                    **old_execution,
+                    **document["fixed_inputs"],
+                    "scope": "development",
+                }
+            )
+        ):
+            raise ValueError(f"The saved overlap result differs: {case.label}")
+        documents[case.label] = document
+    return recovery, documents
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("plan", "overlap", "development"))
+    parser.add_argument(
+        "phase", choices=("plan", "overlap", "overlap-resume", "development")
+    )
     args = parser.parse_args()
     plan = read_plan()
     if args.phase == "plan":
@@ -351,11 +418,28 @@ def main() -> None:
     execution = check_execution()
     work = Path(os.environ["C22_OUTPUT"])
     c14, legacy = read_approval(work, plan)
-    if c14["execution_head"] != execution["execution_head"]:
+    changed_code = check_output(
+        [
+            "git",
+            "diff",
+            "--name-status",
+            c14["execution_head"],
+            execution["execution_head"],
+            "--",
+            "src",
+            "uv.lock",
+        ],
+        text=True,
+    ).splitlines()
+    if changed_code not in (
+        [],
+        ["A\tsrc/tennis_scene/analytics/comparison/stream_evidence.py"],
+    ):
         raise ValueError(
             "The development code HEAD differs from the verified replay adapters"
         )
     execution.update(
+        c14_execution_head=c14["execution_head"],
         conditions_sha256=plan.sha256,
         prereg_commit=c14["prereg_commit"],
         prereg_sha256=c14["prereg_sha256"],
@@ -367,12 +451,19 @@ def main() -> None:
     output = work / "development"
     output.mkdir(exist_ok=True)
     gate_path = work / "c17-overlap.json"
-    if args.phase == "overlap":
-        if gate_path.exists() or any(output.glob("*.json")):
+    recovery, saved_documents = None, {}
+    if args.phase in ("overlap", "overlap-resume"):
+        if gate_path.exists() or (
+            args.phase == "overlap" and any(output.glob("*.json"))
+        ):
             raise ValueError(
                 "The 11 overlap conditions require an empty development scope"
             )
-        cases = plan.overlap
+        if args.phase == "overlap-resume":
+            recovery, saved_documents = read_overlap_recovery(
+                work, output, plan, execution
+            )
+        cases = plan.overlap[len(saved_documents) :]
         gate = OverlapCheck(work / "c14-control", plan.settings, legacy)
     else:
         proof = json.loads(gate_path.read_bytes())
@@ -464,10 +555,43 @@ def main() -> None:
 
     engine = analytics_engine()
     owner = int(os.environ["OWNER"])
-    budget = Budget(engine, work, plan, c14)
+    budget = Budget(engine, work, plan, c14, recovery=recovery)
     overlap_results = {}
-    control_index = None
+    control_document = None
     try:
+        if recovery is not None:
+            if gate is None:
+                raise ValueError("Saved conditions require C17 parity before recovery")
+            control_document = saved_documents["B-control-0-s42"]
+            for case in plan.overlap[: len(saved_documents)]:
+                key = f"development/{case.label}"
+                result_sha256 = recovery["saved_result_sha256"][case.label]
+                original_receipt = budget.completed.get(key)
+                if key != recovery["condition"] and (
+                    original_receipt is None
+                    or original_receipt["result_sha256"] != result_sha256
+                ):
+                    raise ValueError(f"The saved budget receipt differs: {case.label}")
+                overlap_results[case.label] = dict(
+                    gate.verify(
+                        case, saved_documents[case.label], control_document, engine
+                    ),
+                    result_sha256=result_sha256,
+                    rechecked_from_saved=True,
+                )
+                print(f"{case.label} passed C17 parity from stored data", flush=True)
+            recovered_label = recovery["condition"].split("/", 1)[1]
+            budget.finish_case(
+                budget.records[-1], overlap_results[recovered_label]["result_sha256"]
+            )
+            write_json_atomic(
+                work / "c17-overlap-rechecked.json",
+                {
+                    "execution": execution,
+                    "conditions": overlap_results,
+                    "recovered_from_job": recovery["failed_job_id"],
+                },
+            )
         for case in cases:
             key = f"development/{case.label}"
             path = output / f"{case.label}.json"
@@ -559,11 +683,11 @@ def main() -> None:
             result_sha256 = sha256(path.read_bytes()).hexdigest()
             if gate is not None:
                 if case.axis == "B-control" and case.seed == 42:
-                    control_index = indexes
-                if control_index is None:
+                    control_document = document
+                if control_document is None:
                     raise ValueError("C17 parity requires the seed-42 B control first")
                 overlap_results[case.label] = dict(
-                    gate.verify(case, document, control_index, engine),
+                    gate.verify(case, document, control_document, engine),
                     result_sha256=result_sha256,
                 )
             budget.finish_case(started, result_sha256)
@@ -582,6 +706,8 @@ def main() -> None:
                 flush=True,
             )
     finally:
+        if gate is not None:
+            gate.close()
         engine.dispose()
 
 

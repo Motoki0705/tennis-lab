@@ -12,7 +12,11 @@ from typing import Any
 from audit_persisted import reference_points, score_points, stored_points
 from pilot import RUN as PILOT
 from pilot import Condition
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine
+from src.tennis_scene.analytics.comparison.stream_evidence import (
+    read_stream_fingerprints,
+    resolve_stream_evidence,
+)
 from verify_b_results import (
     SECTIONS,
     canonical,
@@ -25,6 +29,57 @@ from src.tennis_scene.analytics.comparison.report import compare_cells
 from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.point_outcome.auto_point import BOUNDARY_KINDS
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+
+
+def _scope_references(
+    connection: Connection,
+    case_label: str,
+    document: dict[str, Any],
+) -> dict[int, tuple[str, ...]]:
+    references = {}
+    for boundary in BOUNDARY_KINDS:
+        context = document["contexts"][boundary]
+        scope = (
+            connection.exec_driver_sql(
+                """
+            SELECT m.owner_team_id, r.id AS ingest_run_id,
+                   r.summary_json->>'condition_sha256' AS condition_sha256,
+                   r.summary_json#>>'{point_inference,boundaries}' AS boundaries
+            FROM match_contexts m JOIN ingest_runs r ON r.id = m.ingest_run_id
+            WHERE m.id = %s
+            """,
+                (context["match_context_id"],),
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if scope is None or (
+            scope["ingest_run_id"],
+            scope["condition_sha256"],
+            scope["boundaries"],
+        ) != (context["ingest_run_id"], document["condition_sha256"], boundary):
+            raise ValueError(f"Stream evidence scope mismatch: {case_label} {boundary}")
+        fingerprints = read_stream_fingerprints(
+            connection,
+            match_context_id=context["match_context_id"],
+            owner_team_id=scope["owner_team_id"],
+        )
+        if (
+            len(fingerprints) != len(document["diagnostic_by_clip"])
+            or {value[0] for value in fingerprints.values()}
+            != document["diagnostic_by_clip"].keys()
+            or references.keys() & fingerprints.keys()
+        ):
+            raise ValueError(
+                f"Stream evidence inventory mismatch: {case_label} {boundary}"
+            )
+        references.update(
+            {
+                stream_id: (case_label, boundary, *value)
+                for stream_id, value in fingerprints.items()
+            }
+        )
+    return references
 
 
 class OverlapCheck:
@@ -54,6 +109,17 @@ class OverlapCheck:
         self.sections = json.loads((PILOT / "b-invariance.json").read_bytes())
         self.scores = score_by_case(PILOT / "misconfirmation.csv")
         self.archive_dir = Path(os.environ["C22_C17_ARCHIVE"])
+        self.archive_engine = analytics_engine(os.environ["C22_C17_DATABASE_URL"])
+        self.archive_control = self._read_archive("B-control-0-s42.json")
+
+    def close(self) -> None:
+        self.archive_engine.dispose()
+
+    def _read_archive(self, filename: str) -> dict[str, Any]:
+        raw = (self.archive_dir / filename).read_bytes()
+        if sha256(raw).hexdigest() != self.archived[filename]:
+            raise ValueError(f"C17 archive changed after its start check: {filename}")
+        return json.loads(raw)
 
     def verify(
         self,
@@ -63,35 +129,63 @@ class OverlapCheck:
         engine: Engine,
     ) -> dict[str, Any]:
         filename = f"{case.label}.json"
-        raw = (self.archive_dir / filename).read_bytes()
-        if sha256(raw).hexdigest() != self.archived[filename]:
-            raise ValueError(f"C17 archive changed after its start check: {filename}")
-        archived = json.loads(raw)
+        archived = self._read_archive(filename)
         comparable = dict(
             document,
             comparison={
                 boundary: compare_cells(
-                    {"control": control[boundary], "condition": index}
+                    {"control": control["indexes"][boundary], "condition": index}
                 )
                 for boundary, index in document["indexes"].items()
             },
         )
 
-        signatures = {}
-        for field in SECTIONS:
-            new_value = normalize(comparable[field])
-            signatures[field] = sha256(canonical(new_value).encode()).hexdigest()
-            if signatures[field] != self.sections[filename][field]:
-                where = ".".join(
-                    first_difference(normalize(archived[field]), new_value)
+        with (
+            self.archive_engine.connect().execution_options(
+                postgresql_readonly=True,
+                isolation_level="REPEATABLE READ",
+            ) as archive_connection,
+            engine.connect().execution_options(
+                postgresql_readonly=True,
+                isolation_level="REPEATABLE READ",
+            ) as connection,
+        ):
+            old_references = _scope_references(archive_connection, case.label, archived)
+            new_references = _scope_references(connection, case.label, document)
+            if case.label != "B-control-0-s42":
+                old_references.update(
+                    _scope_references(
+                        archive_connection, "B-control-0-s42", self.archive_control
+                    )
                 )
-                raise ValueError(f"C17 B parity failed: {case.label} {field} {where}")
+                new_references.update(
+                    _scope_references(connection, "B-control-0-s42", control)
+                )
+            if set(old_references.values()) != set(new_references.values()):
+                raise ValueError(f"C17 B stream content differs: {case.label}")
 
-        boundary_scores = {}
-        with engine.connect().execution_options(
-            postgresql_readonly=True,
-            isolation_level="REPEATABLE READ",
-        ) as connection:
+            signatures = {}
+            for field in SECTIONS:
+                raw_reference = normalize(archived[field])
+                if (
+                    sha256(canonical(raw_reference).encode()).hexdigest()
+                    != self.sections[filename][field]
+                ):
+                    raise ValueError(
+                        f"C17 B canonical archive differs: {case.label} {field}"
+                    )
+                old_value = resolve_stream_evidence(raw_reference, old_references)
+                new_value = resolve_stream_evidence(
+                    normalize(comparable[field]), new_references
+                )
+                if old_value != new_value:
+                    where = ".".join(first_difference(old_value, new_value))
+                    raise ValueError(
+                        f"C17 B parity failed: {case.label} {field} {where}"
+                    )
+                signatures[field] = sha256(canonical(new_value).encode()).hexdigest()
+
+            boundary_scores = {}
             for boundary in BOUNDARY_KINDS:
                 points, _ = stored_points(connection, document, boundary, self.points)
                 score, _ = score_points(boundary, self.points, points)
@@ -116,6 +210,9 @@ class OverlapCheck:
 
         return {
             "canonical_sha256": signatures,
+            "stream_evidence_sha256": sha256(
+                canonical(sorted(new_references.values())).encode()
+            ).hexdigest(),
             "archived_sha256": self.archived[filename],
             "scores": boundary_scores,
         }

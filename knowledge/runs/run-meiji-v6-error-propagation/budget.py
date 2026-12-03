@@ -23,7 +23,12 @@ def docker(*args: str) -> str:
 
 class Budget:
     def __init__(
-        self, engine: Engine, directory: Path, plan: Plan, control: dict[str, Any]
+        self,
+        engine: Engine,
+        directory: Path,
+        plan: Plan,
+        control: dict[str, Any],
+        recovery: dict[str, Any] | None = None,
     ):
         self.engine = engine
         self.directory = directory
@@ -40,15 +45,30 @@ class Budget:
         started = [
             row["condition"] for row in self.records if row["event"] == "started"
         ]
-        if self.completed.keys() != set(started) or len(started) != len(self.completed):
+        pending = {recovery["condition"]} if recovery is not None else set()
+        if (
+            set(started) != self.completed.keys() | pending
+            or len(started) != len(self.completed) + len(pending)
+            or (
+                pending
+                and (
+                    not self.records
+                    or self.records[-1]["event"] != "started"
+                    or self.records[-1]["condition"] not in pending
+                )
+            )
+        ):
             raise ValueError(
                 "An unfinished or repeated condition requires parent review"
             )
+        self.recovery = recovery
         self.previous_wall = (
             self.records[-1]["cumulative_wall_seconds"]
             if self.records
             else control["cumulative_wall_seconds"]
         )
+        if recovery is not None:
+            self.previous_wall = max(self.previous_wall, recovery["prior_wall_seconds"])
         self.start_ns = int(os.environ["C22_STARTED_NS"])
 
     def measure(self) -> dict[str, Any]:
@@ -60,9 +80,7 @@ class Budget:
                 FROM pg_database
                 WHERE datname IN ('c22_control', 'c22_development', 'c22_confirmation')
                 """
-                )
-                .tuples()
-                .all()
+                ).all()
             )
             scopes = db.exec_driver_sql(
                 "SELECT COUNT(*) FROM match_contexts"
@@ -107,7 +125,8 @@ class Budget:
         self, key: str, estimated_seconds: float, *, expected_scopes: int
     ) -> dict[str, Any]:
         if (
-            key in self.completed
+            self.recovery is not None
+            or key in self.completed
             or len(self.completed) >= self.settings["max_conditions"]
         ):
             raise ValueError(
@@ -179,6 +198,19 @@ class Budget:
             - started["postgres_cpu_seconds"],
             result_sha256=result_sha256,
         )
+        if self.recovery is not None:
+            if key != self.recovery["condition"] or started != self.records[-1]:
+                raise ValueError(
+                    "Only the authorized stopped condition can be recovered"
+                )
+            complete.update(
+                recovered_from_job=self.recovery["failed_job_id"],
+                condition_wall_seconds=self.recovery["stopped_wall_seconds"]
+                - started["cumulative_wall_seconds"],
+                condition_process_cpu_seconds=None,
+                condition_postgres_cpu_seconds=None,
+            )
+            self.recovery = None
         self.completed[key] = complete
         self._append(complete)
         if complete["wall_seconds_left"] < 0 or complete["database_bytes_left"] < 0:
