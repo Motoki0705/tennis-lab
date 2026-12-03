@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Iterator
 from pathlib import Path
 from runpy import run_path
 from subprocess import run
@@ -25,15 +26,14 @@ from src.tennis_scene.analytics.point_outcome.inputs import ObservationClip
 from src.tennis_scene.ball_events.observations import PlayerEvidence
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.utils.paths import PROJECT_ROOT
+from tests.support.knowledge_runs import c23_run_imports
 
 
 @pytest.fixture
-def edits(monkeypatch: pytest.MonkeyPatch) -> dict:
+def edits() -> Iterator[dict]:
     pytest.importorskip("sqlalchemy")
-    root = PROJECT_ROOT / "knowledge/runs"
-    monkeypatch.syspath_prepend(str(root / "run-meiji-v6-error-propagation-pilot"))
-    monkeypatch.syspath_prepend(str(root / "run-meiji-v6-error-propagation"))
-    return run_path(str(root / "run-i3449-sequence-error-propagation/degraded.py"))
+    with c23_run_imports() as bundle:
+        yield run_path(str(bundle / "degraded.py"))
 
 
 def test_e4_carries_only_the_original_label_to_a_supported_destination(

@@ -21,20 +21,17 @@ from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
     SequenceEdge,
     SequenceState,
 )
-from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_match import MatchState
 from src.utils.tennis_scoring import ScoreCount, ScorePosition
 from src.utils.tennis_service import ServiceState
+from tests.support.knowledge_runs import c23_run_imports
 
 
-def test_c21_parity_filters_generation_before_comparing_sections(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    run = PROJECT_ROOT / "knowledge/runs/run-i3449-sequence-error-propagation"
-    monkeypatch.syspath_prepend(str(run))
-    different_sections = run_path(str(run / "control_parity.py"))[
-        "c21_different_sections"
-    ]
+def test_c21_parity_filters_generation_before_comparing_sections() -> None:
+    with c23_run_imports() as bundle:
+        different_sections = run_path(str(bundle / "control_parity.py"))[
+            "c21_different_sections"
+        ]
     fixed: dict[str, Any] = {
         "generation": "fixed-head",
         "manual_supplement_sha256": None,
@@ -63,12 +60,9 @@ def test_c21_parity_filters_generation_before_comparing_sections(
     ]
 
 
-def test_restore_c15_preserves_service_facts_and_candidate_state_identity(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    run = PROJECT_ROOT / "knowledge/runs/run-i3449-sequence-error-propagation"
-    monkeypatch.syspath_prepend(str(run))
-    script = run_path(str(run / "resume_c15.py"))
+def test_restore_c15_preserves_service_facts_and_candidate_state_identity() -> None:
+    with c23_run_imports() as bundle:
+        script = run_path(str(bundle / "resume_c15.py"))
     before = MatchState(
         ScorePosition(ScoreCount(games=(2, 1), points=(2, 0)), "B"),
         -1,
@@ -118,9 +112,10 @@ def test_c15_continuation_checks_the_approved_receipt_pin(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    run = PROJECT_ROOT / "knowledge/runs/run-i3449-sequence-error-propagation"
-    monkeypatch.syspath_prepend(str(run))
-    read_receipt = run_path(str(run / "resume_c15.py"))["read_approved_control_receipt"]
+    with c23_run_imports() as bundle:
+        read_receipt = run_path(str(bundle / "resume_c15.py"))[
+            "read_approved_control_receipt"
+        ]
     original = b'{"status":"failed","different_sections":["generation"]}\n'
     monkeypatch.setitem(
         read_receipt.__globals__,
