@@ -128,13 +128,13 @@
           "sequence_with_denominator": 23
         },
         "rally.contact_count": {
-          "changed": 26,
-          "changed_values_or_counts": 26,
-          "matched": 26,
+          "changed": 27,
+          "changed_values_or_counts": 27,
+          "matched": 27,
           "reference_cells": 69,
           "reference_with_denominator": 0,
           "sequence_cells": 69,
-          "sequence_with_denominator": 26
+          "sequence_with_denominator": 27
         },
         "return.in_play_rate": {
           "changed": 8,
@@ -299,7 +299,7 @@
           "sequence_with_denominator": 6
         }
       },
-      "changed": 1349,
+      "changed": 1350,
       "reference_cells": 1398,
       "sequence_cells": 1358
     },
@@ -429,7 +429,7 @@
           "reference_cells": 69,
           "reference_with_denominator": 34,
           "sequence_cells": 69,
-          "sequence_with_denominator": 26
+          "sequence_with_denominator": 27
         },
         "return.in_play_rate": {
           "changed": 8,
@@ -715,7 +715,7 @@
           "reference_cells": 69,
           "reference_with_denominator": 32,
           "sequence_cells": 69,
-          "sequence_with_denominator": 26
+          "sequence_with_denominator": 27
         },
         "return.in_play_rate": {
           "changed": 8,
@@ -1001,7 +1001,7 @@
           "reference_cells": 69,
           "reference_with_denominator": 32,
           "sequence_cells": 69,
-          "sequence_with_denominator": 26
+          "sequence_with_denominator": 27
         },
         "return.in_play_rate": {
           "changed": 8,
@@ -1180,5 +1180,5 @@
     "reference",
     "sequence"
   ],
-  "sequence_statistics_sha256": "294ff2e1be94eb5e024795d02a840a11fdfa43f77ec4ff980ded41185454c4ad"
+  "sequence_statistics_sha256": "032ff44ab379849a5b4b5304fcabfb26b4c9b2319ab58d62e990484baa045d7f"
 }

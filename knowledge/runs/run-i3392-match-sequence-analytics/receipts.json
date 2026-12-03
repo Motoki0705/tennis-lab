@@ -1,34 +1,34 @@
 {
   "database": {
     "cell_status_counts": {
-      "complete": 49,
+      "complete": 50,
       "partial": 302,
-      "unavailable": 1295
+      "unavailable": 1294
     },
-    "database_bytes": 24737459,
+    "database_bytes": 22017715,
     "estimate_kind_counts": {
-      "bounds": 350,
-      "reference": 351,
-      "unavailable": 945
+      "bounds": 360,
+      "reference": 352,
+      "unavailable": 934
     },
     "postgres_version": "17.12",
     "schema_revision": "0009",
     "sequence_input_sha256": "c8e68f5c48df9232b0d7287f133e19baea4cfcef3edabe324b4e27ece9421e89",
-    "sequence_result_sha256": "2520920926696f7b229b5a9edb055e731b11bcf1e65d77002610679d2a44d3c5",
-    "statistics_generation": "f66411ee038e1a4b649474be48f8dbe2d7aedf8ba90013b9fc6bcce779fcb485",
+    "sequence_result_sha256": "4d55745a43bd475103297a6347afaeb8798007b247be19013cf1cbfaf015c0c5",
+    "statistics_generation": "b839a37a77bd74db265e72ed153c3a6a35cd08e759c34e0cddc41286639beb27",
     "statistics_version": "analytics_statistics.v12"
   },
   "durations": {
-    "build_seconds": 371.12,
-    "frozen_input_statistics_seconds": 9.61,
-    "independent_audit_and_parity_seconds": 62.23,
-    "legacy_upgrade_seconds": 68.84,
-    "peak_rss_kib": 1521692
+    "build_seconds": 398.23,
+    "independent_audit_and_parity_seconds": 64.08,
+    "legacy_upgrade_seconds": 69.45,
+    "local_job_duration_seconds": 869.959,
+    "peak_rss_kib": 1520312,
+    "statistics_within_build_seconds": 15.88
   },
   "implementation_heads": {
-    "frozen_input_statistics_and_c18_parity": "16e5cedb688dd844f7dae5f1f1e9e3eacd3f36f3",
-    "initial_meiji_build_and_c14_upgrade": "07653c74aac41478d8bafe8ea5e5e0cb1e5055a9",
-    "pinned_c18_reference": "78d885b9c7b4e7dddd285b1484d1919fca21004d"
+    "pinned_c18_reference": "78d885b9c7b4e7dddd285b1484d1919fca21004d",
+    "post_review_meiji_build_c14_upgrade_and_c18_parity": "9537a2bd305de33c376a87856226ca3510cadcfc"
   },
   "inputs": {
     "c14_reference_demo_sql_sha256": "1dc15ee7907c1da59ab5604b587d6c1f1a889135a0f99936f314a082967d9c67",
@@ -40,41 +40,42 @@
     "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
   },
   "record_artifact_sha256": {
-    "c18-parity.json": "a17db9c85793d1611eea7a4d08769c6ef7d3657b9cedfa9d8cb4af410311de46",
-    "comparison/c5-auto-01.csv": "9b7a476ca4b5068b5fd64dbab2dfada15bb32e60082a2b07f8957fda7ea54923",
-    "comparison/c5-auto-02.csv": "b8709f3221e408db8fc19678681564bf5481689b7d7e1cc4374f5aa793c5d816",
-    "comparison/c5-auto-03.csv": "a32fde3887960e2f27771706142366ce92290476e3b3b4c1486cde7271ec848c",
-    "comparison/c5-auto-04.csv": "7818ed6e0367b042c5e95cf1b35552be875271d98b70826c75eded5c871eb1bc",
-    "comparison/c5-gt-01.csv": "202904c6c31653f956d03acd4f3aba8322f05f3c44a2048d40dda97b407224ef",
-    "comparison/c5-gt-02.csv": "b47a81f23409ea6e063f5f44adc61ff69582a7b5f3a7c374a4dc09454bb9eca9",
-    "comparison/c5-gt-03.csv": "605571cc8293093e3607dc6969d60f68a6b69f92a4df4ba49c3d6260c4ae07e8",
-    "comparison/c5-gt-04.csv": "005bc003fb1ee28264448c4f721f348f1c6df39aaaf7cb434951141606618347",
+    "c18-parity.json": "e42ab322a6390fcff0726d42c38a22846531e7b8552490c611e2ffce61eb709b",
+    "comparison/c5-auto-01.csv": "6e822be6a679ad1f8e1415c38d412940b59059e0448d2e57844bb77c4845861c",
+    "comparison/c5-auto-02.csv": "a6c96ff6a9bfa88c549b79d50493b9b70d47bd2c5d375b8f95ab4e0c37ffcabc",
+    "comparison/c5-auto-03.csv": "17a321551fde8885a536da083d0c36bee1f7c8a208a9f575bd088cc9b940564e",
+    "comparison/c5-auto-04.csv": "66cfc65c0899b5faf6c0bf2bcc94d49e9c681ec9e9a44342a47ca0e44ee8f348",
+    "comparison/c5-gt-01.csv": "2d5b5517ddca088696059f547bede4dcf95db441a792498749cb6b6597938e87",
+    "comparison/c5-gt-02.csv": "49e0b057b356e32df3198a45be9691ff812f34c20575d08771ab8a3b116f13de",
+    "comparison/c5-gt-03.csv": "fa464696d81e4cb70b3d9009b413e80b414c4bc1bd7f3b207ed83e55b1a6fa64",
+    "comparison/c5-gt-04.csv": "d33a8a6bb9f4114930295f8d8e6c504d6c7acce6b56f95b00e2d948d6d7c0acb",
     "comparison/c5-hybrid-01.csv": "4eea92575aff02dbb143a42b3e6334f523f3ab666106030f9588685a90ba1cdb",
     "comparison/c5-hybrid-02.csv": "55b3c325871998e0c641a2290c9be105c1ab79b55e45b41c0a94a02599e71d82",
-    "comparison/c5-hybrid-03.csv": "828dfc467e957a04a6b42b6327c70ba1bcffb1542771dee611a02a789c87dbaa",
-    "comparison/c5-hybrid-04.csv": "30c431923961a54228d9cd47efdbbef0b4f782d3b7f445e84a3a0560ce062df9",
-    "comparison/c8-01.csv": "e629ec87cf5e5cfb44cf6611115b909555af932b49d116242506f7578fc8c87c",
-    "comparison/c8-02.csv": "6b3e3dc842d47996412b72405d46f508c5f9366d2185cd664ff1aea021f3b1aa",
-    "comparison/c8-03.csv": "3cb8d97665b9f20dc5aa3cbb0d1e348d115ef584d6cb11e31674c98f22130401",
-    "comparison/c8-04.csv": "eb026ae3ab8f4f4a159387fc0f6b9ec8d5b82c08009a9ec1b628652b2decbb5e",
-    "comparison/reason-labels-01.csv": "abf250b59499bf5329c4ca4901ec46f9902056f34c7981db90bebfec2bc31eb2",
+    "comparison/c5-hybrid-03.csv": "d98cbb8699d2bc2ddd5efe95f9b1257404a7b487ba50db0b9bcdeae3c13f687e",
+    "comparison/c5-hybrid-04.csv": "9bb507f0bb2480cdf004d897cce003d8560a36aad4f6c8e17392466cae0b8ce1",
+    "comparison/c8-01.csv": "56f9e7064e13b5353ba71bac2c1dbe95122c4b756a7fef5c1f0efd0f436df984",
+    "comparison/c8-02.csv": "438938454a6e9e05c29fb61459139b20c696d504e311cdff462673d00d54cad8",
+    "comparison/c8-03.csv": "43296c0c4b014ba78ef3a74bf86f85c35a6827c11a27c327cf9b66d8d2c6793a",
+    "comparison/c8-04.csv": "af131bc356c0a4d5c6814ab4f90a61a5ffd6217d72a661d6ddf33a1e3b361e16",
+    "comparison/reason-labels-01.csv": "5257325c5c4a8d4494e0bd53467fb382c518620540af1781a949b880b2b2ca02",
     "comparison/reasons-01.csv": "fc9811bcf79ec21bb91d3e7553c306f8cb8c4967e995af977bdf721b207d799f",
-    "comparison/reasons-02.csv": "6c7818c962436b3203a02e62de8d6eb27a2ba0de7c2b5cc0cfb1b637d9317fd3",
-    "comparison/reasons-03.csv": "3c91bd802c5205a84870e36aee54c468628ffa839540696254f93474f79b3f48",
-    "comparison/reasons-04.csv": "8ad936ac403bdf08d8b75d0d12cbc814f26fbf8ea98bc98f07498b208dbae3f4",
-    "comparison/reasons-05.csv": "1f89a775e902fb3489ad955621f3d65d9d4bcb68607d6d059a3b9da615336574",
-    "comparison/reasons-06.csv": "5fa004946a208245f3d4eb0f23d97a2c66609f82f06bfdbded34154adbcc5ba5",
-    "comparison/reasons-07.csv": "41b3066e1d0a97c8ed56fb83db2270ac14a2acedb68fc605e0493856f38eaef0",
-    "comparison/summary.json": "67d96ea9f05860281c7220cdc4b2b01f98cfc85d8bb663cc452d60bc5f375141",
-    "db-audit.json": "13d6b2d36f60e2ca7354527c39c1db66cc409d77ffbe73e6be320bf1b39104f5",
-    "representative-evidence.json": "57a01b63164eab901e02d6f38446e928172a85d0933ea496c2807a16e7ebed21"
+    "comparison/reasons-02.csv": "7a785478db1cd416bf0a8a306ace96a5ecb16d605a0ba65283ca054387664fd7",
+    "comparison/reasons-03.csv": "d27663d0cbb6df883254cf82e08045713ab74573d1a1b7775f6f1c1520401321",
+    "comparison/reasons-04.csv": "bc5f7fed4fff4aa83cd7e3f9281ca6da9dbc88a7cd2196a74aa06bff87eaaeb5",
+    "comparison/reasons-05.csv": "94d5a0577a5575eea548c5027c4340a6058e24b227b61feb6b09533952a7325f",
+    "comparison/reasons-06.csv": "62aa792ae407ff3e2148bb264ce751f41f9eab3549e257168eaa5b2419c88876",
+    "comparison/reasons-07.csv": "141853d9f648648f8775e504cefe9f2b9e52e7bf73241be93a62f0833a991993",
+    "comparison/summary.json": "2c403c7ed63a6012bcddd946b925a4fa627e0dd8ebd63c3bbb0c3ae531b07c24",
+    "db-audit.json": "cfb8099f19fc9b72b00b83b8b4926c567ced1780d182ca8023ff65923525e627",
+    "population-audit.json": "6370b95fb3f5beaadf70e0a5d3bfae406982b8bc01ff661865b798ba7b13c4dd",
+    "representative-evidence.json": "02f70e9b3650fbeb5e460e763e849fa40331ce9942aa08098b50bb2edea8d138"
   },
   "run_raw_output_sha256": {
     "c14_regenerated_comparison_json": "20c7045f719b19f195a9dff9be16b7c6b9868f6c6f0f6b325ff8e31f353404e1",
-    "c18_integrated_report_json": "50bd579fd0150dd26092db39edd489b0d90128d8826f5053bed720349a24f3e9",
-    "c18_observed_facts_json": "7207ae1b26d6b5f81aee49793b833eed9302798597b9322906d4461cdcb31176",
-    "c21_meiji_ingest_json": "afb3f518597970b7a7ec0de88d65a8db9155bca9fa9fb9394db5599654ba7473",
-    "c21_meiji_statistics_json": "294ff2e1be94eb5e024795d02a840a11fdfa43f77ec4ff980ded41185454c4ad"
+    "c18_integrated_report_json": "78df9f72d553fbafbe89d6561dc0e8241d42a8c7cb3c3d5f94088d1f732f7924",
+    "c18_observed_facts_json": "51242f53b5fc31caf8f9e57cd45e8c23ebf707c72e547b9612dd4a6a1167582d",
+    "c21_meiji_ingest_json": "cb0ce628e7456326d42c6de02f8b2261ccb3c672d50cce5c04f5baf065c068e7",
+    "c21_meiji_statistics_json": "032ff44ab379849a5b4b5304fcabfb26b4c9b2319ab58d62e990484baa045d7f"
   },
   "schema_version": 1
 }

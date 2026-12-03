@@ -1,8 +1,8 @@
 {
-  "generation": "f66411ee038e1a4b649474be48f8dbe2d7aedf8ba90013b9fc6bcce779fcb485",
+  "generation": "b839a37a77bd74db265e72ed153c3a6a35cd08e759c34e0cddc41286639beb27",
   "rally": {
     "cell": {
-      "id": 1823,
+      "id": 177,
       "metric_id": "rally.contact_count",
       "subject_id": "1",
       "value": 4.0,
@@ -196,7 +196,7 @@
   },
   "win_rate": {
     "cell": {
-      "id": 1651,
+      "id": 5,
       "metric_id": "point.win_rate",
       "subject_id": "A",
       "value": null,
@@ -892,9 +892,914 @@
       }
     ]
   },
+  "rally_with_held_cause": {
+    "cell": {
+      "id": 204,
+      "metric_id": "rally.contact_count",
+      "subject_id": "28",
+      "value": 2.0,
+      "numerator": 2,
+      "denominator": 1,
+      "candidate_count": 1,
+      "unknown_count": 0,
+      "status": "complete",
+      "estimate_kind": "reference",
+      "lower_bound": null,
+      "upper_bound": null,
+      "excluded_by_reason": {}
+    },
+    "point": {
+      "clip": "video_000/clip_027",
+      "projection_id": 28,
+      "point_id": 28,
+      "key": "event/e001",
+      "anchor_frame": 64,
+      "anchor_cam0": 52701,
+      "anchor_event": {
+        "event_id": 400,
+        "source_event_id": "e001",
+        "subtype": "serve_overhead",
+        "frame": 64,
+        "cam0": 52701,
+        "frame_uncertainty": 4,
+        "event_stream_id": 28
+      },
+      "facts": {
+        "point_start": {
+          "bounds": null,
+          "candidates": [
+            64
+          ],
+          "confirmed": 64,
+          "hold_reason": null,
+          "missing_value": false
+        },
+        "point_end": {
+          "bounds": null,
+          "candidates": [
+            215
+          ],
+          "confirmed": 215,
+          "hold_reason": null,
+          "missing_value": false
+        },
+        "score_after": {
+          "bounds": {
+            "games": [
+              1,
+              2,
+              1,
+              2
+            ],
+            "points": [
+              3,
+              4,
+              3,
+              4
+            ]
+          },
+          "candidates": [
+            {
+              "games": [
+                1,
+                2
+              ],
+              "points": [
+                3,
+                4
+              ]
+            },
+            {
+              "games": [
+                2,
+                1
+              ],
+              "points": [
+                4,
+                3
+              ]
+            }
+          ],
+          "confirmed": null,
+          "hold_reason": "multiple_candidates",
+          "missing_value": false
+        },
+        "winner_team": {
+          "bounds": null,
+          "candidates": [
+            "A",
+            "B"
+          ],
+          "confirmed": null,
+          "hold_reason": "multiple_candidates",
+          "missing_value": false
+        },
+        "winner_side": {
+          "bounds": null,
+          "candidates": [
+            -1
+          ],
+          "confirmed": -1,
+          "hold_reason": null,
+          "missing_value": false
+        },
+        "terminal_event_id": {
+          "bounds": null,
+          "candidates": [
+            "e004"
+          ],
+          "confirmed": "e004",
+          "hold_reason": null,
+          "missing_value": false
+        },
+        "terminal_cause": {
+          "bounds": null,
+          "candidates": [],
+          "confirmed": null,
+          "hold_reason": "point_or_value_unobserved",
+          "missing_value": true
+        }
+      },
+      "supported_option_indices": [
+        240
+      ],
+      "transition_ids": [
+        93,
+        94
+      ]
+    },
+    "terminal": {
+      "event_id": 403,
+      "source_event_id": "e004",
+      "subtype": "bounce",
+      "frame": 215,
+      "cam0": 52852,
+      "frame_uncertainty": 4,
+      "event_stream_id": 28
+    }
+  },
+  "unreturned_points": {
+    "cell": {
+      "id": 169,
+      "metric_id": "shot.unreturned_point_count",
+      "subject_id": "A",
+      "value": null,
+      "numerator": 0,
+      "denominator": 0,
+      "candidate_count": 74,
+      "unknown_count": 71,
+      "status": "unavailable",
+      "estimate_kind": "unavailable",
+      "lower_bound": null,
+      "upper_bound": null,
+      "excluded_by_reason": {
+        "excluded_in_v4": 3
+      }
+    },
+    "points": [
+      {
+        "clip": "video_000/clip_039",
+        "projection_id": 41,
+        "point_id": null,
+        "key": "event/e014",
+        "anchor_frame": 613,
+        "anchor_cam0": 70895,
+        "anchor_event": {
+          "event_id": 569,
+          "source_event_id": "e014",
+          "subtype": "serve_underhand",
+          "frame": 613,
+          "cam0": 70895,
+          "frame_uncertainty": 3,
+          "event_stream_id": 40
+        },
+        "facts": {
+          "point_start": {
+            "bounds": null,
+            "candidates": [
+              0,
+              613
+            ],
+            "confirmed": null,
+            "hold_reason": "point_correspondence_unresolved",
+            "missing_value": false
+          },
+          "point_end": {
+            "bounds": null,
+            "candidates": [],
+            "confirmed": null,
+            "hold_reason": "point_correspondence_unresolved",
+            "missing_value": true
+          },
+          "score_after": {
+            "bounds": {
+              "games": [
+                2,
+                3,
+                2,
+                3
+              ],
+              "points": [
+                0,
+                2,
+                0,
+                2
+              ]
+            },
+            "candidates": [
+              {
+                "games": [
+                  3,
+                  2
+                ],
+                "points": [
+                  2,
+                  1
+                ]
+              },
+              {
+                "games": [
+                  3,
+                  2
+                ],
+                "points": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "games": [
+                  3,
+                  2
+                ],
+                "points": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "games": [
+                  2,
+                  3
+                ],
+                "points": [
+                  1,
+                  0
+                ]
+              },
+              {
+                "games": [
+                  3,
+                  2
+                ],
+                "points": [
+                  1,
+                  0
+                ]
+              },
+              {
+                "games": [
+                  2,
+                  3
+                ],
+                "points": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "games": [
+                  2,
+                  3
+                ],
+                "points": [
+                  2,
+                  1
+                ]
+              },
+              {
+                "games": [
+                  2,
+                  3
+                ],
+                "points": [
+                  1,
+                  2
+                ]
+              }
+            ],
+            "confirmed": null,
+            "hold_reason": "point_correspondence_unresolved",
+            "missing_value": false
+          },
+          "winner_team": {
+            "bounds": null,
+            "candidates": [
+              "A",
+              "B"
+            ],
+            "confirmed": null,
+            "hold_reason": "point_correspondence_unresolved",
+            "missing_value": false
+          },
+          "winner_side": {
+            "bounds": null,
+            "candidates": [
+              -1,
+              1
+            ],
+            "confirmed": null,
+            "hold_reason": "point_correspondence_unresolved",
+            "missing_value": true
+          },
+          "terminal_event_id": {
+            "bounds": null,
+            "candidates": [],
+            "confirmed": null,
+            "hold_reason": "point_correspondence_unresolved",
+            "missing_value": true
+          },
+          "terminal_cause": {
+            "bounds": null,
+            "candidates": [],
+            "confirmed": null,
+            "hold_reason": "point_correspondence_unresolved",
+            "missing_value": true
+          }
+        },
+        "supported_option_indices": [
+          335,
+          336,
+          337,
+          338,
+          339,
+          342,
+          343,
+          344
+        ],
+        "transition_ids": [
+          133,
+          134,
+          135,
+          136,
+          137,
+          138,
+          139,
+          140,
+          141,
+          142,
+          143,
+          144,
+          145,
+          146,
+          147,
+          148,
+          149,
+          150,
+          159,
+          160,
+          161,
+          162,
+          163,
+          164,
+          165,
+          166,
+          167,
+          168,
+          169,
+          170,
+          171,
+          172,
+          173,
+          174,
+          175,
+          176,
+          177,
+          178
+        ]
+      },
+      {
+        "clip": "video_000/clip_039",
+        "projection_id": 42,
+        "point_id": null,
+        "key": "window/458",
+        "anchor_frame": 458,
+        "anchor_cam0": 70740,
+        "anchor_event": null,
+        "facts": {
+          "point_start": {
+            "bounds": null,
+            "candidates": [
+              0
+            ],
+            "confirmed": null,
+            "hold_reason": "point_correspondence_unresolved",
+            "missing_value": true
+          },
+          "point_end": {
+            "bounds": null,
+            "candidates": [],
+            "confirmed": null,
+            "hold_reason": "point_correspondence_unresolved",
+            "missing_value": true
+          },
+          "score_after": {
+            "bounds": {
+              "games": [
+                2,
+                3,
+                2,
+                3
+              ],
+              "points": [
+                0,
+                2,
+                0,
+                2
+              ]
+            },
+            "candidates": [
+              {
+                "games": [
+                  3,
+                  2
+                ],
+                "points": [
+                  1,
+                  1
+                ]
+              },
+              {
+                "games": [
+                  2,
+                  3
+                ],
+                "points": [
+                  0,
+                  2
+                ]
+              },
+              {
+                "games": [
+                  2,
+                  3
+                ],
+                "points": [
+                  1,
+                  1
+                ]
+              },
+              {
+                "games": [
+                  3,
+                  2
+                ],
+                "points": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "games": [
+                  3,
+                  2
+                ],
+                "points": [
+                  0,
+                  2
+                ]
+              },
+              {
+                "games": [
+                  2,
+                  3
+                ],
+                "points": [
+                  1,
+                  0
+                ]
+              },
+              {
+                "games": [
+                  3,
+                  2
+                ],
+                "points": [
+                  2,
+                  0
+                ]
+              },
+              {
+                "games": [
+                  3,
+                  2
+                ],
+                "points": [
+                  1,
+                  0
+                ]
+              },
+              {
+                "games": [
+                  2,
+                  3
+                ],
+                "points": [
+                  2,
+                  0
+                ]
+              },
+              {
+                "games": [
+                  2,
+                  3
+                ],
+                "points": [
+                  0,
+                  1
+                ]
+              }
+            ],
+            "confirmed": null,
+            "hold_reason": "point_correspondence_unresolved",
+            "missing_value": false
+          },
+          "winner_team": {
+            "bounds": null,
+            "candidates": [
+              "A",
+              "B"
+            ],
+            "confirmed": null,
+            "hold_reason": "point_correspondence_unresolved",
+            "missing_value": false
+          },
+          "winner_side": {
+            "bounds": null,
+            "candidates": [
+              -1,
+              1
+            ],
+            "confirmed": null,
+            "hold_reason": "point_correspondence_unresolved",
+            "missing_value": true
+          },
+          "terminal_event_id": {
+            "bounds": null,
+            "candidates": [],
+            "confirmed": null,
+            "hold_reason": "point_correspondence_unresolved",
+            "missing_value": true
+          },
+          "terminal_cause": {
+            "bounds": null,
+            "candidates": [],
+            "confirmed": null,
+            "hold_reason": "point_correspondence_unresolved",
+            "missing_value": true
+          }
+        },
+        "supported_option_indices": [
+          335,
+          336,
+          337,
+          338,
+          339,
+          340
+        ],
+        "transition_ids": [
+          133,
+          134,
+          135,
+          136,
+          137,
+          138,
+          139,
+          140,
+          141,
+          142,
+          143,
+          144,
+          145,
+          146,
+          147,
+          148,
+          149,
+          150,
+          151,
+          152,
+          153,
+          154,
+          155,
+          156,
+          157,
+          158
+        ]
+      }
+    ]
+  },
+  "service_rate": {
+    "cell": {
+      "id": 25,
+      "metric_id": "serve.first_point_win_rate",
+      "subject_id": "A",
+      "value": null,
+      "numerator": 0,
+      "denominator": 0,
+      "candidate_count": 71,
+      "unknown_count": 2,
+      "status": "unavailable",
+      "estimate_kind": "bounds",
+      "lower_bound": 0.0,
+      "upper_bound": 1.0,
+      "excluded_by_reason": {
+        "outcome_dependent_confirmation": 52,
+        "outside_service_population": 17
+      }
+    },
+    "point": {
+      "clip": "video_000/clip_015",
+      "projection_id": 16,
+      "point_id": 16,
+      "key": "event/e001",
+      "anchor_frame": 105,
+      "anchor_cam0": 32765,
+      "anchor_event": {
+        "event_id": 205,
+        "source_event_id": "e001",
+        "subtype": "serve_overhead",
+        "frame": 105,
+        "cam0": 32765,
+        "frame_uncertainty": 1,
+        "event_stream_id": 16
+      },
+      "facts": {
+        "point_start": {
+          "bounds": null,
+          "candidates": [
+            105
+          ],
+          "confirmed": 105,
+          "hold_reason": null,
+          "missing_value": false
+        },
+        "point_end": {
+          "bounds": null,
+          "candidates": [],
+          "confirmed": null,
+          "hold_reason": "point_or_value_unobserved",
+          "missing_value": true
+        },
+        "score_after": {
+          "bounds": {
+            "games": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "points": [
+              1,
+              2,
+              1,
+              2
+            ]
+          },
+          "candidates": [
+            {
+              "games": [
+                1,
+                1
+              ],
+              "points": [
+                1,
+                2
+              ]
+            },
+            {
+              "games": [
+                1,
+                1
+              ],
+              "points": [
+                2,
+                1
+              ]
+            }
+          ],
+          "confirmed": null,
+          "hold_reason": "multiple_candidates",
+          "missing_value": false
+        },
+        "winner_team": {
+          "bounds": null,
+          "candidates": [
+            "A",
+            "B"
+          ],
+          "confirmed": null,
+          "hold_reason": "multiple_candidates",
+          "missing_value": false
+        },
+        "winner_side": {
+          "bounds": null,
+          "candidates": [
+            -1
+          ],
+          "confirmed": -1,
+          "hold_reason": null,
+          "missing_value": false
+        },
+        "terminal_event_id": {
+          "bounds": null,
+          "candidates": [],
+          "confirmed": null,
+          "hold_reason": "point_or_value_unobserved",
+          "missing_value": true
+        },
+        "terminal_cause": {
+          "bounds": null,
+          "candidates": [],
+          "confirmed": null,
+          "hold_reason": "point_or_value_unobserved",
+          "missing_value": true
+        }
+      },
+      "supported_option_indices": [
+        90,
+        92
+      ],
+      "transition_ids": [
+        45,
+        46,
+        47,
+        48
+      ]
+    },
+    "attempt": {
+      "facts": {
+        "fault_cause": {
+          "bounds": null,
+          "candidates": [],
+          "confirmed": null,
+          "hold_reason": "point_or_value_unobserved",
+          "missing_value": true
+        },
+        "number": {
+          "bounds": null,
+          "candidates": [
+            1,
+            2
+          ],
+          "confirmed": null,
+          "hold_reason": "multiple_candidates",
+          "missing_value": false
+        },
+        "replay_index": {
+          "bounds": null,
+          "candidates": [
+            0,
+            1
+          ],
+          "confirmed": null,
+          "hold_reason": "multiple_candidates",
+          "missing_value": false
+        },
+        "result": {
+          "bounds": null,
+          "candidates": [],
+          "confirmed": null,
+          "hold_reason": "point_or_value_unobserved",
+          "missing_value": true
+        },
+        "server_side": {
+          "bounds": null,
+          "candidates": [
+            -1
+          ],
+          "confirmed": -1,
+          "hold_reason": null,
+          "missing_value": false
+        }
+      },
+      "frame": 570,
+      "hold_reasons": [
+        "serve_result_unobserved"
+      ],
+      "same_point": true,
+      "source_event_ids": [
+        "e014"
+      ]
+    },
+    "source": {
+      "event_id": 218,
+      "source_event_id": "e014",
+      "subtype": "serve_overhead",
+      "frame": 570,
+      "cam0": 33230,
+      "frame_uncertainty": 1,
+      "event_stream_id": 16
+    },
+    "paths": [
+      {
+        "option_index": 92,
+        "server": "A",
+        "winner": "A",
+        "attempts": [
+          {
+            "source_event_id": "e001",
+            "serve_number": 1,
+            "result": "unknown"
+          },
+          {
+            "source_event_id": "e014",
+            "serve_number": 1,
+            "result": "unknown"
+          }
+        ]
+      },
+      {
+        "option_index": 92,
+        "server": "B",
+        "winner": "B",
+        "attempts": [
+          {
+            "source_event_id": "e001",
+            "serve_number": 1,
+            "result": "unknown"
+          },
+          {
+            "source_event_id": "e014",
+            "serve_number": 1,
+            "result": "unknown"
+          }
+        ]
+      },
+      {
+        "option_index": 90,
+        "server": "A",
+        "winner": "A",
+        "attempts": [
+          {
+            "source_event_id": "e001",
+            "serve_number": 1,
+            "result": "unknown"
+          },
+          {
+            "source_event_id": "e014",
+            "serve_number": 2,
+            "result": "unknown"
+          }
+        ]
+      },
+      {
+        "option_index": 90,
+        "server": "B",
+        "winner": "B",
+        "attempts": [
+          {
+            "source_event_id": "e001",
+            "serve_number": 1,
+            "result": "unknown"
+          },
+          {
+            "source_event_id": "e014",
+            "serve_number": 2,
+            "result": "unknown"
+          }
+        ]
+      }
+    ],
+    "role_alternatives_at_clip_027": [
+      {
+        "option_index": 240,
+        "server": "A",
+        "winner": "A",
+        "attempts": [
+          {
+            "source_event_id": "e001",
+            "serve_number": 1,
+            "result": "in"
+          }
+        ]
+      },
+      {
+        "option_index": 240,
+        "server": "B",
+        "winner": "B",
+        "attempts": [
+          {
+            "source_event_id": "e001",
+            "serve_number": 1,
+            "result": "in"
+          }
+        ]
+      }
+    ]
+  },
   "landing": {
     "cell": {
-      "id": 2968,
+      "id": 1322,
       "metric_id": "conditional.landing_geometry_out_rate",
       "subject_id": "[\"player_02\",\"player_04\"]",
       "value": 0.1,
