@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, fields, replace
 from typing import Any, Protocol
 
@@ -118,14 +118,22 @@ class _PlayerPlacement(PlacementTrace):
     canonical: CanonicalBody | None = None  # retained only for the post-gate refit
 
 
-def _readonly_trace_snapshot(placement: PlacementTrace) -> PlacementTrace:
+def _readonly_trace_snapshot(
+    placement: PlacementTrace, refits: Sequence[_FlipRefit] = ()
+) -> PlacementTrace:
     data: dict[str, Any] = {}
     for field in fields(PlacementTrace):
         value = getattr(placement, field.name)
+        data[field.name] = value.copy() if isinstance(value, np.ndarray) else value
+    for refit in refits:
+        # Coverage is packed in the trace and can have gaps on the native timeline.
+        start = np.searchsorted(placement.frames, refit.span.start)
+        stop = np.searchsorted(placement.frames, refit.span.stop)
+        data["hip_position"][start:stop] = refit.hip_position
+        data["yaw_correction"][start:stop] = refit.yaw_correction
+    for value in data.values():
         if isinstance(value, np.ndarray):
-            value = value.copy()
             value.setflags(write=False)
-        data[field.name] = value
     return PlacementTrace(**data)
 
 
@@ -727,6 +735,8 @@ def _mesh_reprojection_errors(
 class _FlipRefit:
     span: slice
     placed: PlacedBody
+    hip_position: NDArray[np.float64]
+    yaw_correction: NDArray[np.float64]
     error: NDArray[np.float64]
     diagnostics: dict[str, Any]
 
@@ -742,7 +752,7 @@ def _post_gate_flip_refits(
     reprojection_px: float,
     config: TemporalPlacementConfig,
 ) -> list[_FlipRefit]:
-    """Stage updates against the same E008 placement and accept entire windows."""
+    """Fit against the original placement and accept entire windows."""
     diagnostics = placement.player_diagnostics
     assert diagnostics is not None
     reports: list[dict[str, Any]] = []
@@ -847,14 +857,16 @@ def _post_gate_flip_refits(
                 trial_passed=bool(accepted[index]),
             )
         if accepted.all():
-            updates.append(_FlipRefit(span, placed, effective, report))
+            updates.append(
+                _FlipRefit(span, placed, values[:, 1:], values[:, 0], effective, report)
+            )
         else:
             report.update(status="gate_rejected", reason="trial_row_rejected")
 
     if not updates:
         return []
     # Adjacent proposals in different saved segments can pass alone and violate
-    # the speed gate together. In that case both intervals retain E008.
+    # the speed gate together. In that case both intervals retain the original fit.
     combined = placement.position.copy()
     for update in updates:
         combined[update.span] = update.placed.position
@@ -886,7 +898,7 @@ def reconstruct_player_bodies(
     placement_config: TemporalPlacementConfig,
     trace_sink: Callable[[int, PlacementTrace], None] | None = None,
 ) -> ReconstructedPlayers:
-    """Place all bodies and optionally send snapshots of the fit before mesh gating."""
+    """Place all bodies, optionally sending snapshots with any accepted refits."""
     refit = placement_config.gvhmr_flip_refit_seed_deg is not None
     if refit and isinstance(recovered, FastHMROutput):
         raise ValueError("GVHMR flip refits require GVHMR parameters")
@@ -947,11 +959,11 @@ def reconstruct_player_bodies(
             )
             if not isinstance(placement, _PlayerPlacement):
                 raise TypeError("Placement trace is missing production arrays")
-            if trace_sink is not None:
-                trace_sink(player, _readonly_trace_snapshot(placement))
             diagnostics["source_cameras"][str(int(identity))] = placement.source_camera
             diagnostics["segments"].extend(placement.segment_diagnostics)
             if placement.player_diagnostics is None:
+                if trace_sink is not None:
+                    trace_sink(player, _readonly_trace_snapshot(placement))
                 continue
             diagnostics["players"][str(int(identity))] = placement.player_diagnostics
             betas[player] = placement.betas
@@ -1012,18 +1024,22 @@ def reconstruct_player_bodies(
                     "mesh_valid_frames": int(mesh_valid[player, frames_slice].sum()),
                     "speed_rejected_frames": speed_rejected,
                 }
+            updates = []
             if refit:
-                for update in _post_gate_flip_refits(
+                updates = _post_gate_flip_refits(
                     placement, mesh_valid[player], skeleton, grouped, cameras,
                     player, raw.fps, reprojection_px, placement_config,
-                ):
-                    span, placed = update.span, update.placed
-                    position[player, span] = placed.position
-                    yaw[player, span] = placed.yaw
-                    orient[player, span] = placed.global_orient
-                    mesh_error[player, span] = update.error
-                    assert vertices is not None
-                    vertices[player, span] = placed.vertices_local
+                )
+            for update in updates:
+                span, placed = update.span, update.placed
+                position[player, span] = placed.position
+                yaw[player, span] = placed.yaw
+                orient[player, span] = placed.global_orient
+                mesh_error[player, span] = update.error
+                assert vertices is not None
+                vertices[player, span] = placed.vertices_local
+            if trace_sink is not None:
+                trace_sink(player, _readonly_trace_snapshot(placement, updates))
             del placement
     return ReconstructedPlayers(
         position,

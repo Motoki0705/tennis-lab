@@ -1345,3 +1345,58 @@ def test_stage_reference_rows_join_to_final_rotation_on_native_keys() -> None:
             rtol=0,
             err_msg=str(key),
         )
+
+
+def test_stage_recording_uses_applied_refit_after_segment_gap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case = _two_player_heading_case()
+    case = replace(
+        case,
+        config=replace(
+            case.config,
+            gvhmr_flip_refit_seed_deg=85,
+            gvhmr_flip_refit_grow_deg=85,
+            gvhmr_flip_refit_max_deg=45,
+            gvhmr_flip_refit_sigma_deg=10,
+        ),
+    )
+    refit_yaw_deg = np.array([84.0, 86.0, 87.0, 87.0, 87.0, 87.0])
+    refit_hips = np.tile([1.52, -2.0, 1.25], (6, 1))
+
+    def local_fit(
+        start: int, stop: int, *_args: Any, **_kwargs: Any
+    ) -> tuple[NDArray[np.float64] | None, dict[str, bool]]:
+        if (start, stop) != (8, 14):
+            return None, {"success": False}
+        return np.column_stack((np.deg2rad(refit_yaw_deg), refit_hips)).ravel(), {
+            "success": True
+        }
+
+    monkeypatch.setattr(reconstruction, "fit_flip_window", local_fit)
+    recorder = _stage_recorder(case)
+    placed = _reconstruct(case, trace_sink=recorder)
+    stages = recorder.finish(placed)
+    rows = (0, slice(8, 14))
+    assert placed.smpl_valid[rows].all()
+    np.testing.assert_allclose(
+        np.rad2deg(placed.yaw[rows]), refit_yaw_deg, atol=1e-5, rtol=0
+    )
+    np.testing.assert_allclose(
+        stages["final_root_body_to_court"][rows],
+        stages["renderer_root_body_to_court"][rows],
+        atol=1e-6,
+        rtol=0,
+    )
+    np.testing.assert_allclose(stages["hip_position_court_m"][rows], refit_hips)
+    # The tilted source faces -Y. The first two steps after the gap are +2° and +1°.
+    np.testing.assert_allclose(
+        np.rad2deg(stages["final_heading_rad"][rows]), refit_yaw_deg - 90, atol=1e-5
+    )
+    assert np.isnan(stages["final_step_rad"][0, 8])
+    assert stages["final_angular_velocity_z_rad_s"][0, 9] == pytest.approx(
+        np.deg2rad(2) * case.raw.fps
+    )
+    assert stages["final_angular_acceleration_z_rad_s2"][0, 9] == pytest.approx(
+        np.deg2rad(-1) * case.raw.fps**2
+    )
