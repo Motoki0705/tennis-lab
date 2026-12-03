@@ -19,6 +19,7 @@ from src.tennis_scene.analytics.ingest.score_adapter import (
 from src.tennis_scene.analytics.ingest.v4_reader import (
     MEIJI_V4_MANIFEST_SHA256,
     V4Release,
+    read_annotation_components,
     read_v4,
 )
 from src.tennis_scene.analytics.outcome_gt.serve_evidence import (
@@ -86,12 +87,7 @@ def read_meiji_observations(
     root: Path, *, boundaries: BoundaryKind, opening: Opening
 ) -> MeijiObservations:
     release_root = root / "benchmarks" / "multiview-v6"
-    release = read_v4(
-        release_root,
-        manifest_sha256=V6_MANIFEST,
-        verify_scene_exports=False,
-        allow_scene_v5=True,
-    )
+    release = read_annotation_components(release_root, manifest_sha256=V6_MANIFEST)
     if (
         release.benchmark_id != "meiji_4cam/multiview-v6"
         or release.sha256sums_sha256 != V6_SUMS

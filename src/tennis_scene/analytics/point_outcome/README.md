@@ -4,7 +4,7 @@ This baseline takes the pinned Meiji multiview-v4 release, its clip-local court 
 
 ## Match sequence benchmark with detailed annotations
 
-The offline `detailed_annotations` condition takes the Meiji V6 adopted contact labels, frame uncertainties, annotation coverage, ball trajectory and detached `match_default` player links. The S3 court pair assignments connect opening and terminal court sides to team candidates. The annotation adapter passes contact labels into the C3 state machine. The C4 score prefix uses the C12 match state, branches over unresolved winners, and stops when a missing or contradictory observation makes the scored point uncertain. Later observations can prune edges inside the accepted prefix.
+The offline `detailed_annotations` condition takes the Meiji V6 adopted contact labels, frame uncertainties, annotation coverage, ball trajectory and detached `match_default` player links. Inference reads the sparse annotation components and the scene assembly. The V6 scene export and its human identity metadata stay unopened. The S3 court pair assignments connect opening and terminal court sides to team candidates. The annotation adapter passes contact labels into the C3 state machine. The C4 score prefix uses the C12 match state, branches over unresolved winners, and stops when a missing or contradictory observation makes the scored point uncertain. Later observations can prune edges inside the accepted prefix.
 
 The service call requires coverage of the full annotated contact window. When the service call is unresolved, the first bounce and the receiving shot can document continued play. The point evidence retains those contact IDs and the reason that holds the serve result and the dependent winner and terminal cause.
 
