@@ -1,0 +1,35 @@
+{
+  "artifacts_sha256": {
+    "E4-5-s44/condition.json": "022fd3a8bc694d3a1e40dd5740f44c6e3d7fc5c384f39e13cd62b802dd728e02",
+    "E4-5-s44/edits.json": "70ce0e94ee4c8060b6022f295796d0e9ed07cc0e9a68ee303a2cc88e1e1b2337",
+    "replay.json": "820fe2ce0ba21e1e99178e359af8cab12d0b544657280f0bc7e9c73b98961d1a"
+  },
+  "c22_E_control_alignments_matched_per_seed": 616,
+  "complete_conditions": 77,
+  "db_bytes": 1711797939,
+  "db_scopes": 154,
+  "db_total_accounted_bytes": 1814589823,
+  "head": "b82aad0c9acde476c09407442d994cee51b37e05",
+  "max_completed_dp_time": [
+    "B5-0.001-s43",
+    {
+      "arcs": 5248112,
+      "cpu_seconds": 24.410779043000048,
+      "peak_rss_kib": 1723076,
+      "states": 50336,
+      "wall_seconds": 25.106889543007128
+    }
+  ],
+  "max_completed_process_rss": [
+    "E4-5-s43",
+    {
+      "arcs": 304976,
+      "cpu_seconds": 8.550621493000108,
+      "peak_rss_kib": 2354348,
+      "states": 3936,
+      "wall_seconds": 8.553559349005809
+    }
+  ],
+  "stats_cells": 249612,
+  "wal_bytes": 452984832
+}
