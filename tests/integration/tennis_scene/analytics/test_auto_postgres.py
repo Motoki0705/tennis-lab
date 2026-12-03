@@ -28,6 +28,7 @@ from src.tennis_scene.analytics.comparison.contact_edits import (
 )
 from src.tennis_scene.analytics.comparison.report import compare_cells, index_cells
 from src.tennis_scene.analytics.comparison.stream_evidence import (
+    read_excluded_unit_references,
     read_stream_fingerprints,
     resolve_stream_evidence,
 )
@@ -814,7 +815,7 @@ def test_stream_evidence_preserves_content_across_database_insert_orders(
     other = replace(target, clips=(project_auto_clip(clip, contacts=[(SERVE, "shot")]),))
     cases = ((target, "a" * 64), (other, "b" * 64))
 
-    indexes, references = [], []
+    indexes, references, units = [], [], []
     for engine, ordered in zip(separate_stream_databases, (cases, cases[::-1]), strict=True):
         with monkeypatch.context() as environment:
             environment.setenv("DATABASE_URL", engine.url.render_as_string(hide_password=False))
@@ -831,32 +832,69 @@ def test_stream_evidence_preserves_content_across_database_insert_orders(
         with engine.connect() as connection:
             tables, policy = read_statistics_tables(connection, context, owner, "auto", None, None, pin)
             fingerprints = read_stream_fingerprints(connection, match_context_id=context, owner_team_id=owner)
+            units.append(read_excluded_unit_references(
+                connection, match_context_id=context, owner_team_id=owner,
+            ))
         _, cells = aggregate_statistics(tables, generation="conditions", input_policy=policy)
-        indexes.append(index_cells(cells, tables)["shot.count"])
+        index = index_cells(cells, tables)
+        indexes.append({metric: index[metric] for metric in ("shot.count", "point.win_rate")})
         references.append(fingerprints)
 
     assert indexes[0] != indexes[1]
     assert references[0].keys() != references[1].keys()
     assert set(references[0].values()) == set(references[1].values())
-    expected = resolve_stream_evidence(indexes[0], references[0])
-    assert resolve_stream_evidence(indexes[1], references[1]) == expected
+    assert units[0]["point"].keys() != units[1]["point"].keys()
+    expected = resolve_stream_evidence(indexes[0], references[0], units[0])
+    assert resolve_stream_evidence(indexes[1], references[1], units[1]) == expected
     with pytest.raises(ValueError, match="Unresolved C5 event stream ID"):
-        resolve_stream_evidence(indexes[1], references[0])
+        resolve_stream_evidence(indexes[1], references[0], units[1])
+    with pytest.raises(ValueError, match="Unresolved C5 excluded point ID"):
+        resolve_stream_evidence(indexes[1], references[1], units[0])
 
-    # Alter one cited observation on the second DB while preserving its stream ID.
-    events = _TABLES["ball_events"]
+    events, points = (_TABLES[name] for name in ("ball_events", "points"))
     with separate_stream_databases[1].begin() as connection:
         [stream_id] = references[1]
-        event_id, provenance = connection.execute(
-            select(events.c.id, events.c.provenance_json)
-            .where(events.c.event_stream_id == stream_id)
+        event_id, clip_id, point_id, provenance = connection.execute(
+            select(events.c.id, events.c.clip_id, events.c.point_id, events.c.provenance_json)
+            .where(
+                events.c.event_stream_id == stream_id,
+                events.c.point_id.is_not(None),
+                events.c.kind == "bounce",
+            )
             .order_by(events.c.frame).limit(1)
         ).one()
+        alternate = connection.execute(insert(points).values(
+            owner_team_id=owner, clip_id=clip_id, match_context_id=context,
+            point_key="alternate-point",
+        ).returning(points.c.id)).scalar_one()
+        with_alternate = read_excluded_unit_references(
+            connection, match_context_id=context, owner_team_id=owner,
+        )
+        index_with_different_exclusion = deepcopy(indexes[1])
+        evidence = next(
+            row["value"]["confirmation_evidence"]
+            for row in index_with_different_exclusion["point.win_rate"].values()
+            if row["value"]["confirmation_evidence"].get("excluded_units")
+        )
+        reason = evidence["excluded_units"].pop(str(point_id))
+        evidence["excluded_units"][str(alternate)] = reason
+        assert resolve_stream_evidence(
+            index_with_different_exclusion, references[1], with_alternate,
+        ) != expected
+
+        connection.execute(update(events).where(events.c.id == event_id).values(point_id=alternate))
+        reassigned = read_stream_fingerprints(connection, match_context_id=context, owner_team_id=owner)
+        assert reassigned.keys() == references[1].keys()
+        assert resolve_stream_evidence(indexes[1], reassigned, units[1]) != expected
+
+        # Alter one cited observation while preserving its stream and point IDs.
         provenance["event_evidence"]["features"]["ball_position_m"][0] += 0.2
-        connection.execute(update(events).where(events.c.id == event_id).values(provenance_json=provenance))
+        connection.execute(update(events).where(events.c.id == event_id).values(
+            point_id=point_id, provenance_json=provenance,
+        ))
         changed = read_stream_fingerprints(connection, match_context_id=context, owner_team_id=owner)
     assert changed.keys() == references[1].keys()
-    assert resolve_stream_evidence(indexes[1], changed) != expected
+    assert resolve_stream_evidence(indexes[1], changed, units[1]) != expected
 
 
 def test_observed_rule_point_conflict_interrupts_auto_score_ledger(

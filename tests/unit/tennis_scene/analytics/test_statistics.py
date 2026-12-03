@@ -1099,8 +1099,11 @@ def test_split_statistics_keep_point_opportunities_and_require_complete_games() 
     for index in range(8):
         after = before.advance(match, "B")
         server = server_at(rules, before.position.count, "A")
+        clip = fixture.clip()
+        if index != 5:
+            fixture.mappings(clip)
         fixture.point(
-            fixture.clip(), winner="B", server=server,
+            clip, winner="B", server=server,
             outcome_prediction_id=index + 1, score_status="unknown",
             evidence_json={
                 SCORE_EVIDENCE: {"transitions": [ScoreTransition(before, after, server, "B").to_record()]}
@@ -1121,6 +1124,15 @@ def test_split_statistics_keep_point_opportunities_and_require_complete_games() 
     assert _metric(cells, "score.break_point_conversion_rate", "B").source_ids[
         "excluded_point_ids"
     ] == [4]
+    held = _cell(cells, "game.service_win_rate", "pair-B", kind="pair")
+    assert held.record.candidate_count == 1
+    assert held.unknown_by_reason == {"game_subject_unknown": 1}
+    whole = aggregate_cells(
+        fixture.tables, data, scope={"generation": "fixture"}, reference=True,
+    )
+    assert _cell(whole, "game.service_win_rate", "pair-B", kind="pair").unknown_by_reason == (
+        held.unknown_by_reason
+    )
 
 
 def _inferred_point(
