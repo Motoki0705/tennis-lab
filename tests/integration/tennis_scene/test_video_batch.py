@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import multiprocessing
+import os
+import signal
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import fields, replace
@@ -20,7 +22,10 @@ from src.tennis_scene.pipeline.components.court.court_side import (
     CourtSideModule,
     CourtSideOutput,
 )
-from src.tennis_scene.pipeline.orchestration.video_batch import run_video_batch
+from src.tennis_scene.pipeline.orchestration.video_batch import (
+    VideoBatchProgress,
+    run_video_batch,
+)
 from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
 from src.tennis_scene.pipeline.runtime.batching import BatchConfig
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
@@ -344,12 +349,25 @@ def test_interruption_and_device_failure_stop_without_partial_markers_then_resum
                                                                                  failure: BaseException, continue_on_error: bool) -> None:
     pipeline, dataset, clips, stages, events = harness(tmp_path, monkeypatch)
     stages["ball_detection/cam1"].failure = failure
-    with pytest.raises(type(failure), match=str(failure)):
-        execute(pipeline, dataset, continue_on_error=continue_on_error)
+    interrupts: list[int] = []
+    flush = VideoBatchProgress.flush
+
+    def interrupt_final_flush(progress: VideoBatchProgress) -> None:
+        if progress.document["status"] == "interrupted" and "finished_at" in progress.document:
+            interrupts.append(os.getpid())
+            os.kill(os.getpid(), signal.SIGINT)
+        flush(progress)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(VideoBatchProgress, "flush", interrupt_final_flush)
+        with pytest.raises(type(failure), match=str(failure)):
+            execute(pipeline, dataset, continue_on_error=continue_on_error)
+    assert interrupts == ([os.getpid()] if isinstance(failure, KeyboardInterrupt) else [])
     assert not list(dataset.rglob("annotation.json"))
     assert events.count(("load", "fake_ball")) == events.count(("unload", "fake_ball")) == 1
     receipt = json.loads(next(dataset.rglob("progress.json")).read_text())
     assert receipt["status"] == ("interrupted" if isinstance(failure, KeyboardInterrupt) else "failed")
+    assert receipt["finished_at"] and receipt["active_cpu_nodes"] == []
     assert receipt["nodes"]["video_000/clip_000"]["ball_detection/cam1"]["status"] == "failed"
     assert receipt["nodes"]["video_000/clip_001"]["scene_assembly"]["status"] == "blocked"
     stages["ball_detection/cam1"].failure = None

@@ -100,8 +100,8 @@ allocated/reserved peaks are separate allocator counts. Sampling may miss
 short peaks.
 
 `timings` reports interval unions by stage, node, clip/node and model. Within a
-row it unions wall and process CPU intervals and sums the CPU interval union of
-each thread. Work shared by a cross-source batch belongs to every participating
+row it unions wall intervals and sums the CPU interval union of each thread and
+each process. Work shared by a cross-source batch belongs to every participating
 node. Rows can therefore overlap. GPU coverage and mean utilization are weighted by
 wall overlap between adjacent samples. GPU active fraction counts the covered
 intervals whose final sample has nonzero GPU utilization. Missing telemetry is
@@ -115,13 +115,16 @@ time in proportion to idle overlap. It also reports the corresponding wall time
 summed across threads. Child work in another thread is attributed to that thread.
 GPU launches, synchronization and queue waits have separate stages.
 
-Video batch progress checkpoints completed spans to temporary files at node
-or dispatch-group boundaries once the buffer reaches 100,000 events. The
-recorder writes all events in ID order to the final `recording.json`. It merges
-timing statistics across the disjoint windows using the same resource samples.
-The `video_pass` span keeps its full duration and is summarized separately.
-`timing.event_checkpoints` counts the windows written to temporary files. These
-files stay beside progress until the final recording is published.
+Video batch progress checkpoints completed spans to a temporary SQLite file at
+node or dispatch-group boundaries once the buffer reaches 100,000 events. CPU
+workers stream their spans to a file in the task's private staging directory.
+The parent reads that file sequentially into the same event store when it accepts
+the worker result. Checkpoints can proceed while workers are still computing.
+Final timing summaries read events in the order of each clock, so spans can
+arrive after a checkpoint without losing overlap. The final `recording.json`
+lists all events in ID order, including the full `video_pass` spans.
+`timing.event_checkpoints` counts the parent checkpoints. The parent removes
+the temporary event store after it finishes writing the recording.
 
 `temporary_directory(path)` samples only caller-owned temporary outputs, including
 their completed size before atomic publication. It never scans the shared

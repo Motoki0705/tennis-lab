@@ -109,6 +109,8 @@ CPUワーカーに渡す。主プロセスは入力の再検証とarchiveの採�
 `run(on_clip_complete=callback)`はnodeが完成した時点で通知する。
 通知はcallbackを呼ぶ前に`completion_attempts`へ記録し、成功・失敗とエラー情報を
 `completion_results[clip_id]`（`ClipCompletionResult`）へ保存する。
+exportの投入中は通知を試行済みにしない。別clipの失敗で未採用のexportを回収した場合は、
+同じexecutorの再開時にexportから行う。
 callbackの例外はそのまま呼出し側へ伝わる。同じexecutorを再開しても、失敗したcallbackは再通知しない。
 呼出し側はnode完了と公開成否を分けて読み、失敗clipの処理と独立した他clipの再開を判断する。
 失敗・未処理のclipは最終化しない。モデルの共有と寿命はruntimeが管理し、runnerはready nodeのbatchを実行する。
@@ -157,7 +159,7 @@ ready nodeから最大 `max_sources` を開くので、既定では最大8 clip�
 pass内のstage barrierは、そのpassの全clipに対して適用する。
 ワーカーあたりのOMP・MKL・OpenBLAS・Torchのスレッド上限は2、Torchのinter-opとOpenCVは1。
 CUDAはワーカーから隠し、初期化された場合は実行を止める。
-配列はstoreを使って渡し、IPCの宣言・参照・診断・計測データはメッセージあたり最大8 MiB。
+配列はstoreを使って渡し、IPCの宣言・参照・診断はメッセージあたり最大8 MiB。
 親のGPU作業枠とCPU各処理にそれぞれ `max_working_bytes` を適用する。既定の予約上限は計15 GiBで、
 ライブラリやネイティブの内部領域を含むRSSは計測の `ram_process_tree_rss_sampled_peak_bytes` で確認する。
 これは親と子孫のRSSを同時刻に合算した値で、共有ページを含む。
@@ -166,10 +168,12 @@ CUDAはワーカーから隠し、初期化された場合は実行を止める�
 主プロセスがclip lock内で配列またはarchiveのチェックサムと参照を確認し、同じ内容の既存成果物は
 再利用する。新しい成果物のディレクトリとlive indexの更新はそれぞれatomic renameを使う。
 公開を保留する経路では、主プロセスの保留indexに参照を採用する。
-失敗や中断では未採用の一時ディレクトリを回収し、採用済みのimmutableな成果物をresumeで再利用する。
+失敗や中断で計画を終了するときは、実行中のワーカーを停止・回収してから未採用の一時ディレクトリを削除する。
+回収と進捗の最終書込中は重ねてのSIGINTを抑える。採用済みのimmutableな成果物はresumeで再利用する。
 既知のclipエラーは型と診断を復元する。異常終了と未知の例外はnodeを示して実行を止める。
 進捗JSONは主プロセスが原子的に更新し、実行中のCPU処理は `active_cpu_nodes` に現れる。
-ワーカーの計測は、主プロセスと共通の単調時計（`perf_counter_ns`）を使って主プロセスで取り込む。
+ワーカーの計測区間は、主プロセスと共通の単調時計（`perf_counter_ns`）で一時ファイルへ逐次書きし、
+主プロセスが取り込む。IPCには計測区間の件数を返す。 [計測ファイルの仕様](../../utils/inference_recording.md)
 
 DINOとViTPoseでは、CPUワーカー1本が開いている各sourceの次の1件を先読みする。
 個別camera実行では、次の1バッチを先読みする。DINOは動画のdecode・resize・正規化、

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, wait
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
@@ -26,6 +26,7 @@ from src.tennis_scene.pipeline.runtime.cpu_workers import (
     NodeWork,
     TaskFailure,
     assemble_inputs,
+    finish_interrupt_cleanup,
     load_artifact,
     worker_result,
 )
@@ -58,6 +59,7 @@ from src.tennis_scene.pipeline.storage.scene_export import (
 )
 from src.tennis_scene.schema import SceneResult
 from src.utils.inference_recording import (
+    WORKER_EVENTS_FILE,
     WorkerRecording,
     measured,
     merge_worker_events,
@@ -162,6 +164,7 @@ class PlanExecutor:
         priorities = self._priorities(required) if pool is not None and workers > 1 else {}
 
         def notify(clip_id: str) -> None:
+            self._completion_attempts.add(clip_id)
             if on_clip_complete is not None:
                 try:
                     on_clip_complete(clip_id)
@@ -174,7 +177,6 @@ class PlanExecutor:
         def clip_ready(clip_id: str) -> None:
             if (before_export is None and on_clip_complete is not None
                     and clip_id not in self._completion_attempts and plan.clip_complete(clip_id)):
-                self._completion_attempts.add(clip_id)
                 notify(clip_id)
 
         def failed(clip_id: str, error: Exception) -> None:
@@ -210,9 +212,11 @@ class PlanExecutor:
                     plan.statuses[key] = "failed"
                 failed(clip_id, error)
             finally:
-                plan.in_flight.discard(key)
-                work.staging.cleanup()
+                with finish_interrupt_cleanup():
+                    plan.in_flight.discard(key)
+                    work.staging.cleanup()
 
+        completed = False
         try:
             if not required <= plan.required:
                 raise ValueError("Targets are outside the execution plan")
@@ -229,9 +233,8 @@ class PlanExecutor:
                         for clip_id in plan.clips:
                             if len(pending) >= workers:
                                 break
-                            if clip_id in self._completion_attempts or not plan.clip_complete(clip_id):
+                            if clip_id in pending or clip_id in self._completion_attempts or not plan.clip_complete(clip_id):
                                 continue
-                            self._completion_attempts.add(clip_id)
                             try:
                                 with self._event(plan.scene_key(clip_id)):
                                     pending[clip_id] = self._submit_export(clip_id, pool)
@@ -273,15 +276,23 @@ class PlanExecutor:
                         clip_ready(key[0])
                     except Exception as error:
                         failed(key[0], error)
+            completed = True
         finally:
-            if pool is not None:
-                pool.close()
-            for work in pending.values():
-                work.staging.cleanup()
-            plan.in_flight.clear()
+            self._close_cpu_pool(pool, pending.values(), abort=not completed)
         if not continue_on_error and required - plan.references.keys():
             raise ValueError("Execution plan is blocked by a failed component")
-        return plan.references
+        references: dict[NodeKey, ArtifactRef] = plan.references
+        return references
+
+    def _close_cpu_pool(self, pool: CpuPool | None, pending: Iterable[PendingWork], *, abort: bool) -> None:
+        with finish_interrupt_cleanup():
+            try:
+                if pool is not None:
+                    pool.close(abort=abort)
+            finally:
+                for work in pending:
+                    self.plan.in_flight.discard(work.task.key)
+                    work.staging.cleanup()
 
     def _submit_node(self, key: NodeKey, pool: CpuPool, runtime: InferenceRuntime) -> PendingWork | None:
         plan = self.plan
@@ -333,7 +344,7 @@ class PlanExecutor:
         store = self.plan.clips[key[0]].store
         try:
             result = worker_result(work.future, key)
-            merge_worker_events(work.recording, result.events)
+            merge_worker_events(work.recording, work.task.staging / WORKER_EVENTS_FILE, result.event_count)
             if isinstance(result.value, TaskFailure):
                 raise result.value.to_exception(key)
             if isinstance(work.task, ExportWork):
@@ -474,18 +485,17 @@ class PlanExecutor:
                 return self._execute(key, runtime, required=required)
             pool = CpuPool(1)
             work = None
+            completed = False
             try:
                 work = self._submit_node(key, pool, runtime)
                 if work is not None:
                     self._accept_work(work, runtime)
+                completed = True
             except BaseException:
                 self.plan.statuses[key] = "failed"
                 raise
             finally:
-                pool.close()
-                if work is not None:
-                    self.plan.in_flight.discard(key)
-                    work.staging.cleanup()
+                self._close_cpu_pool(pool, () if work is None else (work,), abort=not completed)
         return self.plan.references[key]
 
     def _execute(self, key: NodeKey, runtime: InferenceRuntime, *, required: frozenset[NodeKey] | None = None,
@@ -618,14 +628,13 @@ class PlanExecutor:
         if clip_id not in self.plan.exports:
             pool = CpuPool(1)
             pending = None
+            completed = False
             try:
                 pending = self._submit_export(clip_id, pool)
                 self._accept_work(pending, None)
+                completed = True
             finally:
-                pool.close()
-                if pending is not None:
-                    self.plan.in_flight.discard(pending.task.key)
-                    pending.staging.cleanup()
+                self._close_cpu_pool(pool, () if pending is None else (pending,), abort=not completed)
         _, _, scene = self._load_scene(clip_id, memory)
         return scene, self.plan.exports[clip_id]
 

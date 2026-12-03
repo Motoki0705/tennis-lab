@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import multiprocessing
 import os
+import signal
 from collections.abc import Callable, Mapping
+from concurrent.futures import Future
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, replace
 from multiprocessing.connection import Client, Listener
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import numpy as np
@@ -22,8 +26,14 @@ from src.tennis_scene.pipeline.contracts import (
     InputPort,
     SourceVideo,
 )
+from src.tennis_scene.pipeline.orchestration.video_batch import VideoBatchProgress
 from src.tennis_scene.pipeline.runtime.batching import BatchConfig
-from src.tennis_scene.pipeline.runtime.cpu_workers import CpuWorkerError
+from src.tennis_scene.pipeline.runtime.cpu_workers import (
+    CpuPool,
+    CpuWorkerError,
+    ExportWork,
+    NodeWork,
+)
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
@@ -39,7 +49,7 @@ from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.scene_index import resolve_indexed_scene
 from src.tennis_scene.schema import SceneResult
-from src.utils.inference_recording import InferenceRecorder
+from src.utils.inference_recording import InferenceRecorder, span, wall_breakdown
 from tests.support.time_limit import time_limit
 
 
@@ -62,10 +72,18 @@ class CpuStage:
     signal: tuple[str, int] | None = None
     failure: str | None = None
     writing: Path | None = None
+    interrupt: tuple[int, Path] | None = None
+    observations: int = 0
 
     def process(self, inputs: dict[str, Any]) -> Number:
         if self.writing is not None:
             (next(self.writing.glob(".writing-*")) / "partial.npy").write_bytes(b"incomplete")
+        if self.interrupt is not None:
+            parent, pid_file = self.interrupt
+            pid_file.write_text(str(os.getpid()))
+            os.kill(parent, signal.SIGINT)
+            Event().wait(4)
+            pid_file.with_suffix(".finished").touch()
         if self.signal is not None:
             with Client(self.signal) as conn:
                 conn.send(os.getpid())
@@ -82,6 +100,9 @@ class CpuStage:
             # Simulate a component having initialized CUDA without using a GPU.
             # The worker must reject even an otherwise valid result.
             torch.cuda.is_initialized = lambda: True
+        for _ in range(self.observations):
+            with span("inference", model="AFLink", batch_shape=[1, 1, 30, 3]):
+                pass
         return Number(np.array([self.value, -1.], np.float32))
 
 
@@ -217,6 +238,116 @@ def test_fatal_worker_failure_withdraws_private_files(tmp_path: Path, failure: s
     assert plan.in_flight == set()
     assert not list(root.rglob("partial.npy"))
     assert not list(root.rglob(".writing-*"))
+
+
+def test_interrupt_reaps_running_worker_and_discards_private_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "clip"
+    pid_file = tmp_path / "pid"
+    clip = clip_at(root, "clip", CpuStage(writing=root / "components" / "number",
+                                         interrupt=(os.getpid(), pid_file)))
+    plan = ExecutionPlan([clip])
+    executor = PlanExecutor(plan)
+    pool = CpuPool(4)
+    shutdown = pool._pool.shutdown
+    second_interrupt = Event()
+
+    def interrupt_again(*args: Any, **kwargs: Any) -> None:
+        if not second_interrupt.is_set():
+            second_interrupt.set()
+            os.kill(os.getpid(), signal.SIGINT)
+        shutdown(*args, **kwargs)
+
+    monkeypatch.setattr(pool._pool, "shutdown", interrupt_again)
+    try:
+        with time_limit(15), pytest.raises(KeyboardInterrupt):
+            executor._run(pool)
+        pid = int(pid_file.read_text())
+        assert second_interrupt.is_set()
+        assert pid not in {child.pid for child in multiprocessing.active_children()}
+        assert not pid_file.with_suffix(".finished").exists()
+        assert not clip.store.references() and not plan.in_flight
+        assert not list(root.rglob(".writing-*"))
+    finally:
+        shutdown(wait=True, cancel_futures=True)
+
+
+def test_cancelled_export_can_be_retried_in_the_same_executor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail() -> None:
+        raise RuntimeError("Other clip failed")
+
+    first = clip_at(tmp_path / "a", "a", CpuStage())
+    other = clip_at(tmp_path / "b", "b", Forward(fail))
+    plan = ExecutionPlan([first, other])
+    executor = PlanExecutor(plan)
+    completed: list[str] = []
+    pending: list[Path] = []
+    target = [("a", "scene")]
+    executor.run(targets=target)
+
+    def hold_export(self: CpuPool, task: ExportWork | NodeWork, recording: Any) -> Future[bytes]:
+        assert isinstance(task, ExportWork) and task.key == ("a", "scene")
+        pending.append(task.staging)
+        (task.staging / "partial.npz").touch()
+        return Future()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(CpuPool, "submit", hold_export)
+        with pytest.raises(RuntimeError, match="Other clip failed"):
+            executor.run(before_export=lambda _: None, on_clip_complete=completed.append)
+    assert len(pending) == 1 and not pending[0].exists()
+    assert not completed and not plan.exports
+    executor.run(targets=target, before_export=lambda _: None, on_clip_complete=completed.append)
+    assert completed == ["a"]
+    assert resolve_indexed_scene(json.loads(first.store.index_path.read_text()), first.store.root) == plan.exports["a"]
+
+
+def test_large_cpu_recording_preserves_export_and_parent_checkpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    expected = clip_at(tmp_path / "plain", "cpu", CpuStage())
+    expected_plan = ExecutionPlan([expected])
+    PlanExecutor(expected_plan).run(before_export=lambda _: None)
+    with Listener(("127.0.0.1", 0)) as listener:
+        address = listener.address
+        assert isinstance(address, tuple)
+        cpu = clip_at(tmp_path / "recorded", "cpu", CpuStage(signal=address, observations=100_000))
+
+        def forward() -> None:
+            with listener.accept() as connection, span("inference", model="gpu", batch_shape=[1, 3]):
+                assert connection.poll(10)
+                connection.recv()
+                connection.send("forward finished")
+
+        plan = ExecutionPlan([cpu, clip_at(tmp_path / "gpu", "gpu", Forward(forward))])
+        batching = BatchConfig()
+        progress = VideoBatchProgress(tmp_path, "video", "fixture", overwrite=False, continue_on_error=False,
+            recording_devices=(), batching=batching, recording_sample_interval=1., synchronize_cuda=False,
+            record_preflight_failure=True)
+        progress.plan = plan
+        progress.flush()
+        overlapped_checkpoints: list[bool] = []
+        checkpoint = progress.recorder.checkpoint_events
+
+        def checkpoint_during_run(**kwargs: Any) -> bool:
+            pending = bool(plan.in_flight)
+            saved = checkpoint(minimum_events=1, **kwargs)
+            if saved:
+                overlapped_checkpoints.append(pending)
+            return saved
+
+        monkeypatch.setattr(progress.recorder, "checkpoint_events", checkpoint_during_run)
+        with time_limit(40), progress.recorder:
+            PlanExecutor(plan, node_event=progress.node_event, batching=batching).run(before_export=lambda _: None)
+
+    assert any(overlapped_checkpoints)
+    assert cpu.store.references() == expected.store.references()
+    assert plan.exports["cpu"].read_bytes() == expected_plan.exports["cpu"].read_bytes()
+    record = json.loads(progress.path.with_name("recording.json").read_text())
+    assert record["batch_shapes"]["AFLink"] == {"[1, 1, 30, 3]": 100_000}
+    receipt = json.loads(progress.path.read_text())
+    assert receipt["batch_shapes"]["AFLink"]["[1, 1, 30, 3]"]["succeeded"] == 100_000
+    assert record["stage_wall_seconds"] == pytest.approx(
+        wall_breakdown(record["events"], round(record["total_wall_seconds"] * 1e9)), abs=1e-8,
+    )
+    assert not list(tmp_path.rglob("*.jsonl")) and not list(tmp_path.rglob(".writing-*"))
 
 
 def test_prepared_artifacts_require_unchanged_bytes_and_reuse_immutable_destination(tmp_path: Path) -> None:

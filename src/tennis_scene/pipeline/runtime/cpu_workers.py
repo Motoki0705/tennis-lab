@@ -5,12 +5,14 @@ from __future__ import annotations
 import multiprocessing
 import os
 import pickle
+import signal
 import traceback
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from concurrent.futures import Future, ProcessPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
-from threading import Lock
+from threading import Lock, current_thread, main_thread
 from typing import Any, cast
 
 from src.tennis_scene.archive import save_scene_result
@@ -32,6 +34,7 @@ from src.tennis_scene.pipeline.storage.scene_export import validate_scene_refere
 from src.tennis_scene.schema import SceneResult
 from src.utils.checksum import FileIntegrityError, dual_sha256
 from src.utils.inference_recording import (
+    WORKER_EVENTS_FILE,
     WorkerRecording,
     collect_worker_events,
     recording_context,
@@ -164,7 +167,7 @@ class TaskFailure:
 @dataclass(frozen=True)
 class TaskResult:
     value: ArtifactRef | dict[str, str] | TaskFailure
-    events: list[dict[str, Any]]
+    event_count: int
 
 
 def _pack(value: Any) -> bytes:
@@ -191,13 +194,26 @@ def _initialize_worker(threads: int) -> None:
     cv2.setNumThreads(1)
 
 
+@contextmanager
+def finish_interrupt_cleanup() -> Iterator[None]:
+    """Suppress repeated SIGINT during cleanup in the main thread."""
+    if current_thread() is not main_thread():
+        yield
+        return
+    previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
 def _run_work(payload: bytes) -> bytes:
     task, recording = pickle.loads(payload)
     memory = SourceMemory(WorkingMemory(task.max_working_bytes))
     camera = task.node.context.camera_id if isinstance(task, NodeWork) else None
     operation = "cpu_node" if isinstance(task, NodeWork) else "cpu_export"
     value: ArtifactRef | dict[str, str] | TaskFailure
-    with collect_worker_events(recording) as events, recording_context(
+    with collect_worker_events(recording, task.staging / WORKER_EVENTS_FILE) as recorder, recording_context(
         clip_id=task.key[0], camera_id=camera, node=task.key[1], worker_pid=os.getpid()
     ):
         try:
@@ -212,7 +228,7 @@ def _run_work(payload: bytes) -> bytes:
             value = TaskFailure.from_error(error)
         finally:
             memory.close()
-    return _pack(TaskResult(value, events))
+    return _pack(TaskResult(value, 0 if recorder is None else recorder.event_count))
 
 
 class CpuPool:
@@ -246,7 +262,14 @@ class CpuPool:
         except Exception as error:
             raise CpuWorkerError(f"Could not dispatch CPU work at {task.key[0]}/{task.key[1]}: {error}") from error
 
-    def close(self) -> None:
+    def close(self, *, abort: bool = False) -> None:
+        if abort:
+            # Python 3.11's shutdown cancels queued work and waits for running work.
+            # Kill the processes owned by this executor before joining its manager.
+            processes = self._pool._processes or {}
+            for worker in tuple(processes.values()):
+                if worker.is_alive():
+                    worker.kill()
         self._pool.shutdown(wait=True, cancel_futures=True)
 
 
