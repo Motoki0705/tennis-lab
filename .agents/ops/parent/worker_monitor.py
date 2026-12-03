@@ -416,13 +416,13 @@ def resume_prompt(wait: dict[str, Any], result: dict[str, Any]) -> str:
     if wait["kind"] == "queue":
         action = (
             "全jobが終端した。成果物を検証し、指定された記録を更新する。"
-            "失敗・取消は原因と残件を確認する。再投入した場合は新しいjob IDを宣言する。"
+            "失敗・取消は実行結果と残件を確認する。再投入した場合は新しいjob IDを宣言する。"
         )
     elif wait["kind"] == "local":
         action = (
-            "全ローカルコマンドが終了した。各jobの exit_code・log・log_excerpt を確認し、"
-            "失敗や取消があれば原因を修正して再実行する。"
-            "問題がなければ commit・push・CI待ち、または後続jobの登録へ進む。"
+            "全ローカルコマンドが終了した。各jobの exit_code・log・log_excerpt を確認する。"
+            "失敗・取消時の再試行は、委任時に許可された条件の範囲で行う。"
+            "後続の条件を満たしたら commit・push・CI待ち、または後続jobの登録へ進む。"
         )
     elif result["status"] == "conflict":
         base = result.get("base_ref")
@@ -433,13 +433,14 @@ def resume_prompt(wait: dict[str, Any], result: dict[str, Any]) -> str:
         )
         action = (
             f"対象HEADのPR #{wait['pr']} にmerge conflictがあり、CIが起動していない。"
+            "委任の範囲内で対応できる場合は、"
             f"同じbranchとPRで{target}を取り込んでコンフリクトを解消し、"
             "検証してpushしたらPARENT_RESULTで新HEADを宣言する。"
         )
     elif result["status"] == "failure":
         action = (
-            f"対象HEADの{workflow} CIが失敗した。失敗job・step・ログ要点を参照し、"
-            "同じbranchとPRで修正する。修正をpushしたら新HEADを宣言する。"
+            f"対象HEADの{workflow} CIが失敗した。失敗job・step・ログ要点を参照する。"
+            "委任の範囲内で修正できる場合は同じbranchとPRで対応する。修正をpushしたら新HEADを宣言する。"
         )
     elif result["status"] == "success":
         action = (
@@ -450,8 +451,11 @@ def resume_prompt(wait: dict[str, Any], result: dict[str, Any]) -> str:
         raise ValueError(f"unknown CI observation status: {result.get('status')!r}")
     return (
         "## parent CLI が確認した待機結果\n\n"
+        "委任時に宣言された分岐・再試行上限・停止条件を優先する。"
+        "上限を超える再試行や宣言外の判断が必要なら、該当する操作を止め、"
+        "`needs_parent` で理由と必要な判断を返す。\n\n"
         + action
-        + "\n親の判断が必要なら、理由と必要な判断を返す。\n\n"
+        + "\n\n"
         + json.dumps(result, ensure_ascii=False, indent=2)
         + "\n"
     )
