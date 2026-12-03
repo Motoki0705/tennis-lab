@@ -56,8 +56,9 @@ from src.tennis_scene.ball_events.rules import (
 )
 
 POINT_INFERENCE_VERSION = "analytics.point_rule.v3"
-CONTACT_REPLAY_SOURCE = "analytics.observed_contact_replay.v1"
-POINT_RULE_PRODUCERS = (AUTO_SOURCE, CONTACT_REPLAY_SOURCE)
+CONTACT_REPLAY_SOURCE = "analytics.observed_contact_replay.v2"
+_HISTORICAL_CONTACT_REPLAY = "analytics.observed_contact_replay.v1"
+POINT_RULE_PRODUCERS = (AUTO_SOURCE, CONTACT_REPLAY_SOURCE, _HISTORICAL_CONTACT_REPLAY)
 # A serve candidate opens a new segment after this long without any shot.
 # Rally contacts follow each other within a few seconds; a new service
 # requires the ball to be retrieved and the server to set up.
@@ -244,15 +245,19 @@ def replay_contacts(
     )
 
 
-def rule_contacts(stream: EventStream, fps: float) -> tuple[BallEvent, ...]:
-    """Rebuild the point estimator's inputs from a supported rule stream."""
+def rule_contacts(
+    stream: EventStream, fps: float, *, historical: bool = False,
+) -> tuple[BallEvent, ...]:
+    """Rebuild rule inputs, allowing old replay evidence for hash verification."""
     if stream.source_kind != "rule" or stream.producer not in POINT_RULE_PRODUCERS:
         raise ValueError(
             "Point inference requires the V3 rule stream; other producers have no point model"
         )
-    replay = stream.producer == CONTACT_REPLAY_SOURCE
+    if stream.producer == _HISTORICAL_CONTACT_REPLAY and not historical:
+        raise ValueError("Rebuild historical contact replay to check support for contact kinds")
+    replay = stream.producer != AUTO_SOURCE
     if replay and (
-        stream.provenance.get("adapter_version") != CONTACT_REPLAY_SOURCE
+        stream.provenance.get("adapter_version") != stream.producer
         or stream.provenance.get("selection_sha256")
         != digest_json([(row.contact.frame, row.contact.kind) for row in stream.events])
         or stream.producer_version != digest_json(stream.provenance)
@@ -320,9 +325,9 @@ def stored_rule_contact_sha256(
         stream["input_sha256"], frames,
         tuple((start, end) for start, end in stream["coverage"]),
         tuple(events),
-        provenance=stream["provenance_json"] if stream["producer"] == CONTACT_REPLAY_SOURCE else {},
+        provenance=stream["provenance_json"] if stream["producer"] != AUTO_SOURCE else {},
     )
-    return _contact_sha256(rule_contacts(rebuilt, fps))
+    return _contact_sha256(rule_contacts(rebuilt, fps, historical=True))
 
 
 def segment_points(

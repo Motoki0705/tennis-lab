@@ -19,6 +19,7 @@ from src.utils.schema.court import (
 
 EventKind = Literal["shot", "bounce", "net"]
 EVENT_KINDS: tuple[EventKind, ...] = ("shot", "bounce", "net")
+CONTACT_KIND_UNSUPPORTED = "contact_kind_unsupported"
 FeatureValue = float | int | str | None | list[float]
 
 
@@ -303,12 +304,15 @@ def observed_contact_evidence(
     contacts: Sequence[tuple[int, EventKind]],
     players: observations.PlayerEvidence | None,
 ) -> dict[tuple[int, EventKind], tuple[dict[str, FeatureValue], tuple[str, ...]]]:
-    """Describe contact hypotheses at their own frames using measured motion."""
+    """Check the V3 candidate at each requested frame before time suppression."""
+    if not contacts:
+        return {}
     rules = DEFAULT_THRESHOLDS
     xyz = ball.astype(np.float64)
     incoming, outgoing = observations.side_velocities(
         xyz, valid, fps, max(1, round(rules.velocity_window_s * fps))
     )
+    minima = _bounce_minima(ball, valid, rules)
     result: dict[tuple[int, EventKind], tuple[dict[str, FeatureValue], tuple[str, ...]]] = {}
     for frame, kind in contacts:
         if (
@@ -319,12 +323,11 @@ def observed_contact_evidence(
             result[frame, kind] = ({}, ("motion_unobserved",))
             continue
         motion = _Motion(frame, frame, frame, xyz[frame], incoming[frame], outgoing[frame])
-        features = _motion_features(motion)
-        flag = None
-        if kind == "shot":
-            support, flag = _player_support(motion, players, rules)
-            features.update(support)
-        result[frame, kind] = (features, (flag,) if flag else ())
+        event = _contact_candidate(motion, xyz, minima, fps, players, rules)
+        if event is not None and event.kind == kind:
+            result[frame, kind] = (event.features, event.flags)
+        else:
+            result[frame, kind] = (_motion_features(motion), (CONTACT_KIND_UNSUPPORTED,))
     return result
 
 
@@ -363,6 +366,33 @@ def _shot(
         },
         (flag,) if flag else (),
     )
+
+
+def _bounce_minima(
+    ball: NDArray[np.float32], valid: NDArray[np.bool_], rules: RuleThresholds,
+) -> set[int]:
+    from src.utils.rendering.trajectory_analysis import detect_bounces
+
+    return {
+        int(frame) for frame in detect_bounces(
+            np.where(valid[:, None], ball, np.float32(np.nan)),
+            max_bounce_height=rules.bounce_max_height_m,
+            min_prominence=rules.bounce_min_prominence_m,
+            min_separation=1,
+        )
+    }
+
+
+def _contact_candidate(
+    motion: _Motion,
+    xyz: NDArray[np.float64],
+    minima: set[int],
+    fps: float,
+    players: observations.PlayerEvidence | None,
+    rules: RuleThresholds,
+) -> BallEvent | None:
+    bounce = _bounce(motion, fps, rules) if motion.gap_frames or motion.frame in minima else None
+    return bounce or _net(motion, xyz, fps, rules) or _shot(motion, fps, players, rules)
 
 
 def _separated(events: list[BallEvent], min_separation: int) -> list[BallEvent]:
@@ -431,16 +461,7 @@ def analyze_ball_events(
     incoming, outgoing = observations.side_velocities(
         xyz, valid, fps, max(1, round(thresholds.velocity_window_s * fps))
     )
-    from src.utils.rendering.trajectory_analysis import detect_bounces
-
-    minima = set(
-        detect_bounces(
-            np.where(valid[:, None], ball_3d, np.float32(np.nan)),
-            max_bounce_height=thresholds.bounce_max_height_m,
-            min_prominence=thresholds.bounce_min_prominence_m,
-            min_separation=1,
-        )
-    )
+    minima = _bounce_minima(ball_3d, valid, thresholds)
     observed = np.flatnonzero(
         np.isfinite(incoming).all(axis=1) & np.isfinite(outgoing).all(axis=1)
     )
@@ -461,16 +482,7 @@ def analyze_ball_events(
         if motion.position[2] < -thresholds.max_below_ground_m:
             continue
         coverage[motion.frame] = True
-        event = (
-            _bounce(motion, fps, thresholds)
-            if motion.gap_frames or motion.frame in minima
-            else None
-        )
-        event = (
-            event
-            or _net(motion, xyz, fps, thresholds)
-            or _shot(motion, fps, players, thresholds)
-        )
+        event = _contact_candidate(motion, xyz, minima, fps, players, thresholds)
         if event is not None:
             candidates[event.kind].append(event)
 

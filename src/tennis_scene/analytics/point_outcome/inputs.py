@@ -27,6 +27,7 @@ from src.tennis_scene.analytics.point_outcome.evidence import CONTACT_TIME_GUARD
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.ball_events.observations import PlayerEvidence
 from src.tennis_scene.ball_events.rules import (
+    CONTACT_KIND_UNSUPPORTED,
     DEFAULT_THRESHOLDS,
     BallEvent,
     analyze_ball_events,
@@ -42,7 +43,7 @@ AUTO_SERVE_MIN_HEIGHT_M = 0.25
 AUTO_RETRY_MAX_INCOMING_MPS = 8.0
 AUTO_RETRY_UNDERHAND_MAX_M = 0.65
 AUTO_RETRY_OVERHEAD_MIN_M = 1.5
-UNSUPPORTED_CONTACT = frozenset({"spans_ball_gap", "motion_unobserved"})
+UNSUPPORTED_CONTACT = frozenset({"spans_ball_gap", "motion_unobserved", CONTACT_KIND_UNSUPPORTED})
 
 _BALL_COLUMNS = ("ball_3d", "ball_3d_valid")
 _PLAYER_COLUMNS = (
@@ -305,6 +306,9 @@ def auto_geometry_events(
     started = False
     retries: set[str] = set()
     for event in events:
+        # Unsupported hypotheses remain interruptions without becoming
+        # geometric contacts that could explain the end of a point.
+        rejected = CONTACT_KIND_UNSUPPORTED in event.flags
         side = _shot_side(scene, event) if event.kind == "shot" else 0
         subtype = None
         source_id = f"rule:{event.frame}:{event.kind}"
@@ -323,7 +327,8 @@ def auto_geometry_events(
             ),
             court_side=side,
             status="uncertain" if not UNSUPPORTED_CONTACT.isdisjoint(event.flags) else None,
-            in_point=started or event.kind == "shot",
+            in_point=not rejected and (started or event.kind == "shot"),
+            excluded_reason=CONTACT_KIND_UNSUPPORTED if rejected else None,
         )
         started |= subtype is not None
         result.append(geometry_event)

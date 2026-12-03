@@ -413,9 +413,11 @@ def compare_controls(
                         "b_deciding_contact",
                         "b_terminal_event",
                         "b_terminal_has_e_match_within_2f",
+                        "b_terminal_has_supported_e_match_within_2f",
                         "b_post_net_bounce_frame",
                         "b_post_net_bounce_in_annotation_coverage",
                         "b_post_net_bounce_has_e_match_within_2f",
+                        "b_post_net_bounce_has_supported_e_match_within_2f",
                         "annotation_bounce_frame",
                         "annotation_bounce_in_point",
                         "annotation_bounce_adopted",
@@ -433,6 +435,7 @@ def compare_controls(
                 b_events, e_events = (
                     ball_events[axis][clip] for axis in ("B-control", "E-control")
                 )
+                supported_e = {key for key, event in e_events.items() if event["eligible"]}
                 by_id = {event["source_event_id"]: event for event in b_events.values()}
                 outcome = b["outcome"]
                 deciding, terminal = (
@@ -469,6 +472,9 @@ def compare_controls(
                                 for start, end in truth.coverage
                             ),
                             "b_post_net_bounce_has_e_match_within_2f": bounce_found,
+                            "b_post_net_bounce_has_supported_e_match_within_2f": has_contact_match(
+                                bounce, supported_e
+                            ),
                             "annotation_bounce_frame": annotation.get("frame"),
                             "annotation_bounce_in_point": annotation.get("in_point"),
                             "annotation_bounce_adopted": annotation.get(
@@ -488,6 +494,9 @@ def compare_controls(
                         "b_terminal_event": terminal["source_event_id"],
                         "b_terminal_has_e_match_within_2f": has_contact_match(
                             terminal, e_events
+                        ),
+                        "b_terminal_has_supported_e_match_within_2f": has_contact_match(
+                            terminal, supported_e
                         ),
                         "b_terminal_neighborhood": nearby_events(
                             b_events, deciding, terminal

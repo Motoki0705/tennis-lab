@@ -164,12 +164,22 @@ def release_changes() -> dict[str, Any]:
         for row in csv.DictReader(file):
             mode, metric = row["mode"], row["metric"]
             key = (metric, mode)
+            counts = {
+                version: {
+                    "available_cells": int(row[f"{version}.cells"]) - int(row[f"{version}.unavailable"]),
+                    "cells": int(row[f"{version}.cells"]),
+                }
+                for version in ("v5", "v6")
+            }
+            before, after = counts["v5"], counts["v6"]
             result[metric][mode] = {
                 "value_delta_range": value_range(values[key]),
                 "paired_values": len(values[key]),
                 "denominator_delta_range": value_range(denominators[key]),
-                "available_delta_pp": round(100 * float(row["delta.denominator_available_rate"]), 3)
-                if row["delta.denominator_available_rate"] else None,
+                "available_counts": counts,
+                "available_delta_pp": round(100 * (
+                    after["available_cells"] / after["cells"] - before["available_cells"] / before["cells"]
+                ), 3) if before["cells"] and after["cells"] else None,
                 "changed_cells": int(row["changed_cells_excluding_reasons"]),
             }
     return result
