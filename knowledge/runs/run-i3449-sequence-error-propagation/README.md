@@ -168,3 +168,25 @@ test採点 `20261203T211721Z_6ef5558f4451_c23-test-assessment` は凍結コミ�
 testでは、B1・B2・B4で確認した水準が両方式ともすべて通過した。B5・E1・E4は最弱の確認水準から両方式とも未達だった。B対照の勝者エンドはDPで8/11件、C15で7/11件を確定し、E対照ではDPで6/11件、C15で4/11件を確定した。対照も含めて、採点できた勝者エンドと得点後スコアの誤確定は0件だった。勝者チームの対照確定は0件でN。testのスコアはC15で確定0件、DPの確定は各条件で最大1件だった。
 
 [比較図、方式別の限界、判定表と編集台帳](results.md)
+
+## レビューで見つかった実装の誤りの訂正による再集計（事前計画からの逸脱）
+
+正式レビューの対象は [PR #3461](https://github.com/Motoki0705/tennis-lab/pull/3461) の `7c503c2ed7b63f21885639d65a926762375ff70d` と [記録 PR #3462](https://github.com/Motoki0705/tennis-lab/pull/3462) の `9d86aead7c36f20258a8c6f0efcf6a559ac94139`。上の節、[凍結ファイル](freeze.json)、[当初の結果](results.md) は、事前計画の手順で得た記録である。
+
+測定後の監査では、2つの再生DBを読み取り専用で開き、採点に使う行から各スコープの世代指紋を計算する。C15の候補窓は、保存した採用済み観測から接触IDの集合を組み立てて照合する。旧版で収録セルと基準の値を再現してから、得点を支持する辺のクリップでゲームの所属を決める新版でセルを再集計する。各集計でセルの値、分母、保留理由と判定を照合する。点の独立参照に基づく判定には、保存済みの採点を使う。
+
+当時の開発採点の境界はSQLのsplit条件だった。測定後に、train・valだけを公開するPostgreSQLのビューと専用ログインを追加した。読み取り接続で元の参照表のSELECTが拒否されることを確認する。当時の実行HEADのSQLをこの接続で再現し、47本と11本の参照ハッシュを当時の記録と照合する。当時のジョブログにはSQLトレースがなく、実行HEAD、SQLのsplit条件、採点時に保存した参照ハッシュを証拠とする。
+
+`C23_ARCHIVE` に元の `outputs/c23`、`C14_REFERENCE` に当時の `--reference-archive`、`DEVELOPMENT_JOB` に当時のローカルジョブの記録ディレクトリを指定する。新しい出力先 `OUT` と、当初の測定と事前照合に使った壁時計 `SPENT_WALL_SECONDS` を指定する。
+
+```bash
+export PYTHONPATH="$PWD:$C23_OVERLAY:$PWD/knowledge/runs/run-meiji-v6-error-propagation:$PWD/knowledge/runs/run-meiji-v6-error-propagation-pilot"
+export PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+.venv/bin/python -B -u knowledge/runs/run-i3449-sequence-error-propagation/review_audit.py \
+  --archive "$C23_ARCHIVE" --reference-archive "$C14_REFERENCE" \
+  --development-job "$DEVELOPMENT_JOB" --output "$OUT" \
+  --prior-wall-seconds "$SPENT_WALL_SECONDS"
+```
+
+監査は、開発で読み込んだSQLとハッシュ、スコープごとの世代指紋、セル・分母・保留理由・判定の差分を出力する。判定か開発の選択水準に差があれば、差分一覧を保存して親の判断を待つ。
