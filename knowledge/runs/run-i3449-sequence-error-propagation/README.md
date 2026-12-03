@@ -46,3 +46,18 @@ bash knowledge/runs/run-i3449-sequence-error-propagation/parity.sh \
 再投入は終了値1、所要134.678秒。実行HEAD `4587348a3c7a4f340b9e72006c747ddefa795a38` でC21の1,646セルと世代の照合を通過し、C15の実験スコープ2に74候補と88得点辺を格納した。S2打者・S4幾何・S3帰属の出力も保存した。C15投影が候補窓の `source_event_ids` を出していなかったため、C21集計器が接触を候補に結び付ける段階で停止した。C15の統計スナップショットは0件、専用DBは29,972,147 Bだった。
 
 C15投影は候補窓内の観測イベントIDを保持し、DB格納はこの項目を欠く投影を事前に拒否する。隔離したPostgreSQLの回帰テストで、窓内の保留接触は統計と根拠表示に残り、窓外の接触には候補の保留が付かないことを確認した。読み取り専用の監査で保存済み74候補の窓と620件の参照を照合した。修正後の投影から候補窓の新フィールドを除くと、保存済み投影のSHA-256 `8353b690d356e2d1ee69b34cb14f9188d1d0a538fe12f90f0f5ef26534615950` と一致する。修正後の投影のSHA-256は `998cfc46f9a066d7c340df6a75a94892141503fafef5901463625c2989e90677`。測定用DBと失敗記録は保存し、C15の統計生成の再開条件は親の判断に戻す。
+
+### 新しい専用DBでの照合
+
+スコープ単位の削除経路がないため、親の判断に従って新しい専用DBにC21の照合スコープを作る。C15は保存済みの局所結果のハッシュ、74候補、最初の停止 `clip_011` を照合し、修正後の投影を新DBへ格納する。C15の統計セルと根拠は、同じ比較器で生成時とDB読戻しを照合する。失敗したスコープ2のDBと `outputs/c23/control-parity-c15-retry/` は失敗時の証拠として保存する。
+
+起動の回帰は、既存の `test_sequence_control_launcher_passes_only_parser_arguments` に再作成の1ケースを加えて検査する。Dockerとタイムアウトを代替し、新DBの起動と残り時間が実際の引数列に反映されることを確かめる。約1秒以内を見込み、既存の保存結果のハッシュ検査と、窓内の保留接触から統計と根拠を読み戻すPostgreSQLテストも実行する。固定出力、両世代の指紋とC15投影の最終照合は専用DBのジョブで行う。
+
+```bash
+timeout "$((21600 - SPENT_WALL_SECONDS))" \
+  bash knowledge/runs/run-i3449-sequence-error-propagation/parity.sh \
+  "$C23_OVERLAY" "$MEIJI_ROOT" "$C16_PLAYER" "$C21_REVIEW" "$OUT" "$POSTGRES_PROJECT" \
+  --rebuild-c15 "$SAVED_CONTROLS" "$SPENT_WALL_SECONDS"
+```
+
+`SAVED_CONTROLS` は承認済みの `outputs/c23/control-parity/`。既消費枠は581秒。起動失敗と統計生成での停止を含む先行ジョブの資源枠取得後の時間および読み取り専用監査を合算し、秒単位で切り上げた。新しい出力先は `outputs/c23/control-parity-rebuilt/`、専用DBは `tennis-c23-3449-rebuilt`。PostgreSQLを使った回帰と起動・照合器の計16件が通過した（pytest 9.02秒）。

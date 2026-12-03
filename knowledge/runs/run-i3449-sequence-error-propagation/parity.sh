@@ -21,18 +21,40 @@ parity_args=(
     --compose-project "$project"
 )
 shift 6
-if [[ $# -eq 0 ]]; then
-    docker compose --project-name "$project" up -d --wait
-    entry=("$run/control_parity.py" parity)
-else
-    if [[ $1 != "--resume-c15" ]]; then
-        printf '%s\n' "Expected --resume-c15 after the six control arguments" >&2
+timeout_seconds=21600
+start_database=true
+case "$#:${1-}" in
+    0:)
+        entry=("$run/control_parity.py" parity)
+        ;;
+    *:--resume-c15)
+        shift
+        start_database=false
+        entry=("$run/resume_c15.py")
+        parity_args+=("$@")
+        ;;
+    *:--rebuild-c15)
+        if [[ $# -ne 3 || ! $3 =~ ^[0-9]{1,5}$ ]]; then
+            printf '%s\n' 'Expected --rebuild-c15 SAVED_CONTROLS PRIOR_WALL_SECONDS (integer)' >&2
+            exit 2
+        fi
+        spent=$((10#$3))
+        timeout_seconds=$((timeout_seconds - spent))
+        if ((timeout_seconds <= 0)); then
+            printf '%s\n' 'No remaining execution budget' >&2
+            exit 2
+        fi
+        entry=("$run/resume_c15.py")
+        parity_args+=(--rebuild --saved-controls "$2" --prior-wall-seconds "$spent")
+        ;;
+    *)
+        printf '%s\n' 'Expected --resume-c15 or --rebuild-c15 after the six control arguments' >&2
         exit 2
-    fi
-    shift
-    entry=("$run/resume_c15.py")
-    parity_args+=("$@")
+        ;;
+esac
+if "$start_database"; then
+    docker compose --project-name "$project" up -d --wait
 fi
 address=$(docker compose --project-name "$project" port postgres 5432)
 export DATABASE_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${address}/${POSTGRES_DB}"
-exec timeout 21600 .venv/bin/python -B "${entry[@]}" "${parity_args[@]}"
+exec timeout "$timeout_seconds" .venv/bin/python -B "${entry[@]}" "${parity_args[@]}"

@@ -1,4 +1,4 @@
-"""Complete the unrun C15 database comparison using saved control outputs."""
+"""Use the approved C15 local predictions to finish the database comparison."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ import json
 import math
 import signal
 import subprocess
-from collections import Counter
 from hashlib import sha256
 from pathlib import Path
 from time import monotonic
@@ -19,7 +18,10 @@ from control_parity import (
     RUN,
     _baseline_bytes,
     c21_different_sections,
+    compare_controls,
     control_statistics,
+    read_back_c15,
+    verify_c21_database,
 )
 from execution import (
     WALL_LIMIT_S,
@@ -29,7 +31,6 @@ from execution import (
     guard_reference_files,
 )
 
-from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, MetricRecord
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
 from src.tennis_scene.analytics.point_outcome.score_candidates import CandidateStep
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
@@ -54,6 +55,20 @@ def read_approved_control_receipt(saved_controls: Path) -> Row:
     return json.loads(
         fixed_bytes(saved_controls / "parity.json", APPROVED_CONTROL_RECEIPT_SHA256)
     )
+
+
+def approved_inputs(args: argparse.Namespace) -> tuple[Row, bytes]:
+    previous = read_approved_control_receipt(args.saved_controls)
+    if (
+        previous["status"] != "failed"
+        or previous["plan_commit"] != PLAN_COMMIT
+        or previous["c21"]["different_sections"] != ["generation"]
+        or previous["wall_seconds"] > args.prior_wall_seconds
+    ):
+        raise ValueError("Saved controls do not match the authorized C15 continuation")
+    pin = previous["c15"]["fixed_sha256"]
+    fixed_bytes(args.saved_controls / "c15-fixed.json", pin)
+    return previous, fixed_bytes(args.saved_controls / "c15-current.json", pin)
 
 
 def _state(row: Row) -> SequenceState:
@@ -140,15 +155,6 @@ def verify_saved_c21(
     previous: Row,
     frozen_c21: Row,
 ) -> Row:
-    from sqlalchemy import select
-
-    from src.tennis_scene.analytics.db.models import Base
-    from src.tennis_scene.analytics.db.statistics import (
-        _fingerprint,
-        read_statistics_tables,
-    )
-    from src.tennis_scene.analytics.ingest.sequence_store import _stored_projection
-
     pins = frozen_c21["run_raw_output_sha256"]
     previous_c21 = previous["c21"]
     frozen = json.loads(
@@ -173,122 +179,18 @@ def verify_saved_c21(
         or previous["c18"]["fixed_sha256"] != pins["c18_observed_facts_json"]
     ):
         raise ValueError(f"Saved C18/C21 comparison differs: {differences}")
-    tables_def = Base.metadata.tables
-    with engine.connect() as connection:
-        connection.exec_driver_sql("SET TRANSACTION READ ONLY")
-        all_runs = connection.scalars(
-            select(tables_def["match_sequence_runs"].c.id)
-        ).all()
-        tables, policy = read_statistics_tables(
-            connection,
-            actual["match_context_id"],
-            actual["owner_team_id"],
-            ANNOTATED_SEQUENCE,
-            None,
-            None,
-            actual["manifest_sha256"],
-        )
-        [run] = tables["match_sequence_runs"]
-        if (
-            all_runs != [run["id"]]
-            or run["source_head"] != previous["head"]
-            or run["result_sha256"] != projection
-            or _stored_projection(connection, run) != projection
-        ):
-            raise ValueError("Dedicated DB is no longer at the saved C21 checkpoint")
-    fixed_head = frozen_c21["implementation_heads"][
-        "post_review_meiji_build_c14_upgrade_and_c18_parity"
-    ]
-    version = actual["statistics_version"]
-    rebound = {**tables, "match_sequence_runs": [{**run, "source_head": fixed_head}]}
-    reproduced = _fingerprint(rebound, policy, version=version)
-    if (
-        _fingerprint(tables, policy, version=version) != actual["generation"]
-        or reproduced != frozen["generation"]
-        or reproduced != frozen_c21["database"]["statistics_generation"]
-    ):
-        raise ValueError(
-            "Saved C21 generations differ after checking their source HEADs"
-        )
+    generations = verify_c21_database(
+        engine, actual, frozen, frozen_c21, previous["head"]
+    )
     return {
         "owner_team_id": actual["owner_team_id"],
         "statistics_sha256": previous_c21["statistics_sha256"],
         "fixed_generation": frozen["generation"],
         "statistics_generation": actual["generation"],
-        "source_head": run["source_head"],
-        "fixed_source_head": fixed_head,
-        "generation_with_fixed_source_head": reproduced,
+        **generations,
         "different_sections": differences,
         "cells": len(actual["metric_snapshots"]),
     }
-
-
-def read_back_c15(engine, scope: Row, control: Row) -> tuple[str, str, list[str]]:
-    from sqlalchemy import select
-
-    from src.tennis_scene.analytics.db.models import Base
-    from src.tennis_scene.analytics.db.statistics import (
-        _fingerprint,
-        read_statistics_tables,
-    )
-    from src.tennis_scene.analytics.ingest.sequence_store import _stored_projection
-    from src.tennis_scene.analytics.point_outcome.sequence.baseline import (
-        BASELINE_VERSION,
-    )
-
-    snapshots = Base.metadata.tables["metric_snapshots"]
-    with engine.connect() as connection:
-        connection.exec_driver_sql("SET TRANSACTION READ ONLY")
-        tables, policy = read_statistics_tables(
-            connection,
-            scope["match_context_id"],
-            control["owner_team_id"],
-            ANNOTATED_SEQUENCE,
-            None,
-            None,
-            control["manifest_sha256"],
-            comparison_estimator=BASELINE_VERSION,
-        )
-        [run] = tables["match_sequence_runs"]
-        if run["id"] != scope["sequence_run_id"]:
-            raise ValueError("C15 scope points to another stored sequence")
-        projection = _stored_projection(connection, run)
-        generation = _fingerprint(tables, policy, version=control["statistics_version"])
-        rows = connection.execute(
-            select(snapshots)
-            .where(
-                snapshots.c.match_context_id == scope["match_context_id"],
-                snapshots.c.owner_team_id == control["owner_team_id"],
-            )
-            .order_by(snapshots.c.id)
-        ).mappings()
-        stored = []
-        for row in rows:
-            record = MetricRecord.from_record(row).to_record()
-            filters = record["filters"]
-            if (
-                row["archived"]
-                or filters["generation"] != generation
-                or filters["comparison_estimator"] != BASELINE_VERSION
-            ):
-                raise ValueError(
-                    f"C15 cell {row['id']} does not belong to the comparison generation"
-                )
-            unknown: Counter[str] = Counter()
-            for route in filters["confirmation_evidence"]["by_route"].values():
-                unknown.update(route["unknown_by_reason"])
-            stored.append(
-                {"id": row["id"], **record, "unknown_by_reason": dict(unknown)}
-            )
-
-    difference = c21_different_sections(
-        {
-            "generation": control["generation"],
-            "metric_snapshots": control["metric_snapshots"],
-        },
-        {"generation": generation, "metric_snapshots": stored},
-    )
-    return projection, generation, difference
 
 
 def resume(args: argparse.Namespace) -> None:
@@ -331,16 +233,7 @@ def resume(args: argparse.Namespace) -> None:
 
     previous_handler = signal.signal(signal.SIGALRM, expire)
     try:
-        previous = read_approved_control_receipt(args.saved_controls)
-        if (
-            previous["status"] != "failed"
-            or previous["plan_commit"] != PLAN_COMMIT
-            or previous["c21"]["different_sections"] != ["generation"]
-            or previous["wall_seconds"] > args.prior_wall_seconds
-        ):
-            raise ValueError(
-                "Saved controls do not match the authorized C15 continuation"
-            )
+        previous, saved_prediction = approved_inputs(args)
         remaining = WALL_LIMIT_S - args.prior_wall_seconds - (monotonic() - started)
         if not math.isfinite(remaining) or remaining <= 0:
             raise RuntimeError("No remaining execution budget")
@@ -355,9 +248,6 @@ def resume(args: argparse.Namespace) -> None:
         report["c21_saved"] = verify_saved_c21(engine, args, previous, frozen_c21)
         owner = report["c21_saved"]["owner_team_id"]
 
-        pin = previous["c15"]["fixed_sha256"]
-        fixed_bytes(args.saved_controls / "c15-fixed.json", pin)
-        saved_prediction = fixed_bytes(args.saved_controls / "c15-current.json", pin)
         player_pin = PLAYER_PINS["match_default"]
         fixed_bytes(args.players, player_pin)
         observed = read_meiji_observations(
@@ -445,9 +335,23 @@ def main() -> None:
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--compose-project", required=True)
     parser.add_argument("--prior-wall-seconds", type=float, required=True)
+    parser.add_argument(
+        "--rebuild", action="store_true", help="build C21 in a fresh DB"
+    )
     args = parser.parse_args()
     guard_reference_files()
-    resume(args)
+    if args.rebuild:
+        previous, saved_prediction = approved_inputs(args)
+        compare_controls(
+            args,
+            saved_c15=(
+                restore_prediction(saved_prediction),
+                previous["c15"]["fixed_sha256"],
+            ),
+            prior_wall_seconds=args.prior_wall_seconds,
+        )
+    else:
+        resume(args)
 
 
 if __name__ == "__main__":
