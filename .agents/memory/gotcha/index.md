@@ -7,6 +7,7 @@
 - [実行中のbashスクリプトをその場で書き換えると、実行中のプロセスが新しい内容を途中から実行する](bash-script-edit-while-running.md)
 - [評価先を見せてはいけない目視判定は、結果を含まない別の子Issueで委任する](blind-review-needs-clean-child-issue.md)
 - [掲示板では日本語に英字の語をスラッシュで続けると私的パスとして拒否されることがある](board-japanese-slash-private-path.md)
+- [body_placementのartifact IDはsolverの計時値を含み、同じ入力でも実行ごとに変わる](body-placement-artifact-id-includes-solver-timing.md)
 - [別PRで互換表の対象が変わると、キャッシュが無効になり実ソースの固定テストも落ちることがある](cache-compat-table-cross-pr-break.md)
 - [Claude Codeのbackgroundの監視は、会話のプロセスが終わると一緒に止まり、再開した会話へ通知は届かない](claude-background-monitor-dies-with-session.md) (claude)
 - [Codexの429再接続エラーが1件あると、完了したターンもruntime_errorになり待機宣言が渡らない](codex-429-reconnect-fails-completed-turn.md)
