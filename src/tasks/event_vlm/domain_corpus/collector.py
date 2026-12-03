@@ -11,8 +11,9 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.message import Message
 from email.utils import parsedate_to_datetime
+from functools import partial
 from hashlib import sha256
-from http.client import HTTPException
+from http.client import HTTPException, HTTPResponse
 from io import BytesIO
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -54,15 +55,21 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
-def _get(url: str, max_bytes: int) -> Response:
+def _open(request: Request) -> HTTPResponse | HTTPError:
     opener = build_opener(_NoRedirect())
-    request = Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        stream = opener.open(request, timeout=10)
+        stream: HTTPResponse = opener.open(request, timeout=10)
     except HTTPError as exc:
-        stream = exc
-    with stream:
+        return exc
+    return stream
+
+
+def _get(url: str, max_bytes: int, *, user_agent: str = USER_AGENT) -> Response:
+    request = Request(url, headers={"User-Agent": user_agent})
+    with _open(request) as stream:
         status = stream.getcode()
+        if status is None:
+            raise HTTPException("expected an HTTP response status")
         # For documents call sites only need the status on refusal or redirection.
         read_body = status == 200 or max_bytes == _ROBOTS_LIMIT
         body: bytes = stream.read(max_bytes + 1) if read_body else b""
@@ -100,7 +107,7 @@ def _robots_interval(key: str, value: str) -> float:
     return int(period) * seconds_per_unit[unit.lower()] / int(requests)
 
 
-def _robots_rules(body: bytes, url: str) -> tuple[bool, float]:
+def _robots_rules(body: bytes, url: str, user_agent: str) -> tuple[bool, float]:
     access_records: list[str] = []
     group = _RobotsGroup()
     groups = [group]
@@ -146,8 +153,8 @@ def _robots_rules(body: bytes, url: str) -> tuple[bool, float]:
         raise ValueError("unrecognized robots.txt content")
 
     # RFC 9309 extensions may not split the group of standard records.
-    allowed = Protego.parse("\n".join(access_records)).can_fetch(url, USER_AGENT)
-    agent = USER_AGENT.lower()
+    agent = user_agent.split(maxsplit=1)[0].lower()
+    allowed = Protego.parse("\n".join(access_records)).can_fetch(url, agent)
     product = agent.partition("/")[0]
     applicable = [group for group in groups if {product, agent} & group.agents]
     if not applicable:
@@ -156,7 +163,7 @@ def _robots_rules(body: bytes, url: str) -> tuple[bool, float]:
         rule for group in applicable for rule in group.access_rules
     )
     if (
-        Protego.parse("User-agent: *\n" + selected_rules).can_fetch(url, USER_AGENT)
+        Protego.parse("User-agent: *\n" + selected_rules).can_fetch(url, agent)
         != allowed
     ):
         raise ValueError("robots.txt parser disagrees about applicable rules")
@@ -170,6 +177,7 @@ def _check_robots(
     response: Response,
     checked_at: datetime,
     min_interval: float,
+    user_agent: str,
 ) -> RobotsCheck:
     verdict = "unknown"
     reason = f"robots.txt HTTP {response.status}"
@@ -184,7 +192,7 @@ def _check_robots(
             try:
                 if _content_type(response)[0] != "text/plain" or b"\0" in response.body:
                     raise ValueError("expected plain-text robots.txt")
-                allowed, interval = _robots_rules(response.body, url)
+                allowed, interval = _robots_rules(response.body, url, user_agent)
                 min_interval = max(min_interval, interval)
                 if not allowed:
                     verdict, reason = "deny", "robots.txt prohibits collection"
@@ -196,7 +204,7 @@ def _check_robots(
         target_url=url,
         url=robots_url,
         checked_at=checked_at,
-        user_agent=USER_AGENT,
+        user_agent=user_agent,
         status_code=response.status,
         content_hash=digest,
         verdict=verdict,
@@ -233,20 +241,35 @@ class Collector:
         store: CorpusStore,
         *,
         min_interval_seconds: float = 1.0,
-        fetch: Callable[[str, int], Response] = _get,
+        fetch: Callable[[str, int], Response] | None = None,
+        user_agent: str = USER_AGENT,
         clock: Callable[[], float] = time.time,
         wait: Callable[[float], None] = time.sleep,
     ) -> None:
         if not math.isfinite(min_interval_seconds) or min_interval_seconds <= 0:
             raise ValueError("min_interval_seconds must be finite and positive")
+        if not re.fullmatch(
+            r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?: [\x20-\x7e]+)?", user_agent
+        ):
+            raise ValueError(
+                "user_agent requires a product/version and optional comment"
+            )
         self.store = store
         self.min_interval = min_interval_seconds
-        self.fetch = fetch
+        self.user_agent = user_agent
+        self.fetch = (
+            fetch if fetch is not None else partial(_get, user_agent=user_agent)
+        )
         self.clock = clock
         self.wait = wait
 
     def _request(
-        self, url: str, interval: float, *, robots_for: str | None = None
+        self,
+        url: str,
+        interval: float,
+        *,
+        robots_for: str | None = None,
+        fetch: Callable[[str, int], Response] | None = None,
     ) -> tuple[Response, RobotsCheck | None]:
         host = urlsplit(url).hostname
         assert host
@@ -284,7 +307,7 @@ class Collector:
             }
             write_json_atomic(state, checkpoint)
             try:
-                response = self.fetch(
+                response = (fetch if fetch is not None else self.fetch)(
                     url, _ROBOTS_LIMIT if robots_for else _DOCUMENT_LIMIT
                 )
                 robots = None
@@ -295,6 +318,7 @@ class Collector:
                         response,
                         datetime.fromtimestamp(self.clock(), UTC),
                         self.min_interval,
+                        self.user_agent,
                     )
                     checkpoint["interval"] = max(gap, robots.min_interval_seconds)
                 if response.status in {429, 503}:
@@ -303,6 +327,24 @@ class Collector:
             finally:
                 checkpoint["time"] = self.clock()
                 write_json_atomic(state, checkpoint)
+
+    def check_robots(self, url: str) -> RobotsCheck:
+        parts = urlsplit(url)
+        robots_url = f"{parts.scheme}://{parts.netloc}/robots.txt"
+        try:
+            _, robots = self._request(robots_url, self.min_interval, robots_for=url)
+            assert robots is not None
+        except (OSError, HTTPException) as exc:
+            robots = RobotsCheck(
+                target_url=url,
+                url=robots_url,
+                checked_at=datetime.fromtimestamp(self.clock(), UTC),
+                user_agent=self.user_agent,
+                verdict="unknown",
+                reason=f"robots.txt request failed: {exc}",
+                min_interval_seconds=self.min_interval,
+            )
+        return robots
 
     def collect(self, source: SourceCandidate) -> SourceRecord:
         source = SourceCandidate.model_validate(
@@ -341,21 +383,7 @@ class Collector:
 
         url = source.url
         assert url is not None
-        parts = urlsplit(url)
-        robots_url = f"{parts.scheme}://{parts.netloc}/robots.txt"
-        try:
-            _, robots = self._request(robots_url, self.min_interval, robots_for=url)
-            assert robots is not None
-        except (OSError, HTTPException) as exc:
-            robots = RobotsCheck(
-                target_url=url,
-                url=robots_url,
-                checked_at=datetime.fromtimestamp(self.clock(), UTC),
-                user_agent=USER_AGENT,
-                verdict="unknown",
-                reason=f"robots.txt request failed: {exc}",
-                min_interval_seconds=self.min_interval,
-            )
+        robots = self.check_robots(url)
         if robots.verdict != "allow":
             return blocked(
                 "excluded" if robots.verdict == "deny" else "held",

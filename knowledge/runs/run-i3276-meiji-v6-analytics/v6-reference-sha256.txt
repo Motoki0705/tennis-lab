@@ -1,0 +1,3 @@
+20c7045f719b19f195a9dff9be16b7c6b9868f6c6f0f6b325ff8e31f353404e1  comparison.json
+6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2  hitter-reference-v6.csv
+13fc724477bdc0313a30daee763fb0bd5dbf0d6db9b2136b4f51b7b167fbfff4  v6-input-audit.json

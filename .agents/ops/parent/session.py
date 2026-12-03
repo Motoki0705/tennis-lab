@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 import subprocess
 import uuid
@@ -36,6 +37,7 @@ from issues.format import WORK_STATUS_HEADING
 
 from . import (
     execution,
+    notification_owners,
     proposals,
     session_records,
     work_targets,
@@ -46,6 +48,7 @@ from .github import GitHub
 from .launch import DEFAULT_LAUNCH_POLICY, launch_policy, plan_launches, reason
 from .policy import (
     PHASES,
+    assignment_capacity,
     child_stopped,
     closing_issues,
     dependencies,
@@ -322,6 +325,13 @@ class ParentSession:
             self.store, row["session"], mode, summary
         ) as record:
             role_changed = confirm_owner_mode(row, mode)
+            if changed and mode == "manual":
+                # The native registry requires bound role evidence on all
+                # active/pending siblings. Older migrated rows may lack it.
+                for key in session_records.session_assignments(
+                    self.store, row["session"]
+                ).keys() - {self.key}:
+                    role_changed |= confirm_owner_mode(self.store.parents[key], mode)
             summary_changed = session_records.project_summary(row, record)
             if changed or role_changed or summary_changed:
                 self.store.save()
@@ -333,10 +343,12 @@ class ParentSession:
             raise ValueError("session identity missing")
         if self.gh.issue(self.parent)["state"] != "open":
             raise ValueError("cannot assign a closed parent issue")
-        registration(self.store.ownership_index(), self.key, self.session)
         mode = session_records.owner_mode(
             self.store, self.session, dispatcher_directory, target=self.key
         )
+        owners = self.store.ownership_index()
+        registration(owners, self.key, self.session, allow_multiple=mode == "manual")
+        self._require_session_board(owners, self.session)
         row = self.row
         summary = session_records.assignment_summary(
             self.store, self.session, row, summary
@@ -361,6 +373,25 @@ class ParentSession:
             {"event": "assigned"},
             "担当開始。担当指定と要件合意は別段階です。要件を確認してから分割・委任します。",
         )
+
+    def _require_session_board(
+        self, owners: dict[str, dict[str, Any]], identity: str
+    ) -> None:
+        if not (session_records.assignments_for(owners, identity).keys() - {self.key}):
+            return
+        from board.errors import BoardError
+        from board.storage import Store as BoardStore
+        from board.storage import directory, session_schema
+
+        # Activation migrates before publishing the generation. Check here too
+        # so a dev launch or a missing/replaced DB cannot commit a v7 conflict.
+        try:
+            with BoardStore(directory(os.environ)).read() as connection:
+                if session_schema(connection):
+                    return
+        except (BoardError, OSError):
+            raise ValueError("could not verify the session board schema") from None
+        raise ValueError("multiple assignments require board schema 8")
 
     def _finish_assignment(
         self, event: dict[str, Any] | None = None, text: str = ""
@@ -486,11 +517,15 @@ class ParentSession:
         from .notifications import publication_status
 
         row = self.row
-        notices = [
-            item
-            for item in notifications(self.store, self.key, row)
-            if not item["acknowledged"]
-        ]
+        notices = (
+            [
+                item
+                for item in notifications(self.store, self.key, row)
+                if not item["acknowledged"]
+            ]
+            if row.get("session") == self.session
+            else []
+        )
         _, items = self.work_items()
         history = self.history()
         assignment_retry = self._missing_assignment_record(history)
@@ -673,13 +708,14 @@ class ParentSession:
             raise ValueError(
                 "handoff --accept requires a released/ended/pending assignment; unexpected interruption requires explicit --recover and inspected handoff evidence"
             )
-        for key, other in self.store.ownership_index().items():
-            if (
-                key != self.key
-                and other["session"] == self.session
-                and other["status"] in {"active", "handoff_pending"}
-            ):
-                raise ValueError(f"既に担当中: {key}")
+        mode = session_records.owner_mode(
+            self.store, self.session, dispatcher_directory, target=self.key
+        )
+        owners = self.store.ownership_index()
+        assignment_capacity(
+            owners, self.key, self.session, allow_multiple=mode == "manual"
+        )
+        self._require_session_board(owners, self.session)
         nonempty(note, "handoff note")
         self.public(note)
         inherited_authority = None
@@ -690,15 +726,13 @@ class ParentSession:
                 inherited_authority = (
                     None  # Ownership transfers; execution stays suspended.
                 )
-        mode = session_records.owner_mode(
-            self.store, self.session, dispatcher_directory, target=self.key
-        )
         summary = session_records.assignment_summary(
             self.store, self.session, row, summary
         )
         # A retry after a failed comment must keep the claim and reconcile; it must not switch owners.
         generation = row["generation"] + 1
         predecessor = row["session"]
+        notification_owners.transfer(row, self.session, generation)
         row.update(
             session=self.session,
             generation=generation,

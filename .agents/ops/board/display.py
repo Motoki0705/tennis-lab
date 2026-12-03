@@ -117,9 +117,7 @@ def confirmed_target(
         return
     servers = Herdr(env).running_sessions()
     matches = [
-        row
-        for row in servers
-        if owner_token(row["socket_path"]) == owner["scope"]
+        row for row in servers if owner_token(row["socket_path"]) == owner["scope"]
     ]
     if allow_vacated and not matches:
         yield None
@@ -299,7 +297,7 @@ def _publish_name(
             or tokens.get("tl_parent") != parents
             or tokens.get("tl_issue") != issues
             or tokens.get("tl_engine") != pane["agent"]
-            or tokens.get("tl_topic") != title
+            or tokens.get("tl_topic", "") != (title or "")
         ):
             raise BoardError(
                 "confirmed parent label changed; run tl parent display sync"
@@ -307,11 +305,11 @@ def _publish_name(
         result = client.publish(
             pane,
             agent=pane["agent"],
-            display=f"{name} · {title}",
+            display=f"{name} · {title}" if title else name,
             tokens={
                 "tl_name": name,
                 **{
-                    key: tokens[key]
+                    key: tokens.get(key, "")
                     for key in (
                         "tl_owner",
                         "tl_parent",
@@ -429,6 +427,7 @@ def snapshot(env: Mapping[str, str]) -> dict[str, Any] | None:
 def _contexts(
     env: Mapping[str, str], identity: str
 ) -> tuple[dict[str, Any] | None, str]:
+    from ci_watch.notify import hook_notice
     from lib.ops_review.progression_notify import notifications
 
     store = registry_store(env)
@@ -463,6 +462,8 @@ def _contexts(
                 f"[worker-result] {worker_notifications.label(workers)}。"
                 f"tl parent {scope}--parent {parent} status で確認。"
             )
+    if main_ci := hook_notice(env, identity):
+        lines.append(main_ci)
     board = _snapshot(env, identity, allow_unassigned=True)
     if active_assignments_for(registry(env), identity) != active:
         raise BoardError("parent assignments changed while preparing hook context")
@@ -471,11 +472,8 @@ def _contexts(
 
 def agy_context(env: Mapping[str, str], tui: AgyTui, conversation: str) -> str:
     """For a native hook, use the lock and a previously verified registration."""
-    from ci_watch.notify import agy_notice
-
     tui.require_conversation(conversation)
-    state, progression = _contexts(env, f"agy:{conversation}")
-    main_ci = agy_notice(env, f"agy:{conversation}")
+    state, notices = _contexts(env, f"agy:{conversation}")
     tui.require_conversation(conversation)
     board = (
         f"[board] {state['name']} 宛て未読:{state['unread_count']}。"
@@ -483,17 +481,17 @@ def agy_context(env: Mapping[str, str], tui: AgyTui, conversation: str) -> str:
         if state and state["unread_count"]
         else ""
     )
-    return "\n".join(filter(None, (board, progression, main_ci)))
+    return "\n".join(filter(None, (board, notices)))
 
 
 def context(env: Mapping[str, str]) -> str:
-    state, progression = _contexts(env, session_identity(env))
+    state, notices = _contexts(env, session_identity(env))
     if state is None:
-        return progression
+        return notices
     board = (
         f"[board] {state['name']} 宛て未読:{state['unread_count']}、"
         f"配送保留:{state['held_count']}、配送失敗:{state['delivery_failed_count']}。"
         "tl parent board inbox --unread で確認。question/request は作業の区切りで応答またはackする。"
         "親の投稿は親間の連絡として扱う。humanの投稿・返信は人間の判断として投稿IDと原文を記録する。"
     )
-    return "\n".join(filter(None, (board, progression)))
+    return "\n".join(filter(None, (board, notices)))

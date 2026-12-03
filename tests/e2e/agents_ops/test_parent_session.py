@@ -585,9 +585,16 @@ class ParentEnv:
             assert result.returncode != 0, result.stdout
         return result
 
-    def agreed(self) -> None:
-        self.cli("register")
-        self.cli("checking")
+    def migrate_board(self) -> None:
+        access = importlib.import_module("board.access")
+        storage = importlib.import_module("board.storage")
+        storage.Store(storage.directory(self.env)).migrate_sessions(
+            access.registry(self.env), initialize=True
+        )
+
+    def agreed(self, *, parent: str = "1") -> None:
+        self.cli("register", parent=parent)
+        self.cli("checking", parent=parent)
         self.cli(
             "agree",
             "--spec",
@@ -600,6 +607,7 @@ class ParentEnv:
                     "human_confirmation": "この目的・範囲・動作・受入条件で進めてください。",
                 }
             ),
+            parent=parent,
         )
 
     def child(
@@ -1286,7 +1294,7 @@ def test_identity_errors_precede_io_and_codex_uses_environment(
 def test_exclusive_assignment_release_ended_and_handoff(parent_env: ParentEnv) -> None:
     p = parent_env
     p.agreed()
-    assert "o/r#1" in p.cli("register", parent="2", ok=False).stderr
+    assert "require board schema 8" in p.cli("register", parent="2", ok=False).stderr
     second = {"CLAUDE_CODE_SESSION_ID": "private-session-b-unique"}
     p.cli("register", ok=False, extra=second)
     p.cli("handoff", "--accept", "--note-file", p.note(), ok=False, extra=second)
@@ -1425,8 +1433,10 @@ def test_session_summary_and_assignments_use_all_owned_split_records(
     ]
 
 
-def test_handoff_keeps_the_one_assignment_limit_and_uses_the_receiving_summary(
+@pytest.mark.parametrize("legacy_owner", [False, True])
+def test_second_handoff_requires_migration_and_uses_the_receiving_summary(
     parent_env: ParentEnv,
+    legacy_owner: bool,
 ) -> None:
     p = parent_env
     p.cli("register", "--summary", "受領側の要約")
@@ -1444,24 +1454,30 @@ def test_handoff_keeps_the_one_assignment_limit_and_uses_the_receiving_summary(
         "display_summary": "前の担当の要約",
     }
     with store.locked():
+        if legacy_owner:
+            row = store.parents["o/r#1"]
+            for field in ("owner_mode", "assignment_binding", "assignment_updated_at"):
+                del row[field]
         store.parents["o/r#2"] = pending
         store.save()
     command = ("handoff", "--accept", "--note-file", p.note(), "--summary", "別の入力")
     denied = p.cli(*command, parent="2", ok=False)
-    assert "既に担当中: o/r#1" in denied.stderr
+    assert "require board schema 8" in denied.stderr
     assert store.read_record("o/r#2") == pending
     prior = store.read_record("o/r#1")
-    assert prior is not None
-    p.cli("release", "--note-file", p.note())
-    released = store.read_record("o/r#1")
-    assert released is not None and released["status"] == "released"
-    assert released["assignment_updated_at"] > prior["assignment_updated_at"]
+    p.migrate_board()
     accepted = json.loads(p.cli(*command, parent="2").stdout)
     assert accepted["display_summary"] == "受領側の要約"
     row = store.read_record("o/r#2")
     assert row is not None and row["owner_mode"] == "manual"
     assert row["assignment_updated_at"] > pending["assignment_updated_at"]
     assert row["generation"] == 4
+    sibling = store.read_record("o/r#1")
+    if legacy_owner:
+        assert prior is not None and sibling is not None
+        assert state.confirmed_owner_mode(sibling) == "manual"
+        del sibling["owner_mode"], sibling["assignment_binding"]
+    assert sibling == prior
 
 
 @pytest.mark.parametrize("edit", ["parent_only", "both"])
@@ -1788,21 +1804,34 @@ def test_child_key_conflict_and_duplicate_existing_fail_closed(
     assert len(work_issues(p.state())) == 5
 
 
-def test_concurrent_registration_never_owns_two_parents(parent_env: ParentEnv) -> None:
+@pytest.mark.parametrize("same_parent", [False, True])
+def test_concurrent_registration_enforces_exclusive_parent_ownership(
+    parent_env: ParentEnv, same_parent: bool
+) -> None:
     p = parent_env
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(
-            pool.map(lambda n: p.cli("register", parent=str(n), ok=None), (1, 2))
+    p.migrate_board()
+
+    def register(n: int) -> subprocess.CompletedProcess[str]:
+        return p.cli(
+            "register",
+            parent="1" if same_parent else str(n),
+            extra={"CLAUDE_CODE_SESSION_ID": f"parent-session-{n}"}
+            if same_parent
+            else None,
+            ok=None,
         )
-    assert sorted(r.returncode for r in results) == [0, 2], [
-        (r.stdout, r.stderr) for r in results
-    ]
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(register, (1, 2)))
+    assert sorted(r.returncode for r in results) == (
+        [0, 2] if same_parent else [0, 0]
+    ), [(r.stdout, r.stderr) for r in results]
     registry = (
         Path(p.env["XDG_STATE_HOME"])
         / "tennis-lab-agents/parent-sessions/registry.json"
     )
     data = json.loads(registry.read_text())
-    assert len(data["parents"]) == 1
+    assert len(data["parents"]) == (1 if same_parent else 2)
 
 
 def test_rechecking_revokes_agreement_and_missing_confirmation_fails(

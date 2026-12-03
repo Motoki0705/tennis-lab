@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections import Counter, defaultdict
 from collections.abc import Callable
 from hashlib import sha256
@@ -26,11 +27,6 @@ from src.utils.io import write_json_atomic
 
 TOKENIZER_REVISION = "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
 TOKENIZER_SHA256 = "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42"
-CollectionStage = Literal["pilot", "expansion"]
-LIMITS: dict[CollectionStage, tuple[int, int | None, int]] = {
-    "pilot": (24, 160, 100_000),
-    "expansion": (96, None, 400_000),
-}
 SPORTS: tuple[Sport, ...] = ("soft_tennis", "tennis")
 SINGLE_SOURCE_CELLS = {"serve_underhand", "volley_center", "service_let", "unknown"}
 RULE_CELLS = {"service_let", "net_in", "net_fault", "bounce", "rules_progress"}
@@ -123,8 +119,6 @@ def audit_pilot(
     store: CorpusStore,
     selections: dict[str, SourceSelection],
     count_tokens: Callable[[str], int],
-    *,
-    stage: CollectionStage = "pilot",
 ) -> dict[str, object]:
     registry = store.sources()
     if set(registry) != set(selections):
@@ -282,14 +276,6 @@ def audit_pilot(
 
     if {path.name for path in (private_version / "raw").iterdir()} != raw_files:
         raise ValueError("private raw layer and acquired registry artifacts differ")
-    source_limit, section_limit, token_limit = LIMITS[stage]
-    if (
-        len(acquired_groups) > source_limit
-        or (section_limit is not None and selected_sections > section_limit)
-        or selected_tokens > token_limit
-    ):
-        raise ValueError(f"{stage} budget exceeded")
-
     coverage = []
     for sport in SPORTS:
         for cell, minimum in CELL_MINIMUM.items():
@@ -357,11 +343,20 @@ def audit_pilot(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version")
-    parser.add_argument("--stage", choices=tuple(LIMITS), default="pilot")
+    parser.add_argument(
+        "--stage",
+        choices=("pilot", "expansion"),
+        help="compatibility for historical reproduction commands",
+    )
     parser.add_argument("--selection", type=Path, required=True)
     parser.add_argument("--tokenizer", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.stage is not None:
+        print(
+            f"Collection audit reports measured counts. --stage={args.stage} is a historical option.",
+            file=sys.stderr,
+        )
 
     tokenizer_bytes = args.tokenizer.read_bytes()
     if sha256(tokenizer_bytes).hexdigest() != TOKENIZER_SHA256:
@@ -376,7 +371,6 @@ def main() -> None:
         CorpusStore(args.version),
         selections,
         lambda value: len(tokenizer.encode(value, add_special_tokens=False).ids),
-        stage=args.stage,
     )
     write_json_atomic(
         args.output,

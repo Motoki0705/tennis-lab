@@ -29,12 +29,12 @@ dispatcherの受理直後は、要約が未入力なら `display_summary` は `n
 `register` と `handoff --accept` は、受け取るセッションに保存済みの要約があればそれを使う。
 新しい受領者に要約がなければ `--summary` が必要になる。同じ所有者が担当を再取得する場合は、その親記録に保存された旧形式の要約も使える。
 `status` は親記録の所有者に対応する要約を返す。
+移行された担当やdispatcher受理直後の自律親で保存済みの要約が空の場合、`status` は `display_summary: null` と `display_summary_reason: "missing_legacy"` を返す。Herdrは名前・担当番号・未読を表示する。
 旧記録の要約に私的な値が含まれる場合は `display_summary: null` と `display_summary_reason: "summary_contains_private_text"` を返す。
 Herdrとの互換のため保存する親記録の `display_summary` には、所有者のsession・generation、最後に同期した要約とセッション記録の `updated_at` を `display_summary_projection` として添える。
 旧CLIが同じ所有者の親記録だけを更新し、セッション記録がその同期時点のままなら、更新後の親記録の値を使う。
 同期の根拠がなく値が競合する場合や双方が変わって更新順序が不明な場合は、`display_summary: null` と `display_summary_reason: "summary_update_order_unknown"` を返す。
 旧CLIによる担当変更で親記録の要約の所有者を確認できない場合は、`parent_summary_owner_unknown` が理由になる。現在の所有者が要約を明示して解消できる。
-複数担当がある場合、要約は保存し、Herdrへの反映は保留する。
 
 `assignments` は、指定された状態ディレクトリから現在のセッションの全 `active`・`handoff_pending` を集める。
 各行に `repo`、`parent`、`status` と、検証済みGitHub履歴から計算した `phase`
@@ -53,8 +53,9 @@ GitHubとの通信中はregistryのロックを解放し、返す前に担当集
 runner環境の片方が欠けている場合、保存済みの自律親にrunnerの参照が無い場合、照合が失敗した場合は担当の追加を拒否する。
 両方の環境変数が無い場合も、受理前の予約と親jobにあるrunner記録からroot IDを照合する。照合対象の起動済み予約を確認できない間は、担当の追加を拒否する。
 `controller_mode="handoff"` の親も、引継ぎ先のセッションの役割を保存する。
-registryは、該当するすべての親記録で手動と確認できるセッションの複数担当を保持できる。
-`register` と `handoff --accept` は、この段階では同じセッションに別の担当がある場合に拒否する。
+手動セッションは掲示板のschema 8への移行後、`register` と `handoff --accept` で担当を複数取得できる。担当数に上限はない。自律セッションは受理した親1件を担当する。
+移行済みの既存担当に役割の記録がなければ、追加取得と同じ保存で、照合した役割を既存の担当世代に結び付ける。
+排他と担当世代はrepo・親番号ごとに照合する。`release` と `handoff` は指定した親だけを操作する。残る担当には同じセッションの名前と要約を使う。[名前の寿命](../board/README.md#名前とライフサイクル)
 
 ## 掲示板と表示の入口
 
@@ -107,6 +108,10 @@ registry lock と読み書きは同じディレクトリに固定し、名前が
 担当sessionの `status` は `worker_results.count` と `worker_results.pending` を返す。各結果には `id`、`child`、`worker`、`result`、`reason`、`finished_at`（Unix時刻）、`age_seconds`、`delivery` がある。
 
 `inspect-worker` と終端まで待った `wait-worker` は、取得したrunの `worker_result_id` を返してから対応済みを保存する。`run-worker --resume`・`--replace-session` は再開・置換したターンの完了時、`stop-worker` は終了確認時、`review-request` はレビュー対象登録時に、操作の根拠にしたrunの通知を対応済みにする。`ack-worker-result --id` でも個別に対応済みにできる。確認手順は [ワーカーの受入](../../skills/parent-session/references/workers.md#待つ追加する受け入れる) を参照する。
+
+## 引継ぎ時の運用通知
+
+`handoff --accept` は、対象親の進行・ワーカー結果・main CIの未対応分を受領側に引き継ぐ。元の配送キーと対応済みの記録を保持し、受領側の担当世代で提示・受領を照合する。`status` で `progression_notifications`、`worker_results`、`main_ci_pending` を確認できる。掲示板の投稿の寿命はセッションの名前割当に従う。[レビュー進行](../review/README.md#手動親への通知) · [main CI](../ci_watch/README.md)
 
 ## 計測（PARENT_METRICS_FILE）
 

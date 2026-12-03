@@ -4,13 +4,20 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import dataclass
 from itertools import groupby
 from math import ceil
 from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 
+from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
+from src.tennis_scene.player_identity_schema import (
+    PlayerIdentityRow,
+    validate_player_identity_rows,
+)
 from src.tennis_scene.schema import SceneResult
 
 MAPPING_VERSION = "s3_identity.v1"
@@ -32,6 +39,58 @@ class IdentitySpan:
     evidence: dict[str, Any]
 
 
+def _intervals(
+    row: PlayerIdentityRow, frames: int
+) -> Iterator[tuple[int, int, int | None]]:
+    cursor = 0
+    for index, interval in sorted(
+        enumerate(row["frame_intervals"]), key=lambda item: item[1]["start_frame"]
+    ):
+        start, end = interval["start_frame"], interval["end_frame"]
+        if cursor < start:
+            yield cursor, start, None
+        yield start, end, index
+        cursor = end
+    if cursor < frames:
+        yield cursor, frames, None
+
+
+def sidecar_identity_spans(
+    clip_id: str,
+    frames: int,
+    track_ids: list[int],
+    sidecars: PlayerIdentitySidecars,
+) -> list[IdentitySpan]:
+    """Read frame-limited identities directly against the observed P axis."""
+    rows = validate_player_identity_rows(
+        sidecars.per_clip[clip_id],
+        sidecars.registry["registry_ids"],
+        location=clip_id,
+        frames=frames,
+    )
+    if track_ids != [row["player_track_id"] for row in rows]:
+        raise ValueError(f"{clip_id}: identity sidecar differs from observed track IDs")
+    spans = []
+    for row in rows:
+        p, track = row["local_player_index"], row["player_track_id"]
+        for start, end, index in _intervals(row, frames):
+            gid = (
+                row["global_player_id"] if index is None
+                else row["frame_intervals"][index]["global_player_id"]
+            )
+            spans.append(IdentitySpan(p, track, start, end, gid, {
+                "sidecar_row": {"clip_id": clip_id, "local_player_index": p},
+                "sidecar_frame_interval_index": index,
+                "identity_status": row["status"],
+                "purity": row["purity"],
+                "reason": (
+                    "mixed_track_gap" if index is None and row["status"] == "mixed_track"
+                    else row["reason"]
+                ),
+            }))
+    return spans
+
+
 def identity_spans(scene: SceneResult) -> list[IdentitySpan]:
     """Compress checked frame IDs, preserving mixed-track intervals and gaps."""
     identities = scene.metadata["player_identities"]
@@ -44,20 +103,7 @@ def identity_spans(scene: SceneResult) -> list[IdentitySpan]:
     assert scores is not None and margins is not None
     spans = []
     for p, row in enumerate(per_player):
-        cursor = 0
-        intervals: list[tuple[int, int, int | None]] = []
-        for index, interval in sorted(
-            enumerate(row["frame_intervals"]),
-            key=lambda item: item[1]["start_frame"],
-        ):
-            start, end = interval["start_frame"], interval["end_frame"]
-            if cursor < start:
-                intervals.append((cursor, start, None))
-            intervals.append((start, end, index))
-            cursor = end
-        if cursor < scene.num_frames:
-            intervals.append((cursor, scene.num_frames, None))
-        for start, end, interval_index in intervals:
+        for start, end, interval_index in _intervals(row, scene.num_frames):
             slot = int(frame_slots[p, start])
             spans.append(
                 IdentitySpan(
@@ -124,7 +170,24 @@ def stable_court_spans(
         raise ValueError("Identity benchmark requires players_per_side of 1 or 2")
     valid = scene.player_valid
     assert valid is not None
-    y = scene.player_position[:, :, 1]
+    return stable_roster_spans(
+        scene.player_position, valid, identities, fps=scene.fps, size=size,
+        net_deadband_m=net_deadband_m, min_stable_seconds=min_stable_seconds,
+    )
+
+
+def stable_roster_spans(
+    roots: NDArray[np.float32],
+    valid: NDArray[np.bool_],
+    identities: list[IdentitySpan],
+    *,
+    fps: float,
+    size: int,
+    net_deadband_m: float = NET_DEADBAND_M,
+    min_stable_seconds: float = MIN_STABLE_SECONDS,
+) -> list[CourtSpan]:
+    """Apply the S3 roster rule to court-space root arrays."""
+    y = roots[:, :, 1]
     side = np.where(valid & (np.abs(y) >= net_deadband_m), np.sign(y), 0)
     slots = np.empty_like(y, dtype=np.int32)
     for i, identity in enumerate(identities):
@@ -142,11 +205,11 @@ def stable_court_spans(
             return (), (), "court_roster_incomplete"
         return negative, positive, None
 
-    minimum = max(2, ceil(scene.fps * min_stable_seconds))
+    minimum = max(2, ceil(fps * min_stable_seconds))
     result: list[CourtSpan] = []
     start = 0
     for (negative, positive, reason), frames in groupby(
-        (frame_state(frame) for frame in range(scene.num_frames)),
+        (frame_state(frame) for frame in range(roots.shape[1])),
     ):
         end = start + sum(1 for _ in frames)
         if reason:

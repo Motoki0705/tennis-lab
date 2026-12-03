@@ -22,6 +22,7 @@ def departed_assignments(
         session_key(row["session"])
         for row in owners.values()
         if row["status"] in ACTIVE
+        and not row["session"].startswith("dispatcher-reservation:")
     }
     return {
         assignment_id

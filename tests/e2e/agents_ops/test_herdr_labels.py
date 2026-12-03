@@ -908,23 +908,18 @@ def test_parent_display_retains_other_assignment_and_inbox(
     p.cli("register", parent="2", extra=peer)
     assigned = json.loads(p.cli("register", extra=parent_display).stdout)
     name = assigned["board_sync"]["name"]
-    storage = importlib.import_module("board.storage")
-    board = storage.Store(storage.directory(p.env))
-    access = importlib.import_module("board.access")
-    board.migrate_sessions(access.registry(p.env))
-    with board.transaction() as connection:
-        connection.execute(
-            "INSERT INTO parent_identifiers VALUES (?, ?, ?)", ("o/r", 22, "残る担当")
-        )
-    records = importlib.import_module("parent.session_records")
-    state = importlib.import_module("parent.state")
-    with store.locked():
-        second = {**labels.owner(identity=owner), "generation": 4}
-        state.confirm_owner_mode(second, "manual")
-        records.project_summary(second, records.read_session(store, owner))
-        store.parents["o/r#22"] = second
-        store.save()
-        store.migrate()
+    p.migrate_board()
+    state = p.state()
+    state["issues"]["22"] = {
+        **state["issues"]["1"],
+        "number": 22,
+        "id": 10022,
+        "title": "[開発] 残る担当",
+    }
+    p.save(state)
+    sibling = json.loads(p.cli("register", parent="22", extra=parent_display).stdout)
+    assert sibling["board_sync"]["name"] == name
+    original_sibling = store.read_record("o/r#22")
     p.cli("summary", "--text", "二つの担当", parent=None, extra=parent_display)
     messages = importlib.import_module("board.messages")
     posted = messages.post(
@@ -1007,6 +1002,7 @@ def test_parent_display_retains_other_assignment_and_inbox(
     assert old["tokens"] == {**old_tokens, "tl_parent": "o/r#22", "tl_issue": "#22"}
     with store.snapshot():
         assert store.parents["o/r#22"]["status"] == "active"
+        assert store.parents["o/r#22"]["generation"] == original_sibling["generation"]
 
 
 def test_multiple_assignments_require_a_verified_session_summary(
@@ -1113,6 +1109,72 @@ def test_missing_summary_fails_without_guessing_a_label(labels: Labels) -> None:
     assert "no sidebar summary" in result.stderr
     assert "summary --text" in result.stderr
     assert not labels.mutations()
+
+
+def test_migrated_missing_summary_displays_name_issue_and_unread(
+    named_labels: Labels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    labels = named_labels
+    owner = labels.owner()
+    del owner["display_summary"]
+    labels.set_registry({"o/r#42": owner})
+    monkeypatch.setenv("XDG_STATE_HOME", labels.env["XDG_STATE_HOME"])
+    messages = importlib.import_module("board.messages")
+    messages.post(
+        labels.env,
+        to=["Alice"],
+        kind="info",
+        subject="確認",
+        body="未読の投稿。",
+        human=True,
+    )
+    storage = importlib.import_module("board.storage")
+    state = importlib.import_module("parent.state")
+    update = importlib.import_module("runtime.state_contract")
+    registry = state.Store(labels.registry.parent)
+    with registry.ownership(), registry.locked():
+        report = update._migrate_sessions(
+            registry, storage.Store(storage.directory(labels.env))
+        )
+    assert report["missing_legacy"] == report["unread"] == 1
+
+    result = labels.run("sync")
+    assert result.returncode == 0, result.stderr
+    status = json.loads(result.stdout)
+    assert status["summary"] is None and status["summary_reason"] == "missing_legacy"
+    pane = labels.read()["panes"]["w1:p1"]
+    assert pane["display_agent"] == "Alice"
+    assert pane["tokens"]["tl_name"] == "Alice"
+    assert pane["tokens"]["tl_issue"] == "#42"
+    assert pane["tokens"]["tl_inbox_label"] == "未読:1"
+    assert "tl_topic" not in pane["tokens"]
+
+
+def test_migration_preserves_newer_legacy_summary_in_session_record(
+    named_labels: Labels, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    labels = named_labels
+    monkeypatch.setenv("XDG_STATE_HOME", labels.env["XDG_STATE_HOME"])
+    identity = "claude:test-owner"
+    labels.save_session_summary(identity, "従来の要約")
+    storage = importlib.import_module("board.storage")
+    state = importlib.import_module("parent.state")
+    records = importlib.import_module("parent.session_records")
+    update = importlib.import_module("runtime.state_contract")
+    registry = state.Store(labels.registry.parent)
+    with registry.ownership(), registry.locked():
+        row = registry.parents["o/r#42"]
+        row["display_summary"] = "新しい要約"
+        registry.save()
+        legacy_row = row.copy()
+        assert records.summary_for(registry, row).text == "新しい要約"
+        report = update._migrate_sessions(
+            registry, storage.Store(storage.directory(labels.env))
+        )
+        assert report["session_records_created"] == 0
+        assert report["session_records_updated"] == 1
+        assert records.read_session(registry, identity).display_summary == "新しい要約"
+        assert registry.read_data()["parents"]["o/r#42"] == legacy_row
 
 
 @pytest.mark.parametrize(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -15,12 +15,19 @@ from lib.state_files import open_state_directory, prepare_state_write, read_stat
 
 from .policy import ACTIVE, digest, object_value
 from .state import (
+    OWNERSHIP_FIELDS,
     OwnerMode,
     Store,
     assignment_timestamp,
     confirmed_owner_mode,
     unique_object,
 )
+
+MISSING_LEGACY = "missing_legacy"
+
+
+class LegacySessionError(ValueError):
+    """A migration mismatch that contains no registry data."""
 
 
 @dataclass(frozen=True)
@@ -244,6 +251,8 @@ def _resolve_summary(row: dict[str, Any], saved: SessionRecord | None) -> Summar
     text = saved.display_summary if saved is not None else None
     parent_text = row.get("display_summary")
     if parent_text is None or parent_text == text:
+        if saved is not None and text is None and row["status"] in ACTIVE:
+            return Summary(None, MISSING_LEGACY)
         return Summary(text)
 
     projection = row.get("display_summary_projection")
@@ -270,6 +279,129 @@ def _resolve_summary(row: dict[str, Any], saved: SessionRecord | None) -> Summar
         # A legacy writer changed only the bound parent value since the projection.
         return Summary(parent_text)
     return Summary(None, "summary_update_order_unknown")
+
+
+def prepare_legacy_sessions(store: Store) -> tuple[dict[str, int], Callable[[], None]]:
+    """Materialize each verified summary, retaining old parent projections."""
+    from herdr_labels.service import validate_summary
+
+    store.require_transaction()
+    owners = store.ownership_index()
+    rows = dict(store.parents)
+    if {
+        key: {field: row[field] for field in OWNERSHIP_FIELDS}
+        for key, row in rows.items()
+    } != owners:
+        raise LegacySessionError("parent records disagree with the ownership index")
+    saved = {
+        identity: read_session(store, identity)
+        for identity in {row["session"] for row in rows.values()}
+        if not identity.startswith("dispatcher-reservation:")
+    }
+    assigned = {
+        key: row
+        for key, row in rows.items()
+        if row["status"] in ACTIVE and row["session"] in saved
+    }
+    if len({row["session"] for row in assigned.values()}) != len(assigned):
+        raise LegacySessionError(
+            "legacy state contains multiple assignments for a session"
+        )
+
+    plans: dict[str, tuple[str, OwnerMode, Summary]] = {}
+    writes: dict[str, str | None] = {}
+    missing = 0
+    for key, row in assigned.items():
+        identity = row["session"]
+        mode: OwnerMode = confirmed_owner_mode(row) or (
+            "autonomous" if dispatcher_owned(row) else "manual"
+        )
+        current = saved[identity]
+        if current is not None and current.mode != mode:
+            raise LegacySessionError(
+                "legacy assignment and saved session role disagree"
+            )
+        summary = _public_summary(store, _resolve_summary(row, current))
+        if summary.reason not in (
+            None,
+            MISSING_LEGACY,
+            "summary_contains_private_text",
+        ):
+            raise LegacySessionError(
+                "legacy summary ownership or update order is unverified"
+            )
+        if current is None or (
+            summary.text is not None and current.display_summary != summary.text
+        ):
+            try:
+                writes[identity] = (
+                    None if summary.text is None else validate_summary(summary.text)
+                )
+            except ValueError:
+                raise LegacySessionError(
+                    "legacy summary does not meet the display contract"
+                ) from None
+        missing += summary.text is None and summary.reason in (None, MISSING_LEGACY)
+        plans[identity] = key, mode, summary
+
+    def finalize() -> None:
+        if store.read_data()["parents"] != rows:
+            raise LegacySessionError("parent registry changed during session migration")
+        if any(
+            read_session(store, identity) != record
+            for identity, record in saved.items()
+        ):
+            raise LegacySessionError("saved session records changed during migration")
+        expected = saved.copy()
+        for identity, text in writes.items():
+            _, mode, _ = plans[identity]
+            with save_session(store, identity, mode, text) as record:
+                expected[identity] = record
+        for identity, persisted in expected.items():
+            observed = read_session(store, identity)
+            if observed != persisted:
+                raise LegacySessionError(
+                    "saved session records disagree after migration"
+                )
+            if identity in plans:
+                key, _, before = plans[identity]
+                after = _public_summary(store, _resolve_summary(rows[key], observed))
+                reason = before.reason
+                if before.text is None and reason is None:
+                    reason = MISSING_LEGACY
+                if after != Summary(before.text, reason):
+                    raise LegacySessionError(
+                        "legacy and migrated session summaries disagree"
+                    )
+        # Persist the replayable files before the corresponding SQLite commit.
+        if plans:
+            with store._files() as files:
+                with open_state_directory(
+                    store.directory / "sessions", target=store.path, anchor=files.root
+                ) as directory:
+                    os.fsync(directory.fd)
+                os.fsync(files.root.fd)
+        if store.read_data()["parents"] != rows:
+            raise LegacySessionError(
+                "parent registry changed before committing session migration"
+            )
+
+    sessions_created = sum(saved[identity] is None for identity in writes)
+    return {
+        "parents": len(rows),
+        "assigned_sessions": len(assigned),
+        "pending_acceptance": sum(row["status"] in ACTIVE for row in rows.values())
+        - len(assigned),
+        "saved_session_records": sum(record is not None for record in saved.values()),
+        "session_records_created": sessions_created,
+        "session_records_updated": len(writes) - sessions_created,
+        "missing_legacy": missing,
+        "summaries": sum(summary.text is not None for _, _, summary in plans.values()),
+        "private_summaries": sum(
+            summary.reason == "summary_contains_private_text"
+            for _, _, summary in plans.values()
+        ),
+    }, finalize
 
 
 def summary_for(store: Store, row: dict[str, Any]) -> Summary:
