@@ -2,7 +2,7 @@
 id: run-meiji-v6-error-propagation
 type: run
 task: tennis_scene
-sequence: 192
+sequence: 193
 recorded_at: '2026-12-03'
 title: 明治V6の球と接触列から統計までの誤差伝播
 issue: 3402

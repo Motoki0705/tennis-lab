@@ -45,6 +45,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
 )
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     ClipObservation,
+    CourtRoster,
     annotation_events,
     court_rosters,
 )
@@ -89,7 +90,7 @@ def read_meiji_observations(
     *,
     boundaries: BoundaryKind,
     opening: Opening,
-    identity: Literal["match_default", "gt_id"] = "match_default",
+    identity: Literal["match_default", "gt_id"] | None = "match_default",
 ) -> MeijiObservations:
     release_root = root / "benchmarks" / "multiview-v6"
     release = read_annotation_components(release_root, manifest_sha256=V6_MANIFEST)
@@ -101,7 +102,9 @@ def read_meiji_observations(
         raise ValueError("Expected the pinned 47/11/11 Meiji V6 release")
     manifest = read_pinned_json(release_root / "manifest.json", V6_MANIFEST)
     rows = {row["clip_id"]: row for row in manifest["clips"]}
-    if identity == "match_default":
+    if identity is None:
+        sidecars = None
+    elif identity == "match_default":
         links_dir = (
             release_root.with_name("multiview-v6-identity")
             / V6_MANIFEST
@@ -114,7 +117,7 @@ def read_meiji_observations(
         )
     else:
         raise ValueError("Unknown identity condition")
-    if sidecars.per_clip.keys() != rows.keys():
+    if sidecars is not None and sidecars.per_clip.keys() != rows.keys():
         raise ValueError("V6 automatic player links must cover the same clips")
 
     setups = {
@@ -132,24 +135,27 @@ def read_meiji_observations(
             release_root,
             rows[clip.clip_id],
             with_players=False,
-            extra_columns=_ROSTER_SCENE_COLUMNS,
+            extra_columns=_ROSTER_SCENE_COLUMNS if sidecars is not None else (),
         )
         track = session.trajectory(clip.coverage)
         for array in (track.positions, track.valid, clip.coverage):
             array.flags.writeable = False
-        scene = SceneResult(
-            num_frames=session.frames,
-            fps=session.fps,
-            width=clip.clip.width,
-            height=clip.clip.height,
-            court_kp=session.arrays["court_kp"],
-            court_vis=session.arrays["court_vis"],
-            player_position=session.arrays["player_position"],
-            player_valid=session.arrays["player_valid"],
-            player_yaw=session.arrays["player_yaw"],
-            player_track_ids=session.arrays["player_track_ids"],
-            metadata={"players_per_side": 2},
-        )
+        rosters: tuple[CourtRoster, ...] = ()
+        if sidecars is not None:
+            scene = SceneResult(
+                num_frames=session.frames,
+                fps=session.fps,
+                width=clip.clip.width,
+                height=clip.clip.height,
+                court_kp=session.arrays["court_kp"],
+                court_vis=session.arrays["court_vis"],
+                player_position=session.arrays["player_position"],
+                player_valid=session.arrays["player_valid"],
+                player_yaw=session.arrays["player_yaw"],
+                player_track_ids=session.arrays["player_track_ids"],
+                metadata={"players_per_side": 2},
+            )
+            rosters = court_rosters(clip.clip_id, scene, sidecars)
         clips.append(
             ClipObservation(
                 clip.clip_id,
@@ -157,20 +163,17 @@ def read_meiji_observations(
                 clip.global_end_sec,
                 track,
                 annotation_events(clip.events),
-                court_rosters(clip.clip_id, scene, sidecars),
+                rosters,
             )
         )
+    pins = {"v6_manifest_sha256": V6_MANIFEST, "v6_sums_sha256": V6_SUMS}
+    if sidecars is not None:
+        pins.update(
+            player_identity_links_sha256=sidecars.links_sha256,
+            player_identity_registry_sha256=sidecars.links["identity_registry_sha256"],
+        )
     return MeijiObservations(
-        MatchInput(setup, SOFT_TENNIS_STANDARD, tuple(clips), boundaries),
-        release,
-        {
-            "v6_manifest_sha256": V6_MANIFEST,
-            "v6_sums_sha256": V6_SUMS,
-            "player_identity_links_sha256": sidecars.links_sha256,
-            "player_identity_registry_sha256": sidecars.links[
-                "identity_registry_sha256"
-            ],
-        },
+        MatchInput(setup, SOFT_TENNIS_STANDARD, tuple(clips), boundaries), release, pins
     )
 
 
