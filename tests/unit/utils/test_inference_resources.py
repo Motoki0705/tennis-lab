@@ -63,7 +63,10 @@ def test_resource_samples_report_delta_per_core_and_native_thread(monkeypatch: p
     children.assert_called_with(recursive=True)
 
 
-def test_sampling_process_reads_caller_and_updates_roles_and_temporary_paths(tmp_path: Path) -> None:
+def test_sampling_process_reads_caller_and_updates_roles_and_temporary_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.chdir(tmp_path)
     native_id = threading.get_native_id()
     with closing(resources.ResourceSamplingProcess(time.perf_counter_ns(), .01, {native_id: "main"}, {})) as sampler:
         pid = sampler._process.pid
@@ -119,12 +122,12 @@ def test_sampling_process_rejects_exit_zero_without_the_final_sample(
 ) -> None:
     entrypoint = tmp_path / "ends_early.py"
     entrypoint.write_text("""
-import sys
 from multiprocessing.connection import Connection
 
-with Connection(int(sys.argv[1])) as control:
-    control.send("ready")
-    assert control.recv() is None
+def _sampler_entrypoint(descriptor, config):
+    with Connection(descriptor) as control:
+        control.send("ready")
+        assert control.recv() is None
 """)
     monkeypatch.setattr(resources, "__file__", str(entrypoint))
     with (
@@ -137,7 +140,11 @@ with Connection(int(sys.argv[1])) as control:
 
 def test_sampling_process_startup_error_closes_resources(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     entrypoint = tmp_path / "unavailable.py"
-    entrypoint.write_text('print(\'{"error":"OSError: resource source unavailable"}\', flush=True)\nraise SystemExit(1)\n')
+    entrypoint.write_text("""
+def _sampler_entrypoint(descriptor, config):
+    print('{"error":"OSError: resource source unavailable"}', flush=True)
+    raise SystemExit(1)
+""")
     monkeypatch.setattr(resources, "__file__", str(entrypoint))
     spawned = []
 

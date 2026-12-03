@@ -155,6 +155,13 @@ def temporary_bytes(roots: Sequence[Path]) -> int:
 
 
 _SAMPLER_TIMEOUT = 30.0
+_SAMPLER_BOOTSTRAP = """\
+import runpy
+import sys
+
+source, descriptor, config = sys.argv[1:]
+runpy.run_path(source)["_sampler_entrypoint"](int(descriptor), config)
+"""
 _SampleReceiver = Callable[[dict[str, Any], int], None]
 _SamplingState = tuple[dict[int, str], tuple[Path, ...]]
 
@@ -179,8 +186,12 @@ class ResourceSamplingProcess:
             local, peer = socket.socketpair()
             with local, peer:
                 self._control = opening.enter_context(Connection(local.detach()))
+                # Resolve the source independently of the inference caller's working directory.
                 self._process = subprocess.Popen(
-                    [sys.executable, "-I", str(Path(__file__).resolve()), str(peer.fileno()), config],
+                    [
+                        sys.executable, "-I", "-c", _SAMPLER_BOOTSTRAP,
+                        str(Path(__file__).resolve()), str(peer.fileno()), config,
+                    ],
                     stdout=self._output, pass_fds=(peer.fileno(),),
                 )
             opening.callback(self._reap)
@@ -286,10 +297,10 @@ def _run_sampler(control: Connection, config: dict[str, Any]) -> None:
         print('{"finished":true}', flush=True)
 
 
-if __name__ == "__main__":
-    with Connection(int(sys.argv[1])) as connection:
+def _sampler_entrypoint(descriptor: int, config: str) -> None:
+    with Connection(descriptor) as connection:
         try:
-            _run_sampler(connection, json.loads(sys.argv[2]))
+            _run_sampler(connection, json.loads(config))
         except Exception as exc:
             print(json.dumps({"error": f"{type(exc).__name__}: {exc}"}), flush=True)
             raise SystemExit(1) from None

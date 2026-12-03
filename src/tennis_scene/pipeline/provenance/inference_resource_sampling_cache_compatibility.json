@@ -11,7 +11,7 @@
     },
     "utils/inference_resources.py": {
       "before": "d53b1b391e24bfef80d02acd41a2a7f7e472d082434898f00ef6ee13648760d5",
-      "after": "c2f2be63089eb10fe575c3bf8d4741e8303791d2b5bc59d70c33b2006167569a"
+      "after": "80fbf97cd7c431d91e72110e18d371a2b45b2a78996c8fd1c02f47eb59697055"
     }
   }
 }

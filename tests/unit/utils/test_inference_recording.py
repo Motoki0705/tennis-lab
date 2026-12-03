@@ -253,7 +253,6 @@ def test_nvml_sampling_is_independent_of_cuda_timing_synchronization(
     entrypoint.write_text(f"""
 import json
 import runpy
-import sys
 from multiprocessing.connection import Connection
 from pathlib import Path
 from types import SimpleNamespace
@@ -264,8 +263,10 @@ def nvml(devices):
 
 run_sampler = runpy.run_path({inference_resources.__file__!r})["_run_sampler"]
 run_sampler.__globals__["NvmlSampler"] = nvml
-with Connection(int(sys.argv[1])) as connection:
-    run_sampler(connection, json.loads(sys.argv[2]))
+
+def _sampler_entrypoint(descriptor, config):
+    with Connection(descriptor) as connection:
+        run_sampler(connection, json.loads(config))
 """)
     monkeypatch.setattr(inference_resources, "__file__", str(entrypoint))
     monkeypatch.setattr(torch.cuda, "init", lambda: None)
