@@ -62,8 +62,9 @@ tl parent --parent 1216 run-worker --child 1217 --worker primary --from "$base" 
 ## 待つ、追加する、受け入れる
 
 - `launch_plan` の `action=ready`、既存予約、依存・枠の待機理由を確認する。別の担当を同じIssueへ追加するときは、成果PRがopenでも新しい名前とworktreeを指定できる。複数人になったら、既存担当への操作にも `--worker primary` または補助担当名を付ける。
-- 初回の手動起動を待つには `wait-worker --child 1217 --worker quality --after-run none --timeout 900` を使う。再開時は起動前に `inspect-worker` などで直前の `run_dir` を控え、`--after-run RUN_DIR` を指定する。指定後の最初のrunが記録されるまで待つ。オプションを省略すると記録済みの最新runを待つ。
-- `--after-run` は選んだrunの自動再開系列を追い、後続の手動起動後もその系列の結果を返す。正式レビューの手動修正ターンも、修正予約からrunnerの記録が作られるまで待てる。
+- 現在のrunを待つには `wait-worker --child 1217 --worker primary` を使う。終了と回収を確認できれば直ちに結果を返す。
+- 初回の起動前は `wait-worker --child 1217 --worker quality --after-run none --timeout 900` を使う。次の手動起動を予定している場合は、起動前に `inspect-worker` で直前の `run_dir` を控え、`--after-run RUN_DIR` を指定する。待機対象は指定の次に記録されるrunから始まる自動再開系列。
+- `--after-run` の待機中は、後続の未登録・自動再開の枠待ち・予約済み・登録済みを `wait_target` として標準エラーに表示する。指定したrunに終了記録があるかも表示する。現在のrunを確認したい場合は `--after-run` を省いた例を使う。起動を予定している場合はそのまま待機できる。
 - `wait_state=ended` は、宣言を受けた監視と自動再開がある場合はその一連の終了まで含む。最後のrunの成否は `runner_summary`、成果は `final_file`、監視の成否・親の判断・再開回数は `followup` で確認する。終了コード124は読取側の時間満了。同じ指定で再待機できる。終了コード2は理由を読んで [復旧](recovery.md) へ進む。
 - 手動親は `wait-worker` を起動していない場合も、呼び鈴や `worker_results` のIDを `inspect-worker --child 1217 --worker primary --result-id RESULT_ID` に渡して、終了したrunの `followup` と `final_file` を確認できる。通知と待機が両方届いた場合は `worker_result_id` で照合する。他の操作で対応した結果は `ack-worker-result --id RESULT_ID` で記録する。[CLIの通知と対応済みの定義](../../../ops/parent/README.md#ワーカー終端通知)
 - 通常PRの実装やmajor修正の依頼には、[CI・ローカルqueueの待機](#ciローカルqueueの待機) に沿って引き渡し条件を書く。親は `done` のターンの終了・回収とローカル検証の結果を照合し、[レビューとマージ](review.md) に進む。
