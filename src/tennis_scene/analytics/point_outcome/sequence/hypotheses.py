@@ -225,9 +225,10 @@ def _point_options(
             continue
         double = path.pending is None
         outcome = local.outcome
-        if (
-            latent or (double != (outcome.terminal_cause == "double_fault"))
-        ) and outcome.winner_side is not None:
+        cause_conflict = outcome.terminal_cause != "unknown" and (
+            double != (outcome.terminal_cause == "double_fault")
+        )
+        if (latent or cause_conflict) and outcome.winner_side is not None:
             outcome = replace(
                 PointOutcome(hold_reason="service_and_terminal_conflict"),
                 evidence_event_ids=outcome.evidence_event_ids,

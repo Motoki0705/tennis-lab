@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from src.tennis_scene.analytics.geometry import GeometryEvent
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import infer_baseline
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     ReferenceAttempt,
@@ -18,6 +19,10 @@ from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     References,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.joint import build_graph
+from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
+    evaluate_joint,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.lattice import reachability
 from src.tennis_scene.analytics.point_outcome.sequence.meiji import MeijiObservations
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     ClipObservation,
@@ -160,6 +165,57 @@ def test_missing_terminal_time_keeps_the_outcome_but_hides_its_clock() -> None:
     assert result.outcome.winner_side == clean.outcome.winner_side
     assert result.outcome.terminal_cause == clean.outcome.terminal_cause
     assert result.winning_pair_end == clean.winning_pair_end
+
+
+@pytest.mark.parametrize("hide_cause", (False, True), ids=("observed", "missing"))
+def test_double_fault_keeps_observed_winner_and_terminal_time(hide_cause: bool) -> None:
+    clip: ClipObservation = _clip(
+        0,
+        (
+            OPENING,
+            GeometryEvent("net-1", 30, "net", "net_fault", status="certain"),
+            replace(OPENING, source_event_id="second", frame=80),
+            GeometryEvent("net-2", 90, "net", "net_fault", status="certain"),
+        ),
+        {20: (-2, 11, 2), 30: (0, 0, 0.5), 80: (-2, 11, 2), 90: (0, 0, 0.5)},
+    )
+    if hide_cause:
+        clip = replace(
+            clip, outcome_edit=OutcomeObservationEdit("net-2", "cause_missing")
+        )
+    observed = _match(clip)
+    graph = build_graph(observed, PlayerEvidence({}, {}, {}))
+    support = reachability(graph.lattice)
+    assert support.rejected == 0
+    surviving = [
+        graph.choices[arc.choice] for layer in support.connected for arc in layer
+    ]
+    assert {item.double_fault for item in surviving} == {True}
+    assert {
+        item.point.outcome.terminal_frame
+        for item in surviving
+        if item.point is not None
+    } == {90}
+
+    references = References(
+        (
+            ReferencePoint(
+                clip.clip_id,
+                "train",
+                start_frame=20,
+                terminal_frame=90,
+                winner_side=-1,
+                terminal_cause="double_fault",
+            ),
+        ),
+        {},
+    )
+    evaluated = evaluate_joint(
+        graph, support.connected, support.connected, observed, references
+    )["groups"]["overall"]["facts"]
+    assert evaluated["point_end_within_window"]["correct"] == 1
+    assert evaluated["winner_side"]["correct"] == 1
+    assert evaluated["terminal_cause"]["decided"] == (0 if hide_cause else 1)
 
 
 def test_pair_flip_and_id_relink_edit_different_observations(
