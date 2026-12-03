@@ -58,7 +58,7 @@ from src.utils.tennis_service import ServiceState
 BASELINE_VERSION = "annotation_point_rules_score_prefix.v2"
 
 
-def _infer(
+def infer_local_point(
     clip: ClipObservation,
     observed: MatchInput,
     segment: PointSegment,
@@ -118,7 +118,9 @@ def _local_points(
     frames = len(clip.track.valid)
     if observed.boundaries == "oracle_clip":
         return (
-            _infer(clip, observed, PointSegment(0, frames, "oracle_clip"), opening),
+            infer_local_point(
+                clip, observed, PointSegment(0, frames, "oracle_clip"), opening
+            ),
         )
     shots = tuple(
         event for event in clip.events if event.in_point and event.kind == "shot"
@@ -151,7 +153,7 @@ def _local_points(
     index = 0
     while index < len(segments):
         segment = segments[index]
-        point = _infer(clip, observed, segment, opening)
+        point = infer_local_point(clip, observed, segment, opening)
         while index + 1 < len(segments) and continues(point, segments[index + 1]):
             index += 1
             segment = replace(
@@ -159,7 +161,7 @@ def _local_points(
                 end=segments[index].end,
                 merged_segments=segment.merged_segments + 1,
             )
-            point = _infer(clip, observed, segment, opening)
+            point = infer_local_point(clip, observed, segment, opening)
         points.append(point)
         index += 1
     return tuple(points)
@@ -284,16 +286,7 @@ def infer_baseline(
         raise ValueError("The annotated baseline starts at a point opening")
 
     start = perf_counter()
-    first = observed.clips[0]
-    earliest = next(
-        (event for event in first.events if event.in_point and event.kind == "shot"),
-        None,
-    )
-    opening = (
-        first.roster(earliest.frame)
-        if earliest is not None and earliest.subtype in SERVE_SUBTYPES
-        else None
-    )
+    opening = opening_roster(observed)
     local = []
     local_times = []
     for clip in observed.clips:
@@ -347,3 +340,16 @@ def infer_baseline(
         )
         index = next_index
     return MatchPrediction(tuple(clips), local_seconds, perf_counter() - start)
+
+
+def opening_roster(observed: MatchInput) -> CourtRoster | None:
+    first = observed.clips[0]
+    earliest = next(
+        (event for event in first.events if event.in_point and event.kind == "shot"),
+        None,
+    )
+    return (
+        first.roster(earliest.frame)
+        if earliest is not None and earliest.subtype in SERVE_SUBTYPES
+        else None
+    )

@@ -10,6 +10,7 @@ from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.identity.pairs import (
     Partition,
     auto_link_spans,
+    sidecar_identity_spans,
     stable_court_spans,
 )
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Event
@@ -90,8 +91,15 @@ def court_rosters(
     scene: SceneResult,
     sidecars: PlayerIdentitySidecars,
 ) -> tuple[CourtRoster, ...]:
-    """Read the existing S3 court pair assignments from automatic player links."""
-    identities = auto_link_spans(clip_id, scene, sidecars)
+    """Read the existing S3 court pair assignments from scoped player links."""
+    if sidecars.links["source"] == "auto_link":
+        identities = auto_link_spans(clip_id, scene, sidecars)
+    else:
+        if scene.player_track_ids is None:
+            raise ValueError(f"{clip_id}: missing observed track IDs")
+        identities = sidecar_identity_spans(
+            clip_id, scene.num_frames, scene.player_track_ids.tolist(), sidecars
+        )
     return tuple(
         CourtRoster(span.start, span.end, span.members(identities))
         for span in stable_court_spans(scene, identities)

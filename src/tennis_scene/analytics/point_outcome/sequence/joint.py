@@ -1,0 +1,339 @@
+"""Construct the match lattice and project legal states to observed facts."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from functools import cache
+from itertools import pairwise
+from time import perf_counter
+
+from src.tennis_scene.analytics.point_outcome.sequence.baseline import opening_roster
+from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    MatchInput,
+    SequenceEdge,
+    SequenceState,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.hypotheses import (
+    PointOption,
+    clip_options,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
+    Arc,
+    EvidenceCost,
+    Lattice,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
+    PlayerEvidence,
+    RosterSpan,
+)
+from src.utils.tennis_match import (
+    PointContext,
+    PointWon,
+    initial_states,
+    point_context,
+    transition,
+)
+from src.utils.tennis_scoring import Side, match_over, other_side
+from src.utils.tennis_service import ServiceState
+
+RosterVotes = tuple[tuple[RosterSpan, float], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class JointGraph:
+    lattice: Lattice
+    states: tuple[SequenceState, ...]
+    contexts: tuple[PointContext | None, ...]
+    choices: tuple[PointOption, ...]
+    # [start, stop) of outgoing layers for each input clip.
+    window_layers: tuple[tuple[int, int], ...]
+    local_seconds: float
+    graph_seconds: float
+
+    def score_edge(self, arc: Arc) -> SequenceEdge:
+        before, after = self.states[arc.before], self.states[arc.after]
+        context = self.contexts[arc.before]
+        assert context is not None
+        winner = (
+            other_side(context.server.team)
+            if self.choices[arc.choice].double_fault
+            else _winner(before, after)
+        )
+        return SequenceEdge(
+            before,
+            after,
+            context.server.team,
+            winner,
+            before.match.count.games != after.match.count.games
+            or before.match.count.sets != after.match.count.sets,
+        )
+
+
+def _winner(before: SequenceState, after: SequenceState) -> Side:
+    previous, current = before.match.count, after.match.count
+    for a, b in ((previous.sets, current.sets), (previous.games, current.games)):
+        if a is not None and b is not None and a != b:
+            return "A" if b[0] > a[0] else "B"
+    return (
+        "A"
+        if current.points[0] - current.points[1]
+        > previous.points[0] - previous.points[1]
+        else "B"
+    )
+
+
+def _pair(state: SequenceState, team: Side) -> int:
+    return 1 if (state.opening_a_end == 1) == (team == "A") else -1
+
+
+def _cost(
+    option: PointOption,
+    evidence: PlayerEvidence,
+    context: PointContext,
+    state: SequenceState,
+    winner: Side,
+) -> tuple[EvidenceCost, RosterVotes]:
+    point = option.point
+    assert point is not None
+    rejected, local, players = option.rejected, float(option.rejected), 0.0
+    shared = []
+    roster_votes: dict[RosterSpan, float] = {}
+    if point.outcome.winner_side not in (None, state.match.end_for(winner)):
+        rejected += 1
+        local += 0.5 if point.outcome.confidence == "low" else 1.0
+    server, receiver = context.server.team, other_side(context.server.team)
+    expected = {
+        "server_pair": _pair(state, server),
+        "serve_end": context.court_end,
+        "service_court": context.service_court,
+        f"pair_end_{_pair(state, 'A')}": state.match.team_a_end,
+        f"pair_end_{_pair(state, 'B')}": state.match.end_for("B"),
+    }
+    for serve, contact in zip(point.serves, option.contacts, strict=True):
+        observed_local = (serve.end, serve.court, serve.opening_pair_end)
+        if contact is not None and "possible_track_relink" in contact.holds:
+            observed_local = (serve.end, serve.court, None)
+        rejected_contact = (
+            serve.attempt.source_event_id in option.rejected_contacts
+            or any(
+                actual not in (None, wanted)
+                for actual, wanted in zip(
+                    observed_local,
+                    (context.court_end, context.service_court, _pair(state, server)),
+                    strict=True,
+                )
+            )
+        )
+        player_vote = None
+        if contact is not None:
+            for key, item in contact.fields.items():
+                if key == "server_player":
+                    slot = evidence.slots.get(str(item.value))
+                    mismatch = slot is not None and slot != (
+                        _pair(state, server),
+                        context.server.slot,
+                    )
+                elif key == "receiver":
+                    slot = evidence.slots.get(str(item.value))
+                    mismatch = slot is not None and slot[0] != _pair(state, receiver)
+                else:
+                    mismatch = item.value != expected[key]
+                if mismatch:
+                    span = item.roster_span
+                    if span is not None:
+                        roster_votes[span] = max(
+                            roster_votes.get(span, 0.0), item.confidence
+                        )
+                    else:
+                        player_vote = max(player_vote or 0.0, item.confidence)
+        rejected += int(rejected_contact or player_vote is not None)
+        if rejected_contact and player_vote is not None:
+            shared.append((1.0, player_vote))
+        else:
+            local += int(rejected_contact)
+            players += player_vote or 0.0
+    return EvidenceCost(rejected, local, players, option.repairs, tuple(shared)), tuple(
+        sorted(roster_votes.items())
+    )
+
+
+def _charge_rosters(
+    cost: EvidenceCost,
+    paid: RosterVotes,
+    votes: RosterVotes,
+    future: frozenset[RosterSpan],
+) -> tuple[EvidenceCost, RosterVotes]:
+    # Keep a span's highest penalty until its last possible use, including
+    # when that span has contacts on opposite sides of a point boundary.
+    charged = dict(paid)
+    rejected, players = cost.rejected, cost.players
+    for span, vote in votes:
+        old = charged.get(span)
+        if old is None:
+            rejected += 1
+        if old is None or vote > old:
+            players += vote - (old or 0.0)
+            charged[span] = vote
+    return replace(cost, rejected=rejected, players=players), tuple(
+        sorted((span, vote) for span, vote in charged.items() if span in future)
+    )
+
+
+def build_graph(
+    observed: MatchInput,
+    evidence: PlayerEvidence,
+    *,
+    check_budget: Callable[[int, int], None] | None = None,
+) -> JointGraph:
+    """Use C12 for the canonical states and every scoring move."""
+    setup = observed.setup
+    if setup.discipline != "doubles" or setup.rules.match_format != "game_match":
+        raise ValueError("Joint inference requires a doubles game match")
+    if any(item.service != ServiceState() for item in setup.initial):
+        raise ValueError("Joint inference starts at a point opening")
+    if any(
+        left.source_end_s > right.source_start_s
+        for left, right in pairwise(observed.clips)
+    ):
+        raise ValueError("Joint inference requires nonoverlapping clip windows")
+
+    started = perf_counter()
+    opening = opening_roster(observed)
+    windows = tuple(
+        clip_options(clip, observed, opening, evidence) for clip in observed.clips
+    )
+    ranges = []
+    choices: list[PointOption] = []
+    indexed: list[tuple[tuple[int, int], ...]] = []
+    future_rosters: list[frozenset[RosterSpan]] = []
+    for window in windows:
+        offset = len(indexed)
+        ranges.append((offset, offset + len(window)))
+        spans: set[RosterSpan] = set()
+        remaining = []
+        for options in reversed(window):
+            spans.update(
+                item.roster_span
+                for option in options
+                for contact in option.contacts
+                if contact is not None
+                for item in contact.fields.values()
+                if item.roster_span is not None
+            )
+            remaining.append(frozenset(spans))
+        future_rosters.extend(reversed(remaining))
+        for options in window:
+            indexed.append(
+                tuple(
+                    (len(choices) + i, offset + option.stop)
+                    for i, option in enumerate(options)
+                )
+            )
+            choices.extend(options)
+    future_rosters.append(frozenset())
+    local_seconds = perf_counter() - started
+
+    started = perf_counter()
+    states: list[SequenceState] = []
+    paid_rosters: list[RosterVotes] = []
+    ids: dict[tuple[SequenceState, RosterVotes], int] = {}
+
+    def state_id(state: SequenceState, paid: RosterVotes = ()) -> int:
+        key = state, paid
+        if key not in ids:
+            ids[key] = len(states)
+            states.append(state)
+            paid_rosters.append(paid)
+        return ids[key]
+
+    @cache
+    def service_context(state: int) -> PointContext | None:
+        match = states[state].match
+        return (
+            None
+            if match_over(setup.rules, match.count)
+            else point_context(setup, match)
+        )
+
+    @cache
+    def advance(state: int, winner: Side) -> tuple[int, ...]:
+        before = states[state]
+        return tuple(
+            state_id(SequenceState(after, before.opening_a_end))
+            for after in transition(setup, before.match, PointWon(winner)).states
+        )
+
+    charge_rosters = cache(_charge_rosters)
+    # Equivalent counts have the same observation cost when their contest context agrees.
+    contact_costs: dict[tuple[object, ...], tuple[EvidenceCost, RosterVotes]] = {}
+    initial = tuple(
+        state_id(SequenceState(state, state.team_a_end))
+        for state in initial_states(setup)
+    )
+    reached = [set[int]() for _ in range(len(indexed) + 1)]
+    reached[0].update(initial)
+    layers = []
+    count = 0
+    for start, row in enumerate(indexed):
+        arcs: list[Arc] = []
+        for index, stop in row:
+            option = choices[index]
+            future = future_rosters[stop]
+            if option.point is None:
+                skip_cost = EvidenceCost(
+                    option.rejected, float(option.rejected), repairs=option.repairs
+                )
+                for state in sorted(reached[start]):
+                    paid = paid_rosters[state]
+                    following = (
+                        state_id(
+                            states[state],
+                            tuple(row for row in paid if row[0] in future),
+                        )
+                        if paid
+                        else state
+                    )
+                    arcs.append(Arc(state, following, stop, index, skip_cost))
+                    reached[stop].add(following)
+                continue
+            for state in sorted(reached[start]):
+                context = service_context(state)
+                if context is None:
+                    continue
+                winners: tuple[Side, ...] = (
+                    (other_side(context.server.team),)
+                    if option.double_fault
+                    else ("A", "B")
+                )
+                for winner in winners:
+                    key = (index, context, states[state].opening_a_end, winner)
+                    evidence_cost = contact_costs.get(key)
+                    if evidence_cost is None:
+                        evidence_cost = _cost(
+                            option, evidence, context, states[state], winner
+                        )
+                        contact_costs[key] = evidence_cost
+                    penalty, votes = evidence_cost
+                    paid = paid_rosters[state]
+                    if votes or paid:
+                        penalty, paid = charge_rosters(penalty, paid, votes, future)
+                    for after in advance(state, winner):
+                        if paid:
+                            after = state_id(states[after], paid)
+                        arcs.append(Arc(state, after, stop, index, penalty))
+                        reached[stop].add(after)
+        count += len(arcs)
+        if check_budget is not None:
+            check_budget(count, len(states))
+        layers.append(tuple(arcs))
+    layers.append(())
+    return JointGraph(
+        Lattice(initial, tuple(layers)),
+        tuple(states),
+        tuple(service_context(state) for state in range(len(states))),
+        tuple(choices),
+        tuple(ranges),
+        local_seconds,
+        perf_counter() - started,
+    )

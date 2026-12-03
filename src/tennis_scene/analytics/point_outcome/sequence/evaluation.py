@@ -90,12 +90,17 @@ class References:
 class Fact:
     expected: Hashable | None
     candidates: frozenset[Hashable]
+    complete: bool = True
+
+    @property
+    def confirmed(self) -> bool:
+        return self.complete and len(self.candidates) == 1
 
     @property
     def incorrect(self) -> bool:
         return (
             self.expected is not None
-            and len(self.candidates) == 1
+            and self.confirmed
             and self.expected not in self.candidates
         )
 
@@ -111,10 +116,10 @@ def _fraction(num: int, den: int) -> float | None:
 def fact_metrics(facts: Iterable[Fact]) -> dict[str, int | float | None]:
     rows = tuple(facts)
     eligible = [fact for fact in rows if fact.expected is not None]
-    decided = [fact for fact in eligible if len(fact.candidates) == 1]
+    decided = [fact for fact in eligible if fact.confirmed]
     correct = sum(fact.expected in fact.candidates for fact in decided)
     wrong = len(decided) - correct
-    emitted = sum(len(fact.candidates) == 1 for fact in rows)
+    emitted = sum(fact.confirmed for fact in rows)
     included = sum(fact.expected in fact.candidates for fact in eligible)
     return {
         "population": len(rows),
@@ -286,7 +291,10 @@ class EvaluatedPoint:
 
 
 def _evaluate_rows(
-    observed: MatchInput, prediction: MatchPrediction, references: References
+    observed: MatchInput,
+    prediction: MatchPrediction,
+    references: References,
+    splits: frozenset[str] | None = None,
 ) -> tuple[EvaluatedPoint, ...]:
     ids = tuple(clip.clip_id for clip in observed.clips)
     if tuple(clip.clip_id for clip in prediction.clips) != ids:
@@ -302,6 +310,8 @@ def _evaluate_rows(
     ):
         if ref.split not in SPLITS:
             raise ValueError(f"{ref.clip_id}: invalid benchmark split")
+        if splits is not None and ref.split not in splits:
+            continue
         window = round(SERVE_MATCH_WINDOW_S * clip.track.fps)
         index = observed_point_index(
             ((point.start, point.end - 1) for point in pred.points),
@@ -370,16 +380,16 @@ def _truth_prefix(rows: Sequence[EvaluatedPoint]) -> set[str]:
     return matched
 
 
-def _score_progress(rows: Sequence[EvaluatedPoint]) -> dict[str, tuple[str, ...]]:
+def _score_progress(
+    predictions: Sequence[ClipPrediction],
+) -> dict[str, tuple[str, ...]]:
     """Attribute each restart to its stop, retaining stops at the last step."""
     waiting: str | None = None
     stopped = []
     eligible = []
     restarted = []
     resume_clips = []
-    timeline = [
-        (row.reference.clip_id, step) for row in rows for step in row.prediction.steps
-    ]
+    timeline = [(clip.clip_id, step) for clip in predictions for step in clip.steps]
     for index, (key, step) in enumerate(timeline):
         if step.transitions and waiting is not None:
             restarted.append(waiting)
@@ -567,6 +577,12 @@ def _row_record(row: EvaluatedPoint) -> dict[str, Any]:
             )
         ),
         "scored_transition_candidates": len(row.facts["scored_transition"].candidates),
+        "score_after_candidates": len(row.facts["score_after"].candidates),
+        "score_after_included": reference.after in row.facts["score_after"].candidates,
+        "score_after_unique": len(row.facts["score_after"].candidates) == 1,
+        "winner_side_held": len(row.facts["winner_side"].candidates) != 1,
+        "winner_side_correct": row.facts["winner_side"].candidates
+        == {reference.winner_side},
         "score_edges": len(row.step.transitions),
         "score_steps": [
             {
@@ -594,15 +610,29 @@ def evaluate_sequence(
     estimator: SequenceEstimator,
     observed: MatchInput,
     load_references: Callable[[], References],
+    *,
+    splits: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Infer first, then open the references and score the fixed chronology."""
     started = perf_counter()
     prediction = estimator(observed)
     inference_seconds = perf_counter() - started
     references = load_references()
-    rows = _evaluate_rows(observed, prediction, references)
-    truth_prefix = _truth_prefix(rows)
-    progress = _score_progress(rows)
+    report = evaluate_prediction(observed, prediction, references, splits=splits)
+    report["timing"]["inference_seconds"] = inference_seconds
+    return report
+
+
+def evaluate_prediction(
+    observed: MatchInput,
+    prediction: MatchPrediction,
+    references: References,
+    *,
+    splits: frozenset[str] | None = None,
+) -> dict[str, Any]:
+    rows = _evaluate_rows(observed, prediction, references, splits)
+    truth_prefix = _truth_prefix(rows) if splits is None else set()
+    progress = _score_progress(prediction.clips)
     groups = {"overall": _group(rows, truth_prefix, progress)}
     groups.update(
         {
@@ -612,17 +642,26 @@ def evaluate_sequence(
                 progress,
             )
             for split in SPLITS
+            if splits is None or split in splits
         }
     )
+    if splits is not None:
+        for group in groups.values():
+            del group["true_prefix"]
     return {
         "timing": {
-            "inference_seconds": inference_seconds,
             "local_seconds": prediction.local_seconds,
             "score_seconds": prediction.score_seconds,
         },
-        "reference_audit": references.audit,
         "groups": groups,
-        "whole_score_path_included": len(truth_prefix) == len(rows),
-        "diagnostics": later_observation_diagnostics(observed.setup, rows),
+        **(
+            {
+                "reference_audit": references.audit,
+                "whole_score_path_included": len(truth_prefix) == len(rows),
+                "diagnostics": later_observation_diagnostics(observed.setup, rows),
+            }
+            if splits is None
+            else {}
+        ),
         "rows": [_row_record(row) for row in rows],
     }
