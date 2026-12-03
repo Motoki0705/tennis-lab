@@ -241,8 +241,7 @@ def main(argv: list[str] | None = None) -> int:
     environment = test_environment(dict(os.environ))
     # The wrapper reuses a local job's reservation via the inherited lease FD.
     lease_fd = environment.get("TL_LOCAL_RESOURCE_LEASE_FD")
-    try_resources = args.no_resource_wait and lease_fd is None
-    resource_options = ["--no-resource-wait"] if try_resources else []
+    resource_options = ["--no-resource-wait"] if args.no_resource_wait else []
     try:
         result = subprocess.run(
             [
@@ -264,9 +263,12 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         parser.error(f"cannot start pre-push pytest ({exc})")
     code = result.returncode if result.returncode >= 0 else 128 - result.returncode
-    if try_resources and code == os.EX_TEMPFAIL:
-        print("Pre-push pytest did not start because local resources are busy.")
-        return code
+    if args.no_resource_wait and code == os.EX_TEMPFAIL:
+        if lease_fd is None:
+            print("Pre-push pytest did not start because local resources are busy.")
+            return code
+        print("Pre-push pytest returned 75 despite an inherited resource lease.")
+        code = 1
     print(
         f"Pre-push pytest exited {code} in {time.monotonic() - started:.2f}s",
         flush=True,

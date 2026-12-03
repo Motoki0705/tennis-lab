@@ -160,15 +160,26 @@ def test_gitlink_update_requests_checks_even_when_git_ignores_submodules(
 
 
 @pytest.mark.parametrize(
-    ("lease_fd", "resource_options"),
-    [(None, []), (None, ["--no-resource-wait"]), (9, [])],
-    ids=["foreground", "foreground-if-available", "local-job"],
+    ("lease_fd", "resource_options", "child_status"),
+    [
+        (None, [], 1),
+        (None, ["--no-resource-wait"], 1),
+        (9, [], 1),
+        (9, ["--no-resource-wait"], 75),
+    ],
+    ids=[
+        "foreground",
+        "foreground-if-available",
+        "local-job",
+        "local-job-if-available",
+    ],
 )
 def test_cli_propagates_pytest_failure_with_the_selected_target(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     lease_fd: int | None,
     resource_options: list[str],
+    child_status: int,
 ) -> None:
     run = subprocess.run
     target = "tests/e2e/development/test_precommit.py"
@@ -200,7 +211,7 @@ def test_cli_propagates_pytest_failure_with_the_selected_target(
         assert kwargs["env"].get("TL_LOCAL_RESOURCE_LEASE_FD") == (
             None if lease_fd is None else str(lease_fd)
         )
-        return subprocess.CompletedProcess(command, 1)
+        return subprocess.CompletedProcess(command, child_status)
 
     monkeypatch.setattr(prepush.subprocess, "run", run_with_pytest_failure)
 

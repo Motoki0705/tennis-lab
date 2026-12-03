@@ -20,7 +20,9 @@ pytestのstdout/stderrはjobログへ転送し、`pytest.log`にも保存しま�
 pytest設定に従います。未登録fileは常に実行し、登録済みfileは新規caseを含む収集case全体が
 例外の対象です。ただし `system_deps` は下記のとおりmarker付きcaseだけ繰延べを上書きします。`paths` が空でないsuiteは、自身のtest file変更でも実行します。
 空の `paths` 配列は、通常のpath選別PRでは自身のtest file変更も含めて繰延べる明示指定です。
-ユーザーが承認した全repoのarchitecture巡回に使います。後述の全件要求には、すべてのsuiteを含めます。
+`architecture-boundaries` はソース・外部の呼出元・テスト・submodule配置を依存先とします。
+一致する変更では、push前に一部のcaseを選ぶ場合もPRのCI計画で同ファイルの全caseを要求します。
+後述の全件要求には、すべてのsuiteを含めます。
 登録時は局所helper・設定・依存先のpathも含めてください。suite一覧・理由・担当者の正本は登録表です。
 
 PRではeventの `base.sha..head.sha` を比較し、前のPR runが取消されても全commitの変更を含めます。
