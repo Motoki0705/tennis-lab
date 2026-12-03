@@ -1,5 +1,7 @@
 """Contract tests for top-down ViTPose over one completed local track."""
 
+from collections.abc import Iterator
+from contextlib import closing
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +17,9 @@ from src.submodules.models.vitpose.pose2d import (
     Pose2DRequest,
     ViTPosePose2D,
 )
+from src.submodules.vendor.gvhmr.hmr2.preproc import get_batch
+from src.utils.video import reader as video_reader
+from src.utils.video.reader import FramePacket
 
 
 class _FakePose(torch.nn.Module):
@@ -68,16 +73,10 @@ def test_vitpose_consumes_one_completed_track_and_returns_unidentified_coco17(
     video_path = tmp_path / "camera-near.mp4"
     decoder_calls: list[tuple[NDArray[np.float32], NDArray[np.float32]]] = []
 
-    def _fake_get_batch(
-        path: str,
-        boxes: torch.Tensor,
-        *,
-        img_ds: float,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        assert path == str(video_path)
-        assert img_ds == 0.5
-        torch.testing.assert_close(boxes, completed_boxes)
-        return torch.zeros((3, 3, 256, 256)), boxes.clone()
+    def frames(path: Path | str, *, max_frames: int) -> Iterator[FramePacket[NDArray[np.uint8]]]:
+        assert Path(path) == video_path and max_frames == len(completed_boxes)
+        for index in range(max_frames):
+            yield FramePacket(index, np.zeros((50, 70, 3), np.uint8), (70, 50))
 
     def _fake_keypoints_from_heatmaps(
         *,
@@ -99,7 +98,7 @@ def test_vitpose_consumes_one_completed_track_and_returns_unidentified_coco17(
         )
         return predictions.astype(np.float32), confidence
 
-    monkeypatch.setattr(pose2d_module, "get_batch", _fake_get_batch)
+    monkeypatch.setattr(video_reader, "OpenCVVideoFrameReader", frames)
     monkeypatch.setattr(
         pose2d_module,
         "keypoints_from_heatmaps",
@@ -144,7 +143,7 @@ def test_vitpose_frame_sequence_shares_udp_and_batches_multiple_people(
     def no_video(*args, **kwargs):
         raise AssertionError("An image request attempted video decoding")
 
-    monkeypatch.setattr(pose2d_module, "get_batch", no_video)
+    monkeypatch.setattr(pose2d_module, "iter_video_crop_batches", no_video)
     monkeypatch.setattr(pose2d_module, "iter_person_crops", no_video)
     boxes = torch.tensor([[20., 24., 18.], [42., 24., 20.], [22., 24., 18.]])
     indices = torch.tensor([0, 0, 2])
@@ -182,13 +181,14 @@ def test_vitpose_batch_progress_can_be_disabled_without_changing_prediction(
             self.batch_sizes.append(len(images))
             return torch.zeros((len(images), 17, 1, 1))
 
-    def get_batch(path, boxes, *, img_ds):
-        return torch.zeros((len(boxes), 3, 1, 256)), boxes
+    def frames(path: Path | str, *, max_frames: int) -> Iterator[FramePacket[NDArray[np.uint8]]]:
+        for index in range(max_frames):
+            yield FramePacket(index, np.zeros((50, 70, 3), np.uint8), (70, 50))
 
     def decode(*, heatmaps, center, scale, use_udp):
         return np.repeat(center[:, None, :], 17, axis=1), np.full((len(center), 17, 1), .75, np.float32)
 
-    monkeypatch.setattr(pose2d_module, 'get_batch', get_batch)
+    monkeypatch.setattr(video_reader, 'OpenCVVideoFrameReader', frames)
     monkeypatch.setattr(pose2d_module, 'keypoints_from_heatmaps', decode)
     boxes = torch.tensor([[20., 30., 10.], [50., 40., 20.]])
     request = Pose2DRequest(tmp_path / 'unused.mp4', boxes)
@@ -207,3 +207,40 @@ def test_vitpose_batch_progress_can_be_disabled_without_changing_prediction(
     assert visible_batches == silent_batches == [1, 1]
     torch.testing.assert_close(visible, silent, rtol=0, atol=0)
     torch.testing.assert_close(silent[:, 0, :2], boxes[:, :2], rtol=0, atol=0)
+
+
+def test_dense_crop_batches_decode_lazily_and_match_legacy_preprocessing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "track.mp4"
+    boxes = torch.tensor([
+        [20.00000013, 18.75, 30.125], [21.25, 17.375, 24.0625],
+        [23.5, 16.75, 1750.1], [22.75, 17., 28.75], [24.3, 18.7, 25.3],
+    ], dtype=torch.float64)
+    decoded = []
+    y, x = np.indices((39, 53))
+
+    def frames(video: Path | str, *, max_frames: int) -> Iterator[FramePacket[NDArray[np.uint8]]]:
+        assert Path(video) == path and max_frames == len(boxes)
+        for i in range(max_frames):
+            decoded.append(i)
+            bgr = np.stack((2 * x + 3 * y + i, 4 * x + i, 5 * y + 2 * i), axis=-1).astype(np.uint8)
+            yield FramePacket(i, bgr, (53, 39))
+
+    monkeypatch.setattr(video_reader, "OpenCVVideoFrameReader", frames)
+    expected_pixels, expected_boxes = get_batch(str(path), boxes)
+    assert decoded == [0, 1, 2, 3, 4]
+    decoded.clear()
+    model = ViTPosePose2D(tmp_path / "unused.ckpt", device="cpu", flip_test=False,
+                         batch_size=2, head_config=_head_config())
+
+    with closing(model._crop_batches(Pose2DRequest(path, boxes))) as batches:
+        first = next(batches)
+        assert decoded == [0, 1]
+        rows = [first, *batches]
+
+    assert decoded == [0, 1, 2, 3, 4]
+    assert [images.shape[0] for images, _ in rows] == [2, 2, 1]
+    torch.testing.assert_close(torch.cat([images for images, _ in rows]), expected_pixels, rtol=0, atol=0)
+    torch.testing.assert_close(torch.cat([used_boxes for _, used_boxes in rows]), expected_boxes, rtol=0, atol=0)
+    torch.testing.assert_close(expected_boxes, boxes, rtol=0, atol=0)
