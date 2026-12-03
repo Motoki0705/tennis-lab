@@ -87,13 +87,15 @@ not a utilization estimate. JSON serialization and final publication of the
 recorder itself occur after its measured interval.
 
 Each `resource_samples` row uses the span clock and includes its sampling cost.
-Sampling runs every 0.5 seconds by default, with initial and final readings.
+A dedicated process takes the initial, periodic (0.5 seconds by default), and
+final readings. The recorder collects those readings at exit.
 Shorter intervals increase CPU and driver query cost and can repeat the same
 NVML reading. Process and per-thread CPU percentages use one logical core as
 100%, while each system logical core has its own percentage. The first reading
-for a thread establishes its baseline. The recorder labels the main, decode
-prefetch and sampler threads by native ID, and labels other threads as
-`native`. RSS and host memory are in bytes. Linux process-lifetime peak RSS can
+for a thread establishes its baseline. The recorder labels the recorded process's
+main and decode prefetch threads by native ID, and labels other threads as
+`native`. RSS and host memory are in bytes. Process-tree RSS covers the recorded
+process and its descendants, including the sampler. Linux process-lifetime peak RSS can
 include earlier repeats. GPU utilization and used memory come from NVML for the
 device UUID, including activity and allocations from other processes. PyTorch
 allocated/reserved peaks are separate allocator counts. Sampling may miss

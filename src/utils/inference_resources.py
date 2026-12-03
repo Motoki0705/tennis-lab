@@ -3,8 +3,16 @@
 from __future__ import annotations
 
 import ctypes
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import ExitStack
+from multiprocessing.connection import Connection
 from pathlib import Path
 from typing import Any
 
@@ -69,11 +77,21 @@ def _core_busy_percent(previous: Any, current: Any) -> float | None:
     return None if not total else 100. * busy / total
 
 
+def _process_cpu_clock(pid: int) -> int:
+    # Retain the precision of process_time_ns when observing another process.
+    clock = ctypes.c_int()
+    error = ctypes.CDLL(None).clock_getcpuclockid(pid, ctypes.byref(clock))
+    if error:
+        raise OSError(error, f"Cannot read CPU clock for PID {pid}: {os.strerror(error)}")
+    return clock.value
+
+
 class ResourceSampler:
-    def __init__(self, started_ns: int, nvml: NvmlSampler | None) -> None:
+    def __init__(self, started_ns: int, nvml: NvmlSampler | None, *, target_pid: int) -> None:
         self._started_ns = started_ns
         self._nvml = nvml
-        self._process = psutil.Process()
+        self._process = psutil.Process(target_pid)
+        self._process_clock = _process_cpu_clock(self._process.pid)
         self._previous_ns: int | None = None
         self._previous_process_ns = 0
         self._previous_threads: dict[int, float] = {}
@@ -81,7 +99,7 @@ class ResourceSampler:
 
     def sample(self, roles: Mapping[int, str]) -> dict[str, Any]:
         now_ns = time.perf_counter_ns()
-        process_ns = time.process_time_ns()
+        process_ns = time.clock_gettime_ns(self._process_clock)
         thread_times = {thread.id: thread.user_time + thread.system_time for thread in self._process.threads()}
         cores = psutil.cpu_times(percpu=True)
         memory = psutil.virtual_memory()
@@ -134,3 +152,144 @@ def temporary_bytes(roots: Sequence[Path]) -> int:
             except FileNotFoundError:
                 pass  # Atomic publication can remove the sampled temporary path.
     return total
+
+
+_SAMPLER_TIMEOUT = 30.0
+_SampleReceiver = Callable[[dict[str, Any], int], None]
+_SamplingState = tuple[dict[int, str], tuple[Path, ...]]
+
+
+class ResourceSamplingProcess:
+    """Sample the caller in a separate interpreter and transfer rows at shutdown."""
+
+    def __init__(
+        self,
+        started_ns: int,
+        interval: float,
+        roles: Mapping[int, str],
+        cuda_uuids: Mapping[str, str],
+    ) -> None:
+        config = json.dumps({
+            "pid": os.getpid(), "started_ns": started_ns, "interval": interval,
+            "roles": dict(roles), "cuda_uuids": dict(cuda_uuids),
+        }, allow_nan=False)
+        self._control_error: OSError | None = None
+        with ExitStack() as opening:
+            self._output = opening.enter_context(tempfile.TemporaryFile("w+b"))
+            local, peer = socket.socketpair()
+            with local, peer:
+                self._control = opening.enter_context(Connection(local.detach()))
+                self._process = subprocess.Popen(
+                    [sys.executable, "-I", str(Path(__file__).resolve()), str(peer.fileno()), config],
+                    stdout=self._output, pass_fds=(peer.fileno(),),
+                )
+            opening.callback(self._reap)
+            self._await_ready()
+            self._cleanup = opening.pop_all()
+
+    def _await_ready(self) -> None:
+        if not self._control.poll(_SAMPLER_TIMEOUT):
+            raise TimeoutError("Inference resource sampler did not start")
+        try:
+            ready = self._control.recv()
+        except (EOFError, OSError) as error:
+            self._process.wait(timeout=_SAMPLER_TIMEOUT)
+            self._read_samples(None)
+            raise RuntimeError(f"Inference resource sampler exited before startup (status {self._process.returncode})") from error
+        if ready != "ready":
+            raise RuntimeError("Invalid startup message from the inference resource sampler")
+
+    def update(self, roles: Mapping[int, str], roots: Sequence[Path]) -> None:
+        """Update thread labels and temporary paths on the sampling process."""
+        self._send((dict(roles), tuple(roots)))
+
+    def _send(self, state: _SamplingState | None) -> None:
+        if self._control_error is None:
+            try:
+                self._control.send(state)
+            except OSError as error:
+                self._control_error = error
+
+    def finish(self, receive: _SampleReceiver) -> None:
+        """Take the final sample and deliver all rows, preserving rows before an error."""
+        try:
+            self._send(None)
+            self._process.wait(timeout=_SAMPLER_TIMEOUT)
+            finished = self._read_samples(receive)
+            if self._process.returncode:
+                raise RuntimeError(f"Inference resource sampler exited with status {self._process.returncode}")
+            if self._control_error is not None:
+                raise RuntimeError("Inference resource sampler closed its control connection") from self._control_error
+            if not finished:
+                raise RuntimeError("Inference resource sampler exited without finishing")
+        finally:
+            self.close()
+
+    def _read_samples(self, receive: _SampleReceiver | None) -> bool:
+        self._output.seek(0)
+        for line in self._output:
+            row = json.loads(line)
+            if "error" in row:
+                raise RuntimeError(f"Inference resource sampler: {row['error']}")
+            if row.get("finished") is True:
+                return True
+            if receive is not None:
+                receive(row["sample"], row["temporary_bytes"])
+        return False
+
+    def close(self) -> None:
+        self._cleanup.close()
+
+    def _reap(self) -> None:
+        if self._process.poll() is None:
+            self._process.kill()
+        self._process.wait()
+
+
+def _run_sampler(control: Connection, config: dict[str, Any]) -> None:
+    pid = config["pid"]
+    if os.getppid() != pid:
+        return
+    roles = {int(tid): role for tid, role in config["roles"].items()}
+    roots: tuple[Path, ...] = ()
+    nvml = NvmlSampler(config["cuda_uuids"]) if config["cuda_uuids"] else None
+    finished = False
+    try:
+        sampler = ResourceSampler(config["started_ns"], nvml, target_pid=pid)
+
+        def save_sample() -> None:
+            row = {"sample": sampler.sample(roles), "temporary_bytes": temporary_bytes(roots)}
+            print(json.dumps(row, allow_nan=False, separators=(",", ":")), flush=True)
+
+        save_sample()
+        control.send("ready")
+        deadline = time.monotonic() + config["interval"]
+        while os.getppid() == pid:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                save_sample()
+                deadline = time.monotonic() + config["interval"]
+            elif control.poll(min(remaining, 1.0)):
+                try:
+                    state: _SamplingState | None = control.recv()
+                except EOFError:
+                    return
+                if state is None:
+                    save_sample()
+                    finished = True
+                    break
+                roles, roots = state
+    finally:
+        if nvml is not None:
+            nvml.close()
+    if finished:
+        print('{"finished":true}', flush=True)
+
+
+if __name__ == "__main__":
+    with Connection(int(sys.argv[1])) as connection:
+        try:
+            _run_sampler(connection, json.loads(sys.argv[2]))
+        except Exception as exc:
+            print(json.dumps({"error": f"{type(exc).__name__}: {exc}"}), flush=True)
+            raise SystemExit(1) from None

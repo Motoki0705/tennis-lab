@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import signal
 import threading
 from collections.abc import Iterator
 from contextlib import closing
@@ -34,7 +36,9 @@ def test_failure_keeps_model_pair_context_batch_and_valid_json(tmp_path: Path) -
     weights = tmp_path / "weights"
     weights.write_bytes(b"abc")
     output = tmp_path / "record.json"
-    with pytest.raises(ValueError, match="prediction failed"), InferenceRecorder(output), recording_context(clip_id="video_000/clip_002", camera_id="cam3", node="pose/cam3"):
+    with pytest.raises(ValueError, match="prediction failed"), InferenceRecorder(output) as recorder, recording_context(clip_id="video_000/clip_002", camera_id="cam3", node="pose/cam3"):
+        assert recorder._resource_sampling is not None
+        sampler_pid = recorder._resource_sampling._process.pid
         attributes: dict[str, Any] = dict(weights={"checkpoint": weights}, device="cpu", dtype="float32", instance="model-1")
         with model_event("load", "pose", **attributes):
             pass
@@ -44,6 +48,8 @@ def test_failure_keeps_model_pair_context_batch_and_valid_json(tmp_path: Path) -
         finally:
             with model_event("unload", "pose", **attributes):
                 pass
+    with pytest.raises(ChildProcessError):
+        os.waitpid(sampler_pid, os.WNOHANG)
     record = json.loads(output.read_text())
     assert record["schema"] == "inference_recording_v1" and record["status"] == "failed"
     load, inference, unload = [e for e in record["events"] if e["stage"] != "measurement"]
@@ -242,8 +248,26 @@ def test_nvml_sampling_is_independent_of_cuda_timing_synchronization(
 
     calls = []
     gpu = {"cuda:0": {"utilization_percent": 25, "used_bytes": 1000, "total_bytes": 2000}}
-    nvml = SimpleNamespace(sample=lambda: gpu, close=lambda: calls.append("nvml_close"))
-    monkeypatch.setattr(inference_resources, "NvmlSampler", lambda devices: nvml)
+    shutdown = tmp_path / "nvml-shutdown"
+    entrypoint = tmp_path / "fake_nvml_sampler.py"
+    entrypoint.write_text(f"""
+import json
+import runpy
+import sys
+from multiprocessing.connection import Connection
+from pathlib import Path
+from types import SimpleNamespace
+
+def nvml(devices):
+    assert devices == {{"cuda:0": "test_device"}}
+    return SimpleNamespace(sample=lambda: {gpu!r}, close=lambda: Path({str(shutdown)!r}).touch())
+
+run_sampler = runpy.run_path({inference_resources.__file__!r})["_run_sampler"]
+run_sampler.__globals__["NvmlSampler"] = nvml
+with Connection(int(sys.argv[1])) as connection:
+    run_sampler(connection, json.loads(sys.argv[2]))
+""")
+    monkeypatch.setattr(inference_resources, "__file__", str(entrypoint))
     monkeypatch.setattr(torch.cuda, "init", lambda: None)
     monkeypatch.setattr(torch.cuda, "get_device_properties", lambda _: SimpleNamespace(uuid="test_device"))
     monkeypatch.setattr(torch.cuda, "reset_peak_memory_stats", lambda _: None)
@@ -254,6 +278,8 @@ def test_nvml_sampling_is_independent_of_cuda_timing_synchronization(
     with InferenceRecorder(output, devices=("cuda:0",), synchronize_cuda=synchronize), span("inference", model="fake"):
         calls.append("forward")
     trace = json.loads(output.read_text())
+    assert shutdown.exists()
+    assert trace["resources"]["cuda"]["cuda:0"] == {"allocated_peak_bytes": 10, "reserved_peak_bytes": 20}
     assert trace["resources"]["nvml"]["cuda:0"] == {"used_peak_bytes": 1000, "total_bytes": 2000}
     assert all(sample["gpu"] == gpu for sample in trace["resource_samples"])
     syncs = [e for e in trace["events"] if e["stage"] == "cuda_sync"]
@@ -261,9 +287,9 @@ def test_nvml_sampling_is_independent_of_cuda_timing_synchronization(
         inference = next(e for e in trace["events"] if e["stage"] == "inference")
         assert [e["attributes"]["boundary"] for e in syncs] == ["before", "after"]
         assert all(e["parent_id"] == inference["id"] for e in syncs)
-        assert calls == ["cuda:0", "forward", "cuda:0", "nvml_close"]
+        assert calls == ["cuda:0", "forward", "cuda:0"]
     else:
-        assert syncs == [] and calls == ["forward", "nvml_close"]
+        assert syncs == [] and calls == ["forward"]
 
 
 def test_temporary_peak_includes_short_lived_files(tmp_path: Path) -> None:
@@ -305,30 +331,35 @@ def test_invalid_sampling_interval_fails_before_resources_start(tmp_path: Path, 
 
 
 def test_initialization_failure_restores_the_execution_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def unavailable() -> None:
+    from src.utils import inference_resources
+
+    def unavailable(*_args: object) -> None:
         raise OSError("resource source unavailable")
 
     broken = InferenceRecorder(tmp_path / "broken.json")
-    monkeypatch.setattr(broken, "_sample", unavailable)
-    with pytest.raises(OSError, match="resource source unavailable"), broken:
-        pytest.fail("Initialization must fail before running inference")
+    with monkeypatch.context() as patch:
+        patch.setattr(inference_resources, "ResourceSamplingProcess", unavailable)
+        with pytest.raises(OSError, match="resource source unavailable"), broken:
+            pytest.fail("Initialization must fail before running inference")
     assert json.loads((tmp_path / "broken.json").read_text())["status"] == "failed"
     with InferenceRecorder(tmp_path / "next.json"):
         pass
     assert json.loads((tmp_path / "next.json").read_text())["status"] == "complete"
 
 
-def test_final_sampling_failure_saves_error_record_and_restores_context(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def unavailable() -> None:
-        raise OSError("final resource sample unavailable")
-
+def test_killed_sampler_saves_error_record_and_restores_context(tmp_path: Path) -> None:
     with pytest.raises(RuntimeError, match="resource sampling failed"), InferenceRecorder(tmp_path / "failed.json", sample_interval=60) as recorder:
+        assert recorder._resource_sampling is not None
+        pid = recorder._resource_sampling._process.pid
         with span("decode"):
             pass
-        monkeypatch.setattr(recorder, "_sample", unavailable)
+        os.kill(pid, signal.SIGKILL)
     record = json.loads((tmp_path / "failed.json").read_text())
     assert record["status"] == "failed"
-    assert "final resource sample unavailable" in record["measurement_errors"][0]
+    assert f"status {-signal.SIGKILL}" in record["measurement_errors"][0]
+    assert len(record["resource_samples"]) == 1
+    with pytest.raises(ChildProcessError):
+        os.waitpid(pid, os.WNOHANG)
     assert any(e["stage"] == "decode" for e in record["events"])
     with InferenceRecorder(tmp_path / "next.json"):
         pass
