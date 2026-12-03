@@ -14,6 +14,10 @@ out=${OUT:?}
 owner=${OWNER:?}
 analytics() { .venv/bin/python -m src.tennis_scene.analytics "$@"; }
 timed() { /usr/bin/time -f '%e' -o "$1" .venv/bin/python -m src.tennis_scene.analytics "${@:2}"; }
+case "${1:-}" in
+  ''|--reuse-auto) ;;
+  *) printf 'Usage: prepare.sh [--reuse-auto]\n' >&2; exit 2 ;;
+esac
 mkdir -p "$out"
 printf '%s  %s\n' "$settings_pin" "$settings" | sha256sum --check --status
 analytics db upgrade
@@ -23,8 +27,12 @@ identity_args=(--auto-identity-dir "$links" --identity-links-sha256 "$links_pin"
 for boundaries in oracle observed; do
   name=auto
   if [[ $boundaries == observed ]]; then name=auto-observed; fi
-  timed "$out/$name-ingest.seconds" ingest --mode auto "${args[@]}" "${identity_args[@]}" \
-    --clip-boundaries "$boundaries" --match-settings "$settings" > "$out/$name-ingest.json"
+  if [[ ${1:-} == --reuse-auto ]]; then
+    jq -e '.match_context_id | numbers' "$out/$name-ingest.json" > /dev/null
+  else
+    timed "$out/$name-ingest.seconds" ingest --mode auto "${args[@]}" "${identity_args[@]}" \
+      --clip-boundaries "$boundaries" --match-settings "$settings" > "$out/$name-ingest.json"
+  fi
 done
 for mode in gt hybrid; do
   sidecars=()
