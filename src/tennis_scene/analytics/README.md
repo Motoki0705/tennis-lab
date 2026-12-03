@@ -162,6 +162,55 @@ identity_benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multivi
 
 Use `query` to inspect `player_identity_maps`, `team_pair_assignments` or `serve_attempts`. The writer replaces the run's derived evidence in one transaction and retains the IDs and timestamps of unchanged rows on identical retries. `identity --format csv` reports the same match summary and clip diagnostics as JSON.
 
+### Meiji V6 player observations
+
+Run `python -m src.tennis_scene.analytics.player_observations` with a pinned
+`--benchmark` and its `--manifest-sha256`. Pass the known `--opening-a-end`
+and one `--identity` to `generate`. Use `gt_id` for the release's annotation links and
+`match_default` with `--auto-binding-sha256` for the detached automatic
+links. Each invocation writes one JSON document to stdout. The generator reads
+V6 court-space roots, available wrists and ball observations, along with the
+detailed event times, types, statuses and coverage. It anchors A/B through the
+stable roster at the first serve and the supplied opening end.
+
+The document's schema is `tennis_scene.player_observations.v1`. Check its
+`dataset_id`, `video_id`, `input_sha256` and scoped `identity` before joining.
+Each `points` row uses `(clip_id, point_key)` with `point_key="point"` in
+the fixed V6 clip windows. Join attempts by `(clip_id, source_event_id)`.
+`observed_attempt_index` is the zero-based order of annotated serve contacts
+within that clip. The source time of an event is `source_start_sec + frame/fps`.
+
+Both levels have the following `observations`.
+
+| Field | Candidate value |
+| --- | --- |
+| `server_player`, `receiver` | Scoped global player ID. Receiver evidence belongs to the first supported return after a serve. |
+| `server_team` | `A` or `B`, using the opening anchor. |
+| `serve_end`, `team_a_end`, `team_b_end` | `-1` or `1` for the world Y end. |
+| `service_court` | `right` (deuce) or `left` (ad), from the server's view facing the net. |
+
+Each observation contains `status`, `reasons` and `candidates`. A
+`resolved` observation has one supported value. An `ambiguous` observation
+retains alternatives or a single value with a hold reason. A `missing`
+observation has an empty candidate list. Each candidate carries `value`,
+`confidence` and a list of keys into the attempt's `evidence`. Resolve
+point-level evidence keys across its attempts. Keys shared across fields
+identify the same contact or roster. Evidence includes frame indices,
+positions in metres, the observed local track and the identity interval.
+Intervals are half-open. Confidence is a heuristic weight in [0, 1]. Holds
+reduce contact and roster scores. The document
+also retains `point_flags`, `identity_issues` and `possible_track_relinks`.
+When a relink is suspected, later observations that use the affected IDs are
+held, including the team and roster ends. An affected opening roster leaves the
+A/B mapping unavailable. A server contact without a valid root holds all four
+serve fields. A score-gap competitor contributes its own root and service half,
+including when its distance is just beyond the hitter's reach cutoff.
+
+Use `audit` on the saved artifacts to compare them with independently
+reviewed player contacts and the C12 replay of the confirmed score ledger.
+The audit also checks service-order consistency within each game. See the
+[fixed inputs, command and results](../../../knowledge/runs/run-meiji-v6-player-observations/README.md).
+
 ### Shot attribution for readers
 
 `analytics.export.export_records()` and scoped CLI export add `shot_attributions` for scopes with S3 evidence. `attributions` reads the same records as a single JSON array or CSV table. Each row represents an adopted V4 shot, with `in_point` retained for downstream eligibility. Use `ball_event_id` to join a shot or serve attempt and `point_id` plus `MatchPointId(match_context_id, match_point_key)` to identify its clip-local and canonical point. For manual attempts without a linked shot, the serving individual remains unknown.
