@@ -272,6 +272,16 @@ class StageRecorder:
         rendered = renderer_rotation(
             placed.yaw, placed.global_orient, placed.smpl_valid
         )
+        held_root_valid = placed.root_valid & ~body
+        final_rotation_valid = placed.root_valid & (body | placed.smpl_valid)
+        final_rotation = a["final_root_body_to_court"]
+        # A boundary hold can publish a mesh outside the saved fit timeline.
+        # Its renderer rotation is available only when the mesh passes the gate.
+        final_rotation[~body] = rendered[~body]
+        renderer_delta = np.full(body.shape, np.nan)
+        renderer_delta[fitted] = rotation_distance(
+            rendered[fitted], final_rotation[fitted]
+        )
         a.update(
             {
                 "body_segment_boundary": boundary,
@@ -289,21 +299,21 @@ class StageRecorder:
                 "heading_valid": placed.heading_valid.copy(),
                 "mesh_valid": placed.smpl_valid.copy(),
                 "root_reason": placed.root_reasons.copy(),
+                "boundary_hold_root_valid": held_root_valid,
+                "final_rotation_valid": final_rotation_valid,
                 "mesh_reprojection_px": np.where(
                     fitted, placed.mesh_reprojection_px, np.nan
                 ),
                 "mesh_rejected_by_reprojection": placed.heading_valid
                 & ~placed.smpl_valid,
                 "renderer_root_body_to_court": rendered,
-                "renderer_contract_delta_rad": rotation_distance(
-                    rendered, a["final_root_body_to_court"]
-                ),
+                "renderer_contract_delta_rad": renderer_delta,
             }
         )
         for name, rotation, valid in (
             ("source", a["source_root_body_to_court"], body),
-            ("fit", a["final_root_body_to_court"], fitted),
-            ("final", a["final_root_body_to_court"], placed.root_valid),
+            ("fit", final_rotation, fitted),
+            ("final", final_rotation, final_rotation_valid),
         ):
             motion = angular_motion(rotation, valid, segment, self.clip.source.fps)
             a[f"{name}_step_rad"] = motion.step_rad
@@ -321,7 +331,7 @@ class StageRecorder:
             )
         a.update(heading_reference_columns(a, self.clip.cameras))
         a["final_heading_rad"] = physical_heading_rad(
-            a["final_root_body_to_court"], a["root_valid"]
+            final_rotation, final_rotation_valid
         )
         return a
 

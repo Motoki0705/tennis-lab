@@ -18,6 +18,13 @@ FloatArray: TypeAlias = NDArray[np.float64]
 NEAR_PI_RAD = math.radians(1)
 
 
+def principal_yaw(yaw: FloatArray) -> FloatArray:
+    """Return yaw modulo one turn without rounding values already in range."""
+    return np.where(
+        (-np.pi <= yaw) & (yaw < np.pi), yaw, (yaw + np.pi) % (2 * np.pi) - np.pi
+    )
+
+
 def rotation_steps(yaw: FloatArray, source_rotations: FloatArray) -> FloatArray:
     """Principal rotation vectors of R[t+1] @ R[t].T in court coordinates."""
     if len(yaw) < 2:
@@ -96,6 +103,7 @@ class PlacementObjective:
         *,
         source_rotations: FloatArray | None = None,
         normalization: PlacementNormalization | None = None,
+        yaw_excess: tuple[float, float] | None = None,
     ) -> None:
         self.count = len(source)
         self.fps = fps
@@ -121,10 +129,17 @@ class PlacementObjective:
             config.orientation_mode
         ]
         self.smooth = self._smooth_matrix()
+        self.yaw_excess = yaw_excess
+        if yaw_excess is not None:
+            self.yaw_excess_columns = 4 * np.unique(self.frame)
+            limit, sigma = yaw_excess
+            self.yaw_excess_limit = limit
+            self.yaw_excess_factor = (1 / sigma) / math.sqrt(max(1, len(self.yaw_excess_columns)))
 
     @property
     def residual_count(self) -> int:
-        return self.data_rows + int(self.smooth.shape[0])
+        excess_rows = 0 if self.yaw_excess is None else len(self.yaw_excess_columns)
+        return self.data_rows + int(self.smooth.shape[0]) + excess_rows
 
     def normalization_info(self) -> dict[str, float | int]:
         return {
@@ -215,12 +230,17 @@ class PlacementObjective:
 
     def residual(self, parameters: FloatArray) -> FloatArray:
         r, _, factor, _ = self._data_terms(parameters)
-        return np.concatenate(
-            (
-                (r * (self.weight * factor)[:, None]).ravel(),
-                self.smooth_residual(parameters).ravel(),
+        terms = [
+            (r * (self.weight * factor)[:, None]).ravel(),
+            self.smooth_residual(parameters).ravel(),
+        ]
+        if self.yaw_excess is not None:
+            yaw = principal_yaw(parameters[self.yaw_excess_columns])
+            terms.append(
+                np.maximum(np.abs(yaw) - self.yaw_excess_limit, 0)
+                * self.yaw_excess_factor
             )
-        )
+        return np.concatenate(terms)
 
     def jacobian(self, parameters: FloatArray) -> csr_matrix:
         residual, norm, factor, rotated = self._data_terms(parameters)
@@ -246,4 +266,15 @@ class PlacementObjective:
             (values.ravel(), (self.rows, self.cols)),
             shape=(self.data_rows, 4 * self.count),
         )
-        return vstack((data, self._smooth_jacobian(parameters)), format="csr")
+        terms = [data, self._smooth_jacobian(parameters)]
+        if self.yaw_excess is not None:
+            columns = self.yaw_excess_columns
+            yaw = principal_yaw(parameters[columns])
+            rows = np.flatnonzero(np.abs(yaw) > self.yaw_excess_limit)
+            terms.append(
+                csr_matrix(
+                    (np.sign(yaw[rows]) * self.yaw_excess_factor, (rows, columns[rows])),
+                    shape=(len(columns), 4 * self.count),
+                )
+            )
+        return vstack(terms, format="csr")
