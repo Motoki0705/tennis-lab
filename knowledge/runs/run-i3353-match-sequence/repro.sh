@@ -17,7 +17,11 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_TH
 evaluate() {
   local boundaries=$1 opening=$2 identity=$3 player_file=$4
   local report="$out/$boundaries-$opening-$identity.json"
-  .venv/bin/python knowledge/runs/run-i3353-match-sequence/compare.py +    --scope "$phase" --boundaries "$boundaries" --opening "$opening" +    --identity "$identity" --players "$inputs/$player_file" > "$report.partial"
+  local -a flags=(
+    --scope "$phase" --boundaries "$boundaries" --opening "$opening"
+    --identity "$identity" --players "$inputs/$player_file"
+  )
+  .venv/bin/python knowledge/runs/run-i3353-match-sequence/compare.py "${flags[@]}" > "$report.partial"
   mv -- "$report.partial" "$report"
   echo "Saved $report"
 }
