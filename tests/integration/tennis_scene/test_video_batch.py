@@ -386,7 +386,17 @@ def test_interruption_and_device_failure_stop_without_partial_markers_then_resum
     assert all(scene(clip).schema_version == 3 for clip in clips)
 
 
-def test_shared_model_load_failure_is_fatal_even_when_it_is_a_value_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("clip_ids", "batching"),
+    [(None, None), (("video_000/clip_001", "video_000/clip_000"), BatchConfig(cpu_workers=1))],
+    ids=("default", "reversed"),
+)
+def test_shared_model_load_failure_is_fatal_even_when_it_is_a_value_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    clip_ids: tuple[str, ...] | None,
+    batching: BatchConfig | None,
+) -> None:
     pipeline, dataset, _, stages, _ = harness(tmp_path, monkeypatch)
     def broken():
         raise ValueError("shared weights invalid")
@@ -394,10 +404,20 @@ def test_shared_model_load_failure_is_fatal_even_when_it_is_a_value_error(tmp_pa
         old = stages[f"ball_detection/cam{camera}"].spec
         stages[f"ball_detection/cam{camera}"].spec = replace(old, factory=broken)
     with pytest.raises(ValueError, match="shared weights invalid"):
-        execute(pipeline, dataset)
+        execute(pipeline, dataset, clip_ids=clip_ids, batching=batching)
     assert not list(dataset.rglob("annotation.json"))
     receipt = json.loads(next(dataset.rglob("progress.json")).read_text())
-    assert [c["status"] for c in receipt["clips"].values()] == ["failed", "blocked"]
+    assert receipt["status"] == "failed"
+    statuses = {clip_id: clip["status"] for clip_id, clip in receipt["clips"].items()}
+    assert Counter(statuses.values()) == {"failed": 1, "blocked": 1}
+    assert {clip_id for clip_id, status in statuses.items() if status == "failed"} == {
+        clip_id
+        for clip_id, nodes in receipt["nodes"].items()
+        if any(
+            name.startswith("ball_detection/") and node["status"] == "failed"
+            for name, node in nodes.items()
+        )
+    }
 
 
 @pytest.mark.parametrize("export_damage", ["archive", "coordinates"])
