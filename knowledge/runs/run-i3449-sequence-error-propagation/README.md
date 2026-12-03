@@ -190,3 +190,19 @@ export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 ```
 
 監査は、開発で読み込んだSQLとハッシュ、スコープごとの世代指紋、セル・分母・保留理由・判定の差分を出力する。判定か開発の選択水準に差があれば、差分一覧を保存して親の判断を待つ。
+
+### 監査結果
+
+ジョブ `20261203T222132Z_691a92607596_c23-review-archive-audit` は、実行HEAD `6e8d0ac5e19768d00f641743d8ca3895809e466a` で終了値0、起動込み2,819.578秒だった。照合の枠を含む起動前の計上6,695秒を足し、累積は9,514.578秒となった。保存済みの2 DBを利用し、測定で作ったDBの最大合計は1,906,321,458 Bだった。test参照の読込みは0バッチ、推論の再生は0回。 [監査の集計と出力のSHA-256](review-audit/summary.json)
+
+- **候補窓の接触参照**。開発78スコープの5,718窓で、保存IDと観測から求めたIDの差は0件だった。そのうち確認に使った48スコープは3,529窓だった。 [スコープ別監査](review-audit/scope-audit.jsonl)
+- **ゲーム率の帰属保留**。開発の727,240セルと確認の145,082セルを照合した。差が出たのは全試合DPの12条件で、サービスゲーム取得率とリターンゲーム取得率の各60セルだった。trainが24セル、開発合算が96セルで、valとtestは0セル。候補数と保留数が増え、追加の保留理由は `game_boundaries_unresolved` と `pair_participation_unknown` だった。120セルの確定分母は訂正前後とも0。適用基準の値、P・F・U・Nの判定、開発で選んだ水準の変更は0件だった。 [変更セルの値・分母・保留理由](review-audit/changed-cells.csv) · [判定と水準選択の差分](review-audit/changed-decisions.json)
+- **開発の参照隔離**。開発採点ジョブ `20261203T204607Z_8559f18bc23d_c23-development-assessment` の実行HEAD `2dc03609dc03331b5a1bb721e44e6bfa07155e55` から6文を再現した。参照行を返した4文はtrain・valに限定され、58本の参照のSHA-256は当時の値 `5b104b3d3a9580e21f313b5b4d3523a82cd7299f7d316e9f528f75a293907710` と一致した。測定後に作成した開発用接続で同じハッシュを得た。元の参照表からtest行を選択するSQLは `42501` で拒否された。 [実行SQLとハッシュ](review-audit/development-reference-audit.json)
+- **採点データの指紋**。開発の156スコープは、開発DBの154件と再実行用DBの2件。再計算した156個の指紋は凍結時の値と一致した。このうち確認に用いた96スコープも全件一致した。 [スコープ別の世代指紋](review-audit/scope-audit.jsonl)
+
+変更セルの完全なJSONは、ジョブ出力の `changed-cells.json` に保存した。リポジトリのCSVには、セルを特定する項目と訂正前後の値・分母・候補数・保留数・保留理由を収録した。元の出力を `OUT` に指定すると、収録した7ファイルを照合できる。
+
+```bash
+.venv/bin/python -B knowledge/runs/run-i3449-sequence-error-propagation/record_review_audit.py \
+  --source "$OUT" --check
+```
