@@ -10,7 +10,7 @@ from typing import Any
 from src.utils.io import load_json, read_jsonl
 
 from .evaluation_exclusion import file_hash
-from .schemas import KnowledgeItem, TrainingRow
+from .schemas import KnowledgeItem, TrainingRowV1
 
 FACT_FIELDS = ("conditions", "exceptions")
 
@@ -41,7 +41,7 @@ def retention_ledger(items: Iterable[KnowledgeItem]) -> dict[str, Any]:
 
 def retention_counts(
     ledger: Mapping[str, Any],
-    rows: Iterable[TrainingRow],
+    rows: Iterable[TrainingRowV1],
     provenance: Mapping[str, Any],
 ) -> dict[str, Any]:
     retained: set[str] = set()
@@ -91,6 +91,8 @@ def retention_counts(
 
 def recompute_retention(ledger: Path, shard: Path, manifest: Path) -> dict[str, Any]:
     bundle = load_json(manifest)
+    if bundle.get("schema_version") != "domain_corpus.mixture.v1":
+        raise ValueError("expected a domain_corpus.mixture.v1 retention manifest")
     if (
         file_hash(ledger) != bundle["retention_ledger_sha256"]
         or file_hash(shard) != bundle["shard"]["sha256"]
@@ -98,6 +100,6 @@ def recompute_retention(ledger: Path, shard: Path, manifest: Path) -> dict[str, 
         raise ValueError("retention inputs differ from the manifest")
     return retention_counts(
         load_json(ledger),
-        (TrainingRow.model_validate(value) for value in read_jsonl(shard)),
+        (TrainingRowV1.model_validate(value) for value in read_jsonl(shard)),
         bundle["row_provenance"],
     )

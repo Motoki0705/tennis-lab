@@ -908,23 +908,18 @@ def test_parent_display_retains_other_assignment_and_inbox(
     p.cli("register", parent="2", extra=peer)
     assigned = json.loads(p.cli("register", extra=parent_display).stdout)
     name = assigned["board_sync"]["name"]
-    storage = importlib.import_module("board.storage")
-    board = storage.Store(storage.directory(p.env))
-    access = importlib.import_module("board.access")
-    board.migrate_sessions(access.registry(p.env))
-    with board.transaction() as connection:
-        connection.execute(
-            "INSERT INTO parent_identifiers VALUES (?, ?, ?)", ("o/r", 22, "残る担当")
-        )
-    records = importlib.import_module("parent.session_records")
-    state = importlib.import_module("parent.state")
-    with store.locked():
-        second = {**labels.owner(identity=owner), "generation": 4}
-        state.confirm_owner_mode(second, "manual")
-        records.project_summary(second, records.read_session(store, owner))
-        store.parents["o/r#22"] = second
-        store.save()
-        store.migrate()
+    p.migrate_board()
+    state = p.state()
+    state["issues"]["22"] = {
+        **state["issues"]["1"],
+        "number": 22,
+        "id": 10022,
+        "title": "[開発] 残る担当",
+    }
+    p.save(state)
+    sibling = json.loads(p.cli("register", parent="22", extra=parent_display).stdout)
+    assert sibling["board_sync"]["name"] == name
+    original_sibling = store.read_record("o/r#22")
     p.cli("summary", "--text", "二つの担当", parent=None, extra=parent_display)
     messages = importlib.import_module("board.messages")
     posted = messages.post(
@@ -1007,6 +1002,7 @@ def test_parent_display_retains_other_assignment_and_inbox(
     assert old["tokens"] == {**old_tokens, "tl_parent": "o/r#22", "tl_issue": "#22"}
     with store.snapshot():
         assert store.parents["o/r#22"]["status"] == "active"
+        assert store.parents["o/r#22"]["generation"] == original_sibling["generation"]
 
 
 def test_multiple_assignments_require_a_verified_session_summary(

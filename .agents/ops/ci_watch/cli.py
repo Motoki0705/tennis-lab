@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     main_status.add_argument("--sha")
     main_status.add_argument("--incident")
     main_ack = commands.add_parser(
-        "main-ack", help="acknowledge a main CI notice in its agy session"
+        "main-ack", help="acknowledge a pending main CI notice as the current parent"
     )
     main_ack.add_argument("--incident", required=True)
     main_ack.add_argument("--parent", type=int)

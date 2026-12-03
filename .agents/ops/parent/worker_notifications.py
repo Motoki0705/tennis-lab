@@ -12,7 +12,7 @@ from typing import Any
 from herdr_labels.coordination import owner_token
 from lib.identity import PARENT_ENGINES
 
-from . import worker_result
+from . import notification_owners, worker_result
 from .policy import digest
 from .session_records import dispatcher_owned
 from .state import Store
@@ -120,18 +120,14 @@ def _owned(row: Mapping[str, Any], identity: str | None) -> bool:
     )
 
 
-def _matches(notice: Mapping[str, Any], owner: str, generation: int) -> bool:
-    return bool(notice["owner"] == owner and notice["generation"] == generation)
-
-
 def _owned_notice(
     row: Mapping[str, Any], identity: str | None, identifier: str
 ) -> dict[str, Any] | None:
     if identity is None or not _owned(row, identity):
         return None
     notice: dict[str, Any] | None = row.get(FIELD, {}).get(identifier)
-    if notice is not None and _matches(
-        notice, owner_token(identity), row["generation"]
+    if notice is not None and notification_owners.matches(
+        notification_owners.sources(row), notice
     ):
         return notice
     return None
@@ -185,11 +181,11 @@ def mark_handled(
 def pending(row: Mapping[str, Any], identity: str | None) -> list[dict[str, Any]]:
     if identity is None or not _owned(row, identity) or not row.get(FIELD):
         return []
-    owner = owner_token(identity)
+    owners = notification_owners.sources(row)
     notices = [
         {field: notice[field] for field in PUBLIC_FIELDS}
         for notice in row[FIELD].values()
-        if _matches(notice, owner, row["generation"]) and not notice["acknowledged"]
+        if notification_owners.matches(owners, notice) and not notice["acknowledged"]
     ]
     return sorted(notices, key=lambda notice: (notice["finished_at"], notice["id"]))
 

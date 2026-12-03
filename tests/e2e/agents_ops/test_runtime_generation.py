@@ -1009,6 +1009,13 @@ def test_v8_activation_waits_for_compatible_generations(
             else "fixed-generation"
         )
         assert detail in status["last_update"]["pending"]["detail"]
+        blocking_generation = compatible if blocking == "active_generation" else old
+        assert blocking_generation in status["last_update"]["pending"]["detail"]
+        assert str(home) not in status["last_update"]["pending"]["detail"]
+        held = runtime.run(
+            "tl", "--generation", update["candidate_id"], "parent", "--help"
+        )
+        assert held.returncode != 0 and "active_generation_invalid" in held.stderr
         assert _published_board_version(runtime) == 7
         assert not (registry.parent / "sessions").exists()
     if blocking == "active_generation":
