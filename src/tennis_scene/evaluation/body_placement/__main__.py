@@ -15,10 +15,20 @@ import numpy as np
 import torch
 from numpy.typing import NDArray
 
+from src.tennis_scene.evaluation.body_placement.preregistration import (
+    Preregistration,
+    canonical_overrides,
+    read_preregistration,
+)
+from src.tennis_scene.evaluation.body_placement.publication import (
+    BASELINE_HEADING_TOLERANCE_DEG,
+    BASELINE_POSITION_TOLERANCE_M,
+    PlacedBody,
+    PublicationDifference,
+)
 from src.tennis_scene.evaluation.body_placement.replay import geometry_asset_paths
 from src.tennis_scene.evaluation.body_placement.scoring import (
     BOOTSTRAP_SEED,
-    DECISION_RULE,
     REPLICATES,
     ClipPrediction,
     ClipScores,
@@ -34,6 +44,7 @@ from src.tennis_scene.evaluation.body_placement.v6 import (
     make_reference,
     open_released_clip,
     read_benchmark,
+    read_published_body,
     replay_clip,
 )
 from src.tennis_scene.meiji_v6.inputs import FileChecks, regular_file, sha256_file
@@ -51,7 +62,7 @@ from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
 MODULE = "src.tennis_scene.evaluation.body_placement"
-SCHEMA = "meiji_v6_body_placement_evaluation_v1"
+SCHEMA = "meiji_v6_body_placement_evaluation_v2"
 RECEIPT = "receipt.json"
 EVALUATION_MANIFEST = (
     PROJECT_ROOT / "knowledge/runs/run-i2743-player-motion-d0/evaluation-manifest.json"
@@ -75,15 +86,6 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             PathKind.FILE,
             must_exist=True,
             allow_role_root=True,
-        ),
-        BoundaryPathField(
-            "preregistration",
-            PathRole.ARTIFACT,
-            PathDirection.INPUT,
-            PathKind.FILE,
-            must_exist=True,
-            allow_role_root=True,
-            required=False,
         ),
         BoundaryPathField(
             "body_models",
@@ -130,7 +132,9 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
             required=False,
         ),
-        BoundaryPathField("output", PathRole.OUTPUT, PathDirection.OUTPUT, PathKind.ANY),
+        BoundaryPathField(
+            "output", PathRole.OUTPUT, PathDirection.OUTPUT, PathKind.ANY
+        ),
     ),
 )
 
@@ -143,7 +147,14 @@ def _parser() -> argparse.ArgumentParser:
         op.add_argument("--benchmark", type=Path, required=True)
         op.add_argument("--evaluation-manifest", type=Path, default=EVALUATION_MANIFEST)
         op.add_argument("--split", choices=("val", "test"), default="val")
-        op.add_argument("--preregistration", type=Path)
+        op.add_argument(
+            "--preregistration-commit",
+            help="Full commit containing the test registration",
+        )
+        op.add_argument(
+            "--preregistration-path",
+            help="Repository-relative path to the committed study state",
+        )
         op.add_argument("--output", type=Path, required=True)
         if command == "replay":
             op.add_argument("--body-models", type=Path, required=True)
@@ -159,67 +170,58 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-@dataclass(frozen=True)
-class Preregistration:
-    experiment_id: str
-    commit: str
-    sha256: str
-
-
-def _preregistration(
-    args: argparse.Namespace, argv: list[str], parser: argparse.ArgumentParser
-) -> Preregistration | None:
-    path = args.preregistration
-    if path is None:
-        return None
-    content = path.read_bytes()
-    item = json.loads(content)
-    if not isinstance(item, dict):
-        raise ValueError("Expected a test preregistration JSON object")
-    experiment, commit, rule, command = (
-        item.get(key)
-        for key in ("experiment_id", "commit", "decision_rule", "evaluation_command")
+def _registered_operation(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+    checkout_commit: str,
+) -> tuple[Preregistration, dict[str, object]]:
+    registration, command = read_preregistration(
+        PROJECT_ROOT, args.preregistration_commit, args.preregistration_path
     )
+    if command[:3] != ["-m", MODULE, "score"]:
+        raise ValueError("The preregistered evaluation command must invoke score")
+    try:
+        recorded = vars(parser.parse_args(command[2:]))
+    except SystemExit as error:
+        raise ValueError("The preregistered score command is invalid") from error
+    recorded = {
+        name: path.expanduser().resolve() if isinstance(path, Path) else path
+        for name, path in recorded.items()
+    }
     if (
-        not isinstance(experiment, str)
-        or not experiment.strip()
-        or not isinstance(commit, str)
-        or len(commit) != 40
-        or any(c not in "0123456789abcdef" for c in commit)
-        or rule != DECISION_RULE
-        or not isinstance(command, list)
-        or command[:3] != ["-m", MODULE, "score"]
-        or not all(isinstance(token, str) for token in command)
+        recorded["split"] != "test"
+        or recorded["preregistration_commit"] is not None
+        or recorded["preregistration_path"] is not None
+        or recorded["benchmark"] != args.benchmark
+        or recorded["evaluation_manifest"] != args.evaluation_manifest
     ):
         raise ValueError(
-            "Test preregistration requires an experiment ID, full commit, fixed decision rule and score command"
+            "Register the test score command for these input manifests and pass the Git locators when invoking it"
         )
-    recorded = parser.parse_args(command[2:])
-    if (
-        recorded.split != "test"
-        or recorded.preregistration is None
-        or recorded.preregistration.resolve() != path.resolve()
-        or recorded.benchmark.resolve() != args.benchmark.resolve()
-        or recorded.evaluation_manifest.resolve() != args.evaluation_manifest.resolve()
-    ):
+    if recorded["baseline"] == recorded["candidate"]:
         raise ValueError(
-            "The preregistered command must use this test split, input manifests and preregistration file"
+            "Preregistered baseline and candidate bundles require distinct paths"
         )
-    if args.command == "score" and command != ["-m", MODULE, *argv]:
-        raise ValueError("The test score command differs from the preregistration")
-    if (
-        args.command == "reference"
-        and args.output.resolve() != recorded.reference.resolve()
-    ):
+    if args.command == "score":
+        actual = {
+            **vars(args),
+            "preregistration_commit": None,
+            "preregistration_path": None,
+        }
+        if actual != recorded:
+            raise ValueError("The test score command differs from the preregistration")
+    if args.command == "reference" and args.output != recorded["reference"]:
         raise ValueError("The test reference output differs from the preregistration")
     if args.command == "replay":
-        output = args.output.resolve()
-        candidate = recorded.candidate.resolve()
-        if output not in (recorded.baseline.resolve(), candidate):
+        if args.output not in (recorded["baseline"], recorded["candidate"]):
             raise ValueError("The test replay output differs from the preregistration")
-        if output == candidate and source_commit() != commit:
-            raise ValueError("Candidate checkout differs from the test preregistration")
-    return Preregistration(experiment, commit, sha256(content).hexdigest())
+        if args.output == recorded["candidate"]:
+            if checkout_commit != registration.commit:
+                raise ValueError(
+                    "Candidate checkout differs from the test preregistration"
+                )
+            return registration, registration.placement_overrides
+    return registration, {}
 
 
 def array_hash(array: NDArray[Any], dtype: str) -> dict[str, Any]:
@@ -290,7 +292,13 @@ def _output(args: argparse.Namespace) -> Path:
 def _source_dirty() -> bool:
     return bool(
         subprocess.check_output(
-            ["git", "status", "--porcelain", "--", "src"],
+            [
+                "git",
+                "status",
+                "--porcelain=v1",
+                "--untracked-files=all",
+                "--ignore-submodules=none",
+            ],
             cwd=PROJECT_ROOT,
             text=True,
         ).strip()
@@ -301,21 +309,17 @@ def _write_bundle(
     args: argparse.Namespace,
     clips: list[BenchmarkClip],
     scope: dict[str, Any],
+    commit: str,
     dirty: bool,
+    overrides: dict[str, object],
 ) -> None:
     output = _output(args)
-    commit = source_commit()
     replay = args.command == "replay"
     pins = _validation_pins(clips) if args.split == "val" and not replay else {}
-    overrides: dict[str, object] = {}
     assets: dict[str, Path] = {}
     if replay:
         torch.set_num_threads(2)
         assets = geometry_asset_paths(args.body_models)
-        if args.placement_overrides is not None:
-            overrides = json.loads(args.placement_overrides.read_bytes())
-            if not isinstance(overrides, dict):
-                raise ValueError("Placement overrides must be a JSON object")
     output.mkdir(parents=True, exist_ok=False)
     checks = FileChecks()
     rows = []
@@ -323,13 +327,19 @@ def _write_bundle(
         print(f"{args.command} {row.clip_id}", flush=True)
         clip = open_released_clip(args.benchmark, row, checks)
         file = output / f"{Path(row.clip_id).name}.npz"
-        evidence: dict[str, Any] = {"clip_id": row.clip_id, "file": file.name}
+        evidence: dict[str, Any] = {
+            "clip_id": row.clip_id,
+            "file": file.name,
+            "input_sha256": row.input_sha256,
+        }
         if replay:
-            prediction, counts, distances = replay_clip(
-                args.benchmark, clip, checks, assets, overrides
+            prediction, body = replay_clip(clip, assets, overrides)
+            np.savez_compressed(
+                file,
+                keys=prediction.keys,
+                fixed_residual_px=prediction.fixed_residual_px,
+                **vars(body),
             )
-            np.savez_compressed(file, **vars(prediction), root_distance_m=distances)
-            evidence["published_mask_and_reason_differences"] = counts
         else:
             reference = make_reference(args.benchmark, clip, checks)
             evidence.update(
@@ -357,27 +367,39 @@ class Bundle:
     receipt: dict[str, Any]
 
     @classmethod
-    def read(
-        cls, root: Path, kind: str, clips: list[BenchmarkClip], scope: dict[str, Any]
-    ) -> Bundle:
+    def read(cls, root: Path, kind: str, scope: dict[str, Any]) -> Bundle:
         root = root.resolve()
         content = (root / RECEIPT).read_bytes()
         receipt = json.loads(content)
-        if (
-            receipt["kind"] != kind
-            or any(receipt[key] != value for key, value in scope.items())
-            or [row["clip_id"] for row in receipt["clips"]]
-            != [clip.clip_id for clip in clips]
-            or (scope["split"] == "test" and receipt["source_dirty"])
+        if receipt["preregistration"] != scope["preregistration"]:
+            raise ValueError(
+                f"Bundle preregistration differs from the registered evaluation: {root}"
+            )
+        if receipt["kind"] != kind or any(
+            receipt[key] != value for key, value in scope.items()
         ):
             raise ValueError(f"Bundle does not match the pinned {kind} inputs: {root}")
+        if scope["split"] == "test" and receipt["source_dirty"] is not False:
+            raise ValueError(f"Test bundle requires a clean checkout: {root}")
         return cls(root, sha256(content).hexdigest(), receipt)
 
-    def arrays(self, index: int) -> dict[str, NDArray[Any]]:
+    def verify_clips(self, clips: list[BenchmarkClip]) -> None:
+        rows = self.receipt["clips"]
+        if [row["clip_id"] for row in rows] != [clip.clip_id for clip in clips]:
+            raise ValueError(
+                f"Bundle clip inventory differs from the pinned split: {self.root}"
+            )
+        for row, clip in zip(rows, clips, strict=True):
+            if row["input_sha256"] != clip.input_sha256:
+                raise ValueError(
+                    f"Bundle input hashes differ from the published clip {clip.clip_id}: {self.root}"
+                )
+
+    def arrays(self, index: int, checks: FileChecks) -> dict[str, NDArray[Any]]:
         row = self.receipt["clips"][index]
         path = regular_file(self.root, row["file"])
         with (
-            FileChecks().open(path, row["sha256"]) as stream,
+            checks.open(path, row["sha256"]) as stream,
             np.load(stream, allow_pickle=False) as archive,
         ):
             return dict(archive)
@@ -392,74 +414,100 @@ class Bundle:
         }
 
 
-def _published_difference(
-    counts: dict[str, int], distance: NDArray[np.float64]
-) -> dict[str, Any]:
-    return {
-        **counts,
-        "common_valid_positions": int(distance.size),
-        "position_exact_rows": int((distance == 0).sum()),
-        "position_max_m": float(distance.max()) if distance.size else None,
-        "position_p95_m": float(np.percentile(distance, 95)) if distance.size else None,
-    }
+def _prediction(arrays: dict[str, NDArray[Any]]) -> ClipPrediction:
+    return ClipPrediction(
+        arrays["keys"],
+        arrays["mesh_valid"],
+        arrays["heading_rad"],
+        arrays["fixed_residual_px"],
+    )
+
+
+def _verify_baseline(
+    root: Path,
+    clip: BenchmarkClip,
+    arrays: dict[str, NDArray[Any]],
+    checks: FileChecks,
+) -> PublicationDifference:
+    ids, public = read_published_body(root, clip, checks)
+    replay = PlacedBody.from_arrays(arrays)
+    keys = arrays["keys"]
+    if (
+        keys.shape != replay.root_valid.shape
+        or ids.shape != (keys.shape[0],)
+        or keys.dtype.names is None
+        or "raw_player_id" not in keys.dtype.names
+        or not np.array_equal(
+            keys["raw_player_id"], np.broadcast_to(ids[:, None], keys.shape)
+        )
+    ):
+        raise ValueError(
+            f"Baseline row keys differ from the published raw player IDs: {clip.clip_id}"
+        )
+    difference = PublicationDifference.compare(replay, public)
+    difference.require_equivalence(clip.clip_id)
+    return difference
 
 
 def _score(
     args: argparse.Namespace,
-    clips: list[BenchmarkClip],
     scope: dict[str, Any],
+    commit: str,
     dirty: bool,
 ) -> None:
     output = _output(args)
     if output.exists():
         raise FileExistsError(output)
-    reference = Bundle.read(args.reference, "reference", clips, scope)
-    baseline = Bundle.read(args.baseline, "replay", clips, scope)
-    candidate = Bundle.read(args.candidate, "replay", clips, scope)
+    reference = Bundle.read(args.reference, "reference", scope)
+    baseline = Bundle.read(args.baseline, "replay", scope)
+    candidate = Bundle.read(args.candidate, "replay", scope)
+    if baseline.receipt["source_dirty"] is not False:
+        raise ValueError("Baseline replay requires a clean checkout")
+    if baseline.receipt["placement_overrides"] != {}:
+        raise ValueError("Baseline replay requires empty placement overrides")
     registration = scope["preregistration"]
-    if (
-        registration is not None
-        and registration["commit"] != candidate.receipt["commit"]
-    ):
-        raise ValueError(
-            "Candidate replay commit differs from the test preregistration"
-        )
+    if registration is not None:
+        if registration["commit"] != candidate.receipt["commit"]:
+            raise ValueError(
+                "Candidate replay commit differs from the test preregistration"
+            )
+        if canonical_overrides(
+            registration["placement_overrides"]
+        ) != canonical_overrides(candidate.receipt["placement_overrides"]):
+            raise ValueError(
+                "Candidate replay placement overrides differ from the test preregistration"
+            )
+
+    clips = read_benchmark(args.benchmark, args.evaluation_manifest, args.split)
+    for bundle in (reference, baseline, candidate):
+        bundle.verify_clips(clips)
+    checks = FileChecks()
+    baselines = []
+    for i, clip in enumerate(clips):
+        print(f"verify baseline {clip.clip_id}", flush=True)
+        arrays = baseline.arrays(i, checks)
+        difference = _verify_baseline(args.benchmark, clip, arrays, checks)
+        baselines.append((_prediction(arrays), difference))
 
     scores: list[ClipScores] = []
-    distances = []
-    combined_counts: dict[str, int] = {}
     details = []
     pins = _validation_pins(clips) if args.split == "val" else {}
-    for i, clip in enumerate(clips):
+    for i, (clip, (left, difference)) in enumerate(zip(clips, baselines, strict=True)):
         print(f"score {clip.clip_id}", flush=True)
-        ref = HeadingReference(**reference.arrays(i))
+        ref = HeadingReference(**reference.arrays(i, checks))
         evidence = _reference_evidence(ref, clip.clip_id, pins.get(clip.clip_id))
         if any(
             reference.receipt["clips"][i][key] != value
             for key, value in evidence.items()
         ):
             raise ValueError(f"Canonical reference checksums differ: {clip.clip_id}")
-        left, right = baseline.arrays(i), candidate.arrays(i)
-        distance = left.pop("root_distance_m")
-        right.pop("root_distance_m")
-        scores.append(
-            score_clip(
-                clip.clip_id,
-                clip.fps,
-                ref,
-                ClipPrediction(**left),
-                ClipPrediction(**right),
-            )
-        )
-        counts = baseline.receipt["clips"][i]["published_mask_and_reason_differences"]
-        for name, count in counts.items():
-            combined_counts[name] = combined_counts.get(name, 0) + count
-        distances.append(distance)
+        right = _prediction(candidate.arrays(i, checks))
+        scores.append(score_clip(clip.clip_id, clip.fps, ref, left, right))
         details.append(
             {
                 **scores[-1].report(),
                 "reference": evidence,
-                "baseline_vs_published": _published_difference(counts, distance),
+                "baseline_vs_published": difference.report(),
             }
         )
     statistics = summarize(scores)
@@ -467,7 +515,7 @@ def _score(
         output,
         {
             **scope,
-            "evaluation_commit": source_commit(),
+            "evaluation_commit": commit,
             "evaluation_source_dirty": dirty,
             "reference": reference.identity(),
             "baseline": baseline.identity(),
@@ -485,21 +533,32 @@ def _score(
             "pooled_heading": pooled_heading(scores),
             "decision": decision(statistics),
             "clips": details,
-            "baseline_vs_published": _published_difference(
-                combined_counts, np.concatenate(distances)
-            ),
+            "baseline_equivalence": {
+                "position_tolerance_m": BASELINE_POSITION_TOLERANCE_M,
+                "heading_tolerance_deg": BASELINE_HEADING_TOLERANCE_DEG,
+            },
+            "baseline_vs_published": PublicationDifference.combine(
+                [diff for _, diff in baselines]
+            ).report(),
         },
     )
 
 
 def main(argv: list[str] | None = None) -> None:
-    arguments = sys.argv[1:] if argv is None else argv
     parser = _parser()
-    args = parser.parse_args(arguments)
-    if args.split == "test" and args.preregistration is None:
-        parser.error("The test split requires an explicit --preregistration file")
-    if args.split == "val" and args.preregistration is not None:
-        parser.error("--preregistration is reserved for the test split")
+    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
+    locators = (args.preregistration_commit, args.preregistration_path)
+    if args.split == "test":
+        if None in locators:
+            parser.error(
+                "The test split requires --preregistration-commit and --preregistration-path"
+            )
+        if args.command == "replay" and args.placement_overrides is not None:
+            parser.error(
+                "Test replay takes placement overrides from the preregistration"
+            )
+    elif any(value is not None for value in locators):
+        parser.error("Preregistration arguments are reserved for the test split")
     try:
         path_args = {
             name: value.expanduser().resolve()
@@ -523,18 +582,26 @@ def main(argv: list[str] | None = None) -> None:
             independent_artifact_inputs=True,
         )
         vars(args).update(validated)
-        registration = _preregistration(args, arguments, parser)
+        commit = source_commit()
         dirty = _source_dirty()
-        if args.split == "test" and dirty:
-            raise ValueError("Test evaluation requires a clean source checkout")
-    except (OSError, ValueError) as error:
+        registration = None
+        overrides: dict[str, object] = {}
+        if args.split == "test":
+            registration, overrides = _registered_operation(args, parser, commit)
+            if dirty:
+                raise ValueError("Test evaluation requires a clean working tree")
+        elif args.command == "replay" and args.placement_overrides is not None:
+            overrides = json.loads(args.placement_overrides.read_bytes())
+            canonical_overrides(overrides)
+
+        scope = _scope(args.split, registration)
+        if args.command == "score":
+            _score(args, scope, commit, dirty)
+        else:
+            clips = read_benchmark(args.benchmark, args.evaluation_manifest, args.split)
+            _write_bundle(args, clips, scope, commit, dirty, overrides)
+    except (OSError, ValueError, KeyError) as error:
         parser.error(str(error))
-    clips = read_benchmark(args.benchmark, args.evaluation_manifest, args.split)
-    scope = _scope(args.split, registration)
-    if args.command == "score":
-        _score(args, clips, scope, dirty)
-    else:
-        _write_bundle(args, clips, scope, dirty)
 
 
 if __name__ == "__main__":

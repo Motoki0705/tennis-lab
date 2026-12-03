@@ -16,6 +16,7 @@ from src.tennis_scene.evaluation.body_placement.heading import (
     physical_heading_rad,
     player_frame_keys,
 )
+from src.tennis_scene.evaluation.body_placement.publication import PlacedBody
 from src.tennis_scene.evaluation.body_placement.replay import (
     PlacementClip,
     cpu_body_models,
@@ -72,6 +73,14 @@ class BenchmarkClip:
     @property
     def fps(self) -> float:
         return float(self.evaluation["fps"])
+
+    @property
+    def input_sha256(self) -> dict[str, str]:
+        return {
+            "scene_index": self.release["scene"]["sha256"],
+            "tracking": self.release["tracking"]["sha256"],
+            "scene_result": self.release["exports"]["scene/scene"]["sha256"],
+        }
 
 
 def read_benchmark(
@@ -180,34 +189,63 @@ def open_released_clip(
         raise ValueError(
             f"V6 body inputs do not use the pinned T2 artifact: {clip.clip_id}"
         )
+    export = row["exports"]["scene/scene"]
+    local = store.document["exports"]["scene"]["files"]["scene"]
+    if (
+        root / export["path"] != store.root / local["path"]
+        or export["sha256"] != local["sha256"]
+    ):
+        raise ValueError(
+            f"V6 SceneResult disagrees with the pinned scene index: {clip.clip_id}"
+        )
     return ReleasedClip(clip, placement, inputs, tracking, timeline)
 
 
 def _published_arrays(
     root: Path,
-    clip: ReleasedClip,
+    clip: BenchmarkClip,
     checks: FileChecks,
     *fields: str,
 ) -> dict[str, NDArray[Any]]:
-    store = clip.placement.store
-    export = clip.benchmark.release["exports"]["scene/scene"]
-    local = store.document["exports"]["scene"]["files"]["scene"]
+    export = clip.release["exports"]["scene/scene"]
     path = regular_file(root, export["path"])
-    if path != store.root / local["path"] or export["sha256"] != local["sha256"]:
-        raise ValueError(
-            f"V6 SceneResult disagrees with the pinned scene index: {clip.benchmark.clip_id}"
-        )
     with (
         checks.open(path, export["sha256"]) as stream,
         np.load(stream, allow_pickle=False) as archive,
     ):
-        if not np.array_equal(
-            archive["player_track_ids"], clip.inputs.people.grouped.identities
-        ):
-            raise ValueError(
-                f"V6 SceneResult raw player IDs disagree: {clip.benchmark.clip_id}"
-            )
         return {field: archive[field] for field in fields}
+
+
+def read_published_body(
+    root: Path,
+    clip: BenchmarkClip,
+    checks: FileChecks,
+) -> tuple[NDArray[np.int32], PlacedBody]:
+    """Load the scorer's body fields from the checksum-pinned SceneResult."""
+    public = _published_arrays(
+        root,
+        clip,
+        checks,
+        "player_track_ids",
+        "player_valid",
+        "player_heading_valid",
+        "player_smpl_valid",
+        "player_rejection_code",
+        "player_position",
+        "player_yaw",
+        "smpl_global_orient",
+    )
+    mesh, yaw = public["player_smpl_valid"], public["player_yaw"]
+    rotation = renderer_rotation(yaw, public["smpl_global_orient"], mesh)
+    return public["player_track_ids"], PlacedBody(
+        public["player_valid"],
+        public["player_heading_valid"],
+        mesh,
+        public["player_rejection_code"],
+        public["player_position"],
+        yaw,
+        physical_heading_rad(rotation, mesh),
+    )
 
 
 def _body_axes(
@@ -356,8 +394,17 @@ def make_reference(
         clip.placement.cameras,
     )
     identity = _published_arrays(
-        root, clip, checks, "player_frame_global_id_index", "player_identity_status"
+        root,
+        clip.benchmark,
+        checks,
+        "player_track_ids",
+        "player_frame_global_id_index",
+        "player_identity_status",
     )
+    if not np.array_equal(identity["player_track_ids"], people.grouped.identities):
+        raise ValueError(
+            f"V6 SceneResult raw player IDs disagree: {clip.benchmark.clip_id}"
+        )
     return HeadingReference(
         keys,
         columns["reference_heading_rad"],
@@ -412,12 +459,10 @@ def _placed_reprojection(
 
 
 def replay_clip(
-    root: Path,
     clip: ReleasedClip,
-    checks: FileChecks,
     assets: Mapping[str, Path],
     overrides: Mapping[str, object],
-) -> tuple[ClipPrediction, dict[str, int], NDArray[np.float64]]:
+) -> tuple[ClipPrediction, PlacedBody]:
     placement, source = clip.placement, clip.placement.source
     models = cpu_body_models(placement, assets)
     component = BodyPlacementModule(
@@ -485,36 +530,12 @@ def replay_clip(
     prediction = ClipPrediction(
         keys, mesh, physical_heading_rad(rotation, mesh), residuals
     )
-    public = _published_arrays(
-        root,
-        clip,
-        checks,
-        "player_valid",
-        "player_heading_valid",
-        "player_smpl_valid",
-        "player_rejection_code",
-        "player_position",
+    return prediction, PlacedBody(
+        scene.player_valid,
+        scene.player_heading_valid,
+        mesh,
+        scene.player_rejection_code,
+        root_m,
+        yaw,
+        prediction.heading_rad,
     )
-    differences = {
-        name: int(np.count_nonzero(public[field] != replayed))
-        for name, field, replayed in (
-            ("root_valid_differences", "player_valid", scene.player_valid),
-            (
-                "heading_valid_differences",
-                "player_heading_valid",
-                scene.player_heading_valid,
-            ),
-            ("mesh_valid_differences", "player_smpl_valid", mesh),
-            (
-                "root_reason_differences",
-                "player_rejection_code",
-                scene.player_rejection_code,
-            ),
-        )
-    }
-    common_root = public["player_valid"] & scene.player_valid
-    distances = np.linalg.norm(
-        root_m[common_root].astype(np.float64) - public["player_position"][common_root],
-        axis=-1,
-    )
-    return prediction, differences, distances

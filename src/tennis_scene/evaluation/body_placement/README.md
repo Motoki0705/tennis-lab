@@ -46,15 +46,25 @@ models="$main_checkout/ckpt/body_models"
 
 `replay` uses the checked-out placement and scene assembly with the released
 T2-backed observations, selected views and GVHMR parameters. It restores the
-released solver settings and accepts explicit solver changes via
-`--placement-overrides` with a JSON object. Use a new directory for each bundle.
-Receipts record the source commit, solver overrides and file checksums. The
-reference bundle records canonical SHA-256 hashes of `reference_heading_rad`
-and `heading_score_mask` in the raw player and native frame order. Scoring
+released solver settings. For a validation candidate, pass explicit solver
+changes as a JSON object via `--placement-overrides`. Use a new directory for
+each bundle. Receipts record the source commit, solver overrides, input hashes
+and file checksums. The reference bundle records canonical SHA-256 hashes of
+`reference_heading_rad` and `heading_score_mask` in raw player and native frame order. Scoring
 checks the raw player ID, frame, time and frozen body segment keys. Turn
 windows also require the frozen identity and track continuity.
 Validation generation and scoring check the heading arrays and turn continuity
 against the [published validation hashes](validation_reference_sha256.json).
+
+`score` uses a clean baseline replay with the released solver settings and
+matching input hashes. It checks the replay against the checksum-pinned public
+SceneResult before scoring. The root, heading and mesh validity masks, root
+rejection codes and availability of physical heading must match exactly. The
+maximum root position difference is limited to 1 mm and the maximum circular
+difference in both scene yaw and physical heading to 0.25°. The validation
+maxima of 0.0772 mm for root position and 0.07360° for physical heading are
+within these tolerances. Comparing CPU replays through the same path keeps the
+paired differences exactly zero when the implementation is unchanged.
 
 The JSON report includes per-clip values, both replay commits, baseline mask
 and root position differences against the released SceneResult, and the
@@ -67,14 +77,37 @@ observations. Turn amplitude P10 pools common turn windows. At least one
 primary metric must improve with its interval clear of zero, and all primary
 and secondary metrics must stay within their noninferiority margins.
 
-For the final test, record the candidate and command in the study's
-preregistration and pass `--split test --preregistration FILE` to each operation.
-The JSON file contains `experiment_id`, a full candidate `commit`,
-`decision_rule` set to `meiji_player_gap_heading_v1`, and `evaluation_command`
-as the exact Python argument list starting with `-m`, the module name and
-`score`. Use absolute paths in the command. The reference and replay outputs
-must match the registered score inputs, and the candidate replay must use the
-registered commit.
+### Final test preregistration
+
+Commit `knowledge/research/meiji-player-gap-heading/state.md` with a single
+`json` fenced block under `## 最終testの事前登録`. Give the full candidate
+commit and the effective solver overrides. Use `{}` for the released settings.
+Record the score command as Python arguments with absolute input and output paths.
+
+```json
+{
+  "experiment_id": "example-candidate",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "placement_overrides": {"temporal_weight": 0.05},
+  "decision_rule": "meiji_player_gap_heading_v1",
+  "evaluation_command": [
+    "-m", "src.tennis_scene.evaluation.body_placement", "score",
+    "--split", "test", "--benchmark", "/data/multiview-v6",
+    "--reference", "/work/final/reference", "--baseline", "/work/final/baseline",
+    "--candidate", "/work/final/candidate", "--output", "/work/final/report.json"
+  ]
+}
+```
+
+Each test invocation supplies `--split test`, `--preregistration-commit` with
+the full commit containing that `state.md`, and `--preregistration-path
+knowledge/research/meiji-player-gap-heading/state.md`. Append the two Git
+locators when invoking the recorded score command, once the state commit is
+known. The evaluator reads the file from that commit and records its SHA-256.
+Reference and replay write to the paths registered in `evaluation_command`.
+Candidate replay uses a clean checkout of the registered candidate commit and
+takes its overrides from the committed JSON. The baseline uses the released
+settings. Scoring checks all three receipts against the same registration.
 
 ## Player-frame trace v1
 
