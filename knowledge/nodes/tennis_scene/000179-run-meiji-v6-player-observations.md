@@ -23,7 +23,7 @@ metrics:
   correct_end_changes_per_condition: 7
   games_with_compatible_service_order_per_condition: 9
 repro:
-  commit: 8a3c317f1b734f18ad4ec49afa5912f791035dc5
+  commit: 94555cfb02f662c6cf8aa717d8359ca0da52cbde
   command: bash knowledge/runs/run-meiji-v6-player-observations/repro.sh outputs/meiji-v6-player-observations
 artifacts:
   run_dir: knowledge/runs/run-meiji-v6-player-observations
