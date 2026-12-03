@@ -13,5 +13,5 @@
 - [特定の実験だけを進めるためのscript・controllerは、常設のsrcに残さない](one-off-experiment-code-not-in-src.md)
 - [公開向け文書は英語版を既定にして日本語・簡体字中国語版を別ファイルに分け、ハッシュ値は書かない](public-docs-english-default.md)
 - [機能や方式が伝わる命名を優先し、Issue番号は追跡情報に使う](semantic-implementation-names.md)
-- [完了条件に必須でない高コストの追加計測は、情報価値を示して欠測記録で済ませる](skip-costly-optional-measurements.md)
+- [作業範囲や完了条件に必須でない追加計測は推奨せず、根拠付きの記録で済ませる](skip-costly-optional-measurements.md)
 - [学習用Web資料は、収集禁止のない公開資料を著作権法30条の4で非公開の内部学習に使う](web-text-training-use-policy.md)
