@@ -92,3 +92,19 @@ timeout "$((21600 - SPENT_WALL_SECONDS))" \
 C16のボール座標・有効性・選手ID・身体配置マスクを、窓ごとに配列へコピーするよう修正した。12窓の回帰は修正前に失敗し、修正後は読み込み中に保持する元マップが1窓分以下になり、完了時に全て解放された。関連する合成入力・PostgreSQLの回帰は35件通過（pytest 9.23秒）。入力・条件・資源上限を保った事前照合を新しい専用DBで1回再投入する。既消費時間は960秒、保全する3 DBの合計は71,689,241 Bとして計上する。
 
 再投入は `20261203T190055Z_5c81ae99fc3d_c23-replay-preflight-retry`。投入時のコードHEADは `76d676da3117c7adff7cd191f5766d88c502871a`、専用DBは `tennis-c23-3449-preflight-retry`、出力先は `outputs/c23/preflight-replay-retry/`。初回の照合DBと出力は保全した。
+
+終了値は0、資源枠取得後の壁時計は170.984秒。測定用の経路でも、C15の投影と1,654セル、C21の投影と1,646セルおよび根拠が固定出力と一致した。両方式が受け取った観測内容のSHA-256は `1eb234b58bacce1bf118a7af2d93b745162d3298bac662b379946d52fda7abbe` で一致した。DPは18.649秒、ピークRSSは1,546,936 KiB。E対照の準備では616仮説のうち573件を採用し、C22の全69本での確認と件数が一致した。 [照合ジョブの記録](replay-preflight.json) · [B対照の照合項目](replay-preflight-control.json)
+
+準備に108.490秒、B対照1組の再生と格納・照合に48.928秒かかった。この実測を使った開発78条件の累積壁時計の見積もりは5,044.749秒、確認済みのDBを含む容量の見積もりは1,930,998,143 B。実際の劣化条件での処理時間と分割採点は別に計る。この段階までの起動を含む計上時間は1,130.984秒。
+
+## 開発再生
+
+全69本の観測を入力とし、採点用参照のファイルオープンを拒否するプロセスで78条件を再生する。各条件を1回生成して新旧に渡し、DBに156スコープを保存する。既消費の壁時計は秒単位で切り上げて1,131秒、保全済み4 DBは102,791,884 Bとして計上する。
+
+```bash
+timeout "$((21600 - SPENT_WALL_SECONDS))" \
+  bash knowledge/runs/run-i3449-sequence-error-propagation/replay.sh development \
+  "$C23_OVERLAY" "$POSTGRES_PROJECT" --meiji "$MEIJI_ROOT" --players "$C16_PLAYER" \
+  --output "$OUT" --prior-wall-seconds "$SPENT_WALL_SECONDS" \
+  --retained-db-bytes "$RETAINED_DB_BYTES"
+```
