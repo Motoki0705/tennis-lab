@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from hashlib import sha256
+from math import isfinite
 from pathlib import Path
 from typing import Any
 
@@ -436,7 +437,11 @@ def _control_stability(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
-    output = parser.parse_args().output
+    parser.add_argument("--precheck-wall-seconds", type=float, default=0.0)
+    args = parser.parse_args()
+    output = args.output
+    if not isfinite(args.precheck_wall_seconds) or args.precheck_wall_seconds < 0:
+        raise ValueError("The completed assessment prechecks require a finite duration")
     work = Path(os.environ["C22_OUTPUT"])
     analysis_version = check_execution()
     plan = read_plan()
@@ -445,6 +450,7 @@ def main() -> None:
     reference_db = analytics_engine(os.environ["C22_REFERENCE_DATABASE_URL"])
     owner = int(os.environ["OWNER"])
     budget = Budget(db, work, plan, c14)
+    budget.previous_wall += args.precheck_wall_seconds
     if tuple(budget.completed) != tuple(
         f"development/{case.label}" for case in plan.development
     ):
@@ -591,6 +597,7 @@ def main() -> None:
             "assessment_data_sha256": sha256(
                 (output / "assessment.json").read_bytes()
             ).hexdigest(),
+            "assessment_precheck_wall_seconds": args.precheck_wall_seconds,
             "development_budget_sha256": sha256(
                 (work / "budget.jsonl").read_bytes()
             ).hexdigest(),

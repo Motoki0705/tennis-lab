@@ -45,7 +45,8 @@ else
 fi
 export OWNER
 [[ "$OWNER" =~ ^[1-9][0-9]*$ ]]
-remaining_seconds=$(.venv/bin/python -B - "$C22_OUTPUT" "$phase" "$run_dir/overlap-recovery.json" <<'PY'
+assessment_precheck_wall=${C22_ASSESSMENT_PRECHECK_SECONDS:-0}
+remaining_seconds=$(.venv/bin/python -B - "$C22_OUTPUT" "$phase" "$run_dir/overlap-recovery.json" "$assessment_precheck_wall" <<'PY'
 import json
 import math
 import os
@@ -64,13 +65,19 @@ elapsed = prior["cumulative_wall_seconds"]
 if sys.argv[2] == "overlap-resume":
     recovery = json.loads(Path(sys.argv[3]).read_bytes())
     elapsed = max(elapsed, recovery["prior_wall_seconds"])
+if sys.argv[2] == "assess-development":
+    precheck_wall = float(sys.argv[4])
+    if not math.isfinite(precheck_wall) or precheck_wall < 0:
+        raise ValueError("Invalid assessment precheck duration")
+    elapsed += precheck_wall
 print(math.floor(10800 - elapsed - startup))
 PY
 )
 (( remaining_seconds > 0 ))
 if [[ "$phase" == assess-development ]]; then
   exec timeout --foreground --kill-after=5s "$remaining_seconds" \
-    .venv/bin/python -B "$run_dir/assess.py" --output "$C22_OUTPUT/development-assessment"
+    .venv/bin/python -B "$run_dir/assess.py" --output "$C22_OUTPUT/development-assessment" \
+      --precheck-wall-seconds "$assessment_precheck_wall"
 fi
 exec timeout --foreground --kill-after=10s "$remaining_seconds" \
   .venv/bin/python -B "$run_dir/replay.py" "$phase"
