@@ -44,6 +44,7 @@ PINS = {
 DEVELOPMENT = frozenset(("train", "val"))
 SPLITS = DEVELOPMENT | {"test"}
 GRID = tuple(product((0.5, 1.0, 2.0), (1.0, 2.0)))
+SELECTION = "selection-after-review.json"
 
 
 class ConditionBudget:
@@ -145,18 +146,14 @@ def _criteria(baseline: dict, forward: dict, connected: dict, split: str) -> dic
 
 
 def _selection() -> dict:
-    relative = (
-        Path(__file__).resolve().relative_to(PROJECT_ROOT).parent / "selection.json"
-    )
+    relative = Path(__file__).resolve().relative_to(PROJECT_ROOT).parent / SELECTION
     try:
         frozen = subprocess.check_output(
             ["git", "show", f"HEAD:{relative.as_posix()}"],
             cwd=PROJECT_ROOT,
         )
     except subprocess.CalledProcessError as error:
-        raise ValueError(
-            "Commit selection.json before scoring the test split"
-        ) from error
+        raise ValueError(f"Commit {SELECTION} before scoring the test split") from error
     selected = json.loads(frozen)
     inference_tree = subprocess.check_output(
         ["git", "rev-parse", "HEAD:src/tennis_scene/analytics/point_outcome/sequence"],
@@ -255,7 +252,7 @@ def run(args: argparse.Namespace, budget: ConditionBudget) -> dict:
         },
         "scope": args.scope,
         "input_sha256": {**observed.pins, "c16": PINS[args.identity]},
-        "reference_audit": references.audit,
+        **({"reference_audit": references.audit} if selected else {}),
         "baseline": baseline,
         **methods,
         "weighted": weighted,

@@ -30,9 +30,14 @@ from src.utils.tennis_scoring import ScoreCount
 Layers = tuple[tuple[Arc, ...], ...]
 
 
-def _fact(expected: Hashable | None, values: Iterable[Hashable | None]) -> Fact:
+def _fact(
+    expected: Hashable | None,
+    values: Iterable[Hashable | None],
+    *,
+    same_point: bool,
+) -> Fact:
     values = frozenset(values)
-    return Fact(expected, values - {None}, None not in values)
+    return Fact(expected, values - {None}, same_point and None not in values)
 
 
 def _covering(graph: JointGraph, arcs: Iterable[Arc], frame: int | None) -> list[Arc]:
@@ -78,20 +83,37 @@ def _projection(graph: JointGraph, arc: Arc) -> dict[str, Hashable | None]:
     }
 
 
-def _candidate_values(
+def _point_opening(graph: JointGraph, arc: Arc) -> tuple[int, str] | None:
+    point = graph.choices[arc.choice].point
+    if point is None or not point.serves:
+        return None
+    serve = point.serves[0]
+    return serve.frame, serve.attempt.source_event_id
+
+
+def _same_point(graph: JointGraph, arcs: Iterable[Arc]) -> bool:
+    openings = {_point_opening(graph, arc) for arc in arcs}
+    return len(openings) == 1 and None not in openings
+
+
+def _point_facts(
     graph: JointGraph,
-    arcs: Iterable[Arc],
-    fields: Iterable[str],
-) -> dict[str, set[Hashable | None]]:
-    values: dict[str, set[Hashable | None]] = {name: set() for name in fields}
+    arcs: list[Arc],
+    expected: dict[str, Hashable | None],
+) -> dict[str, Fact]:
+    values: dict[str, set[Hashable | None]] = {name: set() for name in expected}
     for arc in arcs:
         projection = _projection(graph, arc)
         for name, field in values.items():
             field.add(projection.get(name))
-    return values
+    same_point = _same_point(graph, arcs)
+    return {
+        name: _fact(value, values[name], same_point=same_point)
+        for name, value in expected.items()
+    }
 
 
-def _counts_bounds(values: set[Hashable | None]) -> dict[str, list[int]] | None:
+def _counts_bounds(values: Iterable[Hashable]) -> dict[str, list[int]] | None:
     counts = [value for value in values if isinstance(value, ScoreCount)]
     if not counts:
         return None
@@ -118,27 +140,30 @@ def score_candidates(
     first, stop = graph.window_layers[window]
     arcs = _covering(graph, (arc for row in layers[first:stop] for arc in row), frame)
     fields = ("score_before", "score_after", "winner_team", "game_boundary")
-    values = _candidate_values(graph, arcs, fields)
+    facts = _point_facts(graph, arcs, dict.fromkeys(fields))
+    same_point = _same_point(graph, arcs)
     return {
         name: {
-            "candidates": frozenset(items - {None}),
-            "confirmed": len(items) == 1 and None not in items,
-            "bounds": _counts_bounds(items),
-            "hold": None
-            if len(items) == 1 and None not in items
-            else (
-                "point_or_value_unobserved"
-                if not items or None in items
+            "candidates": fact.candidates,
+            "confirmed": fact.confirmed,
+            "bounds": _counts_bounds(fact.candidates),
+            "hold": (
+                None
+                if fact.confirmed
+                else "point_correspondence_unresolved"
+                if not same_point
+                else "point_or_value_unobserved"
+                if not fact.complete
                 else "multiple_candidates"
             ),
         }
-        for name, items in values.items()
+        for name, fact in facts.items()
     }
 
 
 def _start_frame(graph: JointGraph, arc: Arc) -> int | None:
-    point = graph.choices[arc.choice].point
-    return point.serves[0].frame if point is not None and point.serves else None
+    opening = _point_opening(graph, arc)
+    return None if opening is None else opening[0]
 
 
 def _attempt_projections(
@@ -159,7 +184,8 @@ def _attempt_projections(
     for frame, event_id in sorted(frames.items()):
         values: dict[str, set[Hashable | None]] = {field: set() for field in fields}
         present = []
-        for arc in _covering(graph, arcs, frame):
+        at_attempt = _covering(graph, arcs, frame)
+        for arc in at_attempt:
             point = graph.choices[arc.choice].point
             attempt = (
                 next(
@@ -189,7 +215,7 @@ def _attempt_projections(
             for field, value in zip(fields, data, strict=True):
                 values[field].add(value)
         if present and all(present):
-            attempts[frame] = values
+            attempts[frame] = values, _same_point(graph, at_attempt)
     ordered = tuple(attempts)
     matching = match_serves(
         [attempt.frame for attempt in ref.attempts], ordered, window
@@ -203,14 +229,12 @@ def _attempt_projections(
             attempt.fault,
             attempt.end,
         )
+        candidates, same_point = (
+            attempts[ordered[matching[index]]] if index in matching else ({}, False)
+        )
         facts.append(
             {
-                field: _fact(
-                    value,
-                    attempts[ordered[matching[index]]][field]
-                    if index in matching
-                    else (),
-                )
+                field: _fact(value, candidates.get(field, ()), same_point=same_point)
                 for field, value in zip(fields, expected, strict=True)
             }
         )
@@ -236,17 +260,16 @@ def _expected(ref: ReferencePoint) -> dict[str, Hashable | None]:
     }
 
 
-def _boundary_fact(
-    expected: int | None, values: set[Hashable | None], window: int
-) -> Fact:
+def _boundary_fact(expected: int | None, frame: Fact, window: int) -> Fact:
     return _fact(
         True if expected is not None else None,
         (
             abs(value - expected) <= window
             if isinstance(value, int) and expected is not None
             else None
-            for value in values
+            for value in frame.candidates
         ),
+        same_point=frame.confirmed,
     )
 
 
@@ -267,17 +290,16 @@ def _row(
     frame = _reference_frame(ref)
     matching = _covering(graph, arcs, frame)
     expected = _expected(ref)
-    values = _candidate_values(graph, matching, expected)
     window = round(SERVE_MATCH_WINDOW_S * fps)
-    facts = {name: _fact(value, values[name]) for name, value in expected.items()}
+    facts = _point_facts(graph, matching, expected)
+    opening = facts["point_start"]
     for name, expected_frame in (
         ("point_start", ref.start_frame),
         ("point_end", ref.terminal_frame),
     ):
         facts[f"{name}_within_window"] = _boundary_fact(
-            expected_frame, values[name], window
+            expected_frame, facts.pop(name), window
         )
-        del facts[name]
     attempt_facts, matched_attempts, emitted_attempts = _attempt_projections(
         graph, arcs, ref, window
     )
@@ -285,14 +307,16 @@ def _row(
     starts = {start for arc in arcs if (start := _start_frame(graph, arc)) is not None}
     point_openings = set()
     game_ends = set()
-    for opening in starts:
-        at_opening = _covering(graph, arcs, opening)
-        if all(_start_frame(graph, arc) == opening for arc in at_opening):
-            point_openings.add(opening)
+    for start in starts:
+        at_opening = _covering(graph, arcs, start)
+        if (
+            _same_point(graph, at_opening)
+            and _start_frame(graph, at_opening[0]) == start
+        ):
+            point_openings.add(start)
             if all(graph.score_edge(arc).game_ended for arc in at_opening):
-                game_ends.add(opening)
-    matched_opening = values["point_start"]
-    [matched_start] = matched_opening if len(matched_opening) == 1 else (None,)
+                game_ends.add(start)
+    matched_start = next(iter(opening.candidates)) if opening.confirmed else None
     rules_after = {
         graph.states[arc.after].match.count
         for arc in _covering(
@@ -332,16 +356,19 @@ def _row(
         if rules_after
         else None,
         "score_after_included": ref.after in after.candidates,
-        "score_after_unique": after.complete and len(after.candidates) == 1,
-        "score_after_bounds": _counts_bounds(values["score_after"]),
+        "score_after_unique": after.confirmed,
+        "score_after_bounds": _counts_bounds(after.candidates),
         "scored_transition_candidates": len(facts["scored_transition"].candidates),
         "scored_transition_included": ref.projection()
         in facts["scored_transition"].candidates,
-        "winner_side_correct": facts["winner_side"].complete
+        "winner_side_correct": facts["winner_side"].confirmed
         and facts["winner_side"].candidates == {ref.winner_side},
-        "winner_side_held": not facts["winner_side"].complete
-        or len(facts["winner_side"].candidates) != 1,
-        "holds": sorted(causes),
+        "winner_side_held": not facts["winner_side"].confirmed,
+        "holds": sorted(
+            causes
+            if _same_point(graph, matching)
+            else causes | {"point_correspondence_unresolved"}
+        ),
         "reference_provenance": ref.provenance,
         "reference_confidence": ref.confidence,
     }

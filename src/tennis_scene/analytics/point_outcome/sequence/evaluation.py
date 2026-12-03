@@ -93,11 +93,14 @@ class Fact:
     complete: bool = True
 
     @property
+    def confirmed(self) -> bool:
+        return self.complete and len(self.candidates) == 1
+
+    @property
     def incorrect(self) -> bool:
         return (
             self.expected is not None
-            and self.complete
-            and len(self.candidates) == 1
+            and self.confirmed
             and self.expected not in self.candidates
         )
 
@@ -113,10 +116,10 @@ def _fraction(num: int, den: int) -> float | None:
 def fact_metrics(facts: Iterable[Fact]) -> dict[str, int | float | None]:
     rows = tuple(facts)
     eligible = [fact for fact in rows if fact.expected is not None]
-    decided = [fact for fact in eligible if fact.complete and len(fact.candidates) == 1]
+    decided = [fact for fact in eligible if fact.confirmed]
     correct = sum(fact.expected in fact.candidates for fact in decided)
     wrong = len(decided) - correct
-    emitted = sum(fact.complete and len(fact.candidates) == 1 for fact in rows)
+    emitted = sum(fact.confirmed for fact in rows)
     included = sum(fact.expected in fact.candidates for fact in eligible)
     return {
         "population": len(rows),
@@ -650,10 +653,10 @@ def evaluate_prediction(
             "local_seconds": prediction.local_seconds,
             "score_seconds": prediction.score_seconds,
         },
-        "reference_audit": references.audit,
         "groups": groups,
         **(
             {
+                "reference_audit": references.audit,
                 "whole_score_path_included": len(truth_prefix) == len(rows),
                 "diagnostics": later_observation_diagnostics(observed.setup, rows),
             }

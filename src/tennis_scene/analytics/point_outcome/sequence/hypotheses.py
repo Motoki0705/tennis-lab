@@ -49,15 +49,16 @@ class PointOption:
     reason: str | None = None
     start_frame: int = 0
     stop_frame: int = 0
+    rejected_contacts: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
 class _ServicePath:
     attempts: tuple[ObservedServe, ...] = ()
     pending: ServiceState | None = ServiceState()
-    rejections: int = 0
+    rejected_contacts: frozenset[str] = frozenset()
     replays: int = 0
-    suppressed_return: int = 0
+    opening_observed: bool = True
 
 
 def _has_gap(clip: ClipObservation, start: int, stop: int) -> bool:
@@ -72,13 +73,25 @@ def _service_paths(
     contacts: tuple[PlayerAttempt | None, ...],
     clip: ClipObservation,
     observed: MatchInput,
+    start: int,
 ) -> tuple[_ServicePath, ...]:
-    paths = [_ServicePath()]
+    service_limit = observed.setup.rules.profile.service_attempts
+    first = serves[0]
+    opening_observed = first.attempt.serve_number is not None and not _has_gap(
+        clip, start, first.frame
+    )
+    # Unseen earlier faults can change the pending attempt. Unseen lets leave
+    # the set of legal calls unchanged but make the replay index unknown.
+    paths = [
+        _ServicePath(pending=ServiceState(number), opening_observed=opening_observed)
+        for number in range(1, (1 if opening_observed else service_limit) + 1)
+    ]
     for index, (serve, contact) in enumerate(zip(serves, contacts, strict=True)):
         observed_call = serve.attempt.result
         following = []
         for path in paths:
             pending, replays = path.pending, path.replays
+            numbering_observed = path.opening_observed
             if pending is None:
                 continue
             if pending.in_play:
@@ -86,37 +99,46 @@ def _service_paths(
                     continue
                 # A replay of a live point starts again with first service.
                 pending, replays = ServiceState(), replays + 1
+                numbering_observed = True
             for call in _CALLS:
                 after = pending.after_attempt(
                     call,
-                    attempts=observed.setup.rules.profile.service_attempts,
+                    attempts=service_limit,
                     net_service_let=observed.setup.rules.net_service_let,
                 )
                 disagreement = observed_call not in ("unknown", call)
+                suppresses_return = (
+                    contact is not None
+                    and contact.return_event is not None
+                    and call != "in"
+                )
+                rejected_contacts = path.rejected_contacts
+                if disagreement or suppresses_return:
+                    rejected_contacts = rejected_contacts | {
+                        serve.attempt.source_event_id
+                    }
+                hold = serve.attempt.hold_reason
+                if disagreement or suppresses_return:
+                    hold = "rejected_service_observation"
+                elif not numbering_observed and hold is None:
+                    hold = "service_lead_in_unobserved"
                 attempt = replace(
                     serve.attempt,
-                    serve_number=pending.number,
-                    replay_index=pending.replay_index,
+                    serve_number=pending.number if numbering_observed else None,
+                    replay_index=pending.replay_index if numbering_observed else None,
                     result=call if observed_call == call else "unknown",
                     fault_cause=serve.attempt.fault_cause
                     if observed_call == call
                     else None,
-                    hold_reason="rejected_service_observation"
-                    if disagreement
-                    else serve.attempt.hold_reason,
+                    hold_reason=hold,
                 )
                 following.append(
                     _ServicePath(
                         (*path.attempts, replace(serve, attempt=attempt)),
                         after,
-                        path.rejections + disagreement,
+                        rejected_contacts,
                         replays,
-                        path.suppressed_return
-                        + int(
-                            contact is not None
-                            and contact.return_event is not None
-                            and call != "in"
-                        ),
+                        numbering_observed,
                     )
                 )
         paths = following
@@ -194,8 +216,10 @@ def _point_options(
         for event in serve_events
     )
     missing_tail = _has_gap(clip, serves[-1].frame, segment.end)
-    options: dict[tuple[LocalPoint | None, bool, bool], PointOption] = {}
-    for path in _service_paths(serves, contacts, clip, observed):
+    options: dict[
+        tuple[LocalPoint | None, bool, bool, frozenset[str]], PointOption
+    ] = {}
+    for path in _service_paths(serves, contacts, clip, observed, segment.start):
         latent = path.pending is not None and not path.pending.in_play
         if latent and not missing_tail:
             continue
@@ -208,10 +232,8 @@ def _point_options(
                 PointOutcome(hold_reason="service_and_terminal_conflict"),
                 evidence_event_ids=outcome.evidence_event_ids,
             )
-        rejected = (
-            path.rejections
-            + path.suppressed_return
-            + int(local.outcome.winner_side is not None and outcome.winner_side is None)
+        rejected = int(
+            local.outcome.winner_side is not None and outcome.winner_side is None
         )
         reason = (
             "point_replay_in_gap"
@@ -227,9 +249,15 @@ def _point_options(
             rejected,
             repairs + path.replays + int(latent),
             reason,
+            rejected_contacts=path.rejected_contacts,
         )
         # Several unobserved service calls can have the same emitted evidence.
-        key = (option.point, option.double_fault, option.latent)
+        key = (
+            option.point,
+            option.double_fault,
+            option.latent,
+            option.rejected_contacts,
+        )
         old = options.get(key)
         if old is None or (option.rejected, option.repairs) < (
             old.rejected,
@@ -239,13 +267,42 @@ def _point_options(
     yield from options.values()
 
 
+def _gaps_after_contacts(
+    clip: ClipObservation, cuts: tuple[int, ...]
+) -> dict[int, int]:
+    """Find a slot for one latent score after a served span's last contact."""
+    gaps = {}
+    coverage = clip.track.event_coverage
+    if coverage is None:
+        coverage = clip.track.valid
+    for start, stop in pairwise(cuts):
+        events = [
+            event
+            for event in clip.events
+            if event.in_point and start <= event.frame < stop
+        ]
+        if not any(
+            event.kind == "shot" and event.subtype in SERVE_SUBTYPES for event in events
+        ):
+            continue
+        after_contacts = max(floor(event.upper) + 1 for event in events)
+        # No contact separates the uncovered runs in this tail. They give the
+        # same score alternatives, and supply no exact opening time.
+        missing = next(
+            (i for i in range(after_contacts, stop) if not coverage[i]), None
+        )
+        if missing is not None:
+            gaps[stop] = missing
+    return gaps
+
+
 def clip_options(
     clip: ClipObservation,
     observed: MatchInput,
     opening: CourtRoster | None,
     evidence: PlayerEvidence,
 ) -> tuple[tuple[PointOption, ...], ...]:
-    """Consider point intervals whose internal boundaries are observed serves."""
+    """Join or split observed contacts and allow a score in a supported gap."""
     shots = tuple(
         event for event in clip.events if event.kind == "shot" and event.in_point
     )
@@ -261,15 +318,22 @@ def clip_options(
                 }
             )
         )
-    cuts = (*starts, frames)
-    rows = []
-    for i, (start, next_frame) in enumerate(pairwise(cuts)):
-        options = []
+    observed_cuts = (*starts, frames)
+    gaps = (
+        _gaps_after_contacts(clip, observed_cuts)
+        if observed.boundaries == "observed"
+        else {}
+    )
+    cuts = tuple(sorted({*observed_cuts, *gaps.values()}))
+    index = {frame: i for i, frame in enumerate(cuts)}
+    rows: list[list[PointOption]] = [[] for _ in cuts[:-1]]
+    for i, (start, next_frame) in enumerate(pairwise(observed_cuts)):
+        options = rows[index[start]]
         if observed.boundaries == "observed":
             used = [event for event in shots if start <= event.frame < next_frame]
             options.append(
                 PointOption(
-                    i + 1,
+                    index[next_frame],
                     rejected=2 + len(used) if used else 0,
                     repairs=1 if used else 0,
                     reason="point_observation_rejected"
@@ -277,8 +341,7 @@ def clip_options(
                     else "no_observed_point",
                 )
             )
-        for j in range(i + 1, len(cuts)):
-            stop = cuts[j]
+        for stop in observed_cuts[i + 1 :]:
             segment = PointSegment(
                 start,
                 stop,
@@ -288,23 +351,37 @@ def clip_options(
                 start if i else None,
             )
             # A retained internal boundary or a replay is an explicit hypothesis.
-            repairs = int(j < len(starts))
-            options.extend(
-                _point_options(
-                    clip,
-                    observed,
-                    opening,
-                    evidence,
-                    segment=segment,
-                    stop=j,
-                    shots=tuple(shot for shot in shots if start <= shot.frame < stop),
-                    repairs=repairs,
-                )
-            )
-        rows.append(
-            tuple(
-                replace(option, start_frame=start, stop_frame=cuts[option.stop])
-                for option in options
+            repairs = int(stop < frames)
+            for option in _point_options(
+                clip,
+                observed,
+                opening,
+                evidence,
+                segment=segment,
+                stop=index[stop],
+                shots=tuple(shot for shot in shots if start <= shot.frame < stop),
+                repairs=repairs,
+            ):
+                options.append(option)
+                # Take the original edge for zero extra points, or route it
+                # through the gap for exactly one extra point.
+                if stop in gaps and option.point is not None and option.point.serves:
+                    options.append(replace(option, stop=index[gaps[stop]]))
+    for stop, gap in gaps.items():
+        reason = "unobserved_point_in_gap"
+        rows[index[gap]].append(
+            PointOption(
+                index[stop],
+                point=LocalPoint(gap, stop, PointOutcome(hold_reason=reason)),
+                latent=True,
+                repairs=1,
+                reason=reason,
             )
         )
-    return tuple(rows)
+    return tuple(
+        tuple(
+            replace(option, start_frame=start, stop_frame=cuts[option.stop])
+            for option in options
+        )
+        for start, options in zip(cuts[:-1], rows, strict=True)
+    )

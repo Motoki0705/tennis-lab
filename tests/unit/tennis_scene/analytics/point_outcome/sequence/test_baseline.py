@@ -7,6 +7,7 @@ from argparse import Namespace
 from dataclasses import replace
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+from runpy import run_path
 from typing import Any
 
 import numpy as np
@@ -23,9 +24,11 @@ from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
 )
 from src.tennis_scene.analytics.point_outcome.sequence.joint import build_graph
 from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
+    evaluate_joint,
     score_candidates,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
+    Arc,
     WeightedPaths,
     reachability,
     weighted_paths,
@@ -39,6 +42,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     Candidate,
     PlayerAttempt,
     PlayerEvidence,
+    _attempt_fields,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.utils.paths import PROJECT_ROOT
@@ -267,6 +271,187 @@ def test_joint_keeps_an_unseen_window_and_continues_without_a_gt_anchor() -> Non
     assert not candidates["confirmed"]
 
 
+def test_joint_holds_equal_values_when_serves_belong_to_different_points() -> None:
+    second = replace(OPENING, source_event_id="second", frame=40)
+    on_center = (0.0, 11.0, 2.0)
+    clip = _clip(0, (OPENING, second), {20: on_center, 40: on_center})
+    match = _match(clip)
+    graph = build_graph(match, PlayerEvidence({}, {}, {}))
+    support = reachability(graph.lattice).connected
+    assert {
+        choice.point.serves[0].frame
+        for arc in (arc for layer in support for arc in layer)
+        if (choice := graph.choices[arc.choice]).start_frame <= 40 < choice.stop_frame
+        and choice.point is not None
+    } == {20, 40}
+    boundary = score_candidates(graph, support, 0, 40)["game_boundary"]
+    assert boundary["candidates"] == {False}
+    assert not boundary["confirmed"]
+    assert boundary["hold"] == "point_correspondence_unresolved"
+
+    references = References(
+        (ReferencePoint(clip.clip_id, "train", 40, game_ended=False),), {}
+    )
+    scored = evaluate_joint(graph, support, support, match, references)
+    fact = scored["groups"]["overall"]["facts"]["game_boundary"]
+    assert (fact["included"], fact["decided"], fact["correct"]) == (1, 0, 0)
+
+
+def test_joint_holds_number_and_replay_with_unobserved_service_lead_in() -> None:
+    clip = _clip(0, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    coverage = clip.track.valid.copy()
+    coverage[:20] = False
+    clip = replace(clip, track=replace(clip.track, event_coverage=coverage))
+    match = _match(clip)
+    [baseline] = infer_baseline(match).clips
+    [point] = baseline.points
+    [serve] = point.serves
+    assert (serve.attempt.serve_number, serve.attempt.replay_index) == (None, None)
+    graph = build_graph(match, PlayerEvidence({}, {}, {}))
+    support = reachability(graph.lattice).connected
+    reference = ReferencePoint(
+        clip.clip_id,
+        "train",
+        20,
+        attempts=(ReferenceAttempt(20, 2, 1, "in", None, 1, "visual"),),
+    )
+    scored = evaluate_joint(
+        graph, support, support, match, References((reference,), {})
+    )
+    group = scored["groups"]["overall"]
+    assert group["serve_detections"]["matched"] == 1
+    for name in ("number", "replay_index"):
+        assert group["serve_attempts"][name]["decided"] == 0
+        assert group["serve_attempts"][name]["wrong"] == 0
+
+
+def test_joint_keeps_the_observed_point_and_allows_one_unobserved_score_after_it() -> (
+    None
+):
+    clip = _clip(0, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    coverage = clip.track.valid.copy()
+    coverage[40:] = False
+    clip = replace(clip, track=replace(clip.track, event_coverage=coverage))
+    graph = build_graph(_match(clip), PlayerEvidence({}, {}, {}))
+    for rules_only in (False, True):
+        visible, gap, end = reachability(graph.lattice, rules_only=rules_only).connected
+        assert not end
+        assert any(
+            arc.stop == 2 and graph.choices[arc.choice].point is not None
+            for arc in visible
+        )
+        incoming = {
+            arc.after
+            for arc in visible
+            if arc.stop == 1
+            and (point := graph.choices[arc.choice].point) is not None
+            and [serve.frame for serve in point.serves] == [20]
+        }
+        assert incoming
+        hidden = [
+            arc
+            for arc in gap
+            if arc.before in incoming
+            and graph.choices[arc.choice].reason == "unobserved_point_in_gap"
+        ]
+        assert hidden
+        assert all(
+            arc.stop == 2 and sum(graph.states[arc.after].match.count.points) == 2
+            for arc in hidden
+        )
+
+
+def test_joint_rejects_service_and_linked_return_as_one_contact() -> None:
+    reply = GeometryEvent(
+        "reply", 44, "shot", "groundstroke_backhand", court_side=-1, status="certain"
+    )
+    clip = _clip(
+        0, (OPENING, BOUNCE, reply), {20: ORIGIN, 32: LEGAL, 44: (-2, -5, 1.0)}
+    )
+    coverage = clip.track.valid.copy()
+    coverage[50:] = False
+    clip = replace(clip, track=replace(clip.track, event_coverage=coverage))
+    match = _match(clip)
+    [baseline] = infer_baseline(match).clips
+    assert baseline.points[0].serves[0].attempt.result == "in"
+    evidence = PlayerEvidence(
+        {},
+        {(clip.clip_id, "serve"): PlayerAttempt({}, return_event="reply")},
+        {},
+    )
+    graph = build_graph(match, evidence)
+    rejected = [
+        arc.cost
+        for arc in graph.lattice.layers[0]
+        if graph.choices[arc.choice].rejected_contacts == {"serve"}
+    ]
+    assert rejected
+    assert all(cost.rejected == 1 for cost in rejected)
+    assert all(cost.log_weight(players=2.0, repairs=0.0) == -1 for cost in rejected)
+
+
+def test_joint_charges_both_ends_of_one_roster_span_once_across_points() -> None:
+    second = replace(OPENING, source_event_id="second", frame=40)
+    on_center = (0.0, 11.0, 2.0)
+    clip = _clip(0, (OPENING, second), {20: on_center, 40: on_center})
+    attempts = {}
+    for serve, confidence in ((OPENING, 0.5), (second, 1.0)):
+        row: dict[str, Any] = {
+            "frame": serve.frame,
+            "return_event_id": None,
+            "observations": {
+                key: {"status": "missing", "reasons": []}
+                for key in (
+                    "server_player",
+                    "server_team",
+                    "serve_end",
+                    "service_court",
+                    "receiver",
+                )
+            },
+            "evidence": {},
+        }
+        for team, end in (("a", -1), ("b", 1)):
+            key = f"{serve.source_event_id}:roster:{end}"
+            row["evidence"][key] = {"method": "s3_stable_roster", "span": [0, 60]}
+            row["observations"][f"team_{team}_end"] = {
+                "status": "resolved",
+                "candidates": [
+                    {"value": end, "confidence": confidence, "evidence": [key]}
+                ],
+            }
+        attempts[(clip.clip_id, serve.source_event_id)] = _attempt_fields(
+            clip.clip_id, row, {"A": 1, "B": -1}
+        )
+    assert {
+        candidate.roster_span
+        for attempt in attempts.values()
+        for candidate in attempt.fields.values()
+    } == {(clip.clip_id, 0, 60)}
+    graph = build_graph(_match(clip), PlayerEvidence({}, attempts, {}))
+    first, second_layer, _ = graph.lattice.layers
+
+    def awarded(arc: Arc) -> bool:
+        option = graph.choices[arc.choice]
+        return option.point is not None and not option.double_fault
+
+    merged = [arc for arc in first if arc.stop == 2 and awarded(arc)]
+    split = [
+        (left, right)
+        for left in first
+        if left.stop == 1 and awarded(left)
+        for right in second_layer
+        if right.before == left.after and awarded(right)
+    ]
+    assert merged and split
+    assert all((arc.cost.rejected, arc.cost.players) == (1, 1.0) for arc in merged)
+    assert all(
+        (left.cost.rejected, left.cost.players, right.cost.rejected, right.cost.players)
+        == (1, 0.5, 0, 0.5)
+        for left, right in split
+    )
+
+
 def test_joint_reference_changes_only_scoring_and_development_omits_test(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -279,6 +464,9 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     assert spec is not None and spec.loader is not None
     comparison = module_from_spec(spec)
     spec.loader.exec_module(comparison)
+    stable_report = run_path(str(source.with_name("compare_reproduction.py")))[
+        "stable_report"
+    ]
 
     second_bounce = replace(BOUNCE, source_event_id="second_bounce", frame=44)
     train = _clip(
@@ -336,6 +524,10 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     def read_references(dataset: Path, *args: Any, **kwargs: Any) -> References:
         assert dataset == root
         score = json.loads(scores.read_text())
+        test_score = score.pop("test_score")
+        test_attempts = test_score.pop("attempts")
+        test_a, test_b = test_score.pop("points")
+        test_after = ScoreCount(points=(test_a, test_b))
         count = ScoreCount(points=(score.pop("points_a"), score.pop("points_b")))
         attempt = ReferenceAttempt(20, 1, 0, serves.read_text(), None, 1, "visual")
         return References(
@@ -350,9 +542,22 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
                     **json.loads(terminal.read_text()),
                 ),
                 ReferencePoint(val.clip_id, "val", 20),
-                ReferencePoint(test.clip_id, "test", 20),
+                ReferencePoint(
+                    test.clip_id,
+                    "test",
+                    20,
+                    after=test_after,
+                    attempts=(attempt,) * test_attempts,
+                    **test_score,
+                ),
             ),
-            {},
+            {
+                "ledger_points": 3,
+                "game_boundaries": int(score["game_ended"])
+                + int(test_score["game_ended"]),
+                "known_causes": 1 + int(test_score["terminal_cause"] is not None),
+                "serve_attempts": 1 + test_attempts,
+            },
         )
 
     monkeypatch.setattr(comparison, "weighted_paths", finish_inference)
@@ -366,7 +571,13 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     )
 
     def run(
-        side: int, winner: str, frame: int, cause: str, service: str
+        side: int,
+        winner: str,
+        frame: int,
+        cause: str,
+        service: str,
+        *,
+        change_test: bool = False,
     ) -> dict[str, Any]:
         nonlocal inference_finished
         inference_finished = False
@@ -379,6 +590,15 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
                     "game_ended": side == -1,
                     "points_a": int(side == 1),
                     "points_b": int(side == -1),
+                    "test_score": {
+                        "winner": "B" if change_test else "A",
+                        "winner_side": -1 if change_test else 1,
+                        "game_ended": change_test,
+                        "terminal_cause": "double_fault" if change_test else None,
+                        "terminal_frame": 51 if change_test else None,
+                        "attempts": 2 if change_test else 0,
+                        "points": [0, 1] if change_test else [1, 0],
+                    },
                 }
             )
         )
@@ -389,16 +609,17 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
         with monkeypatch.context() as guarded:
             guarded.setattr(io, "open", guard)
             guarded.setattr(builtins, "open", guard)
-            result: dict[str, Any] = comparison.run(
-                options, comparison.ConditionBudget()
-            )
+            budget = comparison.ConditionBudget()
+            result: dict[str, Any] = comparison.run(options, budget)
+            result["execution"] = budget.receipt()
         assert opened == guarded_paths
         return result
 
     original = run(1, "A", 44, "unreturned", "in")
     changed = run(-1, "B", 56, "double_fault", "fault")
-    original_prediction, changed_prediction = predictions
-    assert original_prediction == changed_prediction
+    changed_test = run(1, "A", 44, "unreturned", "in", change_test=True)
+    assert predictions[0] == predictions[1] == predictions[2]
+    assert stable_report(original) == stable_report(changed_test)
     first, altered = original["connected_dp"], changed["connected_dp"]
     for name in ("score_after", "winner_side", "terminal_cause", "game_boundary"):
         assert first["groups"]["train"]["facts"][name]["correct"] == 1

@@ -13,11 +13,14 @@ from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInp
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.tennis_scoring import CourtEnd
 
+RosterSpan = tuple[str, int, int]
+
 
 @dataclass(frozen=True, slots=True)
 class Candidate:
     value: str | int
     confidence: float
+    roster_span: RosterSpan | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,7 +62,7 @@ def load_player_evidence(
 
 
 def _attempt_fields(
-    row: dict[str, Any], pair_ends: dict[str, CourtEnd]
+    clip_id: str, row: dict[str, Any], pair_ends: dict[str, CourtEnd]
 ) -> PlayerAttempt:
     fields = {}
     holds = set()
@@ -85,13 +88,25 @@ def _attempt_fields(
             raise ValueError(f"Invalid player observation value for {key}")
         if not isfinite(confidence) or not 0 <= confidence <= 1:
             raise ValueError(f"Invalid player observation confidence for {key}")
+        roster_span = None
         if key == "server_team":
             if not isinstance(value, str) or value not in pair_ends:
                 raise ValueError("Invalid serving pair label")
             key, value = "server_pair", pair_ends[value]
         elif key in ("team_a_end", "team_b_end"):
+            [ref] = estimate["evidence"]
+            roster = row["evidence"][ref]
+            start, stop = roster["span"]
+            if (
+                roster["method"] != "s3_stable_roster"
+                or type(start) is not int
+                or type(stop) is not int
+                or not 0 <= start <= row["frame"] < stop
+            ):
+                raise ValueError(f"{clip_id}: invalid S3 provenance for {key}")
+            roster_span = (clip_id, start, stop)
             key = f"pair_end_{pair_ends[key[5].upper()]}"
-        fields[key] = Candidate(value, float(confidence))
+        fields[key] = Candidate(value, float(confidence), roster_span)
     return PlayerAttempt(fields, tuple(sorted(holds)), row["return_event_id"])
 
 
@@ -171,6 +186,6 @@ def project_player_evidence(
                 )
             ):
                 raise ValueError(f"{key}: player observation has no matching contact")
-            attempts[key] = _attempt_fields(attempt, pair_ends)
+            attempts[key] = _attempt_fields(clip.clip_id, attempt, pair_ends)
         flags[clip.clip_id] = tuple(row["point_flags"])
     return PlayerEvidence(slots, attempts, flags)

@@ -12,9 +12,11 @@ class EvidenceCost:
     local: float = 0.0
     players: float = 0.0
     repairs: int = 0
+    shared: tuple[tuple[float, float], ...] = ()
 
     def log_weight(self, players: float, repairs: float) -> float:
-        return -(self.local + players * self.players + repairs * self.repairs)
+        shared = sum(max(local, players * vote) for local, vote in self.shared)
+        return -(self.local + players * self.players + repairs * self.repairs + shared)
 
 
 @dataclass(frozen=True, slots=True)

@@ -91,9 +91,11 @@ def _facts(group: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
     return rows
 
 
-def summarize(development: Path, final: Path, output: Path) -> None:
+def summarize(
+    development: Path, final: Path, output: Path, selection_file: Path
+) -> None:
     dev, dev_digest = _read(development)
-    selection = json.loads(Path(__file__).with_name("selection.json").read_text())
+    selection = json.loads(selection_file.read_text())
     if (
         dev["scope"] != "development"
         or dev["source_head"] != selection["development_head"]
@@ -235,8 +237,13 @@ def main() -> None:
     parser.add_argument("development", type=Path)
     parser.add_argument("final", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument(
+        "--selection",
+        type=Path,
+        default=Path(__file__).with_name("selection-after-review.json"),
+    )
     args = parser.parse_args()
-    summarize(args.development, args.final, args.output)
+    summarize(args.development, args.final, args.output, args.selection)
 
 
 if __name__ == "__main__":
