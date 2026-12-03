@@ -1,0 +1,1 @@
+E008 and disabled E013 agree on the SHA-256 of all 11 NPZ files.

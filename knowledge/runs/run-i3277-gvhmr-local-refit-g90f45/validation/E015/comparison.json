@@ -1,0 +1,35 @@
+{
+  "report_differences_except_bundle_directories": [],
+  "bundle_directories": {
+    "baseline": {
+      "e015": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-issue-3308-e015/e015/validation.D08gk3/baseline",
+      "e014": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-issue-3308-e002/e002/validation.nZiPJn/baseline"
+    },
+    "reference": {
+      "e015": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-issue-3308-e015/e015/validation.D08gk3/reference",
+      "e014": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-issue-3308-e002/e002/validation.nZiPJn/reference"
+    },
+    "candidate": {
+      "e015": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-issue-3308-e015/e015/validation.D08gk3/candidate",
+      "e014": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-issue-3308-e014/e014/validation.replay.NzmafE/G90F45/candidate"
+    }
+  },
+  "e015_report_sha256": "2d55b2a12cab15cf8666dc87f005658669438e6e033fedb001d3c63016912c84",
+  "e014_report_sha256": "11fd641a5647db85ddbb914f256ded9f016b929c97074b560d229f5eb0eee196",
+  "e014_refit_frames_sha256": "b16550e457538197deb0d84403fdd160069ccc899bb13f0f28a69fd78a593874",
+  "e015_changed_rows_sha256": "79e2591f21f59720082bcf5710fca5caddb408f89d8c21ec467be86ae1932d19",
+  "npz_exact_matches": {
+    "candidate_vs_e014": 11,
+    "control_vs_e008": 11,
+    "baseline_vs_e002": 11,
+    "reference_vs_e002": 11,
+    "diagnostic_replay_vs_candidate": 11
+  },
+  "input_pin_differences": [],
+  "changed_rows_vs_e014": {
+    "e015": 65,
+    "e014": 65,
+    "only_e015": [],
+    "only_e014": []
+  }
+}

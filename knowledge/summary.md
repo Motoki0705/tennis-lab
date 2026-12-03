@@ -1,6 +1,6 @@
 # Tennis Lab Knowledge Summary
 
-更新日: 2026-11-29
+更新日: 2026-12-03
 
 研究トピックごとの**現在の判断**（採用中の構成とその根拠、未解決の課題、次の実験）をまとめた入口です。数値・条件・考察の正本は各[ノード](nodes/)、再現手順は[runs](runs/)にあります。2026-11-05までの日付順の記録は、[凍結アーカイブ](history/summary-2026-11-05.md)に原文のまま残しています。
 
@@ -16,7 +16,7 @@
 
 - **clip長の上限**　全長gridは2048点までで、超過時は停止します。1055点で上限4096との一致をCPUで確認しました。 [比較範囲と下流条件](nodes/tennis_scene/000047-run-frame-sampling-limit-20261117.md)
 - **明示profileのボール部品**　X3D/CSN＋DPT T32の接続を受入れ、既定はi935です。4camでcourt推定が停止するため、3D比較には条件があります。 [許容差と採否](nodes/tennis_scene/000043-run-scene-x3d-dpt-20261116.md)
-- **動作確認**: 公開3カメラサンプル（Meiji clip_000）で、既定設定がSceneResult v2の保存まで完走しました（[標準pipeline](nodes/tennis_scene/000028-run-multiview-sample-standard-pipeline-20261021.md)、[クリーン導入](nodes/tennis_scene/000030-run-clean-standard-install-20261021.md)）。1clipの動作確認であり、独立した3D精度や全frameの目視合格は示していません。
+- **動作確認**　公開3カメラのMeiji clip_000で、既定設定がSceneResult v2の保存まで完走。独立した3D精度・全frameの目視品質は未確認。 [標準pipeline](nodes/tennis_scene/000028-run-multiview-sample-standard-pipeline-20261021.md) · [クリーン導入](nodes/tennis_scene/000030-run-clean-standard-install-20261021.md)
 - **ボール3Dの平滑化**: 三角測量の後、局所運動のconsensusで外れ値を除き、頑健な2次LOESSをかけます（既定で有効）。[導入時の比較](nodes/tennis_scene/000031-run-scene-ball-loess-20261026.md)では3D有効frameが821→859/1010に増え、隣接移動量のp95も下がりました。一方、元の2D観測への再投影中央値は3.554→4.810 pxに増えました。滑らかさと観測追従の交換関係であり、3D精度の向上とは扱いません。
 - **ボール3Dの評価基盤**（2026-11-03）: clip_000の人間参照を使い、[固定入力のCPU replay比較](nodes/tennis_scene/000032-run-ball3d-evaluation-foundation-20261103.md)を作りました。[レビュー修正後](nodes/tennis_scene/000033-run-ball3d-foundation-review-20261103.md)、全方式に共通の768点でのLOVO中央値/p90は、既定が8.97/25.40 px、LOESSなしが9.70/28.02 pxです。共通点は全対象の52.53%に限られ、可用性を条件とする比較です。[誤差分解](nodes/tennis_scene/000034-run-ball3d-error-decomposition-20261103.md)では、top-8候補にargmax失敗の約半数を回収できる候補がある一方、既存の採用maskを保つ3D候補oracleの改善は小さく、校正誤差と同期ずれも分離できていません。
 - **3Dイベントと採点**　明治V6の全試合DPはレビュー修正後も得点後の正解包含を11/69から69/69へ改善。valの勝者エンド新規確定は1件で、事前基準の2件に届かず見送り。人間の例外採用は初回の評価に基づく。 [比較](nodes/tennis_scene/000183-run-i3353-match-sequence.md) · [ベースライン](nodes/tennis_scene/000182-run-meiji-v6-annotated-sequence.md)
@@ -26,12 +26,12 @@
 
 - **動画一括推論の現行本番構成**: [player証拠と特徴分離のCPU統合](nodes/tennis_scene/000072-run-i1752-player-main-cpu-20261119.md)で、共有コートload・clip単位のplayer side判定・ball両機能off・ダブルス2・DINO/ViTPose fp16を明示します。ballありのbenchmarkも共通設定で選択可能です。保存済み3clipの単独/共有判定は#2270と完全一致しました。全69clipのplayer証拠の採否、新構成のGPU再測定と本番実行は未確認です。
 - **固定3クリップの動画一括推論**　同一HEAD・ボール無効で逐次PyTorch FP16は2,186秒、モデル共有は1,686秒、横断バッチ追加は1,707秒、TensorRT FP16は1,319秒でした。主要5モデルと身体モデルのロードは共有で18→6回。TensorRTは横断バッチPyTorch比でPeak VRAM 4.49→1.76 GiB、Peak RSS 8.16→3.77 GiB。全条件で3件と12選手IDが揃い、TensorRTのC1比3D関節差はP95 9.06 mm、最大0.698 m、SMPL有効フレームは1減りました。固定順で各1回の結果です。 [同一入力の統制比較](nodes/tennis_scene/000107-run-i2696-exec-system-ablation.md)
-- **動画一括推論の過去GPU証拠**: C4の[共有court_side・明示fp16・ダブルス2](nodes/tennis_scene/000064-run-i1752-shared-fp16-20261118.md)で000/037/027の全114nodeが1計画で完了し、GVHMR配置・scene公開まで通りました。各side2 identity、C3管理7resourceは各1load/unload。CPU AFLinkの都度loadは別に記録しています。[同じfp16での単一027比較](nodes/tennis_scene/000065-run-i1752-shared-fp16-reference-20261118.md)は最終scene29配列・metadata・全離散値がexactですが、Ball補助evidence9配列が従来許容を超え、全component一致は未達です。原因と採否は親レビューに残します。69clipは未実行で、25.27〜25.88時間はballありの短い3clipからの条件付き投影で、現行player-only本番の時間ではありません。C1同期・初回compile等を含み、共有side・精度・profilerの差を単独の高速化率にはしません。
+- **一括推論の過去GPU証拠**　C4（共有court_side・明示fp16・ダブルス2）は000/037/027の114nodeを1計画で完了し、GVHMR配置・scene公開まで到達。各side2 ID、C3管理7資源は各1load/unload、CPU AFLinkは都度load。単一027の同じfp16比較は最終scene29配列・metadata・離散値が一致、Ball補助9配列は許容差外。原因・採否は親レビューへ。69clipは未実行。25.27〜25.88時間はballあり3clipの条件付き投影（C1同期・初回compile込み）で、個々の速度寄与は未分離。 [C4実測](nodes/tennis_scene/000064-run-i1752-shared-fp16-20261118.md) · [027比較](nodes/tennis_scene/000065-run-i1752-shared-fp16-reference-20261118.md)
 
 - **TensorRTの人物モデル単体比較**　ViTPose-HはFP16が許容差内で中央値54.423→8.468 ms。INT8・FP8には最大5 pxの基準を超える関節があり、E2E候補はFP16です。HMR2はFP8も単体精度の基準を満たし、中央値5.399 msでした。CLIP-ReIDの新INT8・FP8は、同じ2クリップから設定選定用12 cropを除いた224件で、cosine P05が0.999602／0.995416、FP32とのID一致が両方224/224でした。下流の時系列・人物対応と速度はE2Eで確認します。[固定入力の全条件比較](nodes/tennis_scene/000077-run-i2303-vit-tensorrt.md)
 - **Meiji 4camのTRTとCPU律速**　選手のみ69本中55本を12時間10分58秒で生成。停止14本は人物対応・コート向き。固定7本のCPU実測・GPU概算では、4ワーカーと先読み・非同期転送で標準＋多視点の模擬が6,204→2,950秒。方式の採否と実機E2Eは後続。 [全件評価](nodes/tennis_scene/000083-run-i2363-trt-player-video.md) · [停止の診断](nodes/tennis_scene/000101-run-meiji-stopped-clip-observations.md) · [CPU実測と優先順位](nodes/tennis_scene/000178-run-i3228-scene-timing.md)
 - **人物モデルの共通速度基準**　固定6 clipで現行DINO、ViTPose-Hのflipあり・なし、HMR2特徴＋GVHMRのPT16・TRT16を再計測し、全22条件で計時が完了しました。parityは未判定です。検出・姿勢の比較図には疑似GTによる精度と実測速度を使います。PT32の暫定速度と初回parityは初回記録を参照してください。 [再計測の基準値](nodes/tennis_scene/000086-run-person-model-speed-low-precision.md) · [初回記録](nodes/tennis_scene/000085-run-person-model-speed-baseline.md)
-- **身体復元**　標準はGVHMR。FastHMRは `recipe=fasthmr` で選択でき、速度優位は未確認。 [速度比較](nodes/tennis_scene/000095-run-fasthmr-camerahmr-pt16-speed.md)
+- **身体復元・配置**　標準はGVHMR。FastHMRは `recipe=fasthmr` で選択でき、速度優位は未確認。身体配置はG90F45を標準GVHMR経路に取り込み（#3404）。v6 testは消失57→24区間、向きの主指標は非劣性。 [速度比較](nodes/tennis_scene/000095-run-fasthmr-camerahmr-pt16-speed.md) · [採用根拠](nodes/tennis_scene/000190-run-i3277-gvhmr-local-refit-g90f45.md)
 - **2D姿勢の置換候補**　固定疑似BBoxではRTMPose-X TRT16が、ViTPose-H flipありTRT16に対しbatch 1のwall P50を28.7%、P95を10.1%、NVMLピークを60.2%削減し、平均OKSは0.95ポイント低下しました。実DINO BBoxと3D再構成で下流品質を確認する優先候補です。採用にはconfidenceの較正と重み・engineの利用条件の確認が残ります。 [固定疑似GTと実測の比較](nodes/tennis_scene/000091-run-meiji-topdown-pose-comparison.md)
 - **明示選択の人物検出・2D姿勢checkpoint**　PR #2681（#2492）で `src/tennis_scene/configs/pipeline.yaml` に追加された `people_models.rfdetr_checkpoint`（`rfdetr-l`）と `people_models.rtmpose_checkpoint`（`rtmpose-x`）を [deployments.yaml](registry/deployments.yaml) へ登録しました。いずれも明示指定時のみ利用する公開重みであり、既定の `dino`・`vitpose-h` は変更していません。 [RF-DETR-L比較](nodes/player_detection/000009-run-meiji-rfdetr-large-accuracy.md) · [2D姿勢比較](nodes/tennis_scene/000091-run-meiji-topdown-pose-comparison.md)
 - **クリップ間ID連結**（#2746）　69件独立GTで`E7_swap_margin`はtest F1 1.000（`E4_swap` 0.970、KPR 2D 0.970・FMR 0）、`beta`寄与0、短gap未検証。 [結果](nodes/tennis_scene/000109-run-i2746-cross-clip-player-id-ablation.md)
