@@ -1,0 +1,423 @@
+"""Persist one pinned annotated match and its sequence projection atomically."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import asdict
+from typing import Any
+
+from sqlalchemy import Connection, Engine, insert, select, update
+
+from src.tennis_scene.analytics.db.models import SCHEMA_VERSION, Base
+from src.tennis_scene.analytics.ingest.store import (
+    _insert,
+    annotation_clip_fields,
+    annotation_clip_metadata,
+    ensure_ingest_run,
+    store_annotation_events,
+)
+from src.tennis_scene.analytics.ingest.v4_reader import V4Clip
+from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, MATCH_SEQUENCE_SOURCE
+from src.tennis_scene.analytics.point_outcome.inputs import digest_json
+from src.tennis_scene.analytics.point_outcome.sequence.meiji import MeijiObservations
+from src.tennis_scene.analytics.point_outcome.sequence.projection import (
+    ESTIMATOR,
+    PLAYER_PINS,
+    RESULT_VERSION,
+    SequenceProjection,
+)
+from src.tennis_scene.analytics.statistics_attribution import group_rows
+
+_TABLES = Base.metadata.tables
+Row = dict[str, Any]
+
+
+def point_columns(projection: Mapping[str, Any]) -> Row:
+    facts = projection["facts"]
+    before = facts["score_before"]["confirmed"]
+    after = facts["score_after"]["confirmed"]
+    cause = facts["terminal_cause"]["confirmed"]
+    return {
+        "point_key": projection["projection_key"],
+        "match_point_key": f"{projection['clip_id']}:{projection['projection_key']}",
+        "start_frame": projection["anchor_frame"],
+        "end_frame": facts["point_end"]["confirmed"],
+        "score_status": "auto"
+        if before is not None and after is not None
+        else "unknown",
+        "score_source": MATCH_SEQUENCE_SOURCE,
+        "score_before_json": before,
+        "score_after_json": after,
+        "server_team": facts["server_team"]["confirmed"],
+        "winner_team": facts["winner_team"]["confirmed"],
+        "terminal_cause": cause or "unknown",
+        "terminal_cause_source": MATCH_SEQUENCE_SOURCE
+        if cause is not None
+        else "unknown",
+    }
+
+
+def attempt_columns(attempt: Mapping[str, Any]) -> Row:
+    facts = attempt["facts"]
+    result = facts["result"]["confirmed"]
+    return {
+        "serve_number": facts["number"]["confirmed"],
+        "replay_index": facts["replay_index"]["confirmed"],
+        "result": result or "unknown",
+        "fault_cause": facts["fault_cause"]["confirmed"] if result == "fault" else None,
+        "source_kind": MATCH_SEQUENCE_SOURCE,
+    }
+
+
+def _store_clip(
+    connection: Connection,
+    owner: int,
+    match_id: int,
+    sequence_id: int,
+    clip: V4Clip,
+    projections: list[Row],
+    options: list[Row],
+    transitions: list[Row],
+    *,
+    scene_schema: int,
+    manifest: str,
+) -> None:
+    common = {"owner_team_id": owner, "match_context_id": match_id}
+    clip_id = _insert(
+        connection,
+        _TABLES["clips"],
+        {
+            **common,
+            **annotation_clip_fields(clip, scene_schema),
+            "metadata_json": {
+                **annotation_clip_metadata(clip),
+                "input_mode": ANNOTATED_SEQUENCE,
+            },
+        },
+    )
+    scope = {**common, "clip_id": clip_id, "sequence_run_id": sequence_id}
+    clip_scope = {"owner_team_id": owner, "clip_id": clip_id}
+    point_scope = {**common, "clip_id": clip_id}
+    points, members = {}, {}
+    for row in projections:
+        if not row["evidence"]["same_point"]:
+            continue
+        stored_point_id = _insert(
+            connection, _TABLES["points"], {**point_scope, **point_columns(row)}
+        )
+        points[row["projection_key"]] = stored_point_id
+        for key in row["evidence"]["member_source_event_ids"]:
+            if key in members:
+                raise ValueError(
+                    f"{clip.clip_id}/{key}: contact has multiple sequence points"
+                )
+            members[key] = stored_point_id
+    events = store_annotation_events(
+        connection,
+        owner,
+        clip_id,
+        clip,
+        members.keys(),
+        members,
+        manifest_sha256=manifest,
+        scene_schema_version=scene_schema,
+    )
+    serve_rows = []
+    for row in projections:
+        point_id = points.get(row["projection_key"])
+        anchor = row["anchor_source_event_id"]
+        _insert(
+            connection,
+            _TABLES["match_sequence_points"],
+            {
+                **scope,
+                "point_id": point_id,
+                "anchor_event_id": events[anchor] if anchor is not None else None,
+                **{
+                    key: value
+                    for key, value in row.items()
+                    if key not in ("clip_id", "anchor_source_event_id")
+                },
+            },
+        )
+        if point_id is None:
+            continue
+        facts = row["facts"]
+        deciding = facts["deciding_contact_event_id"]["confirmed"]
+        terminal = facts["terminal_event_id"]["confirmed"]
+        point_table = _TABLES["points"]
+        connection.execute(
+            update(point_table)
+            .where(point_table.c.id == point_id)
+            .values(
+                evidence_json={
+                    "point_outcome_hold_reason": facts["terminal_cause"]["hold_reason"],
+                    "deciding_contact_ball_event_id": events[deciding]
+                    if deciding is not None
+                    else None,
+                    "terminal_ball_event_id": events[terminal]
+                    if terminal is not None
+                    else None,
+                },
+            )
+        )
+        bound = sorted(
+            (
+                (key, attempt)
+                for key, attempt in row["attempts"].items()
+                if attempt["same_point"] and members.get(key) == point_id
+            ),
+            key=lambda item: (item[1]["frame"], item[0]),
+        )
+        for index, (key, attempt) in enumerate(bound):
+            serve_rows.append(
+                {
+                    **clip_scope,
+                    "point_id": point_id,
+                    "ball_event_id": events[key],
+                    "attempt_index": index,
+                    **attempt_columns(attempt),
+                    "evidence_json": {
+                        "source_event_id": key,
+                        "evidence_ball_event_ids": [
+                            events[item] for item in attempt["source_event_ids"]
+                        ],
+                        "sequence_hold_reasons": attempt["hold_reasons"],
+                    },
+                }
+            )
+    if serve_rows:
+        connection.execute(insert(_TABLES["serve_attempts"]), serve_rows)
+    option_ids = {}
+    if options:
+        table = _TABLES["match_sequence_options"]
+        option_ids = dict(
+            connection.execute(
+                insert(table).returning(table.c.option_index, table.c.id),
+                [{**row, **scope} for row in options],
+            )
+            .tuples()
+            .all()
+        )
+    if transitions:
+        connection.execute(
+            insert(_TABLES["match_sequence_transitions"]),
+            [
+                {
+                    **{
+                        key: value
+                        for key, value in row.items()
+                        if key != "option_index"
+                    },
+                    **scope,
+                    "option_id": option_ids[row["option_index"]],
+                }
+                for row in transitions
+            ],
+        )
+
+
+def _stored_projection(connection: Connection, run: Mapping[str, Any]) -> str:
+    clips, events, options, points, transitions = (
+        _TABLES[name]
+        for name in (
+            "clips",
+            "ball_events",
+            "match_sequence_options",
+            "match_sequence_points",
+            "match_sequence_transitions",
+        )
+    )
+    groups = {}
+    fields = {
+        points: ("projection_key", "anchor_frame", "facts", "attempts", "evidence"),
+        options: ("option_index", "start_frame", "stop_frame", "status", "evidence"),
+        transitions: (
+            "start_layer",
+            "stop_layer",
+            "before_state",
+            "after_state",
+            "before",
+            "after",
+            "facts",
+            "evidence",
+        ),
+    }
+    for table, columns in fields.items():
+        query = select(clips.c.clip_id, *(table.c[name] for name in columns)).join(
+            clips,
+            clips.c.id == table.c.clip_id,
+        )
+        if table is points:
+            query = query.add_columns(
+                events.c.source_event_id.label("anchor_source_event_id")
+            ).outerjoin(
+                events,
+                events.c.id == table.c.anchor_event_id,
+            )
+        if table is transitions:
+            query = query.add_columns(options.c.option_index).join(
+                options, options.c.id == table.c.option_id
+            )
+        groups[table.name.removeprefix("match_sequence_")] = [
+            dict(row)
+            for row in connection.execute(
+                query.where(table.c.sequence_run_id == run["id"]).order_by(table.c.id),
+            ).mappings()
+        ]
+    digest: str = digest_json(
+        {
+            **groups,
+            "rejected_groups": run["rejected_groups"],
+            "layer_count": run["layer_count"],
+        }
+    )
+    return digest
+
+
+def persist_annotated_sequence(
+    engine: Engine,
+    owner_team_id: int,
+    observed: MeijiObservations,
+    result: SequenceProjection,
+    *,
+    identity_condition: str,
+    source_head: str,
+) -> Row:
+    release = observed.release
+    setup = observed.match.setup
+    settings = {
+        "events": observed.match.condition,
+        "boundaries": observed.match.boundaries,
+        "opening": "unknown",
+        "initial": [asdict(item) for item in setup.initial],
+        "identity": identity_condition,
+        "discipline": setup.discipline,
+        "rules": {
+            "type": setup.rules.sport,
+            "version": setup.rules.profile.version,
+            "match_games": 2 * setup.rules.games_to_win - 1,
+        },
+        "player_weight": 0.5,
+        "repair_weight": 2.0,
+    }
+    pins = {**observed.pins, "c16": PLAYER_PINS[identity_condition]}
+    # JSONB decodes arrays as lists, including the immutable score vectors.
+    from json import dumps, loads
+
+    settings = loads(dumps(settings))
+    input_sha = digest_json(
+        {"version": RESULT_VERSION, "settings": settings, "pins": pins}
+    )
+    result_sha = digest_json(asdict(result))
+    summary = {
+        "input_mode": ANNOTATED_SEQUENCE,
+        "event_source": "annotation",
+        "oracle_clip_boundaries": False,
+        "identity_condition": identity_condition,
+        "identity_links_sha256": pins["player_identity_links_sha256"],
+        "result_version": RESULT_VERSION,
+        "input_sha256": input_sha,
+    }
+    identity = {
+        "owner_team_id": owner_team_id,
+        "dataset_id": release.dataset_id,
+        "video_id": release.video_id,
+        "v4_manifest_sha256": release.manifest_sha256,
+        "projects_json_sha256": None,
+        "manual_supplement_sha256": None,
+        "derived_inputs_sha256": input_sha,
+        "schema_version": SCHEMA_VERSION,
+        "definition_version": RESULT_VERSION,
+    }
+    matches, runs = _TABLES["match_contexts"], _TABLES["match_sequence_runs"]
+    points = group_rows(result.points, "clip_id")
+    options = group_rows(result.options, "clip_id")
+    transitions = group_rows(result.transitions, "clip_id")
+    clips = {clip.clip_id: clip for clip in release.clips}
+    if (
+        set(clips) != points.keys()
+        or set(clips) != options.keys()
+        or set(clips) != transitions.keys()
+    ):
+        raise ValueError("Annotated sequence output must cover every pinned clip")
+    with engine.begin() as connection:
+        ingest_id, created = ensure_ingest_run(connection, identity, summary)
+        if created:
+            match_id = _insert(
+                connection,
+                matches,
+                {
+                    "owner_team_id": owner_team_id,
+                    "ingest_run_id": ingest_id,
+                    "dataset_id": release.dataset_id,
+                    "video_id": release.video_id,
+                    "match_key": release.video_id,
+                    "sport_type": setup.rules.sport,
+                    "rules_json": settings["rules"],
+                    "time_conversion_json": {
+                        "convention": "local_time = global_time + offset_sec"
+                    },
+                },
+            )
+            sequence_id = _insert(
+                connection,
+                runs,
+                {
+                    "owner_team_id": owner_team_id,
+                    "match_context_id": match_id,
+                    "result_version": RESULT_VERSION,
+                    "estimator": ESTIMATOR,
+                    "rule_version": setup.rules.profile.version,
+                    "source_head": source_head,
+                    "input_sha256": input_sha,
+                    "result_sha256": result_sha,
+                    "settings": settings,
+                    "input_pins": pins,
+                    "rejected_groups": result.rejected_groups,
+                    "layer_count": result.layer_count,
+                },
+            )
+            for clip_id in points:
+                _store_clip(
+                    connection,
+                    owner_team_id,
+                    match_id,
+                    sequence_id,
+                    clips[clip_id],
+                    points[clip_id],
+                    options[clip_id],
+                    transitions[clip_id],
+                    scene_schema=release.scene_schema_version,
+                    manifest=release.manifest_sha256,
+                )
+        else:
+            stored = (
+                connection.execute(
+                    select(runs)
+                    .join(matches, matches.c.id == runs.c.match_context_id)
+                    .where(
+                        matches.c.ingest_run_id == ingest_id,
+                        runs.c.owner_team_id == owner_team_id,
+                    ),
+                )
+                .mappings()
+                .one()
+            )
+            match_id, sequence_id = stored["match_context_id"], stored["id"]
+            if (
+                stored["input_sha256"] != input_sha
+                or stored["settings"] != settings
+                or stored["input_pins"] != pins
+                or stored["result_sha256"] != result_sha
+                or _stored_projection(connection, stored) != result_sha
+            ):
+                raise ValueError(
+                    "Stored annotated sequence differs from the fixed projection"
+                )
+    return {
+        "ingest_run_id": ingest_id,
+        "match_context_id": match_id,
+        "sequence_run_id": sequence_id,
+        "result_sha256": result_sha,
+    }

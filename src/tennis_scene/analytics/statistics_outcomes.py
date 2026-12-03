@@ -9,6 +9,7 @@ from typing import Any
 from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
 from src.tennis_scene.analytics.metrics import (
+    MATCH_SEQUENCE_SOURCE,
     POINT_RULE_SOURCE,
     ErrorAssessment,
     TerminalCause,
@@ -548,7 +549,7 @@ def _cause_route(
         )
     if source == OUTCOME_GT_CAUSE_SOURCE:
         return ConfirmationRoute.GT_TERMINAL
-    if source == POINT_RULE_SOURCE:
+    if source in (POINT_RULE_SOURCE, MATCH_SEQUENCE_SOURCE):
         return ConfirmationRoute.RULE_TERMINAL
     raise ValueError(f"Unknown confirmed terminal source {source!r}")
 
@@ -629,11 +630,12 @@ def bind_point(
     outcome_gt: PointOutcomeGt | None = None,
     *,
     confirmed_outcome: bool = False,
+    sequence: Row | None = None,
 ) -> PointFacts:
     confirmed = confirmed_outcome or point["score_status"] == "confirmed"
     # A state-machine point carries its own winner, cause and attempts.
     # Error assessment still requires a review.
-    adjudicated = confirmed or point["outcome_prediction_id"] is not None
+    adjudicated = confirmed or point["outcome_prediction_id"] is not None or sequence is not None
     winner: Side | None = point["winner_team"] if adjudicated else None
     server: Side | None = point["server_team"] if adjudicated else None
     cause = (
@@ -653,7 +655,8 @@ def bind_point(
         clip, events, attempts_by_event if adjudicated else {}, reader
     )
     pair_teams, pair_ids = reader.point_pairs(
-        point, [shot.event["frame"] for shot in shots if shot.excluded is None]
+        point, [shot.event["frame"] for shot in shots if shot.excluded is None],
+        include_unlabelled=sequence is not None,
     )
     usable_attempts = [
         attempt for attempt in attempts if serve_context_hold(attempt) is None
@@ -694,6 +697,9 @@ def bind_point(
     cause, cause_source, cause_unknown_reason = _gt_cause(
         cause, cause_source, outcome_gt if confirmed else None, diagnostics
     )
+    sequence_facts = sequence["facts"] if sequence is not None else None
+    if sequence_facts is not None and cause is None:
+        cause_unknown_reason = sequence_facts["terminal_cause"]["hold_reason"]
     if reviewed_df and cause != "double_fault":
         if cause is not None:
             diagnostics.append(
@@ -711,9 +717,7 @@ def bind_point(
     df: bool | None = None
     if (
         cause == "double_fault"
-        and winner is not None
-        and server is not None
-        and winner != server
+        and (sequence_facts is not None or (winner is not None and server is not None and winner != server))
         and not legal_attempts
     ):
         df = True
@@ -730,17 +734,28 @@ def bind_point(
             # evidence route so the rate policy can exclude dependent calls.
             double_fault_route = serve_outcome_route(legal)
 
-    terminal_id, end, terminal_reason = _terminal_contact(
-        point,
-        clip,
-        shots,
-        events,
-        cause,
-        server,
-        winner,
-        legal_shot,
-        outcome_gt if cause_source == OUTCOME_GT_CAUSE_SOURCE else None,
-    )
+    if sequence_facts is None:
+        terminal_id, end, terminal_reason = _terminal_contact(
+            point, clip, shots, events, cause, server, winner, legal_shot,
+            outcome_gt if cause_source == OUTCOME_GT_CAUSE_SOURCE else None,
+        )
+        point_server, point_winner = server, winner
+    else:
+        end = point["end_frame"]
+        deciding = point["evidence_json"].get("deciding_contact_ball_event_id")
+        terminal = next(
+            (shot for shot in shots if shot.id == deciding and shot.excluded is None and shot.context_hold is None),
+            None,
+        )
+        terminal_id = (
+            terminal.id if terminal is not None and end is not None and cause in (*SHOT_ERRORS, "unreturned")
+            else None
+        )
+        terminal_reason = None if terminal_id is not None else "terminal_contact_unresolved"
+        # These local labels compare the two physical ends during this point.
+        ends: dict[int, Side] = {-1: "A", 1: "B"}
+        point_server = ends.get(sequence_facts["server_side"]["confirmed"])
+        point_winner = ends.get(sequence_facts["winner_side"]["confirmed"])
     if terminal_id is not None:
         assert cause is not None and end is not None
         index = next(
@@ -777,14 +792,16 @@ def bind_point(
             None,
         )
     ace, return_result, return_evidence = _return_result(
-        shots, links, legal_shot, terminal_id, cause, df, server, winner
+        shots, links, legal_shot, terminal_id, cause, df, point_server, point_winner
     )
     if cause_route == ConfirmationRoute.RULE_TERMINAL and ace is None:
         # The state machine classifies every ending, and only an unreturned
         # serve is an ace. A named serve that S2 contradicts stays unknown.
         deciding = point["evidence_json"].get("deciding_contact_ball_event_id")
-        if cause != "unreturned" or not any(
-            shot.id == deciding and shot.role == "serve" for shot in shots
+        if cause != "unreturned" or (
+            (sequence_facts is None or terminal_id is not None) and not any(
+                shot.id == deciding and shot.role == "serve" for shot in shots
+            )
         ):
             ace = False
     ace_route, return_route = _service_routes(
@@ -885,8 +902,13 @@ def bind_point(
         terminal_event_ids=tuple(sorted(terminal_events)),
         terminal_attempt_ids=tuple(sorted(terminal_attempt_ids)),
         terminal_reason=terminal_reason,
-        server_player=only_known(serving_players),
-        receiver_player=designated,
+        server_player=(
+            sequence_facts["server_player"]["confirmed"]
+            if sequence_facts is not None else only_known(serving_players)
+        ),
+        receiver_player=(
+            sequence_facts["receiver_player"]["confirmed"] if sequence_facts is not None else designated
+        ),
         double_fault=df,
         double_fault_route=double_fault_route,
         ace=ace,

@@ -141,15 +141,25 @@ def _opportunity_outcome(
     edge: ScoreTransition,
     opportunity: ScoreOpportunity,
 ) -> ScoreRateOutcome:
+    return opportunity_outcome(metric_id, side, edge.server, edge.winner, opportunity)
+
+
+def opportunity_outcome(
+    metric_id: str,
+    side: Side,
+    server: Side,
+    winner: Side,
+    opportunity: ScoreOpportunity,
+) -> ScoreRateOutcome:
     if metric_id == "score.break_point_conversion_rate":
         eligible = side == opportunity.break_point
     elif metric_id == "score.break_point_saved_rate":
-        eligible = opportunity.break_point is not None and side == edge.server
+        eligible = opportunity.break_point is not None and side == server
     elif metric_id == "score.game_point_conversion_rate":
         eligible = side in opportunity.game_point
     else:
         eligible = side in opportunity.match_point
-    return _played_outcome(side, edge.winner) if eligible else "outside"
+    return _played_outcome(side, winner) if eligible else "outside"
 
 
 def score_candidate_population(

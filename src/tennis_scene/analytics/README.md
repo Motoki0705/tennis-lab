@@ -246,11 +246,12 @@ Each ingested clip selects one `event_streams` row. The row records `source_kind
 
 `ball_events.adopted_in_v4` records the V4 annotation decision. `statistical_eligible` records whether the selected observation can enter statistics. Point membership, event status and attribution still affect metric eligibility. V3 rule contacts at a ball tracking gap remain available as evidence and have `statistical_eligible=false`. The `net` kind describes a contact with the net. The S4 `net_plane_crossings` table records the time and geometry of plane crossings separately.
 
-Use `metrics generate --mode gt|hybrid|auto` with the matching ingest scope. Every snapshot stores `filters.mode` and `filters.input_policy` alongside its generation digest. The policy records permitted sources for events, hitters, player IDs, scores, point winners, terminal causes, line calls and serve attempts. A source outside the selected policy causes a generation error. A missing permitted input stays missing. A generation and its evidence lookup use the same policy and input pins.
+Use `metrics generate --mode gt|hybrid|auto|annotated_sequence` with the matching ingest scope. Every snapshot stores `filters.mode` and `filters.input_policy` alongside its generation digest. The policy records permitted sources for events, hitters, player IDs, scores, point winners, terminal causes, line calls and serve attempts. A source outside the selected policy causes a generation error. A missing permitted input stays missing. A generation and its evidence lookup use the same policy and input pins.
 
 - **GT** is the default. It uses detailed V4 annotations, the hitter rule, annotation identities when supplied, the confirmed `projects.json` ledger, and the reviewed or V4-derived terminal and serve evidence. Terminal cause provenance follows the [metric dictionary](metrics.py).
 - **Hybrid** requires `--input-policy` with all eight facts specified. Each clip uses one annotation stream. Selecting `point_rule` for the winner, terminal cause or serve attempts raises an input-policy error because those facts require a rule stream. To use annotations and confirmed scores with detached automatic IDs, run `ingest --mode hybrid` with the native SceneResult v5 release, `--projects`, `--auto-identity-dir` and `--identity-links-sha256`. Run `hitter` and `geometry` against that ingest, then pass the same detached sidecar options to `identity`. This creates its own match context, separate from the original GT run. A linked SceneResult v5 release already carrying `source=auto_link` also supports Hybrid generation after the normal annotation ingest and S3 derivation.
 - **Auto** ingests a label-free observation graph. It uses the selected rule or model event stream, the hitter rule, automatic IDs and geometric flight evidence. The state machine supplies `point_rule` winners, causes and serve attempts for rule streams. The score source is `auto_score` with anchor policy `P0`, and `outcome_gt` is null.
+- **Annotated sequence** uses detailed event annotations, reconstructed ball and player observations, and one pinned identity condition. Its `match_sequence` results depend on the supplied labels. Select Auto when the detailed labels are unavailable.
 
 The offline [detailed annotation sequence benchmark](point_outcome/README.md#match-sequence-benchmark-with-detailed-annotations) uses its own input condition and evaluation entry point.
 
@@ -268,6 +269,37 @@ Save this JSON as the Hybrid policy for the current producers.
   "serve_attempt": ["manual_confirmed", "derived_v4_score"]
 }
 ```
+
+### Store and inspect an annotated match sequence
+
+Upgrade to revision `0009`. This revision adds the match sequence tables and preserves existing runs and statistics. Use the pinned Meiji V6 release and the C16 player candidate JSON for the chosen identity condition. The opening is 0–0 with unknown first server, end and individual service order. The observed timeline and `jsta-2021.v1` determine the legal transitions. The flags for Clip Studio scores, manual supplements, and custom match settings are unavailable in this mode. Outcome GT and visual serve evidence belong to the separate evaluator.
+
+```bash
+analytics=(.venv/bin/python -m src.tennis_scene.analytics)
+"${analytics[@]}" ingest --mode annotated_sequence --owner-team "$owner" \
+  --release-root "$v6_root" --manifest-sha256 "$manifest" --clip-boundaries observed \
+  --sequence-identity match_default --sequence-player-observations "$player_observations" \
+  --sequence-player-observations-sha256 "$player_observations_sha256"
+
+scope=(--benchmark "$v6_root" --manifest-sha256 "$manifest" --owner-team "$owner" --ingest-run "$ingest_id")
+"${analytics[@]}" hitter "${scope[@]}"
+"${analytics[@]}" geometry "${scope[@]}"
+"${analytics[@]}" identity "${scope[@]}" --auto-identity-dir "$auto_links_dir" \
+  --identity-links-sha256 "$auto_links_sha256"
+"${analytics[@]}" metrics generate --mode annotated_sequence --owner-team "$owner" \
+  --match-context "$match_id" --manifest-sha256 "$manifest" --identity-manifest-sha256 "$manifest"
+"${analytics[@]}" metrics evidence --owner-team "$owner" --id "$snapshot_id"
+```
+
+For the GT ID diagnostic use `--sequence-identity gt_id` with its corresponding candidate file and digest. Run `identity` with the native annotation sidecars from the release. Each condition has its own match and output digest. Attempts already projected from the sequence retain their recorded source when identity spans are written. [C16 candidate inputs](../../../knowledge/runs/run-meiji-v6-player-observations/README.md#再現)
+
+- `match_sequence_runs` identifies the inference version, settings, input hashes and result digest. `match_sequence_points` stores the observed opening or uncovered interval, each field's confirmed value, candidates, score bounds and holds, plus the source contacts and possible attempts.
+- `match_sequence_options` records local point, service and boundary alternatives, including unsupported choices and the reason. `match_sequence_transitions` keeps the connected minimum-rejection edges, ordered states and evidence charges. It preserves the association between the score, winner, service context and game boundary on each edge.
+- Confirmation requires agreement on the opening serve and field value across all complete minimum-rejection paths. The common point and attempt tables receive the matching consensus rows. The sequence tables retain unprojected candidates for inspection. Optional points in uncovered windows remain alternatives in the scoring graph.
+- The generation marks inferred scalar cells as `reference`. Outcome-dependent confirmations, including singleton winner or serve-number results, contribute to rate bounds. A point with unresolved correspondence contributes a hold to affected populations. Individual rally cells use resolved point IDs. The coverage report lists held candidates with their own evidence IDs. Shot and landing rates retain their contact and observed-landing populations.
+- `metrics evidence` follows sequence projections, transitions and contacts to the pinned camera-frame locations. Scored A/B and the end occupied by a registered pair are distinct facts. Pair statistics require resolved attribution.
+
+Downgrading to `0008` requires a database without annotated sequence data.
 
 ### Build the Auto graph
 

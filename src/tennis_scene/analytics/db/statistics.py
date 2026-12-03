@@ -15,6 +15,7 @@ from src.tennis_scene.analytics.db.snapshots import insert_metric_snapshot
 from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.export import (
     DOMAIN_TABLES,
+    MATCH_SEQUENCE_TABLES,
     OUTCOME_GT_TABLES,
     export_records,
     outcome_gt_records,
@@ -31,7 +32,12 @@ from src.tennis_scene.analytics.input_policy import (
     snapshot_policy,
     validate_inputs,
 )
-from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
+from src.tennis_scene.analytics.metrics import (
+    ANNOTATED_SEQUENCE,
+    MATCH_SEQUENCE_SOURCE,
+    METRIC_DEFINITIONS,
+    MetricRecord,
+)
 from src.tennis_scene.analytics.point_outcome.auto_score import (
     SCORE_EVIDENCE,
     available_score,
@@ -51,6 +57,7 @@ from src.tennis_scene.clip_studio.timeline import source_frame_index
 
 STATISTICS_VERSION = "analytics_statistics.v10"
 _GEOMETRY_AND_SERVE_EVIDENCE_VERSION = "analytics_statistics.v11"
+_ANNOTATED_SEQUENCE_VERSION = "analytics_statistics.v12"
 INPUT_TABLES = (
     "ingest_runs",
     "match_contexts",
@@ -77,11 +84,15 @@ _SOURCE_TABLES = {
     _GAME_IDS: "points",
     "outcome_gt_label_ids": "point_outcome_gt_labels",
     "shot_geometry_ids": "shot_geometry_features",
+    "match_sequence_point_ids": "match_sequence_points",
 }
 
 
 def _input_tables(tables: Tables) -> tuple[str, ...]:
-    return (*INPUT_TABLES, *(name for name in OUTCOME_GT_TABLES if name in tables))
+    return (
+        *INPUT_TABLES,
+        *(name for name in (*OUTCOME_GT_TABLES, *MATCH_SEQUENCE_TABLES) if name in tables),
+    )
 
 
 def _pins_match(record: object, expected: dict[str, int | str]) -> bool:
@@ -291,15 +302,16 @@ def _store_cells(
 
 
 def _point_result(point: PointFacts) -> Row:
+    sequence = point.row["score_source"] == MATCH_SEQUENCE_SOURCE
     return {
         "point_id": point.id,
         "score_status": point.row["score_status"],
         "score_source": point.row["score_source"],
         "score_before": point.row["score_before_json"]
-        if available_score(point.row)
+        if sequence or available_score(point.row)
         else None,
         "score_after": point.row["score_after_json"]
-        if available_score(point.row)
+        if sequence or available_score(point.row)
         else None,
         SCORE_EVIDENCE: point.row["evidence_json"].get(SCORE_EVIDENCE),
         "server_team": point.server,
@@ -422,6 +434,7 @@ def _availability(tables: Tables, data: StatisticsInput) -> Row:
                     point.row[name]
                     if (
                         point.row["score_status"] == "confirmed"
+                        or point.row["score_source"] == MATCH_SEQUENCE_SOURCE
                         or (name != "end_frame" and available_score(point.row))
                     )
                     else None,
@@ -605,8 +618,11 @@ def read_statistics_tables(
         sources=sources,
         outcome_gt=outcome_gt,
         geometry_line_call_reference=geometry_line_call_reference,
+        sequence_identity=summary.get("identity_condition"),
     )
     validate_inputs(tables, policy)
+    if policy.mode == ANNOTATED_SEQUENCE:
+        _validate_sequence_projection(tables)
     _validate_geometry_lineage(connection, tables)
     if "shot_attributions" not in tables and any(
         row["assignment_version"] == ASSIGNMENT_VERSION for row in tables["team_pair_assignments"]
@@ -621,6 +637,64 @@ def read_statistics_tables(
             gt_sha256=policy.outcome_gt.gt_sha256,
         ))
     return tables, policy
+
+
+def _validate_sequence_projection(tables: Tables) -> None:
+    from src.tennis_scene.analytics.ingest.sequence_store import (
+        attempt_columns,
+        point_columns,
+    )
+
+    [ingest] = tables["ingest_runs"]
+    [match] = tables["match_contexts"]
+    runs = tables["match_sequence_runs"]
+    if len(runs) != 1:
+        raise ValueError("Annotated sequence statistics require one persisted sequence run")
+    [run] = runs
+    if (
+        run["input_sha256"] != ingest["derived_inputs_sha256"]
+        or run["result_version"] != ingest["definition_version"]
+        or run["rule_version"] != match["rules_json"].get("version")
+        or run["settings"]["rules"] != match["rules_json"]
+        or run["input_pins"]["player_identity_links_sha256"] != ingest["summary_json"]["identity_links_sha256"]
+        or run["input_pins"]["v6_manifest_sha256"] != ingest["v4_manifest_sha256"]
+    ):
+        raise ValueError("Annotated sequence result disagrees with its pinned ingest")
+    clips = {row["id"]: row for row in tables["clips"]}
+    events = {row["id"]: row for row in tables["ball_events"]}
+    projected = {row["id"]: row for row in tables["points"]}
+    projections = tables["match_sequence_points"]
+    if set(clips) != {row["clip_id"] for row in projections} or set(projected) != {
+        row["point_id"] for row in projections if row["point_id"] is not None
+    }:
+        raise ValueError("Annotated sequence rows do not cover the match inventory")
+    by_point = {}
+    for row in projections:
+        point_id = row["point_id"]
+        if (point_id is not None) != row["evidence"]["same_point"]:
+            raise ValueError("Annotated sequence point projection disagrees with point correspondence")
+        if point_id is None:
+            continue
+        clip_id = row["clip_id"]
+        point = projected[point_id]
+        fields = point_columns({**row, "clip_id": clips[clip_id]["clip_id"]})
+        anchor = events[row["anchor_event_id"]]
+        if (
+            anchor["clip_id"] != clip_id or anchor["point_id"] != point_id
+            or anchor["frame"] != row["anchor_frame"]
+            or any(point[key] != value for key, value in fields.items())
+        ):
+            raise ValueError("Stored point differs from the annotated sequence projection")
+        by_point[point_id] = row
+    for attempt in tables["serve_attempts"]:
+        event = events[attempt["ball_event_id"]]
+        projection = by_point[attempt["point_id"]]["attempts"].get(event["source_event_id"])
+        if (
+            projection is None or not projection["same_point"]
+            or projection["frame"] != event["frame"]
+            or any(attempt[key] != value for key, value in attempt_columns(projection).items())
+        ):
+            raise ValueError("Stored delivery differs from the annotated sequence projection")
 
 
 def generate_statistics(
@@ -661,6 +735,8 @@ def generate_statistics(
             "Specify the SHA-256 of the identity benchmark stored for this match"
         )
     version = _GEOMETRY_AND_SERVE_EVIDENCE_VERSION if policy.geometry_line_call_reference else STATISTICS_VERSION
+    if policy.mode == ANNOTATED_SEQUENCE:
+        version = _ANNOTATED_SEQUENCE_VERSION
     generation = _fingerprint(tables, policy, version=version)
     data, cells = aggregate_statistics(
         tables, generation=generation, input_policy=policy
@@ -733,6 +809,7 @@ def generate_statistics(
                 "unknown_reason": point.reason,
                 "point_row_ids": [view.id for view in point.local],
                 "shot_ids": [shot.id for shot in point.shots],
+                **({"match_sequence_point_id": point.sequence["id"]} if point.sequence is not None else {}),
             }
             for point in data.points
         ],
@@ -942,11 +1019,44 @@ class _Evidence:
             "point": self.point(label["point_id"]),
         }
 
+    def sequence_point(self, row_id: int) -> Row:
+        row = self.rows["match_sequence_points"][row_id]
+        clip = self.rows["clips"][row["clip_id"]]
+        frame = row["anchor_frame"]
+        choices = set(row["evidence"]["option_indices"])
+        options = [
+            option for option in self.tables["match_sequence_options"]
+            if option["clip_id"] == clip["id"] and (
+                option["option_index"] in choices or (
+                    option["status"] != "supported" and option["start_frame"] <= frame < option["stop_frame"]
+                )
+            )
+        ]
+        choice_ids = {option["id"] for option in options}
+        sources = {
+            key for option in options for key in option["evidence"]["source_event_ids"]
+        }
+        return {
+            "projection": row,
+            "run": self.rows["match_sequence_runs"][row["sequence_run_id"]],
+            "source": _source_location(clip, self.match, frame),
+            "options": options,
+            "transitions": [
+                edge for edge in self.tables["match_sequence_transitions"] if edge["option_id"] in choice_ids
+            ],
+            "events": [
+                self.event(event["id"]) for event in self.tables["ball_events"]
+                if event["clip_id"] == clip["id"] and event["source_event_id"] in sources
+            ],
+        }
+
     def item(self, table: str, row_id: int) -> Row:
         if table == "points":
             return self.point(row_id)
         if table == "point_outcome_gt_labels":
             return self.outcome_gt_label(row_id)
+        if table == "match_sequence_points":
+            return self.sequence_point(row_id)
         if table == "ball_events":
             return self.shot(row_id)
         if table == "shot_geometry_features":
@@ -992,7 +1102,10 @@ def statistics_evidence(
         geometry_line_call_reference=policy.geometry_line_call_reference,
     )
     generation = snapshot["filters"].get("generation")
-    versions = (STATISTICS_VERSION, _GEOMETRY_AND_SERVE_EVIDENCE_VERSION)
+    versions = (
+        (_ANNOTATED_SEQUENCE_VERSION,) if policy.mode == ANNOTATED_SEQUENCE
+        else (STATISTICS_VERSION, _GEOMETRY_AND_SERVE_EVIDENCE_VERSION)
+    )
     if policy != current_policy or not any(
         generation == _fingerprint(tables, policy, version=version) for version in versions
     ):
