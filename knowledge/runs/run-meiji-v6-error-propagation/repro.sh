@@ -6,10 +6,10 @@ run_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 pilot=knowledge/runs/run-meiji-v6-error-propagation-pilot
 export PYTHONPATH="$PWD:$PWD/$pilot${PYTHONPATH:+:$PYTHONPATH}"
 export CUDA_VISIBLE_DEVICES='' PYTHONHASHSEED=0 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
-phase=${1:?choose plan, overlap, overlap-resume or development}
+phase=${1:?choose plan, overlap, overlap-resume, development or assess-development}
 case "$phase" in
   plan) exec .venv/bin/python -B "$run_dir/replay.py" plan ;;
-  overlap|overlap-resume|development) ;;
+  overlap|overlap-resume|development|assess-development) ;;
   *) printf 'Unknown replay phase %s\n' "$phase" >&2; exit 2 ;;
 esac
 : "${C22_OUTPUT:?}" "${C22_CODE_HEAD:?}" "${C22_REPRO_COMMIT:?}" "${DATA_ROOT:?}"
@@ -24,6 +24,9 @@ psql_c22() {
 }
 if [[ "$phase" == overlap || "$phase" == overlap-resume ]]; then
   : "${C22_C17_ARCHIVE:?}" "${C22_C17_DATABASE_URL:?}"
+  export C22_REFERENCE_DATABASE_URL="$C22_DATABASE_PREFIX/c22_control"
+fi
+if [[ "$phase" == assess-development ]]; then
   export C22_REFERENCE_DATABASE_URL="$C22_DATABASE_PREFIX/c22_control"
 fi
 if [[ "$phase" == overlap ]]; then
@@ -65,5 +68,9 @@ print(math.floor(10800 - elapsed - startup))
 PY
 )
 (( remaining_seconds > 0 ))
+if [[ "$phase" == assess-development ]]; then
+  exec timeout --foreground --kill-after=5s "$remaining_seconds" \
+    .venv/bin/python -B "$run_dir/assess.py" --output "$C22_OUTPUT/development-assessment"
+fi
 exec timeout --foreground --kill-after=10s "$remaining_seconds" \
   .venv/bin/python -B "$run_dir/replay.py" "$phase"
