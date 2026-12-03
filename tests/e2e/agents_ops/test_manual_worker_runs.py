@@ -116,6 +116,17 @@ if interruption := os.environ.get("MANUAL_TEST_INTERRUPT"):
                 assert interruption == "after-claim"
             os._exit(89)
         parent_bells.deliver_result = interrupt_during_delivery
+if address := os.environ.get("MANUAL_ACK_SOCKET"):
+    import socket
+    from parent import worker_notifications
+    acknowledge = worker_notifications.acknowledge
+    def gated_ack(*args, **kwargs):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as gate:
+            gate.connect(address)
+            gate.sendall(b"observed")
+            assert gate.recv(1) == b"C"
+        return acknowledge(*args, **kwargs)
+    worker_notifications.acknowledge = gated_ack
 from parent.cli_impl import main
 sys.exit(main(sys.argv[2:]))
 """

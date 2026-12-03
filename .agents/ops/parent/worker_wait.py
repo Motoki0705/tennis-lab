@@ -256,7 +256,10 @@ def wait_worker(
             directory,
         )
         if identifier is not None:
-            value["worker_result_id"] = identifier
+            value.update(
+                worker_result_id=identifier,
+                worker_result_generation=current.parent_row["generation"],
+            )
         value.update(
             worker_notifications.response_fields(current.parent_row, recipient)
         )
@@ -272,9 +275,18 @@ def wait_worker(
                 anchor_status = anchor_state(current.task, Path(after_run))
             detail["anchor_state"] = anchor_status
         if directory is None:
-            detail["state"] = "successor_unregistered"
-            if after_run != "none":
-                detail["hint"] = "Omit --after-run to wait for the current run."
+            followup = worker_followup.current(current.task)
+            if (
+                followup is not None
+                and followup["state"] == "resuming"
+                and followup["run_dir"] == after_run
+                and worker_followup.same_owner(current.parent_row, followup)
+            ):
+                detail["state"] = "successor_resuming"
+            else:
+                detail["state"] = "successor_unregistered"
+                if after_run != "none":
+                    detail["hint"] = "Omit --after-run to wait for the current run."
         else:
             detail.update(
                 state="successor_registered" if result_exists else "successor_reserved",
@@ -384,7 +396,8 @@ def wait_worker(
                 if (
                     recipient is not None
                     and current.parent_row.get("session") == recipient
-                    and manual_workers.recover_followup(
+                ):
+                    recovered = manual_workers.recover_followup(
                         store,
                         key,
                         current.parent_row,
@@ -392,8 +405,11 @@ def wait_worker(
                         current.worker,
                         proof=proof,
                     )
-                ):
-                    continue
+                    if recovered is not None:
+                        if recovered.followup["reason"] == "capacity_blocked":
+                            current.followup = recovered.followup
+                            return 2, response("launch_rejected", "capacity_blocked")
+                        continue
                 return 2, response(
                     "liveness_unknown", "followup_controller_unconfirmed"
                 )

@@ -778,11 +778,12 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
 
         def accept_worker_result(value: dict[str, Any]) -> None:
             identifier = value.get("worker_result_id")
-            if recipient is None or identifier is None:
+            generation = value.get("worker_result_generation")
+            if recipient is None or identifier is None or generation is None:
                 return
             # The exact result has already been written to stdout.
             acknowledgement = worker_notifications.acknowledge(
-                store, parent_key, recipient, identifier, if_current=True
+                store, parent_key, recipient, identifier, expected_generation=generation
             )
             if acknowledgement.get("changed"):
                 worker_notifications.project_display(

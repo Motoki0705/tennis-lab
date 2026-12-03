@@ -19,6 +19,20 @@ from .state import Store
 
 FIELD = "worker_result_notifications"
 PUBLIC_FIELDS = ("id", "child", "worker", "result", "reason", "finished_at", "delivery")
+LEGACY_UNSENT = {
+    "owner_changed",
+    "receiver_not_accepting",
+    "receiver_paused",
+    "route_unavailable",
+}
+
+
+def retryable_delivery(delivery: Mapping[str, Any]) -> bool:
+    if "retryable" in delivery:
+        return delivery["retryable"] is True
+    # The previous writer persisted these pre-transport verdicts as states.
+    # Its initial notification_uncertain state carries no such evidence.
+    return delivery.get("state") in LEGACY_UNSENT
 
 
 def _identifier(followup: Mapping[str, Any]) -> str:
@@ -133,7 +147,7 @@ def _send(
             row.get("generation") != generation
             or saved is None
             or saved["acknowledged"]
-            or saved["delivery"].get("retryable") is not True
+            or not retryable_delivery(saved["delivery"])
         ):
             return
         # As in main CI, a crash after this save can leave an accepted send.
@@ -209,7 +223,7 @@ def reconcile(
             ):
                 continue
             delivery = notice["delivery"]
-            if delivery.get("retryable") is True:
+            if retryable_delivery(delivery):
                 if delivery["state"] == "pending" or (
                     parent_bells.shared_registry(env, store)
                     and receivers.has_bound_route(env, owner)
@@ -371,15 +385,25 @@ def label(notices: list[dict[str, Any]]) -> str:
 
 
 def acknowledge(
-    store: Store, key: str, identity: str, identifier: str, *, if_current: bool = False
+    store: Store,
+    key: str,
+    identity: str,
+    identifier: str,
+    *,
+    expected_generation: int | None = None,
 ) -> dict[str, Any]:
     if not re.fullmatch(r"[0-9a-f]{64}", identifier):
         raise ValueError("invalid worker result ID")
     with store.operation(key), store.locked():
         row = store.parents.get(key, {})
+        if (
+            expected_generation is not None
+            and row.get("generation") != expected_generation
+        ):
+            return {}
         notice = _owned_notice(row, identity, identifier)
         if notice is None:
-            if if_current:
+            if expected_generation is not None:
                 return {}
             raise ValueError("worker result does not belong to the current assignment")
         changed = mark_handled(row, identity, identifier)

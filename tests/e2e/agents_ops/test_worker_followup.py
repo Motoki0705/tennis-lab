@@ -48,6 +48,7 @@ from tests.e2e.agents_ops.test_wait_worker import (
 from tests.e2e.agents_ops.test_wait_worker import command as wait_command
 from tests.support.agents_ops.native_registry import place_registry
 from tests.support.agents_ops.runtime_dev import dev_command, dev_source
+from tests.support.time_limit import time_limit
 
 HEAD = "a" * 40
 DONE = 'PARENT_RESULT {"schema_version":1,"state":"done","wait":null}'
@@ -138,6 +139,11 @@ code = subprocess.run(sys.argv[1:], check=False).returncode
 env = dict(os.environ)
 env.pop("NOTIFY_SOCKET", None)
 env["SERVICE_RESULT"] = "signal" if code < 0 else "exit-code" if code else "success"
+if address := env.get("FAKE_SERVICE_EXIT_PENDING"):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
+        channel.connect(address)
+        channel.sendall(b"exited")
+        assert channel.recv(1) == b"C"
 for command in json.loads(env["FAKE_SERVICE_CLEANUP"]):
     subprocess.run(command, env=env, check=True)
 if address := env.get("FAKE_SERVICE_STOPPED"):
@@ -153,6 +159,20 @@ from parent import manual_workers, worker_monitor
 
 manual_workers.RUNNER = Path(os.environ["FAKE_SERVICE_ROOT"]) / "fake-runner"
 worker_monitor.POLL_SECONDS = 0.01
+if interrupt := os.environ.get("FAKE_MONITOR_INTERRUPT"):
+    from parent import improvement_runtime
+    execute = improvement_runtime.execute_manual
+    def interrupt_after_runner(*args, **kwargs):
+        execution = execute(*args, **kwargs)
+        command = args[5].argv
+        if interrupt == "completed" or execution.completed.returncode == 75:
+            directory = Path(command[command.index("--run-dir") + 1])
+            assert execution.spawned and (directory / "result.json").is_file()
+            if interrupt == "completed":
+                assert (directory / "final.md").is_file()
+            os.kill(os.getpid(), signal.SIGKILL)
+        return execution
+    improvement_runtime.execute_manual = interrupt_after_runner
 if code := os.environ.get("FAKE_AUTO_RUNNER_EXIT"):
     os.environ["MANUAL_RUNNER_EXIT"] = code
 if os.environ.get("FAKE_AUTO_RUNNER_START_REFUSED"):
@@ -794,10 +814,45 @@ def test_auto_resume_retries_after_another_worker_releases_the_only_slot(
                                 assert saved["observation"]["jobs"][0]["job_id"] == job
                                 assert not saved["resumptions"]
                                 assert_same_worker(p, 1)
-                                worker.sendall(b"C")
-                                out, err = other.communicate(timeout=10)
-                                assert other.returncode == 0, out + err
-                                full.sendall(b"C")
+                                with subprocess.Popen(
+                                    wait_command(
+                                        p.root / "fake-runner",
+                                        "wait-worker",
+                                        "--child",
+                                        "10",
+                                        "--after-run",
+                                        saved["run_dir"],
+                                        "--timeout",
+                                        "30",
+                                    ),
+                                    cwd=p.repo,
+                                    env=p.env,
+                                    text=True,
+                                    stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE,
+                                ) as waiter:
+                                    try:
+                                        assert waiter.stderr is not None
+                                        with time_limit(5):
+                                            wait_target = json.loads(
+                                                waiter.stderr.readline()
+                                            )["wait_target"]
+                                        continuing = waiter.poll() is None
+                                        worker.sendall(b"C")
+                                        out, err = other.communicate(timeout=10)
+                                        assert other.returncode == 0, out + err
+                                        full.sendall(b"C")
+                                        out, err = waiter.communicate(timeout=12)
+                                        assert waiter.returncode == 0, out + err
+                                        waited = json.loads(out)
+                                    finally:
+                                        if waiter.poll() is None:
+                                            waiter.kill()
+                                assert continuing
+                                assert wait_target["state"] == "successor_resuming"
+                                assert "hint" not in wait_target
+                                assert waited["wait_state"] == "ended"
+                                assert waited["followup"]["auto_resumes"] == 1
                     finally:
                         if other.poll() is None:
                             os.killpg(other.pid, signal.SIGTERM)
@@ -1228,6 +1283,52 @@ def test_successor_recovers_the_predecessors_abandoned_turn(service: ParentEnv) 
     assert result["worker_result_id"] == saved["id"]
 
 
+def test_wait_cannot_acknowledge_after_handoff_to_the_same_session(
+    reserved: ParentEnv,
+) -> None:
+    p = reserved
+    run(p, MANUAL_FINAL_SEQUENCE=json.dumps([DONE]))
+    (saved,) = saved_worker_results(p)
+    with tempfile.TemporaryDirectory(prefix="worker-ack-") as short:
+        address = Path(short) / "ack.sock"
+        with (
+            listening(address) as server,
+            subprocess.Popen(
+                wait_command(p.root / "fake-runner", "wait-worker", "--child", "10"),
+                cwd=p.repo,
+                env={**p.env, "MANUAL_ACK_SOCKET": str(address)},
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as waiter,
+        ):
+            try:
+                with connected(server) as gate:
+                    assert gate.recv(1024) == b"observed"
+                    note = p.note("同じ会話で担当を引き継ぐ。")
+                    p.cli("handoff", "--note-file", note)
+                    p.cli("handoff", "--accept", "--note-file", note)
+                    current = store(p).read_record("o/r#1")
+                    assert (
+                        current["session"]
+                        == f"claude:{p.env['CLAUDE_CODE_SESSION_ID']}"
+                    )
+                    assert current["generation"] == saved["generation"] + 1
+                    gate.sendall(b"C")
+                out, err = waiter.communicate(timeout=10)
+                assert waiter.returncode == 0, out + err
+                waited = json.loads(out)
+                assert waited["worker_result_id"] == saved["id"]
+                assert waited["worker_result_generation"] == saved["generation"]
+            finally:
+                if waiter.poll() is None:
+                    waiter.kill()
+    (pending,) = json.loads(p.cli("status").stdout)["worker_results"]["pending"]
+    assert pending["id"] == saved["id"]
+    assert joined(p)["worker_result_id"] == saved["id"]
+    assert saved_worker_results(p)[0]["acknowledged"]
+
+
 def add_unrelated_series_result(p: ParentEnv) -> str:
     notifications = importlib.import_module("parent.worker_notifications")
     registry = store(p)
@@ -1614,13 +1715,91 @@ def test_monitor_start_or_exit_failure_notifies_the_parent_once(
             assert launch(p, request, ok=False)["followup"]["state"] == "error"
         wait_received(messages, condition)
         (notice,) = json.loads(p.cli("status").stdout)["worker_results"]["pending"]
-        assert notice["result"] == "error"
+        assert notice["result"] == ("needs_parent" if crash else "error")
         assert notice["reason"] == (
-            "monitor_exited_before_terminal" if crash else "monitor_start_failed"
+            "followup_controller_lost" if crash else "monitor_start_failed"
         )
+        if crash:
+            assert task(p)["manual_followup"]["wait"]["job_ids"] == ["100_1_unused.job"]
         assert notice["delivery"]["state"] == "notified"
         assert_same_worker(p, 1)
     assert len(messages) == len(saved_worker_results(p)) == 1
+
+
+@pytest.mark.parametrize(
+    ("first", "capacity"),
+    [("cli", False), ("stop-post", False), ("stop-post", True)],
+    ids=["cli-first", "stop-post-first", "capacity-refusal"],
+)
+def test_monitor_exit_and_cli_recover_the_same_automatic_turn(
+    service: ParentEnv, first: str, capacity: bool
+) -> None:
+    p = service
+    first_job, second_job = "100_1_first.job", "101_1_second.job"
+    set_job(p, first_job, "done")
+    reports = [waiting("queue", job_ids=[first_job]), DONE]
+    p.env["FAKE_MONITOR_INTERRUPT"] = "completed"
+    if capacity:
+        set_job(p, second_job, "done")
+        reports[1:] = [waiting("queue", job_ids=[second_job]), DONE]
+        p.env.update(FAKE_MONITOR_INTERRUPT="capacity", MANUAL_CAPACITY_RUN="3")
+
+    cli_result_id = None
+    with inbox_socket() as (path, messages, condition):
+        bind_receiver(p, path)
+        with monitor_exit(p) as root:
+            gate = root / "exit.sock"
+            p.env["FAKE_SERVICE_EXIT_PENDING"] = str(gate)
+            with listening(gate) as server:
+                launch(p, *reports)
+                with connected(server) as exited:
+                    assert exited.recv(1024) == b"exited"
+                    abandoned = task(p)["manual_followup"]
+                    refused_dir = latest(p)
+                    assert abandoned["state"] == "running"
+                    assert saved_worker_results(p) == []
+                    if first == "cli":
+                        status = json.loads(p.cli("status").stdout)["worker_results"]
+                        (cli_result,) = status["pending"]
+                        cli_result_id = cli_result["id"]
+                    exited.sendall(b"C")
+
+        # Read immediately after the callback, then run the CLI twice. Where
+        # the CLI won the race the callback must preserve its saved receipt.
+        (saved,) = saved_worker_results(p)
+        if cli_result_id is not None:
+            assert saved["id"] == cli_result_id
+        for _ in range(2):
+            (observed,) = json.loads(p.cli("status").stdout)["worker_results"][
+                "pending"
+            ]
+            assert observed["id"] == saved["id"]
+        wait_received(messages, condition)
+
+    followup = task(p)["manual_followup"]
+    assert len(saved_worker_results(p)) == len(messages) == 1
+    assert len(followup["resumptions"]) == 1
+    assert task(p)["worker_ended"]["delegation_id"] == task(p)["delegation_id"]
+    if capacity:
+        assert saved["result"] == followup["state"] == "needs_parent"
+        assert saved["reason"] == followup["reason"] == "capacity_blocked"
+        assert followup["resumptions"] == abandoned["resumptions"][:-1]
+        assert followup["run_dirs"] == abandoned["run_dirs"][:-1]
+        assert followup["run_dir"] == str(latest(p)) != str(refused_dir)
+        (failure,) = task(p)["launch_failures"]
+        assert failure["runtime_dir"] == str(refused_dir)
+        assert task(p)["preflight"]["turns"][-1]["cancelled"]
+        assert (
+            json.loads((refused_dir / "result.json").read_text())["agent_spawned"]
+            is False
+        )
+        assert len(task(p)["worker_runs"]) == 2
+        assert len(worker_calls(p, task(p))) == 3
+    else:
+        assert followup["resumptions"] == abandoned["resumptions"]
+        assert saved["result"] == followup["state"] == "done"
+        assert followup["run_dir"] == str(refused_dir)
+        assert_same_worker(p, 2)
 
 
 def test_resumed_worker_failure_records_a_terminal_notice(service: ParentEnv) -> None:

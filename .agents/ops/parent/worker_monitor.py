@@ -341,7 +341,6 @@ class Monitor:
         *,
         state: Literal["error", "needs_parent"] = "error",
         unclaimed_only: bool = False,
-        stopped_invocation: str | None = None,
     ) -> bool:
         with self.store.operation(self.key), self.store.locked():
             target = self.bound(self.store.parents)
@@ -350,11 +349,6 @@ class Monitor:
             _, record = target
             if unclaimed_only and record["monitor_started"]:
                 return False
-            if stopped_invocation is not None and (
-                stopped_invocation != record.get("monitor_invocation")
-                or worker_followup.live(record)
-            ):
-                return False
             record.update(state=state, reason=reason)
             notice = worker_followup.terminal_notice(
                 self.store.parents[self.key], record, self.child, self.worker
@@ -362,6 +356,19 @@ class Monitor:
             self.store.save()
         self.publish(record, notice)
         return True
+
+    def service_exit(self, invocation: str) -> None:
+        from .manual_workers import recover_followup
+
+        row = self.store.read_record(self.key) or {}
+        target = self.bound({self.key: row})
+        if target is None or target[1].get("monitor_invocation") != invocation:
+            return
+        # A service exit proves controller loss. Runner cleanup and the saved
+        # turn still determine which terminal transition can be committed.
+        recovered = recover_followup(self.store, self.key, row, self.child, self.worker)
+        if recovered is not None:
+            self.publish(recovered.followup, recovered.notice)
 
     def publish(self, record: dict[str, Any], notice: dict[str, Any] | None) -> None:
         worker_notifications.publish(
@@ -506,10 +513,7 @@ def main() -> int:
         args.chain,
     )
     if args.service_exit:
-        monitor.fail(
-            f"monitor_exited_before_terminal: {service_result}",
-            stopped_invocation=digest(invocation),
-        )
+        monitor.service_exit(digest(invocation))
         return 0
     if not monitor.claim():
         return 0

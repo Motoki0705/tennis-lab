@@ -107,7 +107,7 @@ def message(connection: socket.socket) -> bytes:
         return reader.readline()
 
 
-@pytest.mark.parametrize("mode", ["initial", "resume", "repair"])
+@pytest.mark.parametrize("mode", ["initial", "resume", "repair", "initial-interrupted"])
 def test_manual_worker_retries_same_delegation_after_runner_refusal(
     reserved: ParentEnv, fake_d_drive: Path, mode: str
 ) -> None:
@@ -125,7 +125,8 @@ def test_manual_worker_retries_same_delegation_after_runner_refusal(
     )
     args: tuple[str, ...] = ("run-worker", "--child", "10", "--prompt-file", p.note())
     delegation = task(p)["delegation_id"]
-    resume = mode != "initial"
+    interrupted = mode == "initial-interrupted"
+    resume = mode in {"resume", "repair"}
     if resume:
         manual(p, *args, runner=REAL_RUNNER)
         previous = latest(p)
@@ -149,9 +150,9 @@ def test_manual_worker_retries_same_delegation_after_runner_refusal(
     previous_ended = task(p).get("worker_ended")
 
     set_available(fake_d_drive, 20 * GIB - 1)
-    rejected = manual(p, *args, runner=REAL_RUNNER, ok=False)
-    assert rejected.returncode == 75, rejected.stderr
-    observed = json.loads(rejected.stdout)
+    fault = {"MANUAL_TEST_INTERRUPT": "runner-result"} if interrupted else {}
+    rejected = manual(p, *args, runner=REAL_RUNNER, ok=False, **fault)
+    assert rejected.returncode == (89 if interrupted else 75), rejected.stderr
     refused_path = next(
         path
         for path in (state_dir(p) / "worker-runs" / delegation).glob("*/result.json")
@@ -160,10 +161,27 @@ def test_manual_worker_retries_same_delegation_after_runner_refusal(
     refused = json.loads(refused_path.read_text())
     assert refused["turn_end_reason"] == "capacity_blocked"
     assert refused["agent_spawned"] is False
+    if interrupted:
+        assert task(p)["manual_followup"]["state"] == "running"
+        waited = manual(p, "wait-worker", "--child", "10", runner=REAL_RUNNER, ok=False)
+        assert waited.returncode == 2
+        response = json.loads(waited.stdout)
+        assert response["wait_state"] == "launch_rejected"
+        assert response["runner_summary"]["exit_code"] == 75
+        for _ in range(2):
+            manual(p, "status", runner=REAL_RUNNER)
+            assert task(p)["worker_runs"] == previous_runs
+            (failure,) = task(p)["launch_failures"]
+            assert failure["runtime_dir"] == str(refused_path.parent)
+            assert task(p)["preflight"]["turns"][-1]["cancelled"]
+        assert task(p)["manual_followup"]["run_dir"] is None
+        assert task(p)["manual_followup"]["state"] == "needs_parent"
+    else:
+        observed = json.loads(rejected.stdout)
+        assert observed["next_action"] == "retry_same_operation"
+        assert observed["log_publication"]["stage"] == "not_started"
     assert task(p)["worker_runs"] == previous_runs
     assert task(p).get("worker_ended") == previous_ended
-    assert observed["next_action"] == "retry_same_operation"
-    assert observed["log_publication"]["stage"] == "not_started"
     if previous is not None:
         assert (previous / "session.json").read_bytes() == session
         waited = manual(

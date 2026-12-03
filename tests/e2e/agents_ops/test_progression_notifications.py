@@ -217,6 +217,58 @@ def test_worker_result_reconciles_codex_acceptance_after_interruption(
     assert len(calls.read_text().splitlines()) == 1
 
 
+def test_restoration_retries_only_proven_unsent_legacy_worker_results(
+    bells: Bells,
+) -> None:
+    env = bells.w.env(3)
+    store = importlib.import_module("board.access").registry_store(env)
+    workers = importlib.import_module("parent.worker_notifications")
+    lifecycle = importlib.import_module("board.lifecycle")
+    by_state = {}
+    with store.locked():
+        row = store.parents["o/r#3"]
+        for state in ("route_unavailable", "notification_uncertain"):
+            notice = workers.record(
+                row,
+                {
+                    "id": state,
+                    "delegation_id": "delegation",
+                    "run_dir": str(bells.home / state),
+                    "owner": row["session"],
+                    "generation": row["generation"],
+                    "state": "done",
+                    "reason": None,
+                },
+                30,
+                "primary",
+            )
+            assert notice is not None
+            notice["delivery"] = {
+                "state": state,
+                "reason": state,
+                "engine": "claude",
+                "at": 100.0,
+            }
+            by_state[state] = notice["id"]
+        store.save()
+    with inbox_socket() as (path, messages, condition):
+        env = bells.claude(3, path, source="resume")
+        for _ in range(2):
+            lifecycle.deliver_held(env)
+        wait_received(messages, condition)
+    assert [message[1]["msg_id"] for message in messages] == [
+        by_state["route_unavailable"]
+    ]
+    row = store.read_record("o/r#3")
+    assert {
+        notice["id"]: notice["delivery"]["state"]
+        for notice in workers.pending(row, row["session"])
+    } == {
+        by_state["route_unavailable"]: "notified",
+        by_state["notification_uncertain"]: "notification_uncertain",
+    }
+
+
 def test_two_parents_share_the_receiver_and_continue_independently(
     bells: Bells, monkeypatch: pytest.MonkeyPatch
 ) -> None:

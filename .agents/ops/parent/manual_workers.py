@@ -304,6 +304,65 @@ def validate_result(record: dict[str, Any]) -> None:
         raise ValueError("invalid runner termination evidence")
 
 
+def confirmed_result(
+    task: dict[str, Any], directory: Path, proof: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    result, _ = json_record(directory / "result.json")
+    validate_result(result)
+    if (
+        result["result"] == "running"
+        or not result["cleanup_complete"]
+        or result.get("run_dir") != str(directory)
+    ):
+        raise ValueError("runner termination or cleanup is unconfirmed")
+    settings = validate_run(task, directory)
+    runtime = Runtime(RUNNER)
+    observed = proof if proof is not None else runtime.inspect(directory)
+    if (
+        observed["record"] != result
+        or model_settings(task, result) != settings
+        or not runtime.ended(observed)
+    ):
+        raise ValueError("runner termination or cleanup is unconfirmed")
+    return result
+
+
+def refused_launch_turn(
+    store: Store,
+    task: dict[str, Any],
+    directories: list[Path],
+    result: dict[str, Any],
+) -> dict[str, Any]:
+    """Bind pre-start evidence to the reserved turn before releasing its slot."""
+    directory = directories[-1]
+    run = worker_runs(task)[-1]
+    turn = worker_preflight.state(task)["turns"][-1]
+    previous = directories[-2] if run["kind"] == "resume" else None
+    if (
+        run["delegation_id"] != task["delegation_id"]
+        or run_directory(store, run) != directory
+        or directory.parent
+        != store.directory.resolve() / "worker-runs" / task["delegation_id"]
+        or not re.fullmatch(r"[0-9a-f]{32}", directory.name)
+        or run["kind"] == "registered"
+        or turn.get("source") != str(directory)
+        or turn.get("cancelled")
+        or turn["snapshot"] != run.get("preflight")
+        or result["previous_run"] != (str(previous) if previous is not None else None)
+        or result["contract"].get("repair") is not None
+        or "repair" in turn
+        or result["prompt_sha256"] != turn["prompt_sha256"]
+    ):
+        raise ValueError("capacity refusal does not match the manual reservation")
+    return turn
+
+
+@dataclass(frozen=True)
+class FollowupRecovery:
+    followup: dict[str, Any]
+    notice: dict[str, Any] | None
+
+
 def recover_followup(
     store: Store,
     key: str,
@@ -312,7 +371,7 @@ def recover_followup(
     worker: str,
     *,
     proof: dict[str, Any] | None = None,
-) -> bool:
+) -> FollowupRecovery | None:
     """Settle an abandoned follow-up using the latest run's terminal evidence."""
     try:
         task = worker_slots.record(row, child, worker)
@@ -324,40 +383,37 @@ def recover_followup(
             or followup["state"] not in worker_followup.ACTIVE
             or not worker_followup.inherited_owner(row, followup)
         ):
-            return False
+            return None
         require_launcher_exited({"process": followup["process"]})
         reserved_task(row, child, worker)
         directories = run_directories(store, task)
         if not directories or followup["run_dir"] != str(directories[-1]):
-            return False
+            return None
         directory = directories[-1]
-        result, _ = json_record(directory / "result.json")
-        validate_result(result)
-        if (
-            result["result"] == "running"
-            or not result["cleanup_complete"]
-            or result.get("run_dir") != str(directory)
-            or capacity_refusal(result)
-        ):
-            return False
-        settings = validate_run(task, directory)
-        runtime = Runtime(RUNNER)
-        observed = proof if proof is not None else runtime.inspect(directory)
-        if (
-            observed["record"] != result
-            or model_settings(task, result) != settings
-            or not runtime.ended(observed)
-        ):
-            return False
+        result = confirmed_result(task, directory, proof)
+        capacity_reason = capacity_refusal(result)
+        previous_ended = None
+        turn = None
+        if result["turn_end_reason"] == "capacity_blocked":
+            if not capacity_reason or followup["state"] != "running":
+                return None
+            turn = refused_launch_turn(store, task, directories, result)
+            if len(directories) > 1:
+                confirmed_result(task, directories[-2])
+                previous_ended = {
+                    "delegation_id": task["delegation_id"],
+                    "evidence": "Common runner confirmed termination and cleanup.",
+                }
     except (
         OSError,
         ValueError,
+        IndexError,
         KeyError,
         TypeError,
         OverflowError,
         subprocess.SubprocessError,
     ):
-        return False
+        return None
 
     with store.operation(key), store.locked():
         current = store.parents.get(key, {})
@@ -370,32 +426,46 @@ def recover_followup(
             or target != task
             or not worker_followup.inherited_owner(current, followup)
         ):
-            return False
+            return None
         try:
             latest, _ = json_record(directory / "result.json")
         except (ValueError, OverflowError):
-            return False
+            return None
         if latest != result:
-            return False
+            return None
         recovered = target["manual_followup"]
-        if worker_runs(target)[-1]["kind"] == "replacement" and result.get(
-            "runtime", {}
-        ).get("session_id"):
-            worker_preflight.bind_runtime(
-                target["preflight"], result, directory=directory
+        if turn is not None and capacity_reason is not None:
+            rollback_launch(
+                store,
+                target,
+                directory,
+                code=REFUSED,
+                stderr=capacity_reason.encode(),
+                reason="capacity_blocked",
+                evidence="Common runner confirmed the worker was not started.",
+                previous_ended=previous_ended,
+                capacity_reason=capacity_reason,
             )
-        worker_followup.finish_orphan(recovered, directory, result["exit_code"])
-        target["worker_ended"] = {
-            "delegation_id": task["delegation_id"],
-            "evidence": "Common runner confirmed termination and cleanup.",
-        }
-        if target.get("manual_launcher", {}).get("directory") == str(directory):
-            target.pop("manual_launcher")
-        worker_followup.terminal_notice(
+            worker_logs.reject_unstarted(turn.get("log", {}).get("journal"), directory)
+        else:
+            if worker_runs(target)[-1]["kind"] == "replacement" and result.get(
+                "runtime", {}
+            ).get("session_id"):
+                worker_preflight.bind_runtime(
+                    target["preflight"], result, directory=directory
+                )
+            worker_followup.finish_orphan(recovered, directory, result["exit_code"])
+            target["worker_ended"] = {
+                "delegation_id": task["delegation_id"],
+                "evidence": "Common runner confirmed termination and cleanup.",
+            }
+            if target.get("manual_launcher", {}).get("directory") == str(directory):
+                target.pop("manual_launcher")
+        notice = worker_followup.terminal_notice(
             current, recovered, child, worker, recovered=True
         )
         store.save()
-    return True
+    return FollowupRecovery(recovered, notice)
 
 
 def append_run(
@@ -1935,7 +2005,14 @@ def inspect_manual(
                         if followup
                         else {}
                     ),
-                    **({"worker_result_id": identifier} if identifier else {}),
+                    **(
+                        {
+                            "worker_result_id": identifier,
+                            "worker_result_generation": session.row["generation"],
+                        }
+                        if identifier is not None
+                        else {}
+                    ),
                 }
         raise ValueError("worker result does not match a run of the current worker")
 
