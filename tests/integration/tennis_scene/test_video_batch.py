@@ -368,14 +368,20 @@ def test_interruption_and_device_failure_stop_without_partial_markers_then_resum
     receipt = json.loads(next(dataset.rglob("progress.json")).read_text())
     assert receipt["status"] == ("interrupted" if isinstance(failure, KeyboardInterrupt) else "failed")
     assert receipt["finished_at"] and receipt["active_cpu_nodes"] == []
-    assert receipt["nodes"]["video_000/clip_000"]["ball_detection/cam1"]["status"] == "failed"
-    assert receipt["nodes"]["video_000/clip_001"]["scene_assembly"]["status"] == "blocked"
+    nodes = receipt["nodes"]
+    attempts = {clip: row["ball_detection/cam1"]["status"] for clip, row in nodes.items()}
+    assert sorted(attempts.values()) == ["blocked", "failed"]
+    failed_clip, = (clip for clip, status in attempts.items() if status == "failed")
+    assert all(row["scene_assembly"]["status"] == "blocked" for row in nodes.values())
+    committed = [(clip, "ball_detection/cam0") for clip, row in nodes.items()
+                 if row["ball_detection/cam0"]["status"] == "executed"]
+    assert committed
     stages["ball_detection/cam1"].failure = None
     events.clear()
     resumed = execute(pipeline, dataset)
     assert resumed.exit_code == 0
-    assert resumed.plan.statuses[("video_000/clip_000", "ball_detection/cam0")] == "cached"
-    assert resumed.plan.statuses[("video_000/clip_000", "ball_detection/cam1")] == "executed"
+    assert all(resumed.plan.statuses[key] == "cached" for key in committed)
+    assert resumed.plan.statuses[(failed_clip, "ball_detection/cam1")] == "executed"
     assert all(scene(clip).schema_version == 3 for clip in clips)
 
 
