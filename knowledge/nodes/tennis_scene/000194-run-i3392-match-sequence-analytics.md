@@ -2,7 +2,7 @@
 id: run-i3392-match-sequence-analytics
 type: run
 task: tennis_scene
-sequence: 193
+sequence: 194
 recorded_at: '2026-12-03'
 title: 明治 V6 の全試合 DP の DB 統合と統計監査
 issue: 3392

@@ -1407,8 +1407,12 @@ def aggregate_cells(
     tables: Tables, data: StatisticsInput, *, scope: Row, reference: bool,
     inferred_point_reference: bool = False,
     reference_below_high: bool = False,
+    clip_subset: frozenset[int] | None = None,
 ) -> list[Cell]:
-    """Evaluate the metric dictionary on a bound set of observations."""
+    """Evaluate cells, computing score context before any clip selection."""
+    sequence = scope.get("mode") == ANNOTATED_SEQUENCE
+    if sequence and clip_subset is not None:
+        raise ValueError("Annotated sequence statistics require the whole match")
     auto_identity = any(
         row.get("evidence_json", {}).get("source") == "auto_link" for row in tables["player_identity_maps"]
     )
@@ -1416,16 +1420,12 @@ def aggregate_cells(
     match = tables["match_contexts"][0]
     runs = tables.get("ingest_runs", ())
     config = runs[0]["summary_json"].get(SCORE_EVIDENCE, {}) if runs else {}
-    sequence = scope.get("mode") == ANNOTATED_SEQUENCE
     sequence_population = None
     if sequence:
         rules = match_scoring_rules(match)
         if rules is None:
             raise ValueError("Annotated sequence statistics require valid scoring rules")
         sequence_population = SequenceRatePopulation(tables, data.points, rules)
-    pair_points = tuple(pair_point(point) for point in data.points) if sequence else data.points
-    held_clips = {point.clip_id for point in data.points if point.sequence is not None and point.id is None}
-    orphan_groups = tuple(point for point in data.orphan_shot_groups if point.clip_id not in held_clips)
     candidate_population = None
     if config.get("estimator_version") == AUTO_SCORE_VERSION:
         rules = match_scoring_rules(match)
@@ -1436,14 +1436,40 @@ def aggregate_cells(
         score_populations(data.points, match)
         if candidate_population is None and sequence_population is None else ([], {})
     )
+    if clip_subset is not None:
+        all_clips = {clip["id"] for clip in tables["clips"]}
+        if not clip_subset or not clip_subset <= all_clips:
+            raise ValueError("Statistics require a non-empty subset of ingest clips")
+        for point in data.points:
+            origins = {view.row["clip_id"] for view in point.local}
+            if origins & clip_subset and origins - clip_subset:
+                raise ValueError("A canonical point spans the statistics subset boundary")
+        data = replace(
+            data,
+            points=tuple(point for point in data.points if point.clip_id in clip_subset),
+            contacts=tuple(
+                shot for shot in data.contacts if shot.views[0].event["clip_id"] in clip_subset
+            ),
+            orphan_shot_groups=tuple(
+                point for point in data.orphan_shot_groups if point.clip_id in clip_subset
+            ),
+        )
     points = {point.id: point for point in data.points if point.id is not None}
+    pair_points = tuple(pair_point(point) for point in data.points) if sequence else data.points
+    held_clips = {point.clip_id for point in data.points if point.sequence is not None and point.id is None}
+    orphan_groups = tuple(point for point in data.orphan_shot_groups if point.clip_id not in held_clips)
+    if clip_subset is not None:
+        games = [
+            game for game in games
+            if game.point_ids and all(key in points for key in game.point_ids)
+        ]
     subjects = (
         Subject("team", "A"),
         Subject("team", "B"),
         *(Subject("pair", pair) for pair in data.pairs),
         *(Subject("player", player) for player in data.players),
     )
-    predicted_coverage = _predicted_coverage(tables)
+    predicted_coverage = _predicted_coverage(tables, clip_subset)
     cells = []
     for definition in METRIC_DEFINITIONS.values():
         metric_id = definition.metric_id
@@ -1487,9 +1513,18 @@ def aggregate_cells(
                         for point, unit in sequence_population.service_units(metric_id, subject.kind, subject.id)
                     )
                 elif candidate_population is not None and metric_id in SCORE_METRICS:
+                    is_game = definition.unit == "game"
+                    units = candidate_population.units(metric_id, subject.kind, subject.id)
+                    if clip_subset is not None:
+                        if is_game:
+                            units = (
+                                unit for unit in units
+                                if unit.point_ids and all(key in points for key in unit.point_ids)
+                            )
+                        else:
+                            units = (unit for unit in units if unit.point_id in points)
                     samples = (
-                        _candidate_sample(unit, game=definition.unit == "game")
-                        for unit in candidate_population.units(metric_id, subject.kind, subject.id)
+                        _candidate_sample(unit, game=is_game) for unit in units
                     )
                 elif definition.unit == "shot_attempt":
                     samples = (
@@ -1546,9 +1581,14 @@ def _trace_sequence(sample: Sample, point: CanonicalPoint) -> Sample:
     )
 
 
-def _predicted_coverage(tables: Tables) -> dict[str, Any] | None:
+def _predicted_coverage(
+    tables: Tables,
+    clip_subset: frozenset[int] | None = None,
+) -> dict[str, Any] | None:
     streams = [
-        row for row in tables.get("event_streams", ()) if row["source_kind"] in ("rule", "model")
+        row for row in tables.get("event_streams", ())
+        if row["source_kind"] in ("rule", "model")
+        and (clip_subset is None or row["clip_id"] in clip_subset)
     ]
     if not streams:
         return None
@@ -1559,5 +1599,8 @@ def _predicted_coverage(tables: Tables) -> dict[str, Any] | None:
         "covered_frames": sum(
             end - start for row in streams for start, end in row["coverage"]
         ),
-        "total_frames": sum(clip["num_frames"] for clip in tables["clips"]),
+        "total_frames": sum(
+            clip["num_frames"] for clip in tables["clips"]
+            if clip_subset is None or clip["id"] in clip_subset
+        ),
     }
