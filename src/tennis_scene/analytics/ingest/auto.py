@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
@@ -109,6 +110,7 @@ class AutoRelease:
     scene_version: int
     clips: tuple[AutoClip, ...]
     windowed: bool = False
+    score_gap_before_clip: str | None = None
 
 
 @dataclass(frozen=True)
@@ -325,6 +327,9 @@ def read_auto_release(
     settings: AutoSettings,
     sidecars: PlayerIdentitySidecars,
     model: ModelEvents | None = None,
+    *,
+    project: Callable[[AutoClip], AutoClip] | None = None,
+    development: bool = False,
 ) -> AutoRelease:
     pin = sha256_value(manifest_pin, "release manifest")
     if sidecars.links["source"] != "auto_link" or "annotation_sha256" in sidecars.links:
@@ -365,6 +370,23 @@ def read_auto_release(
     pipeline_inputs = base_pin != pin
     if windowed and not pipeline_inputs:
         raise ValueError("Detector windows require pipeline identity feature lineage")
+    if (development or project is not None) and (
+        windowed or pipeline_inputs or model is not None
+    ):
+        raise ValueError("Observation replay requires an ordinary benchmark with detached identities")
+    score_gap = None
+    if development:
+        first_test = min(
+            row["source_range"]["global_start_sec"]
+            for row in rows if splits[row["clip_id"]] == "test"
+        )
+        rows = [row for row in rows if splits[row["clip_id"]] != "test"]
+        following = min(
+            (row for row in rows if row["source_range"]["global_start_sec"] >= first_test),
+            key=lambda row: row["source_range"]["global_start_sec"],
+            default=None,
+        )
+        score_gap = following["clip_id"] if following is not None else None
     clips = {
         row["clip_id"]: _load_clip(
             files, row, splits[row["clip_id"]], dataset_id, sidecars, settings, model,
@@ -387,4 +409,6 @@ def read_auto_release(
         or any(a.end > b.start for a, b in zip(ordered, ordered[1:], strict=False))
     ):
         raise ValueError("Detector window release requires disjoint SceneResult v2 windows")
-    return AutoRelease(pin, dataset_id, video_id, version, ordered, windowed)
+    if project is not None:
+        ordered = tuple(project(clip) for clip in ordered)
+    return AutoRelease(pin, dataset_id, video_id, version, ordered, windowed, score_gap)

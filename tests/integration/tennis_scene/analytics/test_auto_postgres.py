@@ -6,6 +6,7 @@ import json
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from shutil import rmtree
@@ -17,10 +18,21 @@ from sqlalchemy import Engine, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from src.tennis_scene.analytics.__main__ import main
+from src.tennis_scene.analytics.comparison.report import compare_cells, index_cells
 from src.tennis_scene.analytics.db.models import Base
-from src.tennis_scene.analytics.db.statistics import generate_statistics
+from src.tennis_scene.analytics.db.statistics import (
+    generate_statistics,
+    read_statistics_tables,
+)
 from src.tennis_scene.analytics.export import export_records
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.ingest.auto import (
+    read_auto_identities,
+    read_auto_release,
+    read_settings,
+)
+from src.tennis_scene.analytics.ingest.auto_store import persist_auto_ingest
+from src.tennis_scene.analytics.ingest.projection import project_auto_clip
 from src.tennis_scene.analytics.input_policy import InputPolicy, validate_inputs
 from src.tennis_scene.analytics.point_outcome import auto_point
 from src.tennis_scene.analytics.point_outcome.auto_point import stored_outcome
@@ -28,6 +40,7 @@ from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
 from src.tennis_scene.analytics.point_outcome.stored import (
     read_persisted_run,
 )
+from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.player_identity.descriptors import ClipAppearance
 from src.tennis_scene.player_identity.export import write_pipeline_identity_outputs
@@ -675,6 +688,69 @@ def test_held_rule_winner_produces_a_score_rate_interval_without_gt(
     assert score["game_counts"]["after"] == {
         "estimate_kind": "bounds", "lower_bound": [0, 0], "upper_bound": [0, 1],
     }
+    assert not any("point_outcome_gt_" in statement for statement in sql_statements)
+
+
+def test_projected_contact_and_ball_conditions_use_the_same_database_and_cell_keys(
+    postgres_db: Engine,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    sql_statements: list[str],
+) -> None:
+    _call(capsys, "db", "upgrade")
+    owner = int(_owner(postgres_db))
+    root, pin, _, links, links_pin, settings_path = _observations(tmp_path)
+    settings = read_settings(settings_path)
+    sidecars = read_auto_identities(links, links_pin)
+    release = read_auto_release(root, pin, settings, sidecars)
+    [clip] = release.clips
+    originally_available = clip.observed.arrays["ball_3d_valid"]
+    positions = clip.observed.arrays["ball_3d"]
+    unedited = project_auto_clip(
+        clip, trajectory=BallTrajectory(positions, originally_available, FPS)
+    )
+    assert unedited.stream == clip.stream
+    assert unedited.provenance == clip.provenance
+    valid = originally_available.copy()
+    valid[SERVE + 1] = False
+    projected = project_auto_clip(
+        clip,
+        trajectory=BallTrajectory(positions, valid, FPS),
+        contacts=[(SERVE + 1, "shot"), (LANDING, "bounce"), (SECOND_BOUNCE, "bounce")],
+    )
+    assert clip.observed.arrays["ball_3d_valid"][SERVE + 1]
+    sql_statements.clear()
+    indexes = {}
+    for name, source in (("control", unedited), ("changed", projected)):
+        result = persist_auto_ingest(
+            postgres_db,
+            owner,
+            replace(release, clips=(source,)),
+            settings,
+            sidecars,
+            oracle_clip_boundaries=True,
+        )
+        with postgres_db.connect() as connection:
+            tables, policy = read_statistics_tables(
+                connection, result["match_context_id"], owner, "auto", None, None, pin
+            )
+        [event_stream] = tables["event_streams"]
+        assert event_stream["input_sha256"] == source.observed.observation_sha256
+        _, cells = aggregate_statistics(tables, generation="conditions", input_policy=policy)
+        indexes[name] = index_cells(cells, tables)
+        [point] = tables["points"]
+        if name == "control":
+            assert point["winner_team"] == "A"
+        else:
+            assert point["winner_team"] is None
+            assert not tables["serve_attempts"]
+            assert not any(row["frame"] == SERVE for row in tables["ball_events"])
+            edited = next(row for row in tables["ball_events"] if row["frame"] == SERVE + 1)
+            assert not edited["statistical_eligible"]
+            assert edited["provenance_json"]["ball_observation_sha256"] == event_stream["input_sha256"]
+
+    report = compare_cells(indexes)
+    assert report["metrics"]["point.played_count"]["cells"]
     assert not any("point_outcome_gt_" in statement for statement in sql_statements)
 
 

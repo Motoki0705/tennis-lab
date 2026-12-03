@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, fields
 from math import hypot, isfinite
 from typing import Literal
@@ -133,6 +134,14 @@ def _gap_motions(
     return motions
 
 
+def _motion_features(motion: _Motion) -> dict[str, FeatureValue]:
+    return {
+        "ball_position_m": motion.position.tolist(),
+        "velocity_before_mps": motion.incoming.tolist(),
+        "velocity_after_mps": motion.outgoing.tolist(),
+    }
+
+
 def _event(
     kind: EventKind,
     motion: _Motion,
@@ -151,9 +160,7 @@ def _event(
         motion.frame / fps,
         score,
         {
-            "ball_position_m": motion.position.tolist(),
-            "velocity_before_mps": motion.incoming.tolist(),
-            "velocity_after_mps": motion.outgoing.tolist(),
+            **_motion_features(motion),
             "left_frame": motion.left,
             "right_frame": motion.right,
             "gap_frames": motion.gap_frames,
@@ -287,6 +294,38 @@ def _player_support(
         "player_landmark": observations.PLAYER_LANDMARKS[landmark],
         "player_distance_m": float(distances[player, landmark]),
     }, ("player_far" if relative[player, landmark] > 1 else None)
+
+
+def observed_contact_evidence(
+    ball: NDArray[np.float32],
+    valid: NDArray[np.bool_],
+    fps: float,
+    contacts: Sequence[tuple[int, EventKind]],
+    players: observations.PlayerEvidence | None,
+) -> dict[tuple[int, EventKind], tuple[dict[str, FeatureValue], tuple[str, ...]]]:
+    """Describe contact hypotheses at their own frames using measured motion."""
+    rules = DEFAULT_THRESHOLDS
+    xyz = ball.astype(np.float64)
+    incoming, outgoing = observations.side_velocities(
+        xyz, valid, fps, max(1, round(rules.velocity_window_s * fps))
+    )
+    result: dict[tuple[int, EventKind], tuple[dict[str, FeatureValue], tuple[str, ...]]] = {}
+    for frame, kind in contacts:
+        if (
+            not valid[frame]
+            or xyz[frame, 2] < -rules.max_below_ground_m
+            or not (np.isfinite(incoming[frame]).all() and np.isfinite(outgoing[frame]).all())
+        ):
+            result[frame, kind] = ({}, ("motion_unobserved",))
+            continue
+        motion = _Motion(frame, frame, frame, xyz[frame], incoming[frame], outgoing[frame])
+        features = _motion_features(motion)
+        flag = None
+        if kind == "shot":
+            support, flag = _player_support(motion, players, rules)
+            features.update(support)
+        result[frame, kind] = (features, (flag,) if flag else ())
+    return result
 
 
 def _shot(

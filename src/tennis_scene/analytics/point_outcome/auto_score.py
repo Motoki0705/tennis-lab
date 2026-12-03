@@ -291,6 +291,9 @@ def reconstruct_auto_ledger(
     timeline: list[ScoreInput] = []
     locations: list[tuple[int, int | None]] = []
     observations: list[dict[str, Any]] = []
+    score_gap = summary.get("score_gap_before_clip")
+    if score_gap is not None and not any(clip["clip_id"] == score_gap for clip in clips):
+        raise ValueError("Score gap does not precede a retained clip")
     for clip in sorted(
         clips, key=lambda clip: (clip["global_start_sec"], clip["global_end_sec"], clip["clip_id"])
     ):
@@ -300,17 +303,26 @@ def reconstruct_auto_ledger(
             raise ValueError(f"{clip['clip_id']}: Point boundaries disagree with the Auto ingest")
         if inference["points"] != len(local):
             raise ValueError(f"{clip['clip_id']}: saved point count differs from inference")
+        gap_before = clip["clip_id"] == score_gap
         if not local:
             locations.append((clip["id"], None))
             observations.append({})
             timeline.append(
                 ScoreInput(
                     clip["clip_id"], status="point_missing",
-                    hold_reason=inference["missing_reason"],
+                    hold_reason="excluded_split_gap" if gap_before else inference["missing_reason"],
                 )
             )
-        for point in local:
+        for index, point in enumerate(local):
             locations.append((clip["id"], point["id"]))
+            if gap_before and index == 0:
+                timeline.append(ScoreInput(
+                    point["match_point_key"] or clip["clip_id"],
+                    status="point_missing",
+                    hold_reason="excluded_split_gap",
+                ))
+                observations.append({})
+                continue
             if legacy:
                 item = _point_input(clip, point, initial_a_side, opening=not timeline)
             else:

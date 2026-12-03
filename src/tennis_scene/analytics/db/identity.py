@@ -19,6 +19,7 @@ from sqlalchemy import (
     update,
 )
 
+from src.tennis_scene.analytics.ball_observation import assembly_observation_pins
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
@@ -716,7 +717,7 @@ def store_auto_linked_clips(
     for row, scene in scenes:
         clip_id = row["clip_id"]
         identities = auto_link_spans(clip_id, scene, sidecars)
-        assembly_pin = row["metadata_json"]["scene_assembly"]["sha256"]
+        observation_pins = assembly_observation_pins(row["metadata_json"])
         source = {
             "benchmark_manifest_sha256": manifest_sha256,
             "base_manifest_sha256": sidecars.links["base_manifest_sha256"],
@@ -727,7 +728,7 @@ def store_auto_linked_clips(
             "margin_kind": sidecars.links["margin_kind"],
             "links_sha256": sidecars.links_sha256,
             "registry_sha256": sidecars.links["identity_registry_sha256"],
-            "compatible_hitter_sources": [{"scene_assembly_sha256": assembly_pin}],
+            "compatible_hitter_sources": [observation_pins],
         }
         loaded.append(
             _Clip(row, scene, source, identities, stable_court_spans(scene, identities), {}, [])

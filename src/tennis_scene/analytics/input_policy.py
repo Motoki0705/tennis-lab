@@ -20,6 +20,7 @@ from src.tennis_scene.analytics.metrics import (
 )
 from src.tennis_scene.analytics.outcome_gt.vocabulary import GT_SOURCE_KINDS
 from src.tennis_scene.analytics.point_outcome.auto_point import (
+    POINT_RULE_PRODUCERS,
     stored_outcome,
     stored_rule_contact_sha256,
 )
@@ -34,7 +35,7 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     score_configuration,
     score_evidence,
 )
-from src.tennis_scene.analytics.point_outcome.inputs import AUTO_SOURCE, digest_json
+from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.rule_evidence import (
     resolve_rule_teams,
     serve_attempt_evidence,
@@ -254,7 +255,7 @@ def _validate_rule_point(
     inference = clip["metadata_json"].get("point_inference", {})
     if (
         stream["source_kind"] != "rule"
-        or stream["producer"] != AUTO_SOURCE
+        or stream["producer"] not in POINT_RULE_PRODUCERS
         or prediction["clip_id"] != point["clip_id"]
         or stream["clip_id"] != point["clip_id"]
         or prediction["point_key"] != point["point_key"]

@@ -42,6 +42,7 @@ AUTO_SERVE_MIN_HEIGHT_M = 0.25
 AUTO_RETRY_MAX_INCOMING_MPS = 8.0
 AUTO_RETRY_UNDERHAND_MAX_M = 0.65
 AUTO_RETRY_OVERHEAD_MIN_M = 1.5
+UNSUPPORTED_CONTACT = frozenset({"spans_ball_gap", "motion_unobserved"})
 
 _BALL_COLUMNS = ("ball_3d", "ball_3d_valid")
 _PLAYER_COLUMNS = (
@@ -65,10 +66,16 @@ class ObservationClip:
     fps: float
     assembly_sha256: str
     arrays: Mapping[str, Any]
+    projected_ball_sha256: str | None = None
+
+    @property
+    def observation_sha256(self) -> str:
+        return self.projected_ball_sha256 or self.assembly_sha256
 
     def trajectory(self, coverage: NDArray[np.bool_]) -> BallTrajectory:
         return BallTrajectory(
-            self.arrays["ball_3d"], self.arrays["ball_3d_valid"], self.fps, coverage
+            self.arrays["ball_3d"], self.arrays["ball_3d_valid"], self.fps, coverage,
+            estimated=self.arrays.get("ball_3d_estimated"),
         )
 
     def hitter_scene(self) -> HitterScene:
@@ -227,7 +234,7 @@ def auto_event_provenance() -> dict[str, Any]:
 
 
 def _shot_side(scene: HitterScene, event: BallEvent) -> int:
-    if "spans_ball_gap" in event.flags:
+    if not UNSUPPORTED_CONTACT.isdisjoint(event.flags):
         return 0
     hitter = estimate_hitter(
         scene, frame=event.frame, frame_uncertainty=0, court_side=0
@@ -301,7 +308,7 @@ def auto_geometry_events(
         side = _shot_side(scene, event) if event.kind == "shot" else 0
         subtype = None
         source_id = f"rule:{event.frame}:{event.kind}"
-        if event.kind == "shot" and _serve_candidate(event, side, profile):
+        if event.kind == "shot" and side and _serve_candidate(event, side, profile):
             if not started:
                 subtype = SERVE_SUBTYPES[0]
             elif _retry_candidate(event):
@@ -315,7 +322,7 @@ def auto_geometry_events(
                 float(CONTACT_TIME_GUARD_FRAMES) if event.kind == "bounce" else 0.0
             ),
             court_side=side,
-            status="uncertain" if "spans_ball_gap" in event.flags else None,
+            status="uncertain" if not UNSUPPORTED_CONTACT.isdisjoint(event.flags) else None,
             in_point=started or event.kind == "shot",
         )
         started |= subtype is not None

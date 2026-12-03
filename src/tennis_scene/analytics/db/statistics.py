@@ -121,7 +121,9 @@ def _validate_geometry_lineage(connection: Connection, tables: Tables) -> None:
     events = {row["id"]: row for row in tables["ball_events"]}
     for stream in tables["event_streams"]:
         clip_pins = expected[stream["clip_id"]]
-        digest = clip_pins.get("event_detection_sha256", clip_pins.get("scene_assembly_sha256"))
+        digest = clip_pins.get("ball_observation_sha256") or clip_pins.get(
+            "event_detection_sha256", clip_pins.get("scene_assembly_sha256")
+        )
         if stream["input_sha256"] != digest:
             raise ValueError(f"Event stream source evidence differs for stream {stream['id']}")
     for row in events.values():
