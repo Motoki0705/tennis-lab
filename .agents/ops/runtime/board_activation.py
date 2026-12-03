@@ -107,9 +107,13 @@ def _check_fixed_services(incompatible: set[str]) -> None:
     for command in commands.splitlines():
         if command not in ("", "ExecStart=", "ExecStopPost="):
             match = re.search(r"\s--generation\s+([^ ;]+)", command)
-            if match is None or match[1] in incompatible:
+            if match is None:
                 raise BoardError(
-                    "a fixed-generation service may still use the old board schema"
+                    "could not verify the generation of a fixed-generation service"
+                )
+            if match[1] in incompatible:
+                raise BoardError(
+                    f"a fixed-generation service still uses the old board schema ({match[1]})"
                 )
 
 
@@ -125,7 +129,7 @@ def guard(context: RuntimeContext) -> Iterator[bool]:
                 context, generations / predecessor
             ):
                 raise BoardError(
-                    "the active generation must include the board and Herdr compatibility stages"
+                    f"active generation {predecessor} must include the board and Herdr compatibility stages"
                 )
             incompatible = set()
             # Supervisor holds update.lock, so GC and pointer changes are excluded.
@@ -143,7 +147,7 @@ def guard(context: RuntimeContext) -> Iterator[bool]:
                     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 except BlockingIOError:
                     raise BoardError(
-                        "a fixed-generation process still uses the old board schema"
+                        f"a fixed-generation process still uses the old board schema ({generation.name})"
                     ) from None
                 incompatible.add(generation.name)
             _check_fixed_services(incompatible)

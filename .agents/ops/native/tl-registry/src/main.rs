@@ -14,7 +14,7 @@ use snapshot::{Owner, Snapshot, View, manual_owner, project, valid_session_owner
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, Write};
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
-use transaction::{Transaction, Updates, recover_expiry, require_clear_journal};
+use transaction::{Transaction, Updates, recover, require_clear_journal};
 
 #[derive(Parser)]
 struct Args {
@@ -101,7 +101,7 @@ impl Server {
     }
 
     fn refresh(&mut self, focus: Option<&str>, reads: &mut Reads) -> Result<Payload<'_>> {
-        require_clear_journal(&self.files)?;
+        recover(&mut self.files, reads, false)?;
         if self.validated()?.matches(&self.files)? {
             return Ok(Payload::Empty);
         }
@@ -190,7 +190,7 @@ impl Server {
         match op.as_str() {
             "load" => {
                 if self.files.writable() {
-                    require_clear_journal(&self.files)?;
+                    recover(&mut self.files, reads, false)?;
                 }
                 let validated = request
                     .get("validate")
@@ -251,7 +251,7 @@ impl Server {
                 Ok(Payload::Equal(Some(&expected) == request.get("live")))
             }
             "recover_expiry" => {
-                recover_expiry(&mut self.files, reads)?;
+                recover(&mut self.files, reads, true)?;
                 Ok(Payload::Empty)
             }
             "prepare" => {

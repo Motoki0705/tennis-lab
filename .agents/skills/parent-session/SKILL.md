@@ -7,9 +7,10 @@ description: 親Issueの担当・分割・委任・レビュー・引継ぎを�
 
 親が引き受けるのは、合意した成果を受入条件に照らして届けるところまで。まず依頼者の指示、親Issueの本文と最新コメント、担当、既存のPR・ワーカーを確認する。人間がPRのレビューやマージを引き受けた場合は、その地点で成果と残件を渡す。
 
-手動親はrepoのcheckoutで次のように現在地を調べる。以下の `parent` はこのCLIを指す。共通引数は操作名の前に置く。掲示板の `parent board …` とHerdr表示の `parent display …` には共通引数を付けない。
+手動親はrepoのcheckoutで担当一覧を確認し、作業するIssueの `status` を読む。以下の `parent` はこのCLIを指す。共通引数は操作名の前に置く。掲示板の `parent board …` とHerdr表示の `parent display …` には共通引数を付けない。
 
 ```bash
+tl parent assignments
 tl parent --parent 1216 status
 ```
 

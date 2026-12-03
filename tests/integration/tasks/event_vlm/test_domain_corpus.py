@@ -18,7 +18,6 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from scripts.analysis.audit_domain_corpus_pilot import (
-    CollectionStage,
     SectionEvidence,
     SourceSelection,
     audit_pilot,
@@ -49,11 +48,13 @@ from src.tasks.event_vlm.domain_corpus.schemas import (
     SourceCandidate,
     SourceRecord,
     TrainingRow,
+    TrainingRowV1,
 )
 from src.tasks.event_vlm.domain_corpus.store import CorpusStore
 from src.tasks.event_vlm.domain_corpus.training import (
     validate_training_rows,
     write_shard,
+    write_training_manifest,
 )
 from tests.support.agents_ops.storage_tier import OPS
 from tests.support.time_limit import time_limit
@@ -109,7 +110,7 @@ def test_training_admission_rejects_short_gt_and_misattributed_holdout(
         topic_path=("technique", "volley", "timing"),
         citations=(citation, grounded),
     )
-    packet = {
+    packet: dict[str, object] = {
         "train_sources": {
             citation.source_id: {
                 "sport": item.sport,
@@ -340,7 +341,7 @@ def test_expansion_keeps_competition_and_unconfirmed_rule_evidence_scoped(
     _pin_clean_documents(store)
 
     def hard_let() -> dict[str, object]:
-        coverage = audit_pilot(store, selections, len, stage="expansion")["coverage"]
+        coverage = audit_pilot(store, selections, len)["coverage"]
         assert isinstance(coverage, list)
         return next(
             row
@@ -390,9 +391,8 @@ def test_expansion_keeps_competition_and_unconfirmed_rule_evidence_scoped(
     assert result["competition_limited_sources"] == {"campus": "2026 campus tournament"}
 
 
-@pytest.mark.parametrize("stage", ["pilot", "expansion"])
 def test_audit_keeps_unclassified_rule_evidence_out_of_general_count(
-    store: CorpusStore, stage: CollectionStage
+    store: CorpusStore,
 ) -> None:
     OfflineHTTP().collector(store).collect(_candidate("campus"))
     extract(store, "campus")
@@ -424,7 +424,7 @@ def test_audit_keeps_unclassified_rule_evidence_out_of_general_count(
         ),
     }
 
-    coverage = audit_pilot(store, selection, len, stage=stage)["coverage"]
+    coverage = audit_pilot(store, selection, len)["coverage"]
 
     assert isinstance(coverage, list)
     cell = next(
@@ -506,7 +506,9 @@ def test_collection_audit_rejects_unselected_clean_damage(
         audit_pilot(store, selection, len)
 
 
-def test_expansion_audit_uses_expanded_token_limit(store: CorpusStore) -> None:
+def test_collection_audit_counts_past_the_historical_token_limit(
+    store: CorpusStore,
+) -> None:
     OfflineHTTP().collector(store).collect(_candidate("rules"))
     extract(store, "rules")
     selections = {
@@ -517,12 +519,10 @@ def test_expansion_audit_uses_expanded_token_limit(store: CorpusStore) -> None:
         ),
     }
     _pin_clean_documents(store)
-    with pytest.raises(ValueError, match="pilot budget exceeded"):
-        audit_pilot(store, selections, lambda _: 400_000)
-    report = audit_pilot(store, selections, lambda _: 400_000, stage="expansion")
-    assert report["selected_tokens"] == 400_000
-    with pytest.raises(ValueError, match="expansion budget exceeded"):
-        audit_pilot(store, selections, lambda _: 400_001, stage="expansion")
+    report = audit_pilot(store, selections, lambda _: 400_001)
+    assert report["selected_tokens"] == 400_001
+    assert report["selected_sections"] == 1
+    assert report["selected_independent_sources"] == 1
 
 
 @pytest.mark.parametrize(
@@ -914,6 +914,8 @@ def _row(
         content_hash=sha256(text.encode()).hexdigest(),
         split="train",
         data_type="natural",
+        admission_layer="verified_knowledge",
+        audit_level="full_gate",
         license="CC-BY-4.0",
         quality_status="approved",
     )
@@ -960,6 +962,8 @@ def test_knowledge_and_shard_schemas_with_source_provenance(store: CorpusStore) 
         "topic_path",
         "label_links",
         "data_type",
+        "admission_layer",
+        "audit_level",
         "license",
         "quality_status",
         "content_hash",
@@ -971,12 +975,99 @@ def test_knowledge_and_shard_schemas_with_source_provenance(store: CorpusStore) 
     assert table.to_pylist() == [json_row]
     assert json_row["text"] == "Match the observation to Rule 19."
     assert json_row["source_ids"] == ["rules"]
+    assert json_row["admission_layer"] == "verified_knowledge"
+    assert json_row["audit_level"] == "full_gate"
     assert not table.schema.field("source_ids").nullable
     assert str(table.schema.field("source_ids").type.value_type) == "string"
+    assert not table.schema.field("admission_layer").nullable
+    assert not table.schema.field("audit_level").nullable
     assert jsonl.parent.name == parquet.parent.name == "training"
     with pytest.raises(FileExistsError):
         write_shard(store, "train-00.jsonl", [_row("different", "rules")], assignments)
     assert json.loads(jsonl.read_text()) == json_row
+
+
+def test_training_manifest_preserves_wide_and_full_gate_admission(
+    store: CorpusStore,
+) -> None:
+    OfflineHTTP().collector(store).collect(_candidate())
+    assignments = {"rules": SourceAssignment(group_id="group-a", split="train")}
+    wide = _row(
+        "wide",
+        "rules",
+        "A tennis commentary.",
+        admission_layer="wide_text",
+        audit_level="group_sampled",
+    )
+    verified = _row("verified", "rules")
+    jsonl = write_shard(store, "wide.jsonl", [wide], assignments)
+    parquet = write_shard(store, "verified.parquet", [verified], assignments)
+    audit_hashes = {"audit-plan": "a" * 64, "audit-result": "b" * 64}
+    names = (jsonl.name, parquet.name)
+    path = write_training_manifest(store, names, assignments, audit_hashes)
+    assert path.parent == store.registry_dir.parent
+    assert json.loads(path.read_bytes()) == {
+        "schema_version": "domain_corpus.training.v2",
+        "version": store.registry_dir.parent.name,
+        "audit_artifacts_sha256": audit_hashes,
+        "shards": {
+            jsonl.name: {
+                "split": "train",
+                "sha256": sha256(jsonl.read_bytes()).hexdigest(),
+                "row_admissions": {
+                    "wide": {
+                        "admission_layer": "wide_text",
+                        "audit_level": "group_sampled",
+                    }
+                },
+            },
+            parquet.name: {
+                "split": "train",
+                "sha256": sha256(parquet.read_bytes()).hexdigest(),
+                "row_admissions": {
+                    "verified": {
+                        "admission_layer": "verified_knowledge",
+                        "audit_level": "full_gate",
+                    }
+                },
+            },
+        },
+    }
+    assert (
+        write_training_manifest(store, reversed(names), assignments, audit_hashes)
+        == path
+    )
+    with pytest.raises(ValueError, match="existing training manifest differs"):
+        write_training_manifest(
+            store, names, assignments, audit_hashes | {"audit-result": "c" * 64}
+        )
+    duplicate = write_shard(store, "duplicate.parquet", [wide], assignments)
+    with pytest.raises(ValueError, match="repeated row ID: wide"):
+        write_training_manifest(
+            store, (*names, duplicate.name), assignments, audit_hashes
+        )
+
+
+def test_legacy_training_shard_requires_explicit_schema(store: CorpusStore) -> None:
+    OfflineHTTP().collector(store).collect(_candidate())
+    assignments = {"rules": SourceAssignment(group_id="group-a", split="train")}
+    fields = _row("legacy", "rules").model_dump(
+        exclude={"admission_layer", "audit_level"}
+    )
+    legacy = TrainingRowV1.model_validate(fields)
+    with pytest.raises(ValueError, match="training row schema differs"):
+        write_shard(store, "legacy.jsonl", [legacy], assignments)
+    shard = write_shard(
+        store, "legacy.jsonl", [legacy], assignments, row_schema=TrainingRowV1
+    )
+    assert shard.read_text() == legacy.model_dump_json() + "\n"
+    parquet = write_shard(
+        store, "legacy.parquet", [legacy], assignments, row_schema=TrainingRowV1
+    )
+    assert pq.read_table(parquet).to_pylist() == [json.loads(shard.read_bytes())]
+    with pytest.raises(ValueError, match="admission_layer"):
+        write_training_manifest(store, [shard.name], assignments, {"audit": "a" * 64})
+    assert not (store.registry_dir.parent / "training-manifest.json").exists()
 
 
 def test_training_checks_all_synthetic_parents_and_exact_text_leakage(
@@ -1023,11 +1114,27 @@ def test_training_checks_all_synthetic_parents_and_exact_text_leakage(
     sources = store.sources()
     with pytest.raises(ValueError, match="dev crosses splits"):
         validate_training_rows(
-            [_row("mixed", "derivative", data_type="synthetic")], sources, definitions
+            [
+                _row(
+                    "mixed",
+                    "derivative",
+                    data_type="synthetic",
+                    admission_layer="synthetic",
+                )
+            ],
+            sources,
+            definitions,
         )
     with pytest.raises(ValueError, match="evaluation is ineligible"):
         validate_training_rows(
-            [_row("from-val", "evaluation", data_type="synthetic")],
+            [
+                _row(
+                    "from-val",
+                    "evaluation",
+                    data_type="synthetic",
+                    admission_layer="synthetic",
+                )
+            ],
             sources,
             definitions,
         )
