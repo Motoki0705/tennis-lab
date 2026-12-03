@@ -17,7 +17,7 @@ from src.submodules.configuration import InferencePrecision, require_absolute_pa
 from src.submodules.models._base.crops import iter_frame_person_crops, iter_person_crops
 from src.submodules.models._base.inference_model import BaseInferenceModel
 from src.submodules.models._base.precision import autocast_dtype
-from src.submodules.vendor.gvhmr.hmr2.preproc import get_batch
+from src.submodules.vendor.gvhmr.hmr2.preproc import iter_video_crop_batches
 from src.submodules.vendor.gvhmr.vitpose import build_vitpose_huge
 from src.submodules.vendor.gvhmr.vitpose.flip_utils import flip_heatmap_coco17
 from src.submodules.vendor.gvhmr.vitpose.heatmap_head import ViTPoseHeadConfig
@@ -234,10 +234,8 @@ class ViTPosePose2D(BaseInferenceModel[Pose2DRequest | Pose2DFrameSequenceReques
             yield from iter_frame_person_crops(
                 request.frames_bgr, request.bbx_xys.detach(), request.frame_indices, batch_size=self.batch_size)
         elif request.frame_indices is None:
-            # Dense video requests have their own resize and box precision contract.
-            imgs, boxes = get_batch(str(request.video_path), request.bbx_xys.detach(), img_ds=0.5)
-            for start in range(0, len(imgs), self.batch_size):
-                yield imgs[start:start + self.batch_size], boxes[start:start + self.batch_size]
+            yield from iter_video_crop_batches(
+                request.video_path, request.bbx_xys.detach(), batch_size=self.batch_size)
         else:
             yield from iter_person_crops(
                 request.video_path, request.bbx_xys.detach(), request.frame_indices, batch_size=self.batch_size)

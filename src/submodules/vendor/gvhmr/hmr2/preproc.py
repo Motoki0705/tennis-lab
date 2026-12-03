@@ -1,10 +1,16 @@
 """Crop-and-resize preprocessing shared by HMR2 and ViTPose (from hmr4d)."""
 
+from collections.abc import Generator
+from contextlib import closing
+from itertools import islice
+from pathlib import Path
+
 import cv2
 import numpy as np
 import torch
+from numpy.typing import NDArray
 
-from src.utils.video.reader import read_video_rgb
+from src.utils.video.reader import VideoReadError, iter_video_rgb, read_video_rgb
 
 IMAGE_MEAN = torch.tensor([0.485, 0.456, 0.406])
 IMAGE_STD = torch.tensor([0.229, 0.224, 0.225])
@@ -70,7 +76,40 @@ def get_batch(video_path, bbx_xys, img_ds=0.5, img_dst_size=256):
         raise ValueError(
             f"Frame count mismatch: video has {len(imgs)} frames, bbx_xys has {len(bbx_xys)}"
         )
+    return _crop_rgb_batch(imgs, bbx_xys, img_ds, img_dst_size)
 
+
+def iter_video_crop_batches(
+    video_path: str | Path, bbx_xys: torch.Tensor, *, batch_size: int, img_ds: float = 0.5,
+) -> Generator[tuple[torch.Tensor, torch.Tensor], None, None]:
+    """Crop one box per leading video frame with bounded decode and crop storage."""
+    if batch_size < 1:
+        raise ValueError("Crop batch size must be positive")
+    expected = len(bbx_xys)
+    decoded = 0
+    shape: tuple[int, ...] | None = None
+    with closing(iter_video_rgb(video_path, max_frames=expected, scale=img_ds)) as frames:
+        while window := list(islice(frames, batch_size)):
+            start = decoded
+            decoded += len(window)
+            if len(window) < batch_size and decoded != expected:
+                break
+            rgb = np.ascontiguousarray(np.stack(window))
+            if shape is not None and rgb.shape[1:] != shape:
+                raise ValueError("Video frame shape changed after rescaling")
+            shape = rgb.shape[1:]
+            crops = _crop_rgb_batch(rgb, bbx_xys[start:decoded], img_ds, 256)
+            del window, rgb
+            yield crops
+    if not decoded:
+        raise VideoReadError(f"No frames decoded from {video_path}")
+    if decoded != expected:
+        raise ValueError(f"Frame count mismatch: video has {decoded} frames, bbx_xys has {expected}")
+
+
+def _crop_rgb_batch(
+    imgs: NDArray[np.uint8], bbx_xys: torch.Tensor, img_ds: float, img_dst_size: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
     gt_center = bbx_xys[:, :2]
     gt_bbx_size = bbx_xys[:, 2]
 
@@ -97,8 +136,7 @@ def get_batch(video_path, bbx_xys, img_ds=0.5, img_dst_size=256):
         )
         imgs_list.append(img)
         bbx_xys_ds_list.append(bbx_xys_ds)
-    imgs = torch.from_numpy(np.stack(imgs_list))  # (F, 256, 256, 3), RGB
-    bbx_xys = torch.from_numpy(np.stack(bbx_xys_ds_list)) / img_ds  # (F, 3)
-
-    imgs = ((imgs / 255.0 - IMAGE_MEAN) / IMAGE_STD).permute(0, 3, 1, 2)  # (F, 3, 256, 256)
-    return imgs, bbx_xys
+    pixels = torch.from_numpy(np.stack(imgs_list))  # (F, 256, 256, 3), RGB
+    boxes = torch.from_numpy(np.stack(bbx_xys_ds_list)) / img_ds  # (F, 3)
+    crops = ((pixels / 255.0 - IMAGE_MEAN) / IMAGE_STD).permute(0, 3, 1, 2)
+    return crops, boxes
