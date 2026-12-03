@@ -33,18 +33,28 @@ class LookaheadIterator(Iterator[TItem]):
             return next(self._source)
 
     def __next__(self) -> TItem:
-        pending, self._next = self._next, None
+        pending = self._next
         if pending is not None:
-            with span("decode_queue_wait", operation="inference_input"), suppress(StopIteration):
-                item = pending.result()
-                self._next = self._submit()
-                return item
+            with span("decode_queue_wait", operation="inference_input"):
+                try:
+                    item = pending.result()
+                except StopIteration:
+                    self._next = None
+                except BaseException:
+                    # An interrupted wait can leave the producer in next(self._source).
+                    if pending.done():
+                        self._next = None
+                    raise
+                else:
+                    self._next = self._submit()
+                    return item
         raise StopIteration
 
     def close(self) -> None:
-        pending, self._next = self._next, None
+        pending = self._next
         if pending is not None and not pending.cancel():
             wait((pending,))
+        self._next = None
         self._source.close()
 
 
