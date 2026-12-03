@@ -1,0 +1,19 @@
+{
+  "plan_commit": "c1752ec4ba17d06ea3b7152560afab5bf7e2690b",
+  "development_head": "0e3a9ff3e8be44ca70113d7a77c433554971dbf4",
+  "development_report_sha256": "431a0d73cbd672cf21d0ed165df10d86d0ea8e57e838ead4f162da2d6c3d5e96",
+  "inference_tree": "c79517769db31f209558deafa706c3e558f22e91",
+  "adopt_on_development": false,
+  "development_failure": "val_new_correct_winner_ends_1_below_2",
+  "report_method": "connected_dp",
+  "player_weight": 0.5,
+  "repair_weight": 2.0,
+  "weight_selection": "minimum_train_score_after_negative_log_mass_then_grid_order",
+  "train_score_after_mean_negative_log_mass": 0.8450559914627351,
+  "val_score_after_mean_negative_log_mass": 1.1221016234049541,
+  "val_new_correct_winner_ends": [
+    "video_000/clip_033"
+  ],
+  "val_median_candidate_ratio": 0.00808080808080808,
+  "val_inclusion_gain_each": 10
+}
