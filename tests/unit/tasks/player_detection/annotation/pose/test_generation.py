@@ -147,6 +147,7 @@ def test_full_tracking_generation_does_not_load_vitpose(
     generation.generate_clip(campaign, 0)
     root = clip_root(campaign, 0)
     record = read_json(root / "generation.json")
+    assert record["clip_reid_normalization"] == encoders.CLIP_REID_NORMALIZATION_VERSION
     assert record["all_detections"] == 6 and record["pose_crops"] == 0
     assert record["detector_calls"] == 0
     with np.load(root / "tracks.npz") as data:
@@ -155,6 +156,13 @@ def test_full_tracking_generation_does_not_load_vitpose(
         assert sorted(rows[rows >= 0].tolist()) == list(range(6))
     monkeypatch.setattr(encoders, "ClipReIDEncoder", forbidden)
     generation.generate_clip(campaign, 0)
+    legacy = dict(record)
+    legacy.pop("clip_reid_normalization")
+    for stale in (legacy, {**record, "clip_reid_normalization": "older-version"}):
+        write_json(root / "generation.json", stale)
+        with pytest.raises(ValueError, match="start a new campaign with the pinned corrected bbox input"):
+            generation.generate_clip(campaign, 0)
+        assert read_json(root / "generation.json") == stale
 
 
 def test_pose_resume_reuses_only_completed_chunks_and_keeps_review_hash(

@@ -24,6 +24,7 @@ from src.utils.models.tensorrt_artifacts import PLAN_FILE, EngineBundle
 from src.utils.models.tensorrt_runtime import TensorRTRunner
 
 CLIP_REID_PROFILE = "clipreid_vitb16_market1501"
+CLIP_REID_NORMALIZATION_VERSION = "fp32-fixed-blocks-v1"
 
 
 class AppearanceEncoder(Protocol):
