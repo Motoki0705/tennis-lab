@@ -441,7 +441,7 @@ and restores contiguous outputs at those convolution boundaries.
 
 Each strategy is compared against the original on the same rain or fog
 video, with fixed RNG for the sampled latent, timestep and diffusion noise.
-The predeclared small-case limits are latent relative L2 ≤0.005, SDS RGB
+The initial small-case limits were latent relative L2 ≤0.005, SDS RGB
 gradient relative L2 ≤0.05 and cosine ≥0.999. Both use batch CFG, block
 checkpointing, model CPU offload and host saved autograd activations.
 
@@ -455,15 +455,57 @@ checkpointing, model CPU offload and host saved autograd activations.
 
 The small probes time a sampled latent and an SDS gradient, with process RSS
 covering both branches of the pair. GPU-wide sampled peaks were 7.48–10.21
-GiB. Both memory strategies failed the end-to-end gradient gate. Their
-full-shape peak memory and seconds per update are unavailable. The last
-full-shape result is the original 20.02 GiB failed allocation. [Paired timings and peaks](cost-evidence.json)
+GiB. Both memory strategies failed the initial gradient gate.
+[Paired timings and peaks](cost-evidence.json)
 
-The 34 attempts through the two parity comparisons and the cache timing
-occupied **1,705.763 s (0.47382 GPU hours)**. This includes failed launches and
-the cancelled mesh extraction. Turn 4 used 177.315 s of exclusive queue
-occupancy. The balance within the 2.5-hour W2 allocation is **2.02618 GPU
-hours**. The partial p50 scenario plus actual occupancy is 2.670 GPU hours.
+### Independent reruns of the small-clip comparison
+
+Each effect uses seven fresh processes. An unchanged encoder produces three
+reference observations, followed by one observation per memory strategy
+and two with strict PyTorch determinism enabled. The processes replay the
+same frozen RGB tensor and RNG state from seed 42, tick 10 and the same
+camera. Their recorded SDS timestep was 143 and the actual diffusion noise
+fingerprints match within each effect. The strict runs use
+`CUBLAS_WORKSPACE_CONFIG=:4096:8` and disable cuDNN benchmarking.
+[PyTorch deterministic algorithms](https://docs.pytorch.org/docs/2.9/generated/torch.use_deterministic_algorithms.html)
+
+All three unordered reference pairs set the maximum relative RGB-gradient
+L2 and minimum cosine for each effect. Every candidate-to-reference pair
+must stay within both extrema. Relative L2 divides by the smaller of the
+two norms, so either ordering must satisfy the bound. Latent L2 is reported
+alongside the gradient comparison.
+
+| Effect | Encoder | Maximum latent relative L2 | Maximum RGB-gradient relative L2 | Minimum RGB-gradient cosine |
+| --- | --- | ---: | ---: | ---: |
+| Rain and fog, separately | Unchanged, three runs | 0 | 0 | 1.000000 |
+| Rain and fog, separately | Unchanged, two deterministic runs | 0 | 0 | 1.000000 |
+| Rain | 32-row convolutions | 0.000688 | 0.13864 | 0.99047 |
+| Fog | 32-row convolutions | 0.000678 | 0.10779 | 0.99423 |
+| Rain | cuDNN layout in the first down block | 0.000996 | 0.14606 | 0.98942 |
+| Fog | cuDNN layout in the first down block | 0.001042 | 0.11751 | 0.99319 |
+
+For these two clips, the reference reruns and the two strict reruns are
+bitwise identical within their respective groups for the sampled latent
+and RGB gradient. Both candidates fall outside the baseline spread for
+both effects. The job-level GPU total peaked at 10.273 GiB in the samples
+for each effect. Process high-water RSS was at most 7.941 GiB. The rain
+and fog jobs occupied 190.525 s and 169.158 s and wrote 41,773,156 bytes
+of frozen clip and tensor samples each. Full-shape probing remains gated
+on this gradient check. The previous full-shape rain attempt ended at the
+20.02 GiB allocation, and its update time and full-shape fog memory are
+unavailable. [Pairwise values, input hashes, and per-process resource use](cost-evidence.json)
+
+Use `sds-repeatability-rain` and `sds-repeatability-fog` with the guarded
+queue command in the cost evidence. `W2_PREFLIGHT=1` checks the baseline,
+both strategies and strict flags on CPU. The summarizer reads the local
+tensor samples and checks the sampled timestep and noise before comparing.
+[Queue stage](smoke_stage.sh) · [Comparison](summarize_sds_repeatability.py)
+
+The 36 attempts through the independent reruns occupied **2,065.447 s
+(0.57374 GPU hours)**. This includes failed launches and the cancelled
+mesh extraction. This rerun took 359.684 s of exclusive queue occupancy.
+The balance within the 2.5-hour W2 allocation is **1.92626 GPU hours**.
+The partial p50 scenario plus actual occupancy is 2.770 GPU hours.
 
 The capture-cost probe timed 48 observed B00 cameras in three independent
 16-camera NHT calls. The job occupied 40.662 s, with sampled 2.33 GiB GPU
@@ -481,7 +523,7 @@ setup cost, 27 times the measured batch p10/p50/p90 wall time, and
 | Fog MPM, 500 ticks | 0.356 / 0.468 / 1.040 s/tick plus launch overhead | 0.061 / 0.077 / 0.156 |
 | Extra MPM for frozen training edits | 2 clips per effect, 96 rain and 224 fog ticks with separate launches | 0.062 / 0.069 / 0.107 |
 | Capture cache, 429 inputs | 48 timed captures and proxy, three 16-camera calls | 0.069 / 0.071 / 0.089 |
-| Video-SDS, 1,000 updates per effect | Full-shape baseline OOM and small-case parity failure on both alternatives | Unavailable |
+| Video-SDS, 1,000 updates per effect | Full-shape baseline OOM and candidate gradients outside the small reference spread | Unavailable |
 | Rollout | 755 rain and 1,786 fog ticks in the current 128-view shard path | Unavailable |
 | Training edits | 512 views per effect at 959×539, shared proxy and A0 inputs | Unavailable |
 | **Measured-component subtotal** | Static fits, TSDF, MPM and capture cache | **1.828 / 2.197 / 3.347** |

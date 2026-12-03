@@ -171,9 +171,19 @@
       "job": "0-8203781085269817440_2026-12-02T13-41-54-730182559Z_1583507_i2710-w2-b00-capture-cost-48.job",
       "state": "done",
       "queue_ns": 40661588013
+    },
+    {
+      "job": "0-8203734604682421186_2026-12-03T02-36-35-317578813Z_592057_i2710-w2-sds-repeatability-rain.job",
+      "state": "done",
+      "queue_ns": 190525383288
+    },
+    {
+      "job": "0-8203734604298369585_2026-12-03T02-36-35-701630414Z_592128_i2710-w2-sds-repeatability-fog.job",
+      "state": "done",
+      "queue_ns": 169158455212
     }
   ],
-  "queue_occupancy_seconds": 1705.762893163,
+  "queue_occupancy_seconds": 2065.446731663,
   "static": {
     "3dgs": {
       "job_name": "i2710-w2-b00-3dgs-100-v1",
@@ -445,7 +455,7 @@
       "p50": 2.196645630790635,
       "p90": 3.3467762017862213
     },
-    "remaining_fitted_budget_gpu_hours": 2.026176974121389,
+    "remaining_fitted_budget_gpu_hours": 1.926264796760278,
     "final_cost_equation": "For each aligned p10/p50/p90 scenario: subtotal + (1000*(SDS_rain_sec_per_update+SDS_fog_sec_per_update) + 755*rollout_rain_sec_per_tick + 1786*rollout_fog_sec_per_tick + 512*(render_rain_sec_per_view+render_fog_sec_per_view))/3600. The rollout counts use the current 128-view shard path; stage restart costs are excluded.",
     "forecast_counts": {
       "sds_updates_per_effect": 1000,
@@ -476,7 +486,13 @@
         "rain": null,
         "fog": null
       }
-    }
+    },
+    "subtotal_plus_occupied_gpu_hours": {
+      "p10": 2.4018138558664406,
+      "p50": 2.770380834030357,
+      "p90": 3.9205114050259433
+    },
+    "unavailable_reason": "No memory strategy passes both gradient metrics within the small baseline repeatability spread. Full-shape SDS stopped before an update. Rollout and native draw rates remain unmeasured."
   },
   "turn4_measurements": {
     "state": "no_equivalent_memory_strategy",
@@ -862,6 +878,700 @@
         "rain": 0,
         "fog": 0
       }
+    }
+  },
+  "turn5_repeatability": {
+    "measured_head": "1a5d923587e3983b9e775e9a489cb2c2d8f2ae8e",
+    "letitsnow_fork_head": "121dd332e68f4f4a9e4506edcc2a42bcf09df194",
+    "method": {
+      "normal_reference_processes": 3,
+      "strategy_processes_each": 1,
+      "strict_reference_processes": 2,
+      "comparison_rule": "All candidate versus reference pairs must stay within the reference-pair min cosine and max relative RGB-gradient L2. The relative L2 denominator is the smaller of the two norms. Latent relative L2 is reported.",
+      "strict_execution": "torch.use_deterministic_algorithms(True) with CUBLAS_WORKSPACE_CONFIG=:4096:8 after freezing input pixels and RNG."
+    },
+    "effects": {
+      "rain": {
+        "job": "0-8203734604682421186_2026-12-03T02-36-35-317578813Z_592057_i2710-w2-sds-repeatability-rain.job",
+        "state": "done",
+        "queue_ns": 190525383288,
+        "argv": "env PYTHONDONTWRITEBYTECODE=1 W2_SMOKE_SECONDS=330 bash knowledge/runs/run-court-weather-sun-letitsnow/smoke_stage.sh sds-repeatability-rain",
+        "cpu_preflight": {
+          "configurations_passed": 4,
+          "sha256": "2ef936200c9fce7d6348ed5162e5d11a111aa7594e7fa34c9b393de094541d39"
+        },
+        "gpu_begin": {
+          "event": "gpu_begin",
+          "id": "0-8203734604682421186_2026-12-03T02-36-35-317578813Z_592057_i2710-w2-sds-repeatability-rain",
+          "baseline_bytes": 287666176,
+          "total_bytes": 17103323136,
+          "torch_limit_bytes": 12597235712,
+          "host_rss_limit_bytes": 19327352832,
+          "cgroup_memory_max_bytes": 19327352832,
+          "cgroup_swap_max_bytes": 0
+        },
+        "gpu_end": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 189.72870341400267,
+          "peak_gpu_used_bytes": 11030429696,
+          "peak_rss_bytes": 8026161152,
+          "peak_system_swap_bytes": 1621843968,
+          "min_host_available_bytes": 27303849984,
+          "cgroup_memory_peak_bytes": 11898142720,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 14680064
+        },
+        "sample_files": {
+          "baseline-1.pth": {
+            "bytes": 5241253,
+            "sha256": "6b3d7216a5f3186a2bc00011f69e21d18f2d5cd46160776af2ed6ba4ab0d155b"
+          },
+          "baseline-2.pth": {
+            "bytes": 5241253,
+            "sha256": "6766d0c576dc1584cbc045ec1973d634d9ce017a62f3494fc84bf39dc83ba3da"
+          },
+          "baseline-3.pth": {
+            "bytes": 5241253,
+            "sha256": "0f524d8c9d4b9e5eb19920f4e05e2e404a208d9f314056d75cf9461e994b50fb"
+          },
+          "cudnn-layout.pth": {
+            "bytes": 5241253,
+            "sha256": "e23d497e56fcc28ff87d61aaa304b54618551fc4e36d163edf6c21cc58e27f03"
+          },
+          "deterministic-1.pth": {
+            "bytes": 5241253,
+            "sha256": "5a46ef83f3260b0e6f4383f44c9bf072d2cac0d60ed59169ad316dc139ae49ae"
+          },
+          "deterministic-2.pth": {
+            "bytes": 5241253,
+            "sha256": "ff1179f2550e944d2f8acf23402c36d0c3bd0fc92cd3638ac97a0c28ec24f223"
+          },
+          "frozen-clip.pth": {
+            "bytes": 5084385,
+            "sha256": "6d3129a9c77bbe5075f45157a7b5d433472ae885c0f58721c171047a258b7351"
+          },
+          "stripes-32.pth": {
+            "bytes": 5241253,
+            "sha256": "211f083d6397d73bf6b20c29179730ea52e95747cb3dbb439bb6f844028d02f1"
+          }
+        },
+        "trials": {
+          "baseline-1": {
+            "label": "baseline-1",
+            "strategy": "baseline",
+            "deterministic": false,
+            "cublas_workspace_config": null,
+            "seconds": 8.062250713992398,
+            "torch_allocated_bytes": 8294558720,
+            "torch_reserved_bytes": 10492051456,
+            "rss_peak_kib": 7840908,
+            "status": "ok",
+            "loss": 306.37237548828125
+          },
+          "baseline-2": {
+            "label": "baseline-2",
+            "strategy": "baseline",
+            "deterministic": false,
+            "cublas_workspace_config": null,
+            "seconds": 11.84790174200316,
+            "torch_allocated_bytes": 8294558720,
+            "torch_reserved_bytes": 10494148608,
+            "rss_peak_kib": 8318844,
+            "status": "ok",
+            "loss": 306.37237548828125
+          },
+          "baseline-3": {
+            "label": "baseline-3",
+            "strategy": "baseline",
+            "deterministic": false,
+            "cublas_workspace_config": null,
+            "seconds": 4.86117602000013,
+            "torch_allocated_bytes": 8294558720,
+            "torch_reserved_bytes": 10494148608,
+            "rss_peak_kib": 8325388,
+            "status": "ok",
+            "loss": 306.37237548828125
+          },
+          "deterministic-1": {
+            "label": "deterministic-1",
+            "strategy": "baseline",
+            "deterministic": true,
+            "cublas_workspace_config": ":4096:8",
+            "seconds": 5.038013925019186,
+            "torch_allocated_bytes": 8343318016,
+            "torch_reserved_bytes": 10506731520,
+            "rss_peak_kib": 7900932,
+            "status": "ok",
+            "loss": 306.37237548828125
+          },
+          "deterministic-2": {
+            "label": "deterministic-2",
+            "strategy": "baseline",
+            "deterministic": true,
+            "cublas_workspace_config": ":4096:8",
+            "seconds": 5.781587887002388,
+            "torch_allocated_bytes": 8343318016,
+            "torch_reserved_bytes": 10506731520,
+            "rss_peak_kib": 7901760,
+            "status": "ok",
+            "loss": 306.37237548828125
+          },
+          "stripes-32": {
+            "label": "stripes-32",
+            "strategy": "stripes_32",
+            "deterministic": false,
+            "cublas_workspace_config": null,
+            "seconds": 6.3074714909889735,
+            "torch_allocated_bytes": 5882756096,
+            "torch_reserved_bytes": 7507804160,
+            "rss_peak_kib": 8323896,
+            "status": "ok",
+            "loss": 308.8893737792969
+          },
+          "cudnn-layout": {
+            "label": "cudnn-layout",
+            "strategy": "cudnn_layout_first_down_block",
+            "deterministic": false,
+            "cublas_workspace_config": null,
+            "seconds": 5.905409011000302,
+            "torch_allocated_bytes": 5528053760,
+            "torch_reserved_bytes": 6585057280,
+            "rss_peak_kib": 8323868,
+            "status": "ok",
+            "loss": 306.0038146972656
+          }
+        },
+        "baseline_pairs": [
+          {
+            "pair": [
+              "baseline-1",
+              "baseline-2"
+            ],
+            "latent_relative_l2": 0.0,
+            "gradient_relative_l2": 0.0,
+            "gradient_cosine": 1.0,
+            "latent_bitwise_equal": true,
+            "gradient_bitwise_equal": true
+          },
+          {
+            "pair": [
+              "baseline-1",
+              "baseline-3"
+            ],
+            "latent_relative_l2": 0.0,
+            "gradient_relative_l2": 0.0,
+            "gradient_cosine": 1.0,
+            "latent_bitwise_equal": true,
+            "gradient_bitwise_equal": true
+          },
+          {
+            "pair": [
+              "baseline-2",
+              "baseline-3"
+            ],
+            "latent_relative_l2": 0.0,
+            "gradient_relative_l2": 0.0,
+            "gradient_cosine": 1.0,
+            "latent_bitwise_equal": true,
+            "gradient_bitwise_equal": true
+          }
+        ],
+        "baseline_worst": {
+          "latent_relative_l2_max": 0.0,
+          "gradient_relative_l2_max": 0.0,
+          "gradient_cosine_min": 1.0
+        },
+        "alternatives": {
+          "stripes-32": {
+            "pairs": [
+              {
+                "pair": [
+                  "baseline-1",
+                  "stripes-32"
+                ],
+                "latent_relative_l2": 0.0006880220269744595,
+                "gradient_relative_l2": 0.13863515109026558,
+                "gradient_cosine": 0.9904716431183522,
+                "latent_bitwise_equal": false,
+                "gradient_bitwise_equal": false
+              },
+              {
+                "pair": [
+                  "baseline-2",
+                  "stripes-32"
+                ],
+                "latent_relative_l2": 0.0006880220269744595,
+                "gradient_relative_l2": 0.13863515109026558,
+                "gradient_cosine": 0.9904716431183522,
+                "latent_bitwise_equal": false,
+                "gradient_bitwise_equal": false
+              },
+              {
+                "pair": [
+                  "baseline-3",
+                  "stripes-32"
+                ],
+                "latent_relative_l2": 0.0006880220269744595,
+                "gradient_relative_l2": 0.13863515109026558,
+                "gradient_cosine": 0.9904716431183522,
+                "latent_bitwise_equal": false,
+                "gradient_bitwise_equal": false
+              }
+            ],
+            "worst": {
+              "latent_relative_l2_max": 0.0006880220269744595,
+              "gradient_relative_l2_max": 0.13863515109026558,
+              "gradient_cosine_min": 0.9904716431183522
+            },
+            "within_rerun_spread": false
+          },
+          "cudnn-layout": {
+            "pairs": [
+              {
+                "pair": [
+                  "baseline-1",
+                  "cudnn-layout"
+                ],
+                "latent_relative_l2": 0.0009963241484425016,
+                "gradient_relative_l2": 0.14605799818290907,
+                "gradient_cosine": 0.9894155741645796,
+                "latent_bitwise_equal": false,
+                "gradient_bitwise_equal": false
+              },
+              {
+                "pair": [
+                  "baseline-2",
+                  "cudnn-layout"
+                ],
+                "latent_relative_l2": 0.0009963241484425016,
+                "gradient_relative_l2": 0.14605799818290907,
+                "gradient_cosine": 0.9894155741645796,
+                "latent_bitwise_equal": false,
+                "gradient_bitwise_equal": false
+              },
+              {
+                "pair": [
+                  "baseline-3",
+                  "cudnn-layout"
+                ],
+                "latent_relative_l2": 0.0009963241484425016,
+                "gradient_relative_l2": 0.14605799818290907,
+                "gradient_cosine": 0.9894155741645796,
+                "latent_bitwise_equal": false,
+                "gradient_bitwise_equal": false
+              }
+            ],
+            "worst": {
+              "latent_relative_l2_max": 0.0009963241484425016,
+              "gradient_relative_l2_max": 0.14605799818290907,
+              "gradient_cosine_min": 0.9894155741645796
+            },
+            "within_rerun_spread": false
+          }
+        },
+        "deterministic_pair": {
+          "pair": [
+            "deterministic-1",
+            "deterministic-2"
+          ],
+          "latent_relative_l2": 0.0,
+          "gradient_relative_l2": 0.0,
+          "gradient_cosine": 1.0,
+          "latent_bitwise_equal": true,
+          "gradient_bitwise_equal": true
+        },
+        "matched_inputs": {
+          "config_sha256": "42127313b6d616271b706df0d6c7eec5250a54734bb6e484f43b81f81b20a184",
+          "tracks_sha256": "ff8598b82f5807905ca54b96a15f700bca030555029c9f8e8ac04bad94c0cdaa",
+          "views_sha256": "a6a73b63b064621d656241b819f27a822d46b7b4099f69e4068c906610bd428d",
+          "effect": "rain",
+          "seed": 42,
+          "model": "zai-org/CogVideoX-2b",
+          "revision": "1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01",
+          "prompt": "Rain falling in a outdoor tennis court. Photorealistic, high detail",
+          "negative_prompt": "blurry, low quality, distorted, artifacts",
+          "frames": 5,
+          "width": 352,
+          "height": 240,
+          "updates": 1000,
+          "clip_start": 10,
+          "offload": "model",
+          "cfg_execution": "batch",
+          "vae_checkpoint": true,
+          "vae_slicing": true,
+          "vae_tiling": false,
+          "attention_slicing": false,
+          "host_activations": true,
+          "view": "court_fixture",
+          "tick": 10,
+          "step": 1,
+          "t5_sha256": "1db663c548ab95bad89b1cfe68d5f050173145cb1d1a5ec52be7e7178b273710",
+          "rgb_sha256": "743b19b9d7733b503d4f57798de3bcf5d135e7b7698a294e945fa161cf7723ef",
+          "cuda_rng_sha256": "aefdce03def94ffed42159e55677ec20e91200e1981f25b1f271b6fd99c3c263"
+        },
+        "matched_noise_sha256": "1f92cd594b3548785c397ffdd613eaed10ad5b629a7e9242f2a5fa09325aff7f",
+        "matched_timestep": [
+          143
+        ],
+        "torch_version": "2.9.1+cu130",
+        "cudnn_version": 91300
+      },
+      "fog": {
+        "job": "0-8203734604298369585_2026-12-03T02-36-35-701630414Z_592128_i2710-w2-sds-repeatability-fog.job",
+        "state": "done",
+        "queue_ns": 169158455212,
+        "argv": "env PYTHONDONTWRITEBYTECODE=1 W2_SMOKE_SECONDS=330 bash knowledge/runs/run-court-weather-sun-letitsnow/smoke_stage.sh sds-repeatability-fog",
+        "cpu_preflight": {
+          "configurations_passed": 4,
+          "sha256": "52eac670f3ff61c46ba117afd46e0b928b8f211d5e1f91c8f8a59607c91739a8"
+        },
+        "gpu_begin": {
+          "event": "gpu_begin",
+          "id": "0-8203734604298369585_2026-12-03T02-36-35-701630414Z_592128_i2710-w2-sds-repeatability-fog",
+          "baseline_bytes": 287666176,
+          "total_bytes": 17103323136,
+          "torch_limit_bytes": 12597235712,
+          "host_rss_limit_bytes": 19327352832,
+          "cgroup_memory_max_bytes": 19327352832,
+          "cgroup_swap_max_bytes": 0
+        },
+        "gpu_end": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 168.1975429340091,
+          "peak_gpu_used_bytes": 11030429696,
+          "peak_rss_bytes": 7966638080,
+          "peak_system_swap_bytes": 1673367552,
+          "min_host_available_bytes": 27216297984,
+          "cgroup_memory_peak_bytes": 7403552768,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 14680064
+        },
+        "sample_files": {
+          "baseline-1.pth": {
+            "bytes": 5241253,
+            "sha256": "2d30c5b871b2243a2638cef7a2710ac48fb06d5704ac9b780b3020f6aa2537f1"
+          },
+          "baseline-2.pth": {
+            "bytes": 5241253,
+            "sha256": "b0ef45d99a9d323d8df999c228f3b9c414373de1ddbf3dae18274d88304b031d"
+          },
+          "baseline-3.pth": {
+            "bytes": 5241253,
+            "sha256": "6297699930af9495149ff124d184b5829cf273b26274702c4d29a6fb8ae03813"
+          },
+          "cudnn-layout.pth": {
+            "bytes": 5241253,
+            "sha256": "10f1f1d01af13057602dafbb139d35e5d64717882dab69edea0393698016a32c"
+          },
+          "deterministic-1.pth": {
+            "bytes": 5241253,
+            "sha256": "de3483f81895140d156209907a5a170742e8cf31154abde86b421945bbd41b50"
+          },
+          "deterministic-2.pth": {
+            "bytes": 5241253,
+            "sha256": "3544ca8a1904cdd6887c0e6857718236a382b589c5b1697feb400b596de97f2c"
+          },
+          "frozen-clip.pth": {
+            "bytes": 5084385,
+            "sha256": "01d7af02f4d61a6224b8e65e8349ef8da819820b150626a7562b92fbc19f1d9e"
+          },
+          "stripes-32.pth": {
+            "bytes": 5241253,
+            "sha256": "706eadaae65717fb86fc514bd731f9356023152a1e78b699450d8a337f6cf9be"
+          }
+        },
+        "trials": {
+          "baseline-1": {
+            "label": "baseline-1",
+            "strategy": "baseline",
+            "deterministic": false,
+            "cublas_workspace_config": null,
+            "seconds": 4.370638870022958,
+            "torch_allocated_bytes": 8294558720,
+            "torch_reserved_bytes": 10492051456,
+            "rss_peak_kib": 8325660,
+            "status": "ok",
+            "loss": 476.40948486328125
+          },
+          "baseline-2": {
+            "label": "baseline-2",
+            "strategy": "baseline",
+            "deterministic": false,
+            "cublas_workspace_config": null,
+            "seconds": 5.5332483850070275,
+            "torch_allocated_bytes": 8294558720,
+            "torch_reserved_bytes": 10494148608,
+            "rss_peak_kib": 7900844,
+            "status": "ok",
+            "loss": 476.40948486328125
+          },
+          "baseline-3": {
+            "label": "baseline-3",
+            "strategy": "baseline",
+            "deterministic": false,
+            "cublas_workspace_config": null,
+            "seconds": 5.610807275021216,
+            "torch_allocated_bytes": 8294558720,
+            "torch_reserved_bytes": 10494148608,
+            "rss_peak_kib": 7901992,
+            "status": "ok",
+            "loss": 476.40948486328125
+          },
+          "deterministic-1": {
+            "label": "deterministic-1",
+            "strategy": "baseline",
+            "deterministic": true,
+            "cublas_workspace_config": ":4096:8",
+            "seconds": 5.616853093000827,
+            "torch_allocated_bytes": 8343318016,
+            "torch_reserved_bytes": 10506731520,
+            "rss_peak_kib": 7903236,
+            "status": "ok",
+            "loss": 476.40948486328125
+          },
+          "deterministic-2": {
+            "label": "deterministic-2",
+            "strategy": "baseline",
+            "deterministic": true,
+            "cublas_workspace_config": ":4096:8",
+            "seconds": 5.148185625002952,
+            "torch_allocated_bytes": 8343318016,
+            "torch_reserved_bytes": 10506731520,
+            "rss_peak_kib": 8325788,
+            "status": "ok",
+            "loss": 476.40948486328125
+          },
+          "stripes-32": {
+            "label": "stripes-32",
+            "strategy": "stripes_32",
+            "deterministic": false,
+            "cublas_workspace_config": null,
+            "seconds": 5.387046189978719,
+            "torch_allocated_bytes": 5882756096,
+            "torch_reserved_bytes": 7507804160,
+            "rss_peak_kib": 8323464,
+            "status": "ok",
+            "loss": 478.44097900390625
+          },
+          "cudnn-layout": {
+            "label": "cudnn-layout",
+            "strategy": "cudnn_layout_first_down_block",
+            "deterministic": false,
+            "cublas_workspace_config": null,
+            "seconds": 5.444917882006848,
+            "torch_allocated_bytes": 5528053760,
+            "torch_reserved_bytes": 6585057280,
+            "rss_peak_kib": 7902488,
+            "status": "ok",
+            "loss": 479.6485290527344
+          }
+        },
+        "baseline_pairs": [
+          {
+            "pair": [
+              "baseline-1",
+              "baseline-2"
+            ],
+            "latent_relative_l2": 0.0,
+            "gradient_relative_l2": 0.0,
+            "gradient_cosine": 1.0,
+            "latent_bitwise_equal": true,
+            "gradient_bitwise_equal": true
+          },
+          {
+            "pair": [
+              "baseline-1",
+              "baseline-3"
+            ],
+            "latent_relative_l2": 0.0,
+            "gradient_relative_l2": 0.0,
+            "gradient_cosine": 1.0,
+            "latent_bitwise_equal": true,
+            "gradient_bitwise_equal": true
+          },
+          {
+            "pair": [
+              "baseline-2",
+              "baseline-3"
+            ],
+            "latent_relative_l2": 0.0,
+            "gradient_relative_l2": 0.0,
+            "gradient_cosine": 1.0,
+            "latent_bitwise_equal": true,
+            "gradient_bitwise_equal": true
+          }
+        ],
+        "baseline_worst": {
+          "latent_relative_l2_max": 0.0,
+          "gradient_relative_l2_max": 0.0,
+          "gradient_cosine_min": 1.0
+        },
+        "alternatives": {
+          "stripes-32": {
+            "pairs": [
+              {
+                "pair": [
+                  "baseline-1",
+                  "stripes-32"
+                ],
+                "latent_relative_l2": 0.0006777411223045284,
+                "gradient_relative_l2": 0.10779220530082642,
+                "gradient_cosine": 0.9942295840312194,
+                "latent_bitwise_equal": false,
+                "gradient_bitwise_equal": false
+              },
+              {
+                "pair": [
+                  "baseline-2",
+                  "stripes-32"
+                ],
+                "latent_relative_l2": 0.0006777411223045284,
+                "gradient_relative_l2": 0.10779220530082642,
+                "gradient_cosine": 0.9942295840312194,
+                "latent_bitwise_equal": false,
+                "gradient_bitwise_equal": false
+              },
+              {
+                "pair": [
+                  "baseline-3",
+                  "stripes-32"
+                ],
+                "latent_relative_l2": 0.0006777411223045284,
+                "gradient_relative_l2": 0.10779220530082642,
+                "gradient_cosine": 0.9942295840312194,
+                "latent_bitwise_equal": false,
+                "gradient_bitwise_equal": false
+              }
+            ],
+            "worst": {
+              "latent_relative_l2_max": 0.0006777411223045284,
+              "gradient_relative_l2_max": 0.10779220530082642,
+              "gradient_cosine_min": 0.9942295840312194
+            },
+            "within_rerun_spread": false
+          },
+          "cudnn-layout": {
+            "pairs": [
+              {
+                "pair": [
+                  "baseline-1",
+                  "cudnn-layout"
+                ],
+                "latent_relative_l2": 0.0010420336962829188,
+                "gradient_relative_l2": 0.11750520887931407,
+                "gradient_cosine": 0.99319184284043,
+                "latent_bitwise_equal": false,
+                "gradient_bitwise_equal": false
+              },
+              {
+                "pair": [
+                  "baseline-2",
+                  "cudnn-layout"
+                ],
+                "latent_relative_l2": 0.0010420336962829188,
+                "gradient_relative_l2": 0.11750520887931407,
+                "gradient_cosine": 0.99319184284043,
+                "latent_bitwise_equal": false,
+                "gradient_bitwise_equal": false
+              },
+              {
+                "pair": [
+                  "baseline-3",
+                  "cudnn-layout"
+                ],
+                "latent_relative_l2": 0.0010420336962829188,
+                "gradient_relative_l2": 0.11750520887931407,
+                "gradient_cosine": 0.99319184284043,
+                "latent_bitwise_equal": false,
+                "gradient_bitwise_equal": false
+              }
+            ],
+            "worst": {
+              "latent_relative_l2_max": 0.0010420336962829188,
+              "gradient_relative_l2_max": 0.11750520887931407,
+              "gradient_cosine_min": 0.99319184284043
+            },
+            "within_rerun_spread": false
+          }
+        },
+        "deterministic_pair": {
+          "pair": [
+            "deterministic-1",
+            "deterministic-2"
+          ],
+          "latent_relative_l2": 0.0,
+          "gradient_relative_l2": 0.0,
+          "gradient_cosine": 1.0,
+          "latent_bitwise_equal": true,
+          "gradient_bitwise_equal": true
+        },
+        "matched_inputs": {
+          "config_sha256": "a7fe1e29cacd919748742ae41aa5cb04cd75c573dc15ea60a252e3235a53f388",
+          "tracks_sha256": "825f370db85e603b45d815dc50c93b4527fa8d64024e813f28f7eb3e2240c78d",
+          "views_sha256": "a6a73b63b064621d656241b819f27a822d46b7b4099f69e4068c906610bd428d",
+          "effect": "fog",
+          "seed": 42,
+          "model": "zai-org/CogVideoX-2b",
+          "revision": "1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01",
+          "prompt": "Fog moving across the outdoor tennis court, Photorealistic, high detail",
+          "negative_prompt": "blurry, low quality, distorted, artifacts",
+          "frames": 5,
+          "width": 352,
+          "height": 240,
+          "updates": 1000,
+          "clip_start": 10,
+          "offload": "model",
+          "cfg_execution": "batch",
+          "vae_checkpoint": true,
+          "vae_slicing": true,
+          "vae_tiling": false,
+          "attention_slicing": false,
+          "host_activations": true,
+          "view": "court_fixture",
+          "tick": 10,
+          "step": 1,
+          "t5_sha256": "0a55c4cdad24323696edebf4cc80a82ab767e104746ff3b1c637258b2ddf464c",
+          "rgb_sha256": "f989a2e1d29bb021b487d71b02ae55ee0934cccc8c3fa039c34b483e7f3c2001",
+          "cuda_rng_sha256": "aefdce03def94ffed42159e55677ec20e91200e1981f25b1f271b6fd99c3c263"
+        },
+        "matched_noise_sha256": "1f92cd594b3548785c397ffdd613eaed10ad5b629a7e9242f2a5fa09325aff7f",
+        "matched_timestep": [
+          143
+        ],
+        "torch_version": "2.9.1+cu130",
+        "cudnn_version": 91300
+      }
+    },
+    "eligible_strategies": [],
+    "queue_occupancy_seconds": 359.6838385,
+    "full_shape_launch_decision": "no candidate fits both effects within baseline repeatability",
+    "shared_proxy_policy": {
+      "floor": "analytic court-000 z=0",
+      "tsdf": "above-floor structures only",
+      "net_occludes_particles_or_fog": false,
+      "implementation": "deferred until budget decision"
+    },
+    "full_shape_updates_measured": {
+      "rain": 0,
+      "fog": 0
     }
   }
 }
