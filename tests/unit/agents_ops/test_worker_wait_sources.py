@@ -387,17 +387,20 @@ def test_resume_prompt_local_failure_preserves_delegated_limits(
 
 
 @pytest.mark.parametrize(
-    ("resumptions", "expected_state", "expected_reason"),
+    ("resumptions", "generation", "expected_state", "expected_reason"),
     [
-        ([], "resuming", None),
-        (["same"], "needs_parent", "event_already_consumed"),
-        ([f"r{i}" for i in range(10)], "needs_parent", "automatic_resume_limit"),
+        ([], 1, "resuming", None),
+        (["same"], 1, "needs_parent", "event_already_consumed"),
+        ([f"r{i}" for i in range(10)], 1, "needs_parent", "automatic_resume_limit"),
+        ([], 2, "waiting", None),
     ],
+    ids=["fresh", "consumed", "legacy-limit", "old-generation"],
 )
 def test_monitor_accept_resumes_on_conflict_respecting_dedup_and_limit(
     tmp_path: Path,
     monitor_mod: Any,
     resumptions: list[str],
+    generation: int,
     expected_state: str,
     expected_reason: str | None,
 ) -> None:
@@ -422,7 +425,7 @@ def test_monitor_accept_resumes_on_conflict_respecting_dedup_and_limit(
     with store.locked():
         store.parents["o/r#1"] = {
             "session": "claude:p",
-            "generation": 1,
+            "generation": generation,
             "status": "active",
             "reviews": [],
             "tasks": {
@@ -446,5 +449,5 @@ def test_monitor_accept_resumes_on_conflict_respecting_dedup_and_limit(
     saved = store.read_data()["parents"]["o/r#1"]["tasks"]["10"]["manual_followup"]
     assert saved["state"] == expected_state
     assert saved["reason"] == expected_reason
-    assert saved["observation"] == observed
+    assert saved.get("observation") == (observed if generation == 1 else None)
     assert (resumed is not None) is (expected_state == "resuming")
