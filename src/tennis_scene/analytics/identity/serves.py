@@ -37,7 +37,7 @@ class ServeEvent:
 @dataclass(frozen=True)
 class Observation:
     serve: ServeEvent
-    result: Literal[AdjudicatedServiceCall, "unknown"] = "unknown"
+    result: AdjudicatedServiceCall | Literal["unknown"] = "unknown"
     result_reason: str = "outcome_not_annotated"
     outcome: ServeEvent | None = None
     bounce: ServeEvent | None = None
@@ -51,11 +51,12 @@ class Observation:
         ]
 
 
-def _observe(
+def observe_serve(
     serve: ServeEvent,
     following: list[ServeEvent],
     coverage: NDArray[np.bool_],
 ) -> Observation:
+    """Link a serve to visually supported outcome evidence in its event window."""
     if serve.status != "certain":
         return Observation(serve, result_reason="serve_not_certain")
     bounces = []
@@ -212,7 +213,7 @@ def derive_serve_attempts(
     if not serve_indexes:
         return []
     observations = [
-        _observe(events[first], events[first + 1 : stop], coverage)
+        observe_serve(events[first], events[first + 1 : stop], coverage)
         for first, stop in pairwise([*serve_indexes, len(events)])
     ]
     reviewed = [(reviews or {}).get(item.serve.id) for item in observations]
