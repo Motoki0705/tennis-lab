@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import importlib
 import json
 import os
 import shutil
@@ -166,6 +167,28 @@ def test_worker_count_override_and_exit_status_are_preserved(
     assert event["args"][: len(arguments) + 2] == ["-m", "pytest", *arguments]
     assert event["args"][-2:] == ["-n", count]
     assert not (wrapper.parents[2] / "obsolete-relative.lock").exists()
+
+
+def test_pytest_failure_cannot_be_reported_as_resource_contention(
+    tmp_path: Path,
+) -> None:
+    wrapper = fake_worktree(tmp_path, "worker")
+    result = subprocess.run(
+        ["bash", str(wrapper), "--no-resource-wait", "-n", "0"],
+        env={
+            **os.environ,
+            "FAKE_ROOT": str(tmp_path),
+            "FAKE_LABEL": "ended",
+            "FAKE_EXIT": "75",
+        },
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 1
+    assert "pytest failed with exit code 75" in result.stderr
+    assert (tmp_path / "ended.entered").exists()
 
 
 def test_missing_worktree_python_is_reported(tmp_path: Path) -> None:
@@ -422,6 +445,61 @@ def test_detached_applies_the_frozen_count_in_an_old_worktree(
     assert status["resources"]["request"] == {"cpu_slots": 2, "memory_mib": 5120}
     trace = json.loads((tmp_path / "trace.jsonl").read_text())
     assert trace["args"] == ["-m", "pytest", "-n", "2"]
+
+
+def test_prepush_admission_and_handoff_with_seven_reserved_slots(
+    local_capacity: Path,
+    detached_jobs: tuple[Path, dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(WRAPPER.parent))
+    resources = importlib.import_module("lib.local_resources")
+    local_capacity.write_text('{"cpu_slots": 8, "memory_mib": 32768}')
+    jobs_root, env = detached_jobs
+    checkout = WRAPPER.parents[2]
+    command = [
+        sys.executable,
+        "-m",
+        "scripts.ci_metrics.prepush",
+        ".pre-commit-config.yaml",
+    ]
+    start = ["start", "--cwd", str(checkout), "--name"]
+    expected_request = {"cpu_slots": 1, "memory_mib": 3072}
+
+    with resources.reserve(resources.Resources(7, 7168), pytest.fail):
+        fast = _local_job(env, *start, "free-slot", "--", *command)["job_id"]
+        _wait_for(jobs_root / fast / "completion.json")
+        completed = _local_job(env, "status", fast)
+        assert completed["state"] == "done", completed["log_excerpt"]
+        assert "Pre-push pytest exited 0" in completed["log_excerpt"]
+        assert completed["resources"]["request"] == expected_request
+        assert completed["resources"]["wait_seconds"] == 0
+
+        with resources.reserve(resources.Resources(1, 1024), pytest.fail):
+            foreground = subprocess.run(
+                [*command, "--no-resource-wait"],
+                cwd=checkout,
+                env=env,
+                capture_output=True,
+                check=False,
+                text=True,
+                timeout=10,
+            )
+            assert foreground.returncode == 75, foreground.stderr
+            assert "Pre-push pytest did not start" in foreground.stdout
+            busy = _local_job(env, *start, "full-pool", "--", *command)["job_id"]
+            _wait_for_resource_reason(jobs_root / busy)
+            waiting = _local_job(env, "status", busy)
+            assert waiting["state"] == "waiting_resources"
+            assert waiting["resources"]["request"] == expected_request
+            assert waiting["resources"]["wait_reasons"] == {
+                "cpu_slots": "8 reserved + 1 requested > 8 limit"
+            }
+        _wait_for(jobs_root / busy / "completion.json")
+        completed = _local_job(env, "status", busy)
+        assert completed["state"] == "done", completed["log_excerpt"]
+        assert "Pre-push pytest exited 0" in completed["log_excerpt"]
+        assert completed["resources"]["wait_seconds"] > 0
 
 
 def test_xdist_worker_keeps_capacity_after_controller_sigkill(

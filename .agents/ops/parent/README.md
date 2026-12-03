@@ -187,6 +187,7 @@ tl parent-local-jobs status "$job_id"
 
 - ホスト初期値は論理CPU数から2を引いた枠（最小1）と、物理RAMの3分の2をMiBに切り捨てた枠。12 vCPUならCPUは10枠。枠を調整する場合は、共有ディレクトリの `limits.json` に正整数の `cpu_slots` と `memory_mib` を置く。runtimeディレクトリが再作成されたときは設定を置き直す。
 - 直接の `pytest`、`python -m pytest`、ラッパーの呼出しはxdist worker数をCPU枠とし、1 workerあたり2048 MiBと制御プロセス用1024 MiBを見積もる。直列実行では1枠を使う。ラッパー既定は枠内の最大4 worker。`auto`・`logical` はxdist既定と `PYTEST_XDIST_AUTO_NUM_WORKERS` から求め、枠内に収める。計画済みのworker数は `-n` で実行引数に渡すため、detached jobが旧worktreeのラッパーを直接呼ぶ場合にも適用される。`--tx`・`--px` は理由を返して拒否する。
+- 直接の `python -m scripts.ci_metrics.prepush` は、内部で直列pytestを実行するため1枠・3072 MiBを見積もる。内部のラッパーは外側の予約を使う。
 - その他のコマンドは最大4枠と9216 MiBを初期見積もりに使う。`--cpu-slots` と `--memory-mib` で指定できる。パイプや複合コマンドを `--shell` で実行するときは、同時に動く子プロセスの合計ピークを見積もる。内側のpytestラッパーは外側の予約を使い、単独でその予約を超える要求を拒否する。枠は投入時の見積もりで、プロセスの実使用量は可変。
 - 枠待ち中も `start` はjob IDを返す。`status` は `state: waiting_resources`、要求量と `resources.wait_reasons` を表示する。状態は `running.json` に、待機理由は `output.log` にも記録し、`completion.json` に残す。枠より大きい要求は実行前に失敗し、理由をjob記録に残す。
 

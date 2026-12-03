@@ -159,11 +159,16 @@ def test_gitlink_update_requests_checks_even_when_git_ignores_submodules(
     assert ARCHITECTURE in selected
 
 
-@pytest.mark.parametrize("lease_fd", [None, 9], ids=["foreground", "local-job"])
+@pytest.mark.parametrize(
+    ("lease_fd", "resource_options"),
+    [(None, []), (None, ["--no-resource-wait"]), (9, [])],
+    ids=["foreground", "foreground-if-available", "local-job"],
+)
 def test_cli_propagates_pytest_failure_with_the_selected_target(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     lease_fd: int | None,
+    resource_options: list[str],
 ) -> None:
     run = subprocess.run
     target = "tests/e2e/development/test_precommit.py"
@@ -178,8 +183,17 @@ def test_cli_propagates_pytest_failure_with_the_selected_target(
         if command[0] == "git":
             result: subprocess.CompletedProcess[bytes] = run(command, **kwargs)
             return result
-        assert command[:2] == ["bash", str(ROOT / ".agents/ops/pytest_locked.sh")]
-        assert command[-1] == target
+        assert command == [
+            "bash",
+            str(ROOT / ".agents/ops/pytest_locked.sh"),
+            *resource_options,
+            "-q",
+            "-ra",
+            "-n",
+            "0",
+            "--no-cov",
+            target,
+        ]
         assert kwargs["cwd"] == ROOT
         assert kwargs["env"]["CUDA_VISIBLE_DEVICES"] == ""
         assert kwargs["pass_fds"] == (() if lease_fd is None else (lease_fd,))
@@ -190,7 +204,7 @@ def test_cli_propagates_pytest_failure_with_the_selected_target(
 
     monkeypatch.setattr(prepush.subprocess, "run", run_with_pytest_failure)
 
-    assert prepush.main([".pre-commit-config.yaml"]) == 1
+    assert prepush.main([*resource_options, ".pre-commit-config.yaml"]) == 1
     output = capsys.readouterr().out
     assert "run precommit-wrapper" in output and target in output
     assert "Pre-push pytest exited 1" in output
