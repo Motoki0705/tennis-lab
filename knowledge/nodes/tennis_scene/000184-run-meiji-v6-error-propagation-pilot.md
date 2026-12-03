@@ -2,7 +2,7 @@
 id: run-meiji-v6-error-propagation-pilot
 type: run
 task: tennis_scene
-sequence: 183
+sequence: 184
 recorded_at: '2026-12-03'
 title: 明治 V6 のボール・イベント誤差伝播の予備測定
 issue: 3283
