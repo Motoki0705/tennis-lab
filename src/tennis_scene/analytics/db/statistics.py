@@ -220,6 +220,13 @@ def _fingerprint(tables: Tables, policy: InputPolicy, *, version: str = STATISTI
     return sha256(output.getvalue().encode()).hexdigest()
 
 
+def annotated_sequence_generation(tables: Tables, policy: InputPolicy) -> str:
+    """Fingerprint the actual input rows used by the annotated sequence generation."""
+    if policy.mode != ANNOTATED_SEQUENCE:
+        raise ValueError("An annotated sequence input policy is required")
+    return _fingerprint(tables, policy, version=_ANNOTATED_SEQUENCE_VERSION)
+
+
 def _cell_key(record: MetricRecord) -> tuple[str, str, str, str | None, str]:
     return (
         record.metric_id,
@@ -746,10 +753,12 @@ def generate_statistics(
         raise ValueError(
             "Specify the SHA-256 of the identity benchmark stored for this match"
         )
-    version = _GEOMETRY_AND_SERVE_EVIDENCE_VERSION if policy.geometry_line_call_reference else STATISTICS_VERSION
     if policy.mode == ANNOTATED_SEQUENCE:
         version = _ANNOTATED_SEQUENCE_VERSION
-    generation = _fingerprint(tables, policy, version=version)
+        generation = annotated_sequence_generation(tables, policy)
+    else:
+        version = _GEOMETRY_AND_SERVE_EVIDENCE_VERSION if policy.geometry_line_call_reference else STATISTICS_VERSION
+        generation = _fingerprint(tables, policy, version=version)
     data, cells = aggregate_statistics(
         tables, generation=generation, input_policy=policy
     )

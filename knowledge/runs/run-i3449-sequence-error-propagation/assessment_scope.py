@@ -13,7 +13,11 @@ from assessment_inputs import ReferencePoint
 from sqlalchemy import Connection
 
 from src.tennis_scene.analytics.comparison.report import index_cells
-from src.tennis_scene.analytics.db.statistics import read_statistics_tables
+from src.tennis_scene.analytics.db.statistics import (
+    annotated_sequence_generation,
+    read_statistics_tables,
+)
+from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
 from src.tennis_scene.analytics.point_outcome.sequence.meiji import V6_MANIFEST
 from src.tennis_scene.analytics.statistics import aggregate_cells, statistics_input
@@ -261,13 +265,11 @@ def eligible_depths(
     return dict(result)
 
 
-def load_scope(
+def read_verified_scope(
     db: Connection,
     saved: SavedCondition,
     method: str,
-    reference: Mapping[str, Reference],
-    groups: Mapping[str, tuple[str, ...]],
-) -> AssessmentScope:
+) -> tuple[Tables, InputPolicy]:
     item = saved.receipt["methods"][method]
     scope = item["scope"]
     tables, policy = read_statistics_tables(
@@ -280,17 +282,38 @@ def load_scope(
         V6_MANIFEST,
         comparison_estimator=method,
     )
+    if "point_outcome_gt_labels" in tables or policy.outcome_gt is not None:
+        raise ValueError("Archived prediction scope includes the scoring reference")
+    actual = annotated_sequence_generation(tables, policy)
+    expected = item["evidence"]["statistics_generation"]
+    if actual != expected:
+        raise ValueError(
+            f"{saved.case.label}/{method}: DB statistics generation differs "
+            f"from the saved fingerprint ({actual} != {expected})"
+        )
+    return tables, policy
+
+
+def load_scope(
+    db: Connection,
+    saved: SavedCondition,
+    method: str,
+    reference: Mapping[str, Reference],
+    groups: Mapping[str, tuple[str, ...]],
+) -> AssessmentScope:
+    item = saved.receipt["methods"][method]
+    tables, policy = read_verified_scope(db, saved, method)
     clips = {row["id"]: row["clip_id"] for row in tables["clips"]}
     labels = {row["clip_id"]: row["split"] for row in tables["clips"]}
     if (
         len(clips) != len(labels)
         or Counter(labels.values()) != ALL_CLIPS
         or any(labels.get(name) != row.split for name, row in reference.items())
-        or "point_outcome_gt_labels" in tables
-        or policy.outcome_gt is not None
     ):
-        raise ValueError("Prediction inventory or reference isolation differs")
-    rows = _verify_projection(tables, saved.predictions(method), scope["result_sha256"])
+        raise ValueError("Prediction split inventory differs")
+    rows = _verify_projection(
+        tables, saved.predictions(method), item["scope"]["result_sha256"]
+    )
     options = {row["option_index"]: row for row in tables["match_sequence_options"]}
     by_clip = defaultdict(list)
     for row in rows:

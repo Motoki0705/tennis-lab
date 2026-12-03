@@ -30,6 +30,7 @@ from assessment_scope import (
     scoring_reference,
 )
 from degraded import development_conditions
+from development_reference import connect_development_reference
 from execution import (
     DATABASE_LIMIT_BYTES,
     WALL_LIMIT_S,
@@ -90,7 +91,7 @@ def connect_replays(
     return engines, dbs
 
 
-def connect_reference(stack: ExitStack) -> Connection:
+def reference_database_url() -> URL:
     password = subprocess.check_output(
         [
             "docker",
@@ -108,13 +109,17 @@ def connect_reference(stack: ExitStack) -> Connection:
     )
     if not password:
         raise ValueError("C14 reference DB credentials are absent")
-    _, db = _connection(
-        stack,
-        REFERENCE_PROJECT,
-        user="tennis_c22",
-        password=password,
-        database="c22_control",
+    host, port = _endpoint(REFERENCE_PROJECT)
+    return URL.create(
+        "postgresql+psycopg", "tennis_c22", password, host, port, "c22_control"
     )
+
+
+def connect_reference(stack: ExitStack) -> Connection:
+    engine = analytics_engine(reference_database_url())
+    stack.callback(engine.dispose)
+    db = stack.enter_context(engine.connect())
+    read_only(db)
     return db
 
 
@@ -255,7 +260,7 @@ def development(args: argparse.Namespace) -> None:
         args.output.mkdir()
         write_json_atomic(args.output / "inventory.json", inventory)
         with ExitStack() as ref_stack:
-            ref_db = connect_reference(ref_stack)
+            ref_db = connect_development_reference(ref_stack)
             reference, provenance = scoring_reference(
                 ref_db, args.reference_archive, plan.settings, phase="development"
             )
