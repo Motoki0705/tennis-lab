@@ -1,0 +1,9 @@
+[PR #3371](https://github.com/Motoki0705/tennis-lab/pull/3371) に push し、PR 本文の実行証拠を更新しました。完全な HEAD は `05e2b8e49a2d25264ff6e11aa77a1856a2ddc098` です。[knowledge ノード](https://github.com/Motoki0705/tennis-lab/blob/05e2b8e49a2d25264ff6e11aa77a1856a2ddc098/knowledge/nodes/tennis_scene/000184-run-meiji-v6-error-propagation-pilot.md)は184に振り直し、854ノードでエラー・警告0件でした。
+
+- **E 対照の結論は (b) 入力の性質です。** B だけが勝者を確定した観測境界19点・既知境界18点のうち、両境界とも14点で E にネット接触後のバウンドがありませんでした。うち13点はポイント終了後の接触として注釈から除外されていました。B の接触列を E の入口で再生すると、全該当点で B のルール出力と一致しました。 [点別照合](https://github.com/Motoki0705/tennis-lab/blob/05e2b8e49a2d25264ff6e11aa77a1856a2ddc098/knowledge/runs/run-meiji-v6-error-propagation-pilot/control-point-audit.csv)
+- **人向けの確認表**を、機械用 CSV と同じ集計スクリプトから生成しました。32指標に合意前の案を添え、合意欄3つは空欄です。 [確認表](https://github.com/Motoki0705/tennis-lab/blob/05e2b8e49a2d25264ff6e11aa77a1856a2ddc098/knowledge/runs/run-meiji-v6-error-propagation-pilot/decision-material.md)
+- **追加採点**は train・val 58本の保存済み68スコープを対象としました。延べ誤確定は、観測境界で勝者11/342（3.22%）・終了原因26/299（8.70%）、既知境界で勝者3/327（0.92%）・終了原因11/284（3.87%）でした。 [条件別の集計](https://github.com/Motoki0705/tennis-lab/blob/05e2b8e49a2d25264ff6e11aa77a1856a2ddc098/knowledge/runs/run-meiji-v6-error-propagation-pilot/misconfirmation.csv)
+
+前回誤記した待機 ID を訂正し、実ジョブ `20261203T052610Z_541954054a68_c17-followup-current-main` で採番前の `ef575196bad268e5aeec7a4361286c4bc1f0db15` の規約テスト223件が271.60秒で通過したことを確認しました。採番後の pre-commit は対象ファイル0件で終了し、push 後の [CI](https://github.com/Motoki0705/tennis-lab/actions/runs/47043576387) と [Knowledge library](https://github.com/Motoki0705/tennis-lab/actions/runs/47043576321) の起動を確認しました。
+
+PARENT_RESULT {"schema_version":1,"state":"done","wait":null}

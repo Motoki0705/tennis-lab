@@ -1,4 +1,4 @@
-"""Durable results for the owner of a manual worker's automatic follow-up."""
+"""Durable terminal results for the owner of a manual worker."""
 
 from __future__ import annotations
 
