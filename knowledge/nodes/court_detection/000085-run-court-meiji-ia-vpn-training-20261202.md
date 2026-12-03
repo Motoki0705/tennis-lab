@@ -35,7 +35,7 @@ repro:
     --input data/court_detection/tennis_court_detector-v1
     --input ckpt/tennis_scene/standard-v1
     --outputs outputs/court_detection/train/meiji-ia-vpn-check
-    -- bash -c "$workload" court-train
+    -- bash -c "$workload" court-train vpn
   workload: knowledge/runs/run-court-meiji-ia-vpn-training-20261202/workload.sh
 artifacts:
   run_dir: knowledge/runs/run-court-meiji-ia-vpn-training-20261202
@@ -48,7 +48,57 @@ artifacts:
 
 LSF `3454`（run `20261202T122617Z-20cb`）は、A100 の排他 GPU ジョブで KP14 を2エポック・2,210更新学習した。Drive の `status.json` は `completed`・終了値0で、出力照合は21:44:42 JST、LSF の `DONE` は21:44:49 JSTだった。GPU を確保した LSF の `RUN` は1,039秒だった。
 
-合成 B00・実画像 TennisCourtDetector-v1・標準重みの3単位・39ファイルは、実行 commit の manifest pin で照合した。`/hpc_share/$USER/train-3093` は main の `4001a1ec8bf45e0c5a5e5d440931a64668f204ef` で bootstrap し、同じ環境で実行 commit のロックとビルド入力を照合した。投入時に渡した学習コマンドを `workload.sh` に収録した。再現時はその内容を変数 `workload` に読み、上記のコマンドに渡す。引数全体と解決済み設定は、Drive の運用記録の `command.sh` と出力の `config.yaml` にある。 [meiji-ia の投入手順](../../../.agents/skills/tennis-meiji-ia/references/jobs.md) · [投入記録](https://github.com/Motoki0705/tennis-lab/issues/3093#issuecomment-7345509734)
+合成 B00・実画像 TennisCourtDetector-v1・標準重みの3単位・39ファイルは、実行 commit の manifest pin で照合した。`/hpc_share/$USER/train-3093` は main の `4001a1ec8bf45e0c5a5e5d440931a64668f204ef` で bootstrap し、同じ環境で実行 commit のロックとビルド入力を照合した。解決済み設定は Drive 出力の `config.yaml` にある。 [meiji-ia の投入手順](../../../.agents/skills/tennis-meiji-ia/references/jobs.md) · [投入記録](https://github.com/Motoki0705/tennis-lab/issues/3093#issuecomment-7345509734)
+
+## 再現する投入コマンド
+
+同梱の [workload.sh](../../runs/run-court-meiji-ia-vpn-training-20261202/workload.sh) を、各 run の Drive 記録 `operations/meiji-ia/train-3093/<run-id>/command.sh` と照合した。`vpn` と `recovery` は、同梱スクリプトで各試験のエポック設定を選ぶ引数。
+
+| 試験 | LSF | 元の run ID | エポック上限 |
+| --- | ---: | --- | ---: |
+| VPN 切断 | 3454 | `20261202T122617Z-20cb` | 2 |
+| 復旧の初回 | 3451 | `20261202T064355Z-f556` | 3 |
+| checkpoint から再開 | 3453 | `20261202T070900Z-8431` | 3 |
+
+meiji-ia の Bash で、同梱スクリプトを読める checkout のルートから共通の投入引数を設定する。ジョブは `--commit` で固定した実行版を使う。
+
+```bash
+export TENNIS_MEIJI_IA_ROOT="/hpc_share/$USER/train-3093"
+workload=$(<knowledge/runs/run-court-meiji-ia-vpn-training-20261202/workload.sh)
+submit=(
+    bash .agents/skills/tennis-meiji-ia/scripts/remote/submit.sh
+    --session train-3093 --commit 84c6ce9d920a45e0290a4069392cd21e7bdebc1a
+    --provider codex --issue 3093 --cpus 1 --mem 64G --gpu-wait 0s
+    --input data/synthetic_data_generation/scenes/B00/datasets/court
+    --input data/court_detection/tennis_court_detector-v1
+    --input ckpt/tennis_scene/standard-v1
+)
+```
+
+VPN 切断試験の LSF `3454` は、再開引数なしで step 2,210 まで学習した。
+
+```bash
+"${submit[@]}" --outputs outputs/court_detection/train/meiji-ia-vpn-check \
+    -- bash -c "$workload" court-train vpn
+```
+
+復旧試験の初回 attempt（LSF `3451`）を投入する。
+
+```bash
+"${submit[@]}" --outputs outputs/court_detection/train/meiji-ia-recovery \
+    -- bash -c "$workload" court-train recovery
+```
+
+再開側（LSF `3453`）は元の run ID に紐づけ、Drive から取得した checkpoint の SHA-256 と内部の epoch 1（0始まり）・step 2,210 を確認してから、残り1エポックを step 3,315 まで実行した。新しい復旧訓練で再開する場合は、その初回の run ID と照合済み checkpoint のパス・SHA-256 を使う。 [復旧手順](../../../.agents/skills/tennis-meiji-ia/references/recovery.md)
+
+```bash
+source_run=20261202T064355Z-f556
+checkpoint="outputs/court_detection/train/meiji-ia-recovery/$source_run/logs/version_0/checkpoints/last.ckpt"
+checkpoint_sha256=621f89efe66501e47f421fd4a8ed9fbf1b742c59029ba6c39ef4bcf2e64a58d1
+"${submit[@]}" --outputs outputs/court_detection/train/meiji-ia-recovery \
+    --resume-of "$source_run" \
+    -- bash -c "$workload" court-train recovery "$checkpoint" "$checkpoint_sha256"
+```
 
 ## VPN 切断中の進行
 
@@ -63,7 +113,7 @@ LSF `3454`（run `20261202T122617Z-20cb`）は、A100 の排他 GPU ジョブで
 
 ## WSL での回収
 
-WSL で `drive.py download "$source" "$destination" --verify` を使い、Drive の出力から `logs/version_0/checkpoints/last.ckpt`、運用記録から `stdout.log` と `stderr.log` を回収した。3ファイルの SHA-256 はサーバーの終端時のファイルと一致した。
+WSL で `drive.py download "$source" "$destination" --verify` を使い、Drive の出力から `logs/version_0/checkpoints/last.ckpt`、運用記録から `stdout.log` と `stderr.log` を回収した。3ファイルの SHA-256 はサーバーの終端時のファイルと一致した。 [checkpoint の照合記録](https://github.com/Motoki0705/tennis-lab/issues/3093#issuecomment-7346172264) · [ログ2件の照合記録](https://github.com/Motoki0705/tennis-lab/issues/3093#issuecomment-7365789618)
 
 | ファイル | サイズ（bytes） | SHA-256 |
 | --- | ---: | --- |
@@ -75,7 +125,7 @@ WSL で `drive.py download "$source" "$destination" --verify` を使い、Drive 
 
 同じ入力とモデルで3エポックに設定した LSF `3451`（run `20261202T064355Z-f556`）では、2回目の checkpoint を Drive と照合してから、07:01:39.893Z に専用ルートの `runs/`、07:01:39.902Z に `data/` と専用一時領域を元の位置から移した。LSF は `EXIT`・終了値1となり、移動直前と終了時の最終表示はどちらも step 2,425 だった。Drive の最終 heartbeat は07:00:46Zで止まり、記録上の状態は `running` のままだった。移動先の内容は終端確認後に削除した。 [消失の記録](https://github.com/Motoki0705/tennis-lab/issues/3093#issuecomment-7337795347)
 
-CPU ジョブ `3452` で元の commit から bootstrap し、LSF `3453`（run `20261202T070900Z-8431`）を `--resume-of 20261202T064355Z-f556` で投入した。入力を再取得し、Drive の照合済み `last.ckpt` を SHA-256 `621f89efe66501e47f421fd4a8ed9fbf1b742c59029ba6c39ef4bcf2e64a58d1` と内部 step 2,210 で確認した。Trainer の状態を復元して step 3,315 に到達し、Drive で `completed`・終了値0を確認した。失った更新数は215で、両 attempt の LSF `RUN` は992秒＋807秒の計1,799秒だった。 [復旧の記録](https://github.com/Motoki0705/tennis-lab/issues/3093#issuecomment-7338221980)
+CPU ジョブ `3452` で元の commit から bootstrap し、入力を再取得して LSF `3453` で再開した。Trainer の状態を復元し、Drive で `completed`・終了値0を確認した。失った更新数は215で、両 attempt の LSF `RUN` は992秒＋807秒の計1,799秒だった。 [復旧の記録](https://github.com/Motoki0705/tennis-lab/issues/3093#issuecomment-7338221980)
 
 復旧後の run では、運用記録 `operations/meiji-ia/train-3093/20261202T070900Z-8431/status.json` と出力 `outputs/court_detection/train/meiji-ia-recovery/20261202T070900Z-8431/` を照合した。復旧後と VPN 試験のログで checkpoint 保存失敗や `moveto` 再試行は観測しなかった。消失時のエラーはローカル保存先を失った際のものだった。
 
