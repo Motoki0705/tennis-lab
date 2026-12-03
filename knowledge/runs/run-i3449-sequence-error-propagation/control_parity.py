@@ -88,11 +88,73 @@ def c21_different_sections(fixed: dict[str, Any], current: dict[str, Any]) -> li
     )
 
 
+def control_statistics(
+    engine,
+    owner: int,
+    meiji: Path,
+    output: Path,
+    scope: dict[str, Any],
+    name: str,
+    estimator: str | None = None,
+) -> dict[str, Any]:
+    from src.tennis_scene.analytics.__main__ import main as analytics
+    from src.tennis_scene.analytics.db.statistics import generate_statistics
+    from src.tennis_scene.analytics.export import write_json
+    from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
+    from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
+        V6_IDENTITY_LINKS,
+        V6_MANIFEST,
+    )
+
+    root = meiji / "benchmarks/multiview-v6"
+    links = root.with_name("multiview-v6-identity") / V6_MANIFEST / "match_default"
+    scope_args = [
+        "--owner-team",
+        str(owner),
+        "--benchmark",
+        str(root),
+        "--manifest-sha256",
+        V6_MANIFEST,
+        "--ingest-run",
+        str(scope["ingest_run_id"]),
+    ]
+    for step, extra in (
+        ("hitter", []),
+        ("geometry", []),
+        (
+            "identity",
+            [
+                "--auto-identity-dir",
+                str(links),
+                "--identity-links-sha256",
+                V6_IDENTITY_LINKS,
+            ],
+        ),
+    ):
+        with (
+            (output / f"{name}-{step}.json").open("w") as handle,
+            redirect_stdout(handle),
+        ):
+            if analytics([step, *scope_args, *extra]) != 0:
+                raise ValueError(f"{name}: {step} failed")
+    result = generate_statistics(
+        engine,
+        match_context_id=scope["match_context_id"],
+        owner_team_id=owner,
+        manifest_sha256=V6_MANIFEST,
+        identity_manifest_sha256=V6_MANIFEST,
+        mode=ANNOTATED_SEQUENCE,
+        comparison_estimator=estimator,
+    )
+    with (output / f"{name}-statistics.json").open("w") as handle:
+        write_json(handle, result)
+    return result
+
+
 def compare_controls(args: argparse.Namespace) -> None:
     from alembic import command
     from sqlalchemy import insert
 
-    from src.tennis_scene.analytics.__main__ import main as analytics
     from src.tennis_scene.analytics.comparison.sequence_baseline import (
         project_score_prefix,
     )
@@ -101,20 +163,16 @@ def compare_controls(args: argparse.Namespace) -> None:
         migration_config,
     )
     from src.tennis_scene.analytics.db.models import Base
-    from src.tennis_scene.analytics.db.statistics import generate_statistics
-    from src.tennis_scene.analytics.export import write_json
     from src.tennis_scene.analytics.ingest.sequence_store import (
         SequenceComparison,
         persist_annotated_sequence,
     )
-    from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
     from src.tennis_scene.analytics.point_outcome.inputs import digest_json
     from src.tennis_scene.analytics.point_outcome.sequence.baseline import (
         BASELINE_VERSION,
         infer_baseline,
     )
     from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
-        V6_IDENTITY_LINKS,
         V6_MANIFEST,
         read_meiji_observations,
     )
@@ -227,53 +285,7 @@ def compare_controls(args: argparse.Namespace) -> None:
             "audit": audited,
         }
 
-        root = args.meiji / "benchmarks/multiview-v6"
-        links = root.with_name("multiview-v6-identity") / V6_MANIFEST / "match_default"
-
-        def statistics(scope: dict, name: str, estimator: str | None = None) -> dict:
-            scope_args = [
-                "--owner-team",
-                str(owner),
-                "--benchmark",
-                str(root),
-                "--manifest-sha256",
-                V6_MANIFEST,
-                "--ingest-run",
-                str(scope["ingest_run_id"]),
-            ]
-            for step, extra in (
-                ("hitter", []),
-                ("geometry", []),
-                (
-                    "identity",
-                    [
-                        "--auto-identity-dir",
-                        str(links),
-                        "--identity-links-sha256",
-                        V6_IDENTITY_LINKS,
-                    ],
-                ),
-            ):
-                with (
-                    (output / f"{name}-{step}.json").open("w") as handle,
-                    redirect_stdout(handle),
-                ):
-                    if analytics([step, *scope_args, *extra]) != 0:
-                        raise ValueError(f"{name}: {step} failed")
-            result = generate_statistics(
-                engine,
-                match_context_id=scope["match_context_id"],
-                owner_team_id=owner,
-                manifest_sha256=V6_MANIFEST,
-                identity_manifest_sha256=V6_MANIFEST,
-                mode=ANNOTATED_SEQUENCE,
-                comparison_estimator=estimator,
-            )
-            with (output / f"{name}-statistics.json").open("w") as handle:
-                write_json(handle, result)
-            return result
-
-        fresh = statistics(receipt, "c21")
+        fresh = control_statistics(engine, owner, args.meiji, output, receipt, "c21")
         new_bytes = (output / "c21-statistics.json").read_bytes()
         fixed = json.loads(c21_bytes)
         updated = json.loads(new_bytes)
@@ -306,7 +318,9 @@ def compare_controls(args: argparse.Namespace) -> None:
             source_head=head,
             comparison=comparison,
         )
-        legacy = statistics(old_scope, "c15", BASELINE_VERSION)
+        legacy = control_statistics(
+            engine, owner, args.meiji, output, old_scope, "c15", BASELINE_VERSION
+        )
         report["c15"]["projection_sha256"] = old_scope["result_sha256"]
         report["c15"]["cells"] = len(legacy["metric_snapshots"])
         report["final_space"] = database_space(engine, args.compose_project, output)

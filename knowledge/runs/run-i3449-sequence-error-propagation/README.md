@@ -22,3 +22,16 @@ bash knowledge/runs/run-i3449-sequence-error-propagation/parity.sh \
 再投入の終了値は1、ジョブは395.146秒。C15の固定出力と再現出力は SHA-256 が一致し、点候補は74件、最初の停止は `clip_011`。C18のSQL監査は69点・93試行・364本の支持された遷移を含めて差分0件。DPは19.910壁時計秒、ピークRSS 1,436,516 KiB。 `outputs/c23/control-parity/parity.json` と `c18-sql-audit.json` に結果を保存した。
 
 停止理由は、比較器がレポート直下の `generation` に正規化を適用しなかったこと。保存済みのC21出力は1,646セルと根拠が一致した。読み取り専用でDBを取得し、統計の指紋に入る `match_sequence_runs.source_head` だけをメモリ上で固定C21の実行HEAD `9537a2bd305de33c376a87856226ca3510cadcfc` に置き換えたところ、固定世代 `b839a37a77bd74db265e72ed153c3a6a35cd08e759c34e0cddc41286639beb27` と一致した。実行HEAD `7f09d51558710a8ffc56df604c711584f2bb2cd0` の世代は `ba7abf267cfb84176ad5d2f8074913b28d29a664f6419870b8be634a919fc3f3`。この時点のDBは23,811,763 B、C21の1スコープだった。実測ジョブの元の失敗記録を保存し、C15の実験スコープのDB照合は親の判断を待つ。
+
+### 保存済み対照からの継続
+
+親は、保存済みのC15・C18・C21の証拠を採用し、未実行のC15実験スコープのDB照合から続けることを承認した。保存出力からC15の点・試行・得点辺を復元する。プロセスはC15のDB格納と統計生成を行い、読み戻したセルと根拠を生成時の出力と照合する。比較から外れるフィールドは `generation`・`created_at`・`updated_at` のみ。再開の受入記録は `resume-c15.json`。
+
+```bash
+bash knowledge/runs/run-i3449-sequence-error-propagation/parity.sh \
+  "$C23_OVERLAY" "$MEIJI_ROOT" "$C16_PLAYER" "$C21_REVIEW" "$OUT" "$POSTGRES_PROJECT" \
+  --resume-c15 --saved-controls "$SAVED_CONTROLS" \
+  --saved-receipt-sha256 "$PARITY_SHA256" --prior-wall-seconds "$SPENT_WALL_SECONDS"
+```
+
+`POSTGRES_PROJECT` は既存のC21照合DBを指し、`OUT` は再開結果の新規ディレクトリ。今回の既消費枠は416秒。先行ジョブ2件の資源枠取得後の経過396.578秒と、読み取り専用の世代監査2回の実時間を合算して切り上げた。

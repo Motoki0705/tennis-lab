@@ -11,9 +11,6 @@ export PYTHONPATH="$PWD:$C23_OVERLAY"
 export PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES=''
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 export POSTGRES_PORT=0 POSTGRES_DB=tennis_analytics POSTGRES_USER=tennis_analytics POSTGRES_PASSWORD=tennis_analytics
-docker compose --project-name "$project" up -d --wait
-address=$(docker compose --project-name "$project" port postgres 5432)
-export DATABASE_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${address}/${POSTGRES_DB}"
 run=knowledge/runs/run-i3449-sequence-error-propagation
 parity_args=(
     --meiji "$meiji"
@@ -23,4 +20,19 @@ parity_args=(
     --output "$output"
     --compose-project "$project"
 )
-exec timeout 21600 .venv/bin/python -B "$run/control_parity.py" parity "${parity_args[@]}"
+shift 6
+if [[ $# -eq 0 ]]; then
+    docker compose --project-name "$project" up -d --wait
+    entry=("$run/control_parity.py" parity)
+else
+    if [[ $1 != "--resume-c15" ]]; then
+        printf '%s\n' "Expected --resume-c15 after the six control arguments" >&2
+        exit 2
+    fi
+    shift
+    entry=("$run/resume_c15.py")
+    parity_args+=("$@")
+fi
+address=$(docker compose --project-name "$project" port postgres 5432)
+export DATABASE_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${address}/${POSTGRES_DB}"
+exec timeout 21600 .venv/bin/python -B "${entry[@]}" "${parity_args[@]}"
