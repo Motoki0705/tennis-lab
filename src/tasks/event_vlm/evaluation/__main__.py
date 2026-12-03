@@ -284,6 +284,7 @@ def main(argv: list[str] | None = None) -> None:
     parity = commands.add_parser("compare")
     parity.add_argument("--reference", type=_project_path, required=True)
     parity.add_argument("--optimized", type=_project_path, required=True)
+    parity.add_argument("--output", type=_project_path, required=True)
     pack = commands.add_parser("pack-val")
     pack.add_argument("--data-root", dest="inputs", type=_project_path, required=True)
     pack.add_argument("--release-sha256", required=True)

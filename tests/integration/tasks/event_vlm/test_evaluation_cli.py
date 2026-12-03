@@ -195,7 +195,7 @@ def test_val_export_preserves_pins_and_copies_only_referenced_val_assets(
     }
 
 
-def test_cli_preserves_raw_text_and_rescores_with_the_same_metrics(
+def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     tmp_path: Path, release: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     dataset, sha = release
@@ -269,3 +269,34 @@ def test_cli_preserves_raw_text_and_rescores_with_the_same_metrics(
     rescored = tmp_path / "rescored.json"
     cli.main(["rescore", "--raw", str(raw), "--output", str(rescored)])
     assert rescored.read_bytes() == (output / "metrics.json").read_bytes()
+
+    reference = tmp_path / "reference.jsonl"
+    optimized = tmp_path / "optimized.jsonl"
+    matching = [
+        rows[1].model_copy(update={"candidate_id": f"parity/{i}"}) for i in range(64)
+    ]
+    reference.write_text(
+        "".join(row.model_dump_json() + "\n" for row in matching), encoding="utf-8"
+    )
+    optimized.write_text(
+        "".join(
+            row.model_copy(update={"engine": "vllm"}).model_dump_json() + "\n"
+            for row in matching
+        ),
+        encoding="utf-8",
+    )
+    report = tmp_path / "parity.json"
+    cli.main(
+        [
+            "compare",
+            "--reference",
+            str(reference),
+            "--optimized",
+            str(optimized),
+            "--output",
+            str(report),
+        ]
+    )
+    metrics = json.loads(report.read_text(encoding="utf-8"))
+    assert metrics["passed"] is True
+    assert metrics["label_matches"] == 64
