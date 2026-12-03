@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import replace
@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 from shutil import rmtree
 from typing import Any
+from uuid import uuid4
 
 import numpy as np
 import pytest
@@ -26,6 +27,11 @@ from src.tennis_scene.analytics.comparison.contact_edits import (
     delete_contacts,
 )
 from src.tennis_scene.analytics.comparison.report import compare_cells, index_cells
+from src.tennis_scene.analytics.comparison.stream_evidence import (
+    read_stream_fingerprints,
+    resolve_stream_evidence,
+)
+from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.db.statistics import (
     generate_statistics,
@@ -775,6 +781,82 @@ def test_projected_contact_and_ball_conditions_use_the_same_database_and_cell_ke
     report = compare_cells(indexes)
     assert report["metrics"]["point.played_count"]["cells"]
     assert not any("point_outcome_gt_" in statement for statement in sql_statements)
+
+
+@pytest.fixture
+def separate_stream_databases(postgres_db: Engine) -> Iterator[list[Engine]]:
+    created: list[Engine] = []
+    with postgres_db.connect().execution_options(isolation_level="AUTOCOMMIT") as admin:
+        try:
+            for _ in range(2):
+                name = f"analytics_streams_{uuid4().hex}"
+                admin.exec_driver_sql(f"CREATE DATABASE {name} TEMPLATE template0")
+                url = postgres_db.url.set(database=name).difference_update_query(["options"])
+                created.append(analytics_engine(url))
+            yield created
+        finally:
+            for engine in created:
+                engine.dispose()
+                admin.exec_driver_sql(f"DROP DATABASE {engine.url.database}")
+
+
+def test_stream_evidence_preserves_content_across_database_insert_orders(
+    separate_stream_databases: list[Engine],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root, pin, _, links, links_pin, settings_path = _observations(tmp_path)
+    settings = read_settings(settings_path)
+    sidecars = read_auto_identities(links, links_pin)
+    target = read_auto_release(root, pin, settings, sidecars)
+    [clip] = target.clips
+    other = replace(target, clips=(project_auto_clip(clip, contacts=[(SERVE, "shot")]),))
+    cases = ((target, "a" * 64), (other, "b" * 64))
+
+    indexes, references = [], []
+    for engine, ordered in zip(separate_stream_databases, (cases, cases[::-1]), strict=True):
+        with monkeypatch.context() as environment:
+            environment.setenv("DATABASE_URL", engine.url.render_as_string(hide_password=False))
+            _call(capsys, "db", "upgrade")
+        owner = int(_owner(engine))
+        contexts = {
+            condition: persist_auto_ingest(
+                engine, owner, source, settings, sidecars,
+                oracle_clip_boundaries=True, condition_sha256=condition,
+            )["match_context_id"]
+            for source, condition in ordered
+        }
+        context = contexts["a" * 64]
+        with engine.connect() as connection:
+            tables, policy = read_statistics_tables(connection, context, owner, "auto", None, None, pin)
+            fingerprints = read_stream_fingerprints(connection, match_context_id=context, owner_team_id=owner)
+        _, cells = aggregate_statistics(tables, generation="conditions", input_policy=policy)
+        indexes.append(index_cells(cells, tables)["shot.count"])
+        references.append(fingerprints)
+
+    assert indexes[0] != indexes[1]
+    assert references[0].keys() != references[1].keys()
+    assert set(references[0].values()) == set(references[1].values())
+    expected = resolve_stream_evidence(indexes[0], references[0])
+    assert resolve_stream_evidence(indexes[1], references[1]) == expected
+    with pytest.raises(ValueError, match="Unresolved C5 event stream ID"):
+        resolve_stream_evidence(indexes[1], references[0])
+
+    # Alter one cited observation on the second DB while preserving its stream ID.
+    events = _TABLES["ball_events"]
+    with separate_stream_databases[1].begin() as connection:
+        [stream_id] = references[1]
+        event_id, provenance = connection.execute(
+            select(events.c.id, events.c.provenance_json)
+            .where(events.c.event_stream_id == stream_id)
+            .order_by(events.c.frame).limit(1)
+        ).one()
+        provenance["event_evidence"]["features"]["ball_position_m"][0] += 0.2
+        connection.execute(update(events).where(events.c.id == event_id).values(provenance_json=provenance))
+        changed = read_stream_fingerprints(connection, match_context_id=context, owner_team_id=owner)
+    assert changed.keys() == references[1].keys()
+    assert resolve_stream_evidence(indexes[1], changed) != expected
 
 
 def test_observed_rule_point_conflict_interrupts_auto_score_ledger(
