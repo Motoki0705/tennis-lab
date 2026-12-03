@@ -9,7 +9,7 @@ issue: 3283
 provider: codex
 date: '2026-12-03'
 status: done
-summary_impact: none
+summary_impact: updated
 config:
   dataset: meiji_4cam/video_000
   scene_release: multiview-v6
@@ -30,10 +30,17 @@ metrics:
   control_c14_hash_matches: 3
   pilot_conditions: 34
   pilot_match_contexts: 68
-  persisted_metric_snapshots: 112522
+  persisted_metric_snapshots: 110868
   decision_table_metrics: 32
-  control_job_seconds: 441.579
-  pilot_job_seconds: 1792.804
+  b_cases_verified_unchanged: 19
+  e_cases_replayed: 15
+  e_control_selected_contacts: 521
+  e_control_supported_contacts: 321
+  e_control_contact_f1: 0.76247
+  e_cases_with_confirmed_winner: 0
+  control_seconds: 826.50
+  pilot_seconds: 1602.58
+  review_job_seconds: 2538.492
 artifacts:
   run_dir: knowledge/runs/run-meiji-v6-error-propagation-pilot
   report: knowledge/runs/run-meiji-v6-error-propagation-pilot/README.md
@@ -43,8 +50,9 @@ artifacts:
   decision_material_markdown: knowledge/runs/run-meiji-v6-error-propagation-pilot/decision-material.md
   control_point_audit: knowledge/runs/run-meiji-v6-error-propagation-pilot/control-point-audit.csv
   misconfirmation: knowledge/runs/run-meiji-v6-error-propagation-pilot/misconfirmation.csv
+  b_invariance: knowledge/runs/run-meiji-v6-error-propagation-pilot/b-invariance.json
 repro:
-  commit: e900b940038902ee334917ef5aabd82d3595933b
+  commit: 2f4ebc7ba6f829b06392058b065868f6069b0443
   command: '.venv/bin/python -B "$RUN_DIR/pilot.py"'
   control_command: 'bash "$RUN_DIR/verify.sh"'
 parents:
@@ -60,8 +68,8 @@ tags:
 
 ## 考察 / Findings
 
-無介入では球 NPY 345件、ルールイベント列69本、C14 の全比較 JSON・打者参照・入力監査が一致した。予備測定は train・val の58本で34条件を回し、既知境界と観測境界の両方で統計を保存した。観測境界で独立な3D欠測を1%加えると、V6 注釈との接触 F1 は対照0.769から0.762〜0.763、勝者チームを確定した点は31件から1〜3件になった。粗分類イベントを±1フレーム移した条件では、2フレーム窓の照合 F1 が同じでも、勝者の確定件数が一方の seed で変わった。
+無介入では球 NPY 345件、ルールイベント列69本、C14 の全比較 JSON・打者参照・入力監査が一致した。修正前後で B 系列19条件の観測・ルール列のハッシュと統計が一致した。観測境界で独立な3D欠測を1%加えると、V6 注釈との接触 F1 は対照0.769から0.762〜0.763、勝者チームを確定した点は31件から1〜3件になった。
 
-同じ2D・3D・イベントを保持する対照では、比較可能な値・上下限・分母の seed 間差は0。介入時は同じ強度でも seed 差がある。未確定の率は上下限と算出可能率を併記した。許容値は保留し、標準パイプラインと現行の品質判断は既存根拠に従う。 [結果・比較表・再現手順](../../runs/run-meiji-v6-error-propagation-pilot/README.md)
+種類の観測支持を確かめるよう修正したところ、E 対照の521接触中321件を採用し、F1 は0.999から0.762へ変わった。両境界の E 全15条件で勝者・終了原因の確定は0点だった。B 対照の接触列を E の入口に渡すと、B のみが勝者を確定した全点（観測31点・既知30点）で同じルール出力を得た。B の後続バウンドだけを加える診断で同じ勝者側と終了原因を回復したのは両境界とも0/14件。粗分類再生では採用済み接触の範囲と、指定時刻での観測支持を併せて見る必要がある。 [再実行と点別照合](../../runs/run-meiji-v6-error-propagation-pilot/README.md#b-対照と-e-対照の勝者確定差)
 
-事後の点別照合では、B のみが勝者を確定した観測境界19点・既知境界18点のうち、両境界とも14点で E の入力にネット接触後のバウンドがなかった。B の接触時刻・種別を E の入口で再生すると、B のみ確定した全点で同じルール出力を得た。事前登録の後で追加した採点では、観測境界の E 対照の勝者は18点中1点が誤確定、B 対照は31点中0点だった。 [点別照合・追加採点](../../runs/run-meiji-v6-error-propagation-pilot/README.md#b-対照と-e-対照の勝者確定差)
+対照の seed 間では、比較できる値・上下限・分母の差は0だった。確認表では上下限だけのセルを含めて版間の算出可能率を比較し、Auto の第2サービス時ポイント勝率は6/8から8/8へ増加（+25 pp）。summary のボール観測に B5 の感度と E の確定の限界を反映し、許容値は人間との合意を待つ。 [確認表](../../runs/run-meiji-v6-error-propagation-pilot/decision-material.md)
