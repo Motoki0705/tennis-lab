@@ -148,7 +148,40 @@ def test_wait_after_run_uses_deadline_without_inspecting_previous_result(
     code, value = evidence.wait(clock, timeout=2.5, after_run=str(evidence.directory))
     assert code == 124 and value["wait_state"] == "timeout"
     assert value["run_id"] is None and value["final_file"] is None
+    assert value["wait_target"]["state"] == "successor_unregistered"
+    assert value["wait_target"]["anchor_state"] == "termination_recorded"
     assert clock.sleeps == [1.0, 1.0, 0.5] and evidence.timeouts == []
+
+
+def test_wait_reports_the_reserved_successor_before_the_runner_records_its_result(
+    evidence: Evidence, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    evidence.terminal()
+    task = evidence.row["tasks"]["10"]
+    runs = task["worker_runs"]
+    directory = evidence.store.directory / "worker-runs/reserved"
+    runs.append({**runs[0], "run_dir": str(directory), "kind": "resume"})
+    task["manual_followup"] = {
+        "id": "successor",
+        "delegation_id": task["delegation_id"],
+        "run_dir": str(directory),
+        "state": "running",
+        "resumptions": [],
+        "wait": None,
+        "reason": None,
+    }
+    evidence.save()
+    monkeypatch.setattr(evidence.module.worker_followup, "live", lambda _: True)
+    clock = Clock()
+    progress: list[dict[str, Any]] = []
+    code, value = evidence.wait(
+        clock, after_run=str(evidence.directory), timeout=2, progress=progress.append
+    )
+    assert code == 124 and clock.sleeps == [1, 1]
+    assert progress == [value["wait_target"]]
+    assert progress[0]["state"] == "successor_reserved"
+    assert progress[0]["run_dir"] == str(directory)
+    assert evidence.timeouts == []
 
 
 def test_wait_for_first_run_can_precede_delegation(evidence: Evidence) -> None:

@@ -279,7 +279,7 @@ class MeijiBenchmark:
             or metadata["scene_schema_version"] != self.scene_version
             or metadata["ball_events"]["source"] != "annotation"
         ):
-            raise ValueError("Expected annotation events on this clip from Meiji v4/v5")
+            raise ValueError("Expected annotation events on this clip from a Meiji benchmark")
         with np.load(paths["scene"], allow_pickle=False) as archive:
             if len(archive.files) != len(set(archive.files)):
                 raise ValueError("Duplicate keys in benchmark scene archive")
@@ -321,14 +321,17 @@ def load_meiji_benchmark(path: Path, *, expected_sha256: str) -> MeijiBenchmark:
         raise ValueError("Meiji benchmark manifest checksum mismatch")
     data = read_json(path)
     version = data["scene_schema_version"]
+    benchmark = data["benchmark_id"]
     if (
-        version not in (4, 5)
-        or data["benchmark_id"] != f"meiji_4cam/multiview-v{version}"
+        (benchmark, version) not in {
+            ("meiji_4cam/multiview-v4", 4),
+            ("meiji_4cam/multiview-v5", 5),
+            ("meiji_4cam/multiview-v6", 5),
+        }
+        or (benchmark == "meiji_4cam/multiview-v6" and data.get("pilot") is not False)
         or data["schema"] != "tennis_multiview_benchmark_v1"
     ):
-        raise ValueError(
-            "Expected a pinned Meiji multiview-v4 or multiview-v5 manifest"
-        )
+        raise ValueError("Expected a pinned Meiji multiview-v4, v5 or published v6 manifest")
     clips = {row["clip_id"]: row for row in data["clips"]}
     splits = {
         clip: split

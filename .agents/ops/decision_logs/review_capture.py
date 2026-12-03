@@ -45,7 +45,7 @@ def start_review(
             op.row["model_specified_by"] = state["review"].get(
                 "selection", state["request"]["review_selection"]
             )["specified_by"]
-            op.action("running", "One broad Codex review")
+            op.action("running", "One broad formal review")
         return op, runtime_environment(runtime, operation=op)
     except Exception:
         if op:

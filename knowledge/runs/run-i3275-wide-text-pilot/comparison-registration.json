@@ -1,0 +1,113 @@
+{
+  "audit_stage": "comparison",
+  "budget_preflight": {
+    "comparison": {
+      "input_tokens": 13957620,
+      "output_tokens": 419100,
+      "uncached_input_tokens": 2326270
+    },
+    "comparison_packets_by_stratum": {
+      "soft_tennis.en": 3,
+      "soft_tennis.ja": 3,
+      "tennis.en": 7,
+      "tennis.ja": 8,
+      "unknown": 2
+    },
+    "comparison_plan_sha256": "3501418bf3834c6c54e051078bb91184204b9c46fcd3d7e7580f6ea14d2708b0",
+    "comparison_sections_by_role": {
+      "primary": 854,
+      "recheck": 100
+    },
+    "conditional_acceptance": {
+      "input_tokens": 7513716,
+      "output_tokens": 306300,
+      "uncached_input_tokens": 1252286
+    },
+    "conditional_new_packets_by_role": {
+      "primary": 11,
+      "recheck": 5
+    },
+    "conditional_reused_sections_by_role": {
+      "primary": 484,
+      "recheck": 9
+    },
+    "limits": {
+      "input_tokens": 25000000,
+      "output_tokens": 1000000,
+      "uncached_input_tokens": 4000000
+    },
+    "total": {
+      "input_tokens": 21471336,
+      "output_tokens": 725400,
+      "uncached_input_tokens": 3578556
+    }
+  },
+  "budget_preflight_sha256": "9473208769e6ad781acb67f0cf4b31894e03b7e925cd12b712faabddd1ddc386",
+  "candidate_train_tokens": 399999,
+  "draw_sha256": "0b8035c12c1290ab7cda6a7f6b5830bfba10583070cb807847ddb2b256dd70e7",
+  "groups_by_stratum": {
+    "soft_tennis.en": {
+      "candidate_union": 8,
+      "candidates": 8,
+      "comparison_draw": 8,
+      "excluded_draw": 24,
+      "excluded_population": 71,
+      "independent_recheck": 3,
+      "required_review": 5
+    },
+    "soft_tennis.ja": {
+      "candidate_union": 8,
+      "candidates": 8,
+      "comparison_draw": 8,
+      "excluded_draw": 24,
+      "excluded_population": 33,
+      "independent_recheck": 3,
+      "required_review": 7
+    },
+    "tennis.en": {
+      "candidate_union": 76,
+      "candidates": 236,
+      "comparison_draw": 59,
+      "excluded_draw": 24,
+      "excluded_population": 2270,
+      "independent_recheck": 10,
+      "required_review": 22
+    },
+    "tennis.ja": {
+      "candidate_union": 56,
+      "candidates": 56,
+      "comparison_draw": 56,
+      "excluded_draw": 24,
+      "excluded_population": 264,
+      "independent_recheck": 8,
+      "required_review": 8
+    },
+    "unknown": {
+      "candidate_union": 0,
+      "candidates": 0,
+      "comparison_draw": 0,
+      "excluded_draw": 24,
+      "excluded_population": 768,
+      "independent_recheck": 3,
+      "required_review": 0
+    }
+  },
+  "parallel": 4,
+  "population_sections": 11596,
+  "population_sha256": "4d995dbfa40b074aa6d52b9ac36dc6767cce42118bcc136a532cf9a08345eeb1",
+  "population_stage": "pilot-v1",
+  "review_plan_sha256": "3501418bf3834c6c54e051078bb91184204b9c46fcd3d7e7580f6ea14d2708b0",
+  "review_profile": "corpus_curation",
+  "route_manifest_sha256": {
+    "existing": "9329fc8fb3e8e620725bd8bd1888800dec9619fb403d9a98432aae4ad21a8718",
+    "pmc": "f4c3b369ccd37dd7ce77ed4b34ad59115c4fd8ec8d09e29f94755bd148b0db7a",
+    "wikimedia": {
+      "en": "8d629e460ee740c8cb4e71e0e71873ac51336505d44b7721a70279f90ff28183",
+      "ja": "a36156ff7108d89a03bead80cb111e4c105e32e68b5a1c717fe308e338a23b91"
+    }
+  },
+  "schema_version": "domain_corpus.wide_audit_registration.v1",
+  "seed": "3275-wide-text-v1",
+  "selection_inputs_sha256": "d88ad0c16e746f7d462ecacccb7cd62489929e29ac0c80549ed75e01b80f129a",
+  "version": "wide-3275-pilot"
+}

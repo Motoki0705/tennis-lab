@@ -7,9 +7,55 @@
 | 保存先 | 管理する事実 |
 |---|---|
 | GitHub Issue・PR | 要件、正式な親子関係、受入条件、closing対象、マージ結果。書式は [issues](../issues/README.md) を参照。 |
-| ローカル `parent-sessions/` | `registry.json` と `parents/` が担当・世代・委任を保持する。runと自動進行には固有のIDを使う。[state.py](state.py) |
+| ローカル `parent-sessions/` | `registry.json` と `parents/` が担当・世代・委任を保持する。`sessions/` がセッションの役割と表示要約を保持する。runと自動進行には固有のIDを使う。[state.py](state.py) |
 | 証拠用Issue | 機械イベントと人間の元発言への参照。保存先のbindingと公開再送を照合する。[evidence.py](evidence.py) |
 | ワーカー・親のログ | [ワーカーの各ターン](../worker_logs/README.md) と [親の判断](../decision_logs/README.ja.md) を別々に保存する。 |
+
+## セッションの要約と担当一覧
+
+```bash
+tl parent summary --text "推論時間の検証"
+tl parent assignments
+```
+
+`summary` は、現在のセッションに担当中または引継ぎ待ちの親があるとき、表示幅24桁以内の要約を保存する。
+`--parent N summary --text …` も同じ要約を更新し、指定した親の active な所有を照合する。
+要約は保存前に表示用の公開可否を検査する。`register`、`handoff --accept` の `--summary` も同じ制約を使う。
+要約と役割の非公開レコードは `sessions/<digest>.json` に保存する。
+digest はセッションのroot identityをUTF-8のJSON文字列として符号化したSHA-256。
+レコードは `version: 1`、`mode: "manual" | "autonomous"`、`display_summary`、UTCの `updated_at` を持つ。
+dispatcherの受理直後は、要約が未入力なら `display_summary` は `null` になる。
+
+`register` と `handoff --accept` は、受け取るセッションに保存済みの要約があればそれを使う。
+新しい受領者に要約がなければ `--summary` が必要になる。同じ所有者が担当を再取得する場合は、その親記録に保存された旧形式の要約も使える。
+`status` は親記録の所有者に対応する要約を返す。
+移行された担当やdispatcher受理直後の自律親で保存済みの要約が空の場合、`status` は `display_summary: null` と `display_summary_reason: "missing_legacy"` を返す。Herdrは名前・担当番号・未読を表示する。
+旧記録の要約に私的な値が含まれる場合は `display_summary: null` と `display_summary_reason: "summary_contains_private_text"` を返す。
+Herdrとの互換のため保存する親記録の `display_summary` には、所有者のsession・generation、最後に同期した要約とセッション記録の `updated_at` を `display_summary_projection` として添える。
+旧CLIが同じ所有者の親記録だけを更新し、セッション記録がその同期時点のままなら、更新後の親記録の値を使う。
+同期の根拠がなく値が競合する場合や双方が変わって更新順序が不明な場合は、`display_summary: null` と `display_summary_reason: "summary_update_order_unknown"` を返す。
+旧CLIによる担当変更で親記録の要約の所有者を確認できない場合は、`parent_summary_owner_unknown` が理由になる。現在の所有者が要約を明示して解消できる。
+
+`assignments` は、指定された状態ディレクトリから現在のセッションの全 `active`・`handoff_pending` を集める。
+各行に `repo`、`parent`、`status` と、検証済みGitHub履歴から計算した `phase`
+（`assigned`、`checking`、`agreed`、`autonomous`）を返す。
+`assignment_updated_at` は登録・受領・引継ぎ申し出・解除・終了と同じ保存で記録する。
+`assignment_binding` のsession・generation・statusがすべて現在の担当と一致した場合に `owner_mode` と `assignment_updated_at` を使う。
+古い担当の時刻が残っている場合は `assignment_updated_at: null` と理由 `assignment_timestamp_owner_mismatch` を返す。
+`assignment_updated_at_source` はローカルに記録済みなら `registry`、旧記録と同じ担当世代の検証済みコメントから得た場合はそのURL。
+時刻を確認できない場合は `assignment_updated_at: null` と `assignment_updated_at_reason: "missing_verified_assignment_timestamp"` を返す。
+GitHubとの通信中はregistryのロックを解放し、返す前に担当集合と担当世代を照合する。変化があればコマンドの再実行を求める。
+要約更新と担当一覧の `runtime` には `mode` と、有効世代で実行した場合の `generation`・`source_sha` を返す。
+
+担当の確定時に親記録へ `owner_mode` を保存する。自律親の証拠は `AGENT_RUNTIME_RUN_DIR` と
+`AGENT_RUNTIME_TASK_ID`、registryのdispatcher予約・親job、保存済みrunner契約とroot IDを照合して確認する。
+`--dispatcher-state-dir` を省略した場合も、保存済みjobの状態ディレクトリを照合する。
+runner環境の片方が欠けている場合、保存済みの自律親にrunnerの参照が無い場合、照合が失敗した場合は担当の追加を拒否する。
+両方の環境変数が無い場合も、受理前の予約と親jobにあるrunner記録からroot IDを照合する。照合対象の起動済み予約を確認できない間は、担当の追加を拒否する。
+`controller_mode="handoff"` の親も、引継ぎ先のセッションの役割を保存する。
+手動セッションは掲示板のschema 8への移行後、`register` と `handoff --accept` で担当を複数取得できる。担当数に上限はない。自律セッションは受理した親1件を担当する。
+移行済みの既存担当に役割の記録がなければ、追加取得と同じ保存で、照合した役割を既存の担当世代に結び付ける。
+排他と担当世代はrepo・親番号ごとに照合する。`release` と `handoff` は指定した親だけを操作する。残る担当には同じセッションの名前と要約を使う。[名前の寿命](../board/README.md#名前とライフサイクル)
 
 ## 掲示板と表示の入口
 
@@ -55,13 +101,23 @@ registry lock と読み書きは同じディレクトリに固定し、名前が
 
 ## ワーカー終端通知
 
-手動親が起動した自動再開の系列が `done`、`needs_parent`、`runtime_failed`、`error` に達すると、終端の記録と同時に担当世代の通知を保存する。人間への確認が必要なワーカーは `needs_parent` で返す。通知には委任・系列・最後のrunを結び付け、系列とrunから作ったIDを使う。監視の起動拒否は呼出元が、受付後の異常終了は同じsystemd invocationの `ExecStopPost` が終端通知を記録する。
+手動親のワーカーが `done`、`needs_parent`、`runtime_failed`、`error` に達すると、終端の記録と同時に担当世代の通知を保存する。待機を宣言せず手動起動のターンで終了した場合も、自動再開系列の最後のターンで終了した場合も、委任・系列・最後のrunを結び付け、系列とrunから作ったIDで通知を一意にする。監視の起動拒否は呼出元が記録する。監視受付後の終了では、同じsystemd invocationの `ExecStopPost` と担当親のCLIが同じ回収判定を使う。
 
-呼び鈴とCLIで提示する通知は、親Issue・担当session・generationを照合する。呼び鈴の受理は `delivery.state: notified`、経路不明・受信拒否・結果不明はそれぞれ理由付きで残す。配信を確定できない通知も、受信先の次の親CLI応答に載る。agyでは受信hookにも載る。
+担当親の `status`・ワーカー照会や再開、受信経路の復帰時に、確定処理が中断したrunを照合する。終了・回収の両方を確認したrunは、終端と通知を同時に保存する。監視を失った待機宣言は `needs_parent`（`followup_controller_lost`）とし、job ID・観測・消費済みイベントを保ったまま担当親へ返す。共通runnerの記録で起動前の容量拒否を確認できた場合は、起動予約とその予約に対応するイベント消費を差し戻す。
+
+呼び鈴とCLIで提示する通知は、親Issue・担当session・generationを照合する。呼び鈴は試行を保存してから送り、受理すると `delivery.state: notified` を記録する。再配送は、送信前の記録または経路不在などの未送信の証拠がある未対応通知を対象にする。送信結果が不明の場合はCodexの既存の受理記録を照合し、CLIや受信hookで対応を待つ。受理と対応済みは別々に記録する。
 
 担当sessionの `status` は `worker_results.count` と `worker_results.pending` を返す。各結果には `id`、`child`、`worker`、`result`、`reason`、`finished_at`（Unix時刻）、`age_seconds`、`delivery` がある。
 
-`inspect-worker` と終端まで待った `wait-worker` は、取得したrunの `worker_result_id` を返してから対応済みを保存する。`run-worker --resume`・`--replace-session` は再開・置換したターンの完了時、`stop-worker` は終了確認時、`review-request` はレビュー対象登録時に、操作の根拠にしたrunの通知を対応済みにする。`ack-worker-result --id` でも個別に対応済みにできる。確認手順は [ワーカーの受入](../../skills/parent-session/references/workers.md#待つ追加する受け入れる) を参照する。
+`inspect-worker`、終端まで待った `wait-worker`、終了と回収を確認した `stop-worker` は、取得したrunの `worker_result_id` と照会時の `worker_result_generation` を返す。同じ担当世代を照合できれば対応済みを保存する。停止で `needs_parent` に達したrunの通知も保存・配送する。`run-worker --resume`・`--replace-session` は再開・置換したターンの完了時、`review-request` はレビュー対象登録時に、操作の根拠にしたrunの通知を対応済みにする。`ack-worker-result --id` でも個別に対応済みにできる。確認手順は [ワーカーの受入](../../skills/parent-session/references/workers.md#待つ追加する受け入れる) を参照する。
+
+## 自動再開の上限
+
+初回起動、`--resume`、`--replace-session` から始まる各系列で、自動再開は10回まで。`followup.auto_resumes` はその系列の自動再開回数を返す。消費済みの CI・queue・local イベントは委任の間保存し、手動起動で上限が回復しても再消費しない。起動前の拒否や取消が確定した自動再開では、その予約で追加したイベントを差し戻す。旧形式の記録では、次の手動起動までは保存済みの累積回数を判定と表示に使う。
+
+## 引継ぎ時の運用通知
+
+`handoff --accept` は、対象親の進行・ワーカー結果・main CIの未対応分を受領側に引き継ぐ。元の配送キーと対応済みの記録を保持し、受領側の担当世代で提示・受領を照合する。`status` で `progression_notifications`、`worker_results`、`main_ci_pending` を確認できる。掲示板の投稿の寿命はセッションの名前割当に従う。[レビュー進行](../review/README.md#手動親への通知) · [main CI](../ci_watch/README.md)
 
 ## 計測（PARENT_METRICS_FILE）
 
@@ -137,6 +193,7 @@ tl parent-local-jobs status "$job_id"
 
 - ホスト初期値は論理CPU数から2を引いた枠（最小1）と、物理RAMの3分の2をMiBに切り捨てた枠。12 vCPUならCPUは10枠。枠を調整する場合は、共有ディレクトリの `limits.json` に正整数の `cpu_slots` と `memory_mib` を置く。runtimeディレクトリが再作成されたときは設定を置き直す。
 - 直接の `pytest`、`python -m pytest`、ラッパーの呼出しはxdist worker数をCPU枠とし、1 workerあたり2048 MiBと制御プロセス用1024 MiBを見積もる。直列実行では1枠を使う。ラッパー既定は枠内の最大4 worker。`auto`・`logical` はxdist既定と `PYTEST_XDIST_AUTO_NUM_WORKERS` から求め、枠内に収める。計画済みのworker数は `-n` で実行引数に渡すため、detached jobが旧worktreeのラッパーを直接呼ぶ場合にも適用される。`--tx`・`--px` は理由を返して拒否する。
+- 直接の `python -m scripts.ci_metrics.prepush` は、内部で直列pytestを実行するため1枠・3072 MiBを見積もる。内部のラッパーは外側の予約を使う。
 - その他のコマンドは最大4枠と9216 MiBを初期見積もりに使う。`--cpu-slots` と `--memory-mib` で指定できる。パイプや複合コマンドを `--shell` で実行するときは、同時に動く子プロセスの合計ピークを見積もる。内側のpytestラッパーは外側の予約を使い、単独でその予約を超える要求を拒否する。枠は投入時の見積もりで、プロセスの実使用量は可変。
 - 枠待ち中も `start` はjob IDを返す。`status` は `state: waiting_resources`、要求量と `resources.wait_reasons` を表示する。状態は `running.json` に、待機理由は `output.log` にも記録し、`completion.json` に残す。枠より大きい要求は実行前に失敗し、理由をjob記録に残す。
 

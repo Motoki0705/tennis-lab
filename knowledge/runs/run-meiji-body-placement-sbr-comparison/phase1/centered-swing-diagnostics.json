@@ -1,0 +1,102 @@
+{
+  "scope": "diagnostic_only",
+  "regressor_sha256": "bacdaf756629493994cc869f4c27d179f5e4a5d06b8797ee3dcb94571522079f",
+  "windows": {
+    "swing_clip_050": {
+      "clip": "clip_050",
+      "player": 2,
+      "center_frame": 726,
+      "start": 723,
+      "stop": 730,
+      "conditions": {
+        "S0": {
+          "measured_chest_sweep_deg": -14.464859322993508,
+          "mesh_chest_sweep_deg": -1.436243042617526,
+          "measured_wrist_mps": 12.804862976074219,
+          "mesh_wrist_mps": 0.15374699263011954,
+          "hand": "right",
+          "reproduced_original_window_metric_deltas": {
+            "measured_chest_sweep_deg": 0.0,
+            "mesh_chest_sweep_deg": 0.0002736767052589073,
+            "measured_wrist_mps": 0.0,
+            "mesh_wrist_mps": 1.005463623360292e-05
+          }
+        },
+        "R1": {
+          "measured_chest_sweep_deg": -14.464859322993508,
+          "mesh_chest_sweep_deg": -0.4925420478767544,
+          "measured_wrist_mps": 12.804862976074219,
+          "mesh_wrist_mps": 0.137259839365915,
+          "hand": "right",
+          "reproduced_original_window_metric_deltas": {
+            "measured_chest_sweep_deg": 0.0,
+            "mesh_chest_sweep_deg": 0.0002765492161983518,
+            "measured_wrist_mps": 0.0,
+            "mesh_wrist_mps": 1.0304177608250198e-05
+          }
+        },
+        "R2": {
+          "measured_chest_sweep_deg": -14.464859322993508,
+          "mesh_chest_sweep_deg": -0.34955692963834023,
+          "measured_wrist_mps": 12.804862976074219,
+          "mesh_wrist_mps": 0.13477054823526377,
+          "hand": "right",
+          "reproduced_original_window_metric_deltas": {
+            "measured_chest_sweep_deg": 0.0,
+            "mesh_chest_sweep_deg": 0.00028897837525898584,
+            "measured_wrist_mps": 0.0,
+            "mesh_wrist_mps": 1.0185963131764675e-05
+          }
+        }
+      }
+    },
+    "swing_clip_000": {
+      "clip": "clip_000",
+      "player": 6,
+      "center_frame": 140,
+      "start": 137,
+      "stop": 144,
+      "conditions": {
+        "S0": {
+          "measured_chest_sweep_deg": 52.36408174487121,
+          "mesh_chest_sweep_deg": 14.93924826384975,
+          "measured_wrist_mps": 9.347373008728027,
+          "mesh_wrist_mps": 4.088153666063818,
+          "hand": "right",
+          "reproduced_original_window_metric_deltas": {
+            "measured_chest_sweep_deg": 0.0,
+            "mesh_chest_sweep_deg": 0.00029843528401229946,
+            "measured_wrist_mps": 0.0,
+            "mesh_wrist_mps": 6.722922241131357e-07
+          }
+        },
+        "R1": {
+          "measured_chest_sweep_deg": 52.36408174487121,
+          "mesh_chest_sweep_deg": 16.78389556620525,
+          "measured_wrist_mps": 9.347373008728027,
+          "mesh_wrist_mps": 4.13389756159424,
+          "hand": "right",
+          "reproduced_original_window_metric_deltas": {
+            "measured_chest_sweep_deg": 0.0,
+            "mesh_chest_sweep_deg": 0.0002324990311777242,
+            "measured_wrist_mps": 0.0,
+            "mesh_wrist_mps": 4.489142614749753e-06
+          }
+        },
+        "R2": {
+          "measured_chest_sweep_deg": 52.36408174487121,
+          "mesh_chest_sweep_deg": 17.966824242957777,
+          "measured_wrist_mps": 9.347373008728027,
+          "mesh_wrist_mps": 4.1650230809400774,
+          "hand": "right",
+          "reproduced_original_window_metric_deltas": {
+            "measured_chest_sweep_deg": 0.0,
+            "mesh_chest_sweep_deg": 0.0003585307668689808,
+            "measured_wrist_mps": 0.0,
+            "mesh_wrist_mps": 1.197707049316321e-06
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+Swin-L の TRT16 は、TensorRT が backbone・neck・encoder・decoder を一つの Myelin ノードに融合し、内部メモリ予算を超えて停止しました。workspace 1 GiB での内部予算は 1,540,067,216 B、報告された必要量は最適化レベル 3 で 2,950,310,912 B、レベル 0 で 2,871,855,104 B でした。両方とも Error Code 10 で終了し、全体 plan と parity は未取得です。 [診断ログとハッシュ](https://github.com/Motoki0705/tennis-lab/blob/00b5d665fc2b81d54834545cd226ee98f0e0a58e/knowledge/runs/run-meiji-codetr-dinov3-detection/trt-diagnostic-evidence.json)
+
+3件目として ViT-L 全体の verbose build を workspace 2 GiB・最適化レベル 3 で登録しました。投入直前の queue は実行中・待機中とも0件でした。4件目に使う Swin-L の query head は、元の ONNX と同一の7,041ノードを保持しており、CPU で ONNX checker を通過しました。
+
+比較表・Pareto 図・時系列診断・overlay と今回の証拠を `00b5d665fc2b81d54834545cd226ee98f0e0a58e` にコミットしました。関連テスト113件が通過し、初回スキップの DINOv3 CPU fixture も公式ソースを指定した再実行で通過しました。pre-commit と knowledge 検査も通過済みです。push は診断結果を追記し、pre-push 検証を通してから行います。 [比較結果](https://github.com/Motoki0705/tennis-lab/blob/00b5d665fc2b81d54834545cd226ee98f0e0a58e/knowledge/runs/run-meiji-codetr-dinov3-detection/COMPARISON.md) · [PR #3197](https://github.com/Motoki0705/tennis-lab/pull/3197)
+
+PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203830919611505329_2026-12-01T23-51-20-388494670Z_357078_i2702-codino-vit-l-trt-verbose-level3-ws2.job"]}}

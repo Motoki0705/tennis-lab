@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -21,9 +22,12 @@ def read_component_descriptor(root: Path, reference: Mapping[str, Any], *, node:
     ``node=None`` skips the node-name check (a store reads by reference only).
     """
     path = (root / reference["path"]).resolve()
-    if not path.is_relative_to(root) or not path.is_file() or dual_sha256(path) != reference["sha256"]:
+    if not path.is_relative_to(root) or not path.is_file():
         raise ValueError(f"Component descriptor path/checksum mismatch: {node or reference['path']}")
-    descriptor = json.loads(path.read_text())
+    raw = path.read_bytes()
+    if sha256(raw).hexdigest() != reference["sha256"]:
+        raise ValueError(f"Component descriptor path/checksum mismatch: {node or reference['path']}")
+    descriptor = json.loads(raw)
     if not isinstance(descriptor, dict):
         raise ValueError("Component descriptor must be an object")
     expected = (reference["artifact_id"], reference["schema"], reference["version"], source_sha256)

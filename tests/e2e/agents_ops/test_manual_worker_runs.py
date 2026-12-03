@@ -90,6 +90,43 @@ if os.environ.get("MANUAL_ENVIRONMENT_TEST"):
                 (Path(os.environ["TL_RUNTIME_HOME"]) / "bin/tl").unlink()
 
         improvement_runtime.require = remove_launcher_after_admission
+if interruption := os.environ.get("MANUAL_TEST_INTERRUPT"):
+    from board import parent_bells
+    from parent import improvement_runtime, worker_notifications
+    if interruption == "runner-result":
+        execute = improvement_runtime.execute_manual
+        def interrupt_after_runner(*args, **kwargs):
+            execution = execute(*args, **kwargs)
+            command = args[5].argv
+            result = Path(command[command.index("--run-dir") + 1]) / "result.json"
+            assert result.is_file() and execution.spawned
+            os._exit(89)
+        improvement_runtime.execute_manual = interrupt_after_runner
+    elif interruption in ("waiting", "before-attempt"):
+        def interrupt_after_save(*args):
+            assert (args[-1] is None) == (interruption == "waiting")
+            os._exit(89)
+        worker_notifications.publish = interrupt_after_save
+    else:
+        deliver = parent_bells.deliver_result
+        def interrupt_during_delivery(*args, **kwargs):
+            if interruption == "after-send":
+                assert deliver(*args, **kwargs) == ("notified", False)
+            else:
+                assert interruption == "after-claim"
+            os._exit(89)
+        parent_bells.deliver_result = interrupt_during_delivery
+if address := os.environ.get("MANUAL_ACK_SOCKET"):
+    import socket
+    from parent import worker_notifications
+    acknowledge = worker_notifications.acknowledge
+    def gated_ack(*args, **kwargs):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as gate:
+            gate.connect(address)
+            gate.sendall(b"observed")
+            assert gate.recv(1) == b"C"
+        return acknowledge(*args, **kwargs)
+    worker_notifications.acknowledge = gated_ack
 from parent.cli_impl import main
 sys.exit(main(sys.argv[2:]))
 """
@@ -120,7 +157,12 @@ def update(p: ParentEnv, **values: Any) -> None:
 
 
 def manual(
-    p: ParentEnv, *args: str, ok: bool = True, runner: Path | None = None, **extra: str
+    p: ParentEnv,
+    *args: str,
+    ok: bool = True,
+    runner: Path | None = None,
+    parent: int | str = 1,
+    **extra: str,
 ) -> subprocess.CompletedProcess[str]:
     if runner is None:
         runner = p.root / "fake-runner"
@@ -138,13 +180,14 @@ def manual(
             "--repo",
             "o/r",
             "--parent",
-            "1",
+            str(parent),
             *args,
         ],
         cwd=p.repo,
         env={
             **p.env,
             "MANUAL_STATE_DIR": str(state_dir(p)),
+            "MANUAL_PARENT_KEY": f"o/r#{parent}",
             "MANUAL_RUNNER_CALLS": str(p.root / "runner-calls.jsonl"),
             "MANUAL_RUNNER_PROMPTS": str(p.root / "runner-prompts.jsonl"),
             **extra,

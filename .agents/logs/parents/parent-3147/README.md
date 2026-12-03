@@ -1,0 +1,41 @@
+# 親issue &#35;3147
+
+結果 → 親の判断と理由 → 実際の行動 → 次の結果を、参照で辿る表示です。
+
+反映範囲: このHEADの記録集合 104 件。記録時刻 2026-12-01T15:50:24.611048+00:00 〜 2026-12-02T23:45:53.528380+00:00。
+
+公開待ち: このHEADのmain反映と、まだGitに無い非公開記録は `decision-log-status` で照合してください。ここでは未公開件数や最新状態を推測しません。
+
+[上の階層](../README.md) · [親一覧](../README.md)
+
+104 記録 / 判断 0 件。失敗・拒否の結果: 4 件。未判断の結果: 38 件。親の確認未記録: 37 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 24 件（結果イベント単位）。
+
+公開workerログ: 5 ターン（分母）。対応イベントあり: 5 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 5 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。
+
+対応数は公開worker3ファイルのあるターンを分母にしたものです。イベントのみのターンを加えた和集合とは分けます。対応イベントの存在は、親判断の記録・受入・網羅性を保証しません。
+
+最後の受入・担当終了／引継ぎ: [結果 11257](activity-05defed923b24069bc064ae013572277/README.md#record-8a149d729f664a1785027c912547c79c)
+
+担当終了（担当世代 1 / 観測時点 2026-12-02T23:45:53.349798+00:00）<br>最後の親の受入（明示記録時点）: unverified<br>[終了時の照合先main](https://github.com/Motoki0705/tennis-lab/commit/04e1efec953e12af5eed14c813a63870e04bc89c)<br>根拠非公開・記録不足: capture&#95;source=parent.termination; artifact=fixed lifecycle publication reconciliation receipt; content&#95;sha256=2595d64e8e6d7cfbac4dc7185cc4f66b7961686d4079ca8249c41c9ae5a5a2c1; private evidence<br>終了・引継ぎの根拠: 根拠非公開・記録不足: capture&#95;source=parent.release; artifact=parent issue comment; content&#95;sha256=66144647f4d5a825b3bacc4de9c32ea86b9e9998e31e6825d56bca05e1416ea0; private evidence<br>[根拠](https://github.com/Motoki0705/tennis-lab/issues/3150#issuecomment-7362386137)（内容識別あり・全文復元は未保証）<br>公開残件（観測時点）: 1 件<br>decision_log: unprepared / 未公開 101 記録 / awaiting&#95;publication<br>公開の担当: unassigned<br>workerログの再開先: parent --repo Motoki0705/tennis-lab --parent 3147 publish-worker-log --all-parents --source-parent 3147<br>判断ログの再開先: parent --repo Motoki0705/tennis-lab --parent RECOVERY&#95;PARENT publish-decision-log --unassigned-parent 3147
+
+直近の観測（受入の判定とは別）: 担当終了（担当世代 1 / 観測時点 2026-12-02T23:45:53.349798+00:00）<br>最後の親の受入（明示記録時点）: unverified [結果 11257](activity-05defed923b24069bc064ae013572277/README.md#record-8a149d729f664a1785027c912547c79c)<br>[結果 11257](activity-05defed923b24069bc064ae013572277/README.md#record-8a149d729f664a1785027c912547c79c) partial / machine: Parent lifecycle and publication reconciliation observed / acceptance is recorded separately<br>[行動 11258](activity-05defed923b24069bc064ae013572277/README.md#record-a0eab3b145d44ff9b203005db3f29f48) 記録 / 終了（成果受入とは別）
+
+## 下の階層
+
+| 対象・期間 | 件数と未確認 | 最新の記録 |
+| --- | --- | --- |
+| [担当issue &#35;3165](child-3165/README.md)<br>2026-12-01T15:55:05.405130+00:00 〜 2026-12-02T23:45:53.215444+00:00 | 51 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 19 件。親の確認未記録: 18 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 6 件（結果イベント単位）。<br>公開workerログ: 5 ターン（分母）。対応イベントあり: 5 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 5 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 11254](activity-1664d600584a434ab88ab9eeb046be4c/README.md#record-2f626bb199004d16828a776a3224ecab) success / machine: worker&#95;logs.publish: delegation&#95;key=d-a6cd7f13eec4467b82953e00f9b28c6d / ターン: 5 / 状態: merged<br>[行動 11255](activity-1664d600584a434ab88ab9eeb046be4c/README.md#record-70afed06b8034b8980a51b22677bf9a4) 公開 / 終了（成果受入とは別） |
+
+## 活動別の結果と判断
+
+[全23件の一覧（1ページ）](activity-index-activities-0001/README.md)
+
+| 対象・期間 | 件数と未確認 | 最新の記録 |
+| --- | --- | --- |
+| [parent.create-child / 親 &#35;3147 の直接活動](activity-9ce974474e4c4f169ca1d4cfbc1b378d/README.md)<br>2026-12-02T14:25:11.104856+00:00 〜 2026-12-02T14:25:17.782556+00:00 | 4 記録 / 判断 0 件。失敗・拒否の結果: 1 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 1 件（結果イベント単位）。<br>公開workerログ: 0 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 0 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 11238](activity-9ce974474e4c4f169ca1d4cfbc1b378d/README.md#record-6b492074f258427e8391adb23682abf9) failure / machine: parent.create-child: post-start failure / ValueError / details in private evidence<br>[行動 11239](activity-9ce974474e4c4f169ca1d4cfbc1b378d/README.md#record-5515906b46a146c89d0bd7c1c48dc3a4) 記録 / 終了（成果受入とは別） |
+| [parent.create-child / 親 &#35;3147 の直接活動](activity-ae8f8a90af9347a292a59df653f0f96c/README.md)<br>2026-12-02T14:25:24.849284+00:00 〜 2026-12-02T14:27:06.432854+00:00 | 4 記録 / 判断 0 件。失敗・拒否の結果: 1 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 1 件（結果イベント単位）。<br>公開workerログ: 0 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 0 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 11242](activity-ae8f8a90af9347a292a59df653f0f96c/README.md#record-f5a7f6195bed42a289b179663b99c59c) failure / machine: parent.create-child: post-start failure / GitHubHTTPError / details in private evidence<br>[行動 11243](activity-ae8f8a90af9347a292a59df653f0f96c/README.md#record-4b53ce7dbc0743c6811b1403b33778ec) 記録 / 終了（成果受入とは別） |
+| [parent.create-child / 親 &#35;3147 の直接活動](activity-8f9eaf0c941041538affa866b53973ee/README.md)<br>2026-12-02T14:27:12.985794+00:00 〜 2026-12-02T14:29:23.157850+00:00 | 4 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 1 件（結果イベント単位）。<br>公開workerログ: 0 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 0 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 11246](activity-8f9eaf0c941041538affa866b53973ee/README.md#record-eab99e169b8f45928ba6ac5ee6a4cf14) success / machine: parent.create-child: success / 担当issue: 3277 / 進捗: 3165: completed / 3277: continue<br>[行動 11247](activity-8f9eaf0c941041538affa866b53973ee/README.md#record-dbbbbb13ec28462ba91f5c95d5a3eac9) 記録 / 終了（成果受入とは別） |
+| [parent.release / 親 &#35;3147 の直接活動](activity-21abdb9b39764769a0865fc943fd6eb6/README.md)<br>2026-12-02T23:45:17.092658+00:00 〜 2026-12-02T23:45:29.667117+00:00 | 5 記録 / 判断 0 件。失敗・拒否の結果: 1 件。未判断の結果: 2 件。親の確認未記録: 2 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 2 件（結果イベント単位）。<br>公開workerログ: 0 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 0 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 11251](activity-21abdb9b39764769a0865fc943fd6eb6/README.md#record-d0dec35213a64965ae2766d4d87ab250) failure / machine: parent.release: post-start failure / ValueError / details in private evidence<br>[行動 11252](activity-21abdb9b39764769a0865fc943fd6eb6/README.md#record-39e1206a787e4eeea6de4357472f8593) 引継ぎ / 終了（成果受入とは別） |
+| [worker&#95;logs.publish / 担当issue &#35;3165](activity-1664d600584a434ab88ab9eeb046be4c/README.md)<br>2026-12-02T23:45:53.109874+00:00 〜 2026-12-02T23:45:53.215444+00:00 | 3 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。<br>公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | [結果 11254](activity-1664d600584a434ab88ab9eeb046be4c/README.md#record-2f626bb199004d16828a776a3224ecab) success / machine: worker&#95;logs.publish: delegation&#95;key=d-a6cd7f13eec4467b82953e00f9b28c6d / ターン: 5 / 状態: merged<br>[行動 11255](activity-1664d600584a434ab88ab9eeb046be4c/README.md#record-70afed06b8034b8980a51b22677bf9a4) 公開 / 終了（成果受入とは別） |
+| [parent.termination / 親 &#35;3147 の直接活動](activity-05defed923b24069bc064ae013572277/README.md)<br>2026-12-02T23:45:53.432827+00:00 〜 2026-12-02T23:45:53.528380+00:00 | 3 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 1 件（結果イベント単位）。<br>公開workerログ: 0 ターン（分母）。対応イベントあり: 0 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 0 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。 | 担当終了（担当世代 1 / 観測時点 2026-12-02T23:45:53.349798+00:00）<br>最後の親の受入（明示記録時点）: unverified [結果 11257](activity-05defed923b24069bc064ae013572277/README.md#record-8a149d729f664a1785027c912547c79c)<br>[結果 11257](activity-05defed923b24069bc064ae013572277/README.md#record-8a149d729f664a1785027c912547c79c) partial / machine: Parent lifecycle and publication reconciliation observed / acceptance is recorded separately<br>[行動 11258](activity-05defed923b24069bc064ae013572277/README.md#record-a0eab3b145d44ff9b203005db3f29f48) 記録 / 終了（成果受入とは別） |
+

@@ -1,0 +1,581 @@
+{
+  "clip": "clip_000",
+  "scene_sha256": "b2ecd99bce61e65acf7d01c8047ea7d885314bedfe4c6e2f3a4a57b425fde0ef",
+  "code_commit": "94e6429ddac230a2446b9f9bc56b5c012e245604",
+  "identity": {
+    "input_receipt_sha256": "da11b024b3cfc55addf669f3d7d13ae1b9d24b5de891586d8f811b35f67a5131",
+    "src_tree": "d23f84fe6cf28dece1f704dfaa02078991ce2ec4",
+    "replay_script_sha256": {
+      "fixed_inputs.py": "42195f1d1a929665571cbba7b0ce8eb8ed784e6f2fbc1e5c0066f4aaa6b21f1e",
+      "measure.py": "8205854598a7eefe8b513e6d7835cafa223e067529d68057021959213d8e9ebc",
+      "replay_comparison.py": "7bd6f9098f426b36f4694566f6930428a28b22da9146845e30161649d273955c"
+    },
+    "protocol_sha256": "b1d52a4b9419bc13848fb23bec9eb7d3dbe5becad07a6ed20134b05bec97eace",
+    "python": "3.11.15",
+    "numpy": "2.3.5",
+    "scipy": "1.17.1",
+    "torch": "2.13.0+cu130",
+    "torch_threads": 1,
+    "blas_threads": {
+      "OMP_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1"
+    }
+  },
+  "full_report_sha256": "4add40a0c757b27b41152335add58fcb84de26c2a8592dd08522384e482f7d16",
+  "cpu_seconds": 113.22038527100001,
+  "wall_seconds": 152.05084978499508,
+  "peak_rss_kib": 1269032,
+  "s0_compared_to_saved_v5": {
+    "root_valid_differences": 0,
+    "heading_valid_differences": 0,
+    "mesh_valid_differences": 0,
+    "root_reason_differences": 0,
+    "common_valid_positions": 1420,
+    "position_exact_rows": 105,
+    "position_max_m": 4.672411107365134e-06,
+    "position_p95_m": 2.0064731610686615e-06
+  },
+  "conditions": {
+    "S0": {
+      "resolved_config": {
+        "data_sigma_m": 0.1,
+        "root_acceleration_sigma": 10.0,
+        "yaw_acceleration_sigma": 20.0,
+        "temporal_weight": 0.05,
+        "min_joints": 5,
+        "min_scale_pairs": 6,
+        "min_scale": 0.7,
+        "max_scale": 1.4,
+        "max_reprojection_rms_px": 10.0,
+        "reprojection_weight_sigma_px": 5.0,
+        "max_nfev": 200,
+        "orientation_mode": "correction_yaw",
+        "orientation_weight": null,
+        "solver_method": "whole",
+        "window_seconds": 2.0,
+        "window_overlap_seconds": 0.5,
+        "window_max_nfev": 200
+      },
+      "input_arrays_sha256": "f6067ea15b440bfde4446d3d1c868894a64832a0c58802716274d3cb4c4a1811",
+      "replay_cpu_seconds": 11.163516562999998,
+      "replay_wall_seconds": 15.2292601030058,
+      "solver_effort": {
+        "intervals": 4,
+        "converged_intervals": 4,
+        "convergence_rate": 1.0,
+        "work": {
+          "intervals_recorded": 4,
+          "intervals_missing": 0,
+          "totals": {
+            "nfev": 32,
+            "njev": 32,
+            "frame_evaluations": 11360,
+            "solve_residual_values": 689496,
+            "diagnostic_residual_values": 0,
+            "residual_values": 689496,
+            "wall_seconds": 1.519710466003744
+          }
+        },
+        "evaluations": {
+          "nfev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          },
+          "njev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          }
+        }
+      },
+      "budget_match": null
+    },
+    "S1": {
+      "resolved_config": {
+        "data_sigma_m": 0.1,
+        "root_acceleration_sigma": 10.0,
+        "yaw_acceleration_sigma": 20.0,
+        "temporal_weight": 0.05,
+        "min_joints": 5,
+        "min_scale_pairs": 6,
+        "min_scale": 0.7,
+        "max_scale": 1.4,
+        "max_reprojection_rms_px": 10.0,
+        "reprojection_weight_sigma_px": 5.0,
+        "max_nfev": 800,
+        "orientation_mode": "correction_yaw",
+        "orientation_weight": null,
+        "solver_method": "whole",
+        "window_seconds": 2.0,
+        "window_overlap_seconds": 0.5,
+        "window_max_nfev": 200
+      },
+      "input_arrays_sha256": "f6067ea15b440bfde4446d3d1c868894a64832a0c58802716274d3cb4c4a1811",
+      "replay_cpu_seconds": 10.874902303999999,
+      "replay_wall_seconds": 14.964965706996736,
+      "solver_effort": {
+        "intervals": 4,
+        "converged_intervals": 4,
+        "convergence_rate": 1.0,
+        "work": {
+          "intervals_recorded": 4,
+          "intervals_missing": 0,
+          "totals": {
+            "nfev": 32,
+            "njev": 32,
+            "frame_evaluations": 11360,
+            "solve_residual_values": 689496,
+            "diagnostic_residual_values": 0,
+            "residual_values": 689496,
+            "wall_seconds": 1.4875624549895292
+          }
+        },
+        "evaluations": {
+          "nfev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          },
+          "njev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          }
+        }
+      },
+      "budget_match": null
+    },
+    "S2": {
+      "resolved_config": {
+        "data_sigma_m": 0.1,
+        "root_acceleration_sigma": 10.0,
+        "yaw_acceleration_sigma": 20.0,
+        "temporal_weight": 0.05,
+        "min_joints": 5,
+        "min_scale_pairs": 6,
+        "min_scale": 0.7,
+        "max_scale": 1.4,
+        "max_reprojection_rms_px": 10.0,
+        "reprojection_weight_sigma_px": 5.0,
+        "max_nfev": 200,
+        "orientation_mode": "correction_yaw",
+        "orientation_weight": null,
+        "solver_method": "window_then_whole",
+        "window_seconds": 2.0,
+        "window_overlap_seconds": 0.5,
+        "window_max_nfev": 200
+      },
+      "input_arrays_sha256": "f6067ea15b440bfde4446d3d1c868894a64832a0c58802716274d3cb4c4a1811",
+      "replay_cpu_seconds": 12.490902402000003,
+      "replay_wall_seconds": 16.86720640400017,
+      "solver_effort": {
+        "intervals": 4,
+        "converged_intervals": 4,
+        "convergence_rate": 1.0,
+        "work": {
+          "intervals_recorded": 4,
+          "intervals_missing": 0,
+          "totals": {
+            "nfev": 167,
+            "njev": 167,
+            "frame_evaluations": 21255,
+            "solve_residual_values": 1367473,
+            "diagnostic_residual_values": 93404,
+            "residual_values": 1460877,
+            "wall_seconds": 2.8618919430155074
+          }
+        },
+        "evaluations": {
+          "nfev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          },
+          "njev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          }
+        }
+      },
+      "budget_match": null
+    },
+    "S3": {
+      "resolved_config": {
+        "data_sigma_m": 0.1,
+        "root_acceleration_sigma": 10.0,
+        "yaw_acceleration_sigma": 20.0,
+        "temporal_weight": 0.05,
+        "min_joints": 5,
+        "min_scale_pairs": 6,
+        "min_scale": 0.7,
+        "max_scale": 1.4,
+        "max_reprojection_rms_px": 10.0,
+        "reprojection_weight_sigma_px": 5.0,
+        "max_nfev": 200,
+        "orientation_mode": "correction_yaw",
+        "orientation_weight": null,
+        "solver_method": "whole_then_window",
+        "window_seconds": 2.0,
+        "window_overlap_seconds": 0.5,
+        "window_max_nfev": 200
+      },
+      "input_arrays_sha256": "f6067ea15b440bfde4446d3d1c868894a64832a0c58802716274d3cb4c4a1811",
+      "replay_cpu_seconds": 10.984056695,
+      "replay_wall_seconds": 16.09254577399406,
+      "solver_effort": {
+        "intervals": 4,
+        "converged_intervals": 4,
+        "convergence_rate": 1.0,
+        "work": {
+          "intervals_recorded": 4,
+          "intervals_missing": 0,
+          "totals": {
+            "nfev": 32,
+            "njev": 32,
+            "frame_evaluations": 11360,
+            "solve_residual_values": 689496,
+            "diagnostic_residual_values": 0,
+            "residual_values": 689496,
+            "wall_seconds": 2.084580246009864
+          }
+        },
+        "evaluations": {
+          "nfev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          },
+          "njev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          }
+        }
+      },
+      "budget_match": null
+    },
+    "whole_budget_s2": {
+      "resolved_config": {
+        "data_sigma_m": 0.1,
+        "root_acceleration_sigma": 10.0,
+        "yaw_acceleration_sigma": 20.0,
+        "temporal_weight": 0.05,
+        "min_joints": 5,
+        "min_scale_pairs": 6,
+        "min_scale": 0.7,
+        "max_scale": 1.4,
+        "max_reprojection_rms_px": 10.0,
+        "reprojection_weight_sigma_px": 5.0,
+        "max_nfev": 800,
+        "orientation_mode": "correction_yaw",
+        "orientation_weight": null,
+        "solver_method": "whole",
+        "window_seconds": 2.0,
+        "window_overlap_seconds": 0.5,
+        "window_max_nfev": 200
+      },
+      "input_arrays_sha256": "f6067ea15b440bfde4446d3d1c868894a64832a0c58802716274d3cb4c4a1811",
+      "replay_cpu_seconds": 9.971011361999999,
+      "replay_wall_seconds": 12.540207056998042,
+      "solver_effort": {
+        "intervals": 4,
+        "converged_intervals": 4,
+        "convergence_rate": 1.0,
+        "work": {
+          "intervals_recorded": 4,
+          "intervals_missing": 0,
+          "totals": {
+            "nfev": 32,
+            "njev": 32,
+            "frame_evaluations": 11360,
+            "solve_residual_values": 689496,
+            "diagnostic_residual_values": 0,
+            "residual_values": 689496,
+            "wall_seconds": 1.3266547519888263
+          }
+        },
+        "evaluations": {
+          "nfev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          },
+          "njev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          }
+        }
+      },
+      "budget_match": {
+        "matched_to": "S2",
+        "residual_limit": 1460877,
+        "residual_upper_bound": 689496,
+        "residual_used": 689496
+      }
+    },
+    "whole_budget_s3": {
+      "resolved_config": {
+        "data_sigma_m": 0.1,
+        "root_acceleration_sigma": 10.0,
+        "yaw_acceleration_sigma": 20.0,
+        "temporal_weight": 0.05,
+        "min_joints": 5,
+        "min_scale_pairs": 6,
+        "min_scale": 0.7,
+        "max_scale": 1.4,
+        "max_reprojection_rms_px": 10.0,
+        "reprojection_weight_sigma_px": 5.0,
+        "max_nfev": 800,
+        "orientation_mode": "correction_yaw",
+        "orientation_weight": null,
+        "solver_method": "whole",
+        "window_seconds": 2.0,
+        "window_overlap_seconds": 0.5,
+        "window_max_nfev": 200
+      },
+      "input_arrays_sha256": "f6067ea15b440bfde4446d3d1c868894a64832a0c58802716274d3cb4c4a1811",
+      "replay_cpu_seconds": 10.295974871999995,
+      "replay_wall_seconds": 12.652109949005535,
+      "solver_effort": {
+        "intervals": 4,
+        "converged_intervals": 4,
+        "convergence_rate": 1.0,
+        "work": {
+          "intervals_recorded": 4,
+          "intervals_missing": 0,
+          "totals": {
+            "nfev": 32,
+            "njev": 32,
+            "frame_evaluations": 11360,
+            "solve_residual_values": 689496,
+            "diagnostic_residual_values": 0,
+            "residual_values": 689496,
+            "wall_seconds": 1.2461531309963902
+          }
+        },
+        "evaluations": {
+          "nfev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          },
+          "njev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          }
+        }
+      },
+      "budget_match": {
+        "matched_to": "S3",
+        "residual_limit": 689496,
+        "residual_upper_bound": 689496,
+        "residual_used": 689496
+      }
+    },
+    "B1": {
+      "resolved_config": {
+        "data_sigma_m": 0.1,
+        "root_acceleration_sigma": 10.0,
+        "yaw_acceleration_sigma": 20.0,
+        "temporal_weight": 0.05,
+        "min_joints": 5,
+        "min_scale_pairs": 6,
+        "min_scale": 0.7,
+        "max_scale": 1.4,
+        "max_reprojection_rms_px": 10.0,
+        "reprojection_weight_sigma_px": 5.0,
+        "max_nfev": 200,
+        "orientation_mode": "off",
+        "orientation_weight": null,
+        "solver_method": "whole",
+        "window_seconds": 2.0,
+        "window_overlap_seconds": 0.5,
+        "window_max_nfev": 200
+      },
+      "input_arrays_sha256": "f6067ea15b440bfde4446d3d1c868894a64832a0c58802716274d3cb4c4a1811",
+      "replay_cpu_seconds": 9.209659423999994,
+      "replay_wall_seconds": 10.334870289007085,
+      "solver_effort": {
+        "intervals": 4,
+        "converged_intervals": 4,
+        "convergence_rate": 1.0,
+        "work": {
+          "intervals_recorded": 4,
+          "intervals_missing": 0,
+          "totals": {
+            "nfev": 35,
+            "njev": 35,
+            "frame_evaluations": 12425,
+            "solve_residual_values": 730023,
+            "diagnostic_residual_values": 0,
+            "residual_values": 730023,
+            "wall_seconds": 0.6506965779990423
+          }
+        },
+        "evaluations": {
+          "nfev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          },
+          "njev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          }
+        }
+      },
+      "budget_match": null
+    },
+    "B2": {
+      "resolved_config": {
+        "data_sigma_m": 0.1,
+        "root_acceleration_sigma": 10.0,
+        "yaw_acceleration_sigma": 20.0,
+        "temporal_weight": 0.05,
+        "min_joints": 5,
+        "min_scale_pairs": 6,
+        "min_scale": 0.7,
+        "max_scale": 1.4,
+        "max_reprojection_rms_px": 10.0,
+        "reprojection_weight_sigma_px": 5.0,
+        "max_nfev": 200,
+        "orientation_mode": "correction_yaw",
+        "orientation_weight": 0.2,
+        "solver_method": "whole",
+        "window_seconds": 2.0,
+        "window_overlap_seconds": 0.5,
+        "window_max_nfev": 200
+      },
+      "input_arrays_sha256": "f6067ea15b440bfde4446d3d1c868894a64832a0c58802716274d3cb4c4a1811",
+      "replay_cpu_seconds": 10.244368816000005,
+      "replay_wall_seconds": 11.438641827000538,
+      "solver_effort": {
+        "intervals": 4,
+        "converged_intervals": 4,
+        "convergence_rate": 1.0,
+        "work": {
+          "intervals_recorded": 4,
+          "intervals_missing": 0,
+          "totals": {
+            "nfev": 46,
+            "njev": 46,
+            "frame_evaluations": 16330,
+            "solve_residual_values": 957832,
+            "diagnostic_residual_values": 0,
+            "residual_values": 957832,
+            "wall_seconds": 2.0498851269949228
+          }
+        },
+        "evaluations": {
+          "nfev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          },
+          "njev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          }
+        }
+      },
+      "budget_match": null
+    },
+    "R1": {
+      "resolved_config": {
+        "data_sigma_m": 0.1,
+        "root_acceleration_sigma": 10.0,
+        "yaw_acceleration_sigma": 20.0,
+        "temporal_weight": 0.05,
+        "min_joints": 5,
+        "min_scale_pairs": 6,
+        "min_scale": 0.7,
+        "max_scale": 1.4,
+        "max_reprojection_rms_px": 10.0,
+        "reprojection_weight_sigma_px": 5.0,
+        "max_nfev": 200,
+        "orientation_mode": "final_rotation",
+        "orientation_weight": 0.05,
+        "solver_method": "whole",
+        "window_seconds": 2.0,
+        "window_overlap_seconds": 0.5,
+        "window_max_nfev": 200
+      },
+      "input_arrays_sha256": "f6067ea15b440bfde4446d3d1c868894a64832a0c58802716274d3cb4c4a1811",
+      "replay_cpu_seconds": 10.277294106,
+      "replay_wall_seconds": 12.726412634990993,
+      "solver_effort": {
+        "intervals": 4,
+        "converged_intervals": 4,
+        "convergence_rate": 1.0,
+        "work": {
+          "intervals_recorded": 4,
+          "intervals_missing": 0,
+          "totals": {
+            "nfev": 32,
+            "njev": 32,
+            "frame_evaluations": 11360,
+            "solve_residual_values": 714912,
+            "diagnostic_residual_values": 0,
+            "residual_values": 714912,
+            "wall_seconds": 1.5694976670201868
+          }
+        },
+        "evaluations": {
+          "nfev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          },
+          "njev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          }
+        }
+      },
+      "budget_match": null
+    },
+    "R2": {
+      "resolved_config": {
+        "data_sigma_m": 0.1,
+        "root_acceleration_sigma": 10.0,
+        "yaw_acceleration_sigma": 20.0,
+        "temporal_weight": 0.05,
+        "min_joints": 5,
+        "min_scale_pairs": 6,
+        "min_scale": 0.7,
+        "max_scale": 1.4,
+        "max_reprojection_rms_px": 10.0,
+        "reprojection_weight_sigma_px": 5.0,
+        "max_nfev": 200,
+        "orientation_mode": "final_rotation",
+        "orientation_weight": 0.2,
+        "solver_method": "whole",
+        "window_seconds": 2.0,
+        "window_overlap_seconds": 0.5,
+        "window_max_nfev": 200
+      },
+      "input_arrays_sha256": "f6067ea15b440bfde4446d3d1c868894a64832a0c58802716274d3cb4c4a1811",
+      "replay_cpu_seconds": 12.308338234999994,
+      "replay_wall_seconds": 19.166698934001033,
+      "solver_effort": {
+        "intervals": 4,
+        "converged_intervals": 4,
+        "convergence_rate": 1.0,
+        "work": {
+          "intervals_recorded": 4,
+          "intervals_missing": 0,
+          "totals": {
+            "nfev": 48,
+            "njev": 48,
+            "frame_evaluations": 17040,
+            "solve_residual_values": 1033125,
+            "diagnostic_residual_values": 0,
+            "residual_values": 1033125,
+            "wall_seconds": 4.457339979984681
+          }
+        },
+        "evaluations": {
+          "nfev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          },
+          "njev": {
+            "intervals_recorded": 0,
+            "sum_recorded": 0
+          }
+        }
+      },
+      "budget_match": null
+    }
+  }
+}

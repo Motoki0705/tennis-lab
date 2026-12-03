@@ -1,0 +1,336 @@
+{
+  "ball_store": "ball-mix-v2",
+  "ball_store_metadata_sha256": "3c9ebf405ce8346fe692d6bec251614ca97bb0f528b6d7b04082b97f9dbad309",
+  "channels": [
+    {
+      "channel": {
+        "id": "UCT12ocLoA-sqRfs12yQM2Bg",
+        "name": "ATP Challenger",
+        "slug": "challenger"
+      },
+      "clips": 50,
+      "split_clips": {
+        "test": 10,
+        "train": 30,
+        "val": 10
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCqRMxU37LFd2ARgwr98ZLKw",
+        "name": "AmateurTennis.tv",
+        "slug": "amateur_tv"
+      },
+      "clips": 50,
+      "split_clips": {
+        "test": 5,
+        "train": 35,
+        "val": 10
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCeTKJSW1NTAkf27nNmjWt5A",
+        "name": "Australian Open",
+        "slug": "australianopen"
+      },
+      "clips": 50,
+      "split_clips": {
+        "train": 50
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCOz8odlrlW183rhVPeK3Y1Q",
+        "name": "Courtside Chronicles",
+        "slug": "courtside_chronicles"
+      },
+      "clips": 50,
+      "split_clips": {
+        "test": 5,
+        "train": 30,
+        "val": 15
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCOZ-uFqwDSwzFXEsOqU70rQ",
+        "name": "Double Sam - Only double",
+        "slug": "double_sam"
+      },
+      "clips": 50,
+      "split_clips": {
+        "test": 10,
+        "train": 25,
+        "val": 15
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCHcP4qfBcLa7YJbXe8XNYHg",
+        "name": "Intercollegiate Tennis Association",
+        "slug": "ita"
+      },
+      "clips": 45,
+      "split_clips": {
+        "train": 45
+      },
+      "videos": 9
+    },
+    {
+      "channel": {
+        "id": "UChv2KPUqL3Pq6R6rA6smWbw",
+        "name": "Karue Sell",
+        "slug": "karuesell"
+      },
+      "clips": 49,
+      "split_clips": {
+        "test": 5,
+        "train": 29,
+        "val": 15
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCKJN7p1npGyVCOqJ0sgbzUg",
+        "name": "LTA",
+        "slug": "lta"
+      },
+      "clips": 45,
+      "split_clips": {
+        "test": 5,
+        "train": 40
+      },
+      "videos": 9
+    },
+    {
+      "channel": {
+        "id": "UC9Ks4Hf9bxs1feZEq7MIkAQ",
+        "name": "Mark Sansait",
+        "slug": "marksansait"
+      },
+      "clips": 50,
+      "split_clips": {
+        "test": 10,
+        "train": 35,
+        "val": 5
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCxY-SO77gVi5ohf2LWVD5wg",
+        "name": "NewYCPhoto",
+        "slug": "newycphoto"
+      },
+      "clips": 50,
+      "split_clips": {
+        "test": 25,
+        "train": 20,
+        "val": 5
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCF3K1Jf8hjFW8qliei8fQ3A",
+        "name": "Roland-Garros",
+        "slug": "rolandgarros"
+      },
+      "clips": 50,
+      "split_clips": {
+        "test": 30,
+        "train": 10,
+        "val": 10
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCrTKjVGst_9jLiTiA9rzCiQ",
+        "name": "THE AMATEUR TENNIS CHANNEL",
+        "slug": "amateurtennis"
+      },
+      "clips": 50,
+      "split_clips": {
+        "train": 40,
+        "val": 10
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCj87ZU34qhxh9OLj4GnXmig",
+        "name": "Tennis Hammers",
+        "slug": "tennis_hammers"
+      },
+      "clips": 50,
+      "split_clips": {
+        "test": 10,
+        "train": 30,
+        "val": 10
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCbcxFkd6B9xUU54InHv4Tig",
+        "name": "Tennis TV",
+        "slug": "tennistv"
+      },
+      "clips": 50,
+      "split_clips": {
+        "train": 50
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCDHoQ66Z36XjavCo75lX2zQ",
+        "name": "Tennis with Shane",
+        "slug": "UCDHoQ66Z36XjavCo75lX2zQ"
+      },
+      "clips": 50,
+      "split_clips": {
+        "train": 50
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCPMTuuIioSG4_R1WVVxsVfA",
+        "name": "TennisTroll Channel",
+        "slug": "tennistroll"
+      },
+      "clips": 50,
+      "split_clips": {
+        "train": 45,
+        "val": 5
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCXbboag48Qlr78zzz6SkzkQ",
+        "name": "US Open Tennis Championships",
+        "slug": "usopen"
+      },
+      "clips": 50,
+      "split_clips": {
+        "test": 15,
+        "train": 10,
+        "val": 25
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCaBIVVpHjq6j3tSyxwTE-8Q",
+        "name": "WTA",
+        "slug": "wta"
+      },
+      "clips": 50,
+      "split_clips": {
+        "train": 40,
+        "val": 10
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCNa8NxMgSm7m4Ii9d4QGk1Q",
+        "name": "Wimbledon",
+        "slug": "wimbledon"
+      },
+      "clips": 50,
+      "split_clips": {
+        "test": 5,
+        "train": 45
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCoYENZMhpqZA6zzCpwDSb8g",
+        "name": "Winston Du",
+        "slug": "winstondu"
+      },
+      "clips": 50,
+      "split_clips": {
+        "test": 15,
+        "train": 25,
+        "val": 10
+      },
+      "videos": 10
+    },
+    {
+      "channel": {
+        "id": "UCsyvlpbK0BTEc3jec6nhPyQ",
+        "name": "World Tennis",
+        "slug": "world_tennis"
+      },
+      "clips": 45,
+      "split_clips": {
+        "test": 5,
+        "train": 40
+      },
+      "videos": 9
+    }
+  ],
+  "clip_count": 1034,
+  "duration_seconds": {
+    "max": 15.0,
+    "min": 3.7,
+    "total": 15474.005783333272
+  },
+  "fps": {
+    "1456200000/24294269": 5,
+    "1800101138/30031687": 5,
+    "1892284532/31569613": 5,
+    "193606875/3230008": 5,
+    "2096285257/34973025": 5,
+    "2097562157/34994328": 5,
+    "2108880000/35183147": 5,
+    "2143767256/35765183": 5,
+    "24": 5,
+    "24000/1001": 10,
+    "25": 280,
+    "259447500/4328449": 5,
+    "30": 30,
+    "30000/1001": 60,
+    "374433750/6246803": 5,
+    "50": 175,
+    "59": 40,
+    "60": 194,
+    "60000/1001": 175,
+    "684810000/11424913": 5,
+    "776047500/12947059": 5,
+    "984195000/16419653": 5
+  },
+  "frame_count": 705950,
+  "media_kind": {
+    "ball_store_jpeg": 1034
+  },
+  "resolution": {
+    "1280x720": 20,
+    "1920x1080": 1014
+  },
+  "schema": "web_event_inventory.v1",
+  "split_clips": {
+    "test": 155,
+    "train": 724,
+    "val": 155
+  },
+  "split_videos": {
+    "test": 31,
+    "train": 145,
+    "val": 31
+  },
+  "video_count": 207
+}

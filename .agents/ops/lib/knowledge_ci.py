@@ -24,12 +24,14 @@ from lib.git_environment import git_environment
 
 WORKFLOW_PATH = ".github/workflows/knowledge.yml"
 RESULT_FILENAME = "knowledge-records.json"
+RESEARCH_DIRECTORY = "knowledge/research/"
 RECORD_DIRECTORIES = (
     "knowledge/nodes/",
     "knowledge/runs/",
     "knowledge/Papers/",
     "knowledge/citation_map/",
     "knowledge/reports/",
+    RESEARCH_DIRECTORY,
 )
 _RECORD_SCOPE = "records-only"
 _FILE_MODES = {b"000000", b"100644", b"100755"}
@@ -144,6 +146,10 @@ def _require_record_diff(root: Path, start: str, end: str, comparison: str) -> N
         path = name.decode("utf-8")
         if path != "knowledge/summary.md" and not path.startswith(RECORD_DIRECTORIES):
             raise ValueError(f"{comparison} changes non-record path {path!r}")
+        if path.startswith(RESEARCH_DIRECTORY) and not path.endswith(".md"):
+            raise ValueError(
+                f"{comparison} changes non-record path {path!r}: research records must be Markdown (.md)"
+            )
         old_mode, new_mode, _, _, _ = metadata.removeprefix(b":").split()
         if old_mode not in _FILE_MODES or new_mode not in _FILE_MODES:
             raise ValueError(f"{comparison} changes a non-regular file at {path!r}")

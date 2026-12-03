@@ -318,7 +318,12 @@ def _placement_config(descriptor: Mapping[str, Any], source: ClipSource) -> Temp
     settings = identity.get("settings")
     if not isinstance(settings, Mapping) or not isinstance(settings.get("config"), Mapping):
         raise ValueError("body_placement artifact lacks its placement config.")
-    saved = TemporalPlacementConfig(**dict(settings["config"]))
+    config = settings["config"]
+    if "max_nfev" not in config:
+        raise ValueError(
+            "body_placement artifact lacks max_nfev in its saved placement config."
+        )
+    saved = TemporalPlacementConfig(**dict(config))
     scale = source.pixel_threshold_scale
     return replace(
         saved,

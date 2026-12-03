@@ -4,27 +4,32 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import stat
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from herdr_labels.coordination import Guard, locked, owner_token
-from herdr_labels.service import registry, target
+from herdr_labels.service import target
 from lib import codex_queue
 from lib.identity import session_identity
+from parent.session_records import active_assignments_for
 from parent.state import Store as ParentStore
 
-from .access import ownership_fence, parent_registry
-from .errors import BoardError
-from .names import Assignment, for_parent
-from .storage import Store, directory
+from .access import ownership_fence, parent_registry, registry
+from .errors import BoardError, ReceiverPaused
+from .membership import reference, session_name
+from .names import Assignment
+from .storage import Store, directory, session_schema
 
 if TYPE_CHECKING:
     from .delivery import Notification
+
+LEGACY_BINDING_FIELDS = {"repo", "parent", "assignment_id", "generation"}
 
 
 @dataclass(frozen=True)
@@ -75,6 +80,17 @@ def read(path: Path) -> dict[str, Any] | None:
     return record
 
 
+def has_bound_route(env: Mapping[str, str], identity: str) -> bool:
+    """Check for retry opportunities. The send adapter still validates the route."""
+    record = read(directory(env) / "receivers" / f"{owner_token(identity)}.json")
+    return bool(
+        record
+        and record.get("identity") == identity
+        and record.get("binding")
+        and not record.get("paused")
+    )
+
+
 def process(pid: int) -> dict[str, Any]:
     fields = (Path("/proc") / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
     return {
@@ -116,44 +132,74 @@ def hook_process(env: Mapping[str, str]) -> dict[str, Any]:
 def active_assignment(
     env: Mapping[str, str], repo: str, parent: int
 ) -> Assignment | None:
+    owners = registry(env)
+    owner = owners.get(f"{repo.casefold()}#{parent}")
+    if owner is None or owner["status"] != "active":
+        return None
     store = Store(directory(env))
-    if not store.path.exists():
+    if not store.path.exists() and not store.path.is_symlink():
         return None
     with store.read() as connection:
-        assignment = for_parent(connection, repo, parent)
-    return (
-        assignment if assignment is not None and assignment.retired_at is None else None
-    )
+        return session_name(connection, owners, owner["session"])
 
 
-def _binding(
-    env: Mapping[str, str], identity: str, registry: ParentStore
-) -> dict[str, Any] | None:
-    owned = [
-        key
-        for key, row in registry.ownership_index().items()
-        if row["session"] == identity and row["status"] == "active"
-    ]
-    if len(owned) > 1:
-        raise BoardError("ambiguous board receiver assignment")
-    if not owned:
-        return None
-    key = owned[0]
-    row = registry.parents[key]
-    repo, _, number = key.rpartition("#")
-    assignment = active_assignment(env, repo, int(number))
-    if assignment is None:
-        return None
+def _legacy_binding(
+    key: str, row: Mapping[str, Any], assignment_id: int
+) -> dict[str, Any]:
+    repo, parent = reference(key)
     return {
         "repo": repo,
-        "parent": int(number),
-        "assignment_id": assignment.id,
+        "parent": parent,
+        "assignment_id": assignment_id,
         "generation": row["generation"],
     }
 
 
-def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) -> None:
-    identity = session_identity(env)
+def _session_binding(assignment: Assignment, epoch: str) -> dict[str, Any]:
+    return {
+        "session_key": assignment.session_key,
+        "assignment_id": assignment.id,
+        "epoch": epoch,
+    }
+
+
+def _matches_legacy_binding(
+    binding: Mapping[str, Any], active: Mapping[str, Any], assignment_id: int
+) -> bool:
+    if (
+        type(binding.get("parent")) is not int
+        or type(binding.get("generation")) is not int
+        or type(binding.get("assignment_id")) is not int
+    ):
+        return False
+    key = f"{binding.get('repo')}#{binding['parent']}"
+    row = active.get(key)
+    return row is not None and binding == _legacy_binding(key, row, assignment_id)
+
+
+def _binding(
+    env: Mapping[str, str], identity: str, registry: ParentStore, epoch: str
+) -> dict[str, Any] | None:
+    owners = registry.ownership_index()
+    owned = active_assignments_for(owners, identity)
+    if not owned:
+        return None
+    for key in owned:
+        registry.parents[key]  # Verify the split record against the index.
+    store = Store(directory(env))
+    if not store.path.exists() and not store.path.is_symlink():
+        return None
+    with store.read() as connection:
+        assignment = session_name(connection, owners, identity)
+        if assignment is None:
+            return None
+        if session_schema(connection):
+            return _session_binding(assignment, epoch)
+    (key,) = owned  # session_name checked the v7 limit.
+    return _legacy_binding(key, owners[key], assignment.id)
+
+
+def _claude_accepting(env: Mapping[str, str]) -> bool:
     # Only the user's settings are evidence of the agreed prerequisite. Project
     # accept does not enable this route; never modify settings from this code.
     config_dir = (
@@ -164,21 +210,48 @@ def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) 
     settings = config_dir / "settings.json"
     try:
         config = json.loads(settings.read_text())
-        accepting = (
+        return (
             isinstance(config, dict) and config.get("crossSessionInbound") == "accept"
         )
     except (OSError, ValueError):
-        accepting = False
+        return False
+
+
+def _publish_claude(env: Mapping[str, str], record: dict[str, Any]) -> None:
+    receiver_root = root(env)
+    slot = owner_token(json.dumps(record["process"], sort_keys=True))
+    record["slot"] = slot
+    current = {key: record[key] for key in ("version", "identity", "epoch")}
+    write(receiver_root / "processes" / f"{slot}.json", current)
+    if socket_path := record["socket"]:
+        write(receiver_root / "sockets" / f"{owner_token(socket_path)}.json", current)
+    write(receiver_root / f"{owner_token(record['identity'])}.json", record)
+
+
+def claude_contact(record: dict[str, Any]) -> tuple[Path, str, tuple[int, int]]:
+    path = Path(record["socket"])
+    if not path.is_absolute():
+        raise BoardError("Claude socket unavailable")
+    info = path.stat()
+    if not stat.S_ISSOCK(info.st_mode):
+        raise BoardError("Claude socket unavailable")
+    token = record["token"]
+    if not isinstance(token, str) or not token:
+        raise BoardError("Claude credential unavailable")
+    return path, token, (info.st_dev, info.st_ino)
+
+
+def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) -> bool:
+    identity = session_identity(env)
     epoch = uuid.uuid4().hex
-    socket_path = env.get("CLAUDE_CODE_MESSAGING_SOCKET", "")
     record = {
         "version": 1,
         "identity": identity,
         "epoch": epoch,
         "process": native,
-        "socket": socket_path,
+        "socket": env.get("CLAUDE_CODE_MESSAGING_SOCKET", ""),
         "token": env.get("CLAUDE_CODE_MESSAGING_TOKEN", ""),
-        "accepting": accepting,
+        "accepting": _claude_accepting(env),
         "source": source,
     }
     with (
@@ -191,15 +264,126 @@ def capture_claude(env: Mapping[str, str], source: str, native: dict[str, Any]) 
         # Even /clear with an unchanged session ID/socket must require a fresh
         # explicit parent registration, like the display lifecycle contract.
         record["binding"] = (
-            None if source == "clear" else _binding(env, identity, registry)
+            None if source == "clear" else _binding(env, identity, registry, epoch)
         )
-        slot = owner_token(json.dumps(native, sort_keys=True))
-        record["slot"] = slot
-        current = {"version": 1, "identity": identity, "epoch": epoch}
-        write(root(env) / "processes" / f"{slot}.json", current)
-        if socket_path:
-            write(root(env) / "sockets" / f"{owner_token(socket_path)}.json", current)
-        write(root(env) / f"{owner_token(identity)}.json", record)
+        _publish_claude(env, record)
+        return record["binding"] is not None
+
+
+def end_claude(env: Mapping[str, str]) -> None:
+    identity = session_identity(env)
+    path = root(env) / f"{owner_token(identity)}.json"
+    previous = read(path)
+    if previous is None or previous.get("ended") is True:
+        return
+    native = hook_process(env)
+    with ownership_fence(env), locked(root(env) / "routes.lock"):
+        record = read(path)
+        if (
+            record is not None
+            and record.get("identity") == identity
+            and record.get("process") == native
+            and record["epoch"] == previous["epoch"]
+        ):
+            # A new SessionStart can replace the route while ancestry is checked.
+            write(path, {**record, "binding": None, "ended": True})
+
+
+def pause_codex(
+    env: Mapping[str, str],
+    owner: str | None,
+    *,
+    confirmed: Collection[str] = (),
+) -> int:
+    """Fence the prior thread, or the unverified routes after a legacy clear."""
+    if owner is not None and re.fullmatch(r"[0-9a-f]{64}", owner) is None:
+        raise BoardError("invalid previous terminal owner")
+    receiver_root = root(env)
+    changed = 0
+    with ownership_fence(env), locked(receiver_root / "routes.lock"):
+        candidates = (
+            {owner}
+            if owner is not None
+            else {
+                owner_token(row["session"])
+                for row in registry(env).values()
+                if row["status"] == "active" and row["session"].startswith("codex:")
+            }
+        )
+        for token in sorted(candidates.difference(confirmed)):
+            path = receiver_root / f"{token}.json"
+            record = read(path)
+            if record is None:
+                continue
+            identity = record.get("identity")
+            if not isinstance(identity, str) or not identity.startswith("codex:"):
+                if owner is not None:
+                    raise BoardError("previous terminal receiver cannot be verified")
+                continue
+            if owner_token(identity) != token:
+                raise BoardError("previous terminal receiver cannot be verified")
+            if owner is None and record.get("paused") is True:
+                continue
+            write(
+                path,
+                {
+                    **record,
+                    "binding": None,
+                    "paused": True,
+                    "rebind_required": owner is None,
+                },
+            )
+            changed += 1
+    return changed
+
+
+def _rebind_claude(
+    env: Mapping[str, str],
+    path: Path,
+    previous: dict[str, Any],
+    binding: dict[str, Any],
+) -> dict[str, str]:
+    # Verify the caller independently of the old ownership binding. Foreground
+    # discovery can call Herdr, so do it outside the ownership and route locks.
+    try:
+        native = hook_process(env)
+        if native != previous["process"]:
+            raise BoardError("Claude receiver contact changed")
+        _, _, socket_stamp = claude_contact(previous)
+    except (OSError, ValueError, KeyError, TypeError):
+        raise BoardError(
+            "Claude receiver connection could not be revalidated"
+        ) from None
+    accepting = _claude_accepting(env)
+    with (
+        ownership_fence(env),
+        parent_registry(env) as registry,
+        locked(root(env) / "routes.lock"),
+    ):
+        identity, epoch = previous["identity"], binding["epoch"]
+        if (
+            read(path) != previous
+            or _binding(env, identity, registry, epoch) != binding
+        ):
+            raise BoardError("Claude receiver assignment or connection changed")
+        _check_claude(env, previous)
+        try:
+            _, _, current_socket = claude_contact(previous)
+        except (OSError, ValueError, KeyError, TypeError):
+            raise BoardError("Claude receiver connection changed") from None
+        if current_socket != socket_stamp:
+            raise BoardError("Claude receiver connection changed")
+        _publish_claude(
+            env,
+            {
+                **previous,
+                "epoch": epoch,
+                "binding": binding,
+                "accepting": accepting,
+                "source": "register",
+            },
+        )
+    return {"status": "bound"}
 
 
 def _codex(env: Mapping[str, str], identity: str) -> dict[str, Any] | None:
@@ -233,40 +417,91 @@ def _codex(env: Mapping[str, str], identity: str) -> dict[str, Any] | None:
     return {"version": 1, "identity": identity, **task}
 
 
-def bind_receiver(env: Mapping[str, str]) -> dict[str, str]:
+def bind_receiver(
+    env: Mapping[str, str], *, resume_codex: bool = False
+) -> dict[str, str]:
     """Run after parent register/accept, with its registry writer lock released."""
     env = dict(env)
     identity = session_identity(env)
     engine = identity.partition(":")[0]
+    epoch = uuid.uuid4().hex
     with (
         ownership_fence(env),
         parent_registry(env) as registry,
         locked(root(env) / "routes.lock"),
     ):
-        binding = _binding(env, identity, registry)
+        binding = _binding(env, identity, registry, epoch)
         if binding is None:
+            if resume_codex:
+                return {
+                    "status": "not_configured",
+                    "reason": "no_active_board_assignment",
+                }
             raise BoardError("receiver has no active board assignment")
         if engine == "agy":
             return {"status": "awaiting_hook"}
         path = root(env) / f"{owner_token(identity)}.json"
         if engine == "codex":
+            previous = read(path)
             # Registration that discovers a broken/ambiguous runtime must not
             # leave an older same-generation route usable by later posts.
             pending = {
                 "version": 1,
                 "identity": identity,
                 "binding": None,
-                "epoch": uuid.uuid4().hex,
+                "epoch": epoch,
             }
+            if previous is not None and (
+                resume_codex or previous.get("paused") is True
+            ):
+                if previous.get("identity") != identity:
+                    raise BoardError(
+                        "previous Codex receiver does not match the resumed thread"
+                    )
+                if not resume_codex and not previous.get("rebind_required"):
+                    return {"status": "held", "reason": "receiver_paused"}
+                pending = {**previous, **pending}
+                if resume_codex:
+                    saved_env = previous.get("environment", {})
+                    if not isinstance(saved_env, dict) or any(
+                        not isinstance(value, str) for value in saved_env.values()
+                    ):
+                        raise BoardError("invalid saved Codex receiver environment")
+                    for key in codex_queue.ENV_KEYS:
+                        if key in saved_env:
+                            env.setdefault(key, saved_env[key])
             write(path, pending)
         else:
             record = read(path)
             if record is None:
                 return {"status": "not_configured", "reason": "route_unavailable"}
+            if record.get("identity") != identity:
+                raise BoardError("Claude receiver conversation was replaced")
+            if record.get("ended"):
+                return {"status": "not_configured", "reason": "route_unavailable"}
             _check_claude(env, record)
-            record["binding"] = binding
-            write(path, record)
-            return {"status": "bound"}
+            previous = record.get("binding")
+            fresh_contact = False
+            if "session_key" in binding and previous is not None:
+                if not isinstance(previous, dict):
+                    raise BoardError("invalid Claude receiver binding")
+                if set(previous) == LEGACY_BINDING_FIELDS:
+                    fresh_contact = not _matches_legacy_binding(
+                        previous,
+                        active_assignments_for(registry.ownership_index(), identity),
+                        binding["assignment_id"],
+                    )
+                elif previous.get("session_key") != binding["session_key"]:
+                    raise BoardError("Claude receiver session binding changed")
+            if not fresh_contact:
+                if "session_key" in binding:
+                    binding["epoch"] = record["epoch"]
+                record["binding"] = binding
+                write(path, record)
+                return {"status": "bound"}
+    if engine == "claude":
+        assert record is not None
+        return _rebind_claude(env, path, record, binding)
     # Directory discovery and rollout validation can be arbitrarily expensive.
     # Keep both registry and routes locks free, then reject superseded results.
     record = _codex(env, identity)
@@ -275,7 +510,7 @@ def bind_receiver(env: Mapping[str, str]) -> dict[str, str]:
         parent_registry(env) as registry,
         locked(root(env) / "routes.lock"),
     ):
-        if _binding(env, identity, registry) != binding or read(path) != pending:
+        if _binding(env, identity, registry, epoch) != binding or read(path) != pending:
             raise BoardError("receiver assignment or discovery epoch changed")
         if record is None:
             return {"status": "not_configured", "reason": "route_unavailable"}
@@ -307,30 +542,50 @@ def resolve(
     routes.lock. The fence keeps it stable; normal task updates may proceed.
     Never substitute a different live owner for the pinned notification.
     """
-    row = registry(env).get(f"{notification.repo}#{notification.parent}")
-    if not row or row["status"] != "active":
-        raise BoardError("receiver assignment is unavailable")
-    identity = row["session"]
-    if (
-        identity != notification.owner_session
-        or row["generation"] != notification.owner_generation
-    ):
-        raise BoardError("notification owner changed")
+    identity = notification.owner_session
     if identity.partition(":")[0] != notification.engine:
         raise BoardError("receiver engine changed")
+    owners = registry(env)
+    active = active_assignments_for(owners, identity)
+    if not active:
+        raise BoardError("receiver assignment is unavailable")
+    if notification.parent is not None:
+        key = f"{notification.repo}#{notification.parent}"
+        owner = active.get(key)
+        if owner is None or owner["generation"] != notification.owner_generation:
+            raise BoardError("notification owner changed")
+    elif notification.repo is not None or notification.owner_generation is not None:
+        raise BoardError("inconsistent notification target")
     record = read(root(env) / f"{owner_token(identity)}.json")
-    binding = {
-        "repo": notification.repo,
-        "parent": notification.parent,
-        "assignment_id": notification.assignment_id,
-        "generation": row["generation"],
-    }
     if (
         not record
         or record.get("identity") != identity
-        or record.get("binding") != binding
+        or not isinstance(record.get("epoch"), str)
+        or re.fullmatch(r"[0-9a-f]{32}", record["epoch"]) is None
     ):
         raise BoardError("receiver route is unbound or stale")
+    if notification.engine == "codex" and record.get("paused") is True:
+        raise ReceiverPaused("terminal receiver is paused")
+    binding = record.get("binding")
+    if not isinstance(binding, dict) or type(binding.get("assignment_id")) is not int:
+        raise BoardError("receiver route is unbound or stale")
+    with Store(directory(env)).read() as connection:
+        assignment = session_name(connection, owners, identity)
+        if assignment is None or assignment.id != notification.assignment_id:
+            raise BoardError("notification assignment changed")
+        sessions = session_schema(connection)
+    if not sessions or binding != _session_binding(assignment, record["epoch"]):
+        # A v7 route is reusable only while its original parent and generation
+        # still belong to this exact session and name assignment.
+        if (
+            not sessions and notification.parent is None
+        ) or not _matches_legacy_binding(binding, active, assignment.id):
+            raise BoardError("receiver route is unbound or stale")
+        if sessions:
+            record = {
+                **record,
+                "binding": _session_binding(assignment, record["epoch"]),
+            }
     if notification.engine == "claude":
         _check_claude(env, record)
     return record

@@ -1,0 +1,375 @@
+{
+  "artifacts_root_in_worktree": "outputs/tennis_scene/evaluate/co-detr-dinov3/full-v1",
+  "batch_size": 1,
+  "comparator_reference_label_note": "Shared criteria say same model PT32. The observed reference for the precision comparison was PT16 and the reordered comparison used TRT16 in each order.",
+  "completion": {
+    "bytes": 257,
+    "path": "control/completions/0-8203829591564683710_2026-12-02T00-13-28-435316289Z_576504_i2702-codino-trt16-qualify-4gib-b1.json",
+    "sha256": "306510a4d5f9503a235f8af47b2f31abc8e77aeec29cbdf6ec698dbeccf3cbcf"
+  },
+  "execution_head": "cae3d7ae1698042b3a146d503b4d496044165bc8",
+  "job_id": "0-8203829591564683710_2026-12-02T00-13-28-435316289Z_576504_i2702-codino-trt16-qualify-4gib-b1.job",
+  "models": {
+    "codino-swin-l": {
+      "build_host_min_available_bytes": 29946077184,
+      "build_host_peak_process_tree_rss_bytes": 7400648704,
+      "build_log": {
+        "bytes": 22400025,
+        "path": "codino-swin-l/trt-workspace-4gib/build-b1.log",
+        "sha256": "4c178429fe2d7d2dea8e8e6c2868fb61c82aa9fb5507e451ddd178fb6c7781da"
+      },
+      "build_nvml_peak_sampled_bytes": 5064032256,
+      "build_receipt": {
+        "bytes": 5672,
+        "path": "codino-swin-l/trt-workspace-4gib/build-b1.json",
+        "sha256": "910de81631b992632978f9b03fc1e4790f33464d0cb03a5af47f25177a65b5fa"
+      },
+      "build_seconds": 195.7183194110039,
+      "engine_built": true,
+      "engine_manifest": {
+        "bytes": 434,
+        "path": "codino-swin-l/trt-workspace-4gib/engine-b1/engine.json",
+        "sha256": "afdc093456cb41fada1b183730779d5706657d3876f5bbe984d37bf55f0e6144"
+      },
+      "export_manifest": {
+        "bytes": 826,
+        "path": "codino-swin-l/trt-workspace-4gib/engine-b1/export.json",
+        "sha256": "39515b13ef97516906c90efb9751ed99c9a6822e6e455b7cbffdc818f0d1f7b1"
+      },
+      "onnx_files": {
+        "model.onnx": {
+          "bytes": 11224895,
+          "path": "codino-swin-l/trt-workspace-4gib/engine-b1/model.onnx",
+          "sha256": "d8f33d90dfcbb00d0a1b56d5d3f4cd3d2071601aaf8a5fcecf79127a3532eea6"
+        },
+        "model.onnx.data": {
+          "bytes": 459554560,
+          "path": "codino-swin-l/trt-workspace-4gib/engine-b1/model.onnx.data",
+          "sha256": "7cae947fd2a70c7414d39685bbeadde14ddd6f664ea904982f7a03887a541053"
+        }
+      },
+      "optimization_level": 3,
+      "parity_candidate_backend": "TRT16",
+      "parity_ids": [
+        "video_000/clip_003/cam0/frame_000074",
+        "video_000/clip_003/cam0/frame_000148",
+        "video_000/clip_003/cam0/frame_000222",
+        "video_000/clip_003/cam0/frame_000296"
+      ],
+      "parity_receipt": {
+        "bytes": 2786,
+        "path": "codino-swin-l/trt-workspace-4gib/parity-b1.json",
+        "sha256": "7c19d27fea563f0ac95c95047631265b6b213d333e41e3b8819ca300c0493c90"
+      },
+      "parity_reference_backend": "PT16",
+      "parity_status": "failed",
+      "plan": {
+        "bytes": 480397724,
+        "path": "codino-swin-l/trt-workspace-4gib/engine-b1/engine.plan",
+        "sha256": "a9c99dd75fc1cefa09bf9777bd52859a06666cf101b9d4dd948bf9b0905a1d90"
+      },
+      "pt16_vs_trt16": {
+        "criteria": {
+          "matching": "maximum pairs then total IoU",
+          "matching_min_iou": 0.5,
+          "quantile_method": "linear",
+          "ratio_denominator": {
+            "extra_ratio": "candidate_boxes",
+            "missing_ratio": "reference_boxes"
+          },
+          "reference": "same model PT32",
+          "rules": {
+            "extra_ratio": {
+              "comparison": "<=",
+              "limit": 0.01,
+              "statistic": "ratio"
+            },
+            "iou_p05": {
+              "comparison": ">=",
+              "limit": 0.98,
+              "statistic": "p05"
+            },
+            "missing_ratio": {
+              "comparison": "<=",
+              "limit": 0.01,
+              "statistic": "ratio"
+            },
+            "score_abs_p95": {
+              "comparison": "<=",
+              "limit": 0.01,
+              "statistic": "p95"
+            },
+            "xyxy_abs_px_p95": {
+              "comparison": "<=",
+              "limit": null,
+              "statistic": "p95"
+            }
+          }
+        },
+        "metrics": {
+          "candidate_boxes": 321,
+          "candidate_items": 4,
+          "checked_ids": 4,
+          "extra": 38,
+          "extra_ratio": 0.11838006230529595,
+          "iou_p05": 0.778560807741304,
+          "matched_boxes": 283,
+          "missing": 25,
+          "missing_ratio": 0.08116883116883117,
+          "reference_boxes": 308,
+          "reference_items": 4,
+          "score_abs_p95": 0.011482552438974374,
+          "xyxy_abs_px_p95": 1.411376953125002
+        },
+        "passed": false,
+        "reason": "iou_p05=0.77856081 requires >= 0.98, score_abs_p95=0.011482552 requires <= 0.01, missing_ratio=0.081168831 requires <= 0.01, extra_ratio=0.11838006 requires <= 0.01"
+      },
+      "reorder_reference_backend": "TRT16",
+      "reordered_trt16": {
+        "criteria": {
+          "matching": "maximum pairs then total IoU",
+          "matching_min_iou": 0.5,
+          "quantile_method": "linear",
+          "ratio_denominator": {
+            "extra_ratio": "candidate_boxes",
+            "missing_ratio": "reference_boxes"
+          },
+          "reference": "same model PT32",
+          "rules": {
+            "extra_ratio": {
+              "comparison": "<=",
+              "limit": 0.01,
+              "statistic": "ratio"
+            },
+            "iou_p05": {
+              "comparison": ">=",
+              "limit": 0.98,
+              "statistic": "p05"
+            },
+            "missing_ratio": {
+              "comparison": "<=",
+              "limit": 0.01,
+              "statistic": "ratio"
+            },
+            "score_abs_p95": {
+              "comparison": "<=",
+              "limit": 0.01,
+              "statistic": "p95"
+            },
+            "xyxy_abs_px_p95": {
+              "comparison": "<=",
+              "limit": null,
+              "statistic": "p95"
+            }
+          }
+        },
+        "metrics": {
+          "candidate_boxes": 321,
+          "candidate_items": 4,
+          "checked_ids": 4,
+          "extra": 0,
+          "extra_ratio": 0.0,
+          "iou_p05": 1.0,
+          "matched_boxes": 321,
+          "missing": 0,
+          "missing_ratio": 0.0,
+          "reference_boxes": 321,
+          "reference_items": 4,
+          "score_abs_p95": 0.0,
+          "xyxy_abs_px_p95": 0.0
+        },
+        "passed": true,
+        "reason": null
+      },
+      "workspace_gib": 4.0
+    },
+    "codino-vit-l": {
+      "build_host_min_available_bytes": 26530947072,
+      "build_host_peak_process_tree_rss_bytes": 7732457472,
+      "build_log": {
+        "bytes": 24234943,
+        "path": "codino-vit-l/trt-workspace-4gib/build-b1.log",
+        "sha256": "3793ddcac5dca1b47f6bb36d2a23a41afbf280b8cdb9acf4506753cb963d9088"
+      },
+      "build_nvml_peak_sampled_bytes": 5217124352,
+      "build_receipt": {
+        "bytes": 4799,
+        "path": "codino-vit-l/trt-workspace-4gib/build-b1.json",
+        "sha256": "a94fc02c882d37ec32fafcf72cb2f11077a7db960953c436d8573223ea070b9a"
+      },
+      "build_seconds": 162.5687541160005,
+      "engine_built": true,
+      "engine_manifest": {
+        "bytes": 434,
+        "path": "codino-vit-l/trt-workspace-4gib/engine-b1/engine.json",
+        "sha256": "b4cf958704ba9c368590e219754b7d412393692e50aab4c340facfae54879f88"
+      },
+      "export_manifest": {
+        "bytes": 825,
+        "path": "codino-vit-l/trt-workspace-4gib/engine-b1/export.json",
+        "sha256": "dd0d23dad4015022a501b64009cbfafe33975659d2d3b9f7ef51ce4eac97213b"
+      },
+      "onnx_files": {
+        "model.onnx": {
+          "bytes": 6483385,
+          "path": "codino-vit-l/trt-workspace-4gib/engine-b1/model.onnx",
+          "sha256": "7788ed0a5301481ac88f92ada347ab9855fec80fdb5c1c149a6f446b7e86230e"
+        },
+        "model.onnx.data": {
+          "bytes": 695015232,
+          "path": "codino-vit-l/trt-workspace-4gib/engine-b1/model.onnx.data",
+          "sha256": "ebfca4eba22adcdc9101c6bf8caabd03668d75d573c35e44eca16dfae3b69dbd"
+        }
+      },
+      "optimization_level": 3,
+      "parity_candidate_backend": "TRT16",
+      "parity_ids": [
+        "video_000/clip_003/cam0/frame_000074",
+        "video_000/clip_003/cam0/frame_000148",
+        "video_000/clip_003/cam0/frame_000222",
+        "video_000/clip_003/cam0/frame_000296"
+      ],
+      "parity_receipt": {
+        "bytes": 2773,
+        "path": "codino-vit-l/trt-workspace-4gib/parity-b1.json",
+        "sha256": "60409cd140ca0f8ced005e26b928c27f34969b32a6270273faee4a79cea32805"
+      },
+      "parity_reference_backend": "PT16",
+      "parity_status": "failed",
+      "plan": {
+        "bytes": 709373636,
+        "path": "codino-vit-l/trt-workspace-4gib/engine-b1/engine.plan",
+        "sha256": "3539183eb87c33b2360e1b595acc0fe39425417f7142ade2d26b7b11c8ca1261"
+      },
+      "pt16_vs_trt16": {
+        "criteria": {
+          "matching": "maximum pairs then total IoU",
+          "matching_min_iou": 0.5,
+          "quantile_method": "linear",
+          "ratio_denominator": {
+            "extra_ratio": "candidate_boxes",
+            "missing_ratio": "reference_boxes"
+          },
+          "reference": "same model PT32",
+          "rules": {
+            "extra_ratio": {
+              "comparison": "<=",
+              "limit": 0.01,
+              "statistic": "ratio"
+            },
+            "iou_p05": {
+              "comparison": ">=",
+              "limit": 0.98,
+              "statistic": "p05"
+            },
+            "missing_ratio": {
+              "comparison": "<=",
+              "limit": 0.01,
+              "statistic": "ratio"
+            },
+            "score_abs_p95": {
+              "comparison": "<=",
+              "limit": 0.01,
+              "statistic": "p95"
+            },
+            "xyxy_abs_px_p95": {
+              "comparison": "<=",
+              "limit": null,
+              "statistic": "p95"
+            }
+          }
+        },
+        "metrics": {
+          "candidate_boxes": 904,
+          "candidate_items": 4,
+          "checked_ids": 4,
+          "extra": 91,
+          "extra_ratio": 0.1006637168141593,
+          "iou_p05": 0.7090917763752534,
+          "matched_boxes": 813,
+          "missing": 100,
+          "missing_ratio": 0.10952902519167579,
+          "reference_boxes": 913,
+          "reference_items": 4,
+          "score_abs_p95": 0.010656767338514329,
+          "xyxy_abs_px_p95": 1.875
+        },
+        "passed": false,
+        "reason": "iou_p05=0.70909178 requires >= 0.98, score_abs_p95=0.010656767 requires <= 0.01, missing_ratio=0.10952903 requires <= 0.01, extra_ratio=0.10066372 requires <= 0.01"
+      },
+      "reorder_reference_backend": "TRT16",
+      "reordered_trt16": {
+        "criteria": {
+          "matching": "maximum pairs then total IoU",
+          "matching_min_iou": 0.5,
+          "quantile_method": "linear",
+          "ratio_denominator": {
+            "extra_ratio": "candidate_boxes",
+            "missing_ratio": "reference_boxes"
+          },
+          "reference": "same model PT32",
+          "rules": {
+            "extra_ratio": {
+              "comparison": "<=",
+              "limit": 0.01,
+              "statistic": "ratio"
+            },
+            "iou_p05": {
+              "comparison": ">=",
+              "limit": 0.98,
+              "statistic": "p05"
+            },
+            "missing_ratio": {
+              "comparison": "<=",
+              "limit": 0.01,
+              "statistic": "ratio"
+            },
+            "score_abs_p95": {
+              "comparison": "<=",
+              "limit": 0.01,
+              "statistic": "p95"
+            },
+            "xyxy_abs_px_p95": {
+              "comparison": "<=",
+              "limit": null,
+              "statistic": "p95"
+            }
+          }
+        },
+        "metrics": {
+          "candidate_boxes": 904,
+          "candidate_items": 4,
+          "checked_ids": 4,
+          "extra": 0,
+          "extra_ratio": 0.0,
+          "iou_p05": 1.0,
+          "matched_boxes": 904,
+          "missing": 0,
+          "missing_ratio": 0.0,
+          "reference_boxes": 904,
+          "reference_items": 4,
+          "score_abs_p95": 0.0,
+          "xyxy_abs_px_p95": 0.0
+        },
+        "passed": true,
+        "reason": null
+      },
+      "workspace_gib": 4.0
+    }
+  },
+  "queue_exit_code": 1,
+  "queue_log": {
+    "bytes": 16830,
+    "path": "logs/0-8203829591564683710_2026-12-02T00-13-28-435316289Z_576504_i2702-codino-trt16-qualify-4gib-b1.log",
+    "sha256": "707dd77961b3effeff55f2880a718a593fa5aa20d1f70082442ef8da6071316f"
+  },
+  "queue_root_in_main_checkout": ".training_queue",
+  "queue_status": "failed",
+  "repro": {
+    "bytes": 1772,
+    "path": "repro/0-8203829591564683710_2026-12-02T00-13-28-435316289Z_576504_i2702-codino-trt16-qualify-4gib-b1/repro.sh",
+    "sha256": "96bfbe34a679e16cd7129dceaaacb250e1ad6586cf22cf1340afac436a36dbc8"
+  },
+  "schema_version": 1,
+  "timing_inputs_sha256": "64c74d75e5f1afe869911f1620b9c8e8a793fc4c4e4ac830f4abd97b21fb1a62"
+}

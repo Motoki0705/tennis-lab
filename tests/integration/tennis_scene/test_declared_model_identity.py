@@ -186,6 +186,10 @@ def test_appearance_factory_reads_the_declared_checkpoint(tmp_path: Path, monkey
     spec = model_component(node).model_specs()["encoder"]
     spec.factory()
     assert calls == [spec.weights["checkpoint"]] == [checkpoint]
+    if name == encoders.CLIP_REID_PROFILE:
+        assert spec.settings["normalization"] == encoders.CLIP_REID_NORMALIZATION_VERSION
+        legacy = replace(spec, settings={key: val for key, val in spec.settings.items() if key != "normalization"})
+        assert legacy.key != spec.key
 
 
 def test_publication_covers_every_enabled_node_model_asset(tmp_path: Path) -> None:
@@ -277,9 +281,10 @@ def person_runtime_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, precisi
             state.events.append("unload")
             if state.failure == "release":
                 raise RuntimeError("pinned DINO release failed")
-        def predict(self, request: Any) -> Any:
-            state.events.append("predict")
-            return PersonDetectionResult(np.array([[1, 2, 8, 14]], np.float32), np.array([.9], np.float32))
+        def predict_frames(self, requests: Any, *, batch_size: int) -> Any:
+            for _ in requests:
+                state.events.append("predict")
+                yield PersonDetectionResult(np.array([[1, 2, 8, 14]], np.float32), np.array([.9], np.float32))
 
     monkeypatch.setattr(detector, "DinoPersonDetector", Detector)
     monkeypatch.setattr(detector, "OpenCVVideoFrameReader", lambda *a, **k:

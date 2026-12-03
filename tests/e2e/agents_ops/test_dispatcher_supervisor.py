@@ -60,7 +60,13 @@ class DispatchGitHub(FakeGitHub):
 
 
 class DispatchHarness:
-    def __init__(self, tmp: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def __init__(
+        self,
+        tmp: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        registry_directory: Path | None = None,
+    ) -> None:
         self.h = Harness(tmp, monkeypatch)
         # Workers start in a user scope; keep them off the host's systemd.
         scope = self.h.root / "bin/systemd-run"
@@ -73,7 +79,7 @@ class DispatchHarness:
         self.clock = importlib.import_module("dispatcher.schedule")
         self.schedule = self.clock.Schedule(tmp / "dispatcher")
         self.h.store = importlib.import_module("dispatcher.state").DispatchStore(
-            self.h.store.directory, self.schedule
+            registry_directory or self.h.store.directory, self.schedule
         )
         self.h.gh._store = self.h.store
         with self.h.store.locked():
@@ -451,7 +457,9 @@ def test_v2_results_and_recovered_results_reserve_only_recorded_candidates(
     assert d.state()["runs"][0]["phase"] == outcome
     assert d.control.assign() == ([1] if outcome == "recorded" else [])
     with d.h.store.locked():
-        assert list(d.h.store.read_data()["parents"]) == (["o/r#1"] if outcome == "recorded" else [])
+        assert list(d.h.store.read_data()["parents"]) == (
+            ["o/r#1"] if outcome == "recorded" else []
+        )
     assert len(d.h.calls.read_text().splitlines()) == 1
 
 
@@ -1384,13 +1392,30 @@ def test_parent_completion_does_not_free_unconfirmed_child_reservation(
 
 @pytest.mark.parametrize("handoff_at", [None, "before_worker", "worker", "decision"])
 def test_supervisor_end_reconciles_logs_after_saving_assignment_without_holding_locks(
-    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch, handoff_at: str | None
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, handoff_at: str | None
 ) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    d = DispatchHarness(
+        tmp_path,
+        monkeypatch,
+        registry_directory=tmp_path / "state/tennis-lab-agents/parent-sessions",
+    )
     fixture_runtime(d, monkeypatch)
     d.prepare()
     d.control.assign()
     d.accepted()
     row = d.row()
+    board_storage = importlib.import_module("board.storage")
+    board_names = importlib.import_module("board.names")
+    board = board_storage.Store(board_storage.directory(os.environ))
+    with board.transaction() as connection:
+        name = board_names.ensure_name(
+            connection, "o/r", 1, None, now=d.now("2026-10-22T07:00:00+09:00")
+        )
+    with d.control.store.snapshot() as registry:
+        board.migrate_sessions(registry.ownership_index())
+    with board.read() as connection:
+        assert board_names.by_id(connection, name.id).retired_at is None
     job = d.job(row)
     d.runtime(job, state="completed")
     response = json.loads((Path(job["directory"]) / "runtime/final.md").read_text())
@@ -1428,6 +1453,8 @@ def test_supervisor_end_reconciles_logs_after_saving_assignment_without_holding_
     finish = lifecycle.finish_supervised
 
     def finish_after_handoff(*args: Any, **kwargs: Any) -> dict:
+        with board.read() as connection:
+            assert board_names.by_id(connection, name.id).retired_at is not None
         if handoff_at == "before_worker":
             handoff()
         return dict(finish(*args, **kwargs))
@@ -1550,6 +1577,268 @@ def test_bootstrap_does_not_bind_a_different_cli_session(
     }
     assert after["dispatch"]["phase"] == before["dispatch"]["phase"]
     assert after["dispatch"]["jobs"][job["id"]]["observation"]["kind"] == "status"
+
+
+def test_dispatcher_role_is_bound_to_the_reserved_parent_before_and_after_accept(
+    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture_runtime(d, monkeypatch)
+    d.prepare(1, 2)
+    assert d.control.assign() == [1]
+    row = d.row()
+    job = d.job(row)
+    job["phase"] = "starting"
+    d.update(row)
+    d.runtime(job, live=True)
+    identity = "claude:fixture-session"
+    directory = Path(job["directory"]) / "runtime"
+    env = {
+        "CLAUDE_CODE_SESSION_ID": "fixture-session",
+        "AGENT_RUNTIME_RUN_DIR": str(directory),
+        "AGENT_RUNTIME_TASK_ID": job["task_id"],
+    }
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    records = importlib.import_module("parent.session_records")
+    store = d.h.store
+    with store.locked():
+        assert records.owner_mode(store, identity, None) == "autonomous"
+        with pytest.raises(ValueError, match="reserved for a different parent"):
+            d.mod.ParentSession(d.h.gh, store, 2, identity).register("予約外の要約")
+        assert records.read_session(store, identity) is None
+        assert "o/r#2" not in store.parents
+
+    inputs = json.loads((directory.parent / "input.json").read_text())
+    assert d.control.accept(inputs, env)["accepted"] is True
+    with store.locked():
+        assert records.owner_mode(store, identity, None) == "autonomous"
+        saved = records.read_session(store, identity)
+        assert saved is not None and saved.mode == "autonomous"
+        assigned = store.parents["o/r#1"]
+        assert assigned["owner_mode"] == "autonomous"
+        assert records.summary_fields(store, assigned) == {
+            "display_summary": None,
+            "display_summary_reason": "missing_legacy",
+        }
+        assert assigned["assignment_updated_at"] != row["assignment_updated_at"]
+        with pytest.raises(ValueError, match="missing runner environment"):
+            records.owner_mode(store, identity, None, env={})
+        target = d.mod.ParentSession(d.h.gh, store, 2, identity)
+        with pytest.raises(ValueError, match="reserved for a different parent"):
+            target.register("予約外の要約")
+        offered = {
+            "session": "claude:outgoing",
+            "status": "handoff_pending",
+            "generation": 1,
+            "tasks": {},
+            "reviews": [],
+        }
+        store.parents["o/r#2"] = offered
+        store.save()
+        with pytest.raises(ValueError, match="reserved for a different parent"):
+            target.accept("引継ぎ", summary="受領側の要約")
+        assert store.parents["o/r#2"] == offered
+        assert store.parents["o/r#1"] == assigned
+
+
+@pytest.mark.parametrize("command", ["register", "handoff", "register_unverified"])
+def test_unaccepted_dispatcher_root_without_env_cannot_take_another_parent(
+    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    fixture_runtime(d, monkeypatch)
+    d.prepare(1, 2)
+    assert d.control.assign() == [1]
+    row = d.row()
+    job = d.job(row)
+    job["phase"] = "starting"
+    d.update(row)
+    d.runtime(job, live=True)
+    identity = "claude:fixture-session"
+    directory = Path(job["directory"]) / "runtime"
+    runner = directory / "result.json"
+    original_runner = runner.read_bytes()
+    monkeypatch.delenv("AGENT_RUNTIME_RUN_DIR", raising=False)
+    monkeypatch.delenv("AGENT_RUNTIME_TASK_ID", raising=False)
+    store = d.h.store
+    with store.locked():
+        if command == "handoff":
+            store.parents["o/r#2"] = {
+                "session": "claude:outgoing",
+                "status": "handoff_pending",
+                "generation": 1,
+                "tasks": {},
+                "reviews": [],
+            }
+        store.migrate()
+
+    if command == "register_unverified":
+        runner.unlink()
+
+    def private_snapshot() -> dict[Path, bytes]:
+        return {
+            path: path.read_bytes()
+            for root in (store.directory, d.schedule.directory)
+            for path in root.rglob("*.json")
+        }
+
+    before = private_snapshot()
+    writes = list(d.h.gh.writes)
+    expected = (
+        "missing runner environment|could not verify a dispatcher parent reservation"
+    )
+    with store.ownership(), store.locked(), pytest.raises(ValueError, match=expected):
+        target = d.mod.ParentSession(d.h.gh, store, 2, identity)
+        if command == "handoff":
+            target.accept("引継ぎ", summary="受領側の要約")
+        else:
+            target.register("登録用の要約")
+    assert private_snapshot() == before
+    assert d.h.gh.writes == writes
+
+    if command == "register_unverified":
+        runner.write_bytes(original_runner)
+    env = {
+        "CLAUDE_CODE_SESSION_ID": "fixture-session",
+        "AGENT_RUNTIME_RUN_DIR": str(directory),
+        "AGENT_RUNTIME_TASK_ID": job["task_id"],
+    }
+    inputs = json.loads((directory.parent / "input.json").read_text())
+    assert d.control.accept(inputs, env)["accepted"] is True
+    assert d.row()["session"] == identity
+
+
+@pytest.mark.parametrize("readout", ["mode", "assignment_time"])
+def test_legacy_handoff_invalidates_previous_assignment_metadata(
+    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch, readout: str
+) -> None:
+    fixture_runtime(d, monkeypatch)
+    d.prepare()
+    d.control.assign()
+    d.accepted()
+    store = d.h.store
+    identity = "claude:legacy-receiver"
+    row = d.row()
+    row["assignment_binding"] = {
+        field: row[field] for field in ("session", "generation", "status")
+    }
+    # The previous generation keeps unknown fields while transferring ownership.
+    row.update(
+        session=identity,
+        generation=row["generation"] + 1,
+        assignment_origin="handoff",
+        display_summary="旧CLIの要約",
+    )
+    development = importlib.import_module("parent.development")
+    development.transfer_controller(row, None, "旧CLIの引継ぎ", takeover=True)
+    d.update(row)
+
+    if readout == "mode":
+        records = importlib.import_module("parent.session_records")
+        with store.locked():
+            assert records.owner_mode(store, identity, None, env={}) == "manual"
+            assert records.summary_fields(store, store.parents["o/r#1"]) == {
+                "display_summary": None,
+                "display_summary_reason": "parent_summary_owner_unknown",
+            }
+    else:
+        assignments = importlib.import_module("parent.assignments")
+        monkeypatch.setattr(
+            assignments.GitHub, "authenticated_login", lambda _: "operator"
+        )
+        monkeypatch.setattr(
+            assignments.GitHub,
+            "record_history",
+            lambda *_: assignments.History((), (), [], [], None),
+        )
+        (item,) = assignments.list_assignments(store, identity)
+        assert item["assignment_updated_at"] is None
+        assert (
+            item["assignment_updated_at_reason"]
+            == "assignment_timestamp_owner_mismatch"
+        )
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        "one_reference",
+        "missing_record",
+        "other_root",
+        "other_dispatcher",
+        "implementation_job",
+    ],
+)
+def test_dispatcher_role_refuses_incomplete_or_mismatched_runner_evidence(
+    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch, damage: str
+) -> None:
+    d.prepare()
+    d.control.assign()
+    row = d.row()
+    job = d.job(row)
+    job["phase"] = "starting"
+    if damage == "implementation_job":
+        job["role"] = "implementation"
+    d.update(row)
+    d.runtime(job, live=True)
+    identity = "claude:fixture-session"
+    directory = Path(job["directory"]) / "runtime"
+    env = {
+        "AGENT_RUNTIME_RUN_DIR": str(directory),
+        "AGENT_RUNTIME_TASK_ID": job["task_id"],
+    }
+    explicit = None
+    if damage == "one_reference":
+        del env["AGENT_RUNTIME_TASK_ID"]
+    elif damage == "missing_record":
+        (directory / "result.json").unlink()
+    elif damage == "other_root":
+        identity = "claude:unrelated"
+    elif damage == "other_dispatcher":
+        explicit = d.schedule.directory.with_name("other-dispatcher")
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    store = d.h.store
+    # Try to receive another parent while the real dispatcher has a reservation.
+    with store.locked():
+        store.parents["o/r#2"] = {
+            "session": "claude:old-manual",
+            "status": "handoff_pending",
+            "generation": 1,
+            "tasks": {},
+            "reviews": [],
+        }
+        store.save()
+        with pytest.raises(ValueError, match="dispatcher parent"):
+            d.mod.ParentSession(d.h.gh, store, 2, identity).accept(
+                "引継ぎ", summary="要約", dispatcher_directory=explicit
+            )
+    other = store.read_record("o/r#2")
+    assert other is not None and other["session"] == "claude:old-manual"
+    assert not (store.directory / "sessions").exists()
+
+
+def test_manual_handoff_keeps_dispatch_history_and_sets_the_receiving_role(
+    d: DispatchHarness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture_runtime(d, monkeypatch)
+    d.prepare()
+    d.control.assign()
+    d.accepted()
+    store = d.h.store
+    identity = "claude:manual-incoming"
+    records = importlib.import_module("parent.session_records")
+    with store.locked():
+        store.parents["o/r#1"]["status"] = "handoff_pending"
+        store.save()
+        d.mod.ParentSession(d.h.gh, store, 1, identity).accept(
+            "引継ぎ", summary="受領側の要約"
+        )
+        row = store.parents["o/r#1"]
+        assert row["session"] == identity
+        assert row["owner_mode"] == "manual"
+        assert row["dispatch"]["controller_mode"] == "handoff"
+        assert records.owner_mode(store, identity, None, env={}) == "manual"
+        assert records.read_session(store, identity).display_summary == "受領側の要約"
 
 
 def test_new_child_delegation_resumes_previous_child_session(

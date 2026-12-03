@@ -8,13 +8,15 @@ import os
 import stat
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 
 from tests.support.agents_ops.model_pins import (
-    REVIEW_FIXED_MODEL,
+    CODEX_REVIEW_MODEL,
     WORKER_DEFAULT_MODEL,
+    codex_review_config,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -162,12 +164,7 @@ def _codex_args(tmp_path: Path, *extra: str) -> subprocess.CompletedProcess[str]
 
 
 def test_profile_uses_its_own_pins(tmp_path: Path) -> None:
-    config = tmp_path / "fixed.conf"
-    config.write_text(
-        (ROOT / ".agents/ops/lib/agents.conf")
-        .read_text()
-        .replace('REVIEW_SELECTION_MODE="select"', 'REVIEW_SELECTION_MODE="fixed"')
-    )
+    config = codex_review_config(tmp_path / "fixed.conf")
     result = _codex_args(
         tmp_path,
         "--mode",
@@ -180,7 +177,7 @@ def test_profile_uses_its_own_pins(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     args = (tmp_path / "args.txt").read_text(encoding="utf-8").splitlines()
-    assert args[args.index("--model") + 1] == REVIEW_FIXED_MODEL
+    assert args[args.index("--model") + 1] == CODEX_REVIEW_MODEL
     # xhigh, not the default CODEX_EFFORT (max): the profile's own pin is used.
     assert 'model_reasoning_effort="xhigh"' in args
     assert 'service_tier="default"' in args
@@ -194,10 +191,35 @@ def test_memory_autodream_profile_refuses_write_mode(tmp_path: Path) -> None:
     assert not (tmp_path / "args.txt").exists()
 
 
+def test_corpus_profile_grants_only_staged_reads(tmp_path: Path) -> None:
+    result = _codex_args(
+        tmp_path, "--profile", "corpus_curation", "--mode", "read-only"
+    )
+
+    assert result.returncode == 0, result.stderr
+    args = (tmp_path / "args.txt").read_text().splitlines()
+    assert 'default_permissions="corpus_curation"' in args
+    permission = next(arg for arg in args if arg.startswith("permissions="))
+    assert tomllib.loads(permission)["permissions"]["corpus_curation"] == {
+        "filesystem": {
+            ":minimal": "read",
+            str((tmp_path / "work").resolve()): "read",
+            str((tmp_path / "bin/codex").resolve()): "read",
+        },
+        "network": {"enabled": False},
+    }
+    assert "--sandbox" not in args
+    assert "--strict-config" in args and "--ignore-user-config" in args
+
+
 def test_audit_parent_uses_claude_with_read_only_tools(
     tmp_path: Path,
 ) -> None:
-    result = _agent_args(tmp_path, "claude", "--profile", "ops_report")
+    sources = tmp_path / "sources"
+    sources.mkdir()
+    result = _agent_args(
+        tmp_path, "claude", "--profile", "ops_report", "--read-dir", str(sources)
+    )
     assert result.returncode == 0, result.stderr
     args = (tmp_path / "args.txt").read_text().splitlines()
     assert args[args.index("--model") + 1] == "claude-opus-5-5"
@@ -210,11 +232,56 @@ def test_audit_parent_uses_claude_with_read_only_tools(
     ]
     assert args[args.index("--permission-mode") + 1] == "dontAsk"
     assert "--strict-mcp-config" in args
+    assert args[args.index("--add-dir") + 1] == str(sources)
+    assert not {"--restricted", "--safe-mode", "--settings"}.intersection(args)
     rejected = _agent_args(
         tmp_path, "claude", "--profile", "ops_report", "--mode", "write"
     )
     assert rejected.returncode == 2
     assert "requires read-only mode" in rejected.stderr
+
+
+def test_research_knowledge_confines_claude_to_its_input(tmp_path: Path) -> None:
+    result = _agent_args(tmp_path, "claude", "--profile", "research_knowledge")
+
+    assert result.returncode == 0, result.stderr
+    args = (tmp_path / "args.txt").read_text().splitlines()
+    assert args[args.index("--model") + 1] == "claude-opus-5-5"
+    assert args[args.index("--effort") + 1] == "xhigh"
+    assert args[args.index("--tools") + 1 : args.index("--permission-mode")] == [
+        "Read",
+        "Grep",
+        "Glob",
+    ]
+    assert args[args.index("--permission-mode") + 1] == "dontAsk"
+    assert {"--strict-mcp-config", "--restricted", "--safe-mode"}.issubset(args)
+    assert "--add-dir" not in args
+    assert json.loads(args[args.index("--settings") + 1]) == {
+        "permissions": {"blockFileToolReadsOutsideWorkingDirectories": True}
+    }
+    assert (tmp_path / "cwd.txt").read_text().strip() == str(tmp_path / "work")
+
+
+@pytest.mark.parametrize("unsafe", ["extra-directory", "checkout", "write", "old-cli"])
+def test_research_knowledge_refuses_unconfined_launches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unsafe: str
+) -> None:
+    extra = []
+    if unsafe == "extra-directory":
+        extra = ["--read-dir", str(tmp_path)]
+    elif unsafe == "checkout":
+        subprocess.run(["git", "init", "-q", str(tmp_path / "work")], check=True)
+    elif unsafe == "write":
+        extra = ["--mode", "write"]
+    else:
+        monkeypatch.setenv("FAKE_CLAUDE_VERSION", "2.1.332 (Claude Code)")
+    result = _agent_args(tmp_path, "claude", "--profile", "research_knowledge", *extra)
+
+    assert result.returncode != 0
+    assert not (tmp_path / "args.txt").exists()
+    if unsafe == "old-cli":
+        record = next((tmp_path / "logs").rglob("result.json"))
+        assert "requires Claude Code 2.1.333" in json.loads(record.read_text())["error"]
 
 
 @pytest.mark.parametrize(
@@ -507,20 +574,22 @@ def test_installer_installs_only_current_report_units(tmp_path: Path) -> None:
 
 def _review_selection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[str, str]:
+) -> tuple[str, ...]:
+    """Arguments of a Codex review: its config and an explicit choice."""
     monkeypatch.syspath_prepend(str(ROOT / ".agents/ops"))
     settings = importlib.import_module("lib.review_settings")
+    config = codex_review_config(tmp_path / "codex-review.conf")
     path = tmp_path / "review-choice.json"
     path.write_text(
         json.dumps(
             settings.choose(
-                settings.load_policy(),
-                model=REVIEW_FIXED_MODEL,
-                reason="取得ツールと実行権限の境界を確認するためAstraを選ぶ。",
+                settings.load_policy(config),
+                model=CODEX_REVIEW_MODEL,
+                reason="取得ツールと実行権限の境界を確認するためSolを選ぶ。",
             )
         )
     )
-    return "--review-selection-file", str(path)
+    return "--config-file", str(config), "--review-selection-file", str(path)
 
 
 def test_review_mcp_is_read_only_and_records_frozen_configuration(
@@ -550,14 +619,23 @@ def test_review_mcp_is_read_only_and_records_frozen_configuration(
     saved = list((tmp_path / "logs").rglob("mcp-config.json"))
     assert len(saved) == 1 and saved[0].read_bytes() == config.read_bytes()
     rejected = _codex_args(
-        tmp_path, "--mode", "write", "--profile", "review", "--mcp-config", str(config)
+        tmp_path,
+        "--mode",
+        "write",
+        "--profile",
+        "review",
+        "--config-file",
+        str(tmp_path / "codex-review.conf"),
+        "--mcp-config",
+        str(config),
     )
     assert rejected.returncode == 2
+    assert "read-only review" in rejected.stderr
 
 
 @pytest.mark.parametrize(
     "profile,model,effort",
-    [(None, WORKER_DEFAULT_MODEL, "max"), ("review", REVIEW_FIXED_MODEL, "xhigh")],
+    [(None, WORKER_DEFAULT_MODEL, "max"), ("review", CODEX_REVIEW_MODEL, "xhigh")],
 )
 def test_audit_mcp_does_not_change_other_profile_or_implementation_argv(
     tmp_path: Path,

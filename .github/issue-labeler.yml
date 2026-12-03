@@ -5,7 +5,7 @@ enhancement:
   - '/^\[(?:機能|feature)(?:・[^\]]*)?\]/i'
 
 research:
-  - '/^\[(?:調査|研究テーマ|研究サイクル|research)\]/i'
+  - '/^\[(?:調査|研究|研究テーマ|research)\]/i'
 
 documentation:
   - '/^\[(?:ドキュメント|docs?)\]/i'

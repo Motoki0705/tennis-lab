@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from numpy.typing import NDArray
+
+from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.ingest.v4_reader import V4Event
+from src.tennis_scene.analytics.point_outcome.sequence.observations import (
+    CourtRoster,
+    annotation_events,
+    measured_service_court,
+    opening_pair_end,
+)
+from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+
+
+def test_annotation_adapter_uses_contact_observations_only() -> None:
+    events = (
+        V4Event(
+            "serve",
+            20,
+            "shot",
+            "serve_underhand",
+            "certain",
+            1,
+            -1,
+            True,
+            True,
+            None,
+            {},
+        ),
+        V4Event("let", 40, "net", "service_let", "certain", 0, 0, True, True, None, {}),
+        V4Event(
+            "bounce", 42, "bounce", "bounce", "certain", 2, 0, True, True, None, {}
+        ),
+        V4Event(
+            "excluded",
+            44,
+            "shot",
+            None,
+            None,
+            None,
+            None,
+            False,
+            False,
+            "first service fault",
+            {},
+        ),
+        V4Event(
+            "replay",
+            60,
+            "shot",
+            "serve_overhead",
+            "certain",
+            0,
+            -1,
+            True,
+            True,
+            None,
+            {},
+        ),
+        V4Event(
+            "landing", 75, "bounce", "bounce", "probable", 3, 0, True, True, None, {}
+        ),
+    )
+    result = annotation_events(events)
+    assert [
+        (event.source_event_id, event.subtype, event.in_point) for event in result
+    ] == [
+        ("serve", "serve_underhand", True),
+        ("let", "service_let", True),
+        ("bounce", "bounce", False),
+        ("replay", "serve_overhead", True),
+        ("landing", "bounce", True),
+    ]
+    assert (result[0].court_side, result[-1].frame_uncertainty, result[-1].status) == (
+        -1,
+        3,
+        "probable",
+    )
+    enriched = (
+        replace(
+            event,
+            evidence={"score_after": [5, 0], "terminal_cause": "double_fault"},
+            in_point=False,
+            excluded_reason="annotator wrote a different point winner",
+        )
+        for event in events
+    )
+    assert annotation_events(enriched) == result
+    assert all(event.excluded_reason is None for event in result)
+
+
+@pytest.mark.parametrize(
+    ("x", "side", "expected"), [(-2.0, 1, "right"), (-2.0, -1, "left"), (0.0, 1, None)]
+)
+def test_service_court_rotates_the_server_view_and_requires_the_whole_window(
+    x: float,
+    side: int,
+    expected: str | None,
+) -> None:
+    positions = np.array([(x, 11.0 * side, 1.5)] * 5)
+    coverage: NDArray[np.bool_] = np.ones(5, dtype=np.bool_)
+    track = BallTrajectory(positions, coverage.copy(), 30, coverage)
+    serve = GeometryEvent("serve", 2, "shot", "serve_overhead", 1, side, "certain")
+    assert measured_service_court(track, serve, SOFT_TENNIS_STANDARD) == expected
+    coverage[3] = False
+    assert measured_service_court(track, serve, SOFT_TENNIS_STANDARD) is None
+
+
+def test_automatic_roster_follows_the_opening_pair_after_end_change() -> None:
+    first = CourtRoster(0, 99, (("p1", "p2"), ("p3", "p4")))
+    switched = replace(first, members=(("p3", "p4"), ("p1", "p2")))
+    conflicted = replace(first, members=(("p1", "p4"), ("p2", "p3")))
+    assert opening_pair_end(first, switched, 1) == -1
+    assert opening_pair_end(first, conflicted, 1) is None

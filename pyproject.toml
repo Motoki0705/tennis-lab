@@ -68,9 +68,14 @@ dependencies = [
     "uvicorn>=0.52.3",
     "fastapi>=0.135.3",
     "requests>=2.34.2",
+    "beautifulsoup4>=4.14.3",
+    "protego>=0.7",
+    "pypdf>=6.0",
+    "pyarrow>=19.0",
     "jsonschema>=4.26.0",
     "markdown-it-py>=4.0.0",
     "lap>=0.5.12",
+    "mwparserfromhell==0.7.2",
 ]
 
 [project.optional-dependencies]
@@ -359,6 +364,7 @@ module = [
     "src.synthetic_data_generation.alignment.manual.models",
     "src.synthetic_data_generation.appearance.contracts",
     "src.synthetic_data_generation.appearance.configuration",
+    "src.tasks.event_vlm.schema",
     "src.synthetic_data_generation.alignment.manual.web",
     "src.synthetic_data_generation.dataset.court.review.web",
     "src.tasks.base.visualization.review.web",

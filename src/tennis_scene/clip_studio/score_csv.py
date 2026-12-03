@@ -8,7 +8,6 @@ from typing import Any
 
 from src.tennis_scene.clip_studio.project import ClipScore, ClipStudioProject
 from src.tennis_scene.clip_studio.score_chain import broken_chain_clip_names
-from src.utils.tennis_scoring import TennisRules
 
 COLUMNS = (
     "clip_name",
@@ -72,11 +71,11 @@ def import_scores(project: ClipStudioProject, text: str) -> None:
                     )
             else:
                 before = {name: _pair(row, name) for name in ("games", "points")}
-                if isinstance(match.rules, TennisRules):
+                if match.rules.match_format == "set_match":
                     before["sets"] = _pair(row, "sets")
                 elif sets_present:
                     raise ValueError(
-                        "ソフトテニスでは sets_a / sets_b を空欄にしてください。"
+                        "ゲームマッチでは sets_a / sets_b を空欄にしてください。"
                     )
                 data["before"] = before
             score = ClipScore.from_dict(data)

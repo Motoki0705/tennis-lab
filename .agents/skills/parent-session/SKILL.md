@@ -7,9 +7,10 @@ description: 親Issueの担当・分割・委任・レビュー・引継ぎを�
 
 親が引き受けるのは、合意した成果を受入条件に照らして届けるところまで。まず依頼者の指示、親Issueの本文と最新コメント、担当、既存のPR・ワーカーを確認する。人間がPRのレビューやマージを引き受けた場合は、その地点で成果と残件を渡す。
 
-手動親はrepoのcheckoutで次のように現在地を調べる。以下の `parent` はこのCLIを指す。共通引数は操作名の前に置く。掲示板の `parent board …` とHerdr表示の `parent display …` には共通引数を付けない。
+手動親はrepoのcheckoutで担当一覧を確認し、作業するIssueの `status` を読む。以下の `parent` はこのCLIを指す。共通引数は操作名の前に置く。掲示板の `parent board …` とHerdr表示の `parent display …` には共通引数を付けない。
 
 ```bash
+tl parent assignments
 tl parent --parent 1216 status
 ```
 
@@ -20,6 +21,7 @@ tl parent --parent 1216 status
 | 場面 | 参照先で判断できること |
 |---|---|
 | 手動の担当開始、再開、担当・要件の変更 | [担当と合意](references/ownership.md) — 誰が何を実行できるか、既存の合意・証拠をどこまで使えるか |
+| 人間から研究型の担当を指示された | [研究セッション](../research-session/SKILL.md) — 固定条件、仮説検証、研究記録、成果と終了 |
 | dispatcherから予約を受けた | [自律親](references/dispatch.md) — どのstateで受理するか、いつ待機・完了を報告するか |
 | 作業を分ける、調査・実装・追加検証を任せる | [ワーカー](references/workers.md) — Issueと担当の選び方、専用worktree、待機、成果の統合 |
 | 成果PRの準備ができた、レビュー結果が届いた | [レビューとマージ](references/review.md) — 1回の正式レビュー、majorの受入、CI待ちと親判断 |

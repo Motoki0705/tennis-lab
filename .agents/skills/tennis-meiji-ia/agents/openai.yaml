@@ -1,0 +1,4 @@
+interface:
+  display_name: "Tennis Lab on meiji-ia"
+  short_description: "Submit, monitor, and recover meiji-ia LSF jobs"
+  default_prompt: "Use $tennis-meiji-ia to submit and monitor a pinned tennis-lab run."

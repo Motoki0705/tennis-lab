@@ -7,6 +7,9 @@ import pytest
 
 from src.tasks.ball_detection.data.store import POINT_KIND_CODES, BallFrameStore
 from src.tasks.ball_detection.generate_dataset.frame_store.builder import build_dataset
+from src.tasks.player_association.appearance.encoders import (
+    CLIP_REID_NORMALIZATION_VERSION,
+)
 from src.tasks.player_detection.annotation.pose import runner
 from src.tasks.player_detection.annotation.pose.dataset import PlayerPoseStore
 from src.tasks.player_detection.annotation.pose.generation import (
@@ -270,7 +273,9 @@ print(json.dumps({'type':'turn.completed'}))
         {"shard_sha256": digest(store.directory / SHARDS_DIR / shard_name(0))},
     )
     write_json(
-        root / "generation.json", {"files": {"tracks.npz": digest(root / "tracks.npz")}}
+        root / "generation.json",
+        {"clip_reid_normalization": CLIP_REID_NORMALIZATION_VERSION,
+         "files": {"tracks.npz": digest(root / "tracks.npz")}},
     )
     result = runner.review_clip(campaign, 0)
     assert result["status"] == "approved"
@@ -355,13 +360,20 @@ def test_queue_resume_does_not_duplicate_an_owned_job(
         artifact = root / "tracks.npz"
         write_npz(artifact, test=np.arange(2))
         write_json(
-            root / "generation.json", {"files": {"tracks.npz": digest(artifact)}}
+            root / "generation.json",
+            {"clip_reid_normalization": CLIP_REID_NORMALIZATION_VERSION,
+             "files": {"tracks.npz": digest(artifact)}},
         )
         return "done"
 
     monkeypatch.setattr(orchestrator, "queue_state", finished)
     orchestrator.generate_through_queue(campaign)
     assert read_json(campaign / "generation_status.json")["status"] == "complete"
+    stale = {"files": {"tracks.npz": digest(root / "tracks.npz")}}
+    write_json(root / "generation.json", stale)
+    with pytest.raises(ValueError, match="start a new campaign with the pinned corrected bbox input"):
+        orchestrator.generate_through_queue(campaign)
+    assert read_json(root / "generation.json") == stale
 
 
 def test_queue_stops_after_three_clip_failures(

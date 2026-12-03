@@ -162,6 +162,55 @@ identity_benchmark=data/tennis_multiview/processed/meiji_4cam/benchmarks/multivi
 
 Use `query` to inspect `player_identity_maps`, `team_pair_assignments` or `serve_attempts`. The writer replaces the run's derived evidence in one transaction and retains the IDs and timestamps of unchanged rows on identical retries. `identity --format csv` reports the same match summary and clip diagnostics as JSON.
 
+### Meiji V6 player observations
+
+Run `python -m src.tennis_scene.analytics.player_observations` with a pinned
+`--benchmark` and its `--manifest-sha256`. Pass the known `--opening-a-end`
+and one `--identity` to `generate`. Use `gt_id` for the release's annotation links and
+`match_default` with `--auto-binding-sha256` for the detached automatic
+links. Each invocation writes one JSON document to stdout. The generator reads
+V6 court-space roots, available wrists and ball observations, along with the
+detailed event times, types, statuses and coverage. It anchors A/B through the
+stable roster at the first serve and the supplied opening end.
+
+The document's schema is `tennis_scene.player_observations.v1`. Check its
+`dataset_id`, `video_id`, `input_sha256` and scoped `identity` before joining.
+Each `points` row uses `(clip_id, point_key)` with `point_key="point"` in
+the fixed V6 clip windows. Join attempts by `(clip_id, source_event_id)`.
+`observed_attempt_index` is the zero-based order of annotated serve contacts
+within that clip. The source time of an event is `source_start_sec + frame/fps`.
+
+Both levels have the following `observations`.
+
+| Field | Candidate value |
+| --- | --- |
+| `server_player`, `receiver` | Scoped global player ID. Receiver evidence belongs to the first supported return after a serve. |
+| `server_team` | `A` or `B`, using the opening anchor. |
+| `serve_end`, `team_a_end`, `team_b_end` | `-1` or `1` for the world Y end. |
+| `service_court` | `right` (deuce) or `left` (ad), from the server's view facing the net. |
+
+Each observation contains `status`, `reasons` and `candidates`. A
+`resolved` observation has one supported value. An `ambiguous` observation
+retains alternatives or a single value with a hold reason. A `missing`
+observation has an empty candidate list. Each candidate carries `value`,
+`confidence` and a list of keys into the attempt's `evidence`. Resolve
+point-level evidence keys across its attempts. Keys shared across fields
+identify the same contact or roster. Evidence includes frame indices,
+positions in metres, the observed local track and the identity interval.
+Intervals are half-open. Confidence is a heuristic weight in [0, 1]. Holds
+reduce contact and roster scores. The document
+also retains `point_flags`, `identity_issues` and `possible_track_relinks`.
+When a relink is suspected, later observations that use the affected IDs are
+held, including the team and roster ends. An affected opening roster leaves the
+A/B mapping unavailable. A server contact without a valid root holds all four
+serve fields. A score-gap competitor contributes its own root and service half,
+including when its distance is just beyond the hitter's reach cutoff.
+
+Use `audit` on the saved artifacts to compare them with independently
+reviewed player contacts and the C12 replay of the confirmed score ledger.
+The audit also checks service-order consistency within each game. See the
+[fixed inputs, command and results](../../../knowledge/runs/run-meiji-v6-player-observations/README.md).
+
 ### Shot attribution for readers
 
 `analytics.export.export_records()` and scoped CLI export add `shot_attributions` for scopes with S3 evidence. `attributions` reads the same records as a single JSON array or CSV table. Each row represents an adopted V4 shot, with `in_point` retained for downstream eligibility. Use `ball_event_id` to join a shot or serve attempt and `point_id` plus `MatchPointId(match_context_id, match_point_key)` to identify its clip-local and canonical point. For manual attempts without a linked shot, the serving individual remains unknown.
@@ -202,6 +251,8 @@ Use `metrics generate --mode gt|hybrid|auto` with the matching ingest scope. Eve
 - **GT** is the default. It uses detailed V4 annotations, the hitter rule, annotation identities when supplied, the confirmed `projects.json` ledger, and the reviewed or V4-derived terminal and serve evidence. Terminal cause provenance follows the [metric dictionary](metrics.py).
 - **Hybrid** requires `--input-policy` with all eight facts specified. Each clip uses one annotation stream. Selecting `point_rule` for the winner, terminal cause or serve attempts raises an input-policy error because those facts require a rule stream. To use annotations and confirmed scores with detached automatic IDs, run `ingest --mode hybrid` with the native SceneResult v5 release, `--projects`, `--auto-identity-dir` and `--identity-links-sha256`. Run `hitter` and `geometry` against that ingest, then pass the same detached sidecar options to `identity`. This creates its own match context, separate from the original GT run. A linked SceneResult v5 release already carrying `source=auto_link` also supports Hybrid generation after the normal annotation ingest and S3 derivation.
 - **Auto** ingests a label-free observation graph. It uses the selected rule or model event stream, the hitter rule, automatic IDs and geometric flight evidence. The state machine supplies `point_rule` winners, causes and serve attempts for rule streams. The score source is `auto_score` with anchor policy `P0`, and `outcome_gt` is null.
+
+The offline [detailed annotation sequence benchmark](point_outcome/README.md#match-sequence-benchmark-with-detailed-annotations) uses its own input condition and evaluation entry point.
 
 Save this JSON as the Hybrid policy for the current producers.
 
@@ -340,7 +391,7 @@ gt_policy=(--terminal-gt-sha256 "$terminal_gt_sha256" \
   --owner-team 1 --match-context 1 "${gt_policy[@]}" > line_calls.json
 ```
 
-`outcome-gt store` checks the file SHA-256 (by default the frozen Meiji pin) and the ingest run's manifest and `projects.json` pins. The GT's annotation pin must be the ingested release or its declared `base.manifest_sha256`. The v5 release declares v4. One release row is stored per ingest run and GT version, with one label per point and its serve attempts. [`vocabulary.py`](outcome_gt/vocabulary.py) maps the GT and analytics values. Identical inputs reuse the same rows. Changed inputs under the same version, and stored rows that differ from the input evidence, are rejected. Labels preserve their `ai_draft`, `human_reviewed` or `human_corrected` source kind.
+`outcome-gt store` checks the file SHA-256 (by default the frozen Meiji pin) and the ingest run's manifest and `projects.json` pins. The GT's annotation pin can match the ingested release or its declared `base.manifest_sha256`. The v5 release declares v4 there. The published Meiji multiview-v6 release declares v5 as its reconstruction base and v4 as its annotation base in `base.v4_manifest_sha256`. One release row is stored per ingest run and GT version, with one label per point and its serve attempts. [`vocabulary.py`](outcome_gt/vocabulary.py) maps the GT and analytics values. Identical inputs reuse the same rows. Changed inputs under the same version, and stored rows that differ from the input evidence, are rejected. Labels preserve their `ai_draft`, `human_reviewed` or `human_corrected` source kind.
 
 Pass the [v1 visual service observations](../../../knowledge/runs/run-i2753-terminal-cause-gt/README.md) to recover the source of each recorded serve result. The store checks the TSV against the frozen Meiji pin or the supplied `--serve-observations-sha256` for a custom GT. Each attempt stores its raw result and a `result_basis`. The v1 builder gives the TSV precedence, then uses a V4 bounce followed by an opponent shot or a visually confirmed ace. V4-derived results keep the bounce and reply IDs in `result_evidence_json`. Missing or unclassified evidence leaves the GT attempt unavailable to statistics and records the reason. The original S3 evidence remains available.
 

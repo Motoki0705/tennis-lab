@@ -28,6 +28,8 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import least_squares
 
+_MIN_REPROJECTION_DENOMINATOR = 1e-9
+
 
 class PointRejection(IntEnum):
     VALID = 0
@@ -143,8 +145,29 @@ def _reprojection_residual(
     target: NDArray[np.float64], scale: NDArray[np.float64],
 ) -> NDArray[np.float64]:
     projected = projections[:, :, :3] @ point + projections[:, :, 3]
-    denominator = np.where(np.abs(projected[:, 2]) > 1e-9, projected[:, 2], 1e-9)
+    depth = projected[:, 2]
+    denominator = np.where(
+        np.abs(depth) > _MIN_REPROJECTION_DENOMINATOR, depth, _MIN_REPROJECTION_DENOMINATOR
+    )
     return np.asarray(((projected[:, :2] / denominator[:, None] - target) * scale).ravel(), np.float64)
+
+
+def _reprojection_jacobian(
+    point: NDArray[np.float64],
+    projections: NDArray[np.float64],
+    _target: NDArray[np.float64],
+    scale: NDArray[np.float64],
+) -> NDArray[np.float64]:
+    """Differentiate the scaled pixel residuals in view and pixel-axis order."""
+    linear = projections[:, :, :3]
+    projected = linear @ point + projections[:, :, 3]
+    depth = projected[:, 2]
+    variable_depth = np.abs(depth) > _MIN_REPROJECTION_DENOMINATOR
+    inverse_depth = 1.0 / np.where(variable_depth, depth, _MIN_REPROJECTION_DENOMINATOR)
+    # In the clamped branch the denominator is constant, so its derivative is zero.
+    depth_term = projected[:, :2] * np.where(variable_depth, inverse_depth, 0.0)[:, None]
+    gradient = linear[:, :2] - depth_term[..., None] * linear[:, 2:3]
+    return (gradient * (scale * inverse_depth[:, None])[..., None]).reshape(-1, 3)
 
 
 def triangulate_points(
@@ -155,7 +178,11 @@ def triangulate_points(
     config: PointTriangulationConfig,
     confidence: NDArray[np.floating] | None = None,
 ) -> TriangulatedPoints:
-    """Pair hypotheses, inlier consensus, weighted DLT and bounded robust refinement."""
+    """Pair hypotheses, inlier consensus, weighted DLT and bounded robust refinement.
+
+    Refinement uses an analytic Jacobian. Near the minimum ray angle, fitted
+    coordinates can differ by tens of micrometers from a finite-difference fit.
+    """
     if uv_px.ndim < 3 or uv_px.shape[-1] != 2 or visibility.shape != uv_px.shape[:-1] or visibility.dtype != np.bool_:
         raise ValueError("Expected UV (V,...,2) and boolean visibility (V,...)")
     views = len(cameras)
@@ -229,7 +256,15 @@ def triangulate_points(
         target = uv[selected, index]
         scale = np.sqrt(weights[selected, index])[:, None]
 
-        fit = least_squares(_reprojection_residual, candidate, args=(projections, target, scale), loss="huber", f_scale=config.max_reprojection_px, max_nfev=config.max_nfev)
+        fit = least_squares(
+            _reprojection_residual,
+            candidate,
+            jac=_reprojection_jacobian,
+            args=(projections, target, scale),
+            loss="huber",
+            f_scale=config.max_reprojection_px,
+            max_nfev=config.max_nfev,
+        )
         if not fit.success or not np.isfinite(fit.x).all():
             reasons[index] = int(PointRejection.OPTIMIZATION_FAILED)
             continue

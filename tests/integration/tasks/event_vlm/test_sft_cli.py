@@ -1,0 +1,96 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from src.tasks.event_vlm.sft import __main__ as cli
+
+
+def test_verify_resolves_project_relative_inputs_before_dispatch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    project = tmp_path / "checkout"
+    inputs = project / "data/event_vlm"
+    inputs.mkdir(parents=True)
+    release = project / "releases/sft"
+    release.mkdir(parents=True)
+    campaign = tmp_path / "campaign"
+    campaign.mkdir()
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "PROJECT_ROOT", project)
+    pin = "a" * 64
+    sources, dataset = object(), object()
+
+    def load_sources(inputs_path: Path, campaign_path: Path) -> object:
+        assert (inputs_path, campaign_path) == (inputs, campaign)
+        return sources
+
+    def load_release(release_path: Path, inputs_path: Path, digest: str) -> object:
+        assert (release_path, inputs_path, digest) == (release, inputs, pin)
+        return dataset
+
+    def verify(
+        actual_sources: object, actual_dataset: object, digest: str
+    ) -> dict[str, int]:
+        assert (actual_sources, actual_dataset, digest) == (sources, dataset, pin)
+        return {"held_out_teachers": 0}
+
+    monkeypatch.setattr(cli.FrozenInputs, "load", staticmethod(load_sources))
+    monkeypatch.setattr(cli.Release, "load", staticmethod(load_release))
+    monkeypatch.setattr(cli, "verify", verify)
+    cli.main(
+        [
+            "verify",
+            "--campaign",
+            str(campaign),
+            "--dataset",
+            "releases/sft",
+            "--sha256",
+            pin,
+        ]
+    )
+    assert json.loads(capsys.readouterr().out) == {"held_out_teachers": 0}
+
+
+def test_web_windows_rejects_a_file_as_a_preparation_root_before_dispatch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    dataset, campaign, evidence = (
+        tmp_path / name for name in ("dataset", "campaign", "jpeg")
+    )
+    for directory in (dataset, campaign, evidence):
+        directory.mkdir()
+    prepared = tmp_path / "prepared.json"
+    prepared.touch()
+    output = tmp_path / "windows"
+
+    def unexpected_archive_load(*_paths: Path) -> None:
+        pytest.fail("No archive may be opened before validating the supplied paths")
+
+    monkeypatch.setattr(cli.WebArchive, "load", staticmethod(unexpected_archive_load))
+    with pytest.raises(SystemExit) as error:
+        cli.main(
+            [
+                "web-windows",
+                "--dataset",
+                str(dataset),
+                "--campaign",
+                str(campaign),
+                "--prepared",
+                str(prepared),
+                "--evidence-cache",
+                str(evidence),
+                "--output",
+                str(output),
+            ]
+        )
+    assert error.value.code == 2
+    assert (
+        "event_vlm.sft.prepared must be an existing directory"
+        in capsys.readouterr().err
+    )
+    assert not output.exists()

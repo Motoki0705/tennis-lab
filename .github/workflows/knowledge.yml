@@ -4,6 +4,7 @@ on:
     paths: &knowledge_paths
       - 'knowledge/**'
       - '.agents/skills/knowledge-control/**'
+      - '.agents/skills/research-session/scripts/**'
       - 'tests/e2e/skills/test_knowledge*.py'
       - 'tests/unit/skills/test_knowledge_citation_schema.py'
       - 'tests/unit/skills/test_citation_literature.py'

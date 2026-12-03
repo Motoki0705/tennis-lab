@@ -1,0 +1,49 @@
+[
+  {
+    "window": {
+      "id": "swing_clip_000",
+      "clip": "clip_000",
+      "player": 6,
+      "start": 140,
+      "stop": 147
+    },
+    "cases": [
+      "S0",
+      "R1",
+      "R2"
+    ],
+    "first_frame": 104,
+    "last_frame": 182,
+    "frames": 79,
+    "fps": 29.97002997002997,
+    "source_media": {
+      "cam0": {
+        "sha256": "33823be69af8a6940e85f10876781f616d8054d95e4ba3cea35f20700d37a759",
+        "time_base": "1/60000",
+        "first_pts": 104104,
+        "last_pts": 182182
+      },
+      "cam1": {
+        "sha256": "49f70bef419efe8e75ed3275458fd86aa0a5832d19df04c3941e298b9eae148e",
+        "time_base": "1/60000",
+        "first_pts": 104104,
+        "last_pts": 182182
+      },
+      "cam2": {
+        "sha256": "0fdd6844265b1c796e066bffbbde76af2d87ee667ec7687bbf64cacc97de32e0",
+        "time_base": "1/60000",
+        "first_pts": 104104,
+        "last_pts": 182182
+      },
+      "cam3": {
+        "sha256": "1f2150db8799a2b33e089e40a9537b68e344e436512436308fbf0e9b16697c18",
+        "time_base": "1/60000",
+        "first_pts": 104104,
+        "last_pts": 182182
+      }
+    },
+    "file": "swing_clip_000.mp4",
+    "sha256": "22b7545a3b8275d4e2fd414fa0c633a24fc1acadeb7b9dbd621367cce4c91522",
+    "bytes": 864046
+  }
+]

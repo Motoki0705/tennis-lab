@@ -180,6 +180,9 @@ def test_legacy_merged_prs_can_be_confirmed_without_review_or_merge(
                 for n in numbers:
                     assert check(saved, "o/r", 1, n)["issues_confirmed"]
     if confirmed:
+        # --wait reports persisted state. The controller captures the event
+        # after that state becomes visible; join it before reading the capture.
+        join_controller(progression_path(p, value))
         capture_file = (
             registry(p).directory
             / "progressions"

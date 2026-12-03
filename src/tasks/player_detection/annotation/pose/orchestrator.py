@@ -15,6 +15,7 @@ from typing import Any
 from src.utils.training_queue import expired_completion, named_jobs
 
 from .dataset import update_entry
+from .generation import verify_generation
 from .runner import review_worker
 from .selection import load_campaign
 from .storage import clip_root, lock, read_json, verify_record, write_json
@@ -58,7 +59,7 @@ def enqueue_clip(
     with lock(clip_root(campaign, index) / f"{stage}-submit.lock") as fd:
         # Recover the job even if the coordinator died after atomic queue admission
         # but before writing its attempt receipt. The child retains the lock.
-        matches = named_jobs(Path(config["queue_dir"]), name)
+        matches: set[str] = named_jobs(Path(config["queue_dir"]), name)
         if len(matches) > 1:
             raise RuntimeError(f"Duplicate owned queue jobs: {sorted(matches)}")
         # Old keyless attempts recover by immutable identity. Keyed attempts
@@ -129,7 +130,7 @@ def generate_through_queue(campaign: Path, stop: Event | None = None) -> None:
             index = entry["index"]
             root = clip_root(campaign, index)
             if (root / "generation.json").exists():
-                verify_record(root / "generation.json")
+                verify_generation(root / "generation.json")
                 continue
             succeeded = False
             for attempt in range(config["generation_attempts"]):
@@ -160,7 +161,7 @@ def generate_through_queue(campaign: Path, stop: Event | None = None) -> None:
                 if state == "cancelled":
                     raise RuntimeError(f"Owned pose job was cancelled: {job}")
                 if state == "done":
-                    verify_record(root / "generation.json")
+                    verify_generation(root / "generation.json")
                     succeeded = True
                     break
                 write_json(
@@ -212,6 +213,12 @@ def orchestrate(campaign: Path) -> None:
         lock(campaign / "orchestrator.lock", blocking=False),
         ThreadPoolExecutor(max_workers=3) as pool,
     ):
+        _, plan, _ = load_campaign(campaign)
+        for entry in plan["clips"]:
+            if entry["selected"] and entry.get("action", "generate") == "generate":
+                record = clip_root(campaign, entry["index"]) / "generation.json"
+                if record.exists():
+                    verify_generation(record)
         reuse_approved(campaign)
         # Clear terminal coordinator state before starting consumers on resume.
         write_json(campaign / "generation_status.json", {"status": "running"})

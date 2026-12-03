@@ -14,6 +14,7 @@ from contextlib import chdir, suppress
 from pathlib import Path
 
 from .local_resources import (
+    LEASE_FD_ENV,
     CapacityWait,
     Resources,
     capacity,
@@ -32,6 +33,10 @@ WRAPPER = "pytest_locked.sh"
 CONTROLLER_MIB = 1024
 WORKER_MIB = 2048
 AUTO_WORKERS_ENV = "PYTEST_XDIST_AUTO_NUM_WORKERS"
+
+
+class _ResourcesBusy(Exception):
+    pass
 
 
 def pytest_plan(
@@ -110,7 +115,7 @@ def pytest_plan(
 def job_pytest_plan(
     command: list[str], environment: Mapping[str, str], limit: Resources, *, cwd: Path
 ) -> tuple[list[str], Resources] | None:
-    """Recognize direct pytest commands and a direct invocation of the wrapper."""
+    """Recognize direct pytest, its wrapper, and the serial pre-push command."""
     executable = Path(command[0]).name
     if executable == "env":
         variables = dict(environment)
@@ -160,7 +165,11 @@ def job_pytest_plan(
             "-u",
         ):
             index += 1
-        if command[index : index + 2] != ["-m", "pytest"]:
+        module = command[index : index + 2]
+        if module == ["-m", "scripts.ci_metrics.prepush"]:
+            # prepush always invokes the wrapper with -n 0 and reuses this lease.
+            return command, Resources(1, CONTROLLER_MIB + WORKER_MIB)
+        if module != ["-m", "pytest"]:
             return None
         index += 2
     else:
@@ -202,14 +211,20 @@ def _run_foreground(command: list[str], fd: int, *, ops_directory: str) -> int:
         with suppress(ChildProcessError):
             while True:
                 os.waitpid(-1, 0)
-        return code if code >= 0 else 128 - code
+        return code
     finally:
         for sig, handler in handlers.items():
             signal.signal(sig, handler)
 
 
 def exec_pytest(python: str, arguments: list[str], *, ops_directory: str) -> int:
+    no_resource_wait = arguments[:1] == ["--no-resource-wait"]
+    if no_resource_wait:
+        arguments = arguments[1:]
+
     def report_wait(wait: CapacityWait) -> None:
+        if no_resource_wait:
+            raise _ResourcesBusy(wait.message())
         print(
             f"pytest_locked: waiting for local resources ({wait.message()})",
             file=sys.stderr,
@@ -228,9 +243,25 @@ def exec_pytest(python: str, arguments: list[str], *, ops_directory: str) -> int
                     "pytest exceeds the enclosing job's reservation; size the enclosing "
                     f"job with --cpu-slots and --memory-mib ({excess.message()})"
                 )
-            os.execv(python, command)
-        with reserve(request, report_wait) as fd:
-            return _run_foreground(command, fd, ops_directory=ops_directory)
+            if not no_resource_wait:
+                os.execv(python, command)
+            # Keep the test process and its lease in the enclosing job's scope.
+            code = subprocess.run(
+                command, pass_fds=(int(os.environ[LEASE_FD_ENV]),), check=False
+            ).returncode
+        else:
+            with reserve(request, report_wait) as fd:
+                code = _run_foreground(command, fd, ops_directory=ops_directory)
+        if no_resource_wait and code == os.EX_TEMPFAIL:
+            # In this mode 75 is reserved for a test run that never acquired resources.
+            print(
+                f"pytest_locked: pytest failed with exit code {code}", file=sys.stderr
+            )
+            return 1
+        return code if code >= 0 else 128 - code
+    except _ResourcesBusy as exc:
+        print(f"pytest_locked: local resources busy ({exc})", file=sys.stderr)
+        return os.EX_TEMPFAIL
     except (CommandError, ImportError, OSError, ValueError) as exc:
         print(f"pytest_locked: {exc}", file=sys.stderr)
         return 2

@@ -10,6 +10,12 @@ import numpy as np
 import pytest
 
 from src.tennis_scene.player_identity.descriptors import ClipAppearance
+from src.tennis_scene.player_identity.export import (
+    GALLERY_FILE,
+    LINKS_FILE,
+    REGISTRY_FILE,
+    write_identity_outputs,
+)
 from src.tennis_scene.player_identity.gallery import (
     IdentityGallery,
     load_identity_gallery,
@@ -28,6 +34,7 @@ from src.tennis_scene.player_identity.linking_config import (
     PlayerIdentityLinkingConfig,
 )
 from src.utils.checksum import dual_sha256
+from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.io import write_json_atomic
 
 SCOPE = "fixture/video"
@@ -142,3 +149,26 @@ def test_explicit_anchor_and_pinned_external_gallery_preserve_registry_ids(tmp_p
         load_identity_gallery(path, digest, identity_scope="fixture/other", encoder=CLIP_CACHED)
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         load_identity_gallery(path, "0" * 64, identity_scope=SCOPE, encoder=CLIP_CACHED)
+
+
+def test_tracking_bound_sidecars_preserve_standard_readers(tmp_path: Path) -> None:
+    first = clip(0, np.eye(2))
+    config = PlayerIdentityLinkingConfig.preset("match_default")
+    result = link_players([first], config, identity_scope=SCOPE)
+    digests = write_identity_outputs(
+        tmp_path, result, config, base_manifest_sha256="a" * 64,
+        tracking_sha256="b" * 64, identity_inputs_sha256="c" * 64,
+    )
+    assert digests.open(tmp_path).per_clip[first.clip_id][0]["player_track_id"] == 7
+    for name, digest in (
+        (REGISTRY_FILE, digests.registry_sha256), (LINKS_FILE, digests.links_sha256),
+        (GALLERY_FILE, digests.gallery_sha256),
+    ):
+        doc = read_pinned_json(tmp_path / name, digest)
+        assert doc["source"] == "auto_link"
+        assert doc["tracking_sha256"] == "b" * 64
+        assert doc["identity_inputs_sha256"] == "c" * 64
+    gallery = load_identity_gallery(
+        tmp_path / GALLERY_FILE, digests.gallery_sha256, identity_scope=SCOPE, encoder=CLIP_CACHED,
+    )
+    assert gallery.registry_ids == ("player_01", "player_02")

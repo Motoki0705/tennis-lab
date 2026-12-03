@@ -1,0 +1,171 @@
+{
+  "schema_version": 1,
+  "tracking_sha256": "3571918d7ed13ddc18dc45c61b371ca35bd46219863d866eaed63a5a16e99a4b",
+  "method": "independent_4view_visual_gt",
+  "clips": {
+    "video_000/clip_004": [
+      {
+        "player_track_id": 6,
+        "start_frame": 0,
+        "end_frame": 170,
+        "global_player_id": "player_04",
+        "evidence": "The white top, white cap and dark shorts stay consistent from serve preparation to the split step. Cam2 shows the same clothing and motion across f0, 33, 67, 101, 135, 169 and the v5 overlap at f170. clip_004_t6_0.png sha256 599bb0a7317788b6892438960204d70a66e6918872aa85b6679a72acc0cbde90."
+      }
+    ],
+    "video_000/clip_009": [
+      {
+        "player_track_id": 4,
+        "start_frame": 0,
+        "end_frame": 29,
+        "global_player_id": "player_03",
+        "evidence": "The black long-sleeve top and light-blue shorts match in cam0, cam1 and cam2 at f0, 14 and 28, continuing to the v5 overlap at f29. clip_009_t4_0.png sha256 5e371aced1dade2ce973023b17107b075ba1f6427fc1d110e4cb9f93e940ac00."
+      }
+    ],
+    "video_000/clip_013": [
+      {
+        "player_track_id": 1,
+        "start_frame": 0,
+        "end_frame": 54,
+        "global_player_id": "player_02",
+        "evidence": "The large white back logo on the dark jacket and long trousers are visible from cam0/cam1, with the matching chest graphic in cam2 at f0, 26 and 53. clip_013_t1_0.png sha256 7885bbf3282b134be110c7063b4824a77093e4f6fb78649ffe56c357772c51ac."
+      },
+      {
+        "player_track_id": 5,
+        "start_frame": 254,
+        "end_frame": 469,
+        "global_player_id": "player_03",
+        "evidence": "Cam2 and the available side views show the same black long-sleeve top and light-blue shorts from the lunge at f254 through f468. The same clothing is visible before the boundary at f252–253. clip_013_t5_0.png sha256 0e627413a3a30aa79288fa42a140adbc92ed5df0afff8a4f629dcc2ad20664dd. clip_013_t5_1.png sha256 2f2d9391d88f8b2760626c2d151eafa1a6af33e33d78766951bb261f2b6ca94c."
+      }
+    ],
+    "video_000/clip_014": [
+      {
+        "player_track_id": 0,
+        "start_frame": 255,
+        "end_frame": 463,
+        "global_player_id": "player_04",
+        "evidence": "The white cap, white top and black shorts continue across the f254/255 boundary. Cam0, cam1 and the two distant views show consistent clothing and motion through f462. clip_014_t0_0.png sha256 eb02a9e07a70d3bc681faea5b45aa0d396dd0642dfb5afe8787d3f2de3be759e. clip_014_t0_1.png sha256 3fbbf1b2831df6039fe983b0163844661c693855152e662bcb81a9fdb1d12b9f."
+      }
+    ],
+    "video_000/clip_019": [
+      {
+        "player_track_id": 4,
+        "start_frame": 446,
+        "end_frame": 569,
+        "global_player_id": "player_04",
+        "evidence": "The only white-capped player with a white top and black shorts is continuous in the sampled four-view frames from the overhead stroke at f446 through f568. clip_019_t4_0.png sha256 a782b50b13e8f59c29761f3a482f820c5a14bdcfb8a2dc31e1f6f4b9d2b21ad0."
+      }
+    ],
+    "video_000/clip_021": [
+      {
+        "player_track_id": 2,
+        "start_frame": 411,
+        "end_frame": 513,
+        "global_player_id": "player_01",
+        "evidence": "The dark cap and black shorts distinguish the chest-graphic top from the long-trousered player on the opposite side. Cam0/cam1 show the shorts and socks at f411, 444, 478 and 512, supported by cam2/cam3. clip_021_t2_0.png sha256 9228e7a1434bcc116ba491ae92e5468fe93ecc2f0c707221c234555a36e82bca."
+      }
+    ],
+    "video_000/clip_022": [
+      {
+        "player_track_id": 1,
+        "start_frame": 0,
+        "end_frame": 319,
+        "global_player_id": "player_01",
+        "evidence": "The dark cap, black shorts, white socks and chest graphic remain consistent across the overhead stroke and later movement. Cam0 gives the clearest view and cam1 shows the same legs through f318 and at the boundary f319. clip_022_t1_0.png sha256 955433cc74dc27d5fb3f56081c5d910d43ce8615a3611b03fdd98cca0236d6fd. clip_022_t1_1.png sha256 eed462270c62013c310d19d9bc37b0e3dc47954c75a3fcf07174ed0ff88ecd0c."
+      }
+    ],
+    "video_000/clip_029": [
+      {
+        "player_track_id": 6,
+        "start_frame": 728,
+        "end_frame": 990,
+        "global_player_id": "player_02",
+        "evidence": "Black long trousers and a white chest bar on the mottled shirt are visible in cam2 and cam3 across f728–989. There is no dark cap and the silhouette remains consistent across the lateral movements. clip_029_t6_0.png sha256 1f1a0617bdf23741762e501e741970ea4207dbe05600213032ffd213bd595222. clip_029_t6_1.png sha256 90f6a62dbd99bac0a1fc42ee8d90843fdc17d468d8600e8cfa4a359cd1be282d."
+      }
+    ],
+    "video_000/clip_049": [
+      {
+        "player_track_id": 0,
+        "start_frame": 0,
+        "end_frame": 265,
+        "global_player_id": "player_01",
+        "evidence": "The dark cap, black shorts and socks remain visible in the four angles through f264 and into v5 overlap at f265–266. Cam3 shows the shorts distinctly. clip_049_t0_0.png sha256 c41fb6250333271dc3424892686423578a149644fa6c29bb8338bb5e214b3aa6. clip_049_t0_1.png sha256 08396abb641448a9944f4769951fdaa75c5fde594cd731048b6bd562c2347267."
+      }
+    ],
+    "video_000/clip_054": [
+      {
+        "player_track_id": 2,
+        "start_frame": 673,
+        "end_frame": 674,
+        "global_player_id": null,
+        "evidence": "At f673 the cam2 COCO17 upper body follows the distant light-blue-shorts player while the legs follow the near dark-shorts player. The selected two-view candidate has conflicting support. clip_054_t2_0.png sha256 e5978d68fc61eb8b61a20a269467e5fdad1b32c73a7d213eb9681d9e1bfb5480. clip_054_detail_cam2.png sha256 aea4214a72599784cf0aad85cdb7e6c697adba92658147f847334b862224d10f."
+      },
+      {
+        "player_track_id": 2,
+        "start_frame": 674,
+        "end_frame": 768,
+        "global_player_id": "player_01",
+        "evidence": "At f674 the close pair of views agrees on the crouched dark-shorts player. Through f767 the cap, dark shorts, white socks and chest print are consistent as the player rises. Cam2 at the start shows the same crouch below the net. clip_054_t2_0.png sha256 e5978d68fc61eb8b61a20a269467e5fdad1b32c73a7d213eb9681d9e1bfb5480."
+      }
+    ],
+    "video_000/clip_056": [
+      {
+        "player_track_id": 4,
+        "start_frame": 0,
+        "end_frame": 224,
+        "global_player_id": "player_02",
+        "evidence": "The mottled top, white chest bar and black long trousers are visible across all views through the lunge at f223. The cam2 occlusion starts in the selected observations at f224. clip_056_t4_0.png sha256 d54fc3523d7b515be2fb1fc0132d576995da5b52eb853e0e61aff48b487f517d. clip_056_t4_1.png sha256 937aa84ad86d46855f9b2e130aeecd0405c6c34de4890bc182d5257a2fe532c5. clip_056_detail_cam2.png sha256 a81e55a8378064a8532ff282c226f00b706b5777d65563eff689659f1f654ec3."
+      },
+      {
+        "player_track_id": 4,
+        "start_frame": 224,
+        "end_frame": 230,
+        "global_player_id": null,
+        "evidence": "Cam0, cam1 and cam3 follow the long-trousered player. Cam2 picks the white-capped foreground torso or a mixed skeleton at every frame from f224 through f229. clip_056_t4_0.png sha256 d54fc3523d7b515be2fb1fc0132d576995da5b52eb853e0e61aff48b487f517d. clip_056_t4_1.png sha256 937aa84ad86d46855f9b2e130aeecd0405c6c34de4890bc182d5257a2fe532c5. clip_056_detail_cam2.png sha256 a81e55a8378064a8532ff282c226f00b706b5777d65563eff689659f1f654ec3."
+      }
+    ],
+    "video_000/clip_062": [
+      {
+        "player_track_id": 0,
+        "start_frame": 271,
+        "end_frame": 272,
+        "global_player_id": "player_04",
+        "evidence": "The two selected views at f271, cam0 and cam3, both follow the white-capped player. The dark-shirted track is picked up on the next frame. clip_062_t0_0.png sha256 ded643c147352af4616dfc1fa4cc31ed3ed2f32ec1d648c3b26d99970ed25664. clip_062_detail_cam0.png sha256 5e3a41dfb46ae513f207865976f4bfb23e16486f867d744e82fa68e7c63ca7f1."
+      },
+      {
+        "player_track_id": 0,
+        "start_frame": 294,
+        "end_frame": 295,
+        "global_player_id": "player_02",
+        "evidence": "At f294 cam1, cam2 and cam3 show the dark shirt and long trousers. Cam0 is occluded but its pose follows the same dark silhouette. clip_062_t0_2.png sha256 e276429b511d4976b9afa523954f34abba2664e7c85afb69a2a6cbdda521d49f. clip_062_detail_cam0.png sha256 5e3a41dfb46ae513f207865976f4bfb23e16486f867d744e82fa68e7c63ca7f1."
+      },
+      {
+        "player_track_id": 1,
+        "start_frame": 268,
+        "end_frame": 272,
+        "global_player_id": null,
+        "evidence": "Cam0 follows the white cap and top while cam1–cam3 follow the dark shirt and long trousers from f268 through f271. clip_062_t1_0.png sha256 d08c1a14bc481ea42f7bd294d0bff813de2a50280753d77ac76b0c1e0c628b9c. clip_062_detail_cam0.png sha256 5e3a41dfb46ae513f207865976f4bfb23e16486f867d744e82fa68e7c63ca7f1."
+      },
+      {
+        "player_track_id": 1,
+        "start_frame": 276,
+        "end_frame": 277,
+        "global_player_id": null,
+        "evidence": "Cam0 again follows the white top while cam1–cam3 follow the long-trousered player at f276. clip_062_t1_1.png sha256 41022f5416e54bb7ec1d6db85b48d03993cdf8aba8ae86f2bcb593093b4c90df. clip_062_detail_cam0.png sha256 5e3a41dfb46ae513f207865976f4bfb23e16486f867d744e82fa68e7c63ca7f1."
+      },
+      {
+        "player_track_id": 1,
+        "start_frame": 294,
+        "end_frame": 295,
+        "global_player_id": null,
+        "evidence": "At f294 cam0 follows the torso of the long-trousered player while cam3 shows the white cap and top. The next four-view observation resolves to white. clip_062_t1_2.png sha256 218d6898de3e2b4e934f4e43ff7cdbf414d918865f5a8cefa4d929f4ac88fbf6. clip_062_detail_cam0.png sha256 5e3a41dfb46ae513f207865976f4bfb23e16486f867d744e82fa68e7c63ca7f1."
+      },
+      {
+        "player_track_id": 1,
+        "start_frame": 295,
+        "end_frame": 430,
+        "global_player_id": "player_04",
+        "evidence": "All four selected views follow the white top, white cap and black shorts from f295 through f429, while the dark-shirted player is assigned to the other track. clip_062_t1_2.png sha256 218d6898de3e2b4e934f4e43ff7cdbf414d918865f5a8cefa4d929f4ac88fbf6. clip_062_t1_3.png sha256 a577fb49f67d3e31d41016e82c6c3d5915a34cd2309bc8bace91dfbcfd0193c9. clip_062_t1_4.png sha256 d804b7a09b6cb41d02a7e204ca4dc50b1d184026a6a702ea855825ca0b122d66. clip_062_detail_cam0.png sha256 5e3a41dfb46ae513f207865976f4bfb23e16486f867d744e82fa68e7c63ca7f1."
+      }
+    ]
+  }
+}

@@ -1,0 +1,197 @@
+{
+  "code_commit": "352416cc7f75e27240b38bcebd2b84cf10b82ff2",
+  "ledger_sha256": "e0cb7cd318f6927498e2f6c020b8be4f4c6f9f2a929d142925b0f4ac5296948c",
+  "phase1_clip_reports_sha256": {
+    "clip_016": "39f8f4309f1315f701a0b63524eed7caa8bd396c0793d922b28186f5515a14f0"
+  },
+  "shot_sha256": {
+    "clip_016": {
+      "S0/recovery_clip_016_root_f0-1005.npz": "acdcb14d618d2ce1603c9441d35586c2c11153b7faeb905d329d714206f5d6af",
+      "S0/recovery_clip_016_mesh_f161-1005.npz": "01218c778512398d457e1ea7f4d864e70884627141d3da4db1d902e53194331a",
+      "S1/recovery_clip_016_root_f0-1005.npz": "93e42bfe0a0e3ec1cb14e67588d4378f2ee067774784864440de2303440d8888",
+      "S1/recovery_clip_016_mesh_f161-1005.npz": "84894e5e6eb41b0bbe3f5bf29e1245f8a565b1ce78389a7b7667b466a3730279"
+    }
+  },
+  "cpu_seconds": 369.65607282999997,
+  "wall_seconds": 318.747464642016,
+  "videos": [
+    {
+      "window": {
+        "id": "recovery_clip_016_root_f0-1005",
+        "clip": "clip_016",
+        "player": 3,
+        "start": 0,
+        "stop": 1006,
+        "recovered_stage": "root"
+      },
+      "cases": [
+        "S0",
+        "S1"
+      ],
+      "first_frame": 0,
+      "last_frame": 1041,
+      "frames": 1042,
+      "fps": 29.97002997002997,
+      "source_media": {
+        "cam0": {
+          "sha256": "c935ebedc1c5533066d5f752642f182012eab6711348921625fed30ec58da7a1",
+          "time_base": "1/60000",
+          "first_pts": 0,
+          "last_pts": 1042041
+        },
+        "cam1": {
+          "sha256": "18b68f24f47273e7fdad876b577650424a6e05927db7f92606ed391f96a8f12b",
+          "time_base": "1/60000",
+          "first_pts": 0,
+          "last_pts": 1042041
+        },
+        "cam2": {
+          "sha256": "6535b63b59e396f804fa8606c97fd8c4330dd176ecb5642191ca073ce71159cb",
+          "time_base": "1/60000",
+          "first_pts": 0,
+          "last_pts": 1042041
+        },
+        "cam3": {
+          "sha256": "eac1ff5e9240cd2c6b9c05a0e666722b30d2f72a0e0ecdd9745534110992eb09",
+          "time_base": "1/60000",
+          "first_pts": 0,
+          "last_pts": 1042041
+        }
+      },
+      "file": "recovery_clip_016_root_f0-1005.mp4",
+      "sha256": "063a61a0cd728da4ad5287aa0577958f8e89020fe67153f2e9ca1b605014a7c5",
+      "bytes": 3500963,
+      "motion_in_recovered_window": {
+        "S0": {
+          "root_valid_frames": 0,
+          "mesh_valid_frames": 0,
+          "adjacent_so3_angle_deg": {
+            "count": 0,
+            "median": null,
+            "p95": null,
+            "max": null
+          },
+          "root_speed_mps": {
+            "count": 0,
+            "median": null,
+            "p95": null,
+            "max": null
+          },
+          "angle_max_frame_after": null,
+          "speed_max_frame_after": null,
+          "frames_after_angle_at_least_45_deg": [],
+          "frames_after_root_speed_over_12_mps": []
+        },
+        "S1": {
+          "root_valid_frames": 1006,
+          "mesh_valid_frames": 986,
+          "adjacent_so3_angle_deg": {
+            "count": 1005,
+            "median": 1.084923000966286,
+            "p95": 6.587035962096004,
+            "max": 23.660337732289104
+          },
+          "root_speed_mps": {
+            "count": 1005,
+            "median": 1.1448471711112682,
+            "p95": 5.363475817900564,
+            "max": 5.94543827163477
+          },
+          "angle_max_frame_after": 758,
+          "speed_max_frame_after": 1005,
+          "frames_after_angle_at_least_45_deg": [],
+          "frames_after_root_speed_over_12_mps": []
+        }
+      }
+    },
+    {
+      "window": {
+        "id": "recovery_clip_016_mesh_f161-1005",
+        "clip": "clip_016",
+        "player": 3,
+        "start": 161,
+        "stop": 1006,
+        "recovered_stage": "mesh"
+      },
+      "cases": [
+        "S0",
+        "S1"
+      ],
+      "first_frame": 125,
+      "last_frame": 1041,
+      "frames": 917,
+      "fps": 29.97002997002997,
+      "source_media": {
+        "cam0": {
+          "sha256": "c935ebedc1c5533066d5f752642f182012eab6711348921625fed30ec58da7a1",
+          "time_base": "1/60000",
+          "first_pts": 125125,
+          "last_pts": 1042041
+        },
+        "cam1": {
+          "sha256": "18b68f24f47273e7fdad876b577650424a6e05927db7f92606ed391f96a8f12b",
+          "time_base": "1/60000",
+          "first_pts": 125125,
+          "last_pts": 1042041
+        },
+        "cam2": {
+          "sha256": "6535b63b59e396f804fa8606c97fd8c4330dd176ecb5642191ca073ce71159cb",
+          "time_base": "1/60000",
+          "first_pts": 125125,
+          "last_pts": 1042041
+        },
+        "cam3": {
+          "sha256": "eac1ff5e9240cd2c6b9c05a0e666722b30d2f72a0e0ecdd9745534110992eb09",
+          "time_base": "1/60000",
+          "first_pts": 125125,
+          "last_pts": 1042041
+        }
+      },
+      "file": "recovery_clip_016_mesh_f161-1005.mp4",
+      "sha256": "640d76e3cd083f22a3ecb3c608a4e1ab230a98ab4ac25026ccae0e8534ff38cd",
+      "bytes": 3001304,
+      "motion_in_recovered_window": {
+        "S0": {
+          "root_valid_frames": 0,
+          "mesh_valid_frames": 0,
+          "adjacent_so3_angle_deg": {
+            "count": 0,
+            "median": null,
+            "p95": null,
+            "max": null
+          },
+          "root_speed_mps": {
+            "count": 0,
+            "median": null,
+            "p95": null,
+            "max": null
+          },
+          "angle_max_frame_after": null,
+          "speed_max_frame_after": null,
+          "frames_after_angle_at_least_45_deg": [],
+          "frames_after_root_speed_over_12_mps": []
+        },
+        "S1": {
+          "root_valid_frames": 845,
+          "mesh_valid_frames": 845,
+          "adjacent_so3_angle_deg": {
+            "count": 844,
+            "median": 1.1047636508689758,
+            "p95": 3.933531201608389,
+            "max": 23.660337732289104
+          },
+          "root_speed_mps": {
+            "count": 844,
+            "median": 1.1752649107119546,
+            "p95": 5.447582407788566,
+            "max": 5.94543827163477
+          },
+          "angle_max_frame_after": 758,
+          "speed_max_frame_after": 1005,
+          "frames_after_angle_at_least_45_deg": [],
+          "frames_after_root_speed_over_12_mps": []
+        }
+      }
+    }
+  ]
+}

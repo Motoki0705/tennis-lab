@@ -321,7 +321,10 @@ class Monitor:
                 event = worker_followup.event_key(request)
                 if event in record["resumptions"]:
                     record.update(state="needs_parent", reason="event_already_consumed")
-                elif len(record["resumptions"]) >= worker_followup.RESUME_LIMIT:
+                elif (
+                    worker_followup.automatic_resume_count(record)
+                    >= worker_followup.RESUME_LIMIT
+                ):
                     record.update(state="needs_parent", reason="automatic_resume_limit")
                 else:
                     record["state"] = "resuming"
@@ -338,7 +341,6 @@ class Monitor:
         *,
         state: Literal["error", "needs_parent"] = "error",
         unclaimed_only: bool = False,
-        stopped_invocation: str | None = None,
     ) -> bool:
         with self.store.operation(self.key), self.store.locked():
             target = self.bound(self.store.parents)
@@ -347,11 +349,6 @@ class Monitor:
             _, record = target
             if unclaimed_only and record["monitor_started"]:
                 return False
-            if stopped_invocation is not None and (
-                stopped_invocation != record.get("monitor_invocation")
-                or worker_followup.live(record)
-            ):
-                return False
             record.update(state=state, reason=reason)
             notice = worker_followup.terminal_notice(
                 self.store.parents[self.key], record, self.child, self.worker
@@ -359,6 +356,19 @@ class Monitor:
             self.store.save()
         self.publish(record, notice)
         return True
+
+    def service_exit(self, invocation: str) -> None:
+        from .manual_workers import recover_followup
+
+        row = self.store.read_record(self.key) or {}
+        target = self.bound({self.key: row})
+        if target is None or target[1].get("monitor_invocation") != invocation:
+            return
+        # A service exit proves controller loss. Runner cleanup and the saved
+        # turn still determine which terminal transition can be committed.
+        recovered = recover_followup(self.store, self.key, row, self.child, self.worker)
+        if recovered is not None:
+            self.publish(recovered.followup, recovered.notice)
 
     def publish(self, record: dict[str, Any], notice: dict[str, Any] | None) -> None:
         worker_notifications.publish(
@@ -416,13 +426,13 @@ def resume_prompt(wait: dict[str, Any], result: dict[str, Any]) -> str:
     if wait["kind"] == "queue":
         action = (
             "全jobが終端した。成果物を検証し、指定された記録を更新する。"
-            "失敗・取消は原因と残件を確認する。再投入した場合は新しいjob IDを宣言する。"
+            "失敗・取消は実行結果と残件を確認する。再投入した場合は新しいjob IDを宣言する。"
         )
     elif wait["kind"] == "local":
         action = (
-            "全ローカルコマンドが終了した。各jobの exit_code・log・log_excerpt を確認し、"
-            "失敗や取消があれば原因を修正して再実行する。"
-            "問題がなければ commit・push・CI待ち、または後続jobの登録へ進む。"
+            "全ローカルコマンドが終了した。各jobの exit_code・log・log_excerpt を確認する。"
+            "失敗・取消時の再試行は、委任時に許可された条件の範囲で行う。"
+            "後続の条件を満たしたら commit・push・CI待ち、または後続jobの登録へ進む。"
         )
     elif result["status"] == "conflict":
         base = result.get("base_ref")
@@ -433,13 +443,14 @@ def resume_prompt(wait: dict[str, Any], result: dict[str, Any]) -> str:
         )
         action = (
             f"対象HEADのPR #{wait['pr']} にmerge conflictがあり、CIが起動していない。"
+            "委任の範囲内で対応できる場合は、"
             f"同じbranchとPRで{target}を取り込んでコンフリクトを解消し、"
             "検証してpushしたらPARENT_RESULTで新HEADを宣言する。"
         )
     elif result["status"] == "failure":
         action = (
-            f"対象HEADの{workflow} CIが失敗した。失敗job・step・ログ要点を参照し、"
-            "同じbranchとPRで修正する。修正をpushしたら新HEADを宣言する。"
+            f"対象HEADの{workflow} CIが失敗した。失敗job・step・ログ要点を参照する。"
+            "委任の範囲内で修正できる場合は同じbranchとPRで対応する。修正をpushしたら新HEADを宣言する。"
         )
     elif result["status"] == "success":
         action = (
@@ -450,8 +461,11 @@ def resume_prompt(wait: dict[str, Any], result: dict[str, Any]) -> str:
         raise ValueError(f"unknown CI observation status: {result.get('status')!r}")
     return (
         "## parent CLI が確認した待機結果\n\n"
+        "委任時に宣言された分岐・再試行上限・停止条件を優先する。"
+        "上限を超える再試行や宣言外の判断が必要なら、該当する操作を止め、"
+        "`needs_parent` で理由と必要な判断を返す。\n\n"
         + action
-        + "\n親の判断が必要なら、理由と必要な判断を返す。\n\n"
+        + "\n\n"
         + json.dumps(result, ensure_ascii=False, indent=2)
         + "\n"
     )
@@ -499,10 +513,7 @@ def main() -> int:
         args.chain,
     )
     if args.service_exit:
-        monitor.fail(
-            f"monitor_exited_before_terminal: {service_result}",
-            stopped_invocation=digest(invocation),
-        )
+        monitor.service_exit(digest(invocation))
         return 0
     if not monitor.claim():
         return 0

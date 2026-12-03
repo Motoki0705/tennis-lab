@@ -28,7 +28,13 @@ def _config(
     saved: dict[str, object], overrides: dict[str, object] | None = None
 ) -> TemporalPlacementConfig:
     clip = cast(PlacementClip, SimpleNamespace(settings={"placement": saved}))
-    return PlacementClip.config(clip, overrides)
+    config: TemporalPlacementConfig = PlacementClip.config(clip, overrides)
+    return config
+
+
+def test_replay_preserves_saved_solver_budget() -> None:
+    saved = asdict(TemporalPlacementConfig(max_nfev=200))
+    assert _config(saved).max_nfev == 200
 
 
 def test_replay_rejects_missing_saved_fields_even_with_an_override() -> None:

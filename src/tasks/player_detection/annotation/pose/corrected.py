@@ -38,6 +38,9 @@ from src.tasks.person_tracking.contracts import DetectionFeatures, ScoreOrigin
 from src.tasks.person_tracking.features import FeatureExtractor
 from src.tasks.person_tracking.sequence import DatasetTrackingConfig, track_sequence
 from src.tasks.person_tracking.strongsort_offline import AFLink
+from src.tasks.player_association.appearance.encoders import (
+    CLIP_REID_NORMALIZATION_VERSION,
+)
 from src.tasks.player_detection.annotation.review.adapter import PlayerReviewAdapter
 from src.tasks.player_detection.annotation.review.contracts import (
     PlayerLabels,
@@ -78,6 +81,7 @@ class TrackingReceipt(Document):
     profile: dict[str, Any]
     observations: int
     unassigned_rows: tuple[int, ...]
+    clip_reid_normalization: str | None = None  # Legacy reviews can pin unversioned tracking.
 
 
 class IdentityReview(Document):
@@ -295,11 +299,13 @@ def track_corrected(
         raise ValueError("Corrected bbox tracking must not run a pose model")
     for weight in (models.clip_reid, models.aflink):
         verify_reference(layout, weight)
+    profile = DatasetTrackingConfig().identity()
     identity = content_digest(
         [
             reference.model_dump(mode="json"),
             models.model_dump(mode="json"),
-            DatasetTrackingConfig().identity(),
+            profile,
+            CLIP_REID_NORMALIZATION_VERSION,
         ]
     )
     directory = layout.path(
@@ -309,7 +315,11 @@ def track_corrected(
     with artifact_lock(layout, "corrected-tracking-" + identity):
         if receipt_path.exists():
             result = annotation_reference(layout, receipt_path)
-            load_tracking(layout, result)
+            _, cached, _ = load_tracking(layout, result)
+            if cached.clip_reid_normalization != CLIP_REID_NORMALIZATION_VERSION:
+                raise ValueError(
+                    "CLIP-ReID normalization version differs; restore the tracking receipt for this versioned directory"
+                )
             return result
         features = []
         row = 0
@@ -355,9 +365,10 @@ def track_corrected(
             input=reference,
             models=models,
             tracks=annotation_reference(layout, directory / "tracks.npz"),
-            profile=DatasetTrackingConfig().identity(),
+            profile=profile,
             observations=row,
             unassigned_rows=missing,
+            clip_reid_normalization=CLIP_REID_NORMALIZATION_VERSION,
         )
         return write_document(layout, receipt_path, receipt)
 

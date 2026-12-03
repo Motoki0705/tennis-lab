@@ -5,13 +5,14 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-from collections.abc import Iterable, Iterator, MutableMapping
+from collections.abc import Iterable, Iterator, Mapping, MutableMapping
 from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import RLock
-from typing import Any, Literal, NoReturn, TextIO
+from typing import Any, Literal, NoReturn, TextIO, cast
 
 from lib.identity import session_identity as session_identity
 from lib.state_files import (
@@ -41,28 +42,84 @@ class _RegistryFiles:
     lock: TextIO | None = None
 
 
+OwnerMode = Literal["manual", "autonomous"]
+OWNERSHIP_FIELDS = ("session", "status", "generation")
+
+
+def assignment_timestamp() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def assignment_matches(row: Mapping[str, Any]) -> bool:
+    binding = row.get("assignment_binding")
+    return (
+        isinstance(binding, dict)
+        and type(binding.get("generation")) is int
+        and binding == {field: row.get(field) for field in OWNERSHIP_FIELDS}
+    )
+
+
+def confirmed_owner_mode(row: Mapping[str, Any]) -> OwnerMode | None:
+    mode = row.get("owner_mode")
+    return (
+        cast(OwnerMode, mode)
+        if mode in ("manual", "autonomous") and assignment_matches(row)
+        else None
+    )
+
+
+def confirm_owner_mode(row: dict[str, Any], mode: OwnerMode) -> bool:
+    """Record a checked role without inventing a time for legacy ownership."""
+    if confirmed_owner_mode(row) == mode:
+        return False
+    if not assignment_matches(row):
+        row.pop("assignment_updated_at", None)
+    row["owner_mode"] = mode
+    row["assignment_binding"] = {field: row[field] for field in OWNERSHIP_FIELDS}
+    return True
+
+
+def set_assignment_status(
+    row: dict[str, Any], status: str, *, mode: OwnerMode | None = None
+) -> None:
+    mode = mode or confirmed_owner_mode(row)
+    row.update(status=status, assignment_updated_at=assignment_timestamp())
+    row["assignment_binding"] = {field: row[field] for field in OWNERSHIP_FIELDS}
+    if mode is None:
+        row.pop("owner_mode", None)
+    else:
+        row["owner_mode"] = mode
+
+
 def start_fresh_assignment(
     previous: dict[str, Any],
     session: str,
     generation: int,
     *,
     origin: Literal["register", "dispatcher"],
+    owner_mode: OwnerMode,
 ) -> dict[str, Any]:
     """Start a new owner generation while retaining prior work and ended jobs."""
+    from .notification_owners import FIELD
+
     row = {
         **previous,
         "session": session,
-        "status": "active",
         "generation": generation,
         "assignment_origin": origin,
         "tasks": previous.get("tasks", {}),
         "reviews": previous.get("reviews", []),
     }
+    set_assignment_status(row, "active", mode=owner_mode)
     for field in (
         "owner_runtime",
+        "display_summary",
+        "display_summary_projection",
         "handoff_generation",
         "handoff_note_sha256",
         "handoff_recovery",
+        "handoff_display_predecessor",
+        FIELD,
     ):
         row.pop(field, None)
     dispatch = row.pop("dispatch", None)
@@ -179,11 +236,17 @@ class _Rows(MutableMapping[str, dict[str, Any]]):
     def __len__(self) -> int:
         return sum(1 for _ in self)
 
-    def local_owners(self) -> dict[str, dict[str, Any] | None]:
+    def local_owners(
+        self, *, include_mode: bool = False
+    ) -> dict[str, dict[str, Any] | None]:
+        metadata = ("owner_mode", "assignment_binding") if include_mode else ()
         return {
             key: None
             if row is None
-            else {field: row[field] for field in ("session", "status", "generation")}
+            else {
+                **{field: row[field] for field in OWNERSHIP_FIELDS},
+                **{field: row[field] for field in metadata if field in row},
+            }
             for key, row in self.local.items()
         }
 
@@ -193,7 +256,7 @@ class _Rows(MutableMapping[str, dict[str, Any]]):
             self.metadata = self.native.request(
                 "accept",
                 local={key: self.local[key] for key in changed if key in self.local},
-                owners=self.local_owners(),
+                owners=self.local_owners(include_mode=True),
             )
             for key in changed:
                 self.local.pop(key, None)
@@ -513,10 +576,10 @@ class Store:
             except RegistryConflict as exc:
                 self.conflict(str(exc))
             except (ValueError, OSError, KeyError, TypeError) as exc:
-                if (
-                    isinstance(exc, RegistryStateError)
-                    and exc.reason == "registry_expiry_journal"
-                ):
+                if isinstance(exc, RegistryStateError) and exc.reason in {
+                    "registry_expiry_journal",
+                    "registry_ownership_journal",
+                }:
                     raise
                 raise RegistryConflict(
                     "parent registry could not be revalidated"

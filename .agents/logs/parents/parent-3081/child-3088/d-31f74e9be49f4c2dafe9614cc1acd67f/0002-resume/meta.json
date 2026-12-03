@@ -1,0 +1,80 @@
+{
+  "artifacts": {
+    "commits": [
+      "2e8951859b736e529144fbfa4f603d31390b7e9c",
+      "951291b0f712b970344be665a5deeae8d8a22245"
+    ],
+    "prs": [
+      3100
+    ]
+  },
+  "captured_at": "2026-12-01T08:17:40.537951+00:00",
+  "decision": {
+    "action": "approve",
+    "source_sequence": 1
+  },
+  "delegation_key": "d-31f74e9be49f4c2dafe9614cc1acd67f",
+  "files": {
+    "final.md": "02e6eb8c3da1c7c23a0b16b597f4129b3ffb034b90062a0f5cddf6ab5ad1d9a3",
+    "instruction.md": "975f429bbaa3f32d9c40bac336fb54b8b04830b545975971967b89adc16bb4b5"
+  },
+  "finished_at": "2026-12-01T08:42:11.376088+00:00",
+  "instruction": {
+    "additional_instructions": [
+      "親の回答（承認）に従って、配置規約のPR・Drive上の配置・照合を進める。回答本文は自動で添付される。\n"
+    ],
+    "kind": "answer"
+  },
+  "issue": 3088,
+  "parent": 3081,
+  "repo": "Motoki0705/tennis-lab",
+  "runtime": {
+    "result": "completed",
+    "turn_end_reason": "completed"
+  },
+  "sanitization": {
+    "additional": 0,
+    "final": 0,
+    "instruction": 1,
+    "local_paths": {
+      "posix": 1
+    },
+    "version": 2
+  },
+  "schema_version": 1,
+  "sources": {
+    "issue": {
+      "body_sha256": "405e1744ac3336e78bc0ce86b86adf967081043591cc29c26b3b149893b4b612",
+      "url": "https://github.com/Motoki0705/tennis-lab/issues/3088"
+    },
+    "standard_instruction": {
+      "blob": "fef21ee7be1b388a79e142715797b2cbb9235a66",
+      "commit": "29b41c0250a29a353a9a3e7775ade74629934c4c",
+      "path": ".agents/ops/parent/worker_prompt.md"
+    }
+  },
+  "started_at": "2026-12-01T08:17:40.709144+00:00",
+  "turn": {
+    "kind": "resume",
+    "phase": "implementing",
+    "previous_sequence": 1,
+    "sequence": 2
+  },
+  "worker": {
+    "agent": "codex",
+    "effective": {
+      "effort": {
+        "status": "observed",
+        "value": "max"
+      },
+      "model": {
+        "status": "observed",
+        "value": "gpt-6.2-sol"
+      }
+    },
+    "selected": {
+      "effort": "max",
+      "model": "gpt-6.2-sol"
+    }
+  }
+}

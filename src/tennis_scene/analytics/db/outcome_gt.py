@@ -93,7 +93,7 @@ class _StoredClip:
 def _release_lineage(
     benchmark: Path, manifest_sha256: str, annotation_manifest_sha256: str
 ) -> str:
-    """Accept the GT's annotation pin when it is this release or its declared base."""
+    """Resolve the GT's annotation pin against the pinned release manifest."""
     raw = (benchmark / "manifest.json").read_bytes()
     if sha256(raw).hexdigest() != manifest_sha256:
         raise ValueError("Release manifest SHA-256 differs from --manifest-sha256")
@@ -101,11 +101,16 @@ def _release_lineage(
         return "same_release"
     manifest = json_object(raw, "release manifest")
     base = manifest.get("base")
-    if (
-        isinstance(base, dict)
-        and base.get("manifest_sha256") == annotation_manifest_sha256
-    ):
-        return "base_release"
+    if isinstance(base, dict):
+        if base.get("manifest_sha256") == annotation_manifest_sha256:
+            return "base_release"
+        if (
+            manifest.get("benchmark_id") == "meiji_4cam/multiview-v6"
+            and manifest.get("pilot") is False
+            and manifest.get("scene_schema_version") == 5
+            and base.get("v4_manifest_sha256") == annotation_manifest_sha256
+        ):
+            return "base_release"
     raise ValueError(
         "Outcome GT annotation pin is neither the ingested release nor its base"
     )

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from omegaconf import OmegaConf
 
 from src.tasks.slcs.data.annotation import load_slcs_annotation
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
@@ -37,11 +38,13 @@ from src.tennis_scene.visualization.pose_comparison import __main__ as compare_c
 from src.tennis_scene.visualization.pose_comparison.inputs import ClipPlan, _read_scene
 from src.tennis_scene.visualization.review.store import StoreReader
 from src.utils.checksum import dual_sha256
+from src.utils.configuration import MissingConfigurationKeyError
 from src.utils.io import json_value
 from tests.support.tennis_scene.video_dataset import add_clip
 from tests.unit.tennis_scene.conftest import v2_scene as v2_scene
 
 CLIP_ID = "video_000/clip_000"
+SAVED_BATCH = Path(__file__).with_name("fixtures") / "multiview_saved_batch.yaml"
 
 
 def publish(
@@ -405,6 +408,15 @@ def test_restore_uses_pending_receipt_before_the_first_pointer_change(
     assert scene_pointers.read_pending_scene_update(old.root) is None
 
 
+def test_saved_batch_requires_the_recorded_solver_budget(tmp_path: Path) -> None:
+    stored = OmegaConf.load(SAVED_BATCH)
+    stored.paths.project_root = str(tmp_path)
+    del stored.player_reconstruction.placement.max_nfev
+
+    with pytest.raises(MissingConfigurationKeyError, match=r"\bplacement\.max_nfev\b"):
+        MultiviewSceneConfig.from_batch_yaml(OmegaConf.to_yaml(stored))
+
+
 @pytest.mark.parametrize("phase", ["prepare", "run"])
 def test_saved_batch_without_events_reaches_multiview_inputs(
     tmp_path: Path,
@@ -414,8 +426,7 @@ def test_saved_batch_without_events_reaches_multiview_inputs(
 ) -> None:
     dataset, progress, source, _, _, _, _ = adopted_clip
     record = json.loads(progress.read_text())
-    fixture = Path(__file__).with_name("fixtures") / "multiview_saved_batch.yaml"
-    record["pipeline_config_yaml"] = fixture.read_text().replace(
+    record["pipeline_config_yaml"] = SAVED_BATCH.read_text(encoding="utf-8").replace(
         "TEST_PROJECT_ROOT", str(tmp_path)
     )
     cfg = MultiviewSceneConfig.from_batch_yaml(record["pipeline_config_yaml"])

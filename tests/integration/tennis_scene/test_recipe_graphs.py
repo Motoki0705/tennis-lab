@@ -48,6 +48,18 @@ from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
 FIXTURES = Path(__file__).with_name("fixtures")
 BASELINE = FIXTURES / "recipe_graphs_before_split.json"
 
+# Node settings that now include the version of CLIP-ReID normalization.
+CLIP_REID_SETTINGS_DIGESTS = {
+    # Appearance features.
+    "af191d5c6effbde1da480e6346d52c66c21085f40b4298533d2316cbd4aeea03": "82b9adb721b562e2239dd9f10847a675c845bb7297daf808b7b117b7bff35cdd",
+    # Tracking, with each of the two pose backends in the fixture.
+    "2913dfd1106ecff482b3b61ff9a8fb2fd9cf034131d8485a109912028d943e2c": "380e7294c5693f3d3ad2263d1b198b8ac5e0ad2dbf90594f2aa264b43946b3eb",
+    "5cc930dfe0f670962471521c5387f5c390e184adf01b8164f6040ab4ae34d2d0": "dcdadc97c8a6ba876b1edf51889144ffdc925caaf0bacbb2da2cb90ed1890b36",
+    # Player selection and cross-camera association.
+    "7f56b8bcb9201643e584da4c8ccfde70708901f9f72fd77b28fbee37fc0a8ac0": "f7ef409b7117d474f680d8433c48a4b4645be51fef2d7202b24d57b171787544",
+    "b94b834d4b986cbf0b42c8000f9c112ab10697628fb939ebb0616d23b89707fd": "47976f66f72b61c8c35f63a31eddfb8a328021153f6cc735cfd8cf25b24e7f7a",
+}
+
 
 def _source(root: Path, cameras: int) -> ClipSource:
     return ClipSource(
@@ -137,26 +149,51 @@ def _assert_baseline(case: str, actual: dict[str, Any]) -> None:
                 "settings:e61cc0dec2b312997e9dad1bb45cd00a2a5b1bbb7babae6f506a3e1803a5cc7c",
             )
         elif node.startswith("body_placement "):
-            # Placement identity adds the six orientation and solver comparison settings.
+            # Placement identity includes the orientation and solver settings.
+            # Recipes composed from pipeline.yaml use S1. The saved multiview batch uses S0.
             node = node.replace(
                 "settings:cc87d9549b16c60463b6c9303b3e2c6011868175c0e76d9b5d25b761825dec95",
-                "settings:268b576d9e28bba668244a1ecf5a954a8cc5bf029ee4a1f209fae4c4332df71e",
+                "settings:faa5beb9bafc5f926cd4e955915b6639dc5100bbbb10f1ac56070877ebafaa50",
             )
             node = node.replace(
                 "settings:98ed87ea3e00970163cbb4d6e2e43c965f0b03a28544510d08fb0633a3c302ec",
-                "settings:d21a6e5c2eae2544b6a9d5703fed1fc56dc289d54e2277b51fe22b4845d7acc7",
+                "settings:84c2cbbbbb7f98b5966e6d2e8b957c4867e161ae311111d22affab31471ead11",
             )
             node = node.replace(
                 "settings:c011b73514ad57051aff7d42bb2601aff6232de199bb7cf4a7697866234f89db",
-                "settings:3fd56fb015095c7456aa9f7b4391ebc889873e8374f47d8c12186a2d9bb3bcf9",
+                "settings:cfd62c0b8fca671ba362a581ed1d284381561e3fefc11438f914e07494df239c",
             )
             node = node.replace(
                 "settings:a5f3bd19d68473a14eb3efef832fb612f4bd515fb248258cf724f3e1dc44cd08",
                 "settings:2e6d12e60ae9a85157aa3df9936f9cad7c62a93c74ccddbd9d038ab84eb3fc0c",
             )
+        elif node.startswith(
+            (
+                "person_appearance_features/",
+                "person_tracking/",
+                "player_selection/",
+                "player_association ",
+            )
+        ):
+            for old_digest, new_digest in CLIP_REID_SETTINGS_DIGESTS.items():
+                node = node.replace(f"settings:{old_digest}", f"settings:{new_digest}")
         expected_nodes.append(node.replace("ball_points@4", "ball_points@5"))
+    # CLIP-ReID publication identities now include the normalization version.
+    expected_models = expected["publication_models"]
+    if expected_models is not None:
+        for stage in (
+            "person_appearance_features",
+            "player_selection",
+            "player_association",
+        ):
+            if expected_models.get(stage) == (
+                "1ddebf5af8d9846338f4b255f1a9e3a7f0344cc0faf27d4844b14632dfadd840"
+            ):
+                expected_models[stage] = (
+                    "ec83c217b6d9140a64ddbbc6e04ad0e6d657fe0ec4dd611626b763d4c0608859"
+                )
     assert actual["scene_node"] == expected["scene_node"]
-    assert actual["publication_models"] == expected["publication_models"]
+    assert actual["publication_models"] == expected_models
     assert actual["nodes"] == expected_nodes
 
 

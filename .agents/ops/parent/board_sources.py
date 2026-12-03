@@ -30,9 +30,13 @@ def _store(session: ParentSession) -> Store:
 
 
 def _human_post(
-    connection: sqlite3.Connection, target: tuple[str, int], source: str, quote: str
+    connection: sqlite3.Connection,
+    target: tuple[str, int],
+    assignment_id: int,
+    source: str,
+    quote: str,
 ) -> str | None:
-    from board.records import human_question, post_row
+    from board.records import human_question, post_row, question_subject
 
     post = post_row(connection, source.removeprefix("board:"))
     if post["sender_assignment_id"] is not None or post["sender_name"] != "human":
@@ -41,19 +45,35 @@ def _human_post(
         raise ValueError("board confirmation quote differs from the saved post")
     if (
         connection.execute(
-            "SELECT 1 FROM recipients WHERE post_id=? AND repo=? AND parent=?",
-            (post["id"], *target),
+            "SELECT 1 FROM recipients WHERE post_id=? AND assignment_id=?",
+            (post["id"], assignment_id),
         ).fetchone()
         is None
     ):
         raise ValueError("board confirmation was not addressed to this parent")
-    root = post["thread_id"]
+    if post["in_reply_to"] is None:
+        return None
+    root: str = post["thread_id"]
+    root_post = post_row(connection, root)
+    if root_post["kind"] != "question":
+        return None
+    if question_subject(connection, root_post) not in (None, target):
+        raise ValueError("board confirmation does not answer this parent's question")
     question = human_question(connection, root)
     if question is None:
         return None
-    if (question.repo, question.parent) != target or question.answer_id != post["id"]:
+    if question.assignment_id != assignment_id or question.answer_id != post["id"]:
         raise ValueError("board confirmation does not answer this parent's question")
     return root
+
+
+def _assignment_id(session: ParentSession, connection: sqlite3.Connection) -> int:
+    from board.membership import require_name
+
+    owner = session.owner()
+    return require_name(
+        connection, session.store.ownership_index(), owner["session"]
+    ).id
 
 
 def verify_confirmation(session: ParentSession, confirmation: str) -> bool:
@@ -67,7 +87,11 @@ def verify_confirmation(session: ParentSession, confirmation: str) -> bool:
         return False
     with _store(session).read() as connection:
         _human_post(
-            connection, (session.gh.repo.casefold(), session.parent), source, quote
+            connection,
+            (session.gh.repo.casefold(), session.parent),
+            _assignment_id(session, connection),
+            source,
+            quote,
         )
     return True
 
@@ -91,12 +115,14 @@ def verify_notification(session: ParentSession, spec: dict[str, Any]) -> None:
 
     target = (session.gh.repo.casefold(), session.parent)
     with _store(session).read() as connection:
+        assignment_id = _assignment_id(session, connection)
         answered_by_human = set()
         for post_id in questions:
             question = human_question(connection, post_id)
             if (
                 question is None
-                or (question.repo, question.parent) != target
+                or question.assignment_id != assignment_id
+                or question.subject not in (None, target)
                 or question.answer_id is None
             ):
                 raise ValueError(
@@ -110,7 +136,7 @@ def verify_notification(session: ParentSession, spec: dict[str, Any]) -> None:
             for answer in answers
             if (
                 root := _human_post(
-                    connection, target, answer["source"], answer["quote"]
+                    connection, target, assignment_id, answer["source"], answer["quote"]
                 )
             )
             is not None

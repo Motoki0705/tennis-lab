@@ -1,0 +1,704 @@
+{
+ "standard": {
+  "source_sha256": "37c25afda886fefbaf8b0ab1eee23fdffcf741911cf73d37a9c20ed30610dcab",
+  "all_samples": 11620,
+  "groups": {
+   "player_triangulation": {
+    "samples": 2646,
+    "classes": {
+     "python_library": 753,
+     "numeric": 1628,
+     "other": 132,
+     "python_project": 133
+    },
+    "top_leaf_symbols": [
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:dispatcher_vectorcall",
+      87
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:ufunc_generic_fastcall",
+      87
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:PyArray_NewFromDescr_int",
+      69
+     ],
+     [
+      "triangulation.py:triangulate_points",
+      45
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:NpyIter_AdvancedNew",
+      39
+     ],
+     [
+      "_numdiff.py:approx_derivative",
+      37
+     ]
+    ]
+   },
+   "person_tracking": {
+    "samples": 412,
+    "classes": {
+     "python_project": 34,
+     "numeric": 230,
+     "other": 43,
+     "python_library": 99,
+     "io": 6
+    },
+    "top_leaf_symbols": [
+     [
+      "memmap.py:memmap.__array_finalize__",
+      31
+     ],
+     [
+      "memmap.py:memmap.__getitem__",
+      22
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:ufunc_generic_fastcall",
+      14
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:PyArray_NewFromDescr_int",
+      11
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:dispatcher_vectorcall",
+      11
+     ],
+     [
+      "_linalg.py:norm",
+      9
+     ]
+    ]
+   },
+   "player_selection": {
+    "samples": 996,
+    "classes": {
+     "numeric": 18,
+     "python_library": 7,
+     "io": 968,
+     "python_project": 1,
+     "other": 2
+    },
+    "top_leaf_symbols": [
+     [
+      "checksum.py:dual_sha256",
+      933
+     ],
+     [
+      "libc.so.6:read",
+      31
+     ],
+     [
+      "checksum.py:dual_sha256.<locals>.<lambda>",
+      3
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:LONG_copyswap",
+      1
+     ],
+     [
+      "numerictypes.py:issubdtype",
+      1
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:prepare_index",
+      1
+     ]
+    ]
+   },
+   "body_placement": {
+    "samples": 618,
+    "classes": {
+     "other": 33,
+     "numeric": 403,
+     "io": 143,
+     "python_library": 36,
+     "python_project": 3
+    },
+    "top_leaf_symbols": [
+     [
+      "zipfile.py:ZipExtFile._read1",
+      60
+     ],
+     [
+      "checksum.py:dual_sha256",
+      60
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:npyiter_goto_iterindex",
+      35
+     ],
+     [
+      "libtorch_cpu.so:mkl_blas_def_sgemm_kernel_0_zen",
+      31
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:npyiter_copy_to_buffers",
+      23
+     ],
+     [
+      "libtorch_cpu.so:c10::function_ref<void",
+      23
+     ]
+    ]
+   },
+   "court_input": {
+    "samples": 451,
+    "classes": {
+     "python_project": 231,
+     "numeric": 1,
+     "python_library": 41,
+     "io": 168,
+     "other": 10
+    },
+    "top_leaf_symbols": [
+     [
+      "python3.11:gc_collect_main",
+      105
+     ],
+     [
+      "io.py:json_value",
+      89
+     ],
+     [
+      "encoder.py:JSONEncoder.iterencode",
+      77
+     ],
+     [
+      "decoder.py:JSONDecoder.raw_decode",
+      38
+     ],
+     [
+      "dataclasses.py:is_dataclass",
+      37
+     ],
+     [
+      "<frozen abc>:ABCMeta.__instancecheck__",
+      24
+     ]
+    ]
+   },
+   "scene_export": {
+    "samples": 246,
+    "classes": {
+     "io": 242,
+     "other": 4
+    },
+    "top_leaf_symbols": [
+     [
+      "zipfile.py:_ZipWriteFile.write",
+      203
+     ],
+     [
+      "checksum.py:dual_sha256",
+      13
+     ],
+     [
+      "libc.so.6:0x77dd95fa1868",
+      9
+     ],
+     [
+      "libc.so.6:write",
+      6
+     ],
+     [
+      "libc.so.6:brk",
+      4
+     ],
+     [
+      "libc.so.6:0x77dd95fa191b",
+      3
+     ]
+    ]
+   },
+   "store_publish": {
+    "samples": 123,
+    "classes": {
+     "other": 10,
+     "io": 107,
+     "python_project": 2,
+     "python_library": 4
+    },
+    "top_leaf_symbols": [
+     [
+      "checksum.py:dual_sha256",
+      79
+     ],
+     [
+      "libc.so.6:open64",
+      7
+     ],
+     [
+      "libc.so.6:write",
+      6
+     ],
+     [
+      "encoder.py:_make_iterencode.<locals>._iterencode_dict",
+      4
+     ],
+     [
+      "libc.so.6:__xstat64",
+      3
+     ],
+     [
+      "decoder.py:JSONDecoder.raw_decode",
+      3
+     ]
+    ]
+   },
+   "store_load": {
+    "samples": 101,
+    "classes": {
+     "python_library": 5,
+     "io": 80,
+     "other": 13,
+     "numeric": 2,
+     "python_project": 1
+    },
+    "top_leaf_symbols": [
+     [
+      "checksum.py:dual_sha256",
+      64
+     ],
+     [
+      "libc.so.6:__lxstat64",
+      9
+     ],
+     [
+      "libc.so.6:__xstat64",
+      6
+     ],
+     [
+      "libc.so.6:mmap64",
+      2
+     ],
+     [
+      "pathlib.py:PurePath.__truediv__",
+      1
+     ],
+     [
+      "dataclasses.py:is_dataclass",
+      1
+     ]
+    ]
+   }
+  },
+  "triangulation_inclusive_samples": {
+   "least_squares": 1638,
+   "approx_derivative": 520,
+   "_reprojection_residual": 240,
+   "solve_homogeneous_dlt": 253
+  }
+ },
+ "multiview": {
+  "source_sha256": "1f88f50ce9afffb4a11f7f9f9522a7eb438cf16dc87a47c9f094efaef63732e3",
+  "all_samples": 2942,
+  "groups": {
+   "multiview_pose": {
+    "samples": 769,
+    "classes": {
+     "numeric": 565,
+     "python_library": 44,
+     "other": 126,
+     "python_project": 34
+    },
+    "top_leaf_symbols": [
+     [
+      "_core.cpython-311-x86_64-linux-gnu.so:HighsMipSolverData::feasibilityJump",
+      79
+     ],
+     [
+      "_core.cpython-311-x86_64-linux-gnu.so:external_feasibilityjump::JumpMove::updateValue",
+      25
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:reduce_loop",
+      16
+     ],
+     [
+      "libscipy_openblas64_-fdde5778.so:dgemm_kernel_SKYLAKEX",
+      15
+     ],
+     [
+      "libc.so.6:malloc",
+      14
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:PyArray_TransferNDimToStrided",
+      13
+     ]
+    ]
+   },
+   "multiview_tracking": {
+    "samples": 96,
+    "classes": {
+     "numeric": 42,
+     "python_library": 4,
+     "other": 34,
+     "io": 11,
+     "python_project": 5
+    },
+    "top_leaf_symbols": [
+     [
+      "libc.so.6:0x7a91b19a16ca",
+      15
+     ],
+     [
+      "libc.so.6:0x7a91b19a16ce",
+      13
+     ],
+     [
+      "libc.so.6:read",
+      6
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:DOUBLE_square_SSE41",
+      5
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:reduce_loop",
+      5
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:LONG_add_AVX2",
+      4
+     ]
+    ]
+   },
+   "multiview_prepare": {
+    "samples": 14,
+    "classes": {
+     "io": 8,
+     "python_project": 2,
+     "other": 1,
+     "python_library": 3
+    },
+    "top_leaf_symbols": [
+     [
+      "checksum.py:dual_sha256",
+      3
+     ],
+     [
+      "pathlib.py:_PosixFlavour.splitroot",
+      2
+     ],
+     [
+      "encoder.py:JSONEncoder.iterencode.<locals>.floatstr",
+      1
+     ],
+     [
+      "encoder.py:JSONEncoder.iterencode",
+      1
+     ],
+     [
+      "codec.py:encode_value.<locals>.<dictcomp>",
+      1
+     ],
+     [
+      "libc.so.6:mkdir",
+      1
+     ]
+    ]
+   },
+   "multiview_placement": {
+    "samples": 871,
+    "classes": {
+     "numeric": 576,
+     "io": 171,
+     "other": 87,
+     "python_library": 31,
+     "python_project": 6
+    },
+    "top_leaf_symbols": [
+     [
+      "zipfile.py:ZipExtFile._read1",
+      81
+     ],
+     [
+      "checksum.py:dual_sha256",
+      71
+     ],
+     [
+      "libtorch_cpu.so:mkl_blas_def_sgemm_kernel_0_zen",
+      58
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:npyiter_goto_iterindex",
+      53
+     ],
+     [
+      "libtorch_cpu.so:c10::function_ref<void",
+      28
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:double_sum_of_products_contig_contig_outstride0_two",
+      25
+     ]
+    ]
+   }
+  }
+ },
+ "host": {
+  "source_sha256": "03aae80bf5956d8d8c8b148a553129d4f1131da8d851da573276f21d1e52ea9e",
+  "all_samples": 8426,
+  "groups": {
+   "dino_resize_normalize": {
+    "samples": 624,
+    "classes": {
+     "numeric": 612,
+     "python_library": 8,
+     "other": 3,
+     "python_project": 1
+    },
+    "top_leaf_symbols": [
+     [
+      "libtorch_cpu.so:c10::function_ref<void",
+      282
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:_aligned_strided_to_contig_size1",
+      199
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:raw_array_assign_array",
+      78
+     ],
+     [
+      "libgomp.so.1:0x7b7a19c1e02a",
+      15
+     ],
+     [
+      "libgomp.so.1:0x7b7a19c1deee",
+      3
+     ],
+     [
+      "libtorch_cpu.so:at::native::(anonymous namespace)::HelperInterpBase::_compute_index_ranges_weights<float, float",
+      2
+     ]
+    ]
+   },
+   "person_crop": {
+    "samples": 1145,
+    "classes": {
+     "io": 2,
+     "numeric": 724,
+     "python_project": 40,
+     "other": 347,
+     "python_library": 32
+    },
+    "top_leaf_symbols": [
+     [
+      "libtorch_cpu.so:c10::function_ref<void",
+      303
+     ],
+     [
+      "libc.so.6:0x7b7a22498e31",
+      105
+     ],
+     [
+      "libgomp.so.1:0x7b7a19c1e02a",
+      75
+     ],
+     [
+      "libc.so.6:pthread_cond_broadcast",
+      39
+     ],
+     [
+      "libc.so.6:sched_yield",
+      37
+     ],
+     [
+      "libc.so.6:pthread_cond_signal",
+      32
+     ]
+    ]
+   },
+   "appearance_crop": {
+    "samples": 60,
+    "classes": {
+     "numeric": 42,
+     "python_project": 6,
+     "python_library": 4,
+     "other": 8
+    },
+    "top_leaf_symbols": [
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:_aligned_cast_ubyte_to_float",
+      12
+     ],
+     [
+      "cv2.abi3.so:0x7b7962678517",
+      6
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:FLOAT_divide_AVX2",
+      4
+     ],
+     [
+      "[vdso]:0x7b7a22797b5b",
+      3
+     ],
+     [
+      "inference_recording.py:span",
+      3
+     ],
+     [
+      "cv2.abi3.so:0x7b7962677a60",
+      2
+     ]
+    ]
+   },
+   "heatmap_decode": {
+    "samples": 309,
+    "classes": {
+     "numeric": 238,
+     "other": 43,
+     "python_project": 11,
+     "python_library": 17
+    },
+    "top_leaf_symbols": [
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:simd_log_FLOAT",
+      20
+     ],
+     [
+      "cv2.abi3.so:0x7b79628ccb2e",
+      13
+     ],
+     [
+      "cv2.abi3.so:0x7b79628ccb29",
+      11
+     ],
+     [
+      "cv2.abi3.so:0x7b79628ccb31",
+      10
+     ],
+     [
+      "kp2d_utils.py:post_dark_udp",
+      8
+     ],
+     [
+      "cv2.abi3.so:0x7b79628f788b",
+      8
+     ]
+    ]
+   },
+   "video_decode": {
+    "samples": 295,
+    "classes": {
+     "io": 6,
+     "numeric": 32,
+     "other": 243,
+     "python_library": 5,
+     "python_project": 9
+    },
+    "top_leaf_symbols": [
+     [
+      "libc.so.6:0x7b7a22498e31",
+      120
+     ],
+     [
+      "libc.so.6:pthread_cond_signal",
+      42
+     ],
+     [
+      "cv2.abi3.so:0x7b79642a44fa",
+      25
+     ],
+     [
+      "libc.so.6:0x7b7a225a1efa",
+      8
+     ],
+     [
+      "libc.so.6:read",
+      6
+     ],
+     [
+      "libc.so.6:0x7b7a22499097",
+      6
+     ]
+    ]
+   }
+  }
+ },
+ "publication": {
+  "source_sha256": "c0d45237c81c0961a721cb03b8a3184a9a0e97ee55e776e68a3a09debcc803a7",
+  "all_samples": 1178,
+  "groups": {
+   "dataset_marker": {
+    "samples": 74,
+    "classes": {
+     "io": 60,
+     "python_library": 1,
+     "other": 8,
+     "numeric": 5
+    },
+    "top_leaf_symbols": [
+     [
+      "checksum.py:dual_sha256",
+      27
+     ],
+     [
+      "zipfile.py:ZipExtFile._read1",
+      25
+     ],
+     [
+      "libc.so.6:0x7a0a355a19d2",
+      6
+     ],
+     [
+      "_multiarray_umath.cpython-311-x86_64-linux-gnu.so:string_comparison_loop<false,",
+      5
+     ],
+     [
+      "zipfile.py:ZipExtFile._update_crc",
+      3
+     ],
+     [
+      "libc.so.6:0x7a0a355a197f",
+      2
+     ]
+    ]
+   },
+   "progress": {
+    "samples": 372,
+    "classes": {
+     "python_library": 60,
+     "python_project": 168,
+     "io": 122,
+     "other": 22
+    },
+    "top_leaf_symbols": [
+     [
+      "io.py:json_value",
+      103
+     ],
+     [
+      "dataclasses.py:is_dataclass",
+      48
+     ],
+     [
+      "io.py:json_value.<locals>.<dictcomp>",
+      36
+     ],
+     [
+      "<frozen abc>:ABCMeta.__instancecheck__",
+      28
+     ],
+     [
+      "libc.so.6:rename",
+      25
+     ],
+     [
+      "encoder.py:_make_iterencode.<locals>._iterencode_dict",
+      20
+     ]
+    ]
+   }
+  }
+ }
+}

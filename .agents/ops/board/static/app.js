@@ -3,6 +3,7 @@
 const state = {
   cursor: null,
   posts: new Map(),
+  submittedPosts: new Map(),
   roster: [],
   human: null,
   questions: null,
@@ -40,6 +41,12 @@ const labels = {
   blocked: "確認待ち",
   unknown: "状態不明",
 };
+const historyReasons = {
+  responded: "応答済み",
+  recipient_retired: "宛先の担当終了",
+  sender_retired: "送信者の担当終了",
+  read_or_answered: "既読・応答済み",
+};
 const emojis = {
   "+1": ["👍", "いいね"],
   eyes: ["👀", "見ています"],
@@ -76,15 +83,10 @@ function elapsedTime(seconds) {
   if (hours) return `${hours}時間${minutes}分前`;
   return minutes ? `${minutes}分前` : `${seconds}秒前`;
 }
-const waiting = (post) =>
-  ["question", "request"].includes(post.kind) &&
-  post.recipients.some((row) => row.response_state === null);
-const problematic = (post) =>
-  post.recipients.some((row) =>
-    ["held", "delivery_failed"].includes(row.delivery_state),
-  );
-const sortedPosts = () =>
-  [...state.posts.values()].sort((a, b) => a.id.localeCompare(b.id));
+const needsAttention = (post, view) => post.attention[view] === "open";
+const comparePostIds = (a, b) => a.id.localeCompare(b.id);
+const conversationPosts = () =>
+  [...state.posts.values(), ...state.submittedPosts.values()];
 const nearBottom = (node) =>
   node.scrollHeight - node.scrollTop - node.clientHeight < 100;
 const scrollBottom = (node) => {
@@ -110,20 +112,35 @@ function avatar(name, presence, engine = null) {
 
 function party(person) {
   if (person.name === "human") return element("span", "human", "party");
-  if (!person.repo || !person.parent)
-    throw new Error("親のリポジトリまたはissue番号が不正です。");
+  if (person.name && person.repo === null && person.parent === null)
+    return element("span", person.name, "party");
   const node = element(
     "span",
     person.name ? `${person.name} · ` : "未割当 · ",
     "party",
   );
+  node.append(issueLink(person));
+  return node;
+}
+
+function issueLink(person) {
+  if (!person.repo || !person.parent)
+    throw new Error("親のリポジトリまたはissue番号が不正です。");
   const link = element("a", `#${person.parent}`);
   const [owner, repo] = person.repo.split("/");
   link.href = `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${encodeURIComponent(person.parent)}`;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  node.append(link);
-  return node;
+  return link;
+}
+
+function showQuestionSubject(meta, question) {
+  const target = question.question_subject;
+  if (!target || (target.repo === question.sender.repo && target.parent === question.sender.parent))
+    return;
+  const label = element("span", "対象 ", "party");
+  label.append(issueLink(target));
+  meta.append(label);
 }
 
 function mentionBody(post) {
@@ -183,7 +200,7 @@ function reactionControls(post) {
       `${emojis[reaction.code][1]} ${reaction.reactors.length}件${mine ? "（自分の反応を外す）" : "（反応する）"}`,
     );
     stamp.title = reaction.reactors
-      .map((p) => (p.name === "human" ? "human" : `${p.name} #${p.parent}`))
+      .map((p) => (p.parent ? `${p.name} #${p.parent}` : p.name))
       .join("、");
     stamp.disabled = state.reactionBusy.has(`${post.id}:${reaction.code}`);
     node.append(stamp);
@@ -255,7 +272,28 @@ function postActions(post) {
   return node;
 }
 
-function postCard(post, full = false) {
+function attentionDetails(post, view) {
+  const details = element("ul", "", "post-attention");
+  for (const recipient of post.recipients) {
+    const status = recipient.attention[view];
+    if (status === null) continue;
+    const reason = historyReasons[status];
+    const description = view === "issues"
+      ? [
+          labels[recipient.delivery_state],
+          recipient.delivery_message,
+          `試行 ${recipient.attempts}回`,
+          reason,
+        ].filter(Boolean).join(" · ")
+      : reason ?? "未応答";
+    const row = element("li");
+    row.append(party(recipient), document.createTextNode(` · ${description}`));
+    details.append(row);
+  }
+  return details;
+}
+
+function postCard(post, full = false, attentionView = null) {
   const node = element(
     "article",
     "",
@@ -270,9 +308,13 @@ function postCard(post, full = false) {
   time.dateTime = post.created_at;
   time.title = formatTime(post.created_at);
   meta.append(party(post.sender), time);
+  showQuestionSubject(meta, post);
   content.append(meta);
   if (full && post.in_reply_to) {
-    const parent = state.threadPosts.find((p) => p.id === post.in_reply_to);
+    const parent =
+      state.threadPosts.find((p) => p.id === post.in_reply_to) ??
+      state.posts.get(post.in_reply_to) ??
+      state.submittedPosts.get(post.in_reply_to);
     content.append(
       button(
         `↳ ${parent ? parent.sender.name : "元の投稿"} への返信`,
@@ -304,11 +346,12 @@ function postCard(post, full = false) {
     }
   }
   content.append(bubble);
+  if (attentionView) content.append(attentionDetails(post, attentionView));
   const reactions = reactionControls(post);
   if (reactions.children.length) content.append(reactions);
-  const replies = sortedPosts().filter(
-    (p) => p.thread_id === post.thread_id && p.id !== post.thread_id,
-  );
+  const replies = conversationPosts()
+    .filter((p) => p.thread_id === post.thread_id && p.id !== post.thread_id)
+    .sort(comparePostIds);
   if (!full && replies.length) {
     const open = button(
       `${replies.length}件の返信 · ${replies[replies.length - 1].sender.name}`,
@@ -322,10 +365,16 @@ function postCard(post, full = false) {
   return node;
 }
 
+function parentLabels(row) {
+  return (row.parents || (row.parent ? [row] : []))
+    .map((parent) => `#${parent.parent}${parent.identifier ? ` · ${parent.identifier}` : ""}`)
+    .join(" / ");
+}
+
 function renderRoster() {
   byId("roster-count").textContent = String(state.roster.length + 1);
   byId("roster-summary").textContent =
-    `Herdrの親 ${state.roster.length} · human 1`;
+    `担当セッション ${state.roster.length} · human 1`;
   const card = (row) => {
     const node = button(
       "",
@@ -334,7 +383,7 @@ function renderRoster() {
     );
     node.setAttribute("aria-pressed", String(state.name === row.name));
     node.disabled = !row.name;
-    node.title = `${row.identifier || "識別名なし"} · ${labels[row.state] || row.engine || "human"}\n最終投稿: ${formatTime(row.last_activity)}`;
+    node.title = `${labels[row.state] || row.engine || "human"}\n最終投稿: ${formatTime(row.last_activity)}`;
     node.append(avatar(row.name, row.state));
     const info = element("span", "", "roster-info");
     info.append(
@@ -343,7 +392,7 @@ function renderRoster() {
         "span",
         row.name === "human"
           ? "あなた · Webから参加"
-          : `#${row.parent} · ${row.identifier || "識別名なし"}`,
+          : parentLabels(row),
         "roster-sub",
       ),
     );
@@ -413,7 +462,11 @@ function replaceMessages(container, children) {
 }
 
 function renderQuestions() {
-  const rows = (state.questions || []).map((question) => {
+  const resolved = new Set(conversationPosts().map((post) => post.resolves));
+  const questions = (state.questions || []).filter(
+    (question) => !resolved.has(question.id),
+  );
+  const rows = questions.map((question) => {
     const row = element("article", "", "post");
     row.dataset.postId = question.id;
     row.tabIndex = -1;
@@ -422,7 +475,8 @@ function renderQuestions() {
     const age = element("time", elapsedTime(question.age_seconds), "post-time");
     age.dateTime = question.created_at;
     age.title = formatTime(question.created_at);
-    meta.append(party(question.sender), age);
+    meta.append(party({ repo: null, parent: null, ...question.sender }), age);
+    showQuestionSubject(meta, question);
     const open = button(question.subject, "thread-link", () =>
       selectThread(question.id),
     );
@@ -440,36 +494,21 @@ function renderQuestions() {
   replaceMessages(byId("feed"), rows);
 }
 
-function renderFeed() {
-  document
-    .querySelectorAll("[data-view]")
-    .forEach((node) =>
-      node.setAttribute(
-        "aria-pressed",
-        String(node.dataset.view === state.view),
-      ),
-    );
-  if (state.view === "questions") {
-    renderQuestions();
-    return;
-  }
-  const posts = sortedPosts();
-  const matching = posts.filter(matches);
+function renderBadges(matching = [...state.posts.values()].filter(matches)) {
   byId("timeline-count").textContent = String(
-    posts.filter((p) => !p.in_reply_to).length,
+    conversationPosts().filter((p) => !p.in_reply_to).length,
   );
-  byId("waiting-count").textContent = String(matching.filter(waiting).length);
-  byId("issues-count").textContent = String(
-    matching.filter(problematic).length,
-  );
-  const threads = new Set(matching.map((p) => p.thread_id));
-  const visible =
-    state.view === "timeline"
-      ? posts.filter((p) => !p.in_reply_to && threads.has(p.id))
-      : matching.filter(state.view === "waiting" ? waiting : problematic);
+  for (const view of ["waiting", "issues"]) {
+    byId(`${view}-count`).textContent = String(
+      matching.filter((post) => needsAttention(post, view)).length,
+    );
+  }
+}
+
+function postNodes(posts, attentionView = null) {
   const nodes = [];
   let previousDay = "";
-  for (const post of visible) {
+  for (const post of posts) {
     const day = new Date(post.created_at).toLocaleDateString("ja-JP", {
       year: "numeric",
       month: "long",
@@ -480,29 +519,59 @@ function renderFeed() {
       nodes.push(element("div", day, "day-separator"));
       previousDay = day;
     }
-    nodes.push(postCard(post));
+    nodes.push(postCard(post, false, attentionView));
   }
+  return nodes;
+}
+
+function renderFeed() {
+  document.querySelectorAll("[data-view]").forEach((node) =>
+    node.setAttribute("aria-pressed", String(node.dataset.view === state.view)),
+  );
+  const matching = [...state.posts.values()].filter(matches).sort(comparePostIds);
+  renderBadges(matching);
+  const view = state.view;
+  const history = byId("feed-history");
+  const tracksAttention = view === "waiting" || view === "issues";
+  if (!tracksAttention) history.hidden = true;
+  const feed = byId("feed");
+  feed.setAttribute(
+    "aria-label",
+    tracksAttention ? "対応が必要な投稿" : view === "questions" ? "人間への質問" : "会話のタイムライン",
+  );
+  if (view === "questions") {
+    renderQuestions();
+    return;
+  }
+  if (view === "execution") return;
+  if (tracksAttention) {
+    const nodes = postNodes(matching.filter((post) => needsAttention(post, view)), view);
+    if (!nodes.length)
+      nodes.push(element("p", "対応が必要な投稿はありません。", "empty"));
+    replaceMessages(feed, nodes);
+
+    const archived = matching.filter((post) => post.attention[view] === "history");
+    history.hidden = !archived.length;
+    byId("feed-history-summary").textContent = `履歴（${archived.length}件）`;
+    replaceMessages(byId("feed-history-posts"), postNodes(archived, view));
+    return;
+  }
+  const posts = conversationPosts().sort(comparePostIds);
+  const threads = new Set(posts.filter(matches).map((post) => post.thread_id));
+  const nodes = postNodes(posts.filter((post) => !post.in_reply_to && threads.has(post.id)));
   if (!nodes.length) {
     const empty = element("div", "", "empty");
     empty.append(
-      element(
-        "strong",
-        state.view === "timeline"
-          ? "ここから会話をはじめましょう"
-          : "該当する投稿はありません",
-      ),
-      document.createTextNode(
-        state.view === "timeline"
-          ? "@名前で宛先を選び、メッセージを送れます。"
-          : "絞り込みや検索条件を変えると、ほかの会話が表示されます。",
-      ),
+      element("strong", "ここから会話をはじめましょう"),
+      document.createTextNode("@名前で宛先を選び、メッセージを送れます。"),
     );
     nodes.push(empty);
   }
-  replaceMessages(byId("feed"), nodes);
+  replaceMessages(feed, nodes);
 }
 
 function setView(view) {
+  if (state.view !== view) byId("feed-history").open = false;
   state.view = view;
   const executing = view === "execution";
   const questions = view === "questions";
@@ -633,13 +702,23 @@ function selectThread(postId) {
   else location.hash = `post=${postId}`;
 }
 
-function updateReplyForm() {
-  const target = state.threadPosts.find((post) => post.id === state.selected);
+function visibleThreadPosts() {
+  const posts = new Map(state.threadPosts.map((post) => [post.id, post]));
+  // Keep posts that were submitted or received while the thread was loading.
+  for (const post of conversationPosts()) {
+    if (post.thread_id === state.threadId && !posts.has(post.id))
+      posts.set(post.id, post);
+  }
+  return [...posts.values()].sort(comparePostIds);
+}
+
+function updateReplyForm(posts = visibleThreadPosts()) {
+  const target = posts.find((post) => post.id === state.selected);
   const questionRecipient = target?.kind === "question"
     ? target.recipients.find((row) => row.name === "human")
     : null;
   const answered = Boolean(questionRecipient && (
-    questionRecipient.response_state || state.threadPosts.some((post) => post.resolves === target.id)
+    questionRecipient.response_state || posts.some((post) => post.resolves === target.id)
   ));
   if (questionRecipient) {
     byId("reply-target").textContent = answered ? "回答済み" : `${target.sender.name} の質問に回答`;
@@ -654,13 +733,14 @@ function updateReplyForm() {
 }
 
 function renderThread() {
+  const posts = visibleThreadPosts();
   const nodes = [];
-  state.threadPosts.forEach((post, index) => {
+  posts.forEach((post, index) => {
     if (index === 1)
       nodes.push(
         element(
           "div",
-          `${state.threadPosts.length - 1}件の返信`,
+          `${posts.length - 1}件の返信`,
           "thread-divider",
         ),
       );
@@ -668,8 +748,8 @@ function renderThread() {
   });
   replaceMessages(byId("thread"), nodes);
   byId("thread-count").textContent =
-    `${Math.max(0, state.threadPosts.length - 1)}件の返信`;
-  updateReplyForm();
+    `${Math.max(0, posts.length - 1)}件の返信`;
+  updateReplyForm(posts);
 }
 
 async function openThread(postId) {
@@ -720,21 +800,12 @@ async function openThread(postId) {
   }
 }
 
-function applyPost(post) {
-  state.posts.set(post.id, post);
-  if (post.resolves && state.questions) {
-    state.questions = state.questions.filter(
-      (question) => question.id !== post.resolves,
-    );
-  }
+function showSubmittedPost(post) {
+  // Only a new submission is displayed before polling. The cursor owns the
+  // feed's saved post state and decides which posts need attention.
+  if (!state.posts.has(post.id)) state.submittedPosts.set(post.id, post);
   renderFeed();
-  if (state.threadId === post.thread_id) {
-    const index = state.threadPosts.findIndex((p) => p.id === post.id);
-    if (index < 0) state.threadPosts.push(post);
-    else state.threadPosts[index] = post;
-    state.threadPosts.sort((a, b) => a.id.localeCompare(b.id));
-    renderThread();
-  }
+  if (state.threadId === post.thread_id) renderThread();
 }
 
 async function react(postId, code, remove) {
@@ -742,12 +813,12 @@ async function react(postId, code, remove) {
   if (state.reactionBusy.has(key)) return;
   state.reactionBusy.add(key);
   try {
-    const data = await writeJSON(
+    await writeJSON(
       `/api/posts/${postId}/reactions/${encodeURIComponent(code)}`,
       remove ? "DELETE" : "PUT",
     );
-    applyPost(data.post);
     state.actionError = null;
+    requestPoll();
   } catch (error) {
     state.actionError = error;
     showError(error);
@@ -759,7 +830,8 @@ async function react(postId, code, remove) {
 }
 async function markRead(postId) {
   try {
-    applyPost((await writeJSON(`/api/posts/${postId}/read`, "POST")).post);
+    await writeJSON(`/api/posts/${postId}/read`, "POST");
+    state.actionError = null;
     requestPoll();
   } catch (error) {
     state.actionError = error;
@@ -807,7 +879,7 @@ function setupComposer(prefix) {
     }
     composer.match = { index: before.length - match[1].length - 1 };
     const rows = [
-      { name: "all", identifier: "稼働中の親全員" },
+      { name: "all", identifier: "稼働中の担当セッション全員" },
       ...state.roster.filter((p) => p.name),
     ];
     composer.candidates = rows.filter((p) =>
@@ -827,7 +899,7 @@ function setupComposer(prefix) {
             "small",
             row.name === "all"
               ? row.identifier
-              : `#${row.parent} · ${row.identifier || "識別名なし"}`,
+              : parentLabels(row),
           ),
         );
         option.append(label);
@@ -916,7 +988,7 @@ function setupComposer(prefix) {
         "POST",
         payload,
       );
-      applyPost(data.post);
+      showSubmittedPost(data.post);
       composer.drafts.delete(reply ? target : channel);
       if (reply ? target === state.selected : channel === state.name) {
         input.value = "";
@@ -1017,7 +1089,10 @@ async function poll() {
     const data = await getJSON(`/api/changes?${query}`);
     const bottom = !state.cursor || nearBottom(byId("feed-scroll"));
     if (data.reset) state.posts.clear();
-    data.posts.forEach((post) => state.posts.set(post.id, post));
+    for (const post of data.posts) {
+      state.posts.set(post.id, post);
+      state.submittedPosts.delete(post.id);
+    }
     state.cursor = data.cursor;
     state.human = data.human;
     if (data.questions) state.questions = data.questions;
@@ -1025,12 +1100,14 @@ async function poll() {
     renderRoster();
     byId("roster-observed").textContent =
       `名簿更新 ${formatTime(data.roster_observed_at)}`;
-    if (state.view === "questions") {
-      renderQuestions();
-    } else if (data.reset || data.posts.length) {
+    if (state.view === "questions" || data.reset || data.posts.length) {
       renderFeed();
-      if (bottom) scrollBottom(byId("feed-scroll"));
-      else if (data.posts.length) byId("latest").hidden = false;
+      if (state.view !== "questions" && state.view !== "execution") {
+        if (bottom) scrollBottom(byId("feed-scroll"));
+        else if (data.posts.length) byId("latest").hidden = false;
+      }
+    } else {
+      renderBadges();
     }
     byId("connection").textContent = `接続中 · ${clockTime(new Date())} 更新`;
     if (refreshRoster) state.rosterError = null;

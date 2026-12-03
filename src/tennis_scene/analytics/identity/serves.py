@@ -5,12 +5,14 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from itertools import pairwise
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
+from src.utils.tennis_rules import STANDARD_SERVICE_ATTEMPTS
+from src.utils.tennis_service import AdjudicatedServiceCall, ServiceState
 
 if TYPE_CHECKING:
     from src.tennis_scene.analytics.ingest.supplement import ManualServe
@@ -35,7 +37,7 @@ class ServeEvent:
 @dataclass(frozen=True)
 class Observation:
     serve: ServeEvent
-    result: str = "unknown"
+    result: AdjudicatedServiceCall | Literal["unknown"] = "unknown"
     result_reason: str = "outcome_not_annotated"
     outcome: ServeEvent | None = None
     bounce: ServeEvent | None = None
@@ -49,11 +51,12 @@ class Observation:
         ]
 
 
-def _observe(
+def observe_serve(
     serve: ServeEvent,
     following: list[ServeEvent],
     coverage: NDArray[np.bool_],
 ) -> Observation:
+    """Link a serve to visually supported outcome evidence in its event window."""
     if serve.status != "certain":
         return Observation(serve, result_reason="serve_not_certain")
     bounces = []
@@ -74,7 +77,9 @@ def _observe(
                 serve, result_reason="outcome_gap_or_uncertain", outcome=event
             )
         if event.subtype in ("net_fault", "service_let") and not bounces:
-            result = "fault" if event.subtype == "net_fault" else "let"
+            result: Literal["fault", "let"] = (
+                "fault" if event.subtype == "net_fault" else "let"
+            )
             return Observation(serve, result, event.subtype, outcome=event)
         if (
             event.kind == "shot"
@@ -95,9 +100,12 @@ def _observe(
 
 @dataclass(frozen=True)
 class Transition:
-    kind: str
+    kind: Literal["fault", "let", "unknown"]
     continuous: bool = False
     interruptions: tuple[int, ...] = ()
+
+
+AttemptPosition = tuple[int, int | None]
 
 
 def _transition(
@@ -129,34 +137,61 @@ def _transition(
     ):
         return Transition("unknown")
     continuous = bool(coverage[old.outcome.frame : new.serve.frame + 1].all())
-    if old.result == "fault" or (old.result == "let" and continuous):
-        return Transition(old.result, continuous)
+    if old.result == "fault":
+        return Transition("fault", continuous)
+    if old.result == "let" and continuous:
+        return Transition("let", True)
     return Transition("unknown")
 
 
 def _numberings(
-    length: int,
     known_start: bool,
     transitions: list[Transition],
+    observations: list[Observation],
     reviews: list[ManualServe | None],
-) -> list[tuple[int, ...]]:
-    # A serve number can change at most once within one confirmed point.
-    options = {
-        "fault": {(1, 2)},
-        "let": {(1, 1), (2, 2)},
-        "unknown": {(1, 1), (1, 2), (2, 2)},
-    }
-    numberings = []
-    for switch in range(int(known_start), length + 1):
-        numbers = (1,) * switch + (2,) * (length - switch)
-        if all(
-            review is None or review.serve_number in (None, number)
-            for review, number in zip(reviews, numbers, strict=True)
-        ) and all(
-            states in options[transition.kind]
-            for states, transition in zip(pairwise(numbers), transitions, strict=True)
-        ):
-            numberings.append(numbers)
+) -> list[tuple[AttemptPosition, ...]]:
+    first = reviews[0]
+    first_replay = first.replay_index if first is not None else None
+    if known_start and first_replay not in (None, 0):
+        return []
+    start_numbers = (1,) if known_start else range(1, STANDARD_SERVICE_ATTEMPTS + 1)
+    numberings: list[tuple[AttemptPosition, ...]] = [
+        ((number, 0 if known_start else first_replay),)
+        for number in start_numbers
+        if first is None or first.serve_number in (None, number)
+    ]
+    for transition, old, review in zip(
+        transitions, observations[:-1], reviews[1:], strict=True
+    ):
+        calls: tuple[AdjudicatedServiceCall, ...] = (
+            ("let", "fault") if transition.kind == "unknown" else (transition.kind,)
+        )
+        following_numberings: list[tuple[AttemptPosition, ...]] = []
+        for positions in numberings:
+            number, replay = positions[-1]
+            service = ServiceState(number, replay if replay is not None else 0)
+            # A terminal call rules out a restart even if the linkage is uncertain.
+            if old.result != "unknown" and service.next_attempt(old.result) is None:
+                continue
+            for call in calls:
+                following = service.next_attempt(call)
+                if following is None or (
+                    review is not None
+                    and review.serve_number not in (None, following.number)
+                ):
+                    continue
+                next_replay = (
+                    following.replay_index
+                    if transition.continuous
+                    and (replay is not None or following.number != number)
+                    else None
+                )
+                if review is not None and review.replay_index is not None:
+                    if next_replay not in (None, review.replay_index):
+                        continue
+                    next_replay = review.replay_index
+                following_numberings.append((*positions, (following.number, next_replay)))
+        numberings = following_numberings
     return numberings
 
 
@@ -178,7 +213,7 @@ def derive_serve_attempts(
     if not serve_indexes:
         return []
     observations = [
-        _observe(events[first], events[first + 1 : stop], coverage)
+        observe_serve(events[first], events[first + 1 : stop], coverage)
         for first, stop in pairwise([*serve_indexes, len(events)])
     ]
     reviewed = [(reviews or {}).get(item.serve.id) for item in observations]
@@ -212,22 +247,22 @@ def derive_serve_attempts(
         len(observations),
     )
     possible = _numberings(
-        connected, known_start, transitions[: connected - 1], reviewed[:connected]
+        known_start,
+        transitions[: connected - 1],
+        sequence[:connected],
+        reviewed[:connected],
     )
-    numbers = (
-        [
-            states[0]
-            if len(set(states)) == 1 and observation.serve.status == "certain"
-            else None
-            for observation, states in zip(
-                observations[:connected], zip(*possible, strict=True), strict=True
-            )
-        ]
-        if possible
-        else [None] * connected
-    ) + [None] * (len(observations) - connected)
+    numbers: list[int | None] = [None] * len(observations)
+    replays: list[int | None] = [None] * len(observations)
+    for i, positions in enumerate(zip(*possible, strict=True)):
+        possible_numbers, possible_replays = zip(*positions, strict=True)
+        if len(set(possible_numbers)) == 1 and observations[i].serve.status == "certain":
+            numbers[i] = possible_numbers[0]
+        if len(set(possible_replays)) == 1:
+            replays[i] = possible_replays[0]
 
     conflict = None
+    last_number = numbers[-1]
     sides = {
         item.serve.court_side for item in observations if item.serve.status == "certain"
     } - {0, None}
@@ -235,11 +270,18 @@ def derive_serve_attempts(
         item.result == "in" for item in sequence[:-1]
     ):
         conflict = "serve_after_live_play"
-    elif not possible or len(sides) > 1:
+    elif not possible or len(sides) > 1 or any(
+        review is not None
+        and review.serve_number is not None
+        and item.result == "fault"
+        and ServiceState(review.serve_number).next_attempt("fault") is None
+        for item, review in zip(sequence[:-1], reviewed[:-1], strict=True)
+    ):
         conflict = "contradictory_serve_sequence"
     elif (
-        numbers[-1] == 2
+        last_number is not None
         and sequence[-1].result == "fault"
+        and ServiceState(last_number).next_attempt("fault") is None
         and (not receiver_won or terminal_cause not in ("unknown", "double_fault"))
     ) or (
         terminal_cause == "double_fault"
@@ -247,24 +289,12 @@ def derive_serve_attempts(
     ):
         conflict = "serve_conflicts_with_confirmed_point"
 
-    replay = 0 if known_start else None
     rows = []
-    for i, (item, number, review) in enumerate(
-        zip(observations, numbers, reviewed, strict=True)
+    for i, (item, number, replay, review) in enumerate(
+        zip(observations, numbers, replays, reviewed, strict=True)
     ):
-        interruptions: tuple[int, ...] = ()
-        if i:
-            transition = transitions[i - 1]
-            interruptions = transition.interruptions
-            if i >= connected:
-                replay = None
-            elif transition.kind == "fault" and transition.continuous:
-                replay = 0
-            elif transition.kind == "let" and replay is not None:
-                replay += 1
-            else:
-                replay = None
-        if review is not None and review.replay_index is not None:
+        interruptions = transitions[i - 1].interruptions if i else ()
+        if i >= connected and review is not None:
             replay = review.replay_index
         if conflict:
             item = replace(item, result="unknown", result_reason=conflict)

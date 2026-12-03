@@ -15,7 +15,9 @@ from tests.e2e.agents_ops.test_worktree_cleanup import BORN, LIFETIME, Lab
 from tests.e2e.agents_ops.test_worktree_cleanup import lab as lab
 
 
-def legacy_records(lab: Lab, count: int = 1) -> dict[str, Any]:
+def legacy_records(
+    lab: Lab, count: int = 1, *, observed: bool = False
+) -> dict[str, Any]:
     for index in range(count):
         lab.add("task-" + str(index))
     lab.run()
@@ -31,10 +33,11 @@ def legacy_records(lab: Lab, count: int = 1) -> dict[str, Any]:
         row["id"] = hashlib.sha256(
             f"{row['admin']}:{ident['device']}:{ident['inode']}:{ident['birth_time_ns']}:{ident['token']}".encode()
         ).hexdigest()
-        row["phase"] = "stopping" if index % 2 == 0 else "quarantined"
-        row["quarantine"] = str(Path(row["path"]).parent / (".expired-" + row["id"]))
-        if row["phase"] == "quarantined":
-            Path(row["path"]).rename(row["quarantine"])
+        if not observed:
+            row["phase"] = "stopping" if index % 2 == 0 else "quarantined"
+            row["quarantine"] = str(Path(row["path"]).parent / f".expired-{row['id']}")
+            if row["phase"] == "quarantined":
+                Path(row["path"]).rename(row["quarantine"])
         rows[row["id"]] = row
     data.update(schema_version=1, records=rows)
     (lab.state / "worktrees.json").write_text(json.dumps(data))
@@ -89,6 +92,63 @@ def test_six_legacy_intents_migrate_once_and_resume_across_device_changes(
         row["deleted"] for row in report["results"]
     )
     assert not list((lab.repo / ".claude/worktrees").glob(".expired-*"))
+
+
+def test_expiry_preserves_the_migrated_observed_record_id(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    legacy = legacy_records(lab, observed=True)
+    (key,) = legacy["records"]
+    path = Path(legacy["records"][key]["path"])
+    lab.run()
+    saved = lab.records()[key]
+    assert saved["phase"] == "observed"
+    assert saved["filesystem_migration"]["result"] == "migrated"
+    assert key != lab.inventory.registration_id(
+        Path(saved["admin"]), saved["admin_identity"]
+    )
+
+    observe = lab.module.Cleaner.observe
+
+    def advance_head_after_observation(
+        cleaner: Any, state: Any, now: int
+    ) -> list[dict[str, Any]]:
+        entries = list(observe(cleaner, state, now))
+        lab.git("commit", "--allow-empty", "-qm", "advance HEAD", cwd=path)
+        return entries
+
+    lab.now = BORN + LIFETIME
+    with monkeypatch.context() as patch:
+        patch.setattr(lab.module.Cleaner, "observe", advance_head_after_observation)
+        report = lab.run(cleanup=True)
+    assert report["results"][0]["deleted"] is True
+    quarantine = path.parent / f".expired-{key}"
+    assert not path.exists() and not quarantine.exists()
+    assert str(path) not in lab.git("worktree", "list", "--porcelain")
+    latest = json.loads((lab.state / "report-latest.json").read_text())
+
+    assert lab.run()["entries"] == []
+    assert lab.run(cleanup=True)["results"] == []
+
+    final = lab.records()[key]
+    assert final["phase"] == "deleted"
+    assert final["id"] == key and final["quarantine"] == str(quarantine)
+    assert final["admin_identity"] == saved["admin_identity"]
+    assert latest["entries"][0]["id"] == key
+    assert latest["filesystem_migrations"][0]["id"] == key
+    assert latest["filesystem_migrations"][0]["quarantine"] == str(quarantine)
+
+    head = lab.git("rev-parse", "task-0")
+    assert head != saved["head"]
+    assert final["head"] == report["results"][0]["head"] == head
+    journal = [
+        json.loads(line)
+        for line in (lab.state / "results.jsonl").read_text().splitlines()
+    ]
+    assert [(row["phase"], row["id"], row["head"]) for row in journal] == [
+        ("intent", key, head),
+        ("done", key, head),
+    ]
 
 
 @pytest.mark.parametrize(

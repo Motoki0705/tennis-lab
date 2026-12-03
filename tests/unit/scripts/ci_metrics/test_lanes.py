@@ -27,7 +27,11 @@ DEPENDENCY_CHANGES = {
         ".agents/skills/parent-session/SKILL.md",
         "tests/e2e/agents_ops/board_browser.cjs",
     ),
-    "agents-documentation": ("AGENTS.md", ".agents/memory/SUMMARY.md"),
+    "agents-documentation": (
+        "AGENTS.md",
+        ".agents/memory/SUMMARY.md",
+        ".github/agents/guided-implementer.agent.md",
+    ),
     "ball-learning": (
         "src/tasks/ball_detection/scripts/train.py",
         "src/tasks/ball_detection/configs/augmentation/mdd_posttraining.yaml",
@@ -42,11 +46,19 @@ DEPENDENCY_CHANGES = {
         ".pre-commit-config.yaml",
         "scripts/run_in_repo_venv.sh",
     ),
-    "github-labels": ("scripts/sync_github_labels.py", ".github/labels.yml"),
+    "github-labels": (
+        "scripts/sync_github_labels.py",
+        ".github/labels.yml",
+        ".github/labeler.yml",
+        ".github/issue-labeler.yml",
+        ".github/ISSUE_TEMPLATE/04_research_theme.md",
+        ".github/dependabot.yml",
+    ),
     "public-documentation": (
         "README.ja.md",
         "LICENSES.zh-CN.md",
         "docs/installation/README.md",
+        "docs/notes.md",
         "assets/branding/tennis-lab-header.png",
         "src/tennis_scene/installation_assets.py",
         "src/tennis_scene/__init__.py",
@@ -64,8 +76,8 @@ DEPENDENCY_CHANGES = {
     "dsh-runtime": ("tools/dsh/runner.py", "tools/dsh/package-lock.json"),
     "agent-skills": (
         ".agents/skills/codex-scheduled-followup/scripts/cli_heartbeat.py",
-        ".agents/skills/research-loop/scripts/lit_search.py",
-        ".github/ISSUE_TEMPLATE/05_research_cycle.md",
+        ".agents/skills/research-session/scripts/lit_search.py",
+        ".github/ISSUE_TEMPLATE/04_research_theme.md",
     ),
     "drive-cli": (".agents/skills/tennis-drive/scripts/drive.py",),
     "synthetic-publication": (
@@ -254,6 +266,7 @@ def test_registry_keeps_merge_queue_and_unregistered_tests_always_requested(
     [
         "src/tasks/ball_detection/models/mdd/detectors.py",
         "tests/e2e/development/test_architecture_boundaries.py",
+        "scripts/legacy_scene_adapter.py",
     ],
 )
 def test_main_only_architecture_sweep_is_deferred_for_ordinary_prs(

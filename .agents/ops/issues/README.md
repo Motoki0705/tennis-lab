@@ -30,10 +30,10 @@
 | 全体の構想・複数タスクの統括 | [親issue](../../../.github/ISSUE_TEMPLATE/06_parent.md) |
 | 親の合意範囲から分割した1タスク | [子issue](../../../.github/ISSUE_TEMPLATE/07_child.md) |
 | 親も子も持たない単独タスク | [バグ](../../../.github/ISSUE_TEMPLATE/01_bug.md)・[機能](../../../.github/ISSUE_TEMPLATE/02_feature.md)・[調査](../../../.github/ISSUE_TEMPLATE/03_research.md)。作業種別と `issue:standalone` を付ける |
-| 研究ループ | [研究テーマ](../../../.github/ISSUE_TEMPLATE/04_research_theme.md)は親、[研究サイクル](../../../.github/ISSUE_TEMPLATE/05_research_cycle.md)は子。共通項目に研究固有の項目を加える |
+| 研究セッション | [研究issue](../../../.github/ISSUE_TEMPLATE/04_research_theme.md)。親の共通項目と研究の固定条件を書き、`issue:parent` と `research` を付ける |
 
 単独タスクを分割するときは親へ、既存の親へ編入するときは子へ[明示的に移行](#単独から親子への明示移行)する。
-研究の指標・評価条件・合意・知見の置き場やclose判断は[research-loop](../../skills/research-loop/SKILL.md)に従う。
+研究の固定条件・仮説検証・記録・終了は [research-session](../../skills/research-session/SKILL.md) に従う。
 
 ## ラベル
 

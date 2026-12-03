@@ -17,7 +17,7 @@ import os
 import subprocess
 import sys
 
-from .service import bind, sync
+from .service import bind, display_error, sync
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -56,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
         TypeError,
         subprocess.SubprocessError,
     ) as exc:
-        print(f"herdr-label: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print(f"herdr-label: {display_error(exc)}", file=sys.stderr)
         return 2
 
 

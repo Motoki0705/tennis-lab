@@ -20,6 +20,95 @@ archive or overrides raise an error.
 positions. These are floating-point CPU replays of placements whose saved meshes
 were generated on CUDA.
 
+## Meiji multiview-v6 evaluation
+
+Use the published v6 directory, the pinned D0 evaluation manifest and the
+neutral SMPL assets. The default split is the 11 validation clips. Run from
+each relevant checkout with absolute paths to the shared inputs and outputs.
+
+```bash
+export CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2
+module=src.tennis_scene.evaluation.body_placement
+benchmark="$main_checkout/data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6"
+models="$main_checkout/ckpt/body_models"
+
+# Evaluation checkout and baseline implementation
+.venv/bin/python -m "$module" reference --benchmark "$benchmark" --output "$out/reference"
+.venv/bin/python -m "$module" replay --benchmark "$benchmark" --body-models "$models" --output "$out/baseline"
+
+# Candidate checkout
+.venv/bin/python -m "$module" replay --benchmark "$benchmark" --body-models "$models" --output "$out/candidate"
+
+# Evaluation checkout
+.venv/bin/python -m "$module" score --benchmark "$benchmark" --reference "$out/reference" \
+  --baseline "$out/baseline" --candidate "$out/candidate" --output "$out/report.json"
+```
+
+`replay` uses the checked-out placement and scene assembly with the released
+T2-backed observations, selected views and GVHMR parameters. It restores the
+released solver settings. For a validation candidate, pass explicit solver
+changes as a JSON object via `--placement-overrides`. Use a new directory for
+each bundle. Receipts record the source commit, solver overrides, input hashes
+and file checksums. The reference bundle records canonical SHA-256 hashes of
+`reference_heading_rad` and `heading_score_mask` in raw player and native frame order. Scoring
+checks the raw player ID, frame, time and frozen body segment keys. Turn
+windows also require the frozen identity and track continuity.
+Validation generation and scoring check the heading arrays and turn continuity
+against the [published validation hashes](validation_reference_sha256.json).
+
+`score` uses a clean baseline replay with the released solver settings and
+matching input hashes. It checks the replay against the checksum-pinned public
+SceneResult before scoring. The root, heading and mesh validity masks, root
+rejection codes and availability of physical heading must match exactly. The
+maximum root position difference is limited to 1 mm and the maximum circular
+difference in both scene yaw and physical heading to 0.25°. The validation
+maxima of 0.0772 mm for root position and 0.07360° for physical heading are
+within these tolerances. Comparing CPU replays through the same path keeps the
+paired differences exactly zero when the implementation is unchanged.
+
+The JSON report includes per-clip values, both replay commits, baseline mask
+and root position differences against the released SceneResult, and the
+candidate-minus-baseline differences and 95% intervals from 10,000 paired clip
+resamples (seed 2855). Mesh coverage pools player-frames and disappearance
+counts contiguous missing runs per player. Heading statistics use the common
+scoring cohort. The report gives frame-pooled heading quantiles and uses paired
+within-clip quantiles for decisions. Fixed-point P95 uses common inlier
+observations. Turn amplitude P10 pools common turn windows. At least one
+primary metric must improve with its interval clear of zero, and all primary
+and secondary metrics must stay within their noninferiority margins.
+
+### Final test preregistration
+
+Commit `knowledge/research/meiji-player-gap-heading/state.md` with a single
+`json` fenced block under `## 最終testの事前登録`. Give the full candidate
+commit and the effective solver overrides. Use `{}` for the released settings.
+Record the score command as Python arguments with absolute input and output paths.
+
+```json
+{
+  "experiment_id": "example-candidate",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "placement_overrides": {"temporal_weight": 0.05},
+  "decision_rule": "meiji_player_gap_heading_v1",
+  "evaluation_command": [
+    "-m", "src.tennis_scene.evaluation.body_placement", "score",
+    "--split", "test", "--benchmark", "/data/multiview-v6",
+    "--reference", "/work/final/reference", "--baseline", "/work/final/baseline",
+    "--candidate", "/work/final/candidate", "--output", "/work/final/report.json"
+  ]
+}
+```
+
+Each test invocation supplies `--split test`, `--preregistration-commit` with
+the full commit containing that `state.md`, and `--preregistration-path
+knowledge/research/meiji-player-gap-heading/state.md`. Append the two Git
+locators when invoking the recorded score command, once the state commit is
+known. The evaluator reads the file from that commit and records its SHA-256.
+Reference and replay write to the paths registered in `evaluation_command`.
+Candidate replay uses a clean checkout of the registered candidate commit and
+takes its overrides from the committed JSON. The baseline uses the released
+settings. Scoring checks all three receipts against the same registration.
+
 ## Player-frame trace v1
 
 Pass a `StageRecorder` as `trace_sink` and call `finish(placed)` to receive the

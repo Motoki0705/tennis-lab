@@ -21,7 +21,7 @@ from .delivery import Notifiers
 from .errors import BoardError, QuestionAlreadyAnswered
 from .execution_data import ExecutionReader
 from .safety import MAX_BODY_LENGTH, MAX_SUBJECT_LENGTH
-from .web_data import BoardReader, InvalidQuery, MissingPost
+from .web_data import BoardReader, InvalidQuery, MissingPost, web_post_view
 
 HANDOVER_POLL_SECONDS = 2.0
 STATIC = ops_root() / "board/static"
@@ -197,11 +197,22 @@ def create_app(
         return result
 
     def post(payload: PostInput) -> dict[str, Any]:
-        return messages.post(env, **payload.model_dump(), human=True, notifiers=routes)
+        return messages.post(
+            env,
+            **payload.model_dump(),
+            human=True,
+            notifiers=routes,
+            project_post=web_post_view,
+        )
 
     def reply(post_id: str, payload: ReplyInput) -> dict[str, Any]:
         return messages.reply(
-            env, post_id=post_id, **payload.model_dump(), human=True, notifiers=routes
+            env,
+            post_id=post_id,
+            **payload.model_dump(),
+            human=True,
+            notifiers=routes,
+            project_post=web_post_view,
         )
 
     def react(post_id: str, code: str, request: Request) -> dict[str, Any]:
@@ -211,10 +222,11 @@ def create_app(
             emoji=code,
             human=True,
             remove=request.method == "DELETE",
+            project_post=web_post_view,
         )
 
     def read(post_id: str) -> dict[str, Any]:
-        return messages.read(env, post_id, human=True)
+        return messages.read(env, post_id, human=True, project_post=web_post_view)
 
     app.add_api_route("/", index, methods=["GET"])
     app.add_api_route("/static/{name}", static, methods=["GET"])

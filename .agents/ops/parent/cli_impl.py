@@ -18,8 +18,9 @@ from decision_logs.capture import CURRENT
 from lib.agent_settings import implementation_models
 from lib.agy_session import AGY_LAUNCH_ENV, CONVERSATION_ENV, AgyExcluded
 from lib.identity import session_identity
+from lib.state_files import StateFileError
 from runtime import skill_notice
-from runtime.context import repo_root
+from runtime.context import RuntimeContextError, repo_root
 from runtime.context import response as runtime_response
 from worker_logs.sources import read_original
 
@@ -106,6 +107,7 @@ def parser() -> argparse.ArgumentParser:
         help="sidebar summary (<= 24 display columns); required unless already saved",
     )
     commands.add_parser("summary").add_argument("--text", required=True)
+    commands.add_parser("assignments")
     for command in (
         "status",
         "checking",
@@ -498,9 +500,17 @@ def parser() -> argparse.ArgumentParser:
 
 def _runtime_info(
     args: argparse.Namespace,
+    *,
+    public_session_output: bool,
 ) -> tuple[dict[str, Any], skill_notice.Observation | None]:
     """The response's runtime block, and the Skill state its delivery saves."""
     info = runtime_response()
+    if public_session_output:
+        return {
+            key: value
+            for key, value in info.items()
+            if key in {"mode", "generation", "source_sha"}
+        }, None
     observation = None
     if info["mode"] == "generation":
         try:
@@ -520,6 +530,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
     args = argv if isinstance(argv, argparse.Namespace) else parser().parse_args(argv)
     capture_token = None
     continuation = None
+    public_session_output = args.command in {"assignments", "summary"}
 
     unacknowledged: skill_notice.Observation | None = None
     worker_recipient: tuple[Store, str, str] | None = None
@@ -548,7 +559,9 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             unacknowledged = None
 
     try:
-        runtime_info, unacknowledged = _runtime_info(args)
+        runtime_info, unacknowledged = _runtime_info(
+            args, public_session_output=public_session_output
+        )
         if args.command == "run-worker":
             require_runner_environment()
         if args.command == "publish-worker-log":
@@ -649,6 +662,51 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 "start agy with .agents/ops/herdr_labels/agy-parent.sh to enable the board hook"
             )
         args.state_dir = (args.state_dir or state_directory()).absolute()
+        if args.command == "assignments":
+            from .assignments import list_assignments
+
+            if args.parent is not None:
+                raise ValueError("assignments uses the current session; omit --parent")
+            emit(
+                {
+                    "assignments": list_assignments(
+                        Store(args.state_dir), nonempty(identity, "parent identity")
+                    )
+                },
+                indent=2,
+            )
+            return 0
+        if args.command == "summary" and args.parent is None:
+            from herdr_labels.service import sync as sync_display
+
+            from .session_records import update_summary
+
+            with Store(args.state_dir).locked() as summary_store:
+                summary_identity = nonempty(identity, "parent identity")
+                summary = update_summary(
+                    summary_store,
+                    summary_identity,
+                    args.text,
+                    args.dispatcher_state_dir,
+                )
+            try:
+                display = sync_display(dict(os.environ))
+            except (
+                ValueError,
+                OSError,
+                KeyError,
+                TypeError,
+                subprocess.SubprocessError,
+            ):
+                display = {"status": "error", "reason": "display_sync_failed"}
+            emit(
+                {
+                    "display_summary": summary,
+                    "display_sync": display,
+                },
+                indent=2,
+            )
+            return int(display["status"] == "error")
         workers = {"start-worker", "continue-worker", "inspect-worker", "stop-worker"}
         store: Store
         if args.command in workers | {
@@ -708,14 +766,24 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 recipient = session_identity(os.environ)
         if recipient is not None and args.command != "wait-worker":
             worker_recipient = (store, parent_key, recipient)
+            if args.command in {
+                "status",
+                "inspect-worker",
+                "run-worker",
+                "review-request",
+            }:
+                worker_notifications.reconcile(
+                    os.environ, store, gh.repo, parent, recipient
+                )
 
         def accept_worker_result(value: dict[str, Any]) -> None:
             identifier = value.get("worker_result_id")
-            if recipient is None or identifier is None:
+            generation = value.get("worker_result_generation")
+            if recipient is None or identifier is None or generation is None:
                 return
             # The exact result has already been written to stdout.
             acknowledgement = worker_notifications.acknowledge(
-                store, parent_key, recipient, identifier, if_current=True
+                store, parent_key, recipient, identifier, expected_generation=generation
             )
             if acknowledgement.get("changed"):
                 worker_notifications.project_display(
@@ -749,6 +817,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 worker=args.worker,
                 after_run=args.after_run,
                 recipient=recipient,
+                progress=lambda detail: print(
+                    json.dumps({"wait_target": detail}, ensure_ascii=False),
+                    file=sys.stderr,
+                    flush=True,
+                ),
             )
             emit(value, indent=2)
             if value["wait_state"] in {"ended", "followup_error"}:
@@ -1104,6 +1177,8 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         transaction = store.snapshot() if read_only(args) else store.locked()
         history_reads = gh.history_read_scope()
         handled_review_generation: int | None = None
+        previous_display_owner: str | None = None
+        sync_board_name = args.command != "summary"
         from .improvements import lock_key
 
         improvement_operation = (
@@ -1180,9 +1255,23 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             elif command == "basis-check":
                 result = validate_candidate(session, args.basis_sha256, args.generation)
             elif command == "register":
-                result = session.register(args.summary)
+                result = session.register(
+                    args.summary, dispatcher_directory=args.dispatcher_state_dir
+                )
             elif command == "summary":
-                result = session.set_summary(args.text)
+                from .session_records import session_assignments
+
+                result = session.set_summary(
+                    args.text, dispatcher_directory=args.dispatcher_state_dir
+                )
+                sync_board_name = (
+                    len(
+                        session_assignments(
+                            store, nonempty(identity, "parent identity")
+                        )
+                    )
+                    == 1
+                )
             elif command == "status":
                 # Status works outside a live session; disclose no raw session identifiers.
                 session.session = recipient
@@ -1249,10 +1338,19 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     raise ValueError("handoff --summary requires --accept")
                 note = read_text(args.note_file)
                 result = (
-                    session.accept(note, args.recover, summary=args.summary)
+                    session.accept(
+                        note,
+                        args.recover,
+                        summary=args.summary,
+                        dispatcher_directory=args.dispatcher_state_dir,
+                    )
                     if args.accept
                     else session.lifecycle("handoff_pending", note)
                 )
+                if args.accept:
+                    previous_display_owner = session.row.get(
+                        "handoff_display_predecessor"
+                    )
             elif command == "create-child":
                 result = session.create_child(read_object(args.spec))
             elif command == "receive-proposal":
@@ -1482,6 +1580,12 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     for k, r in candidates(source_session).items()
                     if r["proposal"] is None and r["publication"] is None
                 ]
+        if command == "status" and recipient is not None:
+            from board.parent_bells import shared_registry
+            from ci_watch.notify import status as main_ci_status
+
+            if shared_registry(os.environ, store):
+                result.update(main_ci_status(os.environ, recipient, gh.repo, parent))
         if command in {
             "register",
             "summary",
@@ -1497,26 +1601,29 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             from board.errors import BoardError
             from board.service import sync_parent
 
-            try:
-                name_sync = sync_parent(dict(os.environ), gh.repo, parent)
-            except BoardError as exc:
-                name_sync = {"status": "error", "error": str(exc)}
-                integration_failed = True
-            except (
-                ValueError,
-                OSError,
-                KeyError,
-                TypeError,
-                subprocess.SubprocessError,
-            ):
-                name_sync = {
-                    "status": "error",
-                    "error": "board name synchronization failed; inspect storage and parent configuration",
-                }
-                integration_failed = True
-            if name_sync["status"] == "error":
-                integration_failed = True
-            result = {**result, "board_sync": name_sync}
+            name_sync: dict[str, Any] = {}
+            if sync_board_name:
+                try:
+                    name_sync = sync_parent(dict(os.environ), gh.repo, parent)
+                except BoardError as exc:
+                    name_sync = {"status": "error", "error": str(exc)}
+                    integration_failed = True
+                except (
+                    ValueError,
+                    OSError,
+                    KeyError,
+                    TypeError,
+                    subprocess.SubprocessError,
+                ):
+                    name_sync = {
+                        "status": "error",
+                        "error": "board name synchronization failed; inspect storage and parent configuration",
+                    }
+                    integration_failed = True
+                if name_sync["status"] == "error":
+                    integration_failed = True
+                result = {**result, "board_sync": name_sync}
+            from herdr_labels.service import display_error, sync_confirmed
             from herdr_labels.service import sync as sync_display
 
             try:
@@ -1524,8 +1631,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                     dict(os.environ),
                     confirm_parent=command == "register"
                     or (command == "handoff" and args.accept),
-                    clear=command == "release"
-                    or (command == "handoff" and not args.accept),
+                    refresh_inbox=command in {"release", "handoff"},
                 )
             except (
                 ValueError,
@@ -1541,7 +1647,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 )
                 display = {
                     "status": "error",
-                    "error": str(exc),
+                    "error": (
+                        "display synchronization failed"
+                        if public_session_output
+                        else display_error(exc)
+                    ),
                     "repair": (
                         "担当操作は適用済みです。表示同期の失敗原因を解消してください。"
                         "表示先が未確認の場合は .agents/skills/parent-session/references/display.md の手順で "
@@ -1552,13 +1662,31 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 }
                 integration_failed = True
             result = {**result, "display_sync": display}
+            if previous_display_owner is not None:
+                try:
+                    previous_display = sync_confirmed(
+                        dict(os.environ), previous_display_owner
+                    )
+                except (
+                    ValueError,
+                    OSError,
+                    KeyError,
+                    TypeError,
+                    subprocess.SubprocessError,
+                ):
+                    previous_display = {
+                        "status": "error",
+                        "reason": "previous_display_sync_failed",
+                    }
+                    integration_failed = True
+                result = {**result, "previous_display_sync": previous_display}
             if name_sync.get("name") and (
                 command == "register" or (command == "handoff" and args.accept)
             ):
                 from board.lifecycle import restored
 
                 try:
-                    delivery = restored(dict(os.environ), name_sync["name"])
+                    delivery = restored(dict(os.environ))
                 except (
                     BoardError,
                     ValueError,
@@ -1574,6 +1702,10 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 if delivery["status"] == "error":
                     integration_failed = True
                 result = {**result, "board_delivery": delivery}
+            elif command == "handoff" and args.accept and recipient is not None:
+                worker_notifications.reconcile(
+                    os.environ, store, gh.repo, parent, recipient
+                )
         result = continuation.complete(
             args, result, exit_code=1 if integration_failed else 0
         )
@@ -1591,8 +1723,18 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 emit(observed_exit)
         # Do not echo arbitrary gh payloads/registry contents containing local IDs.
         reason = f"{exc.reason}: " if isinstance(exc, RegistryStateError) else ""
+        detail = str(exc)
+        if public_session_output:
+            if isinstance(exc, (StateFileError, RegistryStateError)):
+                reason, detail = "", f"parent session state unavailable ({exc.reason})"
+            elif isinstance(exc, RuntimeContextError):
+                detail = f"parent CLI runtime unavailable ({exc.code})"
+            elif isinstance(
+                exc, (OSError, KeyError, TypeError, subprocess.TimeoutExpired)
+            ):
+                detail = "could not read or update parent session state"
         print(
-            f"parent-session: {reason}{exc}\n操作の説明: parent {args.command} --help",
+            f"parent-session: {reason}{detail}\n操作の説明: parent {args.command} --help",
             file=sys.stderr,
         )
         return 2

@@ -1,0 +1,146 @@
+{
+  "artifact_hashes": {
+    "inventory.json": "35c710a44766c87fdab33a40d910160ee3cf33ddafda45833a280ff0726740d1",
+    "manifest.json": "9f0bfcaa09efce57de408ddd3504cadab9730487bac9289acac176b56f4e6696",
+    "report.json": "a9c7f2d4af65a9fe4e7ed12c28674f96a6a8e9745a1e505fb48ab2a5b2a24415"
+  },
+  "audit": {
+    "adjudicated_clips": 8,
+    "audit_only": 2,
+    "differences_in_matched_pairs": {
+      "frame": 12,
+      "frame_uncertainty": 15,
+      "status": 8,
+      "subtype": 5
+    },
+    "event_disagreement_rate": 0.2540983606557377,
+    "matched": 118,
+    "matched_kind_subtype_status_disagreement": 12,
+    "matched_with_differences": 27,
+    "primary_only": 2
+  },
+  "class_by_split": {
+    "test": {
+      "bounce": 16,
+      "groundstroke_backhand": 6,
+      "groundstroke_forehand": 8,
+      "net_in": 1,
+      "serve_overhead": 1,
+      "volley_backhand": 3,
+      "volley_forehand": 2
+    },
+    "train": {
+      "bounce": 27,
+      "groundstroke_backhand": 14,
+      "groundstroke_forehand": 11,
+      "net_fault": 2,
+      "serve_overhead": 5,
+      "volley_forehand": 2
+    },
+    "val": {
+      "bounce": 13,
+      "groundstroke_backhand": 2,
+      "groundstroke_forehand": 6,
+      "serve_overhead": 2
+    }
+  },
+  "events": {
+    "bounce": 56,
+    "groundstroke_backhand": 22,
+    "groundstroke_forehand": 25,
+    "net_fault": 2,
+    "net_in": 1,
+    "serve_overhead": 8,
+    "volley_backhand": 3,
+    "volley_forehand": 4
+  },
+  "excluded_contacts": 15,
+  "full_projection": {
+    "by_stage_means": {
+      "adjudication": {
+        "cached_input_tokens": 329014.85714285716,
+        "input_tokens": 424744.14285714284,
+        "n_completed": 7,
+        "output_tokens": 14174,
+        "worker_seconds": 416.90585596220836
+      },
+      "audit": {
+        "cached_input_tokens": 597760,
+        "input_tokens": 724074.4285714285,
+        "n_completed": 7,
+        "output_tokens": 24747.428571428572,
+        "worker_seconds": 736.0719993114471
+      },
+      "primary": {
+        "cached_input_tokens": 457676.8,
+        "input_tokens": 588916.6,
+        "n_completed": 5,
+        "output_tokens": 23529.2,
+        "worker_seconds": 714.5877880573273
+      }
+    },
+    "no_retry_assumptions": "One completed primary, audit and adjudication per clip. Means of successful batched-prompt attempts by role, which come from different clips and exclude timeouts and waiting.",
+    "no_retry_attempts": 3102,
+    "no_retry_cached_input_tokens": 1431523013,
+    "no_retry_input_tokens": 1796818167,
+    "no_retry_output_tokens": 64573950,
+    "no_retry_three_workers_ideal_days": 7.450088253102763,
+    "no_retry_worker_hours": 536.4063542233989,
+    "pilot_including_timeouts_input_tokens_scaled": 5138141297,
+    "pilot_including_timeouts_output_tokens_scaled": 76465722,
+    "pilot_including_timeouts_worker_hours_scaled": 864.1948085181415,
+    "source_clips": 1034
+  },
+  "pilot": {
+    "attempts": 34,
+    "campaign_wall_seconds_by_run": [
+      3394.5623170750005,
+      2881.4778383409994,
+      3380.2250278859974
+    ],
+    "joined_success_usage": {
+      "cache_write_input_tokens": 0,
+      "cached_input_tokens": 20444032,
+      "input_tokens": 23453471,
+      "output_tokens": 484655,
+      "reasoning_output_tokens": 387769
+    },
+    "last_observed_usage_lower_bound": {
+      "cached_input_tokens": 35467392,
+      "input_tokens": 39753511,
+      "output_tokens": 591611,
+      "reasoning_output_tokens": 463632
+    },
+    "systemd_wall_seconds_by_run": [
+      3433.637,
+      3991.156,
+      4299.591
+    ],
+    "timeouts": 10,
+    "worker_seconds": 24070.416330099106
+  },
+  "rare_subtypes": {
+    "net_in": 1,
+    "serve_underhand": 0,
+    "service_let": 0,
+    "smash": 0,
+    "volley_backhand": 3,
+    "volley_center": 0
+  },
+  "status": {
+    "certain": 99,
+    "probable": 21,
+    "uncertain": 1
+  },
+  "unlabelable_intervals": 6,
+  "verification": {
+    "adopted_events": 121,
+    "inventory_clips": 1034,
+    "inventory_videos": 207,
+    "manifest_sha256": "9f0bfcaa09efce57de408ddd3504cadab9730487bac9289acac176b56f4e6696",
+    "overlay_frames_with_exact_pts_and_duration": 5387,
+    "pilot_clips": 8,
+    "verified_review_sessions": 24
+  },
+  "version": "web-events-pilot-v1"
+}

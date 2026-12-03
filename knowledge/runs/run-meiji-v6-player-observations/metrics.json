@@ -1,0 +1,3467 @@
+{
+  "conditions": {
+    "gt_id": {
+      "attempt_reference_join": {
+        "observed_attempts_without_reference": 0,
+        "reference_attempts": 94,
+        "reference_attempts_missing": 0
+      },
+      "c12_compatibility": {
+        "attempt": {
+          "all_resolved_facets": {
+            "compatible_rows": 94,
+            "games": [
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  0
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  3
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  3,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  4,
+                  4
+                ]
+              }
+            ],
+            "games_with_consistent_order": 9,
+            "games_with_constraints": 9,
+            "incompatible_examples": [],
+            "incompatible_rows": 0,
+            "rows_with_resolved_constraints": 94
+          },
+          "individual_order_only": {
+            "compatible_rows": 91,
+            "games": [
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  0
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  3
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  3,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  4,
+                  4
+                ]
+              }
+            ],
+            "games_with_consistent_order": 9,
+            "games_with_constraints": 9,
+            "incompatible_examples": [],
+            "incompatible_rows": 0,
+            "rows_with_resolved_constraints": 91
+          }
+        },
+        "point": {
+          "all_resolved_facets": {
+            "compatible_rows": 68,
+            "games": [
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  0
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  3
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  3,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  4,
+                  4
+                ]
+              }
+            ],
+            "games_with_consistent_order": 9,
+            "games_with_constraints": 9,
+            "incompatible_examples": [],
+            "incompatible_rows": 0,
+            "rows_with_resolved_constraints": 68
+          },
+          "individual_order_only": {
+            "compatible_rows": 65,
+            "games": [
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  0
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  3
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  3,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  4,
+                  4
+                ]
+              }
+            ],
+            "games_with_consistent_order": 9,
+            "games_with_constraints": 9,
+            "incompatible_examples": [],
+            "incompatible_rows": 0,
+            "rows_with_resolved_constraints": 65
+          }
+        }
+      },
+      "change_of_ends": {
+        "correct_changes": 7,
+        "decided_boundaries": 60,
+        "expected_changes": 7,
+        "missed_changes": 0,
+        "spurious_changes": 0,
+        "undecided_boundaries": 8,
+        "undecided_expected_changes": 0
+      },
+      "document_sha256": "f624c730f559099b712fc5a06e25df08b5bf3834f4a2ba44a57d927b771f102c",
+      "identity": {
+        "possible_relinks": {},
+        "sidecar_status_counts": {
+          "accepted": 271,
+          "mixed_track": 2,
+          "unresolved": 3
+        },
+        "unassigned_placed_rows": 1970,
+        "unassigned_placed_rows_by_clip": {
+          "video_000/clip_013": 466,
+          "video_000/clip_054": 751,
+          "video_000/clip_056": 751,
+          "video_000/clip_062": 2
+        }
+      },
+      "input_sha256": {
+        "benchmark_manifest": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "benchmark_sha256sums": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4",
+        "identity_links": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+        "identity_registry": "5619345de5645505d5821e859364f42bd53e272644b6962f4f59f7605d516cf5"
+      },
+      "observation_metrics": {
+        "attempt/all": {
+          "receiver": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 32,
+              "resolved": 62
+            },
+            "candidate_reference_inclusion": 0.95,
+            "correct": 19,
+            "coverage": 0.95,
+            "decided_against_reference": 19,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 2,
+              "net_fault": 6,
+              "outcome_gap_or_uncertain": 5,
+              "outcome_not_annotated": 14,
+              "serve_not_certain": 1,
+              "service_let": 3,
+              "unverified_observed_frames": 1
+            },
+            "opportunities": 94,
+            "reference_count": 20,
+            "resolution_rate": 0.6595744680851063,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 2,
+              "resolved": 92
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 92,
+            "coverage": 0.989247311827957,
+            "decided_against_reference": 92,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
+            "opportunities": 94,
+            "reference_count": 93,
+            "resolution_rate": 0.9787234042553191,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 2,
+              "missing": 1,
+              "resolved": 91
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 34,
+            "coverage": 1.0,
+            "decided_against_reference": 34,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "unverified_observed_frames": 1
+            },
+            "opportunities": 94,
+            "reference_count": 34,
+            "resolution_rate": 0.9680851063829787,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 2,
+              "missing": 1,
+              "resolved": 91
+            },
+            "candidate_reference_inclusion": 0.9893617021276596,
+            "correct": 91,
+            "coverage": 0.9680851063829787,
+            "decided_against_reference": 91,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "unverified_observed_frames": 1
+            },
+            "opportunities": 94,
+            "reference_count": 94,
+            "resolution_rate": 0.9680851063829787,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 2,
+              "resolved": 92
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 92,
+            "coverage": 0.9787234042553191,
+            "decided_against_reference": 92,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
+            "opportunities": 94,
+            "reference_count": 94,
+            "resolution_rate": 0.9787234042553191,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 5,
+              "resolved": 89
+            },
+            "candidate_reference_inclusion": 0.9468085106382979,
+            "correct": 89,
+            "coverage": 0.9468085106382979,
+            "decided_against_reference": 89,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 4,
+              "roster_changes_within_event_window": 1
+            },
+            "opportunities": 94,
+            "reference_count": 94,
+            "resolution_rate": 0.9468085106382979,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 5,
+              "resolved": 89
+            },
+            "candidate_reference_inclusion": 0.9468085106382979,
+            "correct": 89,
+            "coverage": 0.9468085106382979,
+            "decided_against_reference": 89,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 4,
+              "roster_changes_within_event_window": 1
+            },
+            "opportunities": 94,
+            "reference_count": 94,
+            "resolution_rate": 0.9468085106382979,
+            "wrong": 0
+          }
+        },
+        "attempt/test": {
+          "receiver": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 6,
+              "resolved": 10
+            },
+            "candidate_reference_inclusion": 0.9090909090909091,
+            "correct": 10,
+            "coverage": 0.9090909090909091,
+            "decided_against_reference": 10,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "net_fault": 2,
+              "outcome_not_annotated": 3,
+              "unverified_observed_frames": 1
+            },
+            "opportunities": 16,
+            "reference_count": 11,
+            "resolution_rate": 0.625,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 16
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 16,
+            "coverage": 1.0,
+            "decided_against_reference": 16,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 16,
+            "reference_count": 16,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 16
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 16,
+            "coverage": 1.0,
+            "decided_against_reference": 16,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 16,
+            "reference_count": 16,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 16
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 16,
+            "coverage": 1.0,
+            "decided_against_reference": 16,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 16,
+            "reference_count": 16,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 16
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 16,
+            "coverage": 1.0,
+            "decided_against_reference": 16,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 16,
+            "reference_count": 16,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 2,
+              "resolved": 14
+            },
+            "candidate_reference_inclusion": 0.875,
+            "correct": 14,
+            "coverage": 0.875,
+            "decided_against_reference": 14,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 2
+            },
+            "opportunities": 16,
+            "reference_count": 16,
+            "resolution_rate": 0.875,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 2,
+              "resolved": 14
+            },
+            "candidate_reference_inclusion": 0.875,
+            "correct": 14,
+            "coverage": 0.875,
+            "decided_against_reference": 14,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 2
+            },
+            "opportunities": 16,
+            "reference_count": 16,
+            "resolution_rate": 0.875,
+            "wrong": 0
+          }
+        },
+        "attempt/train": {
+          "receiver": {
+            "accuracy_decided": null,
+            "by_status": {
+              "missing": 17,
+              "resolved": 43
+            },
+            "candidate_reference_inclusion": null,
+            "correct": 0,
+            "coverage": null,
+            "decided_against_reference": 0,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "net_fault": 2,
+              "outcome_gap_or_uncertain": 5,
+              "outcome_not_annotated": 7,
+              "serve_not_certain": 1,
+              "service_let": 1
+            },
+            "opportunities": 60,
+            "reference_count": 0,
+            "resolution_rate": 0.7166666666666667,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 2,
+              "resolved": 58
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 58,
+            "coverage": 0.9830508474576272,
+            "decided_against_reference": 58,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
+            "opportunities": 60,
+            "reference_count": 59,
+            "resolution_rate": 0.9666666666666667,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": null,
+            "by_status": {
+              "ambiguous": 2,
+              "missing": 1,
+              "resolved": 57
+            },
+            "candidate_reference_inclusion": null,
+            "correct": 0,
+            "coverage": null,
+            "decided_against_reference": 0,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "unverified_observed_frames": 1
+            },
+            "opportunities": 60,
+            "reference_count": 0,
+            "resolution_rate": 0.95,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 2,
+              "missing": 1,
+              "resolved": 57
+            },
+            "candidate_reference_inclusion": 0.9833333333333333,
+            "correct": 57,
+            "coverage": 0.95,
+            "decided_against_reference": 57,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "unverified_observed_frames": 1
+            },
+            "opportunities": 60,
+            "reference_count": 60,
+            "resolution_rate": 0.95,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 2,
+              "resolved": 58
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 58,
+            "coverage": 0.9666666666666667,
+            "decided_against_reference": 58,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
+            "opportunities": 60,
+            "reference_count": 60,
+            "resolution_rate": 0.9666666666666667,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 3,
+              "resolved": 57
+            },
+            "candidate_reference_inclusion": 0.95,
+            "correct": 57,
+            "coverage": 0.95,
+            "decided_against_reference": 57,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 2,
+              "roster_changes_within_event_window": 1
+            },
+            "opportunities": 60,
+            "reference_count": 60,
+            "resolution_rate": 0.95,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 3,
+              "resolved": 57
+            },
+            "candidate_reference_inclusion": 0.95,
+            "correct": 57,
+            "coverage": 0.95,
+            "decided_against_reference": 57,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 2,
+              "roster_changes_within_event_window": 1
+            },
+            "opportunities": 60,
+            "reference_count": 60,
+            "resolution_rate": 0.95,
+            "wrong": 0
+          }
+        },
+        "attempt/val": {
+          "receiver": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 9,
+              "resolved": 9
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 9,
+            "coverage": 1.0,
+            "decided_against_reference": 9,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "net_fault": 2,
+              "outcome_not_annotated": 4,
+              "service_let": 2
+            },
+            "opportunities": 18,
+            "reference_count": 9,
+            "resolution_rate": 0.5,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 18
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 18,
+            "coverage": 1.0,
+            "decided_against_reference": 18,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 18,
+            "reference_count": 18,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 18
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 18,
+            "coverage": 1.0,
+            "decided_against_reference": 18,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 18,
+            "reference_count": 18,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 18
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 18,
+            "coverage": 1.0,
+            "decided_against_reference": 18,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 18,
+            "reference_count": 18,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 18
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 18,
+            "coverage": 1.0,
+            "decided_against_reference": 18,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 18,
+            "reference_count": 18,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 18
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 18,
+            "coverage": 1.0,
+            "decided_against_reference": 18,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 18,
+            "reference_count": 18,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 18
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 18,
+            "coverage": 1.0,
+            "decided_against_reference": 18,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 18,
+            "reference_count": 18,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          }
+        },
+        "point/all": {
+          "receiver": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 1,
+              "missing": 8,
+              "resolved": 60
+            },
+            "candidate_reference_inclusion": 0.95,
+            "correct": 19,
+            "coverage": 0.95,
+            "decided_against_reference": 19,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 2,
+              "net_fault": 1,
+              "outcome_gap_or_uncertain": 4,
+              "outcome_not_annotated": 4,
+              "serve_after_observed_return": 1,
+              "serve_not_certain": 1,
+              "unverified_observed_frames": 1
+            },
+            "opportunities": 69,
+            "reference_count": 20,
+            "resolution_rate": 0.8695652173913043,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 3,
+              "resolved": 66
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 66,
+            "coverage": 0.9565217391304348,
+            "decided_against_reference": 66,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 69,
+            "reference_count": 69,
+            "resolution_rate": 0.9565217391304348,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 3,
+              "missing": 1,
+              "resolved": 65
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 22,
+            "coverage": 1.0,
+            "decided_against_reference": 22,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1,
+              "unverified_observed_frames": 1
+            },
+            "opportunities": 69,
+            "reference_count": 22,
+            "resolution_rate": 0.9420289855072463,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 3,
+              "missing": 1,
+              "resolved": 65
+            },
+            "candidate_reference_inclusion": 0.9855072463768116,
+            "correct": 65,
+            "coverage": 0.9420289855072463,
+            "decided_against_reference": 65,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1,
+              "unverified_observed_frames": 1
+            },
+            "opportunities": 69,
+            "reference_count": 69,
+            "resolution_rate": 0.9420289855072463,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 3,
+              "resolved": 66
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 66,
+            "coverage": 0.9565217391304348,
+            "decided_against_reference": 66,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 69,
+            "reference_count": 69,
+            "resolution_rate": 0.9565217391304348,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 1,
+              "missing": 3,
+              "resolved": 65
+            },
+            "candidate_reference_inclusion": 0.9565217391304348,
+            "correct": 65,
+            "coverage": 0.9420289855072463,
+            "decided_against_reference": 65,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 3,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 69,
+            "reference_count": 69,
+            "resolution_rate": 0.9420289855072463,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 1,
+              "missing": 3,
+              "resolved": 65
+            },
+            "candidate_reference_inclusion": 0.9565217391304348,
+            "correct": 65,
+            "coverage": 0.9420289855072463,
+            "decided_against_reference": 65,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 3,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 69,
+            "reference_count": 69,
+            "resolution_rate": 0.9420289855072463,
+            "wrong": 0
+          }
+        },
+        "point/test": {
+          "receiver": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 1,
+              "resolved": 10
+            },
+            "candidate_reference_inclusion": 0.9090909090909091,
+            "correct": 10,
+            "coverage": 0.9090909090909091,
+            "decided_against_reference": 10,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "outcome_not_annotated": 1,
+              "unverified_observed_frames": 1
+            },
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 0.9090909090909091,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 1,
+              "resolved": 10
+            },
+            "candidate_reference_inclusion": 0.9090909090909091,
+            "correct": 10,
+            "coverage": 0.9090909090909091,
+            "decided_against_reference": 10,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 1
+            },
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 0.9090909090909091,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 1,
+              "resolved": 10
+            },
+            "candidate_reference_inclusion": 0.9090909090909091,
+            "correct": 10,
+            "coverage": 0.9090909090909091,
+            "decided_against_reference": 10,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 1
+            },
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 0.9090909090909091,
+            "wrong": 0
+          }
+        },
+        "point/train": {
+          "receiver": {
+            "accuracy_decided": null,
+            "by_status": {
+              "ambiguous": 1,
+              "missing": 5,
+              "resolved": 41
+            },
+            "candidate_reference_inclusion": null,
+            "correct": 0,
+            "coverage": null,
+            "decided_against_reference": 0,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "net_fault": 1,
+              "outcome_gap_or_uncertain": 4,
+              "outcome_not_annotated": 1,
+              "serve_after_observed_return": 1,
+              "serve_not_certain": 1
+            },
+            "opportunities": 47,
+            "reference_count": 0,
+            "resolution_rate": 0.8723404255319149,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 3,
+              "resolved": 44
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 44,
+            "coverage": 0.9361702127659575,
+            "decided_against_reference": 44,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 47,
+            "reference_count": 47,
+            "resolution_rate": 0.9361702127659575,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": null,
+            "by_status": {
+              "ambiguous": 3,
+              "missing": 1,
+              "resolved": 43
+            },
+            "candidate_reference_inclusion": null,
+            "correct": 0,
+            "coverage": null,
+            "decided_against_reference": 0,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1,
+              "unverified_observed_frames": 1
+            },
+            "opportunities": 47,
+            "reference_count": 0,
+            "resolution_rate": 0.9148936170212766,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 3,
+              "missing": 1,
+              "resolved": 43
+            },
+            "candidate_reference_inclusion": 0.9787234042553191,
+            "correct": 43,
+            "coverage": 0.9148936170212766,
+            "decided_against_reference": 43,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1,
+              "unverified_observed_frames": 1
+            },
+            "opportunities": 47,
+            "reference_count": 47,
+            "resolution_rate": 0.9148936170212766,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 3,
+              "resolved": 44
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 44,
+            "coverage": 0.9361702127659575,
+            "decided_against_reference": 44,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 47,
+            "reference_count": 47,
+            "resolution_rate": 0.9361702127659575,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 1,
+              "missing": 2,
+              "resolved": 44
+            },
+            "candidate_reference_inclusion": 0.9574468085106383,
+            "correct": 44,
+            "coverage": 0.9361702127659575,
+            "decided_against_reference": 44,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 2,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 47,
+            "reference_count": 47,
+            "resolution_rate": 0.9361702127659575,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 1,
+              "missing": 2,
+              "resolved": 44
+            },
+            "candidate_reference_inclusion": 0.9574468085106383,
+            "correct": 44,
+            "coverage": 0.9361702127659575,
+            "decided_against_reference": 44,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 2,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 47,
+            "reference_count": 47,
+            "resolution_rate": 0.9361702127659575,
+            "wrong": 0
+          }
+        },
+        "point/val": {
+          "receiver": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 2,
+              "resolved": 9
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 9,
+            "coverage": 1.0,
+            "decided_against_reference": 9,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "outcome_not_annotated": 2
+            },
+            "opportunities": 11,
+            "reference_count": 9,
+            "resolution_rate": 0.8181818181818182,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          }
+        }
+      }
+    },
+    "match_default": {
+      "attempt_reference_join": {
+        "observed_attempts_without_reference": 0,
+        "reference_attempts": 94,
+        "reference_attempts_missing": 0
+      },
+      "c12_compatibility": {
+        "attempt": {
+          "all_resolved_facets": {
+            "compatible_rows": 94,
+            "games": [
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  0
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  3
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  3,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  4,
+                  4
+                ]
+              }
+            ],
+            "games_with_consistent_order": 9,
+            "games_with_constraints": 9,
+            "incompatible_examples": [],
+            "incompatible_rows": 0,
+            "rows_with_resolved_constraints": 94
+          },
+          "individual_order_only": {
+            "compatible_rows": 92,
+            "games": [
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  0
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  3
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  3,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  4,
+                  4
+                ]
+              }
+            ],
+            "games_with_consistent_order": 9,
+            "games_with_constraints": 9,
+            "incompatible_examples": [],
+            "incompatible_rows": 0,
+            "rows_with_resolved_constraints": 92
+          }
+        },
+        "point": {
+          "all_resolved_facets": {
+            "compatible_rows": 68,
+            "games": [
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  0
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  3
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  3,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  4,
+                  4
+                ]
+              }
+            ],
+            "games_with_consistent_order": 9,
+            "games_with_constraints": 9,
+            "incompatible_examples": [],
+            "incompatible_rows": 0,
+            "rows_with_resolved_constraints": 68
+          },
+          "individual_order_only": {
+            "compatible_rows": 66,
+            "games": [
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  0
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  0,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  1
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  1,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  2
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  3
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    0
+                  ]
+                ],
+                "game_score": [
+                  2,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    0,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  3,
+                  4
+                ]
+              },
+              {
+                "compatible_first_player_slots": [
+                  [
+                    1,
+                    1
+                  ]
+                ],
+                "game_score": [
+                  4,
+                  4
+                ]
+              }
+            ],
+            "games_with_consistent_order": 9,
+            "games_with_constraints": 9,
+            "incompatible_examples": [],
+            "incompatible_rows": 0,
+            "rows_with_resolved_constraints": 66
+          }
+        }
+      },
+      "change_of_ends": {
+        "correct_changes": 7,
+        "decided_boundaries": 66,
+        "expected_changes": 7,
+        "missed_changes": 0,
+        "spurious_changes": 0,
+        "undecided_boundaries": 2,
+        "undecided_expected_changes": 0
+      },
+      "document_sha256": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4",
+      "identity": {
+        "possible_relinks": {
+          "video_000/clip_062": [
+            {
+              "gap_frames": [
+                271,
+                294
+              ],
+              "local_player_indices": [
+                1,
+                0
+              ],
+              "reason": "possible_track_relink",
+              "root_distance_m": 0.620794415473938,
+              "sample_frame": 270
+            },
+            {
+              "gap_frames": [
+                271,
+                294
+              ],
+              "local_player_indices": [
+                1,
+                0
+              ],
+              "reason": "possible_track_relink",
+              "root_distance_m": 0.44186729192733765,
+              "sample_frame": 294
+            }
+          ]
+        },
+        "sidecar_status_counts": {
+          "accepted": 276
+        },
+        "unassigned_placed_rows": 0,
+        "unassigned_placed_rows_by_clip": {}
+      },
+      "input_sha256": {
+        "auto_binding": "d61bd7538591d4904108aec00341568b654673d3206b2bd2b1d7091d934f72bd",
+        "auto_link_inputs": "009da84a81243b0f78e4e612ff67916fa50267fd36fffcb967879f9b656b6bc4",
+        "benchmark_manifest": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "benchmark_sha256sums": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4",
+        "identity_links": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
+        "identity_registry": "7778e72263d5c2d400de14b7083a6cbb44a32a9fadcf71bd7e99c6e574c86264"
+      },
+      "observation_metrics": {
+        "attempt/all": {
+          "receiver": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 31,
+              "resolved": 63
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 20,
+            "coverage": 1.0,
+            "decided_against_reference": 20,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 2,
+              "net_fault": 6,
+              "outcome_gap_or_uncertain": 5,
+              "outcome_not_annotated": 14,
+              "serve_not_certain": 1,
+              "service_let": 3
+            },
+            "opportunities": 94,
+            "reference_count": 20,
+            "resolution_rate": 0.6702127659574468,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 2,
+              "resolved": 92
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 92,
+            "coverage": 0.989247311827957,
+            "decided_against_reference": 92,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
+            "opportunities": 94,
+            "reference_count": 93,
+            "resolution_rate": 0.9787234042553191,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 2,
+              "resolved": 92
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 34,
+            "coverage": 1.0,
+            "decided_against_reference": 34,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
+            "opportunities": 94,
+            "reference_count": 34,
+            "resolution_rate": 0.9787234042553191,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 2,
+              "resolved": 92
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 92,
+            "coverage": 0.9787234042553191,
+            "decided_against_reference": 92,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
+            "opportunities": 94,
+            "reference_count": 94,
+            "resolution_rate": 0.9787234042553191,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 2,
+              "resolved": 92
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 92,
+            "coverage": 0.9787234042553191,
+            "decided_against_reference": 92,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
+            "opportunities": 94,
+            "reference_count": 94,
+            "resolution_rate": 0.9787234042553191,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 1,
+              "resolved": 93
+            },
+            "candidate_reference_inclusion": 0.9893617021276596,
+            "correct": 93,
+            "coverage": 0.9893617021276596,
+            "decided_against_reference": 93,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "roster_changes_within_event_window": 1
+            },
+            "opportunities": 94,
+            "reference_count": 94,
+            "resolution_rate": 0.9893617021276596,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 1,
+              "resolved": 93
+            },
+            "candidate_reference_inclusion": 0.9893617021276596,
+            "correct": 93,
+            "coverage": 0.9893617021276596,
+            "decided_against_reference": 93,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "roster_changes_within_event_window": 1
+            },
+            "opportunities": 94,
+            "reference_count": 94,
+            "resolution_rate": 0.9893617021276596,
+            "wrong": 0
+          }
+        },
+        "attempt/test": {
+          "receiver": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 5,
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "net_fault": 2,
+              "outcome_not_annotated": 3
+            },
+            "opportunities": 16,
+            "reference_count": 11,
+            "resolution_rate": 0.6875,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 16
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 16,
+            "coverage": 1.0,
+            "decided_against_reference": 16,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 16,
+            "reference_count": 16,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 16
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 16,
+            "coverage": 1.0,
+            "decided_against_reference": 16,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 16,
+            "reference_count": 16,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 16
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 16,
+            "coverage": 1.0,
+            "decided_against_reference": 16,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 16,
+            "reference_count": 16,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 16
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 16,
+            "coverage": 1.0,
+            "decided_against_reference": 16,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 16,
+            "reference_count": 16,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 16
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 16,
+            "coverage": 1.0,
+            "decided_against_reference": 16,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 16,
+            "reference_count": 16,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 16
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 16,
+            "coverage": 1.0,
+            "decided_against_reference": 16,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 16,
+            "reference_count": 16,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          }
+        },
+        "attempt/train": {
+          "receiver": {
+            "accuracy_decided": null,
+            "by_status": {
+              "missing": 17,
+              "resolved": 43
+            },
+            "candidate_reference_inclusion": null,
+            "correct": 0,
+            "coverage": null,
+            "decided_against_reference": 0,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "net_fault": 2,
+              "outcome_gap_or_uncertain": 5,
+              "outcome_not_annotated": 7,
+              "serve_not_certain": 1,
+              "service_let": 1
+            },
+            "opportunities": 60,
+            "reference_count": 0,
+            "resolution_rate": 0.7166666666666667,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 2,
+              "resolved": 58
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 58,
+            "coverage": 0.9830508474576272,
+            "decided_against_reference": 58,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
+            "opportunities": 60,
+            "reference_count": 59,
+            "resolution_rate": 0.9666666666666667,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": null,
+            "by_status": {
+              "ambiguous": 2,
+              "resolved": 58
+            },
+            "candidate_reference_inclusion": null,
+            "correct": 0,
+            "coverage": null,
+            "decided_against_reference": 0,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
+            "opportunities": 60,
+            "reference_count": 0,
+            "resolution_rate": 0.9666666666666667,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 2,
+              "resolved": 58
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 58,
+            "coverage": 0.9666666666666667,
+            "decided_against_reference": 58,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
+            "opportunities": 60,
+            "reference_count": 60,
+            "resolution_rate": 0.9666666666666667,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 2,
+              "resolved": 58
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 58,
+            "coverage": 0.9666666666666667,
+            "decided_against_reference": 58,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
+            "opportunities": 60,
+            "reference_count": 60,
+            "resolution_rate": 0.9666666666666667,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 1,
+              "resolved": 59
+            },
+            "candidate_reference_inclusion": 0.9833333333333333,
+            "correct": 59,
+            "coverage": 0.9833333333333333,
+            "decided_against_reference": 59,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "roster_changes_within_event_window": 1
+            },
+            "opportunities": 60,
+            "reference_count": 60,
+            "resolution_rate": 0.9833333333333333,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 1,
+              "resolved": 59
+            },
+            "candidate_reference_inclusion": 0.9833333333333333,
+            "correct": 59,
+            "coverage": 0.9833333333333333,
+            "decided_against_reference": 59,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "roster_changes_within_event_window": 1
+            },
+            "opportunities": 60,
+            "reference_count": 60,
+            "resolution_rate": 0.9833333333333333,
+            "wrong": 0
+          }
+        },
+        "attempt/val": {
+          "receiver": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 9,
+              "resolved": 9
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 9,
+            "coverage": 1.0,
+            "decided_against_reference": 9,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "net_fault": 2,
+              "outcome_not_annotated": 4,
+              "service_let": 2
+            },
+            "opportunities": 18,
+            "reference_count": 9,
+            "resolution_rate": 0.5,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 18
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 18,
+            "coverage": 1.0,
+            "decided_against_reference": 18,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 18,
+            "reference_count": 18,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 18
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 18,
+            "coverage": 1.0,
+            "decided_against_reference": 18,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 18,
+            "reference_count": 18,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 18
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 18,
+            "coverage": 1.0,
+            "decided_against_reference": 18,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 18,
+            "reference_count": 18,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 18
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 18,
+            "coverage": 1.0,
+            "decided_against_reference": 18,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 18,
+            "reference_count": 18,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 18
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 18,
+            "coverage": 1.0,
+            "decided_against_reference": 18,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 18,
+            "reference_count": 18,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 18
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 18,
+            "coverage": 1.0,
+            "decided_against_reference": 18,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 18,
+            "reference_count": 18,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          }
+        },
+        "point/all": {
+          "receiver": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 1,
+              "missing": 7,
+              "resolved": 61
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 20,
+            "coverage": 1.0,
+            "decided_against_reference": 20,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 2,
+              "net_fault": 1,
+              "outcome_gap_or_uncertain": 4,
+              "outcome_not_annotated": 3,
+              "serve_after_observed_return": 1,
+              "serve_not_certain": 1
+            },
+            "opportunities": 69,
+            "reference_count": 20,
+            "resolution_rate": 0.8840579710144928,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 3,
+              "resolved": 66
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 66,
+            "coverage": 0.9565217391304348,
+            "decided_against_reference": 66,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 69,
+            "reference_count": 69,
+            "resolution_rate": 0.9565217391304348,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 3,
+              "resolved": 66
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 22,
+            "coverage": 1.0,
+            "decided_against_reference": 22,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 69,
+            "reference_count": 22,
+            "resolution_rate": 0.9565217391304348,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 3,
+              "resolved": 66
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 66,
+            "coverage": 0.9565217391304348,
+            "decided_against_reference": 66,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 69,
+            "reference_count": 69,
+            "resolution_rate": 0.9565217391304348,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 3,
+              "resolved": 66
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 66,
+            "coverage": 0.9565217391304348,
+            "decided_against_reference": 66,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 69,
+            "reference_count": 69,
+            "resolution_rate": 0.9565217391304348,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 1,
+              "resolved": 68
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 68,
+            "coverage": 0.9855072463768116,
+            "decided_against_reference": 68,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 69,
+            "reference_count": 69,
+            "resolution_rate": 0.9855072463768116,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 1,
+              "resolved": 68
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 68,
+            "coverage": 0.9855072463768116,
+            "decided_against_reference": 68,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 69,
+            "reference_count": 69,
+            "resolution_rate": 0.9855072463768116,
+            "wrong": 0
+          }
+        },
+        "point/test": {
+          "receiver": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          }
+        },
+        "point/train": {
+          "receiver": {
+            "accuracy_decided": null,
+            "by_status": {
+              "ambiguous": 1,
+              "missing": 5,
+              "resolved": 41
+            },
+            "candidate_reference_inclusion": null,
+            "correct": 0,
+            "coverage": null,
+            "decided_against_reference": 0,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "net_fault": 1,
+              "outcome_gap_or_uncertain": 4,
+              "outcome_not_annotated": 1,
+              "serve_after_observed_return": 1,
+              "serve_not_certain": 1
+            },
+            "opportunities": 47,
+            "reference_count": 0,
+            "resolution_rate": 0.8723404255319149,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 3,
+              "resolved": 44
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 44,
+            "coverage": 0.9361702127659575,
+            "decided_against_reference": 44,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 47,
+            "reference_count": 47,
+            "resolution_rate": 0.9361702127659575,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": null,
+            "by_status": {
+              "ambiguous": 3,
+              "resolved": 44
+            },
+            "candidate_reference_inclusion": null,
+            "correct": 0,
+            "coverage": null,
+            "decided_against_reference": 0,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 47,
+            "reference_count": 0,
+            "resolution_rate": 0.9361702127659575,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 3,
+              "resolved": 44
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 44,
+            "coverage": 0.9361702127659575,
+            "decided_against_reference": 44,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 47,
+            "reference_count": 47,
+            "resolution_rate": 0.9361702127659575,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 3,
+              "resolved": 44
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 44,
+            "coverage": 0.9361702127659575,
+            "decided_against_reference": 44,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 47,
+            "reference_count": 47,
+            "resolution_rate": 0.9361702127659575,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 1,
+              "resolved": 46
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 46,
+            "coverage": 0.9787234042553191,
+            "decided_against_reference": 46,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 47,
+            "reference_count": 47,
+            "resolution_rate": 0.9787234042553191,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "ambiguous": 1,
+              "resolved": 46
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 46,
+            "coverage": 0.9787234042553191,
+            "decided_against_reference": 46,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "serve_after_observed_return": 1
+            },
+            "opportunities": 47,
+            "reference_count": 47,
+            "resolution_rate": 0.9787234042553191,
+            "wrong": 0
+          }
+        },
+        "point/val": {
+          "receiver": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "missing": 2,
+              "resolved": 9
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 9,
+            "coverage": 1.0,
+            "decided_against_reference": 9,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "outcome_not_annotated": 2
+            },
+            "opportunities": 11,
+            "reference_count": 9,
+            "resolution_rate": 0.8181818181818182,
+            "wrong": 0
+          },
+          "serve_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_player": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "server_team": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "service_court": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "team_a_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          },
+          "team_b_end": {
+            "accuracy_decided": 1.0,
+            "by_status": {
+              "resolved": 11
+            },
+            "candidate_reference_inclusion": 1.0,
+            "correct": 11,
+            "coverage": 1.0,
+            "decided_against_reference": 11,
+            "errors": [],
+            "errors_by_type": {},
+            "hold_reasons": {},
+            "opportunities": 11,
+            "reference_count": 11,
+            "resolution_rate": 1.0,
+            "wrong": 0
+          }
+        }
+      }
+    }
+  },
+  "identity_comparison": {
+    "auto_placed_rows_disagreeing_with_gt": 288,
+    "auto_placed_rows_with_gt": 181591,
+    "auto_placed_rows_without_gt": 1970,
+    "differing_spans_by_clip": {
+      "video_000/clip_013": [
+        {
+          "auto_id": "player_02",
+          "frames": [
+            0,
+            469
+          ],
+          "gt_id": null,
+          "local_player_index": 1,
+          "placed_rows": 466,
+          "player_track_id": 1
+        }
+      ],
+      "video_000/clip_054": [
+        {
+          "auto_id": "player_01",
+          "frames": [
+            0,
+            768
+          ],
+          "gt_id": null,
+          "local_player_index": 1,
+          "placed_rows": 751,
+          "player_track_id": 2
+        }
+      ],
+      "video_000/clip_056": [
+        {
+          "auto_id": "player_02",
+          "frames": [
+            0,
+            763
+          ],
+          "gt_id": null,
+          "local_player_index": 3,
+          "placed_rows": 751,
+          "player_track_id": 4
+        }
+      ],
+      "video_000/clip_062": [
+        {
+          "auto_id": "player_04",
+          "frames": [
+            272,
+            276
+          ],
+          "gt_id": "player_02",
+          "local_player_index": 0,
+          "placed_rows": 3,
+          "player_track_id": 0
+        },
+        {
+          "auto_id": "player_04",
+          "frames": [
+            277,
+            430
+          ],
+          "gt_id": "player_02",
+          "local_player_index": 0,
+          "placed_rows": 151,
+          "player_track_id": 0
+        },
+        {
+          "auto_id": "player_02",
+          "frames": [
+            268,
+            276
+          ],
+          "gt_id": null,
+          "local_player_index": 1,
+          "placed_rows": 1,
+          "player_track_id": 1
+        },
+        {
+          "auto_id": "player_02",
+          "frames": [
+            277,
+            295
+          ],
+          "gt_id": null,
+          "local_player_index": 1,
+          "placed_rows": 1,
+          "player_track_id": 1
+        },
+        {
+          "auto_id": "player_02",
+          "frames": [
+            295,
+            430
+          ],
+          "gt_id": "player_04",
+          "local_player_index": 1,
+          "placed_rows": 134,
+          "player_track_id": 1
+        }
+      ]
+    }
+  },
+  "match_default_alignment": {
+    "anchor_clip_id": "video_000/clip_002",
+    "auto_to_reference": {
+      "player_01": "player_01",
+      "player_02": "player_02",
+      "player_03": "player_03",
+      "player_04": "player_04"
+    }
+  },
+  "reference_sha256": {
+    "match_settings": "278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79",
+    "projects": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+    "terminal": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+    "v4_manifest": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c",
+    "v5_identity_links": "d9e06fe0fe2b0f8785b299e43bfbc57711d655375b08724c110fb3bb021f17fa",
+    "v5_manifest": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "visual_hitter": "036e3bd6b57b852a09d87a0631b7591d5978553d3cae9ee1f5de558df5e4af1f"
+  },
+  "reference_sources": {
+    "receiver": "s2_visual_hitter_at_referenced_first_return",
+    "serve_end": "certain_visual_v4_serve_side",
+    "server_player": "s2_visual_hitter_v4/v5_gt_identity",
+    "server_team": "projects_json_confirmed_server",
+    "service_court": "c12_confirmed_score_replay",
+    "team_a_end": "terminal_gt_winner_end_and_confirmed_winner",
+    "team_b_end": "terminal_gt_winner_end_and_confirmed_winner"
+  },
+  "rule_profile": "jsta-2021.v1",
+  "schema": "tennis_scene.player_observations_audit.v1"
+}

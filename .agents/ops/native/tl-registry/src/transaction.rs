@@ -1,12 +1,14 @@
 use crate::error::{Error, Result};
 use crate::files::{BACKUP, Files, INDEX, JOURNAL, Prepared, Reads};
 use crate::json::{Strict, disk_bytes};
-use crate::snapshot::{Snapshot, record_owner, record_path, unique_sessions};
+use crate::snapshot::{Snapshot, manual_owner, record_owner, record_path, valid_session_owners};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) type Updates = BTreeMap<String, Option<Value>>;
+const EXPIRY_JOURNAL: u8 = 1;
+const OWNERSHIP_JOURNAL: u8 = 2;
 
 struct Change {
     path: String,
@@ -81,7 +83,13 @@ fn plan(
             }
         }
     }
-    if !unique_sessions(owners.values()) {
+    if !valid_session_owners(owners.iter().map(|(&key, owner)| (key, owner)), |key| {
+        let record = match updates.get(key).and_then(Option::as_ref) {
+            Some(row) => row,
+            None => snapshot.rows[key].read(reads)?,
+        };
+        Ok(manual_owner(record))
+    })? {
         return Err(Error::format(
             "registry contains multiple active parents for one session",
         ));
@@ -102,6 +110,7 @@ fn plan(
 
 pub(crate) struct Transaction {
     journal: Option<Prepared>,
+    expiry: bool,
     records: Vec<(Prepared, Option<Prepared>)>,
     index: Option<Prepared>,
 }
@@ -144,13 +153,14 @@ impl Transaction {
             .map(|change| files.prepare(INDEX, &disk_bytes(&change.after)))
             .transpose()?;
         let needs_parent_directory = changes.iter().any(|change| change.path != INDEX);
+        let journaled = expiry || needs_parent_directory && index.is_some();
         if needs_parent_directory {
             files.ensure_parents(true)?;
         }
         let mut records = Vec::new();
         let mut entries = Vec::new();
         for Change { path, after } in changes {
-            let previous = if path != INDEX || expiry {
+            let previous = if path != INDEX || journaled {
                 files
                     .pin(&path)?
                     .map(|file| file.bytes(&path, reads))
@@ -166,7 +176,7 @@ impl Transaction {
                 let update = files.prepare(&path, &disk_bytes(&after))?;
                 records.push((update, backup));
             }
-            if expiry {
+            if journaled {
                 let before = previous
                     .map(|bytes| serde_json::from_slice::<Strict>(&bytes).map(|strict| strict.0))
                     .transpose()
@@ -184,7 +194,11 @@ impl Transaction {
             None
         } else {
             let payload = serde_json::to_value(Journal {
-                schema_version: 1,
+                schema_version: if expiry {
+                    EXPIRY_JOURNAL
+                } else {
+                    OWNERSHIP_JOURNAL
+                },
                 changes: entries,
             })
             .expect("journal serializes as JSON");
@@ -192,6 +206,7 @@ impl Transaction {
         };
         Ok(Self {
             journal,
+            expiry,
             records,
             index,
         })
@@ -215,6 +230,9 @@ impl Transaction {
                 published += 1;
             }
             if let Some(index) = &self.index {
+                if self.journal.is_some() {
+                    files.fsync_directories()?;
+                }
                 index.publish()?;
             }
             Ok(())
@@ -222,6 +240,10 @@ impl Transaction {
         if let Err(error) = result {
             for (update, backup) in self.records[..published].iter().rev() {
                 update.restore(backup.as_ref())?;
+            }
+            if self.journal.is_some() && !self.expiry {
+                files.fsync_directories()?;
+                files.remove_journal()?;
             }
             return Err(error);
         }
@@ -233,14 +255,20 @@ impl Transaction {
     }
 }
 
-fn journal_error(detail: &'static str) -> Error {
-    Error::registry("registry_expiry_journal", JOURNAL, detail)
+fn journal_error(version: u8, detail: &'static str) -> Error {
+    let reason = if version == OWNERSHIP_JOURNAL {
+        "registry_ownership_journal"
+    } else {
+        "registry_expiry_journal"
+    };
+    Error::registry(reason, JOURNAL, detail)
 }
 
 pub(crate) fn require_clear_journal(files: &Files) -> Result<()> {
     files.locked()?;
     if files.stat(JOURNAL)?.is_some() {
         return Err(journal_error(
+            EXPIRY_JOURNAL,
             "the worktree expiry transaction must be recovered before writing the parent registry",
         ));
     }
@@ -260,51 +288,152 @@ fn valid_target(path: &str) -> bool {
             })
 }
 
-pub(crate) fn recover_expiry(files: &mut Files, reads: &mut Reads) -> Result<()> {
+impl Journal {
+    fn parse(value: Value) -> Result<Self> {
+        let version = value["schema_version"].as_u64().unwrap_or_default();
+        let invalid = || {
+            journal_error(
+                if version == u64::from(OWNERSHIP_JOURNAL) {
+                    OWNERSHIP_JOURNAL
+                } else {
+                    EXPIRY_JOURNAL
+                },
+                "invalid parent registry transaction journal",
+            )
+        };
+        let journal: Self = serde_json::from_value(value).map_err(|_| invalid())?;
+        let mut paths = BTreeSet::new();
+        if !matches!(journal.schema_version, EXPIRY_JOURNAL | OWNERSHIP_JOURNAL)
+            || journal.changes.iter().any(|change| {
+                !valid_target(&change.path)
+                    || !paths.insert(&change.path)
+                    || !change.after.is_object()
+                    || change
+                        .before
+                        .as_ref()
+                        .is_some_and(|value| !value.is_object())
+            })
+        {
+            return Err(invalid());
+        }
+        if journal.schema_version == OWNERSHIP_JOURNAL
+            && (journal.changes.len() < 2
+                || !journal.changes.last().is_some_and(|index| {
+                    index.path == INDEX
+                        && index.after["version"] == 2
+                        && index.before.as_ref() != Some(&index.after)
+                }))
+        {
+            return Err(invalid());
+        }
+        Ok(journal)
+    }
+
+    fn observed_after(&self, change: &JournalEntry, current: Option<&Value>) -> Result<bool> {
+        if current == Some(&change.after) {
+            Ok(true)
+        } else if current == change.before.as_ref() {
+            Ok(false)
+        } else {
+            Err(journal_error(
+                self.schema_version,
+                "registry transaction conflicts with observed parent state",
+            ))
+        }
+    }
+
+    fn observe(
+        &self,
+        files: &mut Files,
+        index: Option<&Value>,
+        reads: &mut Reads,
+    ) -> Result<Vec<bool>> {
+        if self.changes.iter().any(|change| change.path != INDEX) {
+            files.ensure_parents(false)?;
+        }
+        // Check every affected file before replacing or projecting any record.
+        self.changes
+            .iter()
+            .map(|change| {
+                if change.path == INDEX {
+                    self.observed_after(change, index)
+                } else {
+                    let current = files.read_json(&change.path, reads)?;
+                    self.observed_after(change, current.as_ref())
+                }
+            })
+            .collect()
+    }
+}
+
+impl JournalEntry {
+    fn committed_value(self, index_published: bool) -> Option<Value> {
+        if index_published {
+            Some(self.after)
+        } else {
+            self.before
+        }
+    }
+}
+
+pub(crate) fn ownership_rows(
+    files: &mut Files,
+    index: &Value,
+    reads: &mut Reads,
+) -> Result<BTreeMap<String, Value>> {
+    let Some(value) = files.read_json(JOURNAL, reads)? else {
+        return Ok(BTreeMap::new());
+    };
+    if value["schema_version"] == EXPIRY_JOURNAL {
+        return Ok(BTreeMap::new());
+    }
+    let journal = Journal::parse(value)?;
+    let observed = journal.observe(files, Some(index), reads)?;
+    let index_published = observed[observed.len() - 1];
+    Ok(journal
+        .changes
+        .into_iter()
+        .filter_map(|change| {
+            if change.path == INDEX {
+                return None;
+            }
+            let path = change.path.clone();
+            change
+                .committed_value(index_published)
+                .map(|value| (path, value))
+        })
+        .collect())
+}
+
+pub(crate) fn recover(files: &mut Files, reads: &mut Reads, expiry: bool) -> Result<()> {
     files.locked()?;
     let Some(value) = files.read_json(JOURNAL, reads)? else {
         return Ok(());
     };
-    let journal = serde_json::from_value::<Journal>(value)
-        .map_err(|_| journal_error("invalid worktree expiry registry transaction"))?;
-    if journal.schema_version != 1 {
-        return Err(journal_error(
-            "invalid worktree expiry registry transaction",
-        ));
+    let journal = Journal::parse(value)?;
+    if journal.schema_version == EXPIRY_JOURNAL && !expiry {
+        return require_clear_journal(files);
     }
-    if journal
-        .changes
-        .iter()
-        .any(|change| !valid_target(&change.path) || !change.after.is_object())
-    {
-        return Err(journal_error(
-            "invalid worktree expiry registry transaction path",
-        ));
-    }
-    if journal.changes.iter().any(|change| change.path != INDEX) {
-        files.ensure_parents(false)?;
-    }
-    let mut pending = Vec::new();
-    for change in journal.changes {
-        let current = files.read_json(&change.path, reads)?;
-        if current.as_ref() == Some(&change.after) {
+    let index = files.read_json(INDEX, reads)?;
+    let observed = journal.observe(files, index.as_ref(), reads)?;
+    // Only the expiry protocol commits at journal publication. An ordinary
+    // ownership change commits when its index is published.
+    let committed = journal.schema_version == EXPIRY_JOURNAL || observed[observed.len() - 1];
+    for (change, applied) in journal.changes.into_iter().zip(observed) {
+        if applied == committed {
             continue;
         }
-        if current != change.before {
-            return Err(journal_error(
-                "expiry transaction conflicts with newer parent state",
-            ));
-        }
-        pending.push(change);
-    }
-    for change in pending {
-        if change.path != INDEX {
-            files.ensure_parents(true)?;
-        }
+        let path = change.path.clone();
         files.verify()?;
-        files
-            .prepare(&change.path, &disk_bytes(&change.after))?
-            .publish()?;
+        match change.committed_value(committed) {
+            Some(value) => {
+                if path != INDEX {
+                    files.ensure_parents(true)?;
+                }
+                files.prepare(&path, &disk_bytes(&value))?.publish()?;
+            }
+            None => files.remove(&path)?,
+        }
     }
     files.fsync_directories()?;
     files.remove_journal()

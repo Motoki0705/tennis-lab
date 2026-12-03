@@ -32,7 +32,7 @@ def selection(
 ) -> dict[str, Any]:
     policy = load_policy(args.review_config_file)
     if policy != load_policy(None):
-        raise ValueError("parent review requires the configured Sol policy")
+        raise ValueError("parent review requires the configured review policy")
     return choose(
         policy,
         model=args.review_model,

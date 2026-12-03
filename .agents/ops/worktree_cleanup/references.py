@@ -133,6 +133,7 @@ def scan(
     root: Path,
     *,
     related: list[dict[str, Any]] | None = None,
+    inspect_only: list[dict[str, Any]] | None = None,
     managed_pids: set[int] | None = None,
     view: dict[int, dict[str, Any]] | None = None,
     proc: Path = Path("/proc"),
@@ -142,6 +143,10 @@ def scan(
     view = processes.snapshot() if view is None else view
     managed_pids = managed_pids or set()
     known = {processes.identity_key(item): item for item in related or []}
+    # Saved owner provenance makes an unreadable process relevant to deletion.
+    # Only a current reference can add that process to native stop obligations.
+    inspection = {processes.identity_key(item): item for item in inspect_only or []}
+    inspection_pids = {item["pid"] for item in inspection.values()}
     missing = []
     if automatic_view:
         # A process may be new, or its stat was inaccessible in snapshot.
@@ -150,8 +155,10 @@ def scan(
             if not entry.name.isdecimal() or int(entry.name) in view:
                 continue
             pid = int(entry.name)
-            associated = pid in managed_pids or any(
-                item["pid"] == pid for item in known.values()
+            associated = (
+                pid in managed_pids
+                or pid in inspection_pids
+                or any(item["pid"] == pid for item in known.values())
             )
             try:
                 uid = entry.stat().st_uid
@@ -199,6 +206,7 @@ def scan(
     seeds = processes.scoped_processes(root, view)
     known.update((processes.identity_key(item), item) for item in seeds)
     processes.expand_tracked(known, view)
+    processes.expand_tracked(inspection, view)
     inspected: dict[str, dict[str, Any]] = {}
     while True:
         before = len(inspected)
@@ -207,6 +215,7 @@ def scan(
             if key in inspected or (
                 node.get("uid") not in {None, os.getuid()}
                 and key not in known
+                and key not in inspection
                 and node["identity"]["pid"] not in managed_pids
             ):
                 continue
@@ -252,7 +261,9 @@ def scan(
                 "pid": result["identity"]["pid"],
                 "comm": result["comm"],
                 "items": result["unreadable"],
-                "related": key in known or result["identity"]["pid"] in managed_pids,
+                "related": key in known
+                or key in inspection
+                or result["identity"]["pid"] in managed_pids,
             }
             opaque.append(row)
             if row["related"]:

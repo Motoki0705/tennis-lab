@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy import Connection, Engine, RowMapping, insert, select, update
 
+from src.tennis_scene.analytics.ball_observation import assembly_observation_pins
 from src.tennis_scene.analytics.db.auto_points import (
     assign_rule_teams,
     store_rule_attempts,
@@ -28,6 +29,7 @@ from src.tennis_scene.analytics.ingest.auto import (
     AutoRelease,
     AutoSettings,
 )
+from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.ingest.store import _insert, ensure_ingest_run
 from src.tennis_scene.analytics.metrics import POINT_RULE_SOURCE
 from src.tennis_scene.analytics.point_outcome.auto_point import (
@@ -99,6 +101,13 @@ def _store_auto_clip(
     unique_source_time: bool,
 ) -> RowMapping:
     clip_table = _TABLES["clips"]
+    pins = assembly_observation_pins(clip.provenance)
+    if (
+        pins["scene_assembly_sha256"] != clip.observed.assembly_sha256
+        or pins.get("ball_observation_sha256") != clip.observed.projected_ball_sha256
+        or clip.stream.input_sha256 != clip.observed.observation_sha256
+    ):
+        raise ValueError("Auto clip observations and stream do not share their pinned inputs")
     scene = clip.observed.hitter_scene()
     inferences, point_record = _infer_clip_points(
         clip, scene, profile, settings, boundaries
@@ -143,7 +152,7 @@ def _store_auto_clip(
     )
     event_table = _TABLES["ball_events"]
     lineage = {
-        "scene_assembly_sha256": clip.observed.assembly_sha256,
+        **pins,
         "manifest_sha256": release.manifest_sha256,
         "scene_schema_version": release.scene_version,
     }
@@ -266,6 +275,7 @@ def persist_auto_ingest(
     sidecars: PlayerIdentitySidecars,
     *,
     oracle_clip_boundaries: bool,
+    condition_sha256: str | None = None,
 ) -> dict[str, Any]:
     if release.windowed and oracle_clip_boundaries:
         raise ValueError("A detector window release requires observed point boundaries")
@@ -319,6 +329,10 @@ def persist_auto_ingest(
     }
     if release.windowed:
         summary["detector_window_release"] = True
+    if release.score_gap_before_clip is not None:
+        summary["score_gap_before_clip"] = release.score_gap_before_clip
+    if condition_sha256 is not None:
+        summary["condition_sha256"] = sha256_value(condition_sha256, "replay condition")
     identity = {
         "owner_team_id": owner,
         "dataset_id": release.dataset_id,

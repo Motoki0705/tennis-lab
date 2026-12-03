@@ -124,7 +124,7 @@ class HMR2FeaturesModule(InferenceComponent[HMR2FeaturesInput, HMR2FeaturesOutpu
     def __init__(self, config: BodyModelConfig | PeopleModelConfig, *, enabled: bool = True) -> None:
         self.config, self.enabled = config, enabled
 
-    def model_specs(self) -> dict[str, ModelSpec[Hmr2FeatureExtractor]]:
+    def model_specs(self, *, require_environment: bool = True) -> dict[str, ModelSpec[Hmr2FeatureExtractor]]:
         config = self.config
         if not self.enabled:
             return {}
@@ -135,7 +135,8 @@ class HMR2FeaturesModule(InferenceComponent[HMR2FeaturesInput, HMR2FeaturesOutpu
         dtype = "float32"
         kwargs = {}
         if runtime.backend.engines:
-            engine = spec.bind(runtime.backend.engines[0], device=config.runtime.device, batch_size=runtime.batch_size)
+            engine = spec.bind(runtime.backend.engines[0], device=config.runtime.device,
+                batch_size=runtime.batch_size, require_environment=require_environment)
             engine_assets, identity = tensorrt_identity((engine,), batch_size=runtime.batch_size)
             assets.update(engine_assets)
             settings.update(identity)

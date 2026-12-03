@@ -18,7 +18,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from kg_reference_match import words
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "research-loop/scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "research-session/scripts"))
 from lit_search import Fetch, urllib_fetch  # noqa: E402
 
 

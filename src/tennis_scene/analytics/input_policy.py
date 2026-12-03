@@ -20,6 +20,7 @@ from src.tennis_scene.analytics.metrics import (
 )
 from src.tennis_scene.analytics.outcome_gt.vocabulary import GT_SOURCE_KINDS
 from src.tennis_scene.analytics.point_outcome.auto_point import (
+    POINT_RULE_PRODUCERS,
     stored_outcome,
     stored_rule_contact_sha256,
 )
@@ -34,7 +35,7 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     score_configuration,
     score_evidence,
 )
-from src.tennis_scene.analytics.point_outcome.inputs import AUTO_SOURCE, digest_json
+from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.rule_evidence import (
     resolve_rule_teams,
     serve_attempt_evidence,
@@ -43,6 +44,8 @@ from src.tennis_scene.analytics.point_outcome.rule_evidence import (
 from src.tennis_scene.analytics.point_outcome.rules import ServeAttempt
 from src.tennis_scene.analytics.point_outcome.scoring import POLICIES, AnchorPolicy
 from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+from src.tennis_scene.clip_studio.project import score_rules_from_dict
+from src.utils.tennis_rules import ScoringRules
 
 MODES = ("gt", "hybrid", "auto")
 _OUTCOME_GT_FACTS = ("terminal_cause", "serve_attempt")
@@ -252,7 +255,7 @@ def _validate_rule_point(
     inference = clip["metadata_json"].get("point_inference", {})
     if (
         stream["source_kind"] != "rule"
-        or stream["producer"] != AUTO_SOURCE
+        or stream["producer"] not in POINT_RULE_PRODUCERS
         or prediction["clip_id"] != point["clip_id"]
         or stream["clip_id"] != point["clip_id"]
         or prediction["point_key"] != point["point_key"]
@@ -381,6 +384,17 @@ def _validate_rule_attempts(
             raise ValueError(message)
 
 
+def match_scoring_rules(match: Mapping[str, Any]) -> ScoringRules | None:
+    """Validate an analytics match context. An empty record declares no scoring."""
+    raw = match["rules_json"]
+    if raw == {}:
+        return None
+    rules = score_rules_from_dict(raw)
+    if rules.sport != match["sport_type"]:
+        raise ValueError("Stored match rules disagree with the match context sport")
+    return rules
+
+
 def _validate_auto_scores(
     tables: Mapping[str, Sequence[dict[str, Any]]], policy: InputPolicy
 ) -> None:
@@ -400,6 +414,7 @@ def _validate_auto_scores(
     estimator = config.get("estimator_version")
     if estimator not in (LEGACY_SCORE_VERSION, AUTO_SCORE_VERSION):
         raise ValueError(f"Unsupported Auto score estimator {estimator!r}. Reingest the pinned observations.")
+    score_rules_from_dict(config.get("rules"))
     if (
         policy.mode != "auto"
         or config != score_configuration(
@@ -434,6 +449,8 @@ def validate_inputs(
     """Reject a mismatched source before any derivation can use it."""
     run = tables["ingest_runs"][0]
     validate_input_scope(run, policy.mode)
+    for match in tables.get("match_contexts", ()):
+        match_scoring_rules(match)
     if run["projects_json_sha256"] is not None:
         policy.require("score", "projects_json")
     if run["manual_supplement_sha256"] is not None:

@@ -3,6 +3,8 @@ import pytest
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.identity.serves import ServeEvent, derive_serve_attempts
+from src.tennis_scene.analytics.ingest.supplement import ManualServe
+from src.tennis_scene.analytics.outcome_gt.vocabulary import ServeResult
 
 
 def _serve(frame: int, status: str = "certain") -> ServeEvent:
@@ -196,8 +198,6 @@ def test_let_with_only_the_dead_ball_bounce_keeps_the_number_and_replay() -> Non
 def test_linked_manual_first_fault_can_supply_the_number_for_an_observed_return() -> (
     None
 ):
-    from src.tennis_scene.analytics.ingest.supplement import ManualServe
-
     first, second = derive_serve_attempts(
         [
             _serve(5),
@@ -227,3 +227,56 @@ def test_linked_manual_first_fault_can_supply_the_number_for_an_observed_return(
         "in",
     )
     assert second["evidence_json"]["number_reason"] == "manual_serve_transition"
+
+
+@pytest.mark.parametrize(
+    ("number", "result", "next_number", "next_replay", "next_status", "legal"),
+    [
+        pytest.param(1, "fault", 2, 0, "certain", True, id="first-fault"),
+        pytest.param(2, "let", 2, 1, "certain", True, id="second-let"),
+        pytest.param(2, "let", 2, 0, "certain", False, id="wrong-replay"),
+        pytest.param(2, "fault", None, None, "probable", False, id="second-fault"),
+    ],
+)
+def test_observed_numbering_checks_the_service_transition(
+    number: int,
+    result: ServeResult,
+    next_number: int | None,
+    next_replay: int | None,
+    next_status: str,
+    legal: bool,
+) -> None:
+    first, second = derive_serve_attempts(
+        [
+            _serve(5),
+            _event(7, "net_fault" if result == "fault" else "service_let"),
+            _serve(12, next_status),
+            _event(14, "bounce"),
+            _event(16, "groundstroke_backhand", 1),
+        ],
+        np.ones(30, dtype=np.bool_),
+        known_start_frame=None,
+        receiver_won=False,
+        terminal_cause="unknown",
+        reviews={
+            5: ManualServe(
+                source_event_id="e5", serve_number=number, replay_index=0,
+                result=result, fault_cause=None,
+            ),
+            12: ManualServe(
+                source_event_id="e12", serve_number=next_number, replay_index=next_replay,
+                result="in", fault_cause=None,
+            ),
+        },
+    )
+    if legal:
+        assert [
+            (row["serve_number"], row["replay_index"], row["result"])
+            for row in (first, second)
+        ] == [(number, 0, result), (next_number, next_replay, "in")]
+    else:
+        for row in (first, second):
+            assert (row["serve_number"], row["result"]) == (None, "unknown")
+            assert row["evidence_json"]["point_context_reason"] == (
+                "contradictory_serve_sequence"
+            )

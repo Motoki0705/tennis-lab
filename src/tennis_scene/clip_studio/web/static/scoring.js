@@ -78,6 +78,10 @@ export class Scoring {
       type, best_of: Number($('match-best-of').value),
       no_ad: $('match-no-ad').checked, final_set: $('match-final-set').value,
     };
+    const previousRules = this.project.match?.rules;
+    if (previousRules?.type === type && 'version' in previousRules) {
+      rules.version = previousRules.version;
+    }
     return this.previewAndEdit({
       action: 'set_match',
       match: {

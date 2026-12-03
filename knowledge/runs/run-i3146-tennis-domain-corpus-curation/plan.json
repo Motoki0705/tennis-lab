@@ -1,0 +1,156 @@
+{
+  "source_version": "expanded-3145-v2",
+  "selection_sha256": "40126d482f3137d4096cc344f8f91a07adcec2224e175cbd583a93ecb681defe",
+  "version": "curated-3146-v2-r1",
+  "meiji_manifest": "data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4/manifest.json",
+  "meiji_gt_dirs": [
+    "data/tennis_multiview/processed/meiji_4cam/dataset/videos/video_000/clip_000-068_ball_events",
+    "data/tennis_multiview/processed/meiji_4cam/dataset/videos/video_000/clip_000-068_ball_events_v2"
+  ],
+  "meiji_teacher_files": [],
+  "dev_groups": [
+    "crespo-tennis-competency-2024",
+    "ishikawa-age-group-soft-tennis"
+  ],
+  "test_groups": [
+    "expansion-1dfff51b6edae1",
+    "kudo-soft-tennis-anticipation-2017"
+  ],
+  "family_review": {
+    "collection_dedup_sha256": "05a42dc76a3a87469771ba5537c693f3d505f84f6c28c1bf80ade9c11472c769",
+    "method": "Compared titles, publisher, DOI, language/edition, acquisition lineage and the full and selected MinHash and long-overlap candidates. The selected input is rechecked after normalization.",
+    "same_original_groups": {
+      "hadi-overhead-smash-2025": [
+        "hadi-overhead-smash-2025",
+        "hadi-overhead-smash-2025-index"
+      ],
+      "unnes-soft-tennis-bounce-2026": [
+        "unnes-soft-tennis-bounce-2026",
+        "unnes-soft-tennis-bounce-2026-full",
+        "unnes-soft-tennis-bounce-2026-galley"
+      ],
+      "tennis-canada-tennis-101": [
+        "tennis-canada-points-rules",
+        "tennis-canada-shot-playbook"
+      ]
+    },
+    "other_full_document_candidates": "45 Frontiers cross-article candidates from publisher interface and notices, held outside selected body. UNNES PDF and HTML abstract share DOI and original group.",
+    "translated_or_other_rule_edition_matches": "No acquired translated pair or edition pair found from bibliographic lineage and selected passages; the two JSTA coaching manuals are distinct publications.",
+    "holdouts": "Each provisional holdout contains one publication per sport and language without drawing on the scarce rule sources. Test passages are excluded from the author/reviewer packets.",
+    "teacher_inventory": "The Meiji V4 clips and both revisions of GT annotations are available. #3142 is restricted to train, with val/test teachers outside that task. Evaluation clip provenance, asset hashes and annotation text are screened.",
+    "review_delta_sha256": "480727b1c825fad3d1ade0737671120f077d547cb1794d289b05c158d35062b0",
+    "collection_revision": "The reviewed collection retains the original publication families and removes one conflicting Tennis Canada section. It narrows the scope of three evidence entries. See the sealed collection revision and per-cell audit."
+  },
+  "pilot": [
+    "rules",
+    "technique",
+    "equipment"
+  ],
+  "batches": {
+    "rules": {
+      "synthetic_body_tokens": 2450,
+      "source_ids": [
+        "tennis-canada-points-rules",
+        "tennis-canada-shot-playbook",
+        "lsu-intramural-tennis-2025",
+        "expansion-84c47a6f2fd43c",
+        "jsta-rule-match"
+      ]
+    },
+    "technique": {
+      "synthetic_body_tokens": 3600,
+      "source_ids": [
+        "jsta-school-coaching",
+        "jsta-start-coach",
+        "lets-beginner-hard-tennis-guide",
+        "scout-2d10f03f3128f7",
+        "balci-tennis-drills-2026"
+      ]
+    },
+    "equipment": {
+      "synthetic_body_tokens": 850,
+      "source_ids": [
+        "jsta-overview",
+        "tokyo2020-wheelchair-tennis"
+      ]
+    },
+    "biomechanics": {
+      "synthetic_body_tokens": 2700,
+      "source_ids": [
+        "brocherie-tennis-serve-2022",
+        "frontiers-serve-2024",
+        "tokai-forehand-jumping-2020",
+        "wang-tennis-backhand-2026"
+      ]
+    },
+    "boundaries": {
+      "synthetic_body_tokens": 2200,
+      "source_ids": [
+        "jalali-tennis-occlusion-2019",
+        "diler-tennis-groundstroke-assessment-2024",
+        "hadi-overhead-smash-2025"
+      ]
+    },
+    "tactics": {
+      "synthetic_body_tokens": 2250,
+      "source_ids": [
+        "frontiers-tennis-tactics-2025",
+        "paulauskas-tennis-doubles-2025",
+        "torres-luque-tennis-observation-2018"
+      ]
+    },
+    "physics": {
+      "synthetic_body_tokens": 1000,
+      "source_ids": [
+        "unnes-soft-tennis-bounce-2026-full"
+      ]
+    }
+  },
+  "collection_manifest_sha256": "9329fc8fb3e8e620725bd8bd1888800dec9619fb403d9a98432aae4ad21a8718",
+  "pilot_predecessor": {
+    "version": "curated-3146-v1",
+    "clean_manifest_sha256": "e63b478c3b8798228dd7eaae5e82edd762cd76e50498ee275de9061f2e216d05"
+  },
+  "source_scope_limits": {
+    "jalali-tennis-occlusion-2019": {
+      "description": "Restricted to predictions of forehand ball direction from pre-contact evidence in the published temporal masking study, with video end at contact. The authors did not test detection of contact or classification of event kind. This is not evidence for the tennis unknown cell.",
+      "excluded_label_links": [
+        "unknown"
+      ],
+      "required_terms": [
+        [
+          "forehand",
+          "フォアハンド"
+        ],
+        [
+          "direction",
+          "方向"
+        ],
+        [
+          "before contact",
+          "pre-contact",
+          "prior to contact",
+          "before racket",
+          "before racquet",
+          "接触前"
+        ]
+      ]
+    }
+  },
+  "review_predecessor": {
+    "version": "curated-3146-v2",
+    "clean_manifest_sha256": "fd2447d7b2b9f6eeada7ff34d97eda3b85b0ab84214ed8206807b4ac9e49fdd7"
+  },
+  "worker_reservations": {
+    "author": {
+      "input_tokens": 396802,
+      "uncached_input_tokens": 87674,
+      "output_tokens": 36902
+    },
+    "review": {
+      "input_tokens": 826852,
+      "uncached_input_tokens": 100614,
+      "output_tokens": 38126
+    }
+  }
+}

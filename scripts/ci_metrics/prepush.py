@@ -196,6 +196,11 @@ def main(argv: list[str] | None = None) -> int:
         "--list", action="store_true", help="show the selection without running pytest"
     )
     parser.add_argument(
+        "--no-resource-wait",
+        action="store_true",
+        help="return 75 if foreground resources are busy before starting pytest",
+    )
+    parser.add_argument(
         "paths",
         nargs="*",
         type=_relative_path,
@@ -236,11 +241,13 @@ def main(argv: list[str] | None = None) -> int:
     environment = test_environment(dict(os.environ))
     # The wrapper reuses a local job's reservation via the inherited lease FD.
     lease_fd = environment.get("TL_LOCAL_RESOURCE_LEASE_FD")
+    resource_options = ["--no-resource-wait"] if args.no_resource_wait else []
     try:
         result = subprocess.run(
             [
                 "bash",
                 str(ROOT / ".agents/ops/pytest_locked.sh"),
+                *resource_options,
                 "-q",
                 "-ra",
                 "-n",
@@ -256,6 +263,12 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, ValueError) as exc:
         parser.error(f"cannot start pre-push pytest ({exc})")
     code = result.returncode if result.returncode >= 0 else 128 - result.returncode
+    if args.no_resource_wait and code == os.EX_TEMPFAIL:
+        if lease_fd is None:
+            print("Pre-push pytest did not start because local resources are busy.")
+            return code
+        print("Pre-push pytest returned 75 despite an inherited resource lease.")
+        code = 1
     print(
         f"Pre-push pytest exited {code} in {time.monotonic() - started:.2f}s",
         flush=True,

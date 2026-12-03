@@ -235,11 +235,15 @@ def test_managed_records_make_opaque_pids_related(
         stopper.store, "read_data", lambda: {"parents": {"o/r#1": parent}}
     )
     monkeypatch.setattr(stopper, "queue_jobs", lambda root: (queue, names))
-    known, pids = stopper.managed_processes(files.root, files.view, runs=runs)
+    known, pids, inspections = stopper.managed_processes(
+        files.root, files.view, runs=runs
+    )
     if record == "queue_pid":
         assert known == [] and pids == {11}, (
             "a PID-only record must not authorize a signal"
         )
+    elif record == "owner":
+        assert inspections == [ident] and not known and not pids
     else:
         assert ident in known
     original = os.readlink
@@ -250,8 +254,17 @@ def test_managed_records_make_opaque_pids_related(
         return original(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "readlink", link)
-    result = files.scan(related=known, managed_pids=pids)
+    result = files.scan(related=known, managed_pids=pids, inspect_only=inspections)
     assert result["errors"] and result["uninspectable"][0]["related"] is True
+    if record == "owner":
+        assert result["related"] == []
+        monkeypatch.setattr(os, "readlink", original)
+        moved = files.scan(inspect_only=inspections)
+        assert not moved["references"] and not moved["errors"] and not moved["related"]
+        (files.proc / "11/fd/3").symlink_to(files.root / "payload")
+        found = files.scan(inspect_only=inspections)
+        assert found["references"][0]["identity"] == ident
+        assert found["related"] == [ident]
 
 
 def test_sibling_prefix_is_not_a_worktree_reference(files: ProcFiles) -> None:

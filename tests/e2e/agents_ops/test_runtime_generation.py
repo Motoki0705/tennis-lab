@@ -6,6 +6,7 @@ import fcntl
 import importlib
 import json
 import os
+import re
 import shutil
 import socket
 import sqlite3
@@ -430,6 +431,43 @@ def test_skill_notice_reaches_a_session_once_through_the_parent_entry(
         assert result.returncode == 0, result.stderr
         return json.loads(result.stdout)["runtime"]["skill_notice"]
 
+    env = first.environment(work, parent_env.repo, inherit=parent_env.env)
+    session = f"claude:{env['CLAUDE_CODE_SESSION_ID']}"
+    directory = Path(env["XDG_STATE_HOME"]) / "tennis-lab-agents/parent-sessions"
+    directory.mkdir(parents=True)
+    (directory / "registry.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "parents": {
+                    "o/r#1": {
+                        "session": session,
+                        "status": "active",
+                        "generation": 1,
+                        "tasks": {},
+                        "reviews": [],
+                    }
+                },
+            }
+        )
+    )
+    (Path(env["TL_RUNTIME_HOME"]) / "status.json").write_text(
+        json.dumps({"pending": {"detail": str(first.root)}})
+    )
+    for command in (
+        ("summary", "--text", "世代の試験"),
+        ("assignments",),
+        ("--parent", "1", "summary", "--text", "親番号付きの要約"),
+    ):
+        response = _run("parent", *command, cwd=old, env=env)
+        assert response.returncode == 0, response.stderr
+        assert json.loads(response.stdout)["runtime"] == {
+            "mode": "generation",
+            "generation": first.generation,
+            "source_sha": first.source_sha,
+        }
+        assert session not in response.stdout and str(work) not in response.stdout
+
     # A response that is never written out does not consume its notice.
     read, write = os.pipe()
     os.close(read)
@@ -650,6 +688,9 @@ def _state_files(directory: Path) -> dict[str, bytes]:
 BOARD_STORAGE = ".agents/ops/board/storage.py"
 BOARD_PROTOCOL = ("--board-migration-protocol", "1")
 VERIFY = ".agents/ops/runtime/verify.py"
+BOARD_ACTIVATION = ".agents/ops/runtime/board_activation.py"
+SESSION_SCHEMA = ".agents/ops/board/session_schema.py"
+STATE_CONTRACT = ".agents/ops/runtime/state_contract.py"
 BOARD_POST_ID = "00000000000000000000000000000001"
 
 
@@ -681,6 +722,21 @@ class BoardRuntime:
         (self.publisher / BOARD_STORAGE).write_text(storage_source)
         _git(self.publisher, "add", "-u")
         return _publish_board_generation(self.publisher)
+
+    def enable_session_migration(self, compatible_sha: str) -> None:
+        table = self.publisher / TABLE
+        settings = json.loads(table.read_bytes())
+        settings["board_session_migration"] = True
+        table.write_text(json.dumps(settings))
+        gate = self.publisher / BOARD_ACTIVATION
+        gate.write_text(
+            re.sub(
+                r"^COMPATIBLE_FROM = .*$",
+                f'COMPATIBLE_FROM = "{compatible_sha}"',
+                gate.read_text(),
+                flags=re.MULTILINE,
+            )
+        )
 
 
 def _publish_board_generation(publisher: Path) -> str:
@@ -832,6 +888,441 @@ def _board_bytes_and_signatures(
                 ),
             )
     return snapshot
+
+
+@pytest.fixture
+def session_board_runtime(
+    board_runtime: BoardRuntime, archived: Archive, tmp_path: Path
+) -> tuple[BoardRuntime, str, str]:
+    runtime = board_runtime
+    old = runtime.runtime("update")["candidate_id"]
+    compatible = runtime.publish((archived.root / BOARD_STORAGE).read_text())
+    active = runtime.runtime("update")
+    assert active["outcome"] == "activated", active
+    runtime.enable_session_migration(compatible)
+    # A transient unit can remain after its process drops the Launcher flock.
+    systemctl = tmp_path / "systemctl"
+    systemctl.write_text("""#!/bin/sh
+set -eu
+[ -n "${TEST_STALE_GENERATION:-}" ] || exit 0
+case "$3" in
+    list-units) echo 'tennis-lab-worker-wait-test.service loaded deactivating stop-post' ;;
+    show) echo "ExecStopPost={ argv[]=tl --generation $TEST_STALE_GENERATION parent-worker-monitor ; }" ;;
+    *) exit 1 ;;
+esac
+""")
+    systemctl.chmod(0o755)
+    runtime.env["PATH"] = f"{tmp_path}{os.pathsep}{runtime.env['PATH']}"
+    return runtime, old, active["candidate_id"]
+
+
+def _seed_v7_sessions(runtime: BoardRuntime) -> Path:
+    registry = runtime.database.parent.parent / "parent-sessions/registry.json"
+    value = json.loads(registry.read_bytes())
+    owner = value["parents"]["o/r#1"]
+    owner["display_summary"] = "Current summary"
+    value["parents"].update(
+        {
+            "o/r#2": {
+                **owner,
+                "status": "handoff_pending",
+                "session": "codex:pending",
+                "display_summary": None,
+            },
+            "o/r#3": {**owner, "status": "released"},
+            "o/r#4": {**owner, "status": "ended", "session": "agy:former"},
+            "o/r#5": {**owner, "session": "dispatcher-reservation:placeholder"},
+        }
+    )
+    registry.write_text(json.dumps(value))
+    with closing(sqlite3.connect(runtime.database)) as connection:
+        _seed_v6_board(connection)
+        storage = importlib.import_module("board.storage")
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            storage.MIGRATIONS[6](connection)
+            connection.execute("PRAGMA user_version=7")
+            connection.executemany(
+                "INSERT INTO name_assignments (id, name, repo, parent, assigned_at, retired_at) "
+                "VALUES (?, ?, 'o/r', ?, '2026-11-01T00:00:00Z', ?)",
+                [
+                    (2, "Adam", 2, None),
+                    (3, "Adrian", 3, None),
+                    (4, "Albert", 4, "2026-11-02T00:00:00Z"),
+                    (5, "Alex", 5, None),
+                ],
+            )
+            connection.executemany(
+                "INSERT INTO recipients (post_id, assignment_id, name, repo, parent) "
+                "VALUES (?, ?, ?, 'o/r', ?)",
+                [
+                    (BOARD_POST_ID, assignment, name, assignment)
+                    for assignment, name in [(2, "Adam"), (3, "Adrian"), (5, "Alex")]
+                ],
+            )
+            connection.execute(
+                "UPDATE recipients SET read_at='2026-11-03T00:00:00Z' WHERE assignment_id=3"
+            )
+            connection.execute(
+                "INSERT INTO name_renames VALUES (1, 1, 'Abel', 'Aaron', '2026-11-01T00:00:00Z')"
+            )
+            connection.execute(
+                "INSERT INTO reactions VALUES (?, 'parent', 3, 'eyes', '2026-11-01T00:00:01Z')",
+                (BOARD_POST_ID,),
+            )
+    return registry
+
+
+def _published_board_version(runtime: BoardRuntime) -> int:
+    with closing(sqlite3.connect(runtime.database)) as connection:
+        return int(connection.execute("PRAGMA user_version").fetchone()[0])
+
+
+@pytest.mark.parametrize("blocking", ["active_generation", "flock", "stop_post"])
+def test_v8_activation_waits_for_compatible_generations(
+    session_board_runtime: tuple[BoardRuntime, str, str],
+    archived: Archive,
+    blocking: str,
+) -> None:
+    runtime, old, compatible = session_board_runtime
+    registry = _seed_v7_sessions(runtime)
+    if blocking == "active_generation":
+        # Simulate an active generation that predates the required source history.
+        runtime.enable_session_migration("f" * 40)
+    if blocking == "stop_post":
+        runtime.env["TEST_STALE_GENERATION"] = old
+    sha = runtime.publish((archived.root / BOARD_STORAGE).read_text())
+    home = Path(runtime.env["TL_RUNTIME_HOME"])
+    with ExitStack() as stack:
+        if blocking == "flock":
+            fd = os.open(home / "generations" / old, os.O_RDONLY | os.O_DIRECTORY)
+            stack.callback(os.close, fd)
+            fcntl.flock(fd, fcntl.LOCK_SH)
+        update = runtime.runtime("update")
+        assert update["outcome"] == "held", update
+        status = runtime.runtime("status")
+        assert status["active"]["id"] == compatible
+        assert status["last_update"]["pending"]["reason"] == "state_incompatible"
+        detail = (
+            "compatibility stages"
+            if blocking == "active_generation"
+            else "fixed-generation"
+        )
+        assert detail in status["last_update"]["pending"]["detail"]
+        blocking_generation = compatible if blocking == "active_generation" else old
+        assert blocking_generation in status["last_update"]["pending"]["detail"]
+        assert str(home) not in status["last_update"]["pending"]["detail"]
+        held = runtime.run(
+            "tl", "--generation", update["candidate_id"], "parent", "--help"
+        )
+        assert held.returncode != 0 and "active_generation_invalid" in held.stderr
+        assert _published_board_version(runtime) == 7
+        assert not (registry.parent / "sessions").exists()
+    if blocking == "active_generation":
+        runtime.enable_session_migration(status["active"]["source_sha"])
+        sha = runtime.publish((archived.root / BOARD_STORAGE).read_text())
+    runtime.env.pop("TEST_STALE_GENERATION", None)
+    activated = runtime.runtime("update", "--recheck")
+    assert activated["outcome"] == "activated", activated
+    assert activated["detected_sha"] == sha
+    assert _published_board_version(runtime) == 8
+    receipt = json.loads(
+        runtime.run("tl", "parent", "board", "migration-check").stdout
+    )["counts"]
+    assert receipt["mismatches"] == 0 and receipt["parents"] == 5
+    assert receipt["name_assignments"] == 5 and receipt["live_names"] == 2
+    assert receipt["unread"] == 3 and receipt["pending_acceptance"] == 1
+    assert (
+        receipt["name_renames"]
+        == receipt["reactions"]
+        == receipt["missing_legacy"]
+        == 1
+    )
+    with closing(sqlite3.connect(runtime.database)) as connection:
+        assert connection.execute(
+            "SELECT id FROM name_assignments WHERE retired_at IS NULL ORDER BY id"
+        ).fetchall() == [(1,), (2,)]
+        assert connection.execute(
+            "SELECT retired_at, session_key FROM name_assignments WHERE id=4"
+        ).fetchone() == ("2026-11-02T00:00:00Z", None)
+        assert connection.execute(
+            "SELECT session_key FROM name_assignments WHERE id IN (3, 5) ORDER BY id"
+        ).fetchall() == [(None,), (None,)]
+    sessions = [
+        json.loads(path.read_bytes())
+        for path in (registry.parent / "sessions").glob("*.json")
+    ]
+    assert {record["display_summary"] for record in sessions} == {
+        "Current summary",
+        None,
+    }
+    assert len(sessions) == 2
+    assert runtime.runtime("update", "--recheck")["outcome"] == "unchanged"
+
+
+def _post_command(
+    runtime: BoardRuntime, tmp_path: Path
+) -> tuple[list[str], dict[str, str]]:
+    body = tmp_path / "message.txt"
+    body.write_text("A message sent while the runtime is changing.\n")
+    env = {**runtime.env, "CODEX_SESSION_ID": "fixture", "CODEX_THREAD_ID": "fixture"}
+    for name in (
+        "CLAUDE_CODE_SESSION_ID",
+        "ANTIGRAVITY_CONVERSATION_ID",
+    ):
+        env.pop(name, None)
+    return [
+        str(ROOT / ".native/bin/tl"),
+        "parent",
+        "board",
+        "post",
+        "--to",
+        "human",
+        "--kind",
+        "info",
+        "--subject",
+        "During activation",
+        "--body-file",
+        str(body),
+    ], env
+
+
+def test_v8_activation_creates_a_complete_board_when_missing(
+    session_board_runtime: tuple[BoardRuntime, str, str], archived: Archive
+) -> None:
+    runtime, _, _ = session_board_runtime
+    assert not runtime.database.exists()
+    runtime.publish((archived.root / BOARD_STORAGE).read_text())
+    update = runtime.runtime("update")
+    assert update["outcome"] == "activated", update
+    assert _published_board_version(runtime) == 8
+    with closing(sqlite3.connect(runtime.database)) as connection:
+        assert connection.execute(
+            "SELECT count FROM session_migration WHERE item='missing_legacy'"
+        ).fetchone() == (1,)
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_v8_activation_rejects_changed_unread_pairs_with_same_count(
+    session_board_runtime: tuple[BoardRuntime, str, str], archived: Archive
+) -> None:
+    runtime, _, compatible = session_board_runtime
+    registry = _seed_v7_sessions(runtime)
+    schema = runtime.publisher / SESSION_SCHEMA
+    schema.write_text(
+        schema.read_text().replace(
+            "    _metadata(connection)\n",
+            """    _metadata(connection)
+    import os
+
+    if connection.execute("PRAGMA database_list").fetchone()[2] == os.getenv("TEST_BOARD_LIVE_DB"):
+        connection.execute("UPDATE recipients SET read_at=CASE assignment_id WHEN 2 THEN '2026-11-03T00:00:00Z' END WHERE assignment_id IN (2,3)")
+""",
+            1,
+        )
+    )
+    runtime.env["TEST_BOARD_LIVE_DB"] = str(runtime.database)
+    runtime.publish((archived.root / BOARD_STORAGE).read_text())
+    assert runtime.runtime("update")["outcome"] == "held"
+    status = runtime.runtime("status")
+    assert status["active"]["id"] == compatible
+    assert "unread assignment/post pairs" in status["last_update"]["pending"]["detail"]
+    assert _published_board_version(runtime) == 7
+    assert not (registry.parent / "sessions").exists()
+    with closing(sqlite3.connect(runtime.database)) as connection:
+        assert connection.execute(
+            "SELECT assignment_id FROM recipients WHERE read_at IS NULL ORDER BY assignment_id"
+        ).fetchall() == [(None,), (2,), (5,)]
+
+
+@pytest.mark.parametrize("interrupt", ["before_commit", "after_commit"])
+def test_v8_activation_recheck_preserves_posts_and_session_records(
+    tmp_path: Path,
+    session_board_runtime: tuple[BoardRuntime, str, str],
+    archived: Archive,
+    interrupt: str,
+) -> None:
+    runtime, _, compatible = session_board_runtime
+    registry = _seed_v7_sessions(runtime)
+    before_roles = registry.read_bytes()
+    if interrupt == "before_commit":
+        contract = runtime.publisher / STATE_CONTRACT
+        contract.write_text(
+            contract.read_text().replace(
+                "        finalize()\n",
+                """        finalize()
+        if os.environ.get("TEST_STOP_BOARD_ACTIVATION") and board.directory == board_directory(os.environ):
+            raise RuntimeError(str(board.path))
+""",
+                1,
+            )
+        )
+    else:
+        verifier = runtime.publisher / VERIFY
+        verifier.write_text(
+            verifier.read_text().replace(
+                "                    counts = migrate_board(session_migration=True)\n",
+                """                    counts = migrate_board(session_migration=True)
+                    if os.environ.get("TEST_STOP_BOARD_ACTIVATION"):
+                        root = context.code_root
+                        root.rename(root.with_name(f".building-{root.name}"))
+""",
+                1,
+            )
+        )
+    sha = runtime.publish((archived.root / BOARD_STORAGE).read_text())
+    runtime.env["TEST_STOP_BOARD_ACTIVATION"] = "1"
+    result = runtime.run("tl-runtime", "update")
+    status = runtime.runtime("status")
+    assert status["active"]["id"] == compatible
+    if interrupt == "before_commit":
+        assert result.returncode == 0 and json.loads(result.stdout)["outcome"] == "held"
+        assert "RuntimeError" in status["last_update"]["pending"]["detail"]
+        assert str(runtime.database) not in status["last_update"]["pending"]["detail"]
+        assert status["activation"] is None
+        assert _published_board_version(runtime) == 7
+    else:
+        assert result.returncode == 1, (result.stdout, result.stderr)
+        assert status["activation"]["generation"].endswith(sha[:12])
+        assert _published_board_version(runtime) == 8
+        (tmp_path / "origin.git").rename(tmp_path / "offline-origin.git")
+    before_sessions = _state_files(registry.parent / "sessions")
+    assert len(before_sessions) == 2
+
+    # The active compatibility generation can accept posts on either side of SQLite commit.
+    command, env = _post_command(runtime, tmp_path)
+    posted = subprocess.run(
+        command,
+        env=env,
+        cwd=runtime.repo,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=False,
+    )
+    assert posted.returncode == 0, posted.stderr
+    post_id = json.loads(posted.stdout)["post"]["id"]
+    del runtime.env["TEST_STOP_BOARD_ACTIVATION"]
+    recovered = runtime.runtime("update", "--recheck")
+    assert recovered["outcome"] == "activated", recovered
+    final = runtime.runtime("status")
+    assert final["active"]["source_sha"] == sha and final["activation"] is None
+    assert _published_board_version(runtime) == 8
+    assert _state_files(registry.parent / "sessions") == before_sessions
+    assert registry.read_bytes() == before_roles
+    with closing(sqlite3.connect(runtime.database)) as connection:
+        assert [
+            row[0] for row in connection.execute("SELECT id FROM posts ORDER BY id")
+        ] == [BOARD_POST_ID, post_id]
+        # A post accepted after the commit does not rewrite the migration receipt.
+        assert connection.execute(
+            "SELECT count FROM session_migration WHERE item='posts'"
+        ).fetchone() == (2 if interrupt == "before_commit" else 1,)
+
+
+def test_v8_activation_serializes_post_and_ownership_change(
+    tmp_path: Path,
+    session_board_runtime: tuple[BoardRuntime, str, str],
+    archived: Archive,
+) -> None:
+    runtime, _, _ = session_board_runtime
+    registry = _seed_v7_sessions(runtime)
+    schema = runtime.publisher / SESSION_SCHEMA
+    schema.write_text(
+        schema.read_text().replace(
+            "    _metadata(connection)\n",
+            """    _metadata(connection)
+    import os
+    import socket
+
+    if connection.execute("PRAGMA database_list").fetchone()[2] == os.getenv("TEST_BOARD_LIVE_DB"):
+        with socket.socket(socket.AF_UNIX) as signal:
+            signal.settimeout(15)
+            signal.connect(os.environ["TEST_MIGRATION_SOCKET"])
+            assert signal.recv(1) == b"C"
+""",
+            1,
+        )
+    )
+    runtime.publish((archived.root / BOARD_STORAGE).read_text())
+    endpoint = tmp_path / "commit.sock"
+    runtime.env.update(
+        TEST_MIGRATION_SOCKET=str(endpoint), TEST_BOARD_LIVE_DB=str(runtime.database)
+    )
+    launcher = str(ROOT / ".native/bin/tl-runtime")
+    post_command, post_env = _post_command(runtime, tmp_path)
+    planned = """
+from parent.state import Store, state_directory, set_assignment_status
+
+store = Store(state_directory())
+with store.ownership(), store.locked():
+    set_assignment_status(store.parents['o/r#2'], 'released')
+    store.save()
+"""
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(str(endpoint))
+        server.listen()
+        server.settimeout(35)
+        with subprocess.Popen(
+            [launcher, "update"],
+            cwd=runtime.repo,
+            env=runtime.env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        ) as upgrade:
+            signal, _ = server.accept()
+            with signal:
+                for name in ("ownership.lock", "registry.lock"):
+                    with (
+                        (registry.parent / name).open("rb") as lock,
+                        pytest.raises(BlockingIOError),
+                    ):
+                        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                with closing(
+                    sqlite3.connect(runtime.database, timeout=0)
+                ) as connection:
+                    assert connection.execute("PRAGMA user_version").fetchone() == (7,)
+                    with pytest.raises(sqlite3.OperationalError, match="locked"):
+                        connection.execute("BEGIN IMMEDIATE")
+                native = archived.environment(
+                    tmp_path, runtime.repo, inherit=runtime.env
+                )
+                with (
+                    subprocess.Popen(
+                        post_command,
+                        cwd=runtime.repo,
+                        env=post_env,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    ) as post,
+                    subprocess.Popen(
+                        [sys.executable, "-P", "-c", planned],
+                        env=native,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    ) as change,
+                ):
+                    signal.sendall(b"C")
+                    post_out, post_err = post.communicate(timeout=15)
+                    assert post.returncode == 0, post_err
+                    _, change_err = change.communicate(timeout=15)
+                    assert change.returncode == 0, change_err
+            out, err = upgrade.communicate(timeout=15)
+            assert upgrade.returncode == 0, (out, err)
+    assert json.loads(out)["outcome"] == "activated"
+    post_id = json.loads(post_out)["post"]["id"]
+    assert json.loads(registry.read_bytes())["parents"]["o/r#2"]["status"] == "released"
+    with closing(sqlite3.connect(runtime.database)) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone() == (8,)
+        assert connection.execute(
+            "SELECT sender_assignment_id FROM posts WHERE id=?", (post_id,)
+        ).fetchone() == (1,)
+        assert connection.execute(
+            "SELECT count FROM session_migration WHERE item='posts'"
+        ).fetchone() == (1,)
 
 
 def test_runtime_update_migrates_board_before_switching(
@@ -1259,9 +1750,11 @@ def test_verifier_exit_contract(
 ) -> None:
     candidate = archived.stage(tmp_path)
     root = candidate.root
-    mismatch = {"dependency": "pydantic-core", "pillow": "pillow", "pytest": "pytest"}.get(
-        failure or ""
-    )
+    mismatch = {
+        "dependency": "pydantic-core",
+        "pillow": "pillow",
+        "pytest": "pytest",
+    }.get(failure or "")
     _write_dependency_lock(root / "uv.lock", mismatch=mismatch)
     if failure == "entry":
         (root / TABLE).write_text(
@@ -1290,7 +1783,12 @@ def test_verifier_exit_contract(
     registry.write_text(json.dumps({"version": 1, "parents": parents}))
     before = _state_files(state)
     verified = _run(
-        "runtime.verify", "--json", cwd=tmp_path, env=env, by_supervisor=True
+        "runtime.verify",
+        "--json",
+        *BOARD_PROTOCOL,
+        cwd=tmp_path,
+        env=env,
+        by_supervisor=True,
     )
     assert verified.returncode == exit_code, (verified.stdout, verified.stderr)
     result: dict[str, Any] = json.loads(verified.stdout)

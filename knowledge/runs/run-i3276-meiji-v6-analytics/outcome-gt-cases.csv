@@ -1,0 +1,13 @@
+id,case
+1,gt
+2,hybrid
+3,auto_to_gt.3
+4,auto_to_gt.4
+5,auto_to_gt.5
+6,gt_to_auto.0
+7,gt_to_auto.1
+8,gt_to_auto.2
+9,gt_to_auto.3
+10,gt_to_auto.4
+11,hitter.gt_to_auto.after
+12,hitter.gt_to_auto.before

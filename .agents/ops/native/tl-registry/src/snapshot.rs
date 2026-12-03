@@ -1,11 +1,12 @@
 use crate::error::{Error, Result};
-use crate::files::{Files, INDEX, PinnedFile, Reads, same_fingerprint, same_stamp};
+use crate::files::{Files, INDEX, JOURNAL, PinnedFile, Reads, same_fingerprint, same_stamp};
+use crate::transaction::ownership_rows;
 use caseless::default_case_fold_str as casefold;
 use serde::Serialize;
 use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha256};
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -39,6 +40,12 @@ impl Owner {
             .ok_or_else(|| Error::format("invalid ownership index entry"))
     }
 
+    pub fn from_record(key: &str, value: &Value) -> Result<Self> {
+        Self::fields(value)
+            .ok_or_else(|| Error::format(format!("invalid parent-session data types: {key}")))?
+            .validate(key)
+    }
+
     fn validate(self, key: &str) -> Result<Self> {
         if !known_status(&self.status) {
             return Err(Error::format(format!(
@@ -61,12 +68,110 @@ fn known_status(status: &str) -> bool {
     matches!(status, "active" | "released" | "ended" | "handoff_pending")
 }
 
-pub(crate) fn unique_sessions<'a>(owners: impl IntoIterator<Item = &'a Owner>) -> bool {
-    let mut active = HashSet::new();
-    owners.into_iter().all(|owner| {
-        !matches!(owner.status.as_str(), "active" | "handoff_pending")
-            || active.insert(owner.session.as_str())
-    })
+pub(crate) fn manual_owner(value: &Value) -> bool {
+    if value["owner_mode"].as_str() != Some("manual") {
+        return false;
+    }
+    Owner::indexed(&value["assignment_binding"])
+        .is_ok_and(|binding| Owner::fields(value).as_ref() == Some(&binding))
+}
+
+pub(crate) fn valid_session_owners<'a>(
+    owners: impl IntoIterator<Item = (&'a str, &'a Owner)>,
+    mut is_manual: impl FnMut(&str) -> Result<bool>,
+) -> Result<bool> {
+    let mut active = HashMap::new();
+    for (key, owner) in owners {
+        if !matches!(owner.status.as_str(), "active" | "handoff_pending") {
+            continue;
+        }
+        if let Some(first) = active.insert(owner.session.as_str(), key)
+            && !(is_manual(first)? && is_manual(key)?)
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod ownership_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn bound_mode(owner: &Owner, mode: &str) -> Value {
+        let mut row = serde_json::to_value(owner).unwrap();
+        row["assignment_binding"] = row.clone();
+        row["owner_mode"] = json!(mode);
+        row
+    }
+
+    #[test]
+    fn multiple_manual_assignments_only_read_colliding_records() {
+        let active = Owner::indexed(&json!({
+            "session": "one", "status": "active", "generation": 1,
+        }))
+        .unwrap();
+        let pending = Owner::indexed(&json!({
+            "session": "one", "status": "handoff_pending", "generation": 2,
+        }))
+        .unwrap();
+        let unrelated = Owner::indexed(&json!({
+            "session": "another", "status": "active", "generation": 1,
+        }))
+        .unwrap();
+        let allowed = valid_session_owners(
+            [
+                ("first", &active),
+                ("peer", &unrelated),
+                ("second", &pending),
+            ],
+            |key| match key {
+                "first" => Ok(manual_owner(&bound_mode(&active, "manual"))),
+                "second" => Ok(manual_owner(&bound_mode(&pending, "manual"))),
+                _ => panic!("unrelated record must not be read"),
+            },
+        );
+        assert!(allowed.unwrap());
+    }
+
+    #[test]
+    fn autonomous_or_unclassified_assignment_prevents_multiple_owners() {
+        let active = Owner::indexed(&json!({
+            "session": "one", "status": "active", "generation": 1,
+        }))
+        .unwrap();
+        for other in [
+            bound_mode(&active, "autonomous"),
+            json!({"owner_mode": "manual"}),
+            json!({}),
+        ] {
+            let manual = bound_mode(&active, "manual");
+            for records in [[&manual, &other], [&other, &manual]] {
+                let allowed = valid_session_owners([("a", &active), ("b", &active)], |key| {
+                    Ok(manual_owner(records[usize::from(key == "b")]))
+                });
+                assert!(!allowed.unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn old_owner_fields_cannot_supply_a_manual_mode() {
+        let owner = Owner::indexed(&json!({
+            "session": "one", "status": "active", "generation": 1,
+        }))
+        .unwrap();
+        for (field, changed) in [
+            ("session", json!("other")),
+            ("status", json!("handoff_pending")),
+            ("generation", json!(2)),
+        ] {
+            let mut record = bound_mode(&owner, "manual");
+            record[field] = changed;
+            assert!(!manual_owner(&record));
+        }
+    }
 }
 
 pub(crate) fn record_path(key: &str) -> String {
@@ -85,7 +190,7 @@ pub(crate) fn record_owner(key: &str, value: &Value) -> Result<Owner> {
         )));
     }
     let invalid = || Error::format(format!("invalid parent-session data types: {key}"));
-    let owner = Owner::fields(value).ok_or_else(invalid)?.validate(key)?;
+    let owner = Owner::from_record(key, value)?;
     if !value["tasks"]
         .as_object()
         .is_some_and(|tasks| tasks.values().all(Value::is_object))
@@ -93,6 +198,9 @@ pub(crate) fn record_owner(key: &str, value: &Value) -> Result<Owner> {
         || value.get("assignment_origin").is_some_and(|origin| {
             !matches!(origin.as_str(), Some("register" | "handoff" | "dispatcher"))
         })
+        || value
+            .get("owner_mode")
+            .is_some_and(|mode| !matches!(mode.as_str(), Some("manual" | "autonomous")))
     {
         return Err(invalid());
     }
@@ -116,6 +224,20 @@ impl Record {
             .expect("validated parent has ownership fields")
     }
 
+    fn check_split_value(&self, value: &Value) -> Result<()> {
+        if Owner::fields(value).as_ref() != self.owner.as_ref() {
+            return Err(Error::registry(
+                "registry_mismatch",
+                INDEX,
+                "parent ownership index disagrees with its record; restore the saved migration/transaction backup",
+            ));
+        }
+        if self.validated {
+            record_owner(&self.disk_key, value)?;
+        }
+        Ok(())
+    }
+
     pub fn read(&self, reads: &mut Reads) -> Result<&Value> {
         if self.value.get().is_none() {
             let file = self
@@ -123,20 +245,7 @@ impl Record {
                 .as_ref()
                 .expect("unmaterialized record owns a file");
             let value = file.json(&self.path, reads)?;
-            let ownership = serde_json::to_value(self.owner()).expect("owner serializes as JSON");
-            if ["session", "status", "generation"]
-                .iter()
-                .any(|key| value[key] != ownership[key])
-            {
-                return Err(Error::registry(
-                    "registry_mismatch",
-                    INDEX,
-                    "parent ownership index disagrees with its record; restore the saved migration/transaction backup",
-                ));
-            }
-            if self.validated {
-                record_owner(&self.disk_key, &value)?;
-            }
+            self.check_split_value(&value)?;
             let _ = self.value.set(Rc::new(value));
         }
         Ok(self.value.get().expect("record was materialized"))
@@ -177,6 +286,30 @@ pub(crate) struct View<'a> {
 
 impl Snapshot {
     pub fn read(
+        files: &mut Files,
+        previous: Option<&Self>,
+        validated: bool,
+        reads: &mut Reads,
+    ) -> Result<Self> {
+        if files.writable() {
+            return Self::capture(files, previous, validated, reads);
+        }
+        // Lock-free readers can straddle index publication. Retry with the
+        // matching journal and index instead of pairing two transactions.
+        for _ in 0..3 {
+            let index = files.stat(INDEX)?;
+            let journal = files.stat(JOURNAL)?;
+            let snapshot = Self::capture(files, previous, validated, reads);
+            if same_stamp(index, files.stat(INDEX)?) && same_stamp(journal, files.stat(JOURNAL)?) {
+                return snapshot;
+            }
+        }
+        Err(Error::conflict(
+            "parent registry changed while opening a read-only view",
+        ))
+    }
+
+    fn capture(
         files: &mut Files,
         previous: Option<&Self>,
         validated: bool,
@@ -235,6 +368,11 @@ impl Snapshot {
             }
             entries.clone()
         };
+        let mut recovered = if version == 2 && !files.writable() {
+            ownership_rows(files, &index, reads)?
+        } else {
+            BTreeMap::new()
+        };
         let mut rows = BTreeMap::new();
         for (disk_key, value) in entries {
             let key = if validated {
@@ -274,6 +412,21 @@ impl Snapshot {
                 let path = old
                     .filter(|_| previous.is_some_and(|s| s.version == 2))
                     .map_or_else(|| record_path(&disk_key), |row| row.path.clone());
+                if let Some(value) = recovered.remove(&path) {
+                    let row = Record {
+                        disk_key,
+                        owner,
+                        validated,
+                        path,
+                        file: None,
+                        value: OnceCell::from(Rc::new(value)),
+                    };
+                    row.check_split_value(
+                        row.value.get().expect("journal record was materialized"),
+                    )?;
+                    rows.insert(key, row);
+                    continue;
+                }
                 let stamp = files.stat(&path)?;
                 if let Some(old) = old.filter(|old| {
                     old.owner == owner
@@ -303,7 +456,12 @@ impl Snapshot {
             };
             rows.insert(key, row);
         }
-        if validated && !unique_sessions(rows.values().map(Record::owner)) {
+        if validated
+            && !valid_session_owners(
+                rows.iter().map(|(key, row)| (key.as_str(), row.owner())),
+                |key| Ok(manual_owner(rows[key].read(reads)?)),
+            )?
+        {
             return Err(Error::format(
                 "registry contains multiple active parents for one session",
             ));

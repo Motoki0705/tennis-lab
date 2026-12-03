@@ -528,6 +528,48 @@ def test_resource_request_over_budget_records_failure_and_never_executes(
 
 
 @pytest.mark.parametrize(
+    ("command", "overrides", "expected"),
+    [
+        ([".venv/bin/python", "-m", "scripts.ci_metrics.prepush"], {}, (1, 3072)),
+        (
+            [
+                "env",
+                "PYTEST_ADDOPTS=-n 8",
+                "python3",
+                "-u",
+                "-m",
+                "scripts.ci_metrics.prepush",
+                "--base",
+                "main",
+            ],
+            {},
+            (1, 3072),
+        ),
+        (
+            ["python", "-m", "scripts.ci_metrics.prepush"],
+            {"cpu_slots": 4, "memory_mib": 9216},
+            (4, 9216),
+        ),
+        (["python", "-m", "scripts.ci_metrics.plan"], {}, (4, 9216)),
+    ],
+    ids=["prepush", "env-and-options", "explicit-estimate", "another-module"],
+)
+def test_local_job_reserves_for_the_serial_prepush_command(
+    local_jobs: Any,
+    tmp_path: Path,
+    command: list[str],
+    overrides: dict[str, int],
+    expected: tuple[int, int],
+) -> None:
+    # The detached runner must accept records created before prepush was recognized.
+    job_dir = _write_meta(local_jobs, tmp_path, JOB, cwd=tmp_path, command=command)
+    meta = local_jobs.read_meta(job_dir.parent, JOB)
+    planned, request, _ = local_jobs._plan_job({**meta, **overrides}, {}, tmp_path)
+    assert planned == command
+    assert (request.cpu_slots, request.memory_mib) == expected
+
+
+@pytest.mark.parametrize(
     ("arguments", "override", "workers", "memory_mib"),
     [
         (["-qn8"], None, 8, 17408),

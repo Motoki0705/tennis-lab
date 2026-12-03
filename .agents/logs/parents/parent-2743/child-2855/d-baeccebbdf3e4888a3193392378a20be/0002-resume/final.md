@@ -1,0 +1,8 @@
+validation全11 clip×5構成の照合が完了しました。比較CLIの自然指標と、共通する人工破損区分の復元件数・誤差P95が先の集計と一致しました。D0の672窓×17種類で、各構成11,424件を集計しました。入力はvalidationに限定しています。 [全比較表](https://github.com/Motoki0705/tennis-lab/blob/d648f56c911a523e465aa224d767ef00ebb12e95/outputs/validation-2855/comparison-summary.json) [#2855の記録](https://github.com/Motoki0705/tennis-lab/issues/2855#issuecomment-7252971868)
+
+- **向きはA0維持、E3は保留を提案します。** 自然データのheading P95はE1で+2.486°、E2で+0.008°でした。持続する逆向きへの反転を強い参照が支持した例は0件です。180°の人工誤仮説では、E2の境界の角速度変化P95は188.64→7.63 rad/s、注入frameの回転誤差P95は179.96°でした。
+- **補完はC1・C2とも保留を提案します。** 12 frameの人工全状態欠落で、C2はC1比でroot誤差P95を35.96→14.69 mm、COCO17誤差P95を57.69→51.71 mmに縮めました。自然データでは両方式とも86 frameを回復し、rootが異なったのは5 frame、最大差は3.28 mmでした。回復区間の再投影P95は9 clip中6 clipで暫定上限の40 pxを超えました。 [自然データのroot差](https://github.com/Motoki0705/tennis-lab/blob/d648f56c911a523e465aa224d767ef00ebb12e95/outputs/validation-2855/natural-gp-delta.json)
+
+実行HEADは `d648f56c911a523e465aa224d767ef00ebb12e95`。ジョブ `20261129T074921Z_508f46443679_i2855-val-baseline` は1679.069秒、終了値0でした。残る開始条件は、#2874のmerge後に正式maskでvalidationを再採点し、親が設定と閾値を #2743 に記録することです。 [実行記録](https://github.com/Motoki0705/tennis-lab/blob/d648f56c911a523e465aa224d767ef00ebb12e95/outputs/validation-2855/baseline-receipt.json) [入力SHA-256](https://github.com/Motoki0705/tennis-lab/blob/d648f56c911a523e465aa224d767ef00ebb12e95/outputs/validation-2855/input-sha256.json) [validation記録の下書き](https://github.com/Motoki0705/tennis-lab/blob/d648f56c911a523e465aa224d767ef00ebb12e95/outputs/validation-2855/validation-record-draft.json) [#2874](https://github.com/Motoki0705/tennis-lab/pull/2874)
+
+PARENT_RESULT {"schema_version":1,"state":"done","wait":null}

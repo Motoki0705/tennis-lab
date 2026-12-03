@@ -1,13 +1,17 @@
-"""Pure point, game, set and service-order rules for two fixed sides."""
+"""Point, game, set and team service order for two fixed sides."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from math import gcd
 from typing import Literal
 
+from src.utils.tennis_rules import ScoringRules
+
 Side = Literal["A", "B"]
+CourtEnd = Literal[-1, 1]
 CountPair = tuple[int, int]
-FinalSet = Literal["tie_break", "match_tie_break", "advantage"]
+GameKind = Literal["regular", "final_game", "set_tie_break", "match_tie_break"]
 ZERO = (0, 0)
 
 
@@ -23,42 +27,7 @@ def other_side(side: Side) -> Side:
     return "B" if side == "A" else "A"
 
 
-@dataclass(frozen=True)
-class SoftTennisRules:
-    match_games: int
-
-    def __post_init__(self) -> None:
-        if (
-            type(self.match_games) is not int
-            or self.match_games < 1
-            or not self.match_games % 2
-        ):
-            raise ValueError("マッチのゲーム数は正の奇数を指定してください。")
-
-
-@dataclass(frozen=True)
-class TennisRules:
-    best_of: int
-    no_ad: bool
-    final_set: FinalSet
-
-    def __post_init__(self) -> None:
-        if type(self.best_of) is not int or self.best_of not in (3, 5):
-            raise ValueError("硬式のセット数は 3 または 5 を指定してください。")
-        if type(self.no_ad) is not bool:
-            raise ValueError("no_ad は真偽値を指定してください。")
-        if self.final_set not in ("tie_break", "match_tie_break", "advantage"):
-            raise ValueError(f"未対応の最終セット形式です: {self.final_set!r}")
-
-    @property
-    def sets_to_win(self) -> int:
-        return (self.best_of + 1) // 2
-
-
-ScoringRules = SoftTennisRules | TennisRules
-
-
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class ScoreCount:
     games: CountPair = ZERO
     points: CountPair = ZERO
@@ -80,66 +49,96 @@ class ScoreCount:
                 raise ValueError(f"{name} は A / B の非負整数を指定してください。")
 
 
+@dataclass(frozen=True, slots=True)
+class GameRule:
+    kind: GameKind
+    points_to_win: int
+    margin: int
+
+    @property
+    def deuce_step(self) -> int:
+        # Count pairs preserve the team serving turn across deuce. Individual
+        # turns and changes of ends can require a separate point phase.
+        return 1 if self.kind == "regular" else 2
+
+    def canonical_points(self, points: CountPair) -> CountPair:
+        excess = max(0, min(points) - (self.points_to_win - 1))
+        removed = excess - excess % self.deuce_step
+        return points[0] - removed, points[1] - removed
+
+    def possible_phases(self, points: CountPair, period: int) -> tuple[int, ...]:
+        base = sum(points)
+        if self.margin == 1 or min(points) < self.points_to_win - 1:
+            return (base % period,)
+        step = 2 * self.deuce_step
+        return tuple(
+            (base + offset * step) % period
+            for offset in range(period // gcd(step, period))
+        )
+
+
 def match_over(rules: ScoringRules, count: ScoreCount) -> bool:
-    if isinstance(rules, SoftTennisRules):
-        return max(count.games) >= (rules.match_games + 1) // 2
-    return count.sets is not None and max(count.sets) >= rules.sets_to_win
+    if rules.match_format == "game_match":
+        return max(count.games) >= rules.games_to_win
+    return (
+        count.sets is not None
+        and rules.sets_to_win is not None
+        and max(count.sets) >= rules.sets_to_win
+    )
 
 
-def _deciding_set(rules: TennisRules, count: ScoreCount) -> bool:
-    return count.sets == (rules.sets_to_win - 1, rules.sets_to_win - 1)
+def _set_format(rules: ScoringRules, count: ScoreCount) -> str | None:
+    if rules.sets_to_win is not None and count.sets == (rules.sets_to_win - 1,) * 2:
+        return rules.final_set
+    return rules.standard_set
 
 
-def _match_tie_break(rules: TennisRules, count: ScoreCount) -> bool:
-    return _deciding_set(rules, count) and rules.final_set == "match_tie_break"
-
-
-def _advantage_set(rules: TennisRules, count: ScoreCount) -> bool:
-    return _deciding_set(rules, count) and rules.final_set == "advantage"
-
-
-def _point_target(rules: ScoringRules, count: ScoreCount) -> int:
-    if isinstance(rules, SoftTennisRules):
-        last_game = rules.match_games // 2
-        return 7 if count.games == (last_game, last_game) else 4
-    if _match_tie_break(rules, count):
-        return 10
-    return 7 if count.games == (6, 6) and not _advantage_set(rules, count) else 4
-
-
-def _margin(rules: ScoringRules, target: int) -> int:
-    return 1 if isinstance(rules, TennisRules) and rules.no_ad and target == 4 else 2
+def game_rule(rules: ScoringRules, count: ScoreCount) -> GameRule:
+    """Describe the current game of a playable score."""
+    if rules.sport == "soft_tennis":
+        if count.games == (rules.games_to_win - 1,) * 2:
+            return GameRule("final_game", 7, 2)
+    elif rules.match_tie_break_points is not None:
+        return GameRule("match_tie_break", rules.match_tie_break_points, 2)
+    else:
+        set_format = _set_format(rules, count)
+        if set_format in ("match_tie_break", "match_tie_break_7"):
+            return GameRule(
+                "match_tie_break", 10 if set_format == "match_tie_break" else 7, 2
+            )
+        if count.games == (rules.games_to_win,) * 2 and set_format != "advantage":
+            return GameRule(
+                "set_tie_break", 10 if set_format == "final_set_tie_break_10" else 7, 2
+            )
+    return GameRule("regular", 4, 1 if rules.point_scoring == "no_ad" else 2)
 
 
 def _won(pair: CountPair, target: int, margin: int = 2) -> bool:
     return max(pair) >= target and abs(pair[0] - pair[1]) >= margin
 
 
-def _normalise(points: CountPair, target: int) -> CountPair:
-    deuce = target - 1
-    # In a tie-break, removing four total points preserves the two-point service blocks.
-    excess = max(0, min(points) - deuce)
-    removed = excess - (excess % 2) if target > 4 else excess
-    return points[0] - removed, points[1] - removed
-
-
 def validate_before(rules: ScoringRules, count: ScoreCount) -> None:
-    """Reject states that cannot start a point, including noncanonical deuce counts."""
-    if isinstance(rules, SoftTennisRules) != (count.sets is None):
-        raise ValueError("セット数は硬式でのみ A / B ともに指定してください。")
+    """Reject scores after a game or match has closed, and noncanonical point counts."""
+    if (rules.match_format == "game_match") != (count.sets is None):
+        raise ValueError("セット数はセットマッチでのみ A / B ともに指定してください。")
     if match_over(rules, count):
         raise ValueError("試合終了後のカウントです。")
-    if isinstance(rules, TennisRules):
-        if _match_tie_break(rules, count) and count.games != ZERO:
-            raise ValueError("マッチタイブレークのゲーム数は 0–0 を指定してください。")
-        if _won(count.games, 6) or (
-            max(count.games) > 6 and not _advantage_set(rules, count)
-        ):
+    game = game_rule(rules, count)
+    if game.kind == "match_tie_break" and count.games != ZERO:
+        raise ValueError("マッチタイブレークのゲーム数は 0–0 を指定してください。")
+    if count.sets is not None:
+        if rules.sport == "soft_tennis":
+            closed_set = max(count.games) >= rules.games_to_win
+        else:
+            closed_set = _won(count.games, rules.games_to_win) or (
+                max(count.games) > rules.games_to_win
+                and _set_format(rules, count) != "advantage"
+            )
+        if closed_set:
             raise ValueError("セット終了後のゲームカウントです。")
-    target = _point_target(rules, count)
-    if _won(count.points, target, _margin(rules, target)):
+    if _won(count.points, game.points_to_win, game.margin):
         raise ValueError("ゲーム終了後のポイントカウントです。")
-    if count.points != _normalise(count.points, target):
+    if count.points != game.canonical_points(count.points):
         raise ValueError("デュース以降は正規化したポイントカウントを指定してください。")
 
 
@@ -148,41 +147,100 @@ def _increment(pair: CountPair, side: Side) -> CountPair:
 
 
 def advance_point(rules: ScoringRules, before: ScoreCount, winner: Side) -> ScoreCount:
-    """Return the count after one point, including the terminal count of a match."""
+    """Advance the score projection, including the terminal score."""
     validate_before(rules, before)
     winner = require_side(winner, "得点側")
-    target = _point_target(rules, before)
+    game = game_rule(rules, before)
     points = _increment(before.points, winner)
-    if not _won(points, target, _margin(rules, target)):
-        return replace(before, points=_normalise(points, target))
+    if not _won(points, game.points_to_win, game.margin):
+        return replace(before, points=game.canonical_points(points))
     games = _increment(before.games, winner)
-    if before.sets is not None and (target in (7, 10) or _won(games, 6)):
-        return ScoreCount(sets=_increment(before.sets, winner))
+    if before.sets is not None:
+        closes_set = (
+            max(games) >= rules.games_to_win
+            if rules.sport == "soft_tennis"
+            else game.kind != "regular" or _won(games, rules.games_to_win)
+        )
+        if closes_set:
+            return ScoreCount(sets=_increment(before.sets, winner))
     return replace(before, games=games, points=ZERO)
 
 
-def server_at(rules: ScoringRules, before: ScoreCount, first_server: Side) -> Side:
-    """Resolve the point's server from the first server of its set (or soft-tennis match).
+def game_ended(before: ScoreCount, after: ScoreCount) -> bool:
+    return (before.games, before.sets) != (after.games, after.sets)
 
-    The same transformation in reverse recovers the first server from the point's server.
+
+def service_turn(rules: ScoringRules, count: ScoreCount, point_phase: int) -> int:
+    """Zero-based service turn from the first game of the set or game match."""
+    games = sum(count.games)
+    if game_rule(rules, count).kind == "regular":
+        return games
+    first_block = rules.profile.opening_break_service_points
+    return games + (point_phase + 2 - first_block) // 2
+
+
+def server_at(rules: ScoringRules, before: ScoreCount, first_server: Side) -> Side:
+    """Team serving this point from the opening service of its set or game match.
+
+    The inverse uses the same expression with the observed team as input.
     """
     validate_before(rules, before)
     require_side(first_server, "最初のサーブ側")
-    swaps = sum(before.games)
-    if _point_target(rules, before) > 4:
-        points_played = sum(before.points)
-        # Soft tennis switches after the first two points. Hard tennis switches after one.
-        swaps += (points_played + int(isinstance(rules, TennisRules))) // 2
-    return other_side(first_server) if swaps % 2 else first_server
+    return (
+        other_side(first_server)
+        if service_turn(rules, before, sum(before.points)) % 2
+        else first_server
+    )
 
 
-def first_server_after(
-    before: ScoreCount, after: ScoreCount, first_server: Side
-) -> Side:
-    """Carry the opening server to the next set after a point transition."""
-    if after.sets != before.sets and (sum(before.games) + 1) % 2:
-        return other_side(first_server)
-    return first_server
+def end_changes_after_point(
+    rules: ScoringRules, before: ScoreCount, after: ScoreCount, point_phase: int
+) -> bool:
+    """Report a change at a game boundary or inside a continuing break."""
+    if game_ended(before, after):
+        return (sum(before.games) + 1) % 2 == 1
+    return game_rule(rules, before).kind != "regular" and rules.ends.after_break_point(
+        point_phase + 1
+    )
+
+
+class UnverifiedRule(ValueError):
+    """Scoring is known but the next competitive state needs a verified rule."""
+
+
+@dataclass(frozen=True, slots=True)
+class ScorePosition:
+    count: ScoreCount
+    first_server: Side  # opening team of the set or game match
+
+    def server(self, rules: ScoringRules) -> Side:
+        return server_at(rules, self.count, self.first_server)
+
+    @classmethod
+    def anchored(
+        cls, rules: ScoringRules, count: ScoreCount, opening_team: Side, server: Side
+    ) -> ScorePosition:
+        first = (
+            opening_team
+            if count.sets in (None, ZERO)
+            else server_at(rules, count, server)
+        )
+        return cls(count, first)
+
+    def advance(self, rules: ScoringRules, winner: Side) -> ScorePosition:
+        after = advance_point(rules, self.count, winner)
+        if after.sets == self.count.sets:
+            return ScorePosition(after, self.first_server)
+        if rules.sport == "soft_tennis" and not match_over(rules, after):
+            raise UnverifiedRule(
+                "JSTA long match: service and ends between sets are unverified"
+            )
+        next_team = (
+            other_side(self.first_server)
+            if sum(self.count.games) % 2 == 0
+            else self.first_server
+        )
+        return ScorePosition(after, next_team)
 
 
 def format_points(rules: ScoringRules, count: ScoreCount) -> str:
@@ -190,11 +248,11 @@ def format_points(rules: ScoringRules, count: ScoreCount) -> str:
         return "試合終了"
     validate_before(rules, count)
     a, b = count.points
-    target = _point_target(rules, count)
-    hard_game = isinstance(rules, TennisRules) and target == 4
-    if isinstance(rules, TennisRules) and not hard_game:
+    game = game_rule(rules, count)
+    hard_game = rules.sport == "tennis" and game.kind == "regular"
+    if rules.sport == "tennis" and not hard_game:
         return f"{a}–{b}"
-    if min(a, b) >= target - 1 and _margin(rules, target) == 2:
+    if min(a, b) >= game.points_to_win - 1 and game.margin == 2:
         if a == b:
             return "デュース"
         side = "A" if a > b else "B"
@@ -203,22 +261,3 @@ def format_points(rules: ScoringRules, count: ScoreCount) -> str:
         labels = ("0", "15", "30", "40")
         return f"{labels[a]}–{labels[b]}"
     return f"{a}–{b}"
-
-
-__all__ = [
-    "CountPair",
-    "FinalSet",
-    "ScoreCount",
-    "ScoringRules",
-    "Side",
-    "SoftTennisRules",
-    "TennisRules",
-    "advance_point",
-    "first_server_after",
-    "format_points",
-    "match_over",
-    "other_side",
-    "require_side",
-    "server_at",
-    "validate_before",
-]

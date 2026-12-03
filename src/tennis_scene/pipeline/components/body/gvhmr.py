@@ -82,7 +82,7 @@ class GVHMRModule(InferenceComponent[GVHMRInput, GVHMROutput]):
     def __init__(self, config: BodyModelConfig | PeopleModelConfig, *, enabled: bool = True) -> None:
         self.config, self.enabled = config, enabled
 
-    def model_specs(self) -> dict[str, ModelSpec[Any]]:
+    def model_specs(self, *, require_environment: bool = True) -> dict[str, ModelSpec[Any]]:
         config = self.config
         if not self.enabled:
             return {}
@@ -97,7 +97,8 @@ class GVHMRModule(InferenceComponent[GVHMRInput, GVHMROutput]):
             root = runtime.backend.engines[0]
             manifest = ExportManifest.model_validate_json((root / EXPORT_MANIFEST).read_bytes())
             engine = gvhmr_tensorrt(config, legacy="attention_mask" not in manifest.settings).bind(
-                root, device=config.runtime.device, batch_size=runtime.batch_size)
+                root, device=config.runtime.device, batch_size=runtime.batch_size,
+                require_environment=require_environment)
             engine_assets, identity = tensorrt_identity((engine,), batch_size=runtime.batch_size)
             assets.update(engine_assets)
             settings.update(identity)

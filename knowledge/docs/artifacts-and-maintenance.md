@@ -103,7 +103,7 @@ mkdir -p tmp
 
 `--base-ref` を付けない検証は、ブランチの変更に対する検査（番号・identity、削除記録、追加ノード、summary照合）を実行せず、その旨を表示する。
 
-`--check-summary` は [summaryの本文と文字数](format.md#summaryと履歴) に加え、`summary.md`、`README.md`、`Papers/README.md`、`docs/` と `reports/` の Markdown の相対リンクを検査する。凍結した `history/` はライブラリ内に向けたリンクだけを検査する。
+`--check-summary` は [summaryの本文と文字数](format.md#summaryと履歴) に加え、`summary.md`、`README.md`、`Papers/README.md`、`docs/` 以下、`reports/` 直下、`research/` 以下の Markdown の相対リンク先の存在を検査する。凍結した `history/` はライブラリ内に向けたリンクだけを検査する。
 
 PRの番号衝突・既存identityの変更は、マージ先commitを比較元として追加検証する。既存IDのtask / sequence / recorded_at変更、counterの削除・縮小、新規IDによる予約済み番号の再利用をエラーにする。追加したノードについては、廃止したトピックへの登録とartifactsのホームディレクトリ絶対パスをエラー、issue未記録のrunをWARNにする。比較元は、ライブラリを含むGit checkoutの履歴から読む。比較元が初回移行前のflat形式なら番号履歴の比較は適用しない。参照先はローカルにfetchしておく。
 

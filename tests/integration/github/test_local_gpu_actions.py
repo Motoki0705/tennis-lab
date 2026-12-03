@@ -327,15 +327,29 @@ def test_installed_queue_runs_outside_repository_with_system_python_only(
                     "installed",
                     "--idempotency-key",
                     "installed-attempt",
+                    "--estimate-seconds",
+                    "065",
                 )
                 .strip()
                 .removeprefix("queued: ")
             )
             assert "queued=1" in run("status")
+            run("set-estimate", job, "80")
+            schedule = run("list", "--schedule")
+            assert "estimate_seconds=80" in schedule
+            assert "start_reason=worker-stopped" in schedule
             assert run("cancel", job).strip() == "cancelled"
             queue = tmp_path / "queue"
             completion = queue / "control/completions" / f"{job[:-4]}.json"
             record = json.loads(completion.read_text())
+            assert record["timing"] == {
+                "started_at_ns": None,
+                "initial_estimate_seconds": 65,
+                "estimate_at_start_seconds": None,
+                "updates": [
+                    {"estimate_seconds": 80, "updated_at_ns": 1792368000000000000}
+                ],
+            }
             log = queue / "logs" / f"{job[:-4]}.log"
             log.write_text("retained then collected")
             environment["TRAINING_QUEUE_TEST_NOW_NS"] = str(
@@ -358,6 +372,8 @@ def test_installed_queue_runs_outside_repository_with_system_python_only(
                     "installed",
                     "--idempotency-key",
                     "installed-attempt",
+                    "--estimate-seconds",
+                    "65",
                 ).strip()
                 == f"queued: {job}"
             )

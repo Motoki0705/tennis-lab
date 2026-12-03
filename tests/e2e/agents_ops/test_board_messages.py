@@ -8,7 +8,7 @@ import sqlite3
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -104,8 +104,29 @@ class World:
 
     def change(self, parent: int, **values: Any) -> None:
         data = json.loads(self.labels.registry.read_text())
-        data["parents"][f"o/r#{parent}"].update(values)
+        row = data["parents"][f"o/r#{parent}"]
+        row.update(values)
+        if row.get("owner_mode") == "manual":
+            importlib.import_module("parent.state").confirm_owner_mode(row, "manual")
         self.labels.set_registry(data["parents"])
+
+    def share_session(self, parent: int, with_parent: int) -> None:
+        """Build a verified manual multi-assignment fixture without GitHub setup."""
+        parents = json.loads(self.labels.registry.read_text())["parents"]
+        owner = parents[f"o/r#{with_parent}"]
+        key = f"o/r#{parent}"
+        row = parents.get(key, self.labels.owner())
+        if row["session"] != owner["session"]:
+            row.update(session=owner["session"], generation=row["generation"] + 1)
+        parents[key] = row
+        confirm = importlib.import_module("parent.state").confirm_owner_mode
+        for record in (owner, row):
+            confirm(record, "manual")
+        self.labels.set_registry(parents)
+
+    def migrate_sessions(self) -> None:
+        # This World owns a disposable copy of the v7 fixtures.
+        self.store.migrate_sessions(self.board.service.registry(self.env()), now=NOW)
 
     def live_parent(self, parent: int, *, status: str = "idle") -> str:
         """A confirmed parent in the fake Herdr, independent of registry status."""
@@ -239,6 +260,407 @@ def world(board: SimpleNamespace, labels: Labels) -> World:
     for parent in (1, 2, 3):
         value.live_parent(parent)
     return value
+
+
+@pytest.mark.parametrize("version", [7, 8])
+def test_board_rejects_reads_and_writes_after_incomplete_registry_handoff(
+    message_world: World, tmp_path: Path, version: int
+) -> None:
+    w = message_world
+    if version == 8:
+        w.migrate_sessions()
+    request = w.post(kind="request")
+    post_id = request["id"]
+    env = w.env(2)
+    state = importlib.import_module("parent.state")
+    key = "o/r#2"
+    registry = state.Store(w.labels.registry.parent)
+    with registry.locked():
+        owner = registry.parents[key].copy()
+        registry.migrate()
+    assert run_board(env, "inbox").returncode == 0
+
+    # Emulate replacement of the owner record before its index was published.
+    digest = importlib.import_module("parent.policy").digest
+    record = registry.directory / "parents" / f"{digest(key)}.json"
+    replacement = "codex:new-owner-attempt"
+    owner.update(session=replacement, generation=owner["generation"] + 1)
+    state.Store.write_json(record, owner)
+
+    body = tmp_path / "board.md"
+    body.write_text("確認しました。", encoding="utf-8")
+    before = w.message_rows()
+    commands = (
+        ("inbox",),
+        ("whoami",),
+        (
+            "post",
+            "--to",
+            w.assignments[1].name,
+            "--kind",
+            "info",
+            "--subject",
+            "確認",
+            "--body-file",
+            str(body),
+        ),
+        ("ack", "--post", post_id, "--state", "accepted"),
+        ("reply", "--post", post_id, "--body-file", str(body)),
+        ("react", "--post", post_id, "--emoji", "+1"),
+    )
+    results = [run_board(env, *args) for args in commands]
+    assert {
+        args[0]: result.returncode
+        for args, result in zip(commands, results, strict=True)
+    } == {args[0]: 2 for args in commands}
+    for result in results:
+        assert not result.stdout and replacement not in result.stderr
+        private_output_absent(result.stderr, env)
+    assert w.message_rows() == before
+    with w.store.read() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM reactions").fetchone() == (0,)
+
+
+def test_v8_rename_by_parent_rejects_released_assignment(message_world: World) -> None:
+    w = message_world
+    w.migrate_sessions()
+    w.share_session(7, 1)
+    w.change(1, status="released")
+    original = w.assignments[1]
+    with w.store.read() as connection:
+        before = connection.execute("SELECT * FROM name_renames").fetchall()
+    refused = run_board(w.env(7), "rename", "--parent", "1", "--name", "Gabriel")
+    assert refused.returncode == 2 and not refused.stdout
+    with w.store.read() as connection:
+        assert w.board.names.by_id(connection, original.id).name == original.name
+        assert connection.execute("SELECT * FROM name_renames").fetchall() == before
+
+    renamed = run_board(w.env(7), "rename", "--parent", "7", "--name", "Gabriel")
+    assert renamed.returncode == 0, renamed.stderr
+    assert json.loads(renamed.stdout)["assignment_id"] == original.id
+
+
+def test_v8_retires_name_allocated_before_dispatcher_acceptance(
+    message_world: World,
+) -> None:
+    w = message_world
+    w.migrate_sessions()
+    reservation = "dispatcher-reservation:pending-root"
+    w.change(4, session=reservation, status="active")
+    # A compatibility-generation peer sync could allocate this name after
+    # SQLite committed v8 and before the active generation switched.
+    with w.store.transaction() as connection:
+        unused = w.board.names.ensure_name(
+            connection, "o/r", 4, None, now=NOW, identity=reservation
+        )
+    before = w.message_rows()
+    with pytest.raises(
+        w.board.errors.BoardError, match="invalid recipient engine identity"
+    ):
+        w.post(to=[unused.name])
+    assert w.message_rows() == before
+
+    retirement = importlib.import_module("board.retirement")
+    retirement.reconcile_departed(w.env(), now=NOW)
+    with w.store.read() as connection:
+        assert w.board.names.for_session(connection, reservation) is None
+        assert w.board.names.by_id(connection, unused.id).retired_at is not None
+        for parent in (1, 2, 3):
+            assert (
+                w.board.names.by_id(connection, w.assignments[parent].id).retired_at
+                is None
+            )
+    assert w.message_rows() == before
+
+
+def test_v8_board_inbox_and_name_follow_session_membership(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world
+    w.migrate_sessions()
+    w.share_session(7, 2)
+    monkeypatch.setattr(
+        w.board.service.GitHub,
+        "issue",
+        lambda _, number: {
+            "title": f"[開発{number}] 確認",
+            "labels": [{"name": "issue:parent"}],
+        },
+    )
+    clock = NOW + timedelta(days=1)
+    sync = w.board.service.sync_parent
+    original = w.assignments[2]
+    assert sync(w.env(7), "o/r", 7, now=clock)["name"] == original.name
+    w.labels.save_session_summary("codex:board-owner-2", "二つの担当")
+    pane = w.live_parent(2)
+    displayed = w.labels.run("sync", env={**w.env(7), "HERDR_PANE_ID": pane})
+    assert displayed.returncode == 0, displayed.stderr
+    sender = w.env()
+    sent = w.post(to=["all"], kind="request")
+    assert [(row["assignment_id"], row["parent"]) for row in sent["recipients"]] == [
+        (original.id, None),
+        (w.assignments[3].id, None),
+    ]
+    assert sent["sender"]["parent"] is None
+    assert [call.assignment_id for call in w.fake.calls] == [
+        original.id,
+        w.assignments[3].id,
+    ]
+    assert (
+        sent["id"] in w.fake.calls[0].bell
+        and sent["sender"]["name"] in w.fake.calls[0].bell
+    )
+
+    identity = run_board(w.env(7), "whoami")
+    assert identity.returncode == 0, identity.stderr
+    assert json.loads(identity.stdout) == {
+        "name": original.name,
+        "parents": [
+            {"repo": "o/r", "parent": 2, "identifier": None, "status": "active"},
+            {"repo": "o/r", "parent": 7, "identifier": "開発7", "status": "active"},
+        ],
+    }
+    private_output_absent(identity.stdout, w.env(7))
+    assert [
+        p["id"] for p in w.board.messages.inbox(w.env(7), unread=True)["posts"]
+    ] == [sent["id"]]
+    w.board.messages.read(w.env(7), sent["id"])
+    w.board.messages.ack(w.env(2), post_id=sent["id"], state="accepted")
+    reacted = w.board.reactions.react(w.env(7), post_id=sent["id"], emoji="+1")["post"]
+    assert reacted["reactions"][0]["reactors"][0]["assignment_id"] == original.id
+    reply = w.board.messages.reply(
+        w.env(7), post_id=sent["id"], body="確認しました。", notifiers=w.routes
+    )["post"]
+    assert reply["sender"]["assignment_id"] == original.id
+    assert (
+        w.board.messages.read(sender, reply["id"])["post"]["in_reply_to"] == sent["id"]
+    )
+
+    renamed = run_board(
+        w.env(7), "rename", "--current", original.name, "--name", "Gabriel"
+    )
+    assert renamed.returncode == 0, renamed.stderr
+    rename_result = json.loads(renamed.stdout)
+    assert rename_result["assignment_id"] == original.id
+    assert rename_result["display_sync"]["status"] == "updated"
+    assert w.labels.read()["panes"][pane]["display_agent"] == "Gabriel · 二つの担当"
+    rename = importlib.import_module("board.renaming").rename
+    with pytest.raises(w.board.errors.BoardError, match="reserved"):
+        rename(sender, current=w.assignments[3].name, name=original.name, now=clock)
+
+    w.change(2, session="claude:replacement-owner", generation=3)
+    assert sync(w.env(2), "o/r", 2, now=clock)["name"] != "Gabriel"
+    assert w.board.service.whoami(w.env(7))["name"] == "Gabriel"
+    assert w.board.messages.inbox(w.env(2)) == {"posts": []}
+
+    w.change(7, status="handoff_pending")
+    held = w.post(to=["Gabriel"], kind="info")
+    assert held["recipients"][0]["delivery_state"] == "held"
+    assert not any(call.post_id == held["id"] for call in w.fake.calls)
+    assert run_board(w.env(7), "inbox").returncode == 2
+    w.change(7, status="released")
+    assert sync(w.env(7), "o/r", 7, now=clock)["status"] == "retired"
+    w.share_session(8, 7)
+    assert sync(w.env(8), "o/r", 8, now=clock)["name"] == "Gabriel"
+    resumed = w.board.delivery.dispatch_held(sender, "Gabriel", w.routes)
+    assert [
+        (row["post_id"], row["assignment_id"], row["delivery_state"]) for row in resumed
+    ] == [(held["id"], original.id, "notified")]
+    assert w.board.messages.read(w.env(8), held["id"])["post"]["recipients"][0][
+        "read_at"
+    ]
+    assert w.own_state(sent["id"])["recipients"][0]["response_state"] == "accepted"
+
+
+def test_v8_reply_never_redirects_after_session_name_reuse(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world
+    w.migrate_sessions()
+    w.share_session(7, 2)
+    original = w.assignments[2]
+    sender, recipient = w.env(2), w.env(3)
+    sent = w.board.messages.post(
+        sender,
+        to=[w.assignments[3].name],
+        kind="info",
+        subject="連絡",
+        body="確認しました。",
+    )["post"]
+    w.change(2, status="released")
+    w.change(7, status="ended")
+    monkeypatch.setattr(w.board.service.GitHub, "issue", lambda *_: {"labels": []})
+    clock = NOW + timedelta(days=1)
+    assert (
+        w.board.service.sync_parent(sender, "o/r", 2, now=clock)["status"] == "retired"
+    )
+    rename = importlib.import_module("board.renaming").rename
+    rename(
+        recipient,
+        current=w.assignments[3].name,
+        name=original.name,
+        now=clock + timedelta(days=30),
+    )
+    before = w.message_rows()
+    with pytest.raises(w.board.errors.BoardError, match="retired"):
+        w.board.messages.reply(
+            recipient, post_id=sent["id"], body="別の会話に届かない。"
+        )
+    assert w.message_rows() == before
+
+    w.change(2, status="active", generation=4)
+    sync = w.board.service.sync_parent(sender, "o/r", 2, now=clock + timedelta(days=30))
+    assert sync["name"] != original.name
+    with pytest.raises(w.board.errors.BoardError, match="sender or recipient"):
+        w.board.messages.read(sender, sent["id"])
+
+
+def test_v7_board_refuses_multiple_assignments_without_private_output(
+    world: World,
+) -> None:
+    w = world
+    w.share_session(7, 2)
+    env = w.env(2)
+    before = w.message_rows()
+    for args in (
+        ("whoami",),
+        ("agents",),
+        ("rename", "--parent", "2"),
+        ("rename", "--current", w.assignments[2].name),
+        (
+            "question",
+            "--parent",
+            "2",
+            "--subject",
+            "確認",
+            "--operation",
+            "確認しますか",
+            "--options",
+            "A 現状維持",
+            "--while-waiting",
+            "既存のテストを進める",
+        ),
+    ):
+        result = run_board(env, *args)
+        assert result.returncode == 2 and not result.stdout
+        assert "schema 7 cannot represent multiple session assignments" in result.stderr
+        private_output_absent(result.stderr, env)
+    assert w.message_rows() == before
+
+
+def test_v7_to_v8_copy_preserves_history_and_rolls_back_on_failure(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = world
+    request = w.post(to=["all"], kind="request")
+    w.board.messages.ack(w.env(2), post_id=request["id"], state="accepted")
+    w.board.reactions.react(w.env(2), post_id=request["id"], emoji="+1")
+    w.board.reactions.react(w.env(), post_id=request["id"], emoji="eyes", human=True)
+    question = w.question_for_human()
+    answer = w.board.messages.reply(
+        w.env(),
+        post_id=question["id"],
+        human=True,
+        body="Aで進めてください。",
+        notifiers=w.routes,
+    )["post"]
+    rename = importlib.import_module("board.renaming").rename
+    rename(
+        w.env(),
+        current=w.assignments[2].name,
+        name="Gabriel",
+        now=NOW + timedelta(days=1),
+    )
+    copy = w.board.storage.Store(tmp_path / "migration-copy")
+    copy.directory.mkdir()
+    with closing(sqlite3.connect(copy.path)) as target, w.store.read() as source:
+        source.backup(target)
+    tables = (
+        "posts",
+        "recipients",
+        "deliveries",
+        "name_renames",
+        "reactions",
+        "question_details",
+    )
+
+    def history(connection: sqlite3.Connection) -> tuple[Any, ...]:
+        return (
+            connection.execute(
+                "SELECT id,name,repo,parent,identifier,assigned_at FROM name_assignments ORDER BY id"
+            ).fetchall(),
+            {
+                table: connection.execute(
+                    f"SELECT rowid,* FROM {table} ORDER BY rowid"
+                ).fetchall()
+                for table in tables
+            },
+            set(
+                connection.execute(
+                    "SELECT assignment_id,post_id FROM recipients WHERE read_at IS NULL"
+                )
+            ),
+        )
+
+    with copy.read() as connection:
+        before = history(connection)
+        legacy_schema = list(connection.iterdump())
+    owners = w.board.service.registry(w.env())
+    migration = importlib.import_module("board.session_schema")
+    create_metadata = migration._metadata
+
+    def interrupted(connection: sqlite3.Connection) -> None:
+        create_metadata(connection)
+        raise RuntimeError("interrupted after replacing the history tables")
+
+    with monkeypatch.context() as failure:
+        failure.setattr(migration, "_metadata", interrupted)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            copy.migrate_sessions(owners, now=NOW + timedelta(days=2))
+    with copy.read() as connection:
+        assert connection.execute("PRAGMA user_version").fetchone() == (7,)
+        assert list(connection.iterdump()) == legacy_schema
+        assert history(connection) == before
+
+    copy.migrate_existing()  # Phase 2 activation leaves v7 in place.
+    with copy.read() as connection:
+        assert connection.execute("PRAGMA user_version").fetchone() == (7,)
+    copy.migrate_sessions(owners, now=NOW + timedelta(days=2))
+    with copy.read() as connection:
+        assert connection.execute("PRAGMA user_version").fetchone() == (8,)
+        assert history(connection) == before
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+        assert (
+            w.board.names.for_session(connection, owners["o/r#2"]["session"]).id
+            == w.assignments[2].id
+        )
+        assert w.board.names.for_session(connection, owners["o/r#4"]["session"]) is None
+        assert (
+            w.board.names.for_session(connection, owners["o/r#5"]["session"]).id
+            == w.assignments[5].id
+        )
+        assert (
+            w.board.records.post_view(connection, answer["id"])["resolves"]
+            == question["id"]
+        )
+        assert connection.execute(
+            "SELECT repo,parent FROM question_subjects WHERE post_id=?",
+            (question["id"],),
+        ).fetchone() == ("o/r", 1)
+        upgraded_schema = list(connection.iterdump())
+    copy.migrate_sessions({}, now=NOW + timedelta(days=50))
+    with copy.read() as connection:
+        assert list(connection.iterdump()) == upgraded_schema
+    for mutation in (
+        "UPDATE question_subjects SET parent=99",
+        "DELETE FROM question_subjects",
+        "INSERT OR REPLACE INTO question_subjects SELECT * FROM question_subjects",
+    ):
+        with pytest.raises(w.board.errors.BoardError), copy.transaction() as connection:
+            connection.execute(mutation)
+    with w.store.read() as original:
+        assert original.execute("PRAGMA user_version").fetchone() == (7,)
+        assert history(original) == before
 
 
 def test_post_reply_thread_inbox_and_recipient_response(world: World) -> None:

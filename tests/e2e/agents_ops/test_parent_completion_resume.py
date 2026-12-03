@@ -280,9 +280,19 @@ def completion_workflow(
             }
         )
         schedule.write(scheduled)
+        # The review fixture uses the same root as the synthetic dispatcher.
+        # Seed it as a legacy assignment, before session roles were persisted.
+        session_record = (
+            store.directory / "sessions" / f"{policy.digest(session.session)}.json"
+        )
+        session_record.unlink()
         reservation = "dispatcher-reservation:fixture-assignment"
         row = parent_state.start_fresh_assignment(
-            session.row, reservation, candidate["generation"], origin="dispatcher"
+            session.row,
+            reservation,
+            candidate["generation"],
+            origin="dispatcher",
+            owner_mode="autonomous",
         )
         row["dispatch"] = {
             "schema_version": 1,

@@ -1,0 +1,506 @@
+"""Generate, compare, adjudicate, audit, repair and publish train teachers."""
+
+from __future__ import annotations
+
+import fcntl
+import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import Any
+
+from src.tasks.ball_refiner_3d.post_training.dataset import verify_file
+from src.tasks.event_vlm.inputs import (
+    InputPlan,
+    InputSettings,
+    derive_input,
+    render_frame_sheets,
+    validate_teacher,
+)
+from src.tasks.event_vlm.schema import (
+    Candidate,
+    Teacher,
+    Window,
+    require_training_split,
+)
+from src.tasks.event_vlm.sources import within
+from src.tennis_scene.pipeline.provenance.source_identity import source_commit
+from src.utils.io import load_json, write_json_atomic
+
+from .codex import Codex, CodexSettings, collect_attempts
+from .planning import (
+    PILOT_CODEX,
+    PILOT_SEED,
+    PILOT_SHARED,
+    Target,
+    TrainInput,
+    digest,
+    load_pilot,
+    select_audit,
+    target_for,
+)
+from .prompts import (
+    Adjudication,
+    Audit,
+    Draft,
+    Stage,
+    adjudication_prompt,
+    audit_prompt,
+    generate_prompt,
+)
+from .provenance import accept_teacher, teacher_from_draft
+from .report import _verify, publish
+
+
+@dataclass(frozen=True)
+class Sheets:
+    plan: InputPlan
+    images: tuple[Path, ...]
+
+
+def prepare_sheets(plan: InputPlan, dataset: Path, output: Path) -> Sheets:
+    require_training_split(plan.window.split)
+    if not output.exists():
+        assets = render_frame_sheets(plan, dataset, output)
+        return Sheets(plan, tuple(output / asset.path for asset in assets))
+    # The expected descriptor, order and PNG digests come from the pinned media.
+    with TemporaryDirectory(dir=output.parent, prefix=".verify-sheets-") as temporary:
+        rendered = Path(temporary) / "sheets"
+        assets = render_frame_sheets(plan, dataset, rendered)
+        if load_json(output / "manifest.json") != load_json(rendered / "manifest.json"):
+            raise ValueError(
+                f"Saved frame sheets differ from the pinned plan: {output}"
+            )
+        images = tuple(within(output, asset.path) for asset in assets)
+        for asset, path in zip(assets, images, strict=True):
+            verify_file(path, asset.sha256)
+    return Sheets(plan, images)
+
+
+@dataclass
+class Case:
+    candidate: Candidate
+    window: Window
+    directory: Path
+    expected: Target
+    shared: Sheets | None = None
+    context_sha256: str | None = None
+    blind: Draft | None = None
+    adjudication: Adjudication | None = None
+    initial_draft: Draft | None = None
+    initial: Teacher | None = None
+    audit: Audit | None = None
+    repair: Draft | None = None
+    revised: Teacher | None = None
+    reaudit: Audit | None = None
+    accepted: Teacher | None = None
+    disposition: str = "pending"
+    reason: str | None = None
+
+    @property
+    def identifier(self) -> str:
+        identifier: str = self.candidate.candidate_id
+        return identifier
+
+    def finish(self, disposition: str, reason: str) -> None:
+        self.disposition = disposition
+        self.reason = reason
+
+    def row(self) -> dict[str, Any]:
+        assert self.shared and self.blind and self.reason
+        return {
+            "candidate_id": self.identifier,
+            "source": self.candidate.source,
+            "split": self.candidate.split,
+            "expected": asdict(self.expected),
+            "blind": self.blind.model_dump(mode="json"),
+            "blind_agrees": self.expected.agrees(self.blind),
+            "adjudication": self.adjudication.model_dump(mode="json")
+            if self.adjudication
+            else None,
+            "adjudication_input_sha256": self.context_sha256,
+            "initial": self.initial.model_dump(mode="json") if self.initial else None,
+            "audit": self.audit.model_dump(mode="json") if self.audit else None,
+            "repair": self.repair.model_dump(mode="json") if self.repair else None,
+            "reaudit": self.reaudit.model_dump(mode="json") if self.reaudit else None,
+            "disposition": self.disposition,
+            "reason": self.reason,
+            "input_sha256": self.shared.plan.sha256,
+            "case_directory": f"cases/{self.directory.name}",
+        }
+
+
+@dataclass(frozen=True)
+class Campaign:
+    dataset: Path
+    settings: InputSettings
+    context_before_s: float
+    context_after_s: float
+    codex: Codex
+
+    def _generate(
+        self,
+        case: Case,
+        stage: Stage,
+        prompt: str,
+        *,
+        conditioned: bool,
+        revision: Teacher | None = None,
+    ) -> tuple[Draft, Teacher]:
+        assert case.shared
+
+        def check(draft: Draft) -> None:
+            # Validate the payload against the same input contract before a
+            # response is recorded as reusable.
+            assert case.shared
+            self._check_draft(draft, case.shared.plan)
+
+        draft, attempt = self.codex.call(
+            case.directory / stage,
+            case.identifier,
+            stage,
+            prompt,
+            case.shared.images,
+            Draft,
+            check,
+        )
+        return draft, teacher_from_draft(
+            case.candidate,
+            case.shared.plan,
+            draft,
+            attempt,
+            self.codex.settings.model,
+            conditioned=conditioned,
+            revision=revision,
+        )
+
+    @staticmethod
+    def _check_draft(draft: Draft, plan: InputPlan) -> None:
+        by_id = {
+            observation.observation_id: observation
+            for observation in draft.observations
+        }
+        if len(by_id) != len(draft.observations) or sorted(by_id) != sorted(
+            draft.temporal_order
+        ):
+            raise ValueError("Temporal order must list each observation once")
+        frames = [by_id[key].source_frame for key in draft.temporal_order]
+        if frames != sorted(frames):
+            raise ValueError("Temporal order must follow source frames")
+        if (
+            len(set(draft.evidence)) != len(draft.evidence)
+            or not set(draft.evidence) <= by_id.keys()
+            or (draft.status != "unresolved" and not draft.evidence)
+        ):
+            raise ValueError("Decision evidence must reference distinct observations")
+        if any(
+            observation.camera_id not in plan.settings.camera_ids
+            or observation.source_frame not in plan.source_frames
+            for observation in draft.observations
+        ):
+            raise ValueError(
+                "Observation references a frame or camera outside shared input"
+            )
+
+    def blind_generate(self, case: Case) -> None:
+        shared = prepare_sheets(
+            derive_input(case.window, self.settings),
+            self.dataset,
+            case.directory / "shared",
+        )
+        case.shared = shared
+        case.blind, teacher = self._generate(
+            case,
+            "blind",
+            generate_prompt(shared.plan, len(shared.images)),
+            conditioned=False,
+        )
+        if case.expected.agrees(case.blind):
+            case.initial_draft, case.initial = case.blind, teacher
+
+    def adjudicate(self, case: Case) -> None:
+        assert case.shared
+        settings = InputSettings(
+            before_s=self.context_before_s,
+            after_s=self.context_after_s,
+            sample_fps=self.settings.sample_fps,
+            size=(480, 270),
+            camera_ids=tuple(view.camera_id for view in case.window.camera_views),
+            context="teacher_only",
+        )
+        expanded = prepare_sheets(
+            derive_input(case.window, settings),
+            self.dataset,
+            case.directory / "adjudication-input",
+        )
+        case.context_sha256 = expanded.plan.sha256
+        review, _ = self.codex.call(
+            case.directory / "adjudicate",
+            case.identifier,
+            "adjudicate",
+            adjudication_prompt(
+                case.candidate, case.expected, case.shared.plan, len(case.shared.images)
+            ),
+            case.shared.images + expanded.images,
+            Adjudication,
+        )
+        case.adjudication = review
+        label_basis = (
+            case.candidate.ground_truth is not None
+            or bool(case.candidate.nearby_excluded_contacts)
+            or case.expected.status == "no_event"
+        )
+        if review.verdict == "label_issue" and label_basis:
+            case.finish("label_issue", review.reason)
+        elif case.expected.exclusion:
+            case.finish("excluded", f"{case.expected.exclusion}. {review.reason}")
+        elif review.verdict != "confirm":
+            case.finish("excluded", review.reason)
+
+    def regenerate(self, case: Case) -> None:
+        assert (
+            case.shared and case.adjudication and case.adjudication.verdict == "confirm"
+        )
+        draft, teacher = self._generate(
+            case,
+            "conditioned",
+            generate_prompt(
+                case.shared.plan, len(case.shared.images), expected=case.expected
+            ),
+            conditioned=True,
+        )
+        if case.expected.agrees(draft):
+            case.initial_draft, case.initial = draft, teacher
+        else:
+            case.finish(
+                "excluded",
+                f"Label-conditioned response lacks a supported expected decision. {draft.rationale}",
+            )
+
+    def _audit(self, case: Case, stage: Stage, draft: Draft) -> Audit:
+        assert case.shared
+        result, _ = self.codex.call(
+            case.directory / stage,
+            case.identifier,
+            stage,
+            audit_prompt(case.shared.plan, len(case.shared.images), draft),
+            case.shared.images,
+            Audit,
+        )
+        return result
+
+    def _adopt(self, case: Case, teacher: Teacher, audit: Audit) -> None:
+        assert case.shared and audit.verdict == "pass"
+        if not case.expected.agrees(teacher):
+            case.finish(
+                "excluded",
+                f"Revised decision differs from the eligible target. {teacher.rationale}",
+            )
+            return
+        accepted = accept_teacher(teacher, audit)
+        validate_teacher(accepted, case.candidate, case.shared.plan, for_training=True)
+        case.accepted = accepted
+        case.finish("accepted", audit.reason)
+
+    def audit(self, case: Case) -> None:
+        assert case.initial_draft and case.initial
+        case.audit = self._audit(case, "audit", case.initial_draft)
+        if case.audit.verdict == "pass":
+            self._adopt(case, case.initial, case.audit)
+
+    def repair(self, case: Case) -> None:
+        assert case.shared and case.initial_draft and case.initial and case.audit
+        case.repair, case.revised = self._generate(
+            case,
+            "repair",
+            generate_prompt(
+                case.shared.plan,
+                len(case.shared.images),
+                expected=case.expected if case.initial.label_conditioned else None,
+                previous=case.initial_draft,
+                audit=case.audit,
+            ),
+            conditioned=case.initial.label_conditioned,
+            revision=case.initial,
+        )
+
+    def reaudit(self, case: Case) -> None:
+        assert case.repair and case.revised
+        case.reaudit = self._audit(case, "reaudit", case.repair)
+        if case.reaudit.verdict == "fail":
+            case.finish("excluded", case.reaudit.reason)
+            return
+        self._adopt(case, case.revised, case.reaudit)
+
+
+def _phase(
+    executor: ThreadPoolExecutor,
+    operation: Callable[[Case], None],
+    cases: list[Case],
+    timing: dict[str, float],
+) -> None:
+    name = operation.__name__
+    print(f"{name}: {len(cases)} candidate(s)", flush=True)
+    started = time.monotonic()
+    futures = [executor.submit(operation, case) for case in cases]
+    try:
+        for future in as_completed(futures):
+            future.result()
+    except BaseException:
+        for future in futures:
+            future.cancel()
+        raise
+    finally:
+        timing[name] = round(time.monotonic() - started, 3)
+
+
+def run(
+    dataset: Path,
+    manifest_sha256: str,
+    work: Path,
+    output: Path,
+    workers: int,
+) -> None:
+    """Reconstruct the frozen pilot locally using the recorded Codex turns."""
+    train, ids = load_pilot(dataset, manifest_sha256)
+    _run_campaign(
+        dataset,
+        manifest_sha256,
+        work,
+        output,
+        train,
+        ids,
+        PILOT_SHARED,
+        PILOT_SEED,
+        Codex(CodexSettings(**PILOT_CODEX), source_commit(), replay_only=True),
+        workers,
+    )
+
+
+def _run_campaign(
+    dataset: Path,
+    manifest_sha256: str,
+    work: Path,
+    output: Path,
+    train: TrainInput,
+    ids: list[str],
+    settings: InputSettings,
+    seed: int,
+    codex: Codex,
+    workers: int,
+) -> None:
+    if not 1 <= workers <= 10:
+        raise ValueError("Pilot accepts 1–10 workers")
+    dataset, work, output = dataset.resolve(), work.resolve(), output.resolve()
+    for left, right in ((dataset, work), (dataset, output), (work, output)):
+        if left.is_relative_to(right) or right.is_relative_to(left):
+            raise ValueError("Dataset, work and release directories must be disjoint")
+    candidates = train.candidates
+    config = {
+        "schema_version": "event_vlm.teacher_campaign.v1",
+        "scope": "pilot",
+        "input_manifest_sha256": manifest_sha256,
+        "shared_settings": settings.model_dump(mode="json"),
+        "codex": asdict(codex.settings),
+        "selected": ids,
+        "seed": seed,
+    }
+    work.mkdir(parents=True, exist_ok=True)
+    with (work / "campaign.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        config_path = work / "campaign.json"
+        if codex.replay_only and not config_path.is_file():
+            raise ValueError(f"No archived pilot campaign at {work}")
+        if config_path.exists() and load_json(config_path) != config:
+            raise ValueError("Existing campaign pins or candidate selection differ")
+        if output.exists():
+            _verify(train, output, config)
+            return
+        if not codex.replay_only:
+            write_json_atomic(config_path, config)
+
+        cases = [
+            Case(
+                candidates[key],
+                train.windows[key],
+                work / "cases" / digest(key),
+                target_for(candidates[key]),
+            )
+            for key in ids
+        ]
+        campaign = Campaign(dataset, settings, train.before_s, train.after_s, codex)
+        started = datetime.now(UTC)
+        run_path = work / "runs" / f"{started.strftime('%Y%m%dT%H%M%S.%fZ')}.json"
+        timing: dict[str, float] = {}
+        run_record: dict[str, Any] = {
+            "started_at": started.isoformat(),
+            "workers": workers,
+            "code_commit": codex.code_commit,
+        }
+        if not codex.replay_only:
+            write_json_atomic(run_path, run_record)
+        try:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                _phase(pool, campaign.blind_generate, cases, timing)
+                differing = [case for case in cases if case.initial is None]
+                _phase(pool, campaign.adjudicate, differing, timing)
+                regenerate = [
+                    case for case in differing if case.disposition == "pending"
+                ]
+                _phase(pool, campaign.regenerate, regenerate, timing)
+                drafts = {
+                    case.identifier: case.initial
+                    for case in cases
+                    if case.initial is not None
+                }
+                audit_plan = select_audit(candidates, drafts, seed)
+                write_json_atomic(work / "audit-plan.json", audit_plan)
+                selected = set().union(
+                    *(row["mandatory"] + row["sampled"] for row in audit_plan)
+                )
+                independent = [case for case in cases if case.identifier in selected]
+                for case in cases:
+                    if case.initial and case.identifier not in selected:
+                        case.finish(
+                            "not_sampled",
+                            "Eligible draft outside the independent audit sample",
+                        )
+                _phase(pool, campaign.audit, independent, timing)
+                failed = [
+                    case
+                    for case in independent
+                    if case.audit and case.audit.verdict == "fail"
+                ]
+                _phase(pool, campaign.repair, failed, timing)
+                _phase(pool, campaign.reaudit, failed, timing)
+            attempts = collect_attempts(work)
+            run_record.update(
+                finished_at=datetime.now(UTC).isoformat(),
+                stage_elapsed_s=timing,
+                state="completed",
+            )
+            if not codex.replay_only:
+                write_json_atomic(run_path, run_record)
+            publish(
+                output,
+                work,
+                train,
+                config,
+                cases,
+                audit_plan,
+                attempts,
+                codex.code_commit,
+            )
+        except BaseException:
+            run_record.update(
+                finished_at=datetime.now(UTC).isoformat(),
+                stage_elapsed_s=timing,
+                state="failed",
+            )
+            if not codex.replay_only:
+                write_json_atomic(run_path, run_record)
+            raise
+        print(output, flush=True)

@@ -40,6 +40,7 @@ from parent.execution import authorization, requirement_body
 from parent.github import GitHub
 from parent.policy import child_stopped, closing_issues, digest, number, object_value
 from parent.session import ParentSession
+from parent.session_records import dispatcher_owned
 from parent.snapshot import comparison
 from parent.state import Store
 from parent.work_targets import stopped_self_work
@@ -127,7 +128,8 @@ class LiveBackend:
     def _owns(self, state: dict[str, Any]) -> bool:
         row = self.store.parents.get(self.key, {})
         return bool(
-            row.get("status") == "active"
+            progression_subject(state) == (self.repo, self.parent)
+            and row.get("status") == "active"
             and row.get("session") == state["owner"]
             and row.get("generation") == state["generation"]
         )
@@ -1046,23 +1048,22 @@ class LiveBackend:
 
         progression_event(self.store.directory, state, event)
         with self.store.locked():
-            row = self.store.parents.get(self.key, {})
-            if (
-                row.get("session") != state["owner"]
-                or row.get("generation") != state["generation"]
-            ):
+            if not self._owns(state):
                 return  # The durable private event remains visible to the new owner.
-            dispatch = row.get("dispatch")
-            if not dispatch and (
-                row["status"] != "active"
-                or event["kind"] not in progression_notify.KINDS
-            ):
+            row = self.store.parents[self.key]
+            autonomous = dispatcher_owned(row)
+            if not autonomous and event["kind"] not in progression_notify.KINDS:
                 return
             delivered = row.setdefault("progression_notifications", {})
             token = f"{state['id']}:{event['id']}"
             if token in delivered:
                 return
-            if dispatch:
+            if autonomous:
+                dispatch = row.get("dispatch")
+                if not isinstance(dispatch, dict):
+                    raise ValueError(
+                        "autonomous parent has no dispatcher state for wake"
+                    )
                 delivered[token] = dict(event)
                 dispatch["wake_requested"] = True
                 if dispatch["phase"] == "waiting":

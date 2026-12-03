@@ -14,6 +14,10 @@ from src.tennis_scene.analytics.point_outcome.auto_point import (
     AutoPointInference,
     PointSegment,
 )
+from src.tennis_scene.analytics.point_outcome.auto_score import (
+    SCORE_EVIDENCE,
+    score_configuration,
+)
 from src.tennis_scene.analytics.point_outcome.evidence import CONTACT_TIME_GUARD_FRAMES
 from src.tennis_scene.analytics.point_outcome.inputs import AUTO_SOURCE, digest_json
 from src.tennis_scene.analytics.point_outcome.rule_evidence import (
@@ -232,3 +236,29 @@ def test_rule_inputs_reject_evidence_edits_that_change_statistics(
         unreturned_rule_rows["points"][0][change.removeprefix("missing_")] = None
     with pytest.raises(ValueError, match=error):
         validate_inputs(unreturned_rule_rows, policy)
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ({"unexpected": True}, "keys must be exactly"),
+        ({"version": "jsta-2099.v1"}, "Unknown competition rules version"),
+        ({"version": "itf-2026.v1"}, "does not match sport"),
+    ],
+)
+def test_policy_rejects_incompatible_rules_in_saved_auto_summary(
+    unreturned_rule_rows: dict[str, list[dict[str, Any]]],
+    extra: dict[str, Any],
+    message: str,
+) -> None:
+    rules = {"type": "soft_tennis", "match_games": 9}
+    unreturned_rule_rows["match_contexts"] = [
+        {"sport_type": "soft_tennis", "rules_json": rules, "first_server": "A"}
+    ]
+    [run] = unreturned_rule_rows["ingest_runs"]
+    summary = run["summary_json"]
+    summary[SCORE_EVIDENCE] = score_configuration(rules, "A")
+    summary[SCORE_EVIDENCE]["rules"] = {**rules, **extra}
+    run["derived_inputs_sha256"] = digest_json(summary)
+    with pytest.raises(ValueError, match=message):
+        validate_inputs(unreturned_rule_rows, InputPolicy.for_mode("auto", event_source="rule"))

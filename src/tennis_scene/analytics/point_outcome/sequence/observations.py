@@ -1,0 +1,147 @@
+"""Project published observations onto the point state machine's inputs."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from math import ceil, floor, isfinite
+
+from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.identity.pairs import (
+    Partition,
+    auto_link_spans,
+    sidecar_identity_spans,
+    stable_court_spans,
+)
+from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Event
+from src.tennis_scene.analytics.point_outcome.scoring import side_for_team
+from src.tennis_scene.analytics.profiles import CourtNetProfile
+from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
+from src.tennis_scene.schema import SceneResult
+from src.utils.tennis_match import ServiceCourt
+from src.utils.tennis_scoring import CourtEnd
+
+
+@dataclass(frozen=True, slots=True)
+class CourtRoster:
+    start: int
+    end: int
+    members: Partition
+
+
+@dataclass(frozen=True, slots=True)
+class ClipObservation:
+    clip_id: str
+    source_start_s: float
+    source_end_s: float
+    track: BallTrajectory
+    events: tuple[GeometryEvent, ...]
+    rosters: tuple[CourtRoster, ...] = ()
+
+    def __post_init__(self) -> None:
+        if (
+            not isfinite(self.source_start_s)
+            or not isfinite(self.source_end_s)
+            or not 0 <= self.source_start_s < self.source_end_s
+        ):
+            raise ValueError(f"{self.clip_id}: invalid source-time range")
+        keys = [event.source_event_id for event in self.events]
+        frames = [event.frame for event in self.events]
+        if (
+            len(keys) != len(set(keys))
+            or frames != sorted(frames)
+            or any(frame >= len(self.track.valid) for frame in frames)
+        ):
+            raise ValueError(f"{self.clip_id}: invalid annotated event timeline")
+
+    def roster(self, frame: int) -> CourtRoster | None:
+        return next(
+            (span for span in self.rosters if span.start <= frame < span.end), None
+        )
+
+
+def annotation_events(events: Iterable[V4Event]) -> tuple[GeometryEvent, ...]:
+    """Use adopted contact labels, ignoring exclusion text and old point membership."""
+    result = []
+    after_let = False
+    for event in events:
+        if not event.adopted_in_v4:
+            continue
+        if event.subtype in SERVE_SUBTYPES:
+            after_let = False
+        elif event.subtype == "service_let":
+            after_let = True
+        result.append(
+            GeometryEvent(
+                event.source_event_id,
+                event.frame,
+                event.kind,
+                event.subtype,
+                event.frame_uncertainty,
+                event.court_side or 0,
+                event.status,
+                in_point=not (after_let and event.kind == "bounce"),
+            )
+        )
+    return tuple(result)
+
+
+def court_rosters(
+    clip_id: str,
+    scene: SceneResult,
+    sidecars: PlayerIdentitySidecars,
+) -> tuple[CourtRoster, ...]:
+    """Read the existing S3 court pair assignments from scoped player links."""
+    if sidecars.links["source"] == "auto_link":
+        identities = auto_link_spans(clip_id, scene, sidecars)
+    else:
+        if scene.player_track_ids is None:
+            raise ValueError(f"{clip_id}: missing observed track IDs")
+        identities = sidecar_identity_spans(
+            clip_id, scene.num_frames, scene.player_track_ids.tolist(), sidecars
+        )
+    return tuple(
+        CourtRoster(span.start, span.end, span.members(identities))
+        for span in stable_court_spans(scene, identities)
+        if span.reason is None
+    )
+
+
+def opening_pair_end(
+    opening: CourtRoster | None,
+    current: CourtRoster | None,
+    side: CourtEnd | None,
+) -> CourtEnd | None:
+    """Identify the end occupied by the same pair at the match opening."""
+    if opening is None or current is None or side is None:
+        return None
+    if current.members == opening.members:
+        return side
+    if current.members == opening.members[::-1]:
+        return side_for_team("B", side)
+    return None
+
+
+def measured_service_court(
+    track: BallTrajectory,
+    serve: GeometryEvent,
+    profile: CourtNetProfile,
+) -> ServiceCourt | None:
+    # In the server's direction of play, +X is right. Use the whole contact
+    # window to avoid assigning a half when ball or event coverage is missing.
+    first, last = ceil(serve.lower), floor(serve.upper)
+    if serve.court_side == 0 or not 0 <= first <= last < len(track.valid):
+        return None
+    bounds = slice(first, last + 1)
+    if (
+        not track.valid[bounds].all()
+        or (track.event_coverage is not None and not track.event_coverage[bounds].all())
+        or (track.estimated is not None and track.estimated[bounds].any())
+    ):
+        return None
+    x = -serve.court_side * track.positions[bounds, 0]
+    if (x > profile.ball_radius_m).all():
+        return "right"
+    if (x < -profile.ball_radius_m).all():
+        return "left"
+    return None

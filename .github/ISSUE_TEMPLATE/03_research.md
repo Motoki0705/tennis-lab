@@ -5,7 +5,7 @@ title: "[調査] "
 labels: ["research", "issue:standalone"]
 ---
 
-<!-- 単独の調査用（issue:standaloneを付与）。研究ループは04_research_theme/05_research_cycle、その他の親子は06_parent/07_childへ調査固有項目を追加する。起票後の親子移行は .agents/ops/issues/README.md に従う。 -->
+<!-- 単独の調査用（issue:standaloneを付与）。研究セッションは04_research_theme、その他の親子は06_parent/07_childへ調査固有項目を追加する。起票後の親子移行は .agents/ops/issues/README.md に従う。 -->
 
 ## 概要
 

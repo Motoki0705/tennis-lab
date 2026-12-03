@@ -7,6 +7,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 import torch
@@ -17,8 +18,15 @@ from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import export_scene
 from src.tennis_scene.schema import SCENE_MASK_FIELDS, SCENE_REASON_FIELDS, SceneResult
 from src.tennis_scene.scripts.export_player_view_cameras import main as camera_main
+from src.tennis_scene.scripts.stabilize_player_view_cameras import (
+    main as stabilization_main,
+)
 from src.tennis_scene.visualization.blender.export.pointcache import read_pc2
 from src.tennis_scene.visualization.player_view.__main__ import main
+from src.tennis_scene.visualization.player_view.blender import (
+    PlayerViewRenderConfig,
+    prepare_blender_shot,
+)
 from src.tennis_scene.visualization.player_view.bundle import (
     BUNDLE_SCHEMA,
     PlayerViewBundleConfig,
@@ -30,6 +38,15 @@ from src.tennis_scene.visualization.player_view.camera_bundle import (
     load_head_cameras,
 )
 from src.tennis_scene.visualization.player_view.head_camera import HeadCameraConfig
+from src.tennis_scene.visualization.player_view.lenses import EquidistantLensConfig
+from src.tennis_scene.visualization.player_view.stabilization import (
+    StabilizationConfig,
+    export_stabilized_cameras,
+)
+from src.tennis_scene.visualization.player_view.video import (
+    publish_player_views,
+    validate_render,
+)
 from src.utils.checksum import dual_sha256
 from tests.support.tennis_scene.annotations import with_fixture_ball_events
 
@@ -181,6 +198,257 @@ def _export(
         config=PlayerViewBundleConfig(frames=(1, 6)) if config is None else config,
     )
     return manifest_path
+
+
+def test_blender_input_binds_saved_ids_timeline_masks_and_poses(
+    inputs: Inputs, tmp_path: Path
+) -> None:
+    bundle, cameras, shot = (tmp_path / name for name in ("bundle", "cameras", "shot"))
+    _export(inputs, bundle)
+    export_head_cameras(
+        bundle_dir=bundle, output_dir=cameras, config=HeadCameraConfig()
+    )
+    before = _snapshot(bundle), _snapshot(cameras)
+    prepare_blender_shot(
+        bundle_dir=bundle,
+        cameras_dir=cameras,
+        output_dir=shot,
+        config=PlayerViewRenderConfig(),
+    )
+    manifest = json.loads((shot / "manifest.json").read_text())
+    assert manifest["frames"] == {"start": 1, "stop": 6, "source_num_frames": 7}
+    assert manifest["fps"] == 59.94
+    assert [p["player_id"] for p in manifest["players"]] == [7, 42]
+    np.testing.assert_array_equal(np.load(shot / "source_frames.npy"), [1, 2, 3, 4, 5])
+    np.testing.assert_array_equal(
+        np.load(shot / "player_smpl_valid.npy"),
+        [[True, True, False, True, True], [False, True, True, True, False]],
+    )
+    for index, identity in enumerate((7, 42)):
+        saved = load_head_cameras(cameras, player_id=identity)
+        with np.load(shot / f"camera_{index}.npz") as arrays:
+            np.testing.assert_array_equal(arrays["valid"], saved.series.camera_valid)
+            np.testing.assert_allclose(
+                arrays["location"], saved.series.camera_to_court[:, :3, 3]
+            )
+            # Camera-to-world axes: saved CV right/down/forward -> Blender right/up/back.
+            np.testing.assert_allclose(
+                arrays["rotation"],
+                saved.series.camera_to_court[:, :3, :3] * np.array([1, -1, -1]),
+            )
+    assert before == (_snapshot(bundle), _snapshot(cameras))
+    assert manifest["policy"]["human_acceptance"] == "pending"
+    with pytest.raises(FileExistsError):
+        prepare_blender_shot(
+            bundle_dir=bundle,
+            cameras_dir=cameras,
+            output_dir=shot,
+            config=PlayerViewRenderConfig(),
+        )
+
+
+@pytest.mark.parametrize("mismatch", ["scene", "timeline", "id", "pc2"])
+def test_blender_input_rejects_mismatched_saved_inputs(
+    inputs: Inputs, tmp_path: Path, mismatch: str
+) -> None:
+    bundle, cameras, shot = (tmp_path / name for name in ("bundle", "cameras", "shot"))
+    _export(inputs, bundle)
+    export_head_cameras(
+        bundle_dir=bundle, output_dir=cameras, config=HeadCameraConfig()
+    )
+    camera_manifest_path = cameras / "manifest.json"
+    if mismatch == "scene":
+        values = np.load(bundle / "ball_positions.npy")
+        values[0, 0] += 1
+        np.save(bundle / "ball_positions.npy", values)
+        # Ball is not used to estimate cameras, so shot preparation validates it directly.
+        values = np.load(bundle / "player_smpl_valid.npy")
+        values[0, 0] = False
+        np.save(bundle / "player_smpl_valid.npy", values)
+    elif mismatch == "timeline":
+        manifest = json.loads(camera_manifest_path.read_text())
+        manifest["fps"] = 30
+        camera_manifest_path.write_text(json.dumps(manifest))
+    elif mismatch == "id":
+        manifest = json.loads(camera_manifest_path.read_text())
+        manifest["players"][0]["player_id"] = 42
+        camera_manifest_path.write_text(json.dumps(manifest))
+    else:
+        with (bundle / "player_1.pc2").open("ab") as handle:
+            handle.write(b"x")
+    with pytest.raises(ValueError, match="digest|timeline|IDs"):
+        prepare_blender_shot(
+            bundle_dir=bundle,
+            cameras_dir=cameras,
+            output_dir=shot,
+            config=PlayerViewRenderConfig(),
+        )
+    assert not shot.exists()
+    assert not list(tmp_path.glob(".shot-*"))
+
+
+@pytest.fixture
+def shot_reports(inputs: Inputs, tmp_path: Path) -> tuple[Path, Path]:
+    """Synthetic render audit/PNGs exercise publication, not Blender rendering."""
+    bundle, cameras, shot, renders = (
+        tmp_path / name for name in ("bundle", "cameras", "shot", "renders")
+    )
+    _export(inputs, bundle)
+    export_head_cameras(
+        bundle_dir=bundle,
+        output_dir=cameras,
+        config=HeadCameraConfig(width=128, height=72),
+    )
+    prepare_blender_shot(
+        bundle_dir=bundle,
+        cameras_dir=cameras,
+        output_dir=shot,
+        config=PlayerViewRenderConfig(),
+    )
+    valid = np.load(shot / "player_smpl_valid.npy")
+    for p, identity in enumerate((7, 42)):
+        directory = renders / f"player_{identity}"
+        (directory / "frames").mkdir(parents=True)
+        saved = load_head_cameras(cameras, player_id=identity)
+        rows = []
+        for index, source_frame in enumerate(range(1, 6)):
+            ok = bool(saved.series.camera_valid[index])
+            transform = saved.series.camera_to_court[index].copy()
+            transform[:3, :3] *= np.array([1, -1, -1])
+            rows.append(
+                {
+                    "output_index": index,
+                    "source_frame": source_frame,
+                    "cache_index": index,
+                    "camera_valid": ok,
+                    "camera_reason": int(saved.series.camera_rejection_code[index]),
+                    "camera_matrix_world": transform.tolist() if ok else None,
+                    "player_hidden": [
+                        not (ok and valid[q, index] and p != q) for q in (0, 1)
+                    ],
+                    "ball_hidden": not (ok and source_frame in (1, 3, 4)),
+                    "ball_position": [source_frame, 2 * source_frame, 1]
+                    if source_frame in (1, 3, 4)
+                    else None,
+                    "pc2_max_error_m": [0, 0],
+                }
+            )
+            frame: np.ndarray = np.full(
+                (72, 128, 3), 25 + index * 20 if ok else 0, np.uint8
+            )
+            if not ok:
+                frame[0, 0, 0] = 3  # Observed Blender 5.2 quantization dither.
+            assert cv2.imwrite(str(directory / "frames" / f"{index:05d}.png"), frame)
+        report = {
+            "schema": "tennis_scene_player_view_render_v1",
+            "complete": True,
+            "package_sha256": dual_sha256(shot / "manifest.json"),
+            "player_id": identity,
+            "engine": "CYCLES",
+            "gpu_devices": [{"name": "synthetic audit fixture"}],
+            "motion_blur": False,
+            "material": {
+                name: {"alpha": 1, "emission_strength": 0}
+                for name in ("OpaqueGrayPlayer", "OpaqueGreenBall")
+            },
+            "frames": rows,
+        }
+        (directory / "render.json").write_text(json.dumps(report))
+    return shot, renders
+
+
+@pytest.mark.system_deps
+def test_video_publication_preserves_all_source_frames_and_missing_camera_slots(
+    shot_reports: tuple[Path, Path], tmp_path: Path
+) -> None:
+    shot, renders = shot_reports
+    output = tmp_path / "videos"
+    result = publish_player_views(package=shot, renders=renders, output=output)
+    manifest = json.loads(result.read_text())
+    assert manifest["player_ids"] == [7, 42]
+    assert manifest["source_frames"] == [1, 2, 3, 4, 5]
+    assert manifest["camera_missing_frames"] == {"7": [3], "42": [1, 5]}
+    assert manifest["human_acceptance"] == "pending"
+    for value in manifest["verification"].values():
+        assert value["decoded_frames"] == 5
+        assert value["fps"] == pytest.approx(59.94, abs=1e-6)
+    assert manifest["verification"]["comparison.mp4"]["width"] == 256
+    capture = cv2.VideoCapture(str(output / "comparison.mp4"))
+    ok, first = capture.read()
+    capture.release()
+    assert ok
+    # Source frame 1: ID7 is valid/gray, ID42 has a blank missing-camera slot.
+    # Independent pixel evidence also catches swapped panels or skipped slots.
+    assert float(first[60:70, 50:80].mean()) == pytest.approx(25, abs=3)
+    assert float(first[60:70, 178:208].mean()) < 3
+    with pytest.raises(FileExistsError):
+        publish_player_views(package=shot, renders=renders, output=output)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["frame", "mask", "camera", "ball", "opacity", "incomplete", "missing-material"],
+)
+def test_publication_rejects_incorrect_blender_audit(
+    shot_reports: tuple[Path, Path], fault: str
+) -> None:
+    shot, renders = shot_reports
+    path = renders / "player_7" / "render.json"
+    report = json.loads(path.read_text())
+    if fault == "frame":
+        report["frames"][0]["source_frame"] += 1
+    elif fault == "mask":
+        report["frames"][0]["player_hidden"][0] = False
+    elif fault == "camera":
+        report["frames"][0]["camera_matrix_world"][0][3] += 1
+    elif fault == "ball":
+        report["frames"][0]["ball_position"][0] += 1
+    elif fault == "opacity":
+        report["material"]["OpaqueGrayPlayer"]["alpha"] = 0.5
+    elif fault == "incomplete":
+        report["complete"] = False
+    else:
+        report["material"].pop("OpaqueGreenBall")
+    path.write_text(json.dumps(report))
+    with pytest.raises(ValueError):
+        validate_render(shot, renders / "player_7", 7)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "truncated",
+        "missing-png",
+        pytest.param("bad-png", marks=pytest.mark.system_deps),
+        pytest.param("nonblank-camera", marks=pytest.mark.system_deps),
+    ],
+)
+def test_video_publication_refuses_missing_frames_and_cleans_failed_encoding(
+    shot_reports: tuple[Path, Path], tmp_path: Path, fault: str
+) -> None:
+    shot, renders = shot_reports
+    output = tmp_path / "videos"
+    if fault == "truncated":
+        for identity in (7, 42):
+            path = renders / f"player_{identity}" / "render.json"
+            report = json.loads(path.read_text())
+            report["frames"].pop()
+            path.write_text(json.dumps(report))
+            (path.parent / "frames" / "00004.png").unlink()
+    elif fault == "missing-png":
+        (renders / "player_7" / "frames" / "00001.png").unlink()
+    elif fault == "bad-png":
+        (renders / "player_7" / "frames" / "00001.png").write_bytes(b"broken PNG")
+    else:
+        path = renders / "player_7" / "frames" / "00002.png"
+        frame = cv2.imread(str(path))
+        assert frame is not None
+        frame[60, 20] = 255
+        assert cv2.imwrite(str(path), frame)
+    with pytest.raises(ValueError, match="entire input timeline|PNG|blank frame"):
+        publish_player_views(package=shot, renders=renders, output=output)
+    assert not output.exists()
+    assert not list(tmp_path.glob(".videos-*"))
 
 
 def _snapshot(root: Path) -> dict[str, str]:
@@ -561,3 +829,302 @@ def test_camera_export_refuses_existing_output_and_cleans_failed_staging(
         )
     assert not output.exists() and not list(tmp_path.glob(".cameras-*"))
     assert _snapshot(bundle) == before
+
+
+@pytest.mark.parametrize("sigma", [0, 0.06])
+def test_stabilized_camera_cli_preserves_centers_timeline_masks_and_provenance(
+    inputs: Inputs,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    sigma: float,
+) -> None:
+    bundle, cameras, derived = (
+        tmp_path / "scene",
+        tmp_path / "raw",
+        tmp_path / "derived" / "cameras",
+    )
+    _export(
+        inputs, bundle, config=PlayerViewBundleConfig(frames=(1, 6), player_ids=(42, 7))
+    )
+    export_head_cameras(
+        bundle_dir=bundle, output_dir=cameras, config=HeadCameraConfig()
+    )
+    before = _snapshot(cameras)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "stabilize-cameras",
+            "--cameras",
+            str(cameras),
+            "--output",
+            str(derived),
+            "--sigma-seconds",
+            str(sigma),
+        ],
+    )
+    stabilization_main()
+    assert _snapshot(cameras) == before
+    manifest = json.loads((derived / "manifest.json").read_text())
+    original = json.loads((cameras / "manifest.json").read_text())
+    assert manifest["source_bundle"]["path"] == "../../scene"
+    assert manifest["source_bundle"]["files"] == original["source_bundle"]["files"]
+    assert manifest["source_cameras"] == {"path": "../../raw", "files": before}
+    assert manifest["stabilization"]["config"]["sigma_seconds"] == sigma
+    assert manifest["stabilization"]["horizon_lock"] is False
+    assert manifest["head"]["smoothing"] == "gaussian_markley_quaternion_v1"
+    for index, identity in enumerate([42, 7]):
+        a, b = (
+            load_head_cameras(cameras, player_id=identity),
+            load_head_cameras(derived, player_id=identity),
+        )
+        np.testing.assert_array_equal(a.series.K, b.series.K)
+        np.testing.assert_array_equal(
+            a.series.camera_to_court[:, :3, 3], b.series.camera_to_court[:, :3, 3]
+        )
+        np.testing.assert_array_equal(a.series.head_position, b.series.head_position)
+        np.testing.assert_array_equal(a.series.camera_valid, b.series.camera_valid)
+        np.testing.assert_array_equal(
+            a.series.camera_rejection_code, b.series.camera_rejection_code
+        )
+        np.testing.assert_array_equal(a.source_frames, b.source_frames)
+        np.testing.assert_array_equal(a.source_time_seconds, b.source_time_seconds)
+        np.testing.assert_array_equal(
+            a.source_player_rejection_code, b.source_player_rejection_code
+        )
+        if sigma == 0:
+            np.testing.assert_array_equal(
+                a.series.camera_to_court, b.series.camera_to_court
+            )
+        else:
+            assert (
+                np.nanmax(abs(a.series.camera_to_court - b.series.camera_to_court))
+                > 1e-6
+            )
+        with np.load(derived / f"player_{index}.npz") as values:
+            support = values["stabilization_support_frames"]
+        expected = (
+            [[0, 0], [0, 2], [1, 1], [2, 0], [0, 0]]
+            if index == 0
+            else [[0, 1], [1, 0], [0, 0], [0, 1], [1, 0]]
+        )
+        np.testing.assert_array_equal(support, expected if sigma else np.zeros((5, 2)))
+
+
+def test_stabilization_rejects_reprocessing_and_keeps_atomic_output(
+    inputs: Inputs,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bundle, cameras, derived = (
+        tmp_path / "scene",
+        tmp_path / "raw",
+        tmp_path / "derived",
+    )
+    _export(inputs, bundle)
+    export_head_cameras(
+        bundle_dir=bundle, output_dir=cameras, config=HeadCameraConfig()
+    )
+    config = StabilizationConfig(0.06)
+    with pytest.raises(ValueError, match="outside the read-only"):
+        export_stabilized_cameras(
+            cameras_dir=cameras, output_dir=cameras / "nested", config=config
+        )
+    export_stabilized_cameras(cameras_dir=cameras, output_dir=derived, config=config)
+    before = _snapshot(derived)
+    with pytest.raises(FileExistsError):
+        export_stabilized_cameras(
+            cameras_dir=cameras, output_dir=derived, config=config
+        )
+    assert _snapshot(derived) == before
+    with pytest.raises(ValueError, match="already filtered"):
+        export_stabilized_cameras(
+            cameras_dir=derived, output_dir=tmp_path / "twice", config=config
+        )
+
+    def fail(*args: object, **kwargs: object) -> None:
+        raise ValueError("nonunique injected mean")
+
+    monkeypatch.setattr(
+        "src.tennis_scene.visualization.player_view.stabilization.smooth_camera_rotations",
+        fail,
+    )
+    with pytest.raises(ValueError, match="nonunique"):
+        export_stabilized_cameras(
+            cameras_dir=cameras, output_dir=tmp_path / "failure", config=config
+        )
+    assert not (tmp_path / "failure").exists()
+    assert not list(tmp_path.glob(".failure-*"))
+
+
+@pytest.mark.parametrize("corruption", ["config", "support", "provenance"])
+def test_stabilized_camera_reader_rejects_inconsistent_processing_metadata(
+    inputs: Inputs,
+    tmp_path: Path,
+    corruption: str,
+) -> None:
+    scene, raw, derived = tmp_path / "scene", tmp_path / "raw", tmp_path / "derived"
+    _export(inputs, scene)
+    export_head_cameras(bundle_dir=scene, output_dir=raw, config=HeadCameraConfig())
+    export_stabilized_cameras(
+        cameras_dir=raw, output_dir=derived, config=StabilizationConfig(0.06)
+    )
+    path = derived / "manifest.json"
+    manifest = json.loads(path.read_text())
+    if corruption == "config":
+        manifest["stabilization"]["config"]["sigma_seconds"] = -1
+    elif corruption == "provenance":
+        del manifest["source_cameras"]
+    else:
+        archive = derived / "player_0.npz"
+        with np.load(archive) as data:
+            values = {key: data[key] for key in data.files}
+        values["stabilization_support_frames"][2] = [5, 5]
+        np.savez(archive, **values)
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="sigma|support|provenance"):
+        load_head_cameras(derived, player_id=7)
+
+
+@pytest.mark.parametrize("wide", [False, True])
+def test_blender_frame_selection_keeps_full_camera_filter_context(
+    inputs: Inputs,
+    tmp_path: Path,
+    wide: bool,
+) -> None:
+    scene, raw, smoothed, shot = [
+        tmp_path / name for name in ["scene", "raw", "smoothed", "shot"]
+    ]
+    _export(inputs, scene, config=PlayerViewBundleConfig())
+    export_head_cameras(bundle_dir=scene, output_dir=raw, config=HeadCameraConfig())
+    export_stabilized_cameras(
+        cameras_dir=raw, output_dir=smoothed, config=StabilizationConfig(0.06)
+    )
+    before = _snapshot(smoothed)
+    lens = EquidistantLensConfig(width=9, height=7) if wide else None
+    prepare_blender_shot(
+        bundle_dir=scene,
+        cameras_dir=smoothed,
+        output_dir=shot,
+        config=PlayerViewRenderConfig(),
+        frame_range=(2, 6),
+        lens=lens,
+    )
+    manifest = json.loads((shot / "manifest.json").read_text())
+    assert manifest["num_frames"] == 4
+    assert (
+        manifest["camera_processing"]["algorithm"] == "gaussian_markley_quaternion_v1"
+    )
+    if wide:
+        assert manifest["camera_config"]["width"] == 36
+        assert manifest["camera_config"]["height"] == 28
+        assert manifest["lens"]["config"]["diagonal_fov_degrees"] == 159
+        assert manifest["lens"]["depth_of_field"] is False
+        assert all(4 < p["lens_mm"] < 5 for p in manifest["players"])
+    assert manifest["frames"] == {"start": 2, "stop": 6, "source_num_frames": 7}
+    np.testing.assert_array_equal(np.load(shot / "source_frames.npy"), [2, 3, 4, 5])
+    np.testing.assert_array_equal(
+        np.load(shot / "source_time_seconds.npy"), np.arange(2, 6) / 59.94
+    )
+    np.testing.assert_array_equal(
+        np.load(shot / "ball_positions.npy"), np.load(scene / "ball_positions.npy")[2:6]
+    )
+    np.testing.assert_array_equal(
+        np.load(shot / "player_smpl_valid.npy"),
+        np.load(scene / "player_smpl_valid.npy")[:, 2:6],
+    )
+    for index, identity in enumerate([7, 42]):
+        body, start, rate = read_pc2(shot / f"player_{index}.pc2")
+        original, _, _ = read_pc2(scene / f"player_{index}.pc2")
+        np.testing.assert_array_equal(body, original[2:6])
+        assert start == 0 and rate == 1
+        camera = load_head_cameras(smoothed, player_id=identity)
+        with np.load(shot / f"camera_{index}.npz") as values:
+            np.testing.assert_array_equal(
+                values["location"], camera.series.camera_to_court[2:6, :3, 3]
+            )
+            np.testing.assert_allclose(
+                values["rotation"],
+                camera.series.camera_to_court[2:6, :3, :3] @ np.diag([1, -1, -1]),
+                atol=1e-6,
+            )
+            np.testing.assert_array_equal(
+                values["valid"], camera.series.camera_valid[2:6]
+            )
+    assert _snapshot(smoothed) == before
+
+
+@pytest.mark.parametrize("frames", [(0, 8), (3, 3), (-1, 5)])
+def test_blender_frame_selection_rejects_silent_truncation(
+    inputs: Inputs, tmp_path: Path, frames: tuple[int, int]
+) -> None:
+    scene, raw, shot = tmp_path / "scene", tmp_path / "raw", tmp_path / "shot"
+    _export(inputs, scene)
+    export_head_cameras(bundle_dir=scene, output_dir=raw, config=HeadCameraConfig())
+    with pytest.raises(ValueError, match="nonempty subset"):
+        prepare_blender_shot(
+            bundle_dir=scene,
+            cameras_dir=raw,
+            output_dir=shot,
+            config=PlayerViewRenderConfig(),
+            frame_range=frames,
+        )
+    assert not shot.exists()
+
+
+@pytest.mark.parametrize(
+    "fault", [pytest.param(None, marks=pytest.mark.system_deps), "dof", "projection"]
+)
+def test_wide_lens_render_requires_actual_pinhole_and_color_audit(
+    shot_reports: tuple[Path, Path], fault: str | None
+) -> None:
+    from dataclasses import asdict
+
+    shot, renders = shot_reports
+    manifest_path = shot / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    lens = EquidistantLensConfig(width=32, height=18)
+    source = lens.pinhole_config(HeadCameraConfig(width=128, height=72))
+    manifest["lens"] = lens.metadata(source)
+    manifest["camera_config"] = asdict(source)
+    for player in manifest["players"]:
+        player["lens_mm"] = float(source.intrinsic_matrix()[0, 0] * 36 / source.width)
+    manifest_path.write_text(json.dumps(manifest))
+    path = renders / "player_7" / "render.json"
+    report = json.loads(path.read_text())
+    report["package_sha256"] = dual_sha256(manifest_path)
+    report["camera"] = {
+        "projection": "PERSP",
+        "depth_of_field": False,
+        "lens_mm": manifest["players"][0]["lens_mm"],
+        "resolution": [128, 72],
+    }
+    report["color_management"] = {
+        "display_device": "sRGB",
+        "view_transform": "Standard",
+        "look": "None",
+        "exposure": 0,
+        "gamma": 1,
+    }
+    if fault == "dof":
+        report["camera"]["depth_of_field"] = True
+    if fault == "projection":
+        report["camera"]["projection"] = "PANO"
+    path.write_text(json.dumps(report))
+    if fault is None:
+        assert validate_render(shot, renders / "player_7", 7)["complete"] is True
+        other_path = renders / "player_42" / "render.json"
+        other = json.loads(other_path.read_text())
+        for key in ["package_sha256", "camera", "color_management"]:
+            other[key] = report[key]
+        other_path.write_text(json.dumps(other))
+        output = shot.parent / "wide-videos"
+        publish_player_views(package=shot, renders=renders, output=output)
+        published = json.loads((output / "manifest.json").read_text())
+        assert published["verification"]["player_7.mp4"]["decoded_frames"] == 5
+        assert published["verification"]["player_7.mp4"]["width"] == 32
+        assert published["verification"]["player_7.mp4"]["height"] == 18
+        assert published["display_lens"]["config"]["diagonal_fov_degrees"] == 159
+    else:
+        with pytest.raises(ValueError, match="Wide-lens"):
+            validate_render(shot, renders / "player_7", 7)

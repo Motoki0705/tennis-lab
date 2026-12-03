@@ -15,7 +15,8 @@ from src.tennis_scene.clip_studio.project import (
 )
 from src.utils.configuration import PathContractError, PathResolver, PathRole
 from src.utils.io import load_json, save_json_atomic
-from src.utils.tennis_scoring import ScoreCount, SoftTennisRules
+from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_scoring import ScoreCount
 
 
 class TestValidate:
@@ -103,7 +104,7 @@ class TestPersistence:
         path_resolver: PathResolver,
     ) -> None:
         project = two_camera_project
-        project.match = MatchSettings("青ペア", "赤ペア", SoftTennisRules(7), "B")
+        project.match = MatchSettings("青ペア", "赤ペア", ScoringRules.soft_tennis(7), "B")
         project.clips[0].score = ClipScore(
             "confirmed",
             ScoreCount(games=(1, 2), points=(2, 1)),
@@ -273,7 +274,7 @@ class TestPersistence:
     [
         ({"before": {"games": [4, 0], "points": [0, 0]}}, "試合終了後"),
         ({"before": {"games": [0, 0], "points": [True, 0]}}, "非負整数"),
-        ({"before": {"games": [0, 0], "points": [1, 0], "sets": [0, 0]}}, "硬式でのみ"),
+        ({"before": {"games": [0, 0], "points": [1, 0], "sets": [0, 0]}}, "セットマッチでのみ"),
         ({"status": "confirmed"}, "得点側"),
         ({"status": "unknown", "note": "  "}, "理由"),
         ({"status": "multiple_points", "winner": "A"}, "得点側"),
@@ -288,7 +289,7 @@ def test_v2_rejects_invalid_scores_with_clip_name(
     message: str,
 ) -> None:
     video = two_camera_project.to_dict(path_resolver)
-    video["match"] = MatchSettings("A", "B", SoftTennisRules(7), "A").to_dict()
+    video["match"] = MatchSettings("A", "B", ScoringRules.soft_tennis(7), "A").to_dict()
     video["clips"][0]["score"] = {
         "status": "auto",
         "before": {"games": [0, 0], "points": [0, 0]},
@@ -343,3 +344,49 @@ def test_match_rejects_invalid_rule_settings(rules: dict[str, Any]) -> None:
         MatchSettings.from_dict(
             {"sides": {"A": "A", "B": "B"}, "first_server": "A", "rules": rules}
         )
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ({"unexpected": True}, "keys must be exactly"),
+        ({"version": "jsta-2099.v1"}, "Unknown competition rules version"),
+        ({"version": "itf-2026.v1"}, "does not match sport"),
+    ],
+)
+def test_match_rejects_unknown_fields_and_incompatible_versions(
+    extra: dict[str, Any], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        MatchSettings.from_dict(
+            {
+                "sides": {"A": "Alpha", "B": "Beta"},
+                "first_server": "A",
+                "rules": {"type": "soft_tennis", "match_games": 9, **extra},
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    ("rules", "version"),
+    [
+        ({"type": "soft_tennis", "match_games": 9}, "jsta-2021.v1"),
+        (
+            {"type": "tennis", "best_of": 3, "no_ad": False, "final_set": "tie_break"},
+            "itf-2026.v1",
+        ),
+    ],
+)
+def test_legacy_rules_resolve_to_the_pinned_version_and_roundtrip(
+    rules: dict[str, Any], version: str
+) -> None:
+    legacy = {"sides": {"A": "Alpha", "B": "Beta"}, "first_server": "A", "rules": rules}
+    explicit = {**legacy, "rules": {**rules, "version": version}}
+
+    legacy_match = MatchSettings.from_dict(legacy)
+    explicit_match = MatchSettings.from_dict(explicit)
+
+    assert legacy_match.rules == explicit_match.rules
+    assert legacy_match.rules.profile.version == version
+    assert legacy_match.to_dict() == legacy
+    assert explicit_match.to_dict() == explicit

@@ -14,7 +14,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.export import export_records, write_csv, write_json
 from src.tennis_scene.analytics.geometry_v4 import MEIJI_V4_MANIFEST_SHA256
-from src.tennis_scene.analytics.ingest.score_adapter import read_scores
+from src.tennis_scene.analytics.ingest.score_adapter import (
+    MEIJI_PROJECTS_SHA256,
+    read_scores,
+)
 from src.tennis_scene.analytics.ingest.v4_reader import read_v4
 from src.tennis_scene.analytics.outcome_gt.serve_evidence import read_serve_observations
 from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
@@ -43,12 +46,8 @@ from src.utils.configuration import (
     RuntimePathRoots,
 )
 from src.utils.paths import PROJECT_ROOT
-from src.utils.tennis_scoring import SoftTennisRules
 
 MODES: tuple[InputMode, ...] = get_args(InputMode)
-MEIJI_PROJECTS_SHA256 = (
-    "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0"
-)
 PATH_BOUNDARY = NonHydraPathBoundary(
     name="tennis_scene.analytics.point_outcome",
     fields=(
@@ -118,9 +117,7 @@ def _evaluate(
     )
     profile = resolve_profile(
         dataset_id=release.dataset_id,
-        sport_type="soft_tennis"
-        if isinstance(video.match.rules, SoftTennisRules)
-        else "tennis",
+        sport_type=video.match.rules.sport,
     )
     manifest = manifest_rows(benchmark)
     splits = (

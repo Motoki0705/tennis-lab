@@ -7,10 +7,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from herdr_labels.service import registry
-
+from .access import registry
+from .errors import BoardError
+from .membership import assignment_owners
+from .names import by_id
+from .records import question_subject, subject_view
 from .safety import public
-from .storage import Store, directory
+from .storage import Store, directory, session_schema
 
 
 @dataclass(frozen=True)
@@ -22,33 +25,49 @@ class Details:
 
 def pending(env: Mapping[str, str], *, now: datetime | None = None) -> dict[str, Any]:
     parents = registry(env)
+    observed = datetime.now(UTC) if now is None else now
+    entries = []
     with Store(directory(env)).read() as connection:
+        sessions = session_schema(connection)
         rows = connection.execute(
-            """SELECT p.id, p.created_at, a.name, a.repo, a.parent, p.subject
+            """SELECT p.id, p.created_at, a.id, p.sender_repo, p.sender_parent, p.subject
                FROM recipients r JOIN posts p ON p.id=r.post_id
                JOIN name_assignments a ON a.id=p.sender_assignment_id
                WHERE r.assignment_id IS NULL AND r.response_state IS NULL
                  AND p.kind='question' AND a.retired_at IS NULL
                ORDER BY p.created_at, p.id"""
-        ).fetchall()
-    observed = datetime.now(UTC) if now is None else now
-    result = {
-        "questions": [
-            {
-                "id": post_id,
-                "created_at": created_at,
-                "age_seconds": max(
-                    0,
-                    int(
-                        (observed - datetime.fromisoformat(created_at)).total_seconds()
+        )
+        for post_id, created_at, assignment_id, repo, parent, subject in rows:
+            assignment = by_id(connection, assignment_id)
+            owners = assignment_owners(connection, parents, assignment)
+            if not any(row["status"] == "active" for row in owners.values()):
+                continue
+            sender = {"name": assignment.name}
+            if not sessions:
+                sender.update(repo=repo, parent=parent)
+            target = question_subject(
+                connection,
+                {"id": post_id, "sender_repo": repo, "sender_parent": parent},
+            )
+            entries.append(
+                {
+                    "id": post_id,
+                    "created_at": created_at,
+                    "age_seconds": max(
+                        0,
+                        int(
+                            (
+                                observed - datetime.fromisoformat(created_at)
+                            ).total_seconds()
+                        ),
                     ),
-                ),
-                "sender": {"name": name, "repo": repo, "parent": parent},
-                "subject": subject,
-            }
-            for post_id, created_at, name, repo, parent, subject in rows
-            if parents.get(f"{repo}#{parent}", {}).get("status") == "active"
-        ]
-    }
+                    "sender": sender,
+                    "subject": subject,
+                    "question_subject": subject_view(target),
+                }
+            )
+    if registry(env) != parents:
+        raise BoardError("parent registry changed during board lookup; retry")
+    result = {"questions": entries}
     public(result, parents, env)
     return result

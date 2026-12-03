@@ -1,0 +1,224 @@
+{
+  "archive_normalization": {
+    "turn6-adoption-conditions.csv": {
+      "line_endings": "CRLF to LF",
+      "original_sha256": "e49b95698e4482265fb3cc755d88b4e45b8bcb793dd4e802f0b8316aeebd92ba"
+    },
+    "turn6-clip-comparison.csv": {
+      "line_endings": "CRLF to LF",
+      "original_sha256": "0f733caf78825a4dc44a6a698c7f3290839e3d763a3ab41b20266c8134f650d6"
+    },
+    "turn6-comparison.csv": {
+      "line_endings": "CRLF to LF",
+      "original_sha256": "ef7f2879dffec3ba8c07ab27fd77b52bdc65bd9ddaee9a385e3441810644dab2"
+    }
+  },
+  "benchmark": "meiji_4cam/multiview-v5",
+  "bootstrap": {
+    "replicates": 10000,
+    "seed": 2855
+  },
+  "cpu_threads": 2,
+  "current_heading_modules": {
+    "heading_sha256": "f115770428af65998dce0eb47bcc3d0ac626eed4ca1b61706acc8c7021f0d678",
+    "import_cleanup_commit": "45bca397340cf766a23b3f3a60a038a58fe8faf8",
+    "stages_sha256": "570818fd700055fbe4a1767399521d7eec85eec665a035d1ebd6325123b1b89b"
+  },
+  "decision": {
+    "agreement": "https://github.com/Motoki0705/tennis-lab/issues/2743#issuecomment-7307205780",
+    "date": "2026-12-01",
+    "future_candidate": "I-2743-discovery-4ab6ac04184a3344",
+    "gap": "C0",
+    "heading": "A0",
+    "human": "https://github.com/Motoki0705/tennis-lab/issues/2743#issuecomment-7303330909",
+    "test_E5_passed_preregistered_conditions": true
+  },
+  "experiment_seed": 2743,
+  "inputs": {
+    "artifact_stores_root_relative_to_main_checkout": ".worktree-outputs",
+    "benchmark_manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+    "d0_evaluation_manifest": "knowledge/runs/run-i2743-player-motion-d0/evaluation-manifest.json",
+    "evaluation_manifest_sha256": "6cd26882b242cdce2a3473e3261e6b52736b0e0083f530c6a9a7aa42cb4a2609",
+    "faces": "ckpt/body_models/smplh/neutral/model.npz",
+    "faces_sha256": "a60a7e29d33f09ef1a6352907e2f485e161f471330ca40592764374063e751df",
+    "s0_stage_trace_root_relative_to_main_checkout": ".worktree-outputs/parent-2742-issue-2742-primary/body-placement-study/s0-69",
+    "stage_audit_sha256": "bcc346a590acba5f7671e76300bdc334a52b4e6e406c87de328deeafc78289a5",
+    "tracking_root_relative_to_main_checkout": ".worktree-outputs/parent-1739-issue-2445-primary/i2445/integrated/meiji4",
+    "v5_benchmark_directory": "data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v5"
+  },
+  "merge_source_parity": {
+    "branch_src_sha256": "03ab0ed93571178619a9915141069bac5b672205435c2557c557b80d08155d1f",
+    "compared_branch_commit": "d2e5c14819e4127a6c991a4c7fff9280c4e96e42",
+    "method": "document_digest(source_digests(worktree / 'src'))",
+    "origin_main_commit": "2d2c7b253bbce57e3715ce4c257198055b32dbe7",
+    "origin_main_src_sha256": "03ab0ed93571178619a9915141069bac5b672205435c2557c557b80d08155d1f",
+    "python_source_files_each": 1982,
+    "revert_commit": "9e6245dc96fdb5482abd0025415faad88be6e0fd",
+    "reverted_e6_exposure_commit": "dc1e2454fec9629a00b2222a51b51e19ec576d6c",
+    "review": "https://github.com/Motoki0705/tennis-lab/pull/3125#issuecomment-7314299176",
+    "source_maps_equal": true,
+    "src_and_tests_changed_paths": 0
+  },
+  "output_root_relative_to_main_checkout": ".worktree-outputs/parent-2743-issue-2855-primary/validation-2855",
+  "schema_version": 1,
+  "split_sizes_train_val_test": [
+    47,
+    11,
+    11
+  ],
+  "test": {
+    "analysis": {
+      "duration_seconds": 229.296,
+      "exit_code": 0,
+      "finished_at": "2026-11-30T08:53:38.714344+00:00",
+      "job_id": "20261130T084949Z_0a53aa10a96b_i2855-analyze-saved-test-gate-parity",
+      "receipt": "turn6-analysis-retry-job.json",
+      "receipt_sha256": "56e3c2a2c58a77f5307cfadc9aa0934e57dce22e0f9dc818c0ac7742b085ecf3",
+      "started_at": "2026-11-30T08:49:49.230036+00:00"
+    },
+    "analysis_gate_trace_verification_recovery": {
+      "precision_check": {
+        "clip_id": "video_000/clip_064",
+        "comparable_fits": 30,
+        "e5_filled": 31,
+        "first_old_verification_violation": {
+          "float32_joints_px_before_storage_cast": 42.02551626527173,
+          "float64_joints_px": 42.02573342041619,
+          "frame": 437,
+          "player": 1,
+          "stored_px": 42.025516510009766
+        },
+        "gate_classification_differences": 0,
+        "gate_px": 40,
+        "maximum_float32_joint_residual_abs_difference_before_storage_cast_px": 2.202341548240838e-06,
+        "maximum_float64_joint_residual_abs_difference_px": 0.00023460035772870924,
+        "minimum_abs_distance_to_gate_px": 0.4338417053222656,
+        "old_verification_tolerance_exceeded": 6,
+        "stage_replay_code_commit": "3f81fda3a8c7055cfe440226a5e155e47cf00cda",
+        "stage_trace_sha256": "88a4ffe9aa9ff39ec4433a2e9d92d4262e2197d83b7f9c50bb40215c6b2bb488",
+        "stored_float32_residual_exact_matches": 30
+      },
+      "recovered_analysis_duration_s": 199.795,
+      "recovered_analysis_exit_code": 1,
+      "recovered_analysis_job": "20261130T084135Z_91e5525c35ec_i2855-analyze-saved-test"
+    },
+    "attempt_receipt": "turn6-test-attempt.json",
+    "attempt_receipt_sha256": "805599d5ff64ac8025da305639c1f10d614d54a3c6cf95951f20736d8d8ba159",
+    "cli_report": {
+      "duration_seconds": 815.145,
+      "elapsed_s": 731.9534534769773,
+      "exit_code": 0,
+      "finished_at": "2026-11-30T08:29:15.578649+00:00",
+      "job_id": "20261130T081540Z_e832bd88a5f9_i2855-frozen-test",
+      "receipt": "turn6-test-job.json",
+      "receipt_sha256": "aee9e75e22c16d7d5b88935cc6d7431d575bb6598f8c07f030fbbe27470dcac2",
+      "report": "turn6-test-cli/metrics.json",
+      "report_sha256": "5340ad18326bf5582cae1dc3998105767b742e412e6246e28a25dda000fbcc8a",
+      "source_collection_sha256": "c11bca37007d3062f357b57102946cdade678b6ddf9ea2945fe08f47e60281e8",
+      "source_commit": "4004ac4acaf086a8511c62695fb6c29200720387",
+      "started_at": "2026-11-30T08:15:40.282197+00:00"
+    },
+    "cli_started_at_utc": "2026-11-30T08:16:53.259245+00:00",
+    "preregistered_at_utc": "2026-11-30T08:11:31Z",
+    "reference_files": {
+      "README.md": {
+        "current_sha256": "f955f285d09af4398348dd5d0a2602f7fc8a6ee0ba42ef29f4075b333570bb3c",
+        "git_revision_sha256": {
+          "4004ac4acaf086a8511c62695fb6c29200720387": "f955f285d09af4398348dd5d0a2602f7fc8a6ee0ba42ef29f4075b333570bb3c",
+          "5d7932225e3406ab3aa8b82aedba604483d81c2b": "f955f285d09af4398348dd5d0a2602f7fc8a6ee0ba42ef29f4075b333570bb3c",
+          "84f671cdb7655c4dc895bd57c301296905057004": "f955f285d09af4398348dd5d0a2602f7fc8a6ee0ba42ef29f4075b333570bb3c",
+          "9f68aced0761b03e53ffc9d80ad58de6f269c676": "f955f285d09af4398348dd5d0a2602f7fc8a6ee0ba42ef29f4075b333570bb3c"
+        },
+        "matches_turn3": true
+      },
+      "heading.py": {
+        "current_sha256": "f115770428af65998dce0eb47bcc3d0ac626eed4ca1b61706acc8c7021f0d678",
+        "git_revision_sha256": {
+          "4004ac4acaf086a8511c62695fb6c29200720387": "f115770428af65998dce0eb47bcc3d0ac626eed4ca1b61706acc8c7021f0d678",
+          "5d7932225e3406ab3aa8b82aedba604483d81c2b": "f115770428af65998dce0eb47bcc3d0ac626eed4ca1b61706acc8c7021f0d678",
+          "84f671cdb7655c4dc895bd57c301296905057004": "f115770428af65998dce0eb47bcc3d0ac626eed4ca1b61706acc8c7021f0d678",
+          "9f68aced0761b03e53ffc9d80ad58de6f269c676": "f115770428af65998dce0eb47bcc3d0ac626eed4ca1b61706acc8c7021f0d678"
+        },
+        "matches_turn3": true
+      },
+      "stages.py": {
+        "current_sha256": "b368a83c53986cd518a4c1795cb30ee1b27734ae3a4a23d5798cdf1bf44b6aaf",
+        "git_revision_sha256": {
+          "4004ac4acaf086a8511c62695fb6c29200720387": "b368a83c53986cd518a4c1795cb30ee1b27734ae3a4a23d5798cdf1bf44b6aaf",
+          "5d7932225e3406ab3aa8b82aedba604483d81c2b": "b368a83c53986cd518a4c1795cb30ee1b27734ae3a4a23d5798cdf1bf44b6aaf",
+          "84f671cdb7655c4dc895bd57c301296905057004": "b368a83c53986cd518a4c1795cb30ee1b27734ae3a4a23d5798cdf1bf44b6aaf",
+          "9f68aced0761b03e53ffc9d80ad58de6f269c676": "b368a83c53986cd518a4c1795cb30ee1b27734ae3a4a23d5798cdf1bf44b6aaf"
+        },
+        "matches_turn3": true
+      }
+    },
+    "reference_frozen_at_utc": "2026-11-30T08:16:53.203231+00:00",
+    "source_collection_sha256": "c11bca37007d3062f357b57102946cdade678b6ddf9ea2945fe08f47e60281e8",
+    "source_commit": "4004ac4acaf086a8511c62695fb6c29200720387",
+    "validation_record_status": "matched"
+  },
+  "validation": {
+    "E6": {
+      "duration_seconds": 493.935,
+      "elapsed_s": 484.38848673700704,
+      "exit_code": 0,
+      "finished_at": "2026-11-29T09:01:14.450780+00:00",
+      "job_id": "20261129T085300Z_9a1e25f9775a_i2855-val-e6",
+      "receipt": "turn3-formal/e6-receipt.json",
+      "receipt_sha256": "f96717a3803f929e547f7fdec364555275e3ea0689cd77f9bc2033fa61b24a11",
+      "report": "turn3-e6-cli/metrics.json",
+      "report_sha256": "3249ca831da21bdd2180797e6717f389fca57cde34def3b46687a6383e3f62fc",
+      "source_collection_sha256": "75d5a42299904f0c47644fff27445b2e212906fb78e9457fb0bb0ffdf6314a2b",
+      "source_commit": "dc1e2454fec9629a00b2222a51b51e19ec576d6c",
+      "started_at": "2026-11-29T08:53:00.283260+00:00"
+    },
+    "baseline": {
+      "duration_seconds": 1679.069,
+      "elapsed_s": 1662.0164178089908,
+      "exit_code": 0,
+      "finished_at": "2026-11-29T08:17:20.905050+00:00",
+      "job_id": "20261129T074921Z_508f46443679_i2855-val-baseline",
+      "receipt": "baseline-receipt.json",
+      "receipt_sha256": "839d9d41207a80c994e91c4d3dbe51eb15be1d92d08011428b170c37bc3e06da",
+      "report": "baseline/metrics.json",
+      "report_sha256": "b246ec8d67b09fa1ca66245f69ebd0dbf8b92e1e57cd0f3efb646b7bcd8d25c9",
+      "source_collection_sha256": "eb7416873117ef585d9678ed1c385a465b33c7a8f603f2ac50ea279d42450266",
+      "source_commit": "d648f56c911a523e465aa224d767ef00ebb12e95",
+      "started_at": "2026-11-29T07:49:21.498351+00:00"
+    },
+    "formal_reference": {
+      "duration_seconds": 183.783,
+      "elapsed_s": 173.00235280499328,
+      "exit_code": 0,
+      "finished_at": "2026-11-29T09:00:44.043663+00:00",
+      "job_id": "20261129T085739Z_1e44b71197a3_i2855-val-formal-mask",
+      "receipt": "turn3-formal/formal-mask-receipt.json",
+      "receipt_sha256": "df3297a576757668d50ff93ba6dfbf7fcbb6c2d9a7dd2c8456f115975a313953",
+      "report": "turn3-formal/metrics.json",
+      "report_sha256": "f51798729a4c4bc5f1d801ef854f0ef53ff8ce9ae8f31d9b2b9d380bdc546569",
+      "source_collection_sha256": "75d5a42299904f0c47644fff27445b2e212906fb78e9457fb0bb0ffdf6314a2b",
+      "source_commit": "dc1e2454fec9629a00b2222a51b51e19ec576d6c",
+      "started_at": "2026-11-29T08:57:39.975901+00:00"
+    },
+    "merge_parity": {
+      "duration_seconds": 92.612,
+      "exit_code": 0,
+      "finished_at": "2026-11-30T08:05:26.251688+00:00",
+      "job_id": "20261130T080353Z_d785515a9240_i2855-val-merged-heading-parity",
+      "receipt": "turn5-parity-job.json",
+      "receipt_sha256": "1fbef3b78f9aeb62e087fed655c30f543c3481993c86432022e998a9039b94fe",
+      "started_at": "2026-11-30T08:03:53.482414+00:00"
+    },
+    "video": {
+      "duration_seconds": 212.236,
+      "exit_code": 0,
+      "finished_at": "2026-11-29T09:36:32.906166+00:00",
+      "job_id": "20261129T093300Z_d591e384d2a3_i2855-val-review-video",
+      "receipt": "turn4-video-job.json",
+      "receipt_sha256": "10735ed009dc4b5d339b97f610f6429a12dea1e1412a290b40afe5a9abf210fe",
+      "render_elapsed_s": 204.32168767800613,
+      "started_at": "2026-11-29T09:33:00.483502+00:00",
+      "window_count": 8
+    }
+  }
+}

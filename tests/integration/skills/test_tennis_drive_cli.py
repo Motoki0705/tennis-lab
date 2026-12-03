@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib
 import json
 import os
@@ -175,8 +176,6 @@ def test_download_overwrite_preserves_unrelated_local_files(
 def test_tree_download_checks_complete_manifest_with_real_rclone(
     drive_cli: tuple[Callable[..., dict[str, Any]], Path], tmp_path: Path
 ) -> None:
-    import hashlib
-
     call, remote = drive_cli
     source = remote / "closed-evaluation"
     (source / "empty").mkdir(parents=True)
@@ -212,6 +211,55 @@ def test_tree_download_checks_complete_manifest_with_real_rclone(
     (recovered / "extra").unlink()
     (source / "run:01/result.json").write_bytes(b"changed")
     assert "hash changed" in call(*args, expected=1)["error"]
+
+
+@pytest.mark.system_deps
+def test_tree_download_checks_pinned_sidecar_with_real_rclone(
+    drive_cli: tuple[Callable[..., dict[str, Any]], Path], tmp_path: Path
+) -> None:
+    call, remote = drive_cli
+    unit = "data/example-v1"
+    payload = remote / unit / "result.json"
+    payload.parent.mkdir(parents=True)
+    payload.write_bytes(b"original")
+
+    def manifest_for(content: bytes) -> bytes:
+        return json.dumps(
+            {
+                "schema_version": 1,
+                "files": {"result.json": hashlib.sha256(content).hexdigest()},
+            }
+        ).encode("utf-8")
+
+    sidecar = remote / f"{unit}.files.json"
+    original_manifest = manifest_for(b"original")
+    sidecar.write_bytes(original_manifest)
+    digest = hashlib.sha256(original_manifest).hexdigest()
+    pins = tmp_path / "manifest-pins.json"
+    pins.write_text(json.dumps({"schema_version": 1, "manifests": {unit: digest}}))
+
+    recovered = tmp_path / "recovered"
+    pin_args = ["--manifest-pins", str(pins)]
+    receipt = call("download-tree", unit, str(recovered), *pin_args)
+    assert receipt["verified"] is True
+    assert receipt["expected_manifest_sha256"] == digest
+    assert (recovered / "result.json").read_bytes() == b"original"
+
+    rejected = tmp_path / "rejected"
+    unregistered = call(
+        "download-tree", "data/unregistered-v1", str(rejected), *pin_args, expected=1
+    )
+    assert "No pinned manifest" in unregistered["error"]
+
+    payload.write_bytes(b"changed!")
+    invalid_payload = call("download-tree", unit, str(rejected), *pin_args, expected=1)
+    assert "Expected subtree SHA-256 changed" in invalid_payload["error"]
+    assert not rejected.exists()
+
+    sidecar.write_bytes(manifest_for(b"changed!"))
+    invalid_sidecar = call("download-tree", unit, str(rejected), *pin_args, expected=1)
+    assert "sidecar SHA-256" in invalid_sidecar["error"]
+    assert not rejected.exists()
 
 
 @pytest.mark.system_deps

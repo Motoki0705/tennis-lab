@@ -52,7 +52,7 @@ class TemporalPlacementConfig:
     max_scale: float = 1.4
     max_reprojection_rms_px: float = 10.0
     reprojection_weight_sigma_px: float = 5.0
-    max_nfev: int = 200
+    max_nfev: int = 800
     orientation_mode: Literal["correction_yaw", "off", "final_rotation"] = (
         "correction_yaw"
     )

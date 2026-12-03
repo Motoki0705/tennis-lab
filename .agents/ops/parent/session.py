@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import re
 import subprocess
 import uuid
@@ -34,11 +35,20 @@ from issues import (
 from issues.cli import render_spec
 from issues.format import WORK_STATUS_HEADING
 
-from . import execution, proposals, work_targets, worker_preflight, worker_slots
+from . import (
+    execution,
+    notification_owners,
+    proposals,
+    session_records,
+    work_targets,
+    worker_preflight,
+    worker_slots,
+)
 from .github import GitHub
 from .launch import DEFAULT_LAUNCH_POLICY, launch_policy, plan_launches, reason
 from .policy import (
     PHASES,
+    assignment_capacity,
     child_stopped,
     closing_issues,
     dependencies,
@@ -55,7 +65,13 @@ from .policy import (
     registration,
     replace_section,
 )
-from .state import Store, start_fresh_assignment
+from .state import (
+    OwnerMode,
+    Store,
+    confirm_owner_mode,
+    set_assignment_status,
+    start_fresh_assignment,
+)
 
 TASK_MARKER = re.compile(
     r"(?m)^<!-- parent-task:v1 parent=([1-9][0-9]*) key=([a-z0-9][a-z0-9-]{0,63}) spec=([0-9a-f]{64}) -->$"
@@ -302,43 +318,80 @@ class ParentSession:
 
         return {"parent": self.parent, "body_sha256": sha, "url": url(self, response)}
 
-    def _assignment_summary(self, summary: str | None) -> str:
-        """Reject missing/invalid display input before any assignment is saved."""
-        from herdr_labels.service import validate_summary
+    def _save_assignment(
+        self, row: dict[str, Any], mode: OwnerMode, summary: str, *, changed: bool
+    ) -> None:
+        with session_records.save_session(
+            self.store, row["session"], mode, summary
+        ) as record:
+            role_changed = confirm_owner_mode(row, mode)
+            if changed and mode == "manual":
+                # The native registry requires bound role evidence on all
+                # active/pending siblings. Older migrated rows may lack it.
+                for key in session_records.session_assignments(
+                    self.store, row["session"]
+                ).keys() - {self.key}:
+                    role_changed |= confirm_owner_mode(self.store.parents[key], mode)
+            summary_changed = session_records.project_summary(row, record)
+            if changed or role_changed or summary_changed:
+                self.store.save()
 
-        if summary is None:
-            summary = self.row.get("display_summary")
-        if summary is None:
-            raise ValueError(
-                f"parent #{self.parent} has no sidebar summary; "
-                "specify --summary <summary> when registering or accepting a handoff"
-            )
-        return validate_summary(summary)
-
-    def register(self, summary: str | None = None) -> dict[str, Any]:
+    def register(
+        self, summary: str | None = None, *, dispatcher_directory: Path | None = None
+    ) -> dict[str, Any]:
         if self.session is None:
             raise ValueError("session identity missing")
-        summary = self._assignment_summary(summary)
-        registration(self.store.ownership_index(), self.key, self.session)
         if self.gh.issue(self.parent)["state"] != "open":
             raise ValueError("cannot assign a closed parent issue")
+        mode = session_records.owner_mode(
+            self.store, self.session, dispatcher_directory, target=self.key
+        )
+        owners = self.store.ownership_index()
+        registration(owners, self.key, self.session, allow_multiple=mode == "manual")
+        self._require_session_board(owners, self.session)
         row = self.row
+        summary = session_records.assignment_summary(
+            self.store, self.session, row, summary
+        )
         new_assignment = row.get("status") != "active"
         if new_assignment:
             row = start_fresh_assignment(
-                row, self.session, row.get("generation", 0) + 1, origin="register"
+                row,
+                self.session,
+                row.get("generation", 0) + 1,
+                origin="register",
+                owner_mode=mode,
             )
             self.store.parents[self.key] = row
         runtime_changed = self.capture_owner_runtime()
-        if new_assignment or runtime_changed or row.get("display_summary") != summary:
-            row["display_summary"] = summary
-            self.store.save()
+        self._save_assignment(
+            row, mode, summary, changed=new_assignment or runtime_changed
+        )
         if self._assignment_record_event() != "assigned":
             return self._finish_assignment()
         return self._finish_assignment(
             {"event": "assigned"},
             "担当開始。担当指定と要件合意は別段階です。要件を確認してから分割・委任します。",
         )
+
+    def _require_session_board(
+        self, owners: dict[str, dict[str, Any]], identity: str
+    ) -> None:
+        if not (session_records.assignments_for(owners, identity).keys() - {self.key}):
+            return
+        from board.errors import BoardError
+        from board.storage import Store as BoardStore
+        from board.storage import directory, session_schema
+
+        # Activation migrates before publishing the generation. Check here too
+        # so a dev launch or a missing/replaced DB cannot commit a v7 conflict.
+        try:
+            with BoardStore(directory(os.environ)).read() as connection:
+                if session_schema(connection):
+                    return
+        except (BoardError, OSError):
+            raise ValueError("could not verify the session board schema") from None
+        raise ValueError("multiple assignments require board schema 8")
 
     def _finish_assignment(
         self, event: dict[str, Any] | None = None, text: str = ""
@@ -350,7 +403,7 @@ class ParentSession:
             "repo": self.gh.repo,
             "parent": self.parent,
             "assignment": row["status"],
-            "display_summary": row.get("display_summary"),
+            **session_records.summary_fields(self.store, row),
             "current_session_is_owner": row["session"] == self.session,
             "phase": None,
         }
@@ -358,7 +411,7 @@ class ParentSession:
             if event is not None:
                 self.post({**event, "generation": row["generation"]}, text)
                 if event["event"] == "handoff":
-                    return self.reconcile()
+                    return {**receipt, **self.reconcile()}
             history = self.history()
             self.require_assignment_record(history)
             receipt["phase"] = PHASES[phase(history)]
@@ -445,14 +498,14 @@ class ParentSession:
             self.row["owner_runtime"] = bound
         return bool(previous != bound)
 
-    def set_summary(self, text: str) -> dict[str, Any]:
-        """Save the parent's own sidebar summary; display sync projects it."""
-        from herdr_labels.service import validate_summary
-
+    def set_summary(
+        self, text: str, *, dispatcher_directory: Path | None = None
+    ) -> dict[str, Any]:
         row = self.owner()
-        row["display_summary"] = validate_summary(text)
-        self.store.save()
-        return {"parent": self.parent, "display_summary": row["display_summary"]}
+        summary = session_records.update_summary(
+            self.store, row["session"], text, dispatcher_directory
+        )
+        return {"parent": self.parent, "display_summary": summary}
 
     def status(self) -> dict[str, Any]:
         from lib.ops_review.progression_notify import notifications
@@ -464,9 +517,15 @@ class ParentSession:
         from .notifications import publication_status
 
         row = self.row
-        notices = [
-            item for item in notifications(self.store, row) if not item["acknowledged"]
-        ]
+        notices = (
+            [
+                item
+                for item in notifications(self.store, self.key, row)
+                if not item["acknowledged"]
+            ]
+            if row.get("session") == self.session
+            else []
+        )
         _, items = self.work_items()
         history = self.history()
         assignment_retry = self._missing_assignment_record(history)
@@ -494,7 +553,7 @@ class ParentSession:
                 assigned=row.get("status") in {"active", "handoff_pending"},
             ),
             "assignment": row.get("status", "unassigned"),
-            "display_summary": row.get("display_summary"),
+            **session_records.summary_fields(self.store, row),
             "current_session_is_owner": bool(row and row["session"] == self.session),
             "phase": PHASES[phase(history)],
             **(
@@ -598,17 +657,21 @@ class ParentSession:
             return self.status()
         self.owner()
         self.post(event, note)
-        row["status"] = action
+        set_assignment_status(row, action)
         self.store.save()
         self.sync_progress()
         return self.status()
 
     def accept(
-        self, note: str, recover: bool = False, *, summary: str | None = None
+        self,
+        note: str,
+        recover: bool = False,
+        *,
+        summary: str | None = None,
+        dispatcher_directory: Path | None = None,
     ) -> dict[str, Any]:
         if self.session is None:
             raise ValueError("session identity missing")
-        summary = self._assignment_summary(summary)
         row = self.row
         same_retry = (
             row
@@ -618,9 +681,13 @@ class ParentSession:
             and row.get("handoff_note_sha256") == digest(note)
         )
         if same_retry:
-            if row.get("display_summary") != summary:
-                row["display_summary"] = summary
-                self.store.save()
+            mode = session_records.owner_mode(
+                self.store, self.session, dispatcher_directory, target=self.key
+            )
+            summary = session_records.assignment_summary(
+                self.store, self.session, row, summary
+            )
+            self._save_assignment(row, mode, summary, changed=False)
             return self._finish_assignment(
                 {
                     "event": "handoff",
@@ -641,13 +708,14 @@ class ParentSession:
             raise ValueError(
                 "handoff --accept requires a released/ended/pending assignment; unexpected interruption requires explicit --recover and inspected handoff evidence"
             )
-        for key, other in self.store.ownership_index().items():
-            if (
-                key != self.key
-                and other["session"] == self.session
-                and other["status"] in {"active", "handoff_pending"}
-            ):
-                raise ValueError(f"既に担当中: {key}")
+        mode = session_records.owner_mode(
+            self.store, self.session, dispatcher_directory, target=self.key
+        )
+        owners = self.store.ownership_index()
+        assignment_capacity(
+            owners, self.key, self.session, allow_multiple=mode == "manual"
+        )
+        self._require_session_board(owners, self.session)
         nonempty(note, "handoff note")
         self.public(note)
         inherited_authority = None
@@ -658,17 +726,25 @@ class ParentSession:
                 inherited_authority = (
                     None  # Ownership transfers; execution stays suspended.
                 )
+        summary = session_records.assignment_summary(
+            self.store, self.session, row, summary
+        )
         # A retry after a failed comment must keep the claim and reconcile; it must not switch owners.
         generation = row["generation"] + 1
+        predecessor = row["session"]
+        notification_owners.transfer(row, self.session, generation)
         row.update(
             session=self.session,
-            status="active",
             generation=generation,
             assignment_origin="handoff",
             handoff_note_sha256=digest(note),
             handoff_recovery=recover,
-            display_summary=summary,
         )
+        if predecessor != self.session:
+            row["handoff_display_predecessor"] = predecessor
+        else:
+            row.pop("handoff_display_predecessor", None)
+        set_assignment_status(row, "active", mode=mode)
         row.pop("handoff_generation", None)
         self.capture_owner_runtime()
         if row.get("dispatch") is not None:
@@ -680,7 +756,7 @@ class ParentSession:
                     "generation": row["generation"],
                 }
             transfer_controller(row, inherited_authority, note, takeover=True)
-        self.store.save()
+        self._save_assignment(row, mode, summary, changed=True)
         return self._finish_assignment({"event": "handoff", "recovery": recover}, note)
 
     def checking(self) -> dict[str, Any]:

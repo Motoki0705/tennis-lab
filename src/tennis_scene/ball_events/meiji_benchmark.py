@@ -169,7 +169,9 @@ class BenchmarkInputs:
                 shared[relative] = digest
         return shared
 
-    def clip_paths(self, row: dict[str, Any]) -> Path:
+    def clip_paths(
+        self, row: dict[str, Any], *, documents: tuple[dict[str, Any], dict[str, Any]] | None = None
+    ) -> Path:
         """Match pinned media and the clip manifest to the selected scene."""
         clip_id: str = row["clip_id"]
         video, name = clip_id.split("/")
@@ -180,8 +182,11 @@ class BenchmarkInputs:
         clip_json = clip / "clip.json"
         if self.files[clip_json] != row["clip_json"]["sha256"] or Path(row["clip_json"]["path"]) != clip_json:
             raise ValueError(f"Unexpected clip manifest for {row['clip_id']}")
-        manifest = json.loads((self.root / clip_json).read_text(encoding="utf-8"))
-        index = json.loads((self.root / relative).read_text(encoding="utf-8"))
+        if documents is None:
+            manifest = json.loads((self.root / clip_json).read_text(encoding="utf-8"))
+            index = json.loads((self.root / relative).read_text(encoding="utf-8"))
+        else:
+            index, manifest = documents
         if (manifest["clip_id"], manifest["fps"], manifest["num_frames"]) != (row["clip_id"], row["fps"], row["frames"]):
             raise ValueError(f"Clip manifest timeline mismatch: {row['clip_id']}")
         expected_source = []

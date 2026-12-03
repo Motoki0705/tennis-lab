@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import BinaryIO
 
 import av
+from av.video.frame import PictureType
 
 from .contracts import ClipManifest
 from .plan import file_digest
@@ -131,6 +132,7 @@ def encode_video(
     frames: Iterable[tuple[av.VideoFrame, int, int]],
     crf: int,
     preset: str,
+    keyframe_pts: frozenset[int] = frozenset(),
 ) -> None:
     """Encode without a CFR resampler; explicitly preserve each display duration."""
     durations: dict[Fraction, Fraction] = {}
@@ -146,6 +148,12 @@ def encode_video(
         stream.codec_context.time_base = time_base
         stream.codec_context.thread_count = 2
         stream.options = {"crf": str(crf), "preset": preset}
+        if keyframe_pts:
+            stream.options = {
+                **stream.options,
+                "forced-idr": "1",
+                "x264-params": "open-gop=0:scenecut=0:min-keyint=1",
+            }
         # MP4 durations are DTS deltas. With B-frame reordering, the last
         # displayed frame can lose its explicit duration to a later DTS.
         stream.codec_context.max_b_frames = 0
@@ -175,6 +183,10 @@ def encode_video(
             converted = frame.reformat(width=width, height=height, format="yuv420p")
             converted.pts = pts
             converted.time_base = time_base
+            if keyframe_pts:
+                converted.pict_type = (
+                    PictureType.I if pts in keyframe_pts else PictureType.NONE
+                )
             durations[pts * time_base] = duration * time_base
             for packet in stream.encode(converted):
                 mux(packet)

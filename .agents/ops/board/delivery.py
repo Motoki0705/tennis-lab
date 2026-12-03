@@ -9,13 +9,15 @@ from typing import Any, Literal
 
 from herdr_labels.coordination import locked
 from lib.identity import PARENT_ENGINES, session_identity
+from parent.session_records import assignments_for
 
 from .access import ownership_fence, parent_registry, parent_state
 from .errors import BoardError
-from .names import for_parent, resolve_name, timestamp
+from .membership import assignment_owners, session_name
+from .names import by_id, resolve_name, timestamp
 from .records import REASONS, post_row, recipient_views
 from .safety import public
-from .storage import Store, directory
+from .storage import Store, directory, session_schema
 
 
 @dataclass(frozen=True)
@@ -23,8 +25,8 @@ class Notification:
     post_id: str
     assignment_id: int
     name: str
-    repo: str
-    parent: int
+    repo: str | None
+    parent: int | None
     engine: str
     idempotency_key: str
     sender_name: str
@@ -32,12 +34,12 @@ class Notification:
     sender_parent: int | None
     kind: str
     owner_session: str
-    owner_generation: int
+    owner_generation: int | None
 
     @property
     def bell(self) -> str:
         sender = (
-            "human"
+            self.sender_name
             if self.sender_parent is None
             else f"{self.sender_name} ({self.sender_repo}#{self.sender_parent})"
         )
@@ -85,6 +87,8 @@ def notification_result(value: Any) -> NotificationResult:
         and type(value.retryable) is bool
     ):
         if value.accepted and value.reason is None and not value.retryable:
+            return value
+        if not value.accepted and value.reason == "receiver_paused" and value.retryable:
             return value
         if (
             not value.accepted
@@ -180,18 +184,16 @@ def dispatch(
                                 "invalid notification retry identity"
                             ) from None
                         post = post_row(connection, target_post)
-                        sender = parents.get(
-                            f"{post['sender_repo']}#{post['sender_parent']}"
-                        )
-                        sender_assignment = for_parent(
-                            connection, post["sender_repo"], post["sender_parent"]
+                        caller_assignments = assignments_for(parents, caller_identity)
+                        sender_assignment = session_name(
+                            connection, parents, caller_identity
                         )
                         if (
-                            sender is None
-                            or sender["status"] != "active"
-                            or sender["session"] != caller_identity
+                            not any(
+                                item["status"] == "active"
+                                for item in caller_assignments.values()
+                            )
                             or sender_assignment is None
-                            or sender_assignment.retired_at is not None
                             or sender_assignment.id != post["sender_assignment_id"]
                         ):
                             raise BoardError(
@@ -223,30 +225,29 @@ def dispatch(
                         report["skip_reason"] = "held"
                         continue
                     report["outcome"] = "failed"
-                    owner = parents.get(f"{recipient['repo']}#{recipient['parent']}")
-                    retired = connection.execute(
-                        "SELECT retired_at FROM name_assignments WHERE id=?",
-                        (target_id,),
-                    ).fetchone()[0]
-                    if (
-                        retired is not None
-                        or owner is None
-                        or owner["status"] == "ended"
-                    ):
+                    assignment = by_id(connection, target_id)
+                    owners = assignment_owners(connection, parents, assignment)
+                    if not owners:
                         report["skip_reason"] = "recipient_retired"
                         connection.execute(
                             "UPDATE deliveries SET state='delivery_failed', reason='recipient_retired', retryable=0 WHERE post_id=? AND assignment_id=?",
                             (target_post, target_id),
                         )
                         continue
-                    if owner["status"] != "active":
+                    active = [
+                        owner
+                        for owner in owners.values()
+                        if owner["status"] == "active"
+                    ]
+                    if not active:
                         report["skip_reason"] = "recipient_unavailable"
                         connection.execute(
                             "UPDATE deliveries SET state='held', reason='recipient_unavailable', retryable=1 WHERE post_id=? AND assignment_id=?",
                             (target_post, target_id),
                         )
                         continue
-                    engine = owner["session"].partition(":")[0]
+                    identity = active[0]["session"]
+                    engine = identity.partition(":")[0]
                     if engine not in PARENT_ENGINES:
                         raise BoardError("invalid recipient engine identity")
                     if engine == "agy":
@@ -266,20 +267,21 @@ def dispatch(
                         )
                         continue
                     post = post_row(connection, target_post)
+                    sessions = session_schema(connection)
                     notification = Notification(
                         target_post,
                         target_id,
                         recipient["name"],
-                        recipient["repo"],
-                        recipient["parent"],
+                        None if sessions else assignment.repo,
+                        None if sessions else assignment.parent,
                         engine,
                         row[2],
                         post["sender_name"],
                         post["sender_repo"],
                         post["sender_parent"],
                         post["kind"],
-                        owner["session"],
-                        owner["generation"],
+                        identity,
+                        None if sessions else active[0]["generation"],
                     )
                     public(
                         [notification.bell, notification.name, notification.repo],
@@ -302,13 +304,21 @@ def dispatch(
                 except Exception:
                     # Exception text may contain private runtime destinations.
                     outcome = NotificationResult(False, "notification_uncertain")
-                report["outcome"] = "notified" if outcome.accepted else "failed"
+                reason: str | None
+                held = outcome.reason == "receiver_paused"
+                if held:
+                    state, reason = "held", "recipient_unavailable"
+                    report.update(outcome="skipped", skip_reason=reason)
+                else:
+                    state = "notified" if outcome.accepted else "delivery_failed"
+                    reason = outcome.reason
+                    report["outcome"] = "notified" if outcome.accepted else "failed"
                 with parent_state(env), store.transaction() as connection:
                     connection.execute(
                         "UPDATE deliveries SET state=?, reason=?, retryable=?, notified_at=? WHERE post_id=? AND assignment_id=?",
                         (
-                            "notified" if outcome.accepted else "delivery_failed",
-                            outcome.reason,
+                            state,
+                            reason,
                             int(outcome.retryable),
                             timestamp(datetime.now(UTC)) if outcome.accepted else None,
                             target_post,

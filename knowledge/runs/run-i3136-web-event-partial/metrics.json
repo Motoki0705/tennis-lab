@@ -1,0 +1,527 @@
+{
+  "attempt_count": 837,
+  "attempts_by_end_reason": {
+    "cli_signal": 1,
+    "completed": 801,
+    "runtime_error": 3,
+    "stopped": 28,
+    "timeout": 4
+  },
+  "attempts_by_usage_source": {
+    "last_transcript_count": 32,
+    "runner": 804,
+    "unavailable": 1
+  },
+  "audit": {
+    "adjudicated_clips": 241,
+    "audit_only": 38,
+    "matched": 3469,
+    "matched_kind_subtype_status_disagreement": 265,
+    "matched_with_differences": 751,
+    "primary_only": 43
+  },
+  "billing_amount": null,
+  "class_by_channel": {
+    "ATP Challenger": {
+      "bounce": 215,
+      "groundstroke_backhand": 84,
+      "groundstroke_forehand": 108,
+      "net_fault": 2,
+      "net_in": 1,
+      "serve_overhead": 14,
+      "smash": 5,
+      "volley_backhand": 2,
+      "volley_forehand": 5
+    },
+    "AmateurTennis.tv": {
+      "bounce": 40,
+      "groundstroke_backhand": 20,
+      "groundstroke_forehand": 15,
+      "net_fault": 2,
+      "serve_overhead": 3
+    },
+    "Australian Open": {
+      "bounce": 37,
+      "groundstroke_backhand": 12,
+      "groundstroke_forehand": 11,
+      "serve_overhead": 6,
+      "smash": 2
+    },
+    "Courtside Chronicles": {
+      "bounce": 97,
+      "groundstroke_backhand": 35,
+      "groundstroke_forehand": 53,
+      "net_fault": 2,
+      "serve_overhead": 13,
+      "smash": 3,
+      "volley_backhand": 4,
+      "volley_forehand": 7
+    },
+    "Double Sam - Only double": {
+      "bounce": 4,
+      "groundstroke_backhand": 1,
+      "groundstroke_forehand": 2,
+      "smash": 4,
+      "volley_backhand": 1
+    },
+    "Karue Sell": {
+      "bounce": 96,
+      "groundstroke_backhand": 24,
+      "groundstroke_forehand": 49,
+      "net_fault": 3,
+      "net_in": 2,
+      "serve_overhead": 17,
+      "volley_forehand": 1
+    },
+    "LTA": {
+      "bounce": 79,
+      "groundstroke_backhand": 33,
+      "groundstroke_forehand": 41,
+      "net_fault": 2,
+      "net_in": 1,
+      "serve_overhead": 4,
+      "volley_backhand": 2
+    },
+    "Mark Sansait": {
+      "bounce": 69,
+      "groundstroke_backhand": 15,
+      "groundstroke_forehand": 38,
+      "net_fault": 10,
+      "serve_overhead": 20,
+      "service_let": 1,
+      "smash": 3,
+      "volley_forehand": 3
+    },
+    "NewYCPhoto": {
+      "bounce": 135,
+      "groundstroke_backhand": 56,
+      "groundstroke_forehand": 59,
+      "net_fault": 3,
+      "net_in": 2,
+      "serve_overhead": 21,
+      "smash": 2,
+      "volley_backhand": 8,
+      "volley_forehand": 20
+    },
+    "Roland-Garros": {
+      "bounce": 53,
+      "groundstroke_backhand": 22,
+      "groundstroke_forehand": 22,
+      "net_in": 1,
+      "serve_overhead": 5,
+      "smash": 1,
+      "volley_backhand": 2,
+      "volley_forehand": 3
+    },
+    "THE AMATEUR TENNIS CHANNEL": {
+      "bounce": 32,
+      "groundstroke_backhand": 9,
+      "groundstroke_forehand": 20,
+      "serve_overhead": 3
+    },
+    "Tennis Hammers": {
+      "bounce": 179,
+      "groundstroke_backhand": 56,
+      "groundstroke_forehand": 93,
+      "net_fault": 7,
+      "net_in": 1,
+      "serve_overhead": 24,
+      "smash": 5,
+      "volley_backhand": 14,
+      "volley_forehand": 12
+    },
+    "Tennis TV": {
+      "bounce": 90,
+      "groundstroke_backhand": 31,
+      "groundstroke_forehand": 49,
+      "net_fault": 3,
+      "net_in": 2,
+      "serve_overhead": 12,
+      "smash": 3,
+      "volley_backhand": 1,
+      "volley_forehand": 2
+    },
+    "TennisTroll Channel": {
+      "bounce": 68,
+      "groundstroke_backhand": 30,
+      "groundstroke_forehand": 24,
+      "net_fault": 6,
+      "serve_overhead": 13,
+      "serve_underhand": 2,
+      "smash": 3,
+      "volley_backhand": 10,
+      "volley_forehand": 10
+    },
+    "US Open Tennis Championships": {
+      "bounce": 50,
+      "groundstroke_backhand": 21,
+      "groundstroke_forehand": 21,
+      "net_fault": 1,
+      "serve_overhead": 7,
+      "volley_backhand": 1,
+      "volley_forehand": 2
+    },
+    "WTA": {
+      "bounce": 140,
+      "groundstroke_backhand": 67,
+      "groundstroke_forehand": 56,
+      "net_fault": 1,
+      "net_in": 2,
+      "serve_overhead": 19,
+      "smash": 6,
+      "volley_backhand": 5,
+      "volley_forehand": 18
+    },
+    "Wimbledon": {
+      "bounce": 86,
+      "groundstroke_backhand": 30,
+      "groundstroke_forehand": 32,
+      "net_fault": 2,
+      "serve_overhead": 18,
+      "smash": 1,
+      "volley_backhand": 5,
+      "volley_forehand": 6
+    },
+    "Winston Du": {
+      "bounce": 51,
+      "groundstroke_backhand": 18,
+      "groundstroke_forehand": 23,
+      "net_fault": 4,
+      "serve_overhead": 9,
+      "serve_underhand": 1,
+      "volley_backhand": 7,
+      "volley_forehand": 3
+    },
+    "World Tennis": {
+      "bounce": 106,
+      "groundstroke_backhand": 48,
+      "groundstroke_forehand": 38,
+      "net_fault": 1,
+      "net_in": 2,
+      "serve_overhead": 20,
+      "smash": 7,
+      "volley_backhand": 14,
+      "volley_center": 1,
+      "volley_forehand": 12
+    }
+  },
+  "class_by_split": {
+    "test": {
+      "bounce": 209,
+      "groundstroke_backhand": 81,
+      "groundstroke_forehand": 89,
+      "net_fault": 8,
+      "net_in": 2,
+      "serve_overhead": 34,
+      "serve_underhand": 0,
+      "service_let": 0,
+      "smash": 5,
+      "unknown": 0,
+      "volley_backhand": 13,
+      "volley_center": 0,
+      "volley_forehand": 19
+    },
+    "train": {
+      "bounce": 1138,
+      "groundstroke_backhand": 406,
+      "groundstroke_forehand": 535,
+      "net_fault": 36,
+      "net_in": 10,
+      "serve_overhead": 162,
+      "serve_underhand": 3,
+      "service_let": 1,
+      "smash": 31,
+      "unknown": 0,
+      "volley_backhand": 51,
+      "volley_center": 1,
+      "volley_forehand": 72
+    },
+    "val": {
+      "bounce": 280,
+      "groundstroke_backhand": 125,
+      "groundstroke_forehand": 130,
+      "net_fault": 5,
+      "net_in": 2,
+      "serve_overhead": 32,
+      "serve_underhand": 0,
+      "service_let": 0,
+      "smash": 9,
+      "unknown": 0,
+      "volley_backhand": 12,
+      "volley_center": 0,
+      "volley_forehand": 13
+    }
+  },
+  "completed_clips": 258,
+  "completed_labels_without_result_at_stop": [
+    "EM8tCQrgU-c__7d2f5d10a649f5c8__f000031709-000032487"
+  ],
+  "confirmed_by_split": {
+    "test": 37,
+    "train": 180,
+    "val": 41
+  },
+  "confirmed_source_videos": 57,
+  "coverage": {
+    "channel": {
+      "ATP Challenger": {
+        "confirmed": 24,
+        "coverage": 0.48,
+        "target": 50
+      },
+      "AmateurTennis.tv": {
+        "confirmed": 5,
+        "coverage": 0.1,
+        "target": 50
+      },
+      "Australian Open": {
+        "confirmed": 9,
+        "coverage": 0.18,
+        "target": 50
+      },
+      "Courtside Chronicles": {
+        "confirmed": 14,
+        "coverage": 0.28,
+        "target": 50
+      },
+      "Double Sam - Only double": {
+        "confirmed": 1,
+        "coverage": 0.02,
+        "target": 50
+      },
+      "Intercollegiate Tennis Association": {
+        "confirmed": 0,
+        "coverage": 0.0,
+        "target": 45
+      },
+      "Karue Sell": {
+        "confirmed": 14,
+        "coverage": 0.2857142857142857,
+        "target": 49
+      },
+      "LTA": {
+        "confirmed": 8,
+        "coverage": 0.17777777777777778,
+        "target": 45
+      },
+      "Mark Sansait": {
+        "confirmed": 14,
+        "coverage": 0.28,
+        "target": 50
+      },
+      "NewYCPhoto": {
+        "confirmed": 19,
+        "coverage": 0.38,
+        "target": 50
+      },
+      "Roland-Garros": {
+        "confirmed": 10,
+        "coverage": 0.2,
+        "target": 50
+      },
+      "THE AMATEUR TENNIS CHANNEL": {
+        "confirmed": 5,
+        "coverage": 0.1,
+        "target": 50
+      },
+      "Tennis Hammers": {
+        "confirmed": 26,
+        "coverage": 0.52,
+        "target": 50
+      },
+      "Tennis TV": {
+        "confirmed": 14,
+        "coverage": 0.28,
+        "target": 50
+      },
+      "Tennis with Shane": {
+        "confirmed": 0,
+        "coverage": 0.0,
+        "target": 50
+      },
+      "TennisTroll Channel": {
+        "confirmed": 14,
+        "coverage": 0.28,
+        "target": 50
+      },
+      "US Open Tennis Championships": {
+        "confirmed": 10,
+        "coverage": 0.2,
+        "target": 50
+      },
+      "WTA": {
+        "confirmed": 20,
+        "coverage": 0.4,
+        "target": 50
+      },
+      "Wimbledon": {
+        "confirmed": 20,
+        "coverage": 0.4,
+        "target": 50
+      },
+      "Winston Du": {
+        "confirmed": 14,
+        "coverage": 0.28,
+        "target": 50
+      },
+      "World Tennis": {
+        "confirmed": 17,
+        "coverage": 0.37777777777777777,
+        "target": 45
+      }
+    },
+    "split": {
+      "test": {
+        "confirmed": 37,
+        "coverage": 0.23870967741935484,
+        "target": 155
+      },
+      "train": {
+        "confirmed": 180,
+        "coverage": 0.24861878453038674,
+        "target": 724
+      },
+      "val": {
+        "confirmed": 41,
+        "coverage": 0.2645161290322581,
+        "target": 155
+      }
+    }
+  },
+  "data_card_sha256": "4590aea714814b4524b51a04ef01f661da5dd3a74940b43486d84e78ae03ea18",
+  "event_disagreement_rate": 0.2343661971830986,
+  "failed_by_stage": {
+    "adjudication": 2,
+    "audit": 6,
+    "primary": 4
+  },
+  "interrupted_by_stage": {
+    "adjudication": 5,
+    "audit": 15,
+    "primary": 9
+  },
+  "inventory_sha256": "35c710a44766c87fdab33a40d910160ee3cf33ddafda45833a280ff0726740d1",
+  "manifest_sha256": "32480101efbd326691ec73221a6e62342407e72d8f3311c4f72f22529adf55ab",
+  "order": {
+    "last_confirmed_rank": 284,
+    "last_started_rank": 299,
+    "started_ranks_form_prefix": true
+  },
+  "partial": true,
+  "pilot_comparison": {
+    "manifest_sha256": "9f0bfcaa09efce57de408ddd3504cadab9730487bac9289acac176b56f4e6696",
+    "overlap": [
+      {
+        "clip_id": "-6UwVW0DeO4__f056b9d6649bee3a__f000000496-000000821",
+        "pairs_within_100ms": 15,
+        "partial_events": 15,
+        "pilot_events": 15,
+        "same_frame_kind_subtype_status": 10,
+        "same_kind_subtype_status": 12,
+        "same_review_decisions": false,
+        "split": "train"
+      },
+      {
+        "clip_id": "-V_G-QIA_gg__29bd3ce66e77f6fe__f000002850-000003175",
+        "pairs_within_100ms": 15,
+        "partial_events": 15,
+        "pilot_events": 15,
+        "same_frame_kind_subtype_status": 15,
+        "same_kind_subtype_status": 15,
+        "same_review_decisions": false,
+        "split": "train"
+      },
+      {
+        "clip_id": "-ygefQ6dXFc__8609b19949134194__f000002735-000003385",
+        "pairs_within_100ms": 9,
+        "partial_events": 9,
+        "pilot_events": 9,
+        "same_frame_kind_subtype_status": 9,
+        "same_kind_subtype_status": 9,
+        "same_review_decisions": false,
+        "split": "val"
+      },
+      {
+        "clip_id": "59CmAhrjqi8__3428a9d2e22f0bdd__f000005020-000005409",
+        "pairs_within_100ms": 17,
+        "partial_events": 17,
+        "pilot_events": 17,
+        "same_frame_kind_subtype_status": 17,
+        "same_kind_subtype_status": 17,
+        "same_review_decisions": false,
+        "split": "test"
+      }
+    ],
+    "pilot_clips": 8,
+    "pilot_ids_without_confirmed_labels": [
+      "GRW4OUknRwg__f46ee0cfb3db53fd__f000036900-000037550",
+      "Hix3r2mbcRU__37502b651f1b3e3e__f000013723-000014502",
+      "LJyPFRs3iJY__acae4df1880c2d14__f000006954-000007732",
+      "nlz-1Tmxtb8__71d3c2563fa4036f__f000007701-000008480"
+    ],
+    "version": "web-events-pilot-v1"
+  },
+  "rare_class_by_split": {
+    "test": {
+      "net_in": 2,
+      "serve_underhand": 0,
+      "service_let": 0,
+      "smash": 5,
+      "volley_backhand": 13,
+      "volley_center": 0
+    },
+    "train": {
+      "net_in": 10,
+      "serve_underhand": 3,
+      "service_let": 1,
+      "smash": 31,
+      "volley_backhand": 51,
+      "volley_center": 1
+    },
+    "val": {
+      "net_in": 2,
+      "serve_underhand": 0,
+      "service_let": 0,
+      "smash": 9,
+      "volley_backhand": 12,
+      "volley_center": 0
+    }
+  },
+  "report_sha256": "cffae8c44773894b88a6374a427cb3760c73c10f72c12497cb09c18c914e31be",
+  "run_wall_seconds": 14152.00855088234,
+  "splits": {
+    "test": {
+      "path": "evaluation/test/manifest.json",
+      "sha256": "c7ec435d847068fcdfa19627c16579cb2b5c144d0c9463858efc1bf6850925b4",
+      "use": "evaluation_only"
+    },
+    "train": {
+      "path": "sft/train/manifest.json",
+      "sha256": "8bac7342932f74fd9904ef834071ae7a09effae90a80573710304ef9f6f219f3",
+      "use": "sft_training"
+    },
+    "val": {
+      "path": "sft/val/manifest.json",
+      "sha256": "b5f4dd7cc0f8e02581f8ba1ad5b28a834a58718adfd7afec8351df28ebe69e35",
+      "use": "sft_validation"
+    }
+  },
+  "state_counts": {
+    "confirmed": 258,
+    "failed_or_held": 12,
+    "interrupted": 29,
+    "unstarted": 735
+  },
+  "stopped_at_utc": "2026-12-02T04:13:01Z",
+  "target_clips": 1034,
+  "target_source_videos": 207,
+  "token_totals_are_observed_lower_bounds": true,
+  "tokens": {
+    "cache_write_input_tokens": 0,
+    "cached_input_tokens": 325788288,
+    "input_tokens": 409409628,
+    "output_tokens": 14292894,
+    "reasoning_output_tokens": 11666713
+  },
+  "worker_wall_seconds": 407214.1830341816
+}

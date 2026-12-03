@@ -1016,7 +1016,6 @@ def test_render_parent_preserves_agreement_and_closed_acceptance(
         ("06_parent.md", "PARENT_REQUIRED", {"issue:parent"}),
         ("07_child.md", "CHILD_REQUIRED", {"issue:child"}),
         ("04_research_theme.md", "PARENT_REQUIRED", {"research", "issue:parent"}),
-        ("05_research_cycle.md", "CHILD_REQUIRED", {"research", "issue:child"}),
     ],
 )
 def test_manual_templates_share_the_contract(

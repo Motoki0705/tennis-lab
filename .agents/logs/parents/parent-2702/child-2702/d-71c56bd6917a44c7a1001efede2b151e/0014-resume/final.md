@@ -1,0 +1,5 @@
+ViT-L の TRT16 全体ビルドは、workspace 2 GiB・最適化レベル 3 でも Error Code 10 で終了しました。TensorRT が全体を一つの Myelin ノードに融合し、内部予算 2,844,145,008 B に対して 2,896,959,488 B を要求しました。NVML ピークは 4.738 GiB、ホスト空き RAM の最小値は 24.572 GiB でした。ONNX と実行記録のハッシュを照合し、結果を `9447f09a10ffa3b92c1cbae9fd21ad94b4f548ea` にコミットしました。 [診断記録](https://github.com/Motoki0705/tennis-lab/blob/9447f09a10ffa3b92c1cbae9fd21ad94b4f548ea/knowledge/runs/run-meiji-codetr-dinov3-detection/CODINO.md)
+
+投入直前に queue の実行中・待機中がともに0件であることを確認し、上限4件の最後として Swin-L の query head 単体を登録しました。workspace 1 GiB・最適化レベル 3 で、同設定の全体ビルドと比較します。関連する記録を PR 本文に追記しました。ブランチの push は最終診断の記録と pre-push 検証の後に行います。 [PR #3197](https://github.com/Motoki0705/tennis-lab/pull/3197)
+
+PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"queue","job_ids":["0-8203830527600763262_2026-12-01T23-57-52-399236737Z_407248_i2702-codino-swin-l-trt-query-head-level3.job"]}}

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import queue
 import threading
-from collections.abc import Generator, Iterable
-from contextlib import suppress
+from collections.abc import Generator, Iterable, Iterator
+from concurrent.futures import Executor, Future, ThreadPoolExecutor, wait
+from contextlib import closing, contextmanager, suppress
 from contextvars import copy_context
 from dataclasses import dataclass
 from typing import Generic, TypeVar
@@ -14,6 +15,57 @@ from src.utils.inference_recording import recording_error, recording_thread, spa
 
 TItem = TypeVar("TItem")
 _STOP_TIMEOUT_SECONDS = 5.0
+
+
+class LookaheadIterator(Iterator[TItem]):
+    """Prepare one upcoming item per source on a caller-owned executor."""
+
+    def __init__(self, source: Generator[TItem, None, None], executor: Executor) -> None:
+        self._source, self._executor = source, executor
+        self._context = copy_context()
+        self._next: Future[TItem] | None = self._submit()
+
+    def _submit(self) -> Future[TItem]:
+        return self._executor.submit(self._context.run, self._read)
+
+    def _read(self) -> TItem:
+        with recording_thread("inference_prefetch"):
+            return next(self._source)
+
+    def __next__(self) -> TItem:
+        pending = self._next
+        if pending is not None:
+            with span("decode_queue_wait", operation="inference_input"):
+                try:
+                    item = pending.result()
+                except StopIteration:
+                    self._next = None
+                except BaseException:
+                    # An interrupted wait can leave the producer in next(self._source).
+                    if pending.done():
+                        self._next = None
+                    raise
+                else:
+                    self._next = self._submit()
+                    return item
+        raise StopIteration
+
+    def close(self) -> None:
+        pending = self._next
+        if pending is not None and not pending.cancel():
+            wait((pending,))
+        self._next = None
+        self._source.close()
+
+
+@contextmanager
+def prefetch_one(source: Generator[TItem, None, None]) -> Iterator[LookaheadIterator[TItem]]:
+    """Own a single-source worker and close it before leaving inference."""
+    with (
+        ThreadPoolExecutor(max_workers=1, thread_name_prefix="inference-prefetch") as executor,
+        closing(LookaheadIterator(source, executor)) as items,
+    ):
+        yield items
 
 
 @dataclass(frozen=True)

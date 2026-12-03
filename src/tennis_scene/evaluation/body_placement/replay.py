@@ -261,11 +261,10 @@ def geometry_asset_paths(body_models_dir: Path) -> dict[str, Path]:
     }
 
 
-@contextmanager
-def cpu_geometry(
+def cpu_body_models(
     clip: PlacementClip, asset_paths: Mapping[str, Path]
-) -> Iterator[SmplGeometry]:
-    """Load deterministic SMPL geometry reconstructed from cached parameters."""
+) -> BodyModelConfig:
+    """Resolve pinned SMPL geometry on the CPU without loading inference models."""
     clip.verify_geometry_assets(asset_paths)
     smpl = SmplAssetPaths(
         **{
@@ -285,15 +284,21 @@ def cpu_geometry(
         "body_model"
     ].absolute():
         raise ValueError("Geometry must use the standard neutral SMPL-X asset path")
-    body = SmplGeometry(
-        BodyModelConfig(
-            hmr2_checkpoint=Path(hmr2["checkpoint"]["path"]),
-            gvhmr_checkpoint=Path(gvhmr["gvhmr"]["path"]),
-            body_models_dir=directory,
-            smpl_assets=smpl,
-            runtime=BodyRuntimeConfig("cpu", runtime, True, runtime),
-        )
+    return BodyModelConfig(
+        hmr2_checkpoint=Path(hmr2["checkpoint"]["path"]),
+        gvhmr_checkpoint=Path(gvhmr["gvhmr"]["path"]),
+        body_models_dir=directory,
+        smpl_assets=smpl,
+        runtime=BodyRuntimeConfig("cpu", runtime, True, runtime),
     )
+
+
+@contextmanager
+def cpu_geometry(
+    clip: PlacementClip, asset_paths: Mapping[str, Path]
+) -> Iterator[SmplGeometry]:
+    """Load deterministic SMPL geometry reconstructed from cached parameters."""
+    body = SmplGeometry(cpu_body_models(clip, asset_paths))
     try:
         body.load()
         yield body

@@ -1,4 +1,4 @@
-"""Read-only training queue identities and terminal records (stdlib only).
+"""Training queue identities, terminal records and FIFO forecasts (stdlib only).
 
 Queue history policy and its on-disk contract are documented in the
 training-queue SKILL.md. Readers never infer completion from file timestamps.
@@ -9,11 +9,14 @@ from __future__ import annotations
 import json
 import re
 import stat
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
+NS_PER_SECOND = 10**9
+TIMING_RECORD_VERSION = 1
 CEILING = 10**19 - 1
-RETENTION_NS = 7 * 24 * 60 * 60 * 10**9
+RETENTION_NS = 7 * 24 * 60 * 60 * NS_PER_SECOND
 TERMINAL = ("done", "failed", "cancelled")
 NEW_NAME = re.compile(r"^0-([0-9]{19})_[0-9T.Z-]+_[0-9]+_[A-Za-z0-9._-]+\.job$")
 
@@ -34,6 +37,51 @@ def registration_order(job: str) -> tuple[int, str]:
     return timestamp, job
 
 
+def registered_at_ns(job: str) -> int | None:
+    """Read a timestamp from a published ID, without dating manual sequences."""
+    if NEW_NAME.fullmatch(job) or re.fullmatch(r"[0-9]{19}_[0-9]+_.+\.job", job):
+        return registration_order(job)[0]
+    return None
+
+
+class EstimateUpdate(TypedDict):
+    estimate_seconds: int
+    updated_at_ns: int
+
+
+class JobTiming(TypedDict):
+    started_at_ns: int | None
+    estimate_at_start_seconds: int | None
+    updates: list[EstimateUpdate]
+
+
+def positive_int(value: object) -> bool:
+    return type(value) is int and value > 0
+
+
+def validate_timing(record: object, job: str) -> JobTiming:
+    if isinstance(record, dict):
+        started, at_start, updates = (
+            record.get("started_at_ns"),
+            record.get("estimate_at_start_seconds"),
+            record.get("updates"),
+        )
+        if (
+            {"started_at_ns", "estimate_at_start_seconds", "updates"} <= record.keys()
+            and (started is None or positive_int(started))
+            and (at_start is None or (started is not None and positive_int(at_start)))
+            and isinstance(updates, list)
+            and all(
+                isinstance(event, dict)
+                and positive_int(event.get("estimate_seconds"))
+                and positive_int(event.get("updated_at_ns"))
+                for event in updates
+            )
+        ):
+            return cast(JobTiming, record)
+    raise InvalidQueueRecord(f"invalid queue timing record: {job}")
+
+
 def regular(path: Path) -> bool:
     try:
         mode = path.lstat().st_mode
@@ -47,7 +95,7 @@ def regular(path: Path) -> bool:
 def completion_path(queue: Path, job: str) -> Path:
     if Path(job).name != job or not job.endswith(".job") or job.startswith("."):
         raise ValueError(f"invalid published job filename: {job}")
-    return queue / "control/completions" / f"{job[:-4]}.json"
+    return queue / "control/completions" / f"{job.removesuffix('.job')}.json"
 
 
 def read_completion(queue: Path, job: str) -> dict[str, Any] | None:
@@ -93,7 +141,116 @@ def parse_completion(contents: bytes, job: str) -> dict[str, Any]:
         )
     ):
         raise InvalidQueueRecord(f"invalid queue completion record: {job}")
+    if "timing" in record:
+        timing = record["timing"]
+        validate_timing(timing, job)
+        if "initial_estimate_seconds" not in timing or (
+            timing["initial_estimate_seconds"] is not None
+            and not positive_int(timing["initial_estimate_seconds"])
+        ):
+            raise InvalidQueueRecord(f"invalid queue initial estimate: {job}")
     return cast(dict[str, Any], record)
+
+
+@dataclass(frozen=True)
+class ScheduleJob:
+    job: str
+    resource: str
+    slot: str
+    estimate_seconds: int | None
+    started_at_ns: int | None
+    block: str | None = None
+
+
+@dataclass(frozen=True)
+class ScheduleTime:
+    at_ns: int | None
+    reason: str = "-"
+
+
+def forecast_schedule(
+    now: int,
+    running: list[ScheduleJob],
+    pending: list[ScheduleJob],
+    pending_block: str | None = None,
+) -> dict[str, tuple[ScheduleTime, ScheduleTime]]:
+    """Forecast local slot releases and place pending jobs in FIFO order."""
+
+    def finish(job: ScheduleJob, start: ScheduleTime) -> ScheduleTime:
+        if job.block:
+            return ScheduleTime(None, job.block)
+        if start.at_ns is None:
+            return start
+        if job.estimate_seconds is None:
+            return ScheduleTime(None, "missing-estimate")
+        end = start.at_ns + job.estimate_seconds * NS_PER_SECOND
+        if end <= now:
+            return ScheduleTime(None, "estimate-overrun")
+        return ScheduleTime(end)
+
+    forecast = {}
+    slots = [ScheduleTime(now), ScheduleTime(now)]
+    occupied: set[int] = set()
+    for job in running:
+        if job.started_at_ns is None:
+            start = ScheduleTime(None, "missing-start")
+        elif job.started_at_ns > now:
+            start = ScheduleTime(None, "clock-before-start")
+        else:
+            start = ScheduleTime(job.started_at_ns)
+        end = finish(job, start)
+        forecast[job.job] = (start, end)
+        allocation: tuple[int, ...] = ()
+        if job.resource == job.slot == "all":
+            allocation = (0, 1)
+        elif job.resource == "half" and job.slot in ("0", "1"):
+            allocation = (int(job.slot),)
+        if not allocation or occupied.intersection(allocation):
+            pending_block = pending_block or "admission-transition"
+        for slot in allocation:
+            slots[slot] = end
+        occupied.update(allocation)
+
+    fifo_floor = now
+    for job in pending:
+        block = pending_block or job.block
+        if block:
+            start = ScheduleTime(None, block)
+        else:
+            known = [
+                (release.at_ns, i)
+                for i, release in enumerate(slots)
+                if release.at_ns is not None
+            ]
+            unknown = next(
+                (release for release in slots if release.at_ns is None), None
+            )
+            if job.resource == "all" and unknown is None:
+                start = ScheduleTime(max(at_ns for at_ns, _ in known))
+                allocation = (0, 1)
+            elif (
+                job.resource == "half"
+                and known
+                and (unknown is None or min(known)[0] <= fifo_floor)
+            ):
+                # An unknown slot cannot release sooner than this job can
+                # follow the preceding FIFO start.
+                at_ns, slot = min(known)
+                start = ScheduleTime(max(at_ns, fifo_floor))
+                allocation = (slot,)
+            else:
+                start = ScheduleTime(
+                    None, unknown.reason if unknown else "invalid-resource"
+                )
+        end = finish(job, start)
+        forecast[job.job] = (start, end)
+        if start.at_ns is None:
+            pending_block = start.reason
+        else:
+            fifo_floor = start.at_ns
+            for slot in allocation:
+                slots[slot] = end
+    return forecast
 
 
 def expired_completion(queue: Path, job: str) -> dict[str, Any] | None:

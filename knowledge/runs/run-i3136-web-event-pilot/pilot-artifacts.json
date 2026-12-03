@@ -1,0 +1,321 @@
+[
+  {
+    "adjudication": {
+      "path": "clips/-6UwVW0DeO4__f056b9d6649bee3a__f000000496-000000821/adjudication/attempt-0001/final.md",
+      "sha256": "d3af08048f18148c18737d5421382949b2c95c3be62e6cfdaa661a1d4efa7dae"
+    },
+    "audit": {
+      "path": "clips/-6UwVW0DeO4__f056b9d6649bee3a__f000000496-000000821/audit/attempt-0001/final.md",
+      "sha256": "5f6e321e714a2c64e2117dc290ccccec49bf7035b57b83f844e1131fe002a427"
+    },
+    "channel": "Tennis TV",
+    "clip_id": "-6UwVW0DeO4__f056b9d6649bee3a__f000000496-000000821",
+    "evidence": {
+      "path": "clips/-6UwVW0DeO4__f056b9d6649bee3a__f000000496-000000821/evidence/receipt.json",
+      "sha256": "aaf5bd2225e54d8e3cf41d3163b7684c754c6418cf059cf3f814644a470629b3"
+    },
+    "excluded": 3,
+    "labels": {
+      "path": "clips/-6UwVW0DeO4__f056b9d6649bee3a__f000000496-000000821/labels.json",
+      "sha256": "00791250539c2a986b9649a1e92333d84728969000f105b2069d1b173f26c14c"
+    },
+    "normalization": [
+      {
+        "path": "clips/-6UwVW0DeO4__f056b9d6649bee3a__f000000496-000000821/primary/attempt-0002-normalization.json",
+        "sha256": "1338a487fbad55f7d6eecc1101378f7206ca4fb6970dd3b95c0415a875e979da"
+      }
+    ],
+    "overlay": {
+      "path": "clips/-6UwVW0DeO4__f056b9d6649bee3a__f000000496-000000821/review.mp4",
+      "sha256": "1dff5bf60b762f80788f860ac207f950475adc4fb9378a69ec173f3a90f6ae70"
+    },
+    "primary": {
+      "path": "clips/-6UwVW0DeO4__f056b9d6649bee3a__f000000496-000000821/primary/attempt-0002/final.md",
+      "sha256": "6ed0fa3193ad3055dcdaa234b7720a04037cd103de718429468869475ff32c44"
+    },
+    "split": "train",
+    "subtypes": {
+      "bounce": 6,
+      "groundstroke_backhand": 2,
+      "groundstroke_forehand": 5,
+      "net_fault": 1,
+      "serve_overhead": 1
+    },
+    "unlabelable": 1,
+    "youtube_id": "-6UwVW0DeO4"
+  },
+  {
+    "adjudication": {
+      "path": "clips/-V_G-QIA_gg__29bd3ce66e77f6fe__f000002850-000003175/adjudication/attempt-0001/final.md",
+      "sha256": "fe819cbf63d8ed63959ceca6f6d7daa93bcc2131569592b2a9eebf0d2e62c3f0"
+    },
+    "audit": {
+      "path": "clips/-V_G-QIA_gg__29bd3ce66e77f6fe__f000002850-000003175/audit/attempt-0001/final.md",
+      "sha256": "67573c0fda77fd332003c0886fd9a2a3a8245ce147b35ab4d9edeef935dd4a9a"
+    },
+    "channel": "WTA",
+    "clip_id": "-V_G-QIA_gg__29bd3ce66e77f6fe__f000002850-000003175",
+    "evidence": {
+      "path": "clips/-V_G-QIA_gg__29bd3ce66e77f6fe__f000002850-000003175/evidence/receipt.json",
+      "sha256": "046c0d7a6663c376f040192dd0905b2d16a39d5b959095596aaf7cd5a95d4df2"
+    },
+    "excluded": 1,
+    "labels": {
+      "path": "clips/-V_G-QIA_gg__29bd3ce66e77f6fe__f000002850-000003175/labels.json",
+      "sha256": "881b6906b74a47d1a278abb99d9cc9ca5ee2a8235e0d81160e7cf76b060eeb5c"
+    },
+    "overlay": {
+      "path": "clips/-V_G-QIA_gg__29bd3ce66e77f6fe__f000002850-000003175/review.mp4",
+      "sha256": "fce44b70feda18b4af458cf9960a4d0a96234615beb5d0e4f01d61f677cee5a2"
+    },
+    "primary": {
+      "path": "clips/-V_G-QIA_gg__29bd3ce66e77f6fe__f000002850-000003175/primary/attempt-0001/final.md",
+      "sha256": "f215a6a60356a5784b4c0e8b5658e56fab6ffa5e7c8d16e6217390e8775a6061"
+    },
+    "split": "train",
+    "subtypes": {
+      "bounce": 6,
+      "groundstroke_backhand": 6,
+      "serve_overhead": 1,
+      "volley_forehand": 2
+    },
+    "unlabelable": 0,
+    "youtube_id": "-V_G-QIA_gg"
+  },
+  {
+    "adjudication": {
+      "path": "clips/-ygefQ6dXFc__8609b19949134194__f000002735-000003385/adjudication/attempt-0001/final.md",
+      "sha256": "6021771f7e61765eba315f1a38d63d7f735a02ad1657688bb818f1b06f7b0714"
+    },
+    "audit": {
+      "path": "clips/-ygefQ6dXFc__8609b19949134194__f000002735-000003385/audit/attempt-0001/final.md",
+      "sha256": "311b7dabb83deef0bf888c082421d296d5bbb129bc187f7ae3cf7ccbde4d4904"
+    },
+    "channel": "Roland-Garros",
+    "clip_id": "-ygefQ6dXFc__8609b19949134194__f000002735-000003385",
+    "evidence": {
+      "path": "clips/-ygefQ6dXFc__8609b19949134194__f000002735-000003385/evidence/receipt.json",
+      "sha256": "eb444114b5fccd5741dbe54d21bfebe484c3af46e9a6d8347ebe647027f2900f"
+    },
+    "excluded": 1,
+    "labels": {
+      "path": "clips/-ygefQ6dXFc__8609b19949134194__f000002735-000003385/labels.json",
+      "sha256": "e50de519ccdbb687468bda8f9e8992c98476868c8f6c0f1739c06e3bed1fa6a8"
+    },
+    "overlay": {
+      "path": "clips/-ygefQ6dXFc__8609b19949134194__f000002735-000003385/review.mp4",
+      "sha256": "b2e4c7b77ec52b6e2d02a5644f2ffe2d19d957689457b3a776e62caf8e7b3c98"
+    },
+    "primary": {
+      "path": "clips/-ygefQ6dXFc__8609b19949134194__f000002735-000003385/primary/attempt-0002/final.md",
+      "sha256": "74fb53273b1179634e27faa60db5fa95daff6839c6636376252d2386d777ccb2"
+    },
+    "split": "val",
+    "subtypes": {
+      "bounce": 5,
+      "groundstroke_backhand": 2,
+      "groundstroke_forehand": 1,
+      "serve_overhead": 1
+    },
+    "unlabelable": 2,
+    "youtube_id": "-ygefQ6dXFc"
+  },
+  {
+    "adjudication": {
+      "path": "clips/59CmAhrjqi8__3428a9d2e22f0bdd__f000005020-000005409/adjudication/attempt-0001/final.md",
+      "sha256": "1b7e2f9673c4a2e5f0345f6dd3aa30f442fe59b4c255edef8e850b448c8fda03"
+    },
+    "audit": {
+      "path": "clips/59CmAhrjqi8__3428a9d2e22f0bdd__f000005020-000005409/audit/attempt-0002/final.md",
+      "sha256": "5cb8324bc03ea6f1fb0d3566efd2e3f13a92d3a9d5337879e9bc431123cb2234"
+    },
+    "channel": "Tennis Hammers",
+    "clip_id": "59CmAhrjqi8__3428a9d2e22f0bdd__f000005020-000005409",
+    "evidence": {
+      "path": "clips/59CmAhrjqi8__3428a9d2e22f0bdd__f000005020-000005409/evidence/receipt.json",
+      "sha256": "898e41629b13bba467eeaf426c5376d56b03e86bf0239110ac0550d21d36d219"
+    },
+    "excluded": 3,
+    "labels": {
+      "path": "clips/59CmAhrjqi8__3428a9d2e22f0bdd__f000005020-000005409/labels.json",
+      "sha256": "2883915466ad0d1d82913b0942c76ac94441fd9cef32e46eb665f1507e1d309b"
+    },
+    "overlay": {
+      "path": "clips/59CmAhrjqi8__3428a9d2e22f0bdd__f000005020-000005409/review.mp4",
+      "sha256": "4964535f06de0718f8fa196d3587d329301475dcc3e1ad71f579a702e761af4f"
+    },
+    "primary": {
+      "path": "clips/59CmAhrjqi8__3428a9d2e22f0bdd__f000005020-000005409/primary/attempt-0001/final.md",
+      "sha256": "eae786fb45c0dde59150a43b03a70a2025be59659a40880154269c8840fd0898"
+    },
+    "split": "test",
+    "subtypes": {
+      "bounce": 6,
+      "groundstroke_backhand": 3,
+      "groundstroke_forehand": 2,
+      "serve_overhead": 1,
+      "volley_backhand": 3,
+      "volley_forehand": 2
+    },
+    "unlabelable": 0,
+    "youtube_id": "59CmAhrjqi8"
+  },
+  {
+    "adjudication": {
+      "path": "clips/GRW4OUknRwg__f46ee0cfb3db53fd__f000036900-000037550/adjudication/attempt-0001/final.md",
+      "sha256": "eba2a9f3d3fc9dc3b6f342fb84084bb0e8ac8a74c4dc227e5670604d40f136e1"
+    },
+    "audit": {
+      "path": "clips/GRW4OUknRwg__f46ee0cfb3db53fd__f000036900-000037550/audit/attempt-0002/final.md",
+      "sha256": "14c266efb3afb63e6e8f66d216271c1bafcdab79a35b035db00158eb7bda3e66"
+    },
+    "channel": "Double Sam - Only double",
+    "clip_id": "GRW4OUknRwg__f46ee0cfb3db53fd__f000036900-000037550",
+    "evidence": {
+      "path": "clips/GRW4OUknRwg__f46ee0cfb3db53fd__f000036900-000037550/evidence/receipt.json",
+      "sha256": "e0745e7132a22a4608aeffdd4a8cafb529d0137063e3e5da7d22dc0868563c62"
+    },
+    "excluded": 2,
+    "labels": {
+      "path": "clips/GRW4OUknRwg__f46ee0cfb3db53fd__f000036900-000037550/labels.json",
+      "sha256": "52d1a1882f51b046aa40c02d406dbc975ca0784019a11c04a5f74f8b7303b47b"
+    },
+    "overlay": {
+      "path": "clips/GRW4OUknRwg__f46ee0cfb3db53fd__f000036900-000037550/review.mp4",
+      "sha256": "f9bcc8e3af8aa2566189075eea150787902053fa9f5fd2e5a958d346ccf3ae7b"
+    },
+    "primary": {
+      "path": "clips/GRW4OUknRwg__f46ee0cfb3db53fd__f000036900-000037550/primary/attempt-0002/final.md",
+      "sha256": "3cf2eead08596235552cdb6bee7b99dba58c8481120a3a65714a9fb4feec122f"
+    },
+    "split": "val",
+    "subtypes": {
+      "bounce": 8,
+      "groundstroke_forehand": 5,
+      "serve_overhead": 1
+    },
+    "unlabelable": 1,
+    "youtube_id": "GRW4OUknRwg"
+  },
+  {
+    "adjudication": {
+      "path": "clips/Hix3r2mbcRU__37502b651f1b3e3e__f000013723-000014502/adjudication/attempt-0001/final.md",
+      "sha256": "a4af820991c0387d60d560853e3092bd1b86c2e2032ad4ba70c1fc24cdad9915"
+    },
+    "audit": {
+      "path": "clips/Hix3r2mbcRU__37502b651f1b3e3e__f000013723-000014502/audit/attempt-0001/final.md",
+      "sha256": "9f822de39927a976b95b7ca0936f7292c450233787dc19f8640caa18d286e0fc"
+    },
+    "channel": "Tennis with Shane",
+    "clip_id": "Hix3r2mbcRU__37502b651f1b3e3e__f000013723-000014502",
+    "evidence": {
+      "path": "clips/Hix3r2mbcRU__37502b651f1b3e3e__f000013723-000014502/evidence/receipt.json",
+      "sha256": "0e98aad677f7fa7ab69b7d7cf589e01fb76404f1ccad981c621baa96291ed4a0"
+    },
+    "excluded": 3,
+    "labels": {
+      "path": "clips/Hix3r2mbcRU__37502b651f1b3e3e__f000013723-000014502/labels.json",
+      "sha256": "654dbe588ab36bdd8ed59f71453198afc47bcf4eef083aa3b8eb09678302182c"
+    },
+    "normalization": [
+      {
+        "path": "clips/Hix3r2mbcRU__37502b651f1b3e3e__f000013723-000014502/primary/attempt-0002-normalization.json",
+        "sha256": "8a1f45beff12284879c7552b8d6f07036d8f199a7ba28d02af260699669bf26d"
+      }
+    ],
+    "overlay": {
+      "path": "clips/Hix3r2mbcRU__37502b651f1b3e3e__f000013723-000014502/review.mp4",
+      "sha256": "2d3935c03fb10b42ea4c442d8764046b333e53f747c00bad0a74ba78de77fb8e"
+    },
+    "primary": {
+      "path": "clips/Hix3r2mbcRU__37502b651f1b3e3e__f000013723-000014502/primary/attempt-0002/final.md",
+      "sha256": "c02353651d183f0d535403b27092c06217045252f8856b2aae237ca90447221b"
+    },
+    "split": "train",
+    "subtypes": {
+      "bounce": 6,
+      "groundstroke_backhand": 3,
+      "groundstroke_forehand": 2,
+      "net_fault": 1,
+      "serve_overhead": 2
+    },
+    "unlabelable": 1,
+    "youtube_id": "Hix3r2mbcRU"
+  },
+  {
+    "adjudication": {
+      "path": "clips/LJyPFRs3iJY__acae4df1880c2d14__f000006954-000007732/adjudication/attempt-0001/final.md",
+      "sha256": "856ba5136736388b3dcd87c71a22ad6d126a50b0642e16ae3af29529daaa1727"
+    },
+    "audit": {
+      "path": "clips/LJyPFRs3iJY__acae4df1880c2d14__f000006954-000007732/audit/attempt-0003/final.md",
+      "sha256": "b0ba6baf2dfbdfd9e15788c38ba3e8d7f7f571dfb5702ed75c5275bd015da46c"
+    },
+    "channel": "Intercollegiate Tennis Association",
+    "clip_id": "LJyPFRs3iJY__acae4df1880c2d14__f000006954-000007732",
+    "evidence": {
+      "path": "clips/LJyPFRs3iJY__acae4df1880c2d14__f000006954-000007732/evidence/receipt.json",
+      "sha256": "6c4ada8b106580ccdc336be23655e614721eda9b4d8e631ce9ef5c8bc6566e43"
+    },
+    "excluded": 2,
+    "labels": {
+      "path": "clips/LJyPFRs3iJY__acae4df1880c2d14__f000006954-000007732/labels.json",
+      "sha256": "cf4852b92e739d96409eccb28169eb8561c2de4270efe2ba5edae59742b2e0ef"
+    },
+    "overlay": {
+      "path": "clips/LJyPFRs3iJY__acae4df1880c2d14__f000006954-000007732/review.mp4",
+      "sha256": "0df8ffcb4c7d070b5912722d48b3efa6b5e97c9c96d6173f068124de6bcaea36"
+    },
+    "primary": {
+      "path": "clips/LJyPFRs3iJY__acae4df1880c2d14__f000006954-000007732/primary/attempt-0001/final.md",
+      "sha256": "8be78b868fbee9cadbaa9fd496d0f1186236b090be2e766f3b3ba2019f845e1f"
+    },
+    "split": "train",
+    "subtypes": {
+      "bounce": 9,
+      "groundstroke_backhand": 3,
+      "groundstroke_forehand": 4,
+      "serve_overhead": 1
+    },
+    "unlabelable": 1,
+    "youtube_id": "LJyPFRs3iJY"
+  },
+  {
+    "adjudication": {
+      "path": "clips/nlz-1Tmxtb8__71d3c2563fa4036f__f000007701-000008480/adjudication/attempt-0001/final.md",
+      "sha256": "353285b05c877fa3e6c90b54eeeafbd0e8b22bc2104e34d43d32fb43762f5fee"
+    },
+    "audit": {
+      "path": "clips/nlz-1Tmxtb8__71d3c2563fa4036f__f000007701-000008480/audit/attempt-0001/final.md",
+      "sha256": "ac557f94fc3e3ad4490c903cbc982d3da1316a68be072308b5974e5c581e16c3"
+    },
+    "channel": "Winston Du",
+    "clip_id": "nlz-1Tmxtb8__71d3c2563fa4036f__f000007701-000008480",
+    "evidence": {
+      "path": "clips/nlz-1Tmxtb8__71d3c2563fa4036f__f000007701-000008480/evidence/receipt.json",
+      "sha256": "0346d761d8b38d455b0175b44d8b43728613be0a2b7ec1fe7400298fcfb05abc"
+    },
+    "excluded": 0,
+    "labels": {
+      "path": "clips/nlz-1Tmxtb8__71d3c2563fa4036f__f000007701-000008480/labels.json",
+      "sha256": "8b0bc55877a9c77a64ed4f855e9b5fd7726076307914c882f5dbfd84e7362555"
+    },
+    "overlay": {
+      "path": "clips/nlz-1Tmxtb8__71d3c2563fa4036f__f000007701-000008480/review.mp4",
+      "sha256": "83ba50562b552dcff8576e4e633e4fd15b586714e0bed2ba635e642cc7ea037d"
+    },
+    "primary": {
+      "path": "clips/nlz-1Tmxtb8__71d3c2563fa4036f__f000007701-000008480/primary/attempt-0003/final.md",
+      "sha256": "dfc02970fe99c68a057dc4303f9c27b81558b5f7aa2ad8ec1fbbe23e238b2429"
+    },
+    "split": "test",
+    "subtypes": {
+      "bounce": 10,
+      "groundstroke_backhand": 3,
+      "groundstroke_forehand": 6,
+      "net_in": 1
+    },
+    "unlabelable": 0,
+    "youtube_id": "nlz-1Tmxtb8"
+  }
+]

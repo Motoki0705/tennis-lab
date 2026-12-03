@@ -376,7 +376,7 @@ player_reconstruction:
     max_reprojection_rms_px: 10.0
     reprojection_weight_sigma_px: 5.0
     solver_method: whole  # whole, window_then_whole or whole_then_window
-    max_nfev: 200
+    max_nfev: 800
     window_seconds: 2.0
     window_overlap_seconds: 0.5
     window_max_nfev: 200

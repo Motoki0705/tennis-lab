@@ -1,0 +1,41 @@
+{
+  "record": {
+    "data": {
+      "decision_id": null,
+      "decision_missing_reason": "parent decision not recorded for this operation",
+      "operation": "merge",
+      "plan_id": null,
+      "previous_action_id": "3d2058a19fd2496e857ceb38462e6a51",
+      "result_ids": [],
+      "state": "running",
+      "summary": "CLI automatic review, CI, repair and merge"
+    },
+    "id": "dd91d9c93342479e88c8f0e393af15e4",
+    "kind": "action",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "0b9c454c398e4b9ab169fbfe43addcbf",
+      "delegation": null,
+      "issue": null,
+      "parent": 3147,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "65941dfdc72c490a9c1c37fb7bcd1ed9"
+    },
+    "time": {
+      "occurred_at": {
+        "status": "observed",
+        "value": "2026-12-01T17:05:09.944943+00:00"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-01T17:05:09.944972+00:00"
+      },
+      "recorded_at": "2026-12-01T17:05:09.944974+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, replace
-from typing import Any, Literal
+from typing import Any, Generic, Literal, TypeVar
 
-from src.tennis_scene.analytics.point_outcome.rules import CourtSide
 from src.tennis_scene.analytics.point_outcome.scoring import (
     ScoreInput,
-    game_ended,
     initial_position,
     side_for_team,
 )
@@ -18,25 +16,29 @@ from src.tennis_scene.clip_studio.project import (
     count_from_dict,
     count_to_dict,
 )
-from src.tennis_scene.clip_studio.score_chain import Position
 from src.utils.tennis_scoring import (
+    CourtEnd,
     ScoreCount,
+    ScorePosition,
     Side,
-    SoftTennisRules,
-    TennisRules,
-    _point_target,
+    end_changes_after_point,
+    game_ended,
+    game_rule,
     match_over,
 )
 
 ObservationPolicy = Literal["service", "service_and_end"]
 OBSERVATION_POLICIES: tuple[ObservationPolicy, ...] = ("service", "service_and_end")
 MAX_SCORE_CANDIDATES = 1024
+_Edge = TypeVar("_Edge")
+_State = TypeVar("_State")
+_Observation = TypeVar("_Observation")
 
 
 @dataclass(frozen=True, slots=True)
 class ScoreCandidate:
-    position: Position
-    team_a_court_side: CourtSide
+    position: ScorePosition
+    team_a_court_side: CourtEnd
     hard_tiebreak_phase: int = 0
 
     def to_record(self) -> dict[str, Any]:
@@ -50,25 +52,25 @@ class ScoreCandidate:
     @classmethod
     def from_record(cls, row: Mapping[str, Any]) -> ScoreCandidate:
         return cls(
-            Position(count_from_dict(row["count"]), row["first_server"]),
+            ScorePosition(count_from_dict(row["count"]), row["first_server"]),
             row["team_a_court_side"],
             row["hard_tiebreak_phase"],
         )
 
     def advance(self, match: MatchSettings, winner: Side) -> ScoreCandidate:
         before = self.position.count
-        following = self.position.advance(match, winner)
-        next_phase = 0
-        change = False
-        if game_ended(before, following.count):
-            change = sum(before.games) % 2 == 0
-        elif _point_target(match.rules, before) > 4:
-            if isinstance(match.rules, SoftTennisRules):
-                # The final game changes ends after 2, 6, 10, ... points.
-                change = (sum(before.points) + 1) % 4 == 2
-            else:
-                next_phase = (self.hard_tiebreak_phase + 1) % 6
-                change = next_phase == 0
+        rules = match.rules
+        following = self.position.advance(rules, winner)
+        hard_break = (
+            rules.sport == "tennis" and game_rule(rules, before).kind != "regular"
+        )
+        phase = self.hard_tiebreak_phase if hard_break else sum(before.points)
+        change = end_changes_after_point(rules, before, following.count, phase)
+        next_phase = (
+            (phase + 1) % rules.ends.break_interval
+            if hard_break and not game_ended(before, following.count)
+            else 0
+        )
         a_side = (
             side_for_team("B", self.team_a_court_side)
             if change
@@ -103,29 +105,67 @@ class ScoreTransition:
 
 
 @dataclass(frozen=True, slots=True)
-class CandidateStep:
-    transitions: tuple[ScoreTransition, ...] = ()
+class CandidateStep(Generic[_Edge]):
+    transitions: tuple[_Edge, ...] = ()
     hold_reason: str | None = None
     incoming: int = 0
     matching: int = 0
     following: int = 0
 
 
+def forward_score_prefix(
+    timeline: Iterable[_Observation],
+    candidates: tuple[_State, ...],
+    advance: Callable[
+        [tuple[_State, ...], _Observation],
+        tuple[CandidateStep[_Edge], tuple[_State, ...]],
+    ],
+) -> tuple[CandidateStep[_Edge], ...]:
+    """Propagate candidates through the first uninterrupted run of points."""
+    steps: list[CandidateStep[_Edge]] = []
+    interrupted = False
+    for point in timeline:
+        if interrupted:
+            step: CandidateStep[_Edge] = CandidateStep(hold_reason="score_chain_interrupted")
+        else:
+            step, candidates = advance(candidates, point)
+        steps.append(step)
+        interrupted = step.hold_reason is not None
+    return tuple(steps)
+
+
+def retain_score_prefix(
+    steps: tuple[CandidateStep[_Edge], ...],
+    before: Callable[[_Edge], _State],
+    after: Callable[[_Edge], _State],
+) -> tuple[CandidateStep[_Edge], ...]:
+    """Keep the earlier edges that can still reach the end of the prefix."""
+    reachable: set[_State] | None = None
+    retained = list(steps)
+    for index in range(len(steps) - 1, -1, -1):
+        step = steps[index]
+        if not step.transitions:
+            continue
+        transitions = tuple(
+            edge for edge in step.transitions if reachable is None or after(edge) in reachable
+        )
+        reachable = {before(edge) for edge in transitions}
+        retained[index] = replace(step, transitions=transitions)
+    return tuple(retained)
+
+
 def _initial_candidates(
-    match: MatchSettings, count: ScoreCount, a_side: CourtSide | None
+    match: MatchSettings, count: ScoreCount, a_side: CourtEnd | None
 ) -> tuple[tuple[ScoreCandidate, ...], str | None]:
     position = initial_position(match, count)
     if position is None:
         return (), "initial_service_order_unknown"
     if a_side is None:
         return (), "initial_court_side_unavailable"
-    target = _point_target(match.rules, count)
+    game = game_rule(match.rules, count)
     phases: tuple[int, ...] = (0,)
-    if isinstance(match.rules, TennisRules) and target > 4:
-        # Removing four points preserves service blocks. A normalized mid-game
-        # count at deuce can stand for three different points modulo six.
-        phases = (0, 4, 8) if min(count.points) >= target - 1 else (0,)
-        phases = tuple((sum(count.points) + extra) % 6 for extra in phases)
+    if match.rules.sport == "tennis" and game.kind != "regular":
+        phases = game.possible_phases(count.points, match.rules.ends.break_interval)
     return tuple(ScoreCandidate(position, a_side, phase) for phase in phases), None
 
 
@@ -142,10 +182,10 @@ def _advance_candidates(
     point: ScoreInput,
     policy: ObservationPolicy,
     limit: int,
-) -> tuple[CandidateStep, tuple[ScoreCandidate, ...]]:
+) -> tuple[CandidateStep[ScoreTransition], tuple[ScoreCandidate, ...]]:
     incoming = len(candidates)
     playable = [
-        (candidate, candidate.position.server(match))
+        (candidate, candidate.position.server(match.rules))
         for candidate in candidates
         if not match_over(match.rules, candidate.position.count)
     ]
@@ -194,10 +234,10 @@ def reconstruct_score_candidates(
     timeline: Iterable[ScoreInput],
     *,
     initial_score: ScoreCount,
-    team_a_court_side: CourtSide | None,
+    team_a_court_side: CourtEnd | None,
     observation_policy: ObservationPolicy,
     limit: int = MAX_SCORE_CANDIDATES,
-) -> tuple[CandidateStep, ...]:
+) -> tuple[CandidateStep[ScoreTransition], ...]:
     """Return all transitions consistent with the longest accepted prefix.
 
     A later observation can prune earlier alternatives by making their next
@@ -214,39 +254,25 @@ def reconstruct_score_candidates(
     )
     if len(candidates) > limit:
         initial_hold = "score_candidate_limit_exceeded"
-    steps: list[CandidateStep] = []
-    seen: set[str] = set()
-    interrupted = False
-    for point in timeline:
-        if point.anchor is not None or point.initial:
-            raise ValueError("An explicit initial score rejects confirmed anchors")
-        if point.clip_id in seen:
-            raise ValueError(f"Duplicate clip in score timeline: {point.clip_id}")
-        seen.add(point.clip_id)
-        if interrupted:
-            step = CandidateStep(hold_reason="score_chain_interrupted")
-        elif point.hold_reason or point.status != "point" or initial_hold:
-            step = CandidateStep(
-                hold_reason=point.hold_reason or initial_hold or point.status,
-                incoming=len(candidates),
-            )
-        else:
-            step, candidates = _advance_candidates(
-                match, candidates, point, observation_policy, limit
-            )
-        steps.append(step)
-        interrupted = step.hold_reason is not None
+    def checked() -> Iterator[ScoreInput]:
+        seen: set[str] = set()
+        for point in timeline:
+            if point.anchor is not None or point.initial:
+                raise ValueError("An explicit initial score rejects confirmed anchors")
+            if point.clip_id in seen:
+                raise ValueError(f"Duplicate clip in score timeline: {point.clip_id}")
+            seen.add(point.clip_id)
+            yield point
 
-    reachable: set[ScoreCandidate] | None = None
-    for index in range(len(steps) - 1, -1, -1):
-        step = steps[index]
-        if not step.transitions:
-            continue
-        transitions = tuple(
-            edge
-            for edge in step.transitions
-            if reachable is None or edge.after in reachable
-        )
-        reachable = {edge.before for edge in transitions}
-        steps[index] = replace(step, transitions=transitions)
-    return tuple(steps)
+    def advance(
+        states: tuple[ScoreCandidate, ...], point: ScoreInput,
+    ) -> tuple[CandidateStep[ScoreTransition], tuple[ScoreCandidate, ...]]:
+        if point.hold_reason or point.status != "point" or initial_hold:
+            return CandidateStep(
+                hold_reason=point.hold_reason or initial_hold or point.status,
+                incoming=len(states),
+            ), ()
+        return _advance_candidates(match, states, point, observation_policy, limit)
+
+    steps = forward_score_prefix(checked(), candidates, advance)
+    return retain_score_prefix(steps, lambda edge: edge.before, lambda edge: edge.after)

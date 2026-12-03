@@ -56,9 +56,10 @@ def test_contradicting_author_signals_raise(head_ref: str, labels: list[str]) ->
         P.detect_author_agent(head_ref, labels)
 
 
-def test_reviewer_is_codex_for_every_author() -> None:
+def test_reviewer_does_not_depend_on_the_author() -> None:
     # #1178: authorship selects which PRs are reviewed, never who reviews them.
-    assert P.REVIEWER == "codex"
+    # The reviewer agent comes only from the review policy (test_review_settings).
+    assert not hasattr(P, "REVIEWER")
     assert not hasattr(P, "reviewer_for")
 
 

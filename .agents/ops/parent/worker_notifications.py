@@ -1,4 +1,4 @@
-"""Durable results for the owner of a manual worker's automatic follow-up."""
+"""Durable terminal results for the owner of a manual worker."""
 
 from __future__ import annotations
 
@@ -12,12 +12,27 @@ from typing import Any
 from herdr_labels.coordination import owner_token
 from lib.identity import PARENT_ENGINES
 
-from . import worker_result
+from . import notification_owners, worker_result, worker_slots
 from .policy import digest
+from .session_records import dispatcher_owned
 from .state import Store
 
 FIELD = "worker_result_notifications"
 PUBLIC_FIELDS = ("id", "child", "worker", "result", "reason", "finished_at", "delivery")
+LEGACY_UNSENT = {
+    "owner_changed",
+    "receiver_not_accepting",
+    "receiver_paused",
+    "route_unavailable",
+}
+
+
+def retryable_delivery(delivery: Mapping[str, Any]) -> bool:
+    if "retryable" in delivery:
+        return delivery["retryable"] is True
+    # The previous writer persisted these pre-transport verdicts as states.
+    # Its initial notification_uncertain state carries no such evidence.
+    return delivery.get("state") in LEGACY_UNSENT
 
 
 def _identifier(followup: Mapping[str, Any]) -> str:
@@ -57,11 +72,10 @@ def record(
         "owner": owner_token(followup["owner"]),
         "generation": followup["generation"],
         "acknowledged": False,
-        # A crash around a send leaves a visible result without implying it
-        # was accepted or permitting a second send with unknown side effects.
-        "delivery": delivery(
-            "notification_uncertain", engine if engine in PARENT_ENGINES else None, now
-        ),
+        "delivery": {
+            **delivery("pending", engine if engine in PARENT_ENGINES else None, None),
+            "retryable": True,
+        },
     }
     notices[identifier] = notice
     return notice
@@ -75,39 +89,172 @@ def publish(
     owner: str,
     notice: dict[str, Any] | None,
 ) -> None:
-    if notice is None:
-        return
+    if notice is not None:
+        _send(env, store, repo, parent, owner, notice["generation"], notice["id"])
+
+
+def _message(parent: int, notice: Mapping[str, Any]) -> str:
+    identifier = notice["id"]
+    reason = f" ({notice['reason']})" if notice["reason"] else ""
+    return (
+        f"[worker-result:{identifier}] parent #{parent} child #{notice['child']}"
+        f" {notice['worker']} {notice['result']}{reason}。"
+        f"tl parent --parent {parent} inspect-worker --child {notice['child']}"
+        f" --worker {notice['worker']} --result-id {identifier}"
+    )
+
+
+def _save_delivery(
+    store: Store,
+    key: str,
+    notice: dict[str, Any],
+    delivery: dict[str, Any],
+) -> None:
+    with store.locked():
+        row = store.parents.get(key, {})
+        saved = row.get(FIELD, {}).get(notice["id"])
+        if (
+            saved is not None
+            and saved["owner"] == notice["owner"]
+            and saved["generation"] == notice["generation"]
+            and saved["delivery"] == notice["delivery"]
+            and saved.get("delivery_attempt") == notice.get("delivery_attempt")
+        ):
+            # An in-flight receipt can finish during handoff. Change only the
+            # matched attempt's outcome, retaining the receipt ID and any ack.
+            saved["delivery"] = delivery
+            store.save()
+
+
+def _send(
+    env: Mapping[str, str],
+    store: Store,
+    repo: str,
+    parent: int,
+    owner: str,
+    generation: int,
+    identifier: str,
+) -> None:
     from board import parent_bells
 
     repo = repo.casefold()
-    identifier, generation = notice["id"], notice["generation"]
-    reason = f" ({notice['reason']})" if notice["reason"] else ""
-    result = parent_bells.deliver(
+    key = f"{repo}#{parent}"
+    engine = owner.partition(":")[0]
+    with store.locked():
+        row = store.parents.get(key, {})
+        saved = _owned_notice(row, owner, identifier)
+        if (
+            row.get("generation") != generation
+            or saved is None
+            or saved["acknowledged"]
+            or not retryable_delivery(saved["delivery"])
+        ):
+            return
+        # As in main CI, a crash after this save can leave an accepted send.
+        # Only a verified negative outcome can make this receipt retryable again.
+        saved["delivery"] = {
+            **parent_bells.delivery("notification_uncertain", engine, time.time()),
+            "retryable": False,
+        }
+        saved["delivery_attempt"] = {
+            "owner": owner_token(owner),
+            "generation": generation,
+        }
+        notice = saved.copy()
+        store.save()
+    result, retryable = parent_bells.deliver_result(
         env,
         store,
         repo=repo,
         parent=parent,
         owner=owner,
         generation=generation,
-        idempotency_key=identifier,
+        make_idempotency_key=lambda _: identifier,
         source="tennis-worker-result",
-        message=(
-            f"[worker-result:{identifier}] parent #{parent} child #{notice['child']}"
-            f" {notice['worker']} {notice['result']}{reason}。"
-            f"tl parent --parent {parent} inspect-worker --child {notice['child']}"
-            f" --worker {notice['worker']} --result-id {identifier}"
-        ),
+        prepare_message=lambda _: _message(parent, notice),
     )
-    with store.locked():
-        row = store.parents.get(f"{repo}#{parent}", {})
-        saved = row.get(FIELD, {}).get(identifier)
-        if saved is not None and saved["delivery"] == notice["delivery"]:
-            saved["delivery"] = parent_bells.delivery(
-                result, notice["delivery"]["engine"], time.time()
-            )
-            store.save()
+    _save_delivery(
+        store,
+        key,
+        notice,
+        {
+            **parent_bells.delivery(result, engine, time.time()),
+            # This verdict is returned before entering the transport. A
+            # successor can claim the receipt only after an accepted handoff.
+            "retryable": retryable or result == "owner_changed",
+        },
+    )
     if result != "owner_changed":
         project_display(env, store, repo, parent, owner, generation)
+
+
+def reconcile(
+    env: Mapping[str, str],
+    store: Store,
+    repo: str,
+    parent: int,
+    owner: str,
+    *,
+    generation: int | None = None,
+) -> None:
+    """Reconcile the specified manual assignment on CLI or receiver activity."""
+    from board import notifiers, parent_bells, receivers
+    from board.errors import BoardError
+
+    from .manual_workers import recover_followup
+
+    key = f"{repo.casefold()}#{parent}"
+    try:
+        row = store.read_record(key, casefold=True) or {}
+        if not _owned(row, owner) or (
+            generation is not None and row["generation"] != generation
+        ):
+            return
+        generation = row["generation"]
+        for child, worker, _ in worker_slots.workers(row.get("tasks", {})):
+            recover_followup(store, key, row, child, worker)
+        row = store.read_record(key, casefold=True) or {}
+        if not _owned(row, owner) or row["generation"] != generation:
+            return
+        owners = notification_owners.sources(row)
+        for notice in row.get(FIELD, {}).values():
+            if notice["acknowledged"] or not notification_owners.matches(
+                owners, notice
+            ):
+                continue
+            delivery = notice["delivery"]
+            if retryable_delivery(delivery):
+                if delivery["state"] == "pending" or (
+                    parent_bells.shared_registry(env, store)
+                    and receivers.has_bound_route(env, owner)
+                ):
+                    _send(env, store, repo, parent, owner, generation, notice["id"])
+            elif (
+                delivery["state"] == "notification_uncertain"
+                and delivery["engine"] == "codex"
+                and parent_bells.shared_registry(env, store)
+                and notifiers.codex_receipt(
+                    env,
+                    notice["id"],
+                    notice.get("delivery_attempt", notice)["owner"],
+                    _message(parent, notice),
+                )
+            ):
+                _save_delivery(
+                    store,
+                    key,
+                    notice,
+                    {
+                        **parent_bells.delivery("notified", "codex", time.time()),
+                        "retryable": False,
+                    },
+                )
+    except (BoardError, OSError, ValueError, KeyError, TypeError):
+        # This maintenance path cannot turn the caller's operation into a
+        # failure. Pending results remain readable through the normal CLI.
+        print(
+            "worker result reconciliation: state or route unavailable", file=sys.stderr
+        )
 
 
 def _owned(row: Mapping[str, Any], identity: str | None) -> bool:
@@ -115,12 +262,8 @@ def _owned(row: Mapping[str, Any], identity: str | None) -> bool:
         identity is not None
         and row.get("status") == "active"
         and row.get("session") == identity
-        and not row.get("dispatch")
+        and not dispatcher_owned(row)
     )
-
-
-def _matches(notice: Mapping[str, Any], owner: str, generation: int) -> bool:
-    return bool(notice["owner"] == owner and notice["generation"] == generation)
 
 
 def _owned_notice(
@@ -129,8 +272,8 @@ def _owned_notice(
     if identity is None or not _owned(row, identity):
         return None
     notice: dict[str, Any] | None = row.get(FIELD, {}).get(identifier)
-    if notice is not None and _matches(
-        notice, owner_token(identity), row["generation"]
+    if notice is not None and notification_owners.matches(
+        notification_owners.sources(row), notice
     ):
         return notice
     return None
@@ -184,13 +327,22 @@ def mark_handled(
 def pending(row: Mapping[str, Any], identity: str | None) -> list[dict[str, Any]]:
     if identity is None or not _owned(row, identity) or not row.get(FIELD):
         return []
-    owner = owner_token(identity)
+    owners = notification_owners.sources(row)
     notices = [
         {field: notice[field] for field in PUBLIC_FIELDS}
         for notice in row[FIELD].values()
-        if _matches(notice, owner, row["generation"]) and not notice["acknowledged"]
+        if notification_owners.matches(owners, notice) and not notice["acknowledged"]
     ]
     return sorted(notices, key=lambda notice: (notice["finished_at"], notice["id"]))
+
+
+def session_pending(
+    records: Mapping[str, dict[str, Any]], identity: str
+) -> list[dict[str, Any]]:
+    return sorted(
+        (notice for row in records.values() for notice in pending(row, identity)),
+        key=lambda notice: (notice["finished_at"], notice["id"]),
+    )
 
 
 def summary(notices: list[dict[str, Any]]) -> dict[str, Any]:
@@ -233,15 +385,25 @@ def label(notices: list[dict[str, Any]]) -> str:
 
 
 def acknowledge(
-    store: Store, key: str, identity: str, identifier: str, *, if_current: bool = False
+    store: Store,
+    key: str,
+    identity: str,
+    identifier: str,
+    *,
+    expected_generation: int | None = None,
 ) -> dict[str, Any]:
     if not re.fullmatch(r"[0-9a-f]{64}", identifier):
         raise ValueError("invalid worker result ID")
     with store.operation(key), store.locked():
         row = store.parents.get(key, {})
+        if (
+            expected_generation is not None
+            and row.get("generation") != expected_generation
+        ):
+            return {}
         notice = _owned_notice(row, identity, identifier)
         if notice is None:
-            if if_current:
+            if expected_generation is not None:
                 return {}
             raise ValueError("worker result does not belong to the current assignment")
         changed = mark_handled(row, identity, identifier)

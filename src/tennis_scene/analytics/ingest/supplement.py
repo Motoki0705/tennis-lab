@@ -18,6 +18,8 @@ from src.tennis_scene.analytics.metrics import (
     TerminalCause,
 )
 from src.tennis_scene.generate_dataset.manifest import split_clip_id
+from src.utils.tennis_rules import STANDARD_SERVICE_ATTEMPTS
+from src.utils.tennis_service import AdjudicatedServiceCall, ServiceState
 
 _REQUIRED = {"clip_id", "point_key", "reviewer"}
 _OPTIONAL = {
@@ -77,7 +79,9 @@ def _parse_attempt(data: Any) -> ManualServe:
     if result not in get_args(ServeResult):
         raise ValueError("Invalid serve attempt result")
     number, replay = data.get("serve_number"), data.get("replay_index")
-    if number is not None and (type(number) is not int or number not in (1, 2)):
+    if number is not None and (
+        type(number) is not int or not 1 <= number <= STANDARD_SERVICE_ATTEMPTS
+    ):
         raise ValueError("serve_number must be 1, 2 or null")
     if replay is not None and (type(replay) is not int or not 0 <= replay < 2**31):
         raise ValueError("replay_index must be a nonnegative 32-bit integer or null")
@@ -207,34 +211,38 @@ def _last_serve_numbers(attempts: tuple[ManualServe, ...]) -> set[int]:
     """Check that the supplied prefix or excerpt can be one legal serve sequence."""
     # A position gives the serve number, minimum replay index and whether
     # that index is exact. A partial recording can begin on either serve.
-    positions = {(1, 0, False), (2, 0, False)}
+    positions = {
+        (ServiceState(number), False)
+        for number in range(1, STANDARD_SERVICE_ATTEMPTS + 1)
+    }
     for index, attempt in enumerate(attempts):
         compatible = set()
-        for number, replay, exact in positions:
-            if attempt.serve_number not in (None, number):
+        for position, exact in positions:
+            if attempt.serve_number not in (None, position.number):
                 continue
-            if attempt.replay_index is None:
-                compatible.add((number, replay, exact))
-            elif attempt.replay_index >= replay and (
-                not exact or attempt.replay_index == replay
+            replay = attempt.replay_index
+            if replay is None:
+                compatible.add((position, exact))
+            elif replay >= position.replay_index and (
+                not exact or replay == position.replay_index
             ):
-                compatible.add((number, attempt.replay_index, True))
+                compatible.add((ServiceState(position.number, replay), True))
         if not compatible:
             raise ValueError(
                 f"Manual serve attempt {index + 1} conflicts with the preceding serve results, "
                 "serve numbers or replay indices"
             )
         if index == len(attempts) - 1:
-            return {number for number, _, _ in compatible}
+            return {position.number for position, _ in compatible}
+        calls: tuple[AdjudicatedServiceCall, ...] = (
+            ("let", "fault") if attempt.result == "unknown" else (attempt.result,)
+        )
         positions = {
-            (number, replay + 1, exact)
-            for number, replay, exact in compatible
-            if attempt.result in ("let", "unknown")
+            (following, exact or following.number != position.number)
+            for position, exact in compatible
+            for call in calls
+            if (following := position.next_attempt(call)) is not None
         }
-        if attempt.result in ("fault", "unknown") and any(
-            number == 1 for number, _, _ in compatible
-        ):
-            positions.add((2, 0, True))
     return set()
 
 
@@ -295,13 +303,15 @@ def validate_supplement(
             for attempt in point.serve_attempts
             if attempt.result == "fault"
         }
-        if faults != {1, 2}:
+        if faults != set(range(1, STANDARD_SERVICE_ATTEMPTS + 1)):
             raise ValueError(
                 f"{point.clip_id}: double_fault with a supplied serve sequence requires "
                 "confirmed faults on both serve 1 and serve 2"
             )
     effective_cause = cause or derived_cause
-    if last.result == "fault" and numbers == {2}:
+    if last.result == "fault" and all(
+        ServiceState(number).next_attempt("fault") is None for number in numbers
+    ):
         if score.server == score.winner:
             raise ValueError(
                 f"{point.clip_id}: a second serve fault must lose the point for the server"

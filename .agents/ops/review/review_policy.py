@@ -19,8 +19,8 @@ AGENTS = ("claude", "codex", "agy")
 BRANCH_PREFIXES: Mapping[str, str] = {f"{name}/": name for name in AGENTS}
 AGENT_LABELS: Mapping[str, str] = {f"agent:{name}": name for name in AGENTS}
 
-# Explicit parent runs always use the review profile with Codex.
-REVIEWER = "codex"
+# Authorship selects which PRs are reviewed, never who reviews them: the reviewer
+# agent comes from the review policy in agents.conf (lib/review_settings.py).
 
 NEEDS_HUMAN_LABEL = "needs-human"
 

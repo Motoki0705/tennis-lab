@@ -214,13 +214,12 @@ def test_projects_digest_is_checked_against_the_bytes_used_for_scores(
 
 
 def test_score_completion_uses_the_match_rules(inputs: IngestFixture) -> None:
-    document, project, clips = _project_clips(inputs)
-    project["match"]["rules"]["match_games"] = 1
+    document, _, clips = _project_clips(inputs)
     for clip, serving_team, points in zip(
         clips, ("A", "B", "B"), ([5, 0], [6, 0], [6, 1]), strict=True
     ):
         clip["score"]["server"] = serving_team
-        clip["score"]["before"]["points"] = points
+        clip["score"]["before"] = {"games": [1, 1], "points": points}
     clips[-1]["score"]["winner"] = "A"
     write_json(inputs.projects, document)
     scored = _scores(inputs)
@@ -228,7 +227,7 @@ def test_score_completion_uses_the_match_rules(inputs: IngestFixture) -> None:
     assert scored.match_complete is False
     assert scored.chain_continuous is False
     final_score = scored.clips[-1].score_after
-    assert final_score is not None and final_score.games == (1, 0)
+    assert final_score is not None and final_score.games == (2, 1)
     assert scored.chain_links == 2
 
     clips[0]["score"]["before"]["points"] = [6, 1]
@@ -240,7 +239,7 @@ def test_score_completion_uses_the_match_rules(inputs: IngestFixture) -> None:
 
 @pytest.mark.parametrize(
     ("missing", "links", "opens"),
-    [((), 6, True), ((0,), 5, False), ((3,), 4, True), (tuple(range(6)), 0, False)],
+    [((), 7, True), ((0,), 6, False), ((3,), 5, True), (tuple(range(7)), 0, False)],
     ids=("full-ledger", "opening-missing", "middle-missing", "last-anchor-only"),
 )
 def test_terminal_score_and_complete_match_ledger_are_independent(
@@ -548,6 +547,65 @@ def test_manual_attempt_input_rejects_invalid_references_and_transitions(
     )
     with pytest.raises(ValueError, match=message):
         prepare_ingest(_scores(inputs), *read_supplement(path))
+
+
+@pytest.mark.parametrize(
+    ("number", "result", "next_number", "next_replay", "legal"),
+    [
+        pytest.param(1, "fault", 2, 0, True, id="first-fault"),
+        pytest.param(2, "let", 2, 1, True, id="second-let"),
+        pytest.param(2, "let", 2, 0, False, id="wrong-replay"),
+        pytest.param(2, "fault", None, None, False, id="second-fault"),
+    ],
+)
+def test_manual_attempt_input_checks_the_service_transition(
+    inputs: IngestFixture,
+    number: int,
+    result: str,
+    next_number: int | None,
+    next_replay: int | None,
+    legal: bool,
+) -> None:
+    path = inputs.data_root / "manual.json"
+    write_json(
+        path,
+        {
+            "version": 1,
+            "points": [
+                {
+                    "clip_id": "video_000/clip_009",
+                    "point_key": "point",
+                    "reviewer": "Reviewer",
+                    "serve_attempts": [
+                        {
+                            "serve_number": number,
+                            "replay_index": 0,
+                            "result": result,
+                            "source_event_id": "e001",
+                        },
+                        {
+                            "serve_number": next_number,
+                            "replay_index": next_replay,
+                            "result": "in",
+                            "source_event_id": "e004",
+                        },
+                    ],
+                }
+            ],
+        },
+    )
+    args = (_scores(inputs), *read_supplement(path))
+    if not legal:
+        with pytest.raises(ValueError, match="conflicts with the preceding serve"):
+            prepare_ingest(*args)
+        return
+
+    manual = prepare_ingest(*args).clips[0].manual_attempts
+    assert manual is not None
+    assert [
+        (attempt.serve_number, attempt.replay_index, attempt.result)
+        for attempt in manual.serve_attempts
+    ] == [(number, 0, result), (next_number, next_replay, "in")]
 
 
 @pytest.mark.parametrize(

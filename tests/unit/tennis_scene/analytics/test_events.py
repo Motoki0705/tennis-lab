@@ -107,6 +107,36 @@ def test_geometry_line_call_reference_is_an_explicit_gt_source_policy() -> None:
         InputPolicy.from_record({**record, "geometry_line_call_reference": "true"})
 
 
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ({"unexpected": True}, "keys must be exactly"),
+        ({"version": "jsta-2099.v1"}, "Unknown competition rules version"),
+        ({"version": "itf-2026.v1"}, "does not match sport"),
+    ],
+)
+def test_input_policy_rejects_incompatible_stored_match_rules(
+    extra: dict[str, Any], message: str
+) -> None:
+    tables: dict[str, list[dict[str, Any]]] = {
+        "ingest_runs": [
+            {
+                "summary_json": {},
+                "projects_json_sha256": "a" * 64,
+                "manual_supplement_sha256": None,
+            }
+        ],
+        "match_contexts": [
+            {
+                "sport_type": "soft_tennis",
+                "rules_json": {"type": "soft_tennis", "match_games": 9, **extra},
+            }
+        ],
+    }
+    with pytest.raises(ValueError, match=message):
+        validate_inputs(tables, InputPolicy.for_mode("gt"))
+
+
 @pytest.mark.parametrize("mode", ["gt", "hybrid"])
 def test_input_policy_rejects_missing_event_and_hitter_provenance(mode: str) -> None:
     default = InputPolicy.for_mode("gt")

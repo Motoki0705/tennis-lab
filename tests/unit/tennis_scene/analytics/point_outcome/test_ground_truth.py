@@ -39,6 +39,58 @@ def test_loader_keeps_unknown_as_covered_gt_row_and_checks_file_digest(
         load_ground_truth(file, video, expected_sha256=checksum)
 
 
+@pytest.mark.parametrize(
+    ("number", "result", "next_number", "next_replay", "legal"),
+    [
+        pytest.param(1, "fault", 2, 0, True, id="first-fault"),
+        pytest.param(2, "let", 2, 1, True, id="second-let"),
+        pytest.param(2, "let", 2, 0, False, id="wrong-replay"),
+        pytest.param(2, "fault", None, None, False, id="second-fault"),
+    ],
+)
+def test_loader_checks_the_service_transition(
+    tmp_path: Path,
+    gt_inputs: tuple[ScoredVideo, dict[str, Any]],
+    number: int,
+    result: str,
+    next_number: int | None,
+    next_replay: int | None,
+    legal: bool,
+) -> None:
+    video, data = gt_inputs
+    data["points"][0]["serve_attempts"] = [
+        {
+            "serve_number": number,
+            "replay_index": 0,
+            "result": result,
+            "source_event_id": "e001",
+            "fault_cause": None,
+        },
+        {
+            "serve_number": next_number,
+            "replay_index": next_replay,
+            "result": "in",
+            "source_event_id": "e004",
+            "fault_cause": None,
+        },
+    ]
+    path = tmp_path / "service-labels.json"
+    write_json(path, data)
+    checksum = digest(path)
+    if not legal:
+        with pytest.raises(ValueError, match="previous attempt result or numbering"):
+            load_ground_truth(path, video, expected_sha256=checksum)
+        return
+
+    first = load_ground_truth(path, video, expected_sha256=checksum).points[
+        "video_000/clip_009"
+    ]
+    assert [
+        (attempt.serve_number, attempt.replay_index, attempt.result)
+        for attempt in first.serve_attempts
+    ] == [(number, 0, result), (next_number, next_replay, "in")]
+
+
 def test_loader_rejects_unfrozen_file_by_default(
     tmp_path: Path,
     gt_inputs: tuple[ScoredVideo, dict[str, Any]],

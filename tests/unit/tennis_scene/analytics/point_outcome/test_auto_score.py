@@ -20,7 +20,8 @@ from src.tennis_scene.analytics.point_outcome.scoring import (
     reconstruct_scores,
 )
 from src.tennis_scene.clip_studio.project import MatchSettings
-from src.utils.tennis_scoring import ScoreCount, SoftTennisRules, TennisRules
+from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_scoring import ScoreCount
 
 pytestmark = pytest.mark.unit
 
@@ -91,6 +92,26 @@ def test_ledger_follows_time_and_validates_a_pair_change_with_the_new_server() -
     assert closing_state.after == following_state.before == ScoreCount(games=(1, 0))
     assert (following_state.server, following_state.team_a_court_side) == ("B", -1)
     assert following_state.after == ScoreCount(games=(1, 0), points=(0, 1))
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ({"unexpected": True}, "keys must be exactly"),
+        ({"version": "jsta-2099.v1"}, "Unknown competition rules version"),
+        ({"version": "itf-2026.v1"}, "does not match sport"),
+    ],
+)
+def test_saved_auto_ledger_rejects_incompatible_rules(
+    extra: dict[str, Any], message: str
+) -> None:
+    summary = _settings()
+    rules = {**summary[SCORE_EVIDENCE]["rules"], **extra}
+    summary[SCORE_EVIDENCE]["rules"] = rules
+    with pytest.raises(ValueError, match=message):
+        reconstruct_auto_ledger(summary, [_clip(1, 0.0)], [_point(1, 1)])
+    with pytest.raises(ValueError, match=message):
+        score_configuration(rules, "A")
 
 
 @pytest.mark.parametrize(
@@ -166,7 +187,7 @@ def test_auto_policy_rejects_confirmed_anchors(policy: AnchorPolicy) -> None:
 
 
 def test_explicit_initial_score_rejects_a_confirmed_anchor_after_a_hold() -> None:
-    match = MatchSettings("A", "B", SoftTennisRules(9), "A")
+    match = MatchSettings("A", "B", ScoringRules.soft_tennis(9), "A")
     with pytest.raises(ValueError, match="rejects confirmed anchors"):
         reconstruct_scores(
             match,
@@ -177,7 +198,7 @@ def test_explicit_initial_score_rejects_a_confirmed_anchor_after_a_hold() -> Non
 
 
 def test_later_tennis_set_without_earlier_games_holds_the_service_order() -> None:
-    match = MatchSettings("A", "B", TennisRules(3, False, "tie_break"), "A")
+    match = MatchSettings("A", "B", ScoringRules.tennis(3, False, "tie_break"), "A")
     held, blocked = reconstruct_scores(
         match,
         [ScoreInput("first", winner_team="A"), ScoreInput("second", winner_team="B")],
@@ -207,6 +228,20 @@ def test_candidate_ledger_does_not_filter_using_an_ambiguous_s3_assignment() -> 
     assert evidence["observations"]["service"] is None
     assert evidence["observations"]["winner"] is None
     assert sorted(edge["winner"] for edge in evidence["transitions"]) == ["A", "B"]
+
+
+def test_development_ledger_cannot_advance_across_the_first_excluded_clip() -> None:
+    settings = {**_settings(legacy=False), "score_gap_before_clip": "clip_3"}
+    clips = [_clip(1, 0), _clip(3, 20), _clip(4, 30)]
+    points = [_point(1, 1), _point(3, 3), _point(4, 4)]
+    ledger = reconstruct_auto_ledger(settings, clips, points)
+    first, gap, after = (score_evidence(ledger.points[n]) for n in (1, 3, 4))
+    assert first["transitions"]
+    assert (gap["hold_reason"], after["hold_reason"]) == (
+        "excluded_split_gap",
+        "score_chain_interrupted",
+    )
+    assert not gap["transitions"] and not after["transitions"]
 
 
 @pytest.mark.parametrize(

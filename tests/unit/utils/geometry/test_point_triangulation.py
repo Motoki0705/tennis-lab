@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from itertools import permutations
+from typing import Any
 from unittest.mock import Mock
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from scipy.optimize import OptimizeResult
+from scipy.optimize import OptimizeResult, least_squares
 
 import src.utils.geometry.triangulation as triangulation
 from src.utils.geometry.triangulation import (
@@ -38,6 +40,14 @@ def scene_cameras() -> tuple[PinholeCamera, ...]:
     return (camera("a", [-8, -16, 9]), camera("b", [8, -16, 9]), camera("c", [5, 16, 9]))
 
 
+def near_parallel_cameras() -> tuple[PinholeCamera, ...]:
+    return (
+        camera("a", [7.8, -16, 9]),
+        camera("b", [8.24, -16, 9.07]),
+        camera("c", [8.12, -16, 9.03]),
+    )
+
+
 def project(cameras: tuple[PinholeCamera, ...], xyz: NDArray[np.float64]) -> NDArray[np.float32]:
     return np.stack([c.project(xyz)[0] for c in cameras]).astype(np.float32)
 
@@ -59,6 +69,60 @@ def assert_rejected(result: TriangulatedPoints, reason: PointRejection) -> None:
     np.testing.assert_array_equal(result.reasons, np.full(result.valid.shape, reason))
     np.testing.assert_array_equal(result.positions, np.zeros_like(result.positions))
     assert not result.inliers.any()
+
+
+def assert_reprojection_jacobian_matches_central_difference(
+    point: NDArray[np.float64],
+    projections: NDArray[np.float64],
+    target: NDArray[np.float64],
+    scale: NDArray[np.float64],
+    *,
+    step: float,
+) -> None:
+    args = (projections, target, scale)
+    expected = np.column_stack(
+        [
+            (
+                triangulation._reprojection_residual(point + offset, *args)
+                - triangulation._reprojection_residual(point - offset, *args)
+            ) / (2 * step)
+            for offset in step * np.eye(3)
+        ]
+    )
+    actual = triangulation._reprojection_jacobian(point, *args)
+    np.testing.assert_allclose(actual, expected, rtol=2e-7, atol=1e-7)
+
+
+@pytest.mark.parametrize("near_parallel", [False, True], ids=["separated", "nearly-parallel"])
+def test_reprojection_jacobian_matches_finite_differences(near_parallel: bool) -> None:
+    rng = np.random.default_rng(573)
+    for _ in range(8):
+        point = rng.uniform([-3, -8, 0.4], [3, 8, 2.5])
+        centers = rng.uniform([-12, -18, 5], [12, 18, 10], size=(4, 3))
+        if near_parallel:
+            centers[1:] = centers[0] + rng.uniform(-1e-4, 1e-4, size=(3, 3))
+        projections = np.stack(
+            [camera(str(i), center.tolist()).matrix for i, center in enumerate(centers)]
+        )
+        target = rng.uniform([0, 0], [1280, 720], size=(4, 2))
+        scale = np.sqrt(rng.uniform(0.1, 1.0, size=(4, 1)))
+        assert_reprojection_jacobian_matches_central_difference(
+            point, projections, target, scale, step=1e-5
+        )
+
+
+def test_reprojection_jacobian_matches_finite_differences_near_zero_depth() -> None:
+    projection = np.array(
+        [[2.0, 0.4, -0.8, 0.7e-9], [0.3, 3.0, 0.7, -0.4e-9], [0.2, -0.1, 1.0, 0.0]]
+    )
+    projections = np.repeat(projection[None], 4, axis=0)
+    # Both signs appear in each branch. The perturbation stays within each branch.
+    projections[:, 2, 3] = [0.4e-9, -0.4e-9, 2e-9, -2e-9]
+    target = np.full((4, 2), 0.2)
+    scale = np.array([[0.3], [0.8], [0.9], [0.5]])
+    assert_reprojection_jacobian_matches_central_difference(
+        np.zeros(3), projections, target, scale, step=1e-13
+    )
 
 
 def test_recovers_known_points_and_rejects_missing_support() -> None:
@@ -103,6 +167,84 @@ def test_degenerate_rays_are_rejected(baseline: float, pixels: list[list[float]]
     assert_rejected(result, PointRejection.DEGENERATE_RAYS)
 
 
+def test_refines_point_just_above_minimum_ray_angle() -> None:
+    # The widest observed ray pair has an angle of about 1.025 degrees.
+    uv = np.array([[607, 385.7], [608.7, 386.1], [607.6, 384.8]], np.float32)[:, None]
+    confidence = np.array([0.3, 0.5, 0.6], np.float32)[:, None]
+    result = triangulate_points(
+        uv,
+        np.ones((3, 1), bool),
+        near_parallel_cameras(),
+        config=PointTriangulationConfig(20.0, (-0.5, 4.0)),
+        confidence=confidence,
+    )
+
+    assert result.valid.tolist() == [True]
+    assert result.reasons.tolist() == [PointRejection.VALID]
+    np.testing.assert_array_equal(result.inliers[:, 0], [True, True, True])
+    # The analytic fit is about 39 micrometers from this finite-difference reference.
+    finite_difference_xyz_m = np.array([-1.253104687, 0.791261494, -0.230669260])
+    assert np.linalg.norm(result.positions[0] - finite_difference_xyz_m) < 1e-3
+
+
+@pytest.mark.parametrize("max_nfev", [2, 30], ids=["two-evaluations", "default-budget"])
+def test_near_parallel_fit_accepts_at_both_evaluation_limits(max_nfev: int) -> None:
+    uv = np.array([[827.38, 319.65], [828.32, 321.68], [829.89, 320.03]], np.float32)[:, None]
+    confidence = np.array([0.61, 0.67, 0.32], np.float32)[:, None]
+    result = triangulate_points(
+        uv,
+        np.ones((3, 1), bool),
+        near_parallel_cameras(),
+        config=PointTriangulationConfig(2.0, (-0.5, 4.0), max_nfev=max_nfev),
+        confidence=confidence,
+    )
+
+    # The analytic fit meets the gradient tolerance in two residual evaluations.
+    # The finite-difference fit selects the same inliers with the default budget.
+    assert result.valid.tolist() == [True]
+    assert result.reasons.tolist() == [PointRejection.VALID]
+    np.testing.assert_array_equal(result.inliers[:, 0], [True, True, False])
+
+
+def test_near_parallel_refinement_rejects_negative_depth(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A noisy observation with a maximum ray angle of 1.013 degrees can fit behind the cameras.
+    centers = (
+        [7.847043125, -16.076478438, 9.0],
+        [7.944935525, -16.027532238, 9.017101099],
+        [8.047416631, -15.976291684, 8.982898901],
+        [8.152956875, -15.923521562, 9.0],
+    )
+    intrinsic = np.array([[1350.0, 0, 960], [0, 1350.0, 540], [0, 0, 1]])
+    cameras = tuple(
+        replace(camera(str(i), center), intrinsic=intrinsic)
+        for i, center in enumerate(centers)
+    )
+    uv = np.array(
+        [
+            [791.809937, 590.254272],
+            [791.547180, 592.160767],
+            [793.951233, 592.327271],
+            [791.509399, 593.437378],
+        ],
+        np.float32,
+    )[:, None]
+    confidence = np.array([0.881671965, 0.322547287, 0.655877054, 0.446761280], np.float32)[:, None]
+    visible: NDArray[np.bool_] = np.ones((4, 1), bool)
+    config = PointTriangulationConfig(40.0, (-0.5, 4.0))
+
+    analytic = triangulate_points(uv, visible, cameras, config=config, confidence=confidence)
+    assert_rejected(analytic, PointRejection.BEHIND_CAMERA)
+
+    def finite_difference_fit(*args: Any, **kwargs: Any) -> OptimizeResult:
+        kwargs["jac"] = "2-point"
+        return least_squares(*args, **kwargs)
+
+    monkeypatch.setattr(triangulation, "least_squares", finite_difference_fit)
+    finite_difference = triangulate_points(uv, visible, cameras, config=config, confidence=confidence)
+    np.testing.assert_array_equal(finite_difference.valid, analytic.valid)
+    np.testing.assert_array_equal(finite_difference.inliers, analytic.inliers)
+
+
 def test_intersection_behind_the_cameras_is_rejected() -> None:
     # u_left - u_right = -180, so Z = f * baseline / disparity = -10 m.
     uv = np.array([[[640.0, 360.0]], [[820.0, 360.0]]])
@@ -143,6 +285,7 @@ def test_solver_failure_is_rejected(monkeypatch: pytest.MonkeyPatch, success: bo
     monkeypatch.setattr(triangulation, "least_squares", solver)
     result = triangulate_points(project(cameras, xyz), np.ones((3, 1), bool), cameras, config=_CONFIG)
     solver.assert_called_once()
+    assert solver.call_args.kwargs["jac"] is triangulation._reprojection_jacobian
     assert_rejected(result, PointRejection.OPTIMIZATION_FAILED)
 
 

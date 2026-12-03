@@ -112,6 +112,15 @@ def save(path: Path, value: dict[str, Any]) -> None:
     Store.write_json(path, value)
 
 
+def notification_acknowledged(
+    state: dict[str, Any], event_id: int, pr: int | None
+) -> bool:
+    cursor = state.get("notification_acknowledgements", {}).get(
+        "run" if pr is None else str(pr), 0
+    )
+    return bool(event_id <= cursor)
+
+
 def review_attempt(execution_path: Path) -> int:
     attempt = read(execution_path).get("attempt", 0)
     if type(attempt) is not int or attempt < 0:
@@ -401,7 +410,10 @@ class Engine:
         for event in self.state["events"]:
             if not event["delivered"]:
                 # Backend delivery is keyed by (progression ID, event ID).
-                self.backend.notify(self.state, event)
+                if not notification_acknowledged(
+                    self.state, event["id"], event.get("pr")
+                ):
+                    self.backend.notify(self.state, event)
                 event["delivered"] = True
                 self.save()
 

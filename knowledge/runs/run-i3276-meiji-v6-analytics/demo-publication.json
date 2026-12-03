@@ -1,0 +1,30 @@
+{
+  "dataset": "Motoki098/tennis-lab-meiji-stats-demo",
+  "demo_path": "v4/",
+  "files_sha256": {
+    ".gitattributes": "07c26dd32a09ddb6e6ce5c1d0ba63467da5be9faa82542e068d9e1e4292c5617",
+    "README.md": "5b555729952f649311699e635704ed0123aa52408161624ef8c9c4dbb0f02158",
+    "v1/README.md": "a275a73bfd96bbfe9d46a6dc044bad8d382830d84c9c2b21cf7e4b7530805fea",
+    "v1/SHA256SUMS": "ffe3c8a12701fb32fee9070c72bc49f0c68890a781748a154699e37ddfa9cde9",
+    "v1/meiji_4cam_video_000_gt.sql": "a3369fc774e3aeb62fb21d3cb852b4712d515deb855e8f0228f67ec95bedf97d",
+    "v2/README.md": "839b83cf2487c02d386fe79afd6a474df45041e60afe3fdb4fd8d9a6cfb30bf7",
+    "v2/SHA256SUMS": "a9391747600ffd0fc476b561a2ccde97d3ea3943dc56c885ea2e6c20b911f15c",
+    "v2/geometry-line-call-comparison.json": "06b0108a2c01ecd0e2f2454d31f7821bf1dc0ddd44f4196184fa5a2b306ea0db",
+    "v2/meiji_4cam_video_000_gt.sql": "ed2f05e939b0e44a25f9984f3c9f250185a2086f111b3e98f9f7512bbbe57047",
+    "v3/README.md": "82b77067cc2f7db3d620f8f135570308f0bb13884e71e6ae933bd0cec6c3119b",
+    "v3/SHA256SUMS": "6d29f3d4d4f0e59e311c2ae30eb107149b22597ae8ff8ddeff584417c2a8ba04",
+    "v3/geometry-line-call-comparison.json": "d1de633a0b657d9235e1bd3531fb277f5f44608e72caf9fa8e66a0ace16f1f59",
+    "v3/meiji_4cam_video_000_gt.sql": "42ec05737a4908e57df8f7dfcb31f9f7c4e7988ba641b0ff47b724aea95a1fac",
+    "v4/README.md": "44b7fd68f61d63091c7089d275d494ff60a34a5e4f1304902c52b05ac9c9f55d",
+    "v4/SHA256SUMS": "9eaa5b81c28b7341fe0139424bd905864d0a695be507863caa0726f7f76ffb74",
+    "v4/geometry-line-call-comparison.json": "d1de633a0b657d9235e1bd3531fb277f5f44608e72caf9fa8e66a0ace16f1f59",
+    "v4/meiji_4cam_video_000_gt.sql": "1dc15ee7907c1da59ab5604b587d6c1f1a889135a0f99936f314a082967d9c67"
+  },
+  "git_lfs_attribute": "v4/meiji_4cam_video_000_gt.sql filter=lfs diff=lfs merge=lfs -text",
+  "legacy_files_unchanged": 11,
+  "previous_demo_path": "v6/",
+  "previous_revision": "72ef42651ac00f72da7f716d5e284312bda078e2",
+  "private": true,
+  "revision": "97485f63ef5394029b60fe85393e771f72e63b3b",
+  "verified_files_count": 17
+}

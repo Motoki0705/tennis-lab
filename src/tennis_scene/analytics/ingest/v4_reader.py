@@ -8,7 +8,7 @@ from hashlib import file_digest, sha256
 from io import BytesIO
 from math import isfinite
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from zipfile import BadZipFile
 
 import numpy as np
@@ -34,6 +34,7 @@ MEIJI_V4_MANIFEST_SHA256 = (
 MEIJI_V4_SHA256SUMS_SHA256 = (
     "06a1ba201881cfe8cf873e721adc07d5367c0ae9e3893aaaf0570d098648eaae"
 )
+_SceneEvidence = Literal["export", "metadata", "component"]
 
 
 @dataclass(frozen=True)
@@ -278,13 +279,11 @@ def validate_annotation_coverage(
         raise ValueError("Component unlabelable intervals disagree with NPZ coverage")
 
 
-def _read_scene_columns(
-    files: _BenchmarkFiles,
-    archive_path: Path,
+def _validate_scene_metadata(
     metadata: dict[str, Any],
     clip: ClipManifest,
     scene_schema_version: int,
-) -> dict[str, NDArray[Any]]:
+) -> None:
     if (
         metadata.get("scene_schema_version") != scene_schema_version
         or metadata.get("dataset_clip_id") != clip.clip_id
@@ -294,6 +293,16 @@ def _read_scene_columns(
         )
     if metadata["camera_ids"] != list(clip.camera_ids):
         raise ValueError("Scene metadata cameras differ from clip.json")
+
+
+def _read_scene_columns(
+    files: _BenchmarkFiles,
+    archive_path: Path,
+    metadata: dict[str, Any],
+    clip: ClipManifest,
+    scene_schema_version: int,
+) -> dict[str, NDArray[Any]]:
+    _validate_scene_metadata(metadata, clip, scene_schema_version)
     with files.path(archive_path).open("rb") as handle:
         files.check(archive_path, file_digest(handle, "sha256").hexdigest())
         handle.seek(0)
@@ -419,7 +428,7 @@ def _read_clip(
     split: str,
     dataset_id: str,
     *,
-    verify_scene_exports: bool,
+    scene_evidence: _SceneEvidence,
     scene_schema_version: int,
 ) -> V4Clip:
     clip, start, end, index_path, index = _clip_timeline(files, row, dataset_id)
@@ -467,24 +476,32 @@ def _read_clip(
         ".metadata.json"
     ):
         raise ValueError("Invalid scene NPZ or metadata sidecar path")
-    metadata = files.json(metadata_path)
     payload = component["payload"]
-    expected_metadata = payload["metadata"]
-    if scene_schema_version == 5 and component_version == 4:
-        expected_metadata = {
-            **expected_metadata,
-            "scene_schema_version": 5,
-            "player_identities": metadata.get("player_identities"),
-        }
-    if metadata != expected_metadata or any(
+    if any(
         payload[key] != getattr(clip, key)
         for key in ("fps", "num_frames", "width", "height")
     ):
         raise ValueError("Component and scene export metadata differ")
+    component_metadata = payload["metadata"]
+    if scene_evidence == "component":
+        metadata, columns_version = component_metadata, component_version
+        _validate_scene_metadata(metadata, clip, columns_version)
+        if "player_identities" in metadata:
+            raise ValueError("Annotation components must exclude player identities")
+    else:
+        metadata, columns_version = files.json(metadata_path), scene_schema_version
+        if scene_schema_version == 5 and component_version == 4:
+            component_metadata = {
+                **component_metadata,
+                "scene_schema_version": 5,
+                "player_identities": metadata.get("player_identities"),
+            }
+        if metadata != component_metadata:
+            raise ValueError("Component and scene export metadata differ")
     arrays = _read_component_columns(
         files, component, component_path.parent, tuple(BALL_EVENT_FIELDS)
     )
-    if verify_scene_exports:
+    if scene_evidence == "export":
         exported = _read_scene_columns(
             files, archive_path, metadata, clip, scene_schema_version
         )
@@ -495,7 +512,7 @@ def _read_clip(
             raise ValueError("Component event arrays differ from the export")
     else:
         validate_ball_event_columns(
-            metadata, clip.num_frames, arrays, version=scene_schema_version
+            metadata, clip.num_frames, arrays, version=columns_version
         )
     labels = metadata["ball_events"]
     provenance = labels["provenance"]
@@ -566,6 +583,31 @@ def read_v4(
     allow_scene_v5: bool = False,
 ) -> V4Release:
     """Verify detailed annotations in a V4 or explicitly pinned V5 scene release."""
+    return _read_annotation_release(
+        root,
+        manifest_sha256=manifest_sha256,
+        allow_scene_v5=allow_scene_v5,
+        scene_evidence="export" if verify_scene_exports else "metadata",
+    )
+
+
+def read_annotation_components(root: Path, *, manifest_sha256: str) -> V4Release:
+    """Read pinned annotation components and timeline with the export files unopened."""
+    return _read_annotation_release(
+        root,
+        manifest_sha256=manifest_sha256,
+        allow_scene_v5=True,
+        scene_evidence="component",
+    )
+
+
+def _read_annotation_release(
+    root: Path,
+    *,
+    manifest_sha256: str | None,
+    allow_scene_v5: bool,
+    scene_evidence: _SceneEvidence,
+) -> V4Release:
     expected_manifest = (
         MEIJI_V4_MANIFEST_SHA256
         if manifest_sha256 is None
@@ -593,7 +635,7 @@ def read_v4(
             manifest,
             files,
             sums_digest,
-            verify_scene_exports=verify_scene_exports,
+            scene_evidence=scene_evidence,
             allow_scene_v5=allow_scene_v5 and manifest_sha256 is not None,
         )
     except (KeyError, TypeError, BadZipFile, EOFError) as error:
@@ -605,7 +647,7 @@ def _read_release(
     files: _BenchmarkFiles,
     sums_hash: str,
     *,
-    verify_scene_exports: bool,
+    scene_evidence: _SceneEvidence,
     allow_scene_v5: bool,
 ) -> V4Release:
     benchmark_id = manifest["benchmark_id"]
@@ -632,7 +674,7 @@ def _read_release(
                 row,
                 assignments[clip_id],
                 dataset_id,
-                verify_scene_exports=verify_scene_exports,
+                scene_evidence=scene_evidence,
                 scene_schema_version=scene_schema_version,
             )
             counts = _event_counts((clip,))

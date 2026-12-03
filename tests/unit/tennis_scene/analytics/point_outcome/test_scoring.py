@@ -10,9 +10,10 @@ from src.tennis_scene.analytics.point_outcome.scoring import (
     reconstruct_scores,
 )
 from src.tennis_scene.clip_studio.project import MatchSettings
-from src.utils.tennis_scoring import ScoreCount, SoftTennisRules, TennisRules
+from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_scoring import ScoreCount
 
-_MATCH = MatchSettings("Team A", "Team B", SoftTennisRules(3), "A")
+_MATCH = MatchSettings("Team A", "Team B", ScoringRules.soft_tennis(3), "A")
 _OPENING = ConfirmedAnchor(ScoreCount(), "A")
 
 
@@ -95,7 +96,7 @@ def test_server_conflict_stops_and_anchor_handles_clip_side_change() -> None:
 
 
 def test_mid_match_anchor_applies_hard_tennis_set_service_order() -> None:
-    match = MatchSettings("A", "B", TennisRules(3, False, "tie_break"), "A")
+    match = MatchSettings("A", "B", ScoringRules.tennis(3, False, "tie_break"), "A")
     before = ScoreCount(games=(2, 1), points=(1, 0), sets=(0, 1))
     chain = reconstruct_scores(
         match,
@@ -115,8 +116,8 @@ def test_mid_match_anchor_applies_hard_tennis_set_service_order() -> None:
 
 
 def test_point_after_predicted_match_end_breaks_chain() -> None:
-    match = MatchSettings("A", "B", SoftTennisRules(1), "A")
-    before = ScoreCount(points=(6, 3))
+    match = MatchSettings("A", "B", ScoringRules.soft_tennis(3), "A")
+    before = ScoreCount(games=(1, 1), points=(6, 3))
     won, extra = reconstruct_scores(
         match,
         [

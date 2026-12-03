@@ -1,5 +1,6 @@
 """Strict, headless automatic pipeline configuration and independent data inputs."""
 
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
@@ -11,6 +12,7 @@ from omegaconf import OmegaConf
 
 from src.tasks.court_side.hypothesis import CourtSideConfig
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.configuration import ConfigurationError, UnknownConfigurationKeyError
@@ -42,8 +44,6 @@ def test_defaults_associate_players_and_decide_sides() -> None:
     assert runtime.court_side.reprojection_px > 0 and runtime.court_side.min_margin > 0
     assert "blcs_association" not in runtime.enabled
     assert len(runtime.camera_ids) == 3
-    assert runtime.player_placement.temporal_weight == 0.05
-    assert runtime.player_placement.min_joints == 5
     assert runtime.people.runtime.dino_detector.precision == "fp32"
     assert runtime.people.runtime.vitpose.precision == "fp32"
     assert runtime.people.runtime.vitpose.flip_test is True
@@ -189,6 +189,30 @@ def test_missing_model_selection_fails_instead_of_guessing_checkpoint() -> None:
         _runtime(["~ball_detection.model_type"])
 
 
+def test_default_pipeline_placement_uses_s1() -> None:
+    placement = _runtime([]).player_placement
+    assert asdict(placement) == {
+        "data_sigma_m": 0.1,
+        "root_acceleration_sigma": 10.0,
+        "yaw_acceleration_sigma": 20.0,
+        "temporal_weight": 0.05,
+        "min_joints": 5,
+        "min_scale_pairs": 6,
+        "min_scale": 0.7,
+        "max_scale": 1.4,
+        "max_reprojection_rms_px": 10.0,
+        "reprojection_weight_sigma_px": 5.0,
+        "max_nfev": 800,
+        "orientation_mode": "correction_yaw",
+        "orientation_weight": None,
+        "solver_method": "whole",
+        "window_seconds": 2.0,
+        "window_overlap_seconds": 0.5,
+        "window_max_nfev": 200,
+    }
+    assert placement == TemporalPlacementConfig()
+
+
 def test_placement_override_is_typed_and_part_of_cache_settings() -> None:
     prefix = "player_reconstruction.placement"
     value = _runtime([f"{prefix}.temporal_weight=0.2", f"~{prefix}.orientation_mode"])
@@ -207,7 +231,7 @@ def test_placement_comparison_overrides_reach_component_settings() -> None:
     runtime = _runtime([
         f"{prefix}.orientation_mode=off",
         f"{prefix}.solver_method=window_then_whole",
-        f"{prefix}.max_nfev=800",
+        f"{prefix}.max_nfev=200",
         f"{prefix}.window_overlap_seconds=0.25",
     ])
     assert runtime.player_placement.resolved_orientation_weight == 0
@@ -215,7 +239,7 @@ def test_placement_comparison_overrides_reach_component_settings() -> None:
     settings = cast(dict[str, Any], runtime.processing_settings["player_reconstruction"])["placement"]
     assert settings["orientation_mode"] == "off"
     assert settings["solver_method"] == "window_then_whole"
-    assert settings["max_nfev"] == 800
+    assert settings["max_nfev"] == 200
     assert settings["window_overlap_seconds"] == 0.25
     assert settings["window_max_nfev"] == 200
 

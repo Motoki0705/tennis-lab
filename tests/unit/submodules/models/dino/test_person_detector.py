@@ -242,21 +242,29 @@ def test_predict_batch_matches_single_and_duplicate_rows(
             assert [(item.kept_row, item.dropped_row) for item in dropped] == [(index * 3, index * 3 + 1)]
 
 
+@pytest.mark.parametrize(
+    "sizes,batch_size,expected_shapes",
+    [
+        ([(6, 12), (9, 18), (12, 6), (6, 12)], 4,
+         [(2, 3, 8, 16), (1, 3, 16, 8), (1, 3, 8, 16)]),
+        ([(6, 12), (12, 6), (12, 6), (12, 6)], 2,
+         [(1, 3, 8, 16), (2, 3, 16, 8), (1, 3, 16, 8)]),
+    ],
+)
 def test_predict_batch_splits_shapes_without_padding_or_reordering(
     tiny_detector: tuple[DinoPersonDetector, _TinyDino, list[bool]],
+    sizes: list[tuple[int, int]], batch_size: int, expected_shapes: list[tuple[int, ...]],
 ) -> None:
     detector, model, _ = tiny_detector
     requests = [PersonDetectionRequest(np.full((h, w, 3), i * 40, dtype=np.uint8))
-                for i, (h, w) in enumerate([(6, 12), (9, 18), (12, 6), (6, 12)])]
+                for i, (h, w) in enumerate(sizes)]
     expected = [detector.predict(request) for request in requests]
     expected_inputs = torch.cat([images.flatten() for images in model.inputs])
     model.inputs.clear()
 
-    actual = detector.predict_batch(requests, batch_size=4)
+    actual = detector.predict_batch(requests, batch_size=batch_size)
 
-    assert [tuple(images.shape) for images in model.inputs] == [
-        (2, 3, 8, 16), (1, 3, 16, 8), (1, 3, 8, 16),
-    ]
+    assert [tuple(images.shape) for images in model.inputs] == expected_shapes
     # Compare actual normalized tensors, not only the model's reported shapes.
     torch.testing.assert_close(
         torch.cat([images.flatten() for images in model.inputs]),

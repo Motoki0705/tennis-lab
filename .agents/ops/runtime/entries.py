@@ -3,11 +3,12 @@
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 MODULE_NAME = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*", re.ASCII)
 
 
-def read(code_root: Path) -> dict[str, str]:
+def _table(code_root: Path) -> dict[str, Any]:
     path = code_root / ".agents/ops/runtime/entries.json"
     data = json.loads(path.read_bytes())
     if (
@@ -18,6 +19,18 @@ def read(code_root: Path) -> dict[str, str]:
         or not data["entries"]
     ):
         raise ValueError("invalid runtime entries schema")
+    return data
+
+
+def session_migration_enabled(code_root: Path) -> bool:
+    target = _table(code_root).get("board_session_migration", False)
+    if type(target) is not bool:
+        raise ValueError("invalid board session migration setting")
+    return target
+
+
+def read(code_root: Path) -> dict[str, str]:
+    data = _table(code_root)
     entries = {}
     for name, entry in data["entries"].items():
         if (

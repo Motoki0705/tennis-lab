@@ -10,11 +10,11 @@ use files::{Files, Reads};
 use json::Strict;
 use serde::Serialize;
 use serde_json::{Map, Value};
-use snapshot::{Owner, Snapshot, View, project, unique_sessions};
+use snapshot::{Owner, Snapshot, View, manual_owner, project, valid_session_owners};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, BufRead, Write};
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
-use transaction::{Transaction, Updates, recover_expiry, require_clear_journal};
+use transaction::{Transaction, Updates, recover, require_clear_journal};
 
 #[derive(Parser)]
 struct Args {
@@ -101,7 +101,7 @@ impl Server {
     }
 
     fn refresh(&mut self, focus: Option<&str>, reads: &mut Reads) -> Result<Payload<'_>> {
-        require_clear_journal(&self.files)?;
+        recover(&mut self.files, reads, false)?;
         if self.validated()?.matches(&self.files)? {
             return Ok(Payload::Empty);
         }
@@ -150,13 +150,22 @@ impl Server {
         for (key, value) in &owners {
             if !changed.contains(key) {
                 if let Some(owner) = value {
-                    merged.insert(key, Owner::indexed(owner)?);
+                    merged.insert(key, Owner::from_record(key, owner)?);
                 } else {
                     merged.remove(key.as_str());
                 }
             }
         }
-        if !unique_sessions(merged.values()) {
+        if !valid_session_owners(merged.iter().map(|(&key, owner)| (key, owner)), |key| {
+            let value = if let Some(owner) = owners.get(key).and_then(Option::as_ref)
+                && !changed.contains(key)
+            {
+                owner
+            } else {
+                after.rows[key].read(reads)?
+            };
+            Ok(manual_owner(value))
+        })? {
             return Err(Error::conflict("another parent claimed the same session"));
         }
         self.current = Some(after);
@@ -181,7 +190,7 @@ impl Server {
         match op.as_str() {
             "load" => {
                 if self.files.writable() {
-                    require_clear_journal(&self.files)?;
+                    recover(&mut self.files, reads, false)?;
                 }
                 let validated = request
                     .get("validate")
@@ -242,7 +251,7 @@ impl Server {
                 Ok(Payload::Equal(Some(&expected) == request.get("live")))
             }
             "recover_expiry" => {
-                recover_expiry(&mut self.files, reads)?;
+                recover(&mut self.files, reads, true)?;
                 Ok(Payload::Empty)
             }
             "prepare" => {

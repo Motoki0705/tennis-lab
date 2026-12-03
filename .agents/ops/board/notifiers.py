@@ -7,20 +7,20 @@ There is no fallback transport or session launch.
 from __future__ import annotations
 
 import json
+import re
 import socket
-import stat
 import subprocess
 import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from herdr_labels.coordination import locked
+from herdr_labels.coordination import locked, owner_token
 from lib import codex_queue
 
 from . import receivers
 from .delivery import Notification, NotificationResult, Notifiers
-from .errors import BoardError
+from .errors import BoardError, ReceiverPaused
 from .safety import public
 
 TRANSPORT_TIMEOUT = 5
@@ -34,13 +34,7 @@ def claude(
             record = receivers.resolve(env, notification)
             if not record["accepting"]:
                 return NotificationResult(False, "receiver_not_accepting", True)
-            path = Path(record["socket"])
-            info = path.stat()
-            if not path.is_absolute() or not stat.S_ISSOCK(info.st_mode):
-                raise BoardError("Claude socket unavailable")
-            token = record["token"]
-            if not isinstance(token, str) or not token:
-                raise BoardError("Claude credential unavailable")
+            path, token, _ = receivers.claude_contact(record)
         except (BoardError, OSError, ValueError, KeyError, TypeError):
             return NotificationResult(False, "route_unavailable", True)
         payload = [
@@ -84,6 +78,22 @@ def _accepted(task: dict[str, Any]) -> NotificationResult:
     return NotificationResult(False, "notification_uncertain")
 
 
+def codex_receipt(env: Mapping[str, str], key: str, owner: str, message: str) -> bool:
+    """Check a durable bell's receipt without submitting another queue message."""
+    if not re.fullmatch(r"[0-9a-f]{64}", key):
+        raise BoardError("invalid receiver bell key")
+    root = receivers.root(env)
+    with locked(root / "routes.lock"):
+        task = receivers.read(root / "progression-queue" / key / "task.json")
+        if not task or task.get("prompt") != message:
+            return False
+        identity = f"codex:{task['thread_id']}"
+        if task.get("identity") != identity or owner_token(identity) != owner:
+            return False
+        codex_queue.reconcile(task, lambda: None)
+        return _accepted(task).accepted
+
+
 def codex(
     env: Mapping[str, str], notification: Notification | receivers.ReceiverBell
 ) -> NotificationResult:
@@ -116,6 +126,8 @@ def codex(
             _, task["observed_boundary"] = codex_queue.history(task, None)
             if not task["observed_boundary"]["line_complete"]:
                 raise BoardError("Codex rollout is incomplete")
+        except ReceiverPaused:
+            return NotificationResult(False, "receiver_paused", True)
         except (BoardError, OSError, ValueError, KeyError, TypeError):
             return NotificationResult(False, "route_unavailable", True)
 

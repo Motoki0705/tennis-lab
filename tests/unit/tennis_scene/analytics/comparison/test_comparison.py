@@ -25,6 +25,7 @@ from src.tennis_scene.analytics.comparison.inputs import (
     FrozenRelease,
     match_contacts,
     validate_match_format,
+    validate_match_rules,
 )
 from src.tennis_scene.analytics.comparison.report import changes, compare_cells
 from src.tennis_scene.analytics.comparison.substitutions import (
@@ -80,6 +81,40 @@ def _settings(tmp_path: Path) -> Any:
         },
     )
     return read_settings(path)
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ({"unexpected": True}, "keys must be exactly"),
+        ({"version": "jsta-2099.v1"}, "Unknown competition rules version"),
+        ({"version": "itf-2026.v1"}, "does not match sport"),
+    ],
+)
+def test_comparison_and_auto_settings_reject_incompatible_rules(
+    tmp_path: Path, extra: dict[str, Any], message: str
+) -> None:
+    settings = _settings(tmp_path)
+    path = tmp_path / "match-settings.json"
+    raw = json.loads(path.read_bytes())
+    raw["rules"].update(extra)
+    _write(path, raw)
+    with pytest.raises(ValueError, match=message):
+        read_settings(path)
+
+    tables = MatchFixture().tables
+    tables["match_contexts"][0].update(first_server="A", rules_json=raw["rules"])
+    with pytest.raises(ValueError, match=message):
+        validate_match_rules(tables, settings.match)
+
+
+def test_comparison_accepts_explicit_version_equal_to_legacy_rules(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    tables = MatchFixture().tables
+    match = tables["match_contexts"][0]
+    match["first_server"] = "A"
+    match["rules_json"]["version"] = "jsta-2021.v1"
+    validate_match_rules(tables, settings.match)
 
 
 def test_frozen_release_rejects_mismatched_pin_and_overlapping_clip_boundaries(

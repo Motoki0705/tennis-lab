@@ -57,6 +57,7 @@ from .inputs import (
     FrozenRelease,
     match_contacts,
     validate_match_format,
+    validate_match_rules,
 )
 from .report import cell_counts, changes, compare_cells, index_cells
 from .substitutions import (
@@ -212,14 +213,7 @@ def run(
         ("gt", gt), ("hybrid", hybrid), ("auto", auto), ("observed", observed)
     ):
         validate_match_format(tables, settings.match_format, scope=name)
-        [match] = tables["match_contexts"]
-        if (
-            match["rules_json"] != settings.match.to_dict()["rules"]
-            or match["first_server"] != settings.match.first_server
-        ):
-            raise ValueError(
-                "Match rules or first server differ across selected scopes"
-            )
+        validate_match_rules(tables, settings.match)
     for tables in (gt, hybrid):
         if any(
             row["score_status"] != "confirmed" or row["match_point_key"] is None

@@ -27,7 +27,7 @@ from lib.ops_review.review_workspace import (
     workspace,
     workspace_path,
 )
-from lib.review_settings import runtime_view
+from lib.review_settings import policy_agent, runtime_view
 from parent.execution import requirement_body
 from parent.github import GitHub
 from parent.policy import closing_issues, digest, object_value
@@ -100,7 +100,8 @@ def require_matching_runtime(
         != hashlib.sha256((review_dir / "prompt.md").read_bytes()).hexdigest()
         or contract.get("mode") != "read-only"
         or contract.get("review_selection") != materials["review_selection"]
-        or settings.get("agent") != "codex"
+        or settings.get("agent")
+        != policy_agent(materials["review_selection"]["policy"])
         or settings.get("profile") != "review"
     ):
         raise ValueError("saved review runtime does not match its request")
@@ -425,7 +426,7 @@ def run_review(
             raise ValueError(
                 "review selection policy changed since the previous attempt"
             )
-        # Old requests awaiting their first launch adopt the current Sol pin.
+        # Old requests awaiting their first launch adopt the current review pin.
         materials["review_selection"] = choose(policy)
     materials["prs"] = []
     diffs = {}
@@ -596,7 +597,7 @@ def run_review(
         command = runner_command(
             runner.runner,
             "--agent",
-            "codex",
+            policy_agent(materials["review_selection"]["policy"]),
             "--profile",
             "review",
             "--review-selection-file",

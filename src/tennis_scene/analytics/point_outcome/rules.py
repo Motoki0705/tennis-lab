@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
+from math import ceil, floor
 from typing import Literal, cast
 
 from src.tennis_scene.analytics.geometry import (
@@ -23,13 +24,17 @@ from src.tennis_scene.analytics.point_outcome.evidence import (
     FlightEvidence,
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
+from src.utils.tennis_rules import standard_rule_profile
+from src.utils.tennis_scoring import CourtEnd
+from src.utils.tennis_service import ServiceState
 
 RULE_VERSION = f"point-outcome-v3/{DEFINITION_VERSION}"
 SERVE_LEAD_IN_S = 0.5
 SERVE_RESTART_GAP_S = 0.85
 
 InputMode = Literal["oracle_v4", "auto_events"]
-CourtSide = Literal[-1, 1]
+DETAILED_ANNOTATIONS: Literal["detailed_annotations"] = "detailed_annotations"
+EvidenceMode = InputMode | Literal["detailed_annotations"]
 FaultCause = Literal["net", "long", "wide", "long_wide", "other"]
 AttemptResult = Literal["in", "fault", "let", "unknown"]
 _OUT_FAULTS: dict[str, FaultCause] = {
@@ -39,8 +44,8 @@ _OUT_FAULTS: dict[str, FaultCause] = {
 }
 
 
-def court_side(value: int) -> CourtSide | None:
-    return cast(CourtSide, value) if value in (-1, 1) else None
+def court_side(value: int) -> CourtEnd | None:
+    return cast(CourtEnd, value) if value in (-1, 1) else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,8 +64,8 @@ class ServeAttempt:
 class PointOutcome:
     terminal_cause: TerminalCause = "unknown"
     cause_detail: str | None = None
-    server_side: CourtSide | None = None
-    winner_side: CourtSide | None = None
+    server_side: CourtEnd | None = None
+    winner_side: CourtEnd | None = None
     terminal_frame: int | None = None
     terminal_time_s: float | None = None
     deciding_contact_event_id: str | None = None
@@ -184,7 +189,7 @@ def _serve_result(
     return "unknown", None, bounce, reason
 
 
-def _legal_return(
+def _returned_after_bounce(
     evidence: FlightEvidence, shot: GeometryEvent, flight: _Flight
 ) -> bool:
     reply = flight.next_shot
@@ -208,7 +213,7 @@ def _legal_return(
 def _automatic_retry(
     events: Sequence[GeometryEvent],
     outcome: GeometryEvent,
-    side: CourtSide,
+    side: CourtEnd,
     fps: float,
     candidates: Collection[str],
 ) -> int | None:
@@ -269,23 +274,24 @@ def predict_point(
     trajectory: BallTrajectory,
     events: Sequence[GeometryEvent],
     *,
-    mode: InputMode,
+    mode: EvidenceMode,
     profile: CourtNetProfile,
     match_format: MatchFormat,
     retry_candidates: Collection[str] = (),
     dead_ball_ids: Collection[str] = (),
 ) -> PointOutcome:
-    evidence = FlightEvidence(
-        trajectory, events, profile, corroborate=mode == "oracle_v4"
-    )
+    if mode not in ("oracle_v4", "auto_events", DETAILED_ANNOTATIONS):
+        raise ValueError(f"Unknown point evidence mode: {mode!r}")
+    annotated = mode != "auto_events"
+    evidence = FlightEvidence(trajectory, events, profile, corroborate=annotated)
     geometry = extract_geometry(
         trajectory, events, profile=profile, match_format=match_format
     )
     shots = {shot.shot_event.source_event_id: shot for shot in geometry.shots}
     attempts: list[ServeAttempt] = []
-    server_side: CourtSide | None = None
-    serve_number: int | None = 1
-    replay: int | None = 0
+    server_side: CourtEnd | None = None
+    service: ServiceState | None = ServiceState()
+    attempt_limit = standard_rule_profile(profile.sport_type).service_attempts
     rally = False
     last_shot: GeometryEvent | None = None
     skip_until = 0
@@ -303,7 +309,7 @@ def predict_point(
         cause: TerminalCause,
         shot: GeometryEvent,
         terminal: GeometryEvent,
-        winner: CourtSide,
+        winner: CourtEnd,
         *,
         detail: str | None = None,
         extra: tuple[GeometryEvent, ...] = (),
@@ -335,7 +341,7 @@ def predict_point(
             ),
             tuple(attempts),
             "high"
-            if mode == "oracle_v4"
+            if annotated
             and all(event.status == "certain" for event in (shot, terminal, *extra))
             else "low",
             cause_hold_reason=cause_hold,
@@ -370,7 +376,7 @@ def predict_point(
                 if (
                     shot.frame < SERVE_LEAD_IN_S * trajectory.fps
                     or (
-                        mode == "oracle_v4"
+                        annotated
                         and before is not None
                         and not before[: shot.frame].all()
                     )
@@ -379,11 +385,16 @@ def predict_point(
                         for event in events[:index]
                     )
                 ):
-                    serve_number = replay = None
+                    service = None
 
             result, fault, outcome, reason = _serve_result(evidence, geo, flight)
+            uncovered_serve = mode == DETAILED_ANNOTATIONS and not evidence.covers(
+                ceil(shot.lower), floor(shot.upper)
+            )
             corroborating_bounce = None
-            if (
+            if uncovered_serve:
+                result, fault, reason = "unknown", None, "tracking_gap"
+            elif (
                 reason == "uncertain_contact"
                 and outcome is not None
                 and outcome.subtype == "service_let"
@@ -398,6 +409,7 @@ def predict_point(
             volley = volley_net = None
             if (
                 result == "unknown"
+                and not uncovered_serve
                 and reply is not None
                 and reply.subtype is not None
                 and reply.subtype.startswith("volley_")
@@ -429,8 +441,8 @@ def predict_point(
                         reason = "serve_volley_net_contact_unresolved"
             attempts.append(
                 ServeAttempt(
-                    serve_number,
-                    replay,
+                    service.number if service is not None else None,
+                    service.replay_index if service is not None else None,
                     result,
                     fault,
                     shot.source_event_id,
@@ -483,7 +495,10 @@ def predict_point(
                 skip_until = retry
             if result == "let":
                 if next_serve:
-                    replay = replay + 1 if replay is not None else None
+                    if service is not None:
+                        service = service.after_attempt(
+                            "let", attempts=attempt_limit, net_service_let=True
+                        )
                     continue
                 if volley is not None and volley_net is not None:
                     return hold("service_let_without_replay", shot, volley_net, volley)
@@ -494,7 +509,14 @@ def predict_point(
                     return hold(
                         "service_fault_followed_by_return", shot, outcome, reply
                     )
-                if serve_number == 2 and not next_serve:
+                following = (
+                    service.after_attempt(
+                        "fault", attempts=attempt_limit, net_service_let=True
+                    )
+                    if service is not None
+                    else None
+                )
+                if service is not None and following is None and not next_serve:
                     return decided(
                         "double_fault",
                         shot,
@@ -502,17 +524,15 @@ def predict_point(
                         -side,
                         extra=_net_support(flight, outcome) if fault == "net" else (),
                     )
-                if serve_number == 1 and next_serve:
-                    serve_number, replay = 2, 0
-                    continue
-                if serve_number is None and next_serve:
+                if next_serve and (service is None or following is not None):
+                    service = following
                     continue
                 return hold(
                     "serve_attempt_number_unknown"
-                    if serve_number is None
+                    if service is None
                     else (
                         "first_fault_without_second_serve"
-                        if serve_number == 1
+                        if following is not None
                         else "multiple_points_or_server_conflict"
                     ),
                     shot,
@@ -526,7 +546,17 @@ def predict_point(
                     shot,
                 )
             if result == "unknown":
-                if _legal_return(evidence, shot, flight):
+                if _returned_after_bounce(evidence, shot, flight):
+                    if mode == DETAILED_ANNOTATIONS:
+                        assert reply is not None
+                        # The bounce and reply document continued play. The result
+                        # of the scored point still depends on the service call.
+                        return hold(
+                            reason or "serve_result_unknown",
+                            shot,
+                            flight.bounces[0],
+                            reply,
+                        )
                     rally, last_shot = True, shot
                     continue
                 if volley is not None:
@@ -565,7 +595,7 @@ def predict_point(
             return hold("multiple_points_or_server_conflict", shot, reply)
         live_reply = (
             reply
-            if reply is not None and (mode == "oracle_v4" or reply.court_side != 0)
+            if reply is not None and (annotated or reply.court_side != 0)
             else None
         )
         if live_reply is not None and (
