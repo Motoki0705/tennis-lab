@@ -1,4 +1,4 @@
-"""Convert a pinned static triangle mesh to frozen B00 camera-Z proxy rasters."""
+"""Build the shared B00 weather mesh and export its frozen camera-Z rasters."""
 
 from __future__ import annotations
 
@@ -10,16 +10,34 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 import numpy as np
-from adapter import MANIFEST_SHA, _read_pin, camera_rays, scene_geometry
+from adapter import (
+    HIT,
+    MANIFEST_SHA,
+    PROXY_DEFINITION,
+    PROXY_MISS_POLICY,
+    SKY,
+    UNKNOWN,
+    _read_pin,
+    _transform_points,
+    camera_rays,
+    scene_geometry,
+)
 from frozen_views import FrozenViews
 
 from src.synthetic_data_generation.dataset.court.scale.publication import read_json
 from src.utils.data.image_record_store import file_sha256
 from src.utils.io import save_json_atomic
+from src.utils.schema.court import (
+    HALF_DOUBLES_WIDTH,
+    HALF_LENGTH,
+    NET_HEIGHT_CENTER,
+    NET_HEIGHT_POST,
+    NET_POST_OFFSET_X,
+)
 
-UNKNOWN, HIT, SKY = 0, 1, 2
 RAY_BATCH = 32_768
 MAX_RSS_BYTES = 8 * 1024**3
+TSDF_VOXEL_NHT = 0.005
 
 
 def load_mesh(path: Path, expected_sha: str) -> tuple[np.ndarray, np.ndarray]:
@@ -52,6 +70,123 @@ def load_mesh(path: Path, expected_sha: str) -> tuple[np.ndarray, np.ndarray]:
     return np.ascontiguousarray(xyz), np.ascontiguousarray(triangles, dtype=np.int32)
 
 
+def floor_component_height(local: np.ndarray, voxel_m: float) -> dict[str, Any]:
+    """Find the first empty half-voxel bin above the height mode on court-000."""
+    x, y, z = local.T
+    samples = z[
+        (abs(x) <= HALF_DOUBLES_WIDTH)
+        & (abs(y) <= HALF_LENGTH)
+        & (abs(y) > 2 * voxel_m)
+    ]
+    step = voxel_m / 2
+    edges = np.arange(int(NET_HEIGHT_CENTER / step) + 1) * step
+    counts, _ = np.histogram(samples, bins=edges)
+    if not counts.any():
+        raise ValueError("The pinned TSDF has no near-floor samples on court-000.")
+    mode = int(np.argmax(counts))
+    gaps = np.flatnonzero(counts[mode + 1 :] == 0)
+    if not gaps.size:
+        raise ValueError(
+            "The pinned TSDF has no height gap above the court floor mode."
+        )
+    index = mode + 1 + int(gaps[0])
+    return {
+        "cutoff_m": float(edges[index]),
+        "rule": "first_empty_half_voxel_bin_after_mode_below_net_center",
+        "sample_roi": "court-000 doubles rectangle outside the two-voxel net slab",
+        "sample_vertices": int(samples.size),
+        "bin_edges_m": edges.tolist(),
+        "bin_counts": counts.tolist(),
+    }
+
+
+def shared_mesh(
+    vertices: np.ndarray, triangles: np.ndarray, geometry: dict[str, Any]
+) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
+    box = geometry["vendor_scene"]
+    forward = np.asarray(box["nht_from_court"]).reshape(4, 4)
+    local = _transform_points(np.linalg.inv(forward), vertices)
+    voxel_m = TSDF_VOXEL_NHT / geometry["nht_scene_units_per_metre"]
+    floor = floor_component_height(local, voxel_m)
+    above_floor = (local[:, 2][triangles] > floor["cutoff_m"]).all(axis=1)
+    remaining = triangles[above_floor]
+    # Stop one voxel before each post center so the net strip preserves the posts.
+    x_limit = HALF_DOUBLES_WIDTH + NET_POST_OFFSET_X - voxel_m
+    margin = 2 * voxel_m
+    band_min = np.array([-x_limit, -margin, 0.0])
+    band_max = np.array([x_limit, margin, NET_HEIGHT_POST + margin])
+    net_flags: np.ndarray = np.zeros(len(remaining), dtype=bool)
+    by_court = {}
+    for court, transform in geometry["court_transforms"].items():
+        matrix = np.asarray(transform).reshape(4, 4)
+        points = _transform_points(np.linalg.inv(matrix), vertices)[remaining]
+        intersects = (points.min(axis=1) <= band_max).all(axis=1) & (
+            points.max(axis=1) >= band_min
+        ).all(axis=1)
+        by_court[court] = int(intersects.sum())
+        net_flags |= intersects
+    structure = remaining[~net_flags]
+    used, inverse = np.unique(structure.ravel(), return_inverse=True)
+    faces = inverse.reshape(-1, 3).astype(np.int32)
+    lo_x, lo_y = box["minimum_m"][:2]
+    hi_x, hi_y = box["maximum_m"][:2]
+    corners = np.array(
+        [[lo_x, lo_y, 0], [hi_x, lo_y, 0], [hi_x, hi_y, 0], [lo_x, hi_y, 0]]
+    )
+    floor_faces = np.array([[0, 1, 2], [0, 2, 3]], dtype=np.int32) + len(used)
+    result_vertices = np.concatenate(
+        (vertices[used], _transform_points(forward, corners).astype(np.float32))
+    )
+    result_faces = np.concatenate((faces, floor_faces))
+    return (
+        result_vertices,
+        result_faces,
+        {
+            "source_vertices": int(len(vertices)),
+            "source_faces": int(len(triangles)),
+            "tsdf_voxel_nht": TSDF_VOXEL_NHT,
+            "tsdf_voxel_m": voxel_m,
+            "floor_component": floor,
+            "floor_removed_faces": int((~above_floor).sum()),
+            "net_removed_faces": int(net_flags.sum()),
+            "net_band": {
+                "space": "local metres of each aligned court",
+                "minimum_m": band_min.tolist(),
+                "maximum_m": band_max.tolist(),
+                "face_rule": "remove every intersecting triangle bounding box",
+                "intersecting_faces_by_court_after_floor_filter": by_court,
+            },
+            "retained_structure_faces": int(len(structure)),
+            "analytic_floor_faces": int(len(floor_faces)),
+            "analytic_floor_xy_m": [[lo_x, lo_y], [hi_x, hi_y]],
+            "vertices": int(len(result_vertices)),
+            "faces": int(len(result_faces)),
+            "bounds_min_nht": result_vertices.min(axis=0).tolist(),
+            "bounds_max_nht": result_vertices.max(axis=0).tolist(),
+        },
+    )
+
+
+def write_mesh(path: Path, vertices: np.ndarray, triangles: np.ndarray) -> None:
+    ply = import_module("plyfile")
+    xyz: np.ndarray = np.empty(
+        len(vertices), dtype=[(axis, "<f4") for axis in ("x", "y", "z")]
+    )
+    for index, axis in enumerate(("x", "y", "z")):
+        xyz[axis] = vertices[:, index]
+    faces: np.ndarray = np.empty(
+        len(triangles), dtype=[("vertex_indices", "<i4", (3,))]
+    )
+    faces["vertex_indices"] = triangles
+    ply.PlyData(
+        [
+            ply.PlyElement.describe(xyz, "vertex"),
+            ply.PlyElement.describe(faces, "face"),
+        ],
+        byte_order="<",
+    ).write(str(path))
+
+
 def mesh_intersector(vertices: np.ndarray, triangles: np.ndarray) -> tuple[Any, Any]:
     scene = import_module("embreex.rtcore_scene").EmbreeScene()
     mesh = import_module("embreex.mesh_construction").TriangleMesh(
@@ -73,7 +208,7 @@ def raycast_camera_z(
     # In edge coordinates the centers are (u+0.5, v+0.5) and so is K's shift.
     # Frozen OpenCV K is already in centre-index coordinates.
     rays = camera_rays(width, height, intrinsics).reshape(-1, 3)
-    depth = np.full(height * width, np.inf, dtype=np.float32)
+    depth: np.ndarray = np.full(height * width, np.inf, dtype=np.float32)
     rotation = camera_to_nht_scene[:3, :3]
     center = camera_to_nht_scene[:3, 3]
     for start in range(0, len(rays), RAY_BATCH):
@@ -88,15 +223,16 @@ def raycast_camera_z(
             dists=np.full(stop - start, far_z - near_z, dtype=np.float32),
             output=1,
         )
-        hit = result["primID"] >= 0
-        depth[start:stop][hit] = result["tfar"][hit] + near_z
+        z = result["tfar"] + near_z
+        hit = (result["primID"] >= 0) & (z < far_z)
+        depth[start:stop][hit] = z[hit]
     if not (depth > 0).all():
         raise ValueError("Static proxy contains invalid camera Z values.")
     return depth.reshape(height, width)
 
 
 def classify(depth: np.ndarray, verified_sky: np.ndarray | None) -> np.ndarray:
-    classes = np.full(depth.shape, UNKNOWN, dtype=np.uint8)
+    classes: np.ndarray = np.full(depth.shape, UNKNOWN, dtype=np.uint8)
     hit = np.isfinite(depth)
     classes[hit] = HIT
     if verified_sky is not None:
@@ -135,7 +271,11 @@ def export_proxy(
             raise ValueError(
                 "Sky masks contain IDs outside the requested frozen roles."
             )
-    scene, mesh = mesh_intersector(*load_mesh(mesh_path, mesh_sha))
+    source_vertices, source_triangles = load_mesh(mesh_path, mesh_sha)
+    vertices, triangles, mesh_stats = shared_mesh(
+        source_vertices, source_triangles, scene_description
+    )
+    scene, mesh = mesh_intersector(vertices, triangles)
     output = output.resolve()
     if output.exists() or output.is_relative_to(views.root):
         raise ValueError("Use a new proxy output directory outside the frozen inputs.")
@@ -143,6 +283,9 @@ def export_proxy(
     with TemporaryDirectory(dir=output.parent, prefix=".proxy-") as temporary:
         bundle = Path(temporary) / "proxy"
         bundle.mkdir()
+        shared_path = bundle / "weather-proxy.ply"
+        write_mesh(shared_path, vertices, triangles)
+        shared_sha = file_sha256(shared_path)
         records = {}
         for row in rows:
             key = row["base_sample_id"]
@@ -191,7 +334,15 @@ def export_proxy(
                 "kind": "verified_static_geometry",
                 "depth_space": "nht_camera_z",
                 "view_manifest_sha256": views.sha,
-                "mesh_sha256": mesh_sha,
+                "definition": PROXY_DEFINITION,
+                "miss_policy": PROXY_MISS_POLICY,
+                "geometry": {"path": shared_path.name, "sha256": shared_sha},
+                "mesh_sha256": shared_sha,
+                "source_mesh_sha256": mesh_sha,
+                "mesh": mesh_stats,
+                "nht_scene_units_per_metre": scene_description[
+                    "nht_scene_units_per_metre"
+                ],
                 "roles": roles,
                 "near_z": scene_description["near_z"],
                 "far_z": scene_description["far_z"],
@@ -201,7 +352,6 @@ def export_proxy(
                 "sky_masks_sha256": file_sha256(sky_masks_path)
                 if sky_masks_path is not None
                 else None,
-                "net_mesh_review": "Verify open net holes on registered views before accepting net occlusion.",
                 "views": records,
             },
             bundle / "proxy-manifest.json",

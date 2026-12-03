@@ -1,0 +1,2812 @@
+{
+  "schema": "b00_shared_weather_proxy_evidence_v1",
+  "source": {
+    "w2_head": "9124f957d6bddfc4dd72018443348ad05f4489f5",
+    "mesh_sha256": "3f85120cf6d6486d1670ad9f2b55483f543869f599d6737680ebf1c342240b64",
+    "published_evidence": {
+      "floor": {
+        "path": "knowledge/runs/run-court-weather-sun-letitsnow/floor-depth-evidence.json",
+        "sha256": "303803cb67e78f940927d0f93df73519eab7cc24f1810f0755800e4b71a08bbb"
+      },
+      "structures": {
+        "path": "knowledge/runs/run-court-weather-sun-letitsnow/mesh-qa-evidence.json",
+        "sha256": "fcaf4a058317e97bc1a2146404348437ab0e2c335d09d53037e00da49a2476c1"
+      }
+    }
+  },
+  "bundle": {
+    "worktree_output": "outputs/court_detection/campaign/weather-sun-ablation-v1/weather-shared-proxy-v1",
+    "geometry": {
+      "path": "weather-proxy.ply",
+      "sha256": "6bf532ad3c0050845be4896fe743c69b64e11cd336464ac333ab064de49aa448",
+      "bytes": 14563807
+    },
+    "manifest": {
+      "path": "proxy-manifest.json",
+      "sha256": "f7a3cc06128768fbb5dadf5e50b0f7eaae279c79c9a7f59b871a97ef3c3935b8",
+      "bytes": 22472
+    },
+    "qa_report": {
+      "path": "proxy-qa-final.json",
+      "sha256": "df06580ffcfe5ad8378f620cc918d4cf8573beefbb2d12d9785f3dfd3323e81c",
+      "bytes": 82002
+    },
+    "mesh": {
+      "source_vertices": 669820,
+      "source_faces": 1133806,
+      "tsdf_voxel_nht": 0.005,
+      "tsdf_voxel_m": 0.07159415186109201,
+      "floor_component": {
+        "cutoff_m": 0.4653619870970981,
+        "rule": "first_empty_half_voxel_bin_after_mode_below_net_center",
+        "sample_roi": "court-000 doubles rectangle outside the two-voxel net slab",
+        "sample_vertices": 125804,
+        "bin_edges_m": [
+          0.0,
+          0.035797075930546006,
+          0.07159415186109201,
+          0.10739122779163801,
+          0.14318830372218402,
+          0.17898537965273004,
+          0.21478245558327602,
+          0.25057953151382206,
+          0.28637660744436805,
+          0.32217368337491403,
+          0.3579707593054601,
+          0.39376783523600606,
+          0.42956491116655204,
+          0.4653619870970981,
+          0.5011590630276441,
+          0.53695613895819,
+          0.5727532148887361,
+          0.6085502908192821,
+          0.6443473667498281,
+          0.6801444426803741,
+          0.7159415186109201,
+          0.7517385945414661,
+          0.7875356704720121,
+          0.8233327464025582,
+          0.8591298223331041,
+          0.8949268982636501
+        ],
+        "bin_counts": [
+          8465,
+          28788,
+          23911,
+          12156,
+          5483,
+          2379,
+          1054,
+          421,
+          220,
+          48,
+          19,
+          2,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "floor_removed_faces": 412480,
+      "net_removed_faces": 0,
+      "net_band": {
+        "space": "local metres of each aligned court",
+        "minimum_m": [
+          -6.327405848138908,
+          -0.14318830372218402,
+          0.0
+        ],
+        "maximum_m": [
+          6.327405848138908,
+          0.14318830372218402,
+          1.213188303722184
+        ],
+        "face_rule": "remove every intersecting triangle bounding box",
+        "intersecting_faces_by_court_after_floor_filter": {
+          "court-000": 0,
+          "court-001": 0
+        }
+      },
+      "retained_structure_faces": 721326,
+      "analytic_floor_faces": 2,
+      "analytic_floor_xy_m": [
+        [
+          -23.408125466194218,
+          -18.71077462812677
+        ],
+        [
+          10.140393433011816,
+          18.72103627603998
+        ]
+      ],
+      "vertices": 432197,
+      "faces": 721328,
+      "bounds_min_nht": [
+        -1.3026272058486938,
+        -1.5784523487091064,
+        -0.29697051644325256
+      ],
+      "bounds_max_nht": [
+        1.5705238580703735,
+        1.0679113864898682,
+        0.5774999856948853
+      ]
+    },
+    "class_codes": {
+      "hit": 1,
+      "sky": 2,
+      "unknown": 0
+    },
+    "miss_policy": "positive_infinity_no_geometry_clip",
+    "total_hit_by_class": {
+      "hit": 11675791,
+      "sky": 0,
+      "unknown": 4865041
+    }
+  },
+  "cpu_measurements": {
+    "export": {
+      "wall_seconds": 13.12,
+      "peak_rss_kib": 1017668
+    },
+    "w2_cpu_raycast": {
+      "wall_seconds": 11.17,
+      "peak_rss_kib": 438428
+    },
+    "qa": {
+      "wall_seconds": 17.44,
+      "peak_rss_kib": 1431004
+    }
+  },
+  "w2_raw_tsdf_baseline": {
+    "floor": {
+      "hits": 3856669,
+      "coverage": 0.6549800075540605,
+      "signed_p50_m": -0.16698370090165437,
+      "signed_p95_m": -0.055501056693129755,
+      "abs_p50_m": 0.16698370090165437,
+      "abs_p95_m": 0.6615138389779683
+    },
+    "post_nht_candidate": {
+      "hits": 24119,
+      "pixels": 43972
+    },
+    "fence_nht_candidate": {
+      "hits": 152179,
+      "pixels": 507840
+    },
+    "net_plane": {
+      "hits": 458343,
+      "pixels": 579245
+    }
+  },
+  "qa": {
+    "schema": "b00_shared_weather_proxy_qa_v1",
+    "proxy_manifest_sha256": "f7a3cc06128768fbb5dadf5e50b0f7eaae279c79c9a7f59b871a97ef3c3935b8",
+    "geometry_sha256": "6bf532ad3c0050845be4896fe743c69b64e11cd336464ac333ab064de49aa448",
+    "view_manifest_sha256": "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b",
+    "qa_anchors_sha256": "b16ac69a66db63d2f4bcddfa5e180edfb5d6585263e3a56468bb8644a66e8984",
+    "nht_reference_sha256": "86f74680f8c65973544c23dd50efcdcf4ab8f1f3b2da6e2714c8358b9379d4ca",
+    "floor_precision_m": 0.0001,
+    "floor": {
+      "pixels": 5888224,
+      "hits": 5888224,
+      "coverage": 1.0,
+      "signed_p50_m": -1.352771730572363e-07,
+      "signed_p95_m": 5.008863190841029e-07,
+      "abs_p50_m": 2.4542923997009983e-07,
+      "abs_p95_m": 1.1764465258107363e-06,
+      "abs_max_m": 1.0685400668227478e-05,
+      "off_plane_hits": 0
+    },
+    "post_nht_candidate": {
+      "pixels": 43972,
+      "mesh_hit": 30544,
+      "reference_valid": 43972,
+      "paired": 30544,
+      "analytic_floor": 30128,
+      "above_floor_tsdf": 416,
+      "coverage": 0.6946238515418903
+    },
+    "fence_nht_candidate": {
+      "pixels": 507840,
+      "mesh_hit": 279983,
+      "reference_valid": 507840,
+      "paired": 279983,
+      "analytic_floor": 263095,
+      "above_floor_tsdf": 16888,
+      "coverage": 0.5513212822936358
+    },
+    "net_plane": {
+      "pixels": 579245,
+      "mesh_hit": 561034,
+      "reference_valid": 579245,
+      "paired": 561034,
+      "near_sheet": 7195,
+      "behind_sheet": 553839,
+      "analytic_floor": 559781,
+      "background_geometry": 1253,
+      "foreground_geometry": 0,
+      "miss": 18211,
+      "retained_geometry_in_net_band": 0,
+      "coverage": 0.9685607989710744
+    },
+    "w2_same_ply": {
+      "views": 32,
+      "coverage_disagreement_pixels": 0,
+      "paired": 11675791,
+      "delta_p95_m": 4.267344024810882e-07,
+      "delta_max_m": 0.00039600953459739685,
+      "delta_above_0p1mm": 1
+    },
+    "depth_change": {
+      "fog_16": {
+        "views": [
+          "c08f5c46fc93c31abe4cfb12d57ee53803d0a6c05649150efffb4ce51c0af772",
+          "928df2e9fa22599ef247b77c5541e3529ed48abfca38cdf35d89cb11f5e27d59",
+          "accf54caf7ee14b73519cd745f7498bb8445ade9807c806a4b6798e13c559c2c",
+          "8bf18e87fdc8f957018a831814f064861406244f9035f063c5b78813f458a45a",
+          "d205dd1496375b3604b1e1cdbf1b4c5b270b0bf6eece067883ef0910840282f5",
+          "cbe36ad7e4bc6c68aa06abbef89c0f133e1c696608e27605091f2135ca39cd48",
+          "7cd184f048a80185f8abf8a5ef995fe8d6bd96ed50a926164249ac79dbf4bce8",
+          "67345bd7942d7a37c83d007c557cf01a1ca3c8d899e94f3faed49e5ca06c94fd",
+          "fc5724689d6c7a4e2c517b9455e481e6237d5c8827e28e04b3611f61159dfaff",
+          "a68d821bfad9cc7fdf301446b989378d76d2a4c70bab7f1d190a4ae08b813745",
+          "6b99e1cdb928cbae5498267e2aaf160fc387cfd47ba33bd2a107f816e92dca7b",
+          "8378f2ee75d09b1b5cf32188de8a3e64f6f1845e90109b1f83746c3eca0134f3",
+          "e4c816e748d11f5c0917834087d2124f719d1dad47040f92b53fc502f1151ea2",
+          "2a1a17cb09be22cf454c4b3e5f8310eea8334fc78f3052984dde0c02de9c73a9",
+          "dcfad8082b76f316d50584403f2f181b1afb359e2ce39a54a5a3328f63e609b7",
+          "a3426b566c65e78e8e0632853f701348f015c9ba55531e7b1b847523dfc90bc4"
+        ],
+        "pixels": 8270416,
+        "paired": 4571580,
+        "shared_only": 1460169,
+        "diagnostic_only": 0,
+        "both_miss": 2238667,
+        "closer": 125,
+        "farther": 0,
+        "camera_z": {
+          "hits": 4571580,
+          "coverage": 0.5527630049080965,
+          "signed_p50_m": 0.0,
+          "signed_p95_m": 8.534688049621764e-07,
+          "abs_p50_m": 2.133672012405441e-07,
+          "abs_p95_m": 1.7069376099243527e-06
+        },
+        "ray_range": {
+          "hits": 4571580,
+          "coverage": 0.5527630049080965,
+          "signed_p50_m": 0.0,
+          "signed_p95_m": 8.964681274517569e-07,
+          "abs_p50_m": 3.3542633873996013e-07,
+          "abs_p95_m": 1.9329468815756875e-06
+        },
+        "shorter_range_px_p50_m": 2.368385425331118,
+        "shorter_range_px_max_m": 9.276974079234249
+      },
+      "previous_ladder_16": {
+        "views": [
+          "9751db77481bb044f0074d44047b640d1e283caa6b9ebe25fcdbc380a8db2adc",
+          "f77e88ff0b0f9fff1b9ce3a54fbcfeb782209ab3a36af017f6afa598624e41d3",
+          "640e012f137575eaa8c20841d5b5c2e1bbaddae0caecb8dc1f1b5e6f011bfc03",
+          "c08f5c46fc93c31abe4cfb12d57ee53803d0a6c05649150efffb4ce51c0af772",
+          "928df2e9fa22599ef247b77c5541e3529ed48abfca38cdf35d89cb11f5e27d59",
+          "accf54caf7ee14b73519cd745f7498bb8445ade9807c806a4b6798e13c559c2c",
+          "8bf18e87fdc8f957018a831814f064861406244f9035f063c5b78813f458a45a",
+          "d205dd1496375b3604b1e1cdbf1b4c5b270b0bf6eece067883ef0910840282f5",
+          "cbe36ad7e4bc6c68aa06abbef89c0f133e1c696608e27605091f2135ca39cd48",
+          "7cd184f048a80185f8abf8a5ef995fe8d6bd96ed50a926164249ac79dbf4bce8",
+          "33d769f1c2dfbb2456ed28e2b081cb1c1e55670f1e628be7d8748dc50b91076c",
+          "67345bd7942d7a37c83d007c557cf01a1ca3c8d899e94f3faed49e5ca06c94fd",
+          "73b1e33a8179679c6d4bddebbd7850c18cb611916e987436b12a1b4dc0583475",
+          "9a97cc37cb2c1e0b261a372cbe849fb44b82ff64738d38a3000adec6876e5096",
+          "c7ea86c1930ca1b0e00ba917742ae33d4d328379b1da63628729a332b53165fd",
+          "aeedab2db6e17af5eb5d5f334b68b38de40f16dfdf015a096d5ffc709a0d77fe"
+        ],
+        "pixels": 8270416,
+        "paired": 4521599,
+        "shared_only": 1237869,
+        "diagnostic_only": 1,
+        "both_miss": 2510947,
+        "closer": 54,
+        "farther": 0,
+        "camera_z": {
+          "hits": 4521599,
+          "coverage": 0.5467196571490479,
+          "signed_p50_m": -1.0668360062027205e-07,
+          "signed_p95_m": 6.401015752999228e-07,
+          "abs_p50_m": 2.133672012405441e-07,
+          "abs_p95_m": 1.7069376099243527e-06
+        },
+        "ray_range": {
+          "hits": 4521599,
+          "coverage": 0.5467196571490479,
+          "signed_p50_m": -1.338271001658275e-07,
+          "signed_p95_m": 8.810365092694814e-07,
+          "abs_p50_m": 3.417627523711389e-07,
+          "abs_p95_m": 1.933695548279296e-06
+        },
+        "shorter_range_px_p50_m": 6.1154959310565005,
+        "shorter_range_px_max_m": 9.276974079234249
+      }
+    },
+    "peak_host_rss_bytes": 1465348096,
+    "views": [
+      {
+        "id": "9751db77481bb044f0074d44047b640d1e283caa6b9ebe25fcdbc380a8db2adc",
+        "effect": "rain",
+        "floor": {
+          "pixels": 226336,
+          "hits": 226336,
+          "coverage": 1.0,
+          "signed_p50_m": -1.7134482607333623e-07,
+          "signed_p95_m": 2.3645654865926362e-07,
+          "abs_p50_m": 2.1868770526653474e-07,
+          "abs_p95_m": 1.0492254934657553e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1415,
+          "mesh_hit": 1014,
+          "reference_valid": 1415,
+          "paired": 1014,
+          "signed_p50_m": 2.562898635864258,
+          "abs_p50_m": 2.562898635864258,
+          "abs_p95_m": 10.900419235229492,
+          "analytic_floor": 1013,
+          "above_floor_tsdf": 1
+        },
+        "fence_nht_candidate": {
+          "pixels": 17990,
+          "mesh_hit": 11123,
+          "reference_valid": 17990,
+          "paired": 11123,
+          "signed_p50_m": 0.8911605477333069,
+          "abs_p50_m": 0.9647150635719299,
+          "abs_p95_m": 11.355719566345215,
+          "analytic_floor": 10861,
+          "above_floor_tsdf": 262
+        },
+        "net_plane": {
+          "pixels": 12414,
+          "mesh_hit": 11947,
+          "reference_valid": 12414,
+          "paired": 11947,
+          "signed_p50_m": 4.656874811983133,
+          "abs_p50_m": 4.656874811983133,
+          "abs_p95_m": 11.861712001496446,
+          "near_sheet": 0,
+          "behind_sheet": 11947,
+          "analytic_floor": 11947,
+          "background_geometry": 0,
+          "foreground_geometry": 0,
+          "miss": 467,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 275240,
+          "shared_only": 56765,
+          "diagnostic_only": 1,
+          "both_miss": 184895,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 275240,
+            "coverage": 0.5324810747125659,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 4.267344024810882e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 275240,
+            "coverage": 0.5324810747125659,
+            "signed_p50_m": -2.658168861617898e-07,
+            "signed_p95_m": 4.904783595020323e-07,
+            "abs_p50_m": 3.301865297189592e-07,
+            "abs_p95_m": 1.8519570402100013e-06
+          }
+        }
+      },
+      {
+        "id": "f77e88ff0b0f9fff1b9ce3a54fbcfeb782209ab3a36af017f6afa598624e41d3",
+        "effect": "rain",
+        "floor": {
+          "pixels": 140369,
+          "hits": 140369,
+          "coverage": 1.0,
+          "signed_p50_m": -1.426878925006498e-07,
+          "signed_p95_m": 6.823134429802489e-07,
+          "abs_p50_m": 3.0250969841314084e-07,
+          "abs_p95_m": 1.3997967441683196e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1591,
+          "mesh_hit": 1107,
+          "reference_valid": 1591,
+          "paired": 1107,
+          "signed_p50_m": 3.3153414726257324,
+          "abs_p50_m": 3.3153414726257324,
+          "abs_p95_m": 11.342848777770996,
+          "analytic_floor": 1093,
+          "above_floor_tsdf": 14
+        },
+        "fence_nht_candidate": {
+          "pixels": 16301,
+          "mesh_hit": 9531,
+          "reference_valid": 16301,
+          "paired": 9531,
+          "signed_p50_m": 0.4560638666152954,
+          "abs_p50_m": 1.6178332567214966,
+          "abs_p95_m": 14.263336181640625,
+          "analytic_floor": 8646,
+          "above_floor_tsdf": 885
+        },
+        "net_plane": {
+          "pixels": 8484,
+          "mesh_hit": 7938,
+          "reference_valid": 8484,
+          "paired": 7938,
+          "signed_p50_m": 4.809874478293514,
+          "abs_p50_m": 4.809874478293514,
+          "abs_p95_m": 12.399678684209265,
+          "near_sheet": 0,
+          "behind_sheet": 7938,
+          "analytic_floor": 7870,
+          "background_geometry": 68,
+          "foreground_geometry": 0,
+          "miss": 546,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 263320,
+          "shared_only": 89677,
+          "diagnostic_only": 0,
+          "both_miss": 163904,
+          "closer": 6,
+          "farther": 0,
+          "camera_z": {
+            "hits": 263320,
+            "coverage": 0.5094205660271502,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 263320,
+            "coverage": 0.5094205660271502,
+            "signed_p50_m": -2.3243772906580168e-07,
+            "signed_p95_m": 1.004248213928221e-06,
+            "abs_p50_m": 3.8577894261959987e-07,
+            "abs_p95_m": 2.0893828510247956e-06
+          }
+        }
+      },
+      {
+        "id": "640e012f137575eaa8c20841d5b5c2e1bbaddae0caecb8dc1f1b5e6f011bfc03",
+        "effect": "rain",
+        "floor": {
+          "pixels": 233948,
+          "hits": 233948,
+          "coverage": 1.0,
+          "signed_p50_m": -1.5792367585913373e-07,
+          "signed_p95_m": 3.7149389297228576e-07,
+          "abs_p50_m": 2.2470386753627174e-07,
+          "abs_p95_m": 1.1001806727727018e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1102,
+          "mesh_hit": 692,
+          "reference_valid": 1102,
+          "paired": 692,
+          "signed_p50_m": 3.9033548831939697,
+          "abs_p50_m": 3.9033548831939697,
+          "abs_p95_m": 11.153422355651855,
+          "analytic_floor": 687,
+          "above_floor_tsdf": 5
+        },
+        "fence_nht_candidate": {
+          "pixels": 13563,
+          "mesh_hit": 5694,
+          "reference_valid": 13563,
+          "paired": 5694,
+          "signed_p50_m": 2.7149226665496826,
+          "abs_p50_m": 2.7802581787109375,
+          "abs_p95_m": 8.224172592163086,
+          "analytic_floor": 5245,
+          "above_floor_tsdf": 449
+        },
+        "net_plane": {
+          "pixels": 63078,
+          "mesh_hit": 62932,
+          "reference_valid": 63078,
+          "paired": 62932,
+          "signed_p50_m": 1.0146630591862453,
+          "abs_p50_m": 1.0146630591862453,
+          "abs_p95_m": 3.536131773993269,
+          "near_sheet": 0,
+          "behind_sheet": 62932,
+          "analytic_floor": 62921,
+          "background_geometry": 11,
+          "foreground_geometry": 0,
+          "miss": 146,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 318806,
+          "shared_only": 72720,
+          "diagnostic_only": 0,
+          "both_miss": 125375,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 318806,
+            "coverage": 0.6167641385874665,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 4.267344024810882e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 318806,
+            "coverage": 0.6167641385874665,
+            "signed_p50_m": -2.3434374015629296e-07,
+            "signed_p95_m": 7.076643261714491e-07,
+            "abs_p50_m": 3.2276195464682237e-07,
+            "abs_p95_m": 1.859334263444829e-06
+          }
+        }
+      },
+      {
+        "id": "c08f5c46fc93c31abe4cfb12d57ee53803d0a6c05649150efffb4ce51c0af772",
+        "effect": "fog",
+        "floor": {
+          "pixels": 113504,
+          "hits": 113504,
+          "coverage": 1.0,
+          "signed_p50_m": -2.0305982025452127e-08,
+          "signed_p95_m": 7.846778210423432e-07,
+          "abs_p50_m": 3.47555380587206e-07,
+          "abs_p95_m": 1.364311508258649e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1099,
+          "mesh_hit": 698,
+          "reference_valid": 1099,
+          "paired": 698,
+          "signed_p50_m": 5.2818169593811035,
+          "abs_p50_m": 5.2818169593811035,
+          "abs_p95_m": 13.06281566619873,
+          "analytic_floor": 698,
+          "above_floor_tsdf": 0
+        },
+        "fence_nht_candidate": {
+          "pixels": 21253,
+          "mesh_hit": 13639,
+          "reference_valid": 21253,
+          "paired": 13639,
+          "signed_p50_m": 0.09179184585809708,
+          "abs_p50_m": 0.24322602152824402,
+          "abs_p95_m": 12.364638328552246,
+          "analytic_floor": 13523,
+          "above_floor_tsdf": 116
+        },
+        "net_plane": {
+          "pixels": 8807,
+          "mesh_hit": 7768,
+          "reference_valid": 8807,
+          "paired": 7768,
+          "signed_p50_m": 5.635446140093529,
+          "abs_p50_m": 5.635446140093529,
+          "abs_p95_m": 15.552863002457066,
+          "near_sheet": 0,
+          "behind_sheet": 7768,
+          "analytic_floor": 7751,
+          "background_geometry": 17,
+          "foreground_geometry": 0,
+          "miss": 1039,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 260265,
+          "shared_only": 104218,
+          "diagnostic_only": 0,
+          "both_miss": 152418,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 260265,
+            "coverage": 0.5035103433732958,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 260265,
+            "coverage": 0.5035103433732958,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 1.0466408335945924e-06,
+            "abs_p50_m": 3.46647764009992e-07,
+            "abs_p95_m": 1.937866730377664e-06
+          }
+        }
+      },
+      {
+        "id": "928df2e9fa22599ef247b77c5541e3529ed48abfca38cdf35d89cb11f5e27d59",
+        "effect": "fog",
+        "floor": {
+          "pixels": 253995,
+          "hits": 253995,
+          "coverage": 1.0,
+          "signed_p50_m": -1.4624986956479853e-07,
+          "signed_p95_m": 3.2294095630475815e-07,
+          "abs_p50_m": 2.064546900350015e-07,
+          "abs_p95_m": 9.285030894982279e-07,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1910,
+          "mesh_hit": 1383,
+          "reference_valid": 1910,
+          "paired": 1383,
+          "signed_p50_m": 1.4661974906921387,
+          "abs_p50_m": 1.4661974906921387,
+          "abs_p95_m": 10.496673583984375,
+          "analytic_floor": 1383,
+          "above_floor_tsdf": 0
+        },
+        "fence_nht_candidate": {
+          "pixels": 17879,
+          "mesh_hit": 10331,
+          "reference_valid": 17879,
+          "paired": 10331,
+          "signed_p50_m": 1.6282179355621338,
+          "abs_p50_m": 1.914122223854065,
+          "abs_p95_m": 11.857397079467773,
+          "analytic_floor": 9624,
+          "above_floor_tsdf": 707
+        },
+        "net_plane": {
+          "pixels": 25396,
+          "mesh_hit": 23688,
+          "reference_valid": 25396,
+          "paired": 23688,
+          "signed_p50_m": 3.230764313170698,
+          "abs_p50_m": 3.230764313170698,
+          "abs_p95_m": 8.16297866161928,
+          "near_sheet": 0,
+          "behind_sheet": 23688,
+          "analytic_floor": 23688,
+          "background_geometry": 0,
+          "foreground_geometry": 0,
+          "miss": 1708,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 301970,
+          "shared_only": 76417,
+          "diagnostic_only": 0,
+          "both_miss": 138514,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 301970,
+            "coverage": 0.5841931046757503,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 4.267344024810882e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 301970,
+            "coverage": 0.5841931046757503,
+            "signed_p50_m": -2.303319297550875e-07,
+            "signed_p95_m": 6.261899956731359e-07,
+            "abs_p50_m": 3.207946331427652e-07,
+            "abs_p95_m": 1.8386161853624393e-06
+          }
+        }
+      },
+      {
+        "id": "accf54caf7ee14b73519cd745f7498bb8445ade9807c806a4b6798e13c559c2c",
+        "effect": "fog",
+        "floor": {
+          "pixels": 201539,
+          "hits": 201539,
+          "coverage": 1.0,
+          "signed_p50_m": -1.7680997634556966e-08,
+          "signed_p95_m": 6.128224112716447e-07,
+          "abs_p50_m": 2.3009845020564064e-07,
+          "abs_p95_m": 1.0552188056483296e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1385,
+          "mesh_hit": 883,
+          "reference_valid": 1385,
+          "paired": 883,
+          "signed_p50_m": 4.571678161621094,
+          "abs_p50_m": 4.571678161621094,
+          "abs_p95_m": 14.458319664001465,
+          "analytic_floor": 867,
+          "above_floor_tsdf": 16
+        },
+        "fence_nht_candidate": {
+          "pixels": 12886,
+          "mesh_hit": 6309,
+          "reference_valid": 12886,
+          "paired": 6309,
+          "signed_p50_m": 2.700535774230957,
+          "abs_p50_m": 2.760625123977661,
+          "abs_p95_m": 13.924443244934082,
+          "analytic_floor": 5442,
+          "above_floor_tsdf": 867
+        },
+        "net_plane": {
+          "pixels": 7315,
+          "mesh_hit": 6349,
+          "reference_valid": 7315,
+          "paired": 6349,
+          "signed_p50_m": 6.011836273366829,
+          "abs_p50_m": 6.011836273366829,
+          "abs_p95_m": 15.969499052632637,
+          "near_sheet": 0,
+          "behind_sheet": 6349,
+          "analytic_floor": 6186,
+          "background_geometry": 163,
+          "foreground_geometry": 0,
+          "miss": 966,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 262500,
+          "shared_only": 99086,
+          "diagnostic_only": 0,
+          "both_miss": 155315,
+          "closer": 4,
+          "farther": 0,
+          "camera_z": {
+            "hits": 262500,
+            "coverage": 0.5078341887518113,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 262500,
+            "coverage": 0.5078341887518113,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 9.665726588595819e-07,
+            "abs_p50_m": 3.3949794429416363e-07,
+            "abs_p95_m": 1.9055080589289614e-06
+          }
+        }
+      },
+      {
+        "id": "8bf18e87fdc8f957018a831814f064861406244f9035f063c5b78813f458a45a",
+        "effect": "fog",
+        "floor": {
+          "pixels": 217539,
+          "hits": 217539,
+          "coverage": 1.0,
+          "signed_p50_m": -1.341598127370961e-07,
+          "signed_p95_m": 4.998984270915503e-07,
+          "abs_p50_m": 2.4427260667120943e-07,
+          "abs_p95_m": 1.2369587804030479e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 943,
+          "mesh_hit": 576,
+          "reference_valid": 943,
+          "paired": 576,
+          "signed_p50_m": 4.922053337097168,
+          "abs_p50_m": 4.922053337097168,
+          "abs_p95_m": 13.443607330322266,
+          "analytic_floor": 541,
+          "above_floor_tsdf": 35
+        },
+        "fence_nht_candidate": {
+          "pixels": 13235,
+          "mesh_hit": 6651,
+          "reference_valid": 13235,
+          "paired": 6651,
+          "signed_p50_m": 2.7501325607299805,
+          "abs_p50_m": 2.8812355995178223,
+          "abs_p95_m": 9.397967338562012,
+          "analytic_floor": 5952,
+          "above_floor_tsdf": 699
+        },
+        "net_plane": {
+          "pixels": 26681,
+          "mesh_hit": 26571,
+          "reference_valid": 26681,
+          "paired": 26571,
+          "signed_p50_m": 1.717356637146351,
+          "abs_p50_m": 1.717356637146351,
+          "abs_p95_m": 5.6408536519418355,
+          "near_sheet": 0,
+          "behind_sheet": 26571,
+          "analytic_floor": 26569,
+          "background_geometry": 2,
+          "foreground_geometry": 0,
+          "miss": 110,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 295612,
+          "shared_only": 52914,
+          "diagnostic_only": 0,
+          "both_miss": 168375,
+          "closer": 2,
+          "farther": 0,
+          "camera_z": {
+            "hits": 295612,
+            "coverage": 0.5718928769725731,
+            "signed_p50_m": -1.0668360062027205e-07,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 295612,
+            "coverage": 0.5718928769725731,
+            "signed_p50_m": -1.8368950692330412e-07,
+            "signed_p95_m": 8.739797355659103e-07,
+            "abs_p50_m": 3.410142247662779e-07,
+            "abs_p95_m": 2.0134739718299407e-06
+          }
+        }
+      },
+      {
+        "id": "d205dd1496375b3604b1e1cdbf1b4c5b270b0bf6eece067883ef0910840282f5",
+        "effect": "fog",
+        "floor": {
+          "pixels": 60425,
+          "hits": 60425,
+          "coverage": 1.0,
+          "signed_p50_m": -3.5987127472824056e-08,
+          "signed_p95_m": 1.0255190115048566e-06,
+          "abs_p50_m": 4.318310768298195e-07,
+          "abs_p95_m": 1.8333872383643567e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1155,
+          "mesh_hit": 753,
+          "reference_valid": 1155,
+          "paired": 753,
+          "signed_p50_m": 3.853391170501709,
+          "abs_p50_m": 3.853391170501709,
+          "abs_p95_m": 11.560277938842773,
+          "analytic_floor": 753,
+          "above_floor_tsdf": 0
+        },
+        "fence_nht_candidate": {
+          "pixels": 14848,
+          "mesh_hit": 7381,
+          "reference_valid": 14848,
+          "paired": 7381,
+          "signed_p50_m": 0.39390829205513,
+          "abs_p50_m": 1.5847302675247192,
+          "abs_p95_m": 11.877214431762695,
+          "analytic_floor": 7357,
+          "above_floor_tsdf": 24
+        },
+        "net_plane": {
+          "pixels": 9345,
+          "mesh_hit": 8962,
+          "reference_valid": 9345,
+          "paired": 8962,
+          "signed_p50_m": 5.11507896356205,
+          "abs_p50_m": 5.11507896356205,
+          "abs_p95_m": 13.61202879614905,
+          "near_sheet": 0,
+          "behind_sheet": 8962,
+          "analytic_floor": 8961,
+          "background_geometry": 1,
+          "foreground_geometry": 0,
+          "miss": 383,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 263371,
+          "shared_only": 89562,
+          "diagnostic_only": 0,
+          "both_miss": 163968,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 263371,
+            "coverage": 0.5095192309552506,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 263371,
+            "coverage": 0.5095192309552506,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 1.1353927107702547e-06,
+            "abs_p50_m": 3.617797347297501e-07,
+            "abs_p95_m": 1.9613040360293234e-06
+          }
+        }
+      },
+      {
+        "id": "cbe36ad7e4bc6c68aa06abbef89c0f133e1c696608e27605091f2135ca39cd48",
+        "effect": "fog",
+        "floor": {
+          "pixels": 261187,
+          "hits": 261187,
+          "coverage": 1.0,
+          "signed_p50_m": -1.4127859434805427e-07,
+          "signed_p95_m": 3.388677778453733e-07,
+          "abs_p50_m": 2.041647661356198e-07,
+          "abs_p95_m": 8.830890660652079e-07,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1290,
+          "mesh_hit": 888,
+          "reference_valid": 1290,
+          "paired": 888,
+          "signed_p50_m": 3.823296546936035,
+          "abs_p50_m": 3.823296546936035,
+          "abs_p95_m": 12.529983520507812,
+          "analytic_floor": 846,
+          "above_floor_tsdf": 42
+        },
+        "fence_nht_candidate": {
+          "pixels": 15931,
+          "mesh_hit": 8018,
+          "reference_valid": 15931,
+          "paired": 8018,
+          "signed_p50_m": 2.1813907623291016,
+          "abs_p50_m": 2.296161413192749,
+          "abs_p95_m": 8.7351713180542,
+          "analytic_floor": 7452,
+          "above_floor_tsdf": 566
+        },
+        "net_plane": {
+          "pixels": 38639,
+          "mesh_hit": 37993,
+          "reference_valid": 38639,
+          "paired": 37993,
+          "signed_p50_m": 2.036685857096158,
+          "abs_p50_m": 2.036685857096158,
+          "abs_p95_m": 6.00269785784411,
+          "near_sheet": 0,
+          "behind_sheet": 37993,
+          "analytic_floor": 37963,
+          "background_geometry": 30,
+          "foreground_geometry": 0,
+          "miss": 646,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 323406,
+          "shared_only": 69976,
+          "diagnostic_only": 0,
+          "both_miss": 123519,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 323406,
+            "coverage": 0.6256633281808315,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 4.267344024810882e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 323406,
+            "coverage": 0.6256633281808315,
+            "signed_p50_m": -2.2953364558868092e-07,
+            "signed_p95_m": 6.550669937200354e-07,
+            "abs_p50_m": 3.194927882095237e-07,
+            "abs_p95_m": 1.8521691410509702e-06
+          }
+        }
+      },
+      {
+        "id": "7cd184f048a80185f8abf8a5ef995fe8d6bd96ed50a926164249ac79dbf4bce8",
+        "effect": "fog",
+        "floor": {
+          "pixels": 279148,
+          "hits": 279148,
+          "coverage": 1.0,
+          "signed_p50_m": -1.358099530737226e-07,
+          "signed_p95_m": 4.493718883152287e-07,
+          "abs_p50_m": 2.3457083205137955e-07,
+          "abs_p95_m": 1.2225012713312674e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 626,
+          "mesh_hit": 391,
+          "reference_valid": 626,
+          "paired": 391,
+          "signed_p50_m": 5.005693435668945,
+          "abs_p50_m": 5.005693435668945,
+          "abs_p95_m": 15.587493896484375,
+          "analytic_floor": 390,
+          "above_floor_tsdf": 1
+        },
+        "fence_nht_candidate": {
+          "pixels": 11946,
+          "mesh_hit": 5806,
+          "reference_valid": 11946,
+          "paired": 5806,
+          "signed_p50_m": 1.921826958656311,
+          "abs_p50_m": 1.9233837127685547,
+          "abs_p95_m": 7.455471992492676,
+          "analytic_floor": 5389,
+          "above_floor_tsdf": 417
+        },
+        "net_plane": {
+          "pixels": 18568,
+          "mesh_hit": 18568,
+          "reference_valid": 18568,
+          "paired": 18568,
+          "signed_p50_m": 0.8468139553384495,
+          "abs_p50_m": 0.8468139553384495,
+          "abs_p95_m": 2.4547607953785584,
+          "near_sheet": 4573,
+          "behind_sheet": 13995,
+          "analytic_floor": 18568,
+          "background_geometry": 0,
+          "foreground_geometry": 0,
+          "miss": 0,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 316452,
+          "shared_only": 63067,
+          "diagnostic_only": 0,
+          "both_miss": 137382,
+          "closer": 4,
+          "farther": 0,
+          "camera_z": {
+            "hits": 316452,
+            "coverage": 0.6122100750433835,
+            "signed_p50_m": -1.0668360062027205e-07,
+            "signed_p95_m": 6.401015752999228e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 316452,
+            "coverage": 0.6122100750433835,
+            "signed_p50_m": -1.7237967678472814e-07,
+            "signed_p95_m": 8.562174067805904e-07,
+            "abs_p50_m": 3.2231150509557484e-07,
+            "abs_p95_m": 1.9356308524422235e-06
+          }
+        }
+      },
+      {
+        "id": "33d769f1c2dfbb2456ed28e2b081cb1c1e55670f1e628be7d8748dc50b91076c",
+        "effect": "rain",
+        "floor": {
+          "pixels": 241130,
+          "hits": 241130,
+          "coverage": 1.0,
+          "signed_p50_m": -1.9611534552291813e-07,
+          "signed_p95_m": 2.2582819316865846e-07,
+          "abs_p50_m": 2.2021489786658298e-07,
+          "abs_p95_m": 9.974826607846716e-07,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1645,
+          "mesh_hit": 1225,
+          "reference_valid": 1645,
+          "paired": 1225,
+          "signed_p50_m": 2.264855146408081,
+          "abs_p50_m": 2.264855146408081,
+          "abs_p95_m": 10.818896293640137,
+          "analytic_floor": 1225,
+          "above_floor_tsdf": 0
+        },
+        "fence_nht_candidate": {
+          "pixels": 17081,
+          "mesh_hit": 10604,
+          "reference_valid": 17081,
+          "paired": 10604,
+          "signed_p50_m": 1.3480658531188965,
+          "abs_p50_m": 1.6784309148788452,
+          "abs_p95_m": 12.927165031433105,
+          "analytic_floor": 10313,
+          "above_floor_tsdf": 291
+        },
+        "net_plane": {
+          "pixels": 15171,
+          "mesh_hit": 14827,
+          "reference_valid": 15171,
+          "paired": 14827,
+          "signed_p50_m": 4.149737171357351,
+          "abs_p50_m": 4.149737171357351,
+          "abs_p95_m": 10.320746773810455,
+          "near_sheet": 0,
+          "behind_sheet": 14827,
+          "analytic_floor": 14827,
+          "background_geometry": 0,
+          "foreground_geometry": 0,
+          "miss": 344,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 282128,
+          "shared_only": 60209,
+          "diagnostic_only": 0,
+          "both_miss": 174564,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 282128,
+            "coverage": 0.5458066438254133,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 4.267344024810882e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.2802031505998457e-06
+          },
+          "ray_range": {
+            "hits": 282128,
+            "coverage": 0.5458066438254133,
+            "signed_p50_m": -2.741749238194519e-07,
+            "signed_p95_m": 4.4489935086942844e-07,
+            "abs_p50_m": 3.313028700047593e-07,
+            "abs_p95_m": 1.73938875175005e-06
+          }
+        }
+      },
+      {
+        "id": "67345bd7942d7a37c83d007c557cf01a1ca3c8d899e94f3faed49e5ca06c94fd",
+        "effect": "fog",
+        "floor": {
+          "pixels": 151503,
+          "hits": 151503,
+          "coverage": 1.0,
+          "signed_p50_m": -1.546945464108515e-07,
+          "signed_p95_m": 5.435265672768946e-07,
+          "abs_p50_m": 2.8092423828591123e-07,
+          "abs_p95_m": 1.388510421023941e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1925,
+          "mesh_hit": 1592,
+          "reference_valid": 1925,
+          "paired": 1592,
+          "signed_p50_m": 0.5059747099876404,
+          "abs_p50_m": 2.166450023651123,
+          "abs_p95_m": 10.020726203918457,
+          "analytic_floor": 1535,
+          "above_floor_tsdf": 57
+        },
+        "fence_nht_candidate": {
+          "pixels": 15985,
+          "mesh_hit": 8590,
+          "reference_valid": 15985,
+          "paired": 8590,
+          "signed_p50_m": 1.0239402055740356,
+          "abs_p50_m": 2.0394127368927,
+          "abs_p95_m": 9.818814277648926,
+          "analytic_floor": 7910,
+          "above_floor_tsdf": 680
+        },
+        "net_plane": {
+          "pixels": 11918,
+          "mesh_hit": 11613,
+          "reference_valid": 11918,
+          "paired": 11613,
+          "signed_p50_m": 3.457835875815579,
+          "abs_p50_m": 3.457835875815579,
+          "abs_p95_m": 9.712636217601517,
+          "near_sheet": 0,
+          "behind_sheet": 11613,
+          "analytic_floor": 11587,
+          "background_geometry": 26,
+          "foreground_geometry": 0,
+          "miss": 305,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 283170,
+          "shared_only": 73916,
+          "diagnostic_only": 0,
+          "both_miss": 159815,
+          "closer": 20,
+          "farther": 0,
+          "camera_z": {
+            "hits": 283170,
+            "coverage": 0.5478225037289539,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 283170,
+            "coverage": 0.5478225037289539,
+            "signed_p50_m": -2.359773740021311e-07,
+            "signed_p95_m": 9.411212552491514e-07,
+            "abs_p50_m": 3.583143337265328e-07,
+            "abs_p95_m": 2.167850671419699e-06
+          }
+        }
+      },
+      {
+        "id": "fc5724689d6c7a4e2c517b9455e481e6237d5c8827e28e04b3611f61159dfaff",
+        "effect": "fog",
+        "floor": {
+          "pixels": 169328,
+          "hits": 169328,
+          "coverage": 1.0,
+          "signed_p50_m": -1.7985078781095957e-07,
+          "signed_p95_m": 2.643674466580999e-07,
+          "abs_p50_m": 2.3412009773789425e-07,
+          "abs_p95_m": 1.2481505865732684e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1242,
+          "mesh_hit": 854,
+          "reference_valid": 1242,
+          "paired": 854,
+          "signed_p50_m": 3.2508912086486816,
+          "abs_p50_m": 3.2508912086486816,
+          "abs_p95_m": 10.674860000610352,
+          "analytic_floor": 854,
+          "above_floor_tsdf": 0
+        },
+        "fence_nht_candidate": {
+          "pixels": 15476,
+          "mesh_hit": 8296,
+          "reference_valid": 15476,
+          "paired": 8296,
+          "signed_p50_m": 1.3343639373779297,
+          "abs_p50_m": 1.469040870666504,
+          "abs_p95_m": 10.3947172164917,
+          "analytic_floor": 7895,
+          "above_floor_tsdf": 401
+        },
+        "net_plane": {
+          "pixels": 10624,
+          "mesh_hit": 10225,
+          "reference_valid": 10624,
+          "paired": 10225,
+          "signed_p50_m": 4.967851147627914,
+          "abs_p50_m": 4.967851147627914,
+          "abs_p95_m": 12.978657320582288,
+          "near_sheet": 0,
+          "behind_sheet": 10225,
+          "analytic_floor": 10225,
+          "background_geometry": 0,
+          "foreground_geometry": 0,
+          "miss": 399,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 264657,
+          "shared_only": 162650,
+          "diagnostic_only": 0,
+          "both_miss": 89594,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 264657,
+            "coverage": 0.5120071348285261,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 4.267344024810882e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 264657,
+            "coverage": 0.5120071348285261,
+            "signed_p50_m": -2.604396495208534e-07,
+            "signed_p95_m": 4.98171381438522e-07,
+            "abs_p50_m": 3.3140250730103356e-07,
+            "abs_p95_m": 1.9198084896148777e-06
+          }
+        }
+      },
+      {
+        "id": "73b1e33a8179679c6d4bddebbd7850c18cb611916e987436b12a1b4dc0583475",
+        "effect": "rain",
+        "floor": {
+          "pixels": 138204,
+          "hits": 138204,
+          "coverage": 1.0,
+          "signed_p50_m": -4.609427921164202e-09,
+          "signed_p95_m": 7.373925139741392e-07,
+          "abs_p50_m": 3.0409388090707325e-07,
+          "abs_p95_m": 1.2744929094487778e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1394,
+          "mesh_hit": 830,
+          "reference_valid": 1394,
+          "paired": 830,
+          "signed_p50_m": 5.186286926269531,
+          "abs_p50_m": 5.186286926269531,
+          "abs_p95_m": 15.97780990600586,
+          "analytic_floor": 791,
+          "above_floor_tsdf": 39
+        },
+        "fence_nht_candidate": {
+          "pixels": 19346,
+          "mesh_hit": 12312,
+          "reference_valid": 19346,
+          "paired": 12312,
+          "signed_p50_m": 0.323200523853302,
+          "abs_p50_m": 0.6949625611305237,
+          "abs_p95_m": 13.689645767211914,
+          "analytic_floor": 11475,
+          "above_floor_tsdf": 837
+        },
+        "net_plane": {
+          "pixels": 7870,
+          "mesh_hit": 6561,
+          "reference_valid": 7870,
+          "paired": 6561,
+          "signed_p50_m": 5.943911449193302,
+          "abs_p50_m": 5.943911449193302,
+          "abs_p95_m": 16.200919609129254,
+          "near_sheet": 0,
+          "behind_sheet": 6561,
+          "analytic_floor": 6364,
+          "background_geometry": 197,
+          "foreground_geometry": 0,
+          "miss": 1309,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 263139,
+          "shared_only": 94619,
+          "diagnostic_only": 0,
+          "both_miss": 159143,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 263139,
+            "coverage": 0.5090704022627157,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 263139,
+            "coverage": 0.5090704022627157,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 1.0072306022149385e-06,
+            "abs_p50_m": 3.4660174237363064e-07,
+            "abs_p95_m": 1.962463865095803e-06
+          }
+        }
+      },
+      {
+        "id": "a68d821bfad9cc7fdf301446b989378d76d2a4c70bab7f1d190a4ae08b813745",
+        "effect": "fog",
+        "floor": {
+          "pixels": 91298,
+          "hits": 91298,
+          "coverage": 1.0,
+          "signed_p50_m": 1.2016512891195617e-08,
+          "signed_p95_m": 8.349518408208077e-07,
+          "abs_p50_m": 3.4946504100240015e-07,
+          "abs_p95_m": 1.500768294263264e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1145,
+          "mesh_hit": 726,
+          "reference_valid": 1145,
+          "paired": 726,
+          "signed_p50_m": 3.635226249694824,
+          "abs_p50_m": 3.635226249694824,
+          "abs_p95_m": 11.12893295288086,
+          "analytic_floor": 726,
+          "above_floor_tsdf": 0
+        },
+        "fence_nht_candidate": {
+          "pixels": 16763,
+          "mesh_hit": 9292,
+          "reference_valid": 16763,
+          "paired": 9292,
+          "signed_p50_m": 0.15117749571800232,
+          "abs_p50_m": 0.4880028963088989,
+          "abs_p95_m": 9.956168174743652,
+          "analytic_floor": 9281,
+          "above_floor_tsdf": 11
+        },
+        "net_plane": {
+          "pixels": 9022,
+          "mesh_hit": 8498,
+          "reference_valid": 9022,
+          "paired": 8498,
+          "signed_p50_m": 5.554928540838282,
+          "abs_p50_m": 5.554928540838282,
+          "abs_p95_m": 14.55138363433366,
+          "near_sheet": 0,
+          "behind_sheet": 8498,
+          "analytic_floor": 8498,
+          "background_geometry": 0,
+          "foreground_geometry": 0,
+          "miss": 524,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 261449,
+          "shared_only": 102953,
+          "diagnostic_only": 0,
+          "both_miss": 152499,
+          "closer": 2,
+          "farther": 0,
+          "camera_z": {
+            "hits": 261449,
+            "coverage": 0.5058009173903707,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 261449,
+            "coverage": 0.5058009173903707,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 1.0267611783768334e-06,
+            "abs_p50_m": 3.463843677534558e-07,
+            "abs_p95_m": 1.9497522517841806e-06
+          }
+        }
+      },
+      {
+        "id": "9a97cc37cb2c1e0b261a372cbe849fb44b82ff64738d38a3000adec6876e5096",
+        "effect": "rain",
+        "floor": {
+          "pixels": 166510,
+          "hits": 166510,
+          "coverage": 1.0,
+          "signed_p50_m": -8.257604857608325e-08,
+          "signed_p95_m": 6.562507722646239e-07,
+          "abs_p50_m": 2.5886240461268695e-07,
+          "abs_p95_m": 1.2443678537022569e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1435,
+          "mesh_hit": 946,
+          "reference_valid": 1435,
+          "paired": 946,
+          "signed_p50_m": 4.433323860168457,
+          "abs_p50_m": 4.433323860168457,
+          "abs_p95_m": 13.342100143432617,
+          "analytic_floor": 945,
+          "above_floor_tsdf": 1
+        },
+        "fence_nht_candidate": {
+          "pixels": 11748,
+          "mesh_hit": 5505,
+          "reference_valid": 11748,
+          "paired": 5505,
+          "signed_p50_m": 2.8522772789001465,
+          "abs_p50_m": 2.8522772789001465,
+          "abs_p95_m": 15.918262481689453,
+          "analytic_floor": 4722,
+          "above_floor_tsdf": 783
+        },
+        "net_plane": {
+          "pixels": 7395,
+          "mesh_hit": 6670,
+          "reference_valid": 7395,
+          "paired": 6670,
+          "signed_p50_m": 5.582436975095154,
+          "abs_p50_m": 5.582436975095154,
+          "abs_p95_m": 14.402117855743548,
+          "near_sheet": 0,
+          "behind_sheet": 6670,
+          "analytic_floor": 6553,
+          "background_geometry": 117,
+          "foreground_geometry": 0,
+          "miss": 725,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 261471,
+          "shared_only": 92363,
+          "diagnostic_only": 0,
+          "both_miss": 163067,
+          "closer": 4,
+          "farther": 0,
+          "camera_z": {
+            "hits": 261471,
+            "coverage": 0.5058434787319042,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 261471,
+            "coverage": 0.5058434787319042,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 1.0242029306064113e-06,
+            "abs_p50_m": 3.519437171293399e-07,
+            "abs_p95_m": 1.9630186532251366e-06
+          }
+        }
+      },
+      {
+        "id": "c7ea86c1930ca1b0e00ba917742ae33d4d328379b1da63628729a332b53165fd",
+        "effect": "rain",
+        "floor": {
+          "pixels": 150019,
+          "hits": 150019,
+          "coverage": 1.0,
+          "signed_p50_m": -1.488381920748243e-07,
+          "signed_p95_m": 6.554143497819397e-07,
+          "abs_p50_m": 2.950910590369162e-07,
+          "abs_p95_m": 1.3663604381170013e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1744,
+          "mesh_hit": 1359,
+          "reference_valid": 1744,
+          "paired": 1359,
+          "signed_p50_m": 2.073456287384033,
+          "abs_p50_m": 2.236058473587036,
+          "abs_p95_m": 10.690874099731445,
+          "analytic_floor": 1313,
+          "above_floor_tsdf": 46
+        },
+        "fence_nht_candidate": {
+          "pixels": 17181,
+          "mesh_hit": 9436,
+          "reference_valid": 17181,
+          "paired": 9436,
+          "signed_p50_m": 1.2266221046447754,
+          "abs_p50_m": 2.0209789276123047,
+          "abs_p95_m": 10.882259368896484,
+          "analytic_floor": 8599,
+          "above_floor_tsdf": 837
+        },
+        "net_plane": {
+          "pixels": 10209,
+          "mesh_hit": 9854,
+          "reference_valid": 10209,
+          "paired": 9854,
+          "signed_p50_m": 4.034174426599943,
+          "abs_p50_m": 4.034174426599943,
+          "abs_p95_m": 10.902765538701876,
+          "near_sheet": 0,
+          "behind_sheet": 9854,
+          "analytic_floor": 9810,
+          "background_geometry": 44,
+          "foreground_geometry": 0,
+          "miss": 355,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 281921,
+          "shared_only": 78886,
+          "diagnostic_only": 0,
+          "both_miss": 156094,
+          "closer": 14,
+          "farther": 0,
+          "camera_z": {
+            "hits": 281921,
+            "coverage": 0.5454061802937119,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 281921,
+            "coverage": 0.5454061802937119,
+            "signed_p50_m": -2.3117419291884587e-07,
+            "signed_p95_m": 1.0362110616288908e-06,
+            "abs_p50_m": 3.9158178793406843e-07,
+            "abs_p95_m": 2.172081045773249e-06
+          }
+        }
+      },
+      {
+        "id": "6b99e1cdb928cbae5498267e2aaf160fc387cfd47ba33bd2a107f816e92dca7b",
+        "effect": "fog",
+        "floor": {
+          "pixels": 255098,
+          "hits": 255098,
+          "coverage": 1.0,
+          "signed_p50_m": -1.4423697579816755e-07,
+          "signed_p95_m": 3.3749874107341985e-07,
+          "abs_p50_m": 2.1128381998433263e-07,
+          "abs_p95_m": 9.587634342937309e-07,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1219,
+          "mesh_hit": 801,
+          "reference_valid": 1219,
+          "paired": 801,
+          "signed_p50_m": 3.8678677082061768,
+          "abs_p50_m": 3.8678677082061768,
+          "abs_p95_m": 11.658299446105957,
+          "analytic_floor": 778,
+          "above_floor_tsdf": 23
+        },
+        "fence_nht_candidate": {
+          "pixels": 14306,
+          "mesh_hit": 6087,
+          "reference_valid": 14306,
+          "paired": 6087,
+          "signed_p50_m": 2.5694804191589355,
+          "abs_p50_m": 2.6404411792755127,
+          "abs_p95_m": 8.291923522949219,
+          "analytic_floor": 5420,
+          "above_floor_tsdf": 667
+        },
+        "net_plane": {
+          "pixels": 44471,
+          "mesh_hit": 44137,
+          "reference_valid": 44471,
+          "paired": 44137,
+          "signed_p50_m": 1.5607387536740915,
+          "abs_p50_m": 1.5607387536740915,
+          "abs_p95_m": 5.016289261381052,
+          "near_sheet": 0,
+          "behind_sheet": 44137,
+          "analytic_floor": 44123,
+          "background_geometry": 14,
+          "foreground_geometry": 0,
+          "miss": 334,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 321703,
+          "shared_only": 73131,
+          "diagnostic_only": 0,
+          "both_miss": 122067,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 321703,
+            "coverage": 0.6223686934248531,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 4.267344024810882e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 321703,
+            "coverage": 0.6223686934248531,
+            "signed_p50_m": -2.30505008748526e-07,
+            "signed_p95_m": 6.859091687476901e-07,
+            "abs_p50_m": 3.2251661747325675e-07,
+            "abs_p95_m": 1.8520470325449485e-06
+          }
+        }
+      },
+      {
+        "id": "e747da001dfb9f06c0b110e29859ceff57959f2c44bb45d2a8802a4cfb6c71af",
+        "effect": "rain",
+        "floor": {
+          "pixels": 231257,
+          "hits": 231257,
+          "coverage": 1.0,
+          "signed_p50_m": -1.8869613186413063e-07,
+          "signed_p95_m": 2.3528914189897993e-07,
+          "abs_p50_m": 2.2797077662992713e-07,
+          "abs_p95_m": 1.0058289743543914e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1518,
+          "mesh_hit": 1125,
+          "reference_valid": 1518,
+          "paired": 1125,
+          "signed_p50_m": 2.539158344268799,
+          "abs_p50_m": 2.539158344268799,
+          "abs_p95_m": 10.729813575744629,
+          "analytic_floor": 1125,
+          "above_floor_tsdf": 0
+        },
+        "fence_nht_candidate": {
+          "pixels": 17129,
+          "mesh_hit": 10806,
+          "reference_valid": 17129,
+          "paired": 10806,
+          "signed_p50_m": 1.1346676349639893,
+          "abs_p50_m": 1.2630441188812256,
+          "abs_p95_m": 12.845277786254883,
+          "analytic_floor": 10503,
+          "above_floor_tsdf": 303
+        },
+        "net_plane": {
+          "pixels": 12313,
+          "mesh_hit": 12055,
+          "reference_valid": 12313,
+          "paired": 12055,
+          "signed_p50_m": 4.45230301679307,
+          "abs_p50_m": 4.45230301679307,
+          "abs_p95_m": 11.269789376294531,
+          "near_sheet": 0,
+          "behind_sheet": 12055,
+          "analytic_floor": 12055,
+          "background_geometry": 0,
+          "foreground_geometry": 0,
+          "miss": 258,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 270752,
+          "shared_only": 57042,
+          "diagnostic_only": 0,
+          "both_miss": 189107,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 270752,
+            "coverage": 0.5237985610397349,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 4.267344024810882e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 270752,
+            "coverage": 0.5237985610397349,
+            "signed_p50_m": -2.7261613067727426e-07,
+            "signed_p95_m": 4.6656832256202524e-07,
+            "abs_p50_m": 3.335279739270473e-07,
+            "abs_p95_m": 1.8138584110912764e-06
+          }
+        }
+      },
+      {
+        "id": "aeedab2db6e17af5eb5d5f334b68b38de40f16dfdf015a096d5ffc709a0d77fe",
+        "effect": "rain",
+        "floor": {
+          "pixels": 215261,
+          "hits": 215261,
+          "coverage": 1.0,
+          "signed_p50_m": -1.624814551116755e-07,
+          "signed_p95_m": 2.625857669998132e-07,
+          "abs_p50_m": 2.17526405772786e-07,
+          "abs_p95_m": 1.1186449914255362e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1370,
+          "mesh_hit": 970,
+          "reference_valid": 1370,
+          "paired": 970,
+          "signed_p50_m": 3.143415689468384,
+          "abs_p50_m": 3.143415689468384,
+          "abs_p95_m": 10.386568069458008,
+          "analytic_floor": 970,
+          "above_floor_tsdf": 0
+        },
+        "fence_nht_candidate": {
+          "pixels": 17398,
+          "mesh_hit": 11201,
+          "reference_valid": 17398,
+          "paired": 11201,
+          "signed_p50_m": 0.9178041219711304,
+          "abs_p50_m": 0.9672412872314453,
+          "abs_p95_m": 10.354818344116211,
+          "analytic_floor": 10970,
+          "above_floor_tsdf": 231
+        },
+        "net_plane": {
+          "pixels": 10020,
+          "mesh_hit": 9704,
+          "reference_valid": 10020,
+          "paired": 9704,
+          "signed_p50_m": 4.772676536314357,
+          "abs_p50_m": 4.772676536314357,
+          "abs_p95_m": 12.591630760735349,
+          "near_sheet": 0,
+          "behind_sheet": 9704,
+          "analytic_floor": 9704,
+          "background_geometry": 0,
+          "foreground_geometry": 0,
+          "miss": 316,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 268828,
+          "shared_only": 63474,
+          "diagnostic_only": 0,
+          "both_miss": 184599,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 268828,
+            "coverage": 0.5200763782619883,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 4.267344024810882e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 268828,
+            "coverage": 0.5200763782619883,
+            "signed_p50_m": -2.6113690219893766e-07,
+            "signed_p95_m": 4.942301880396779e-07,
+            "abs_p50_m": 3.332123967927376e-07,
+            "abs_p95_m": 1.8565137591040611e-06
+          }
+        }
+      },
+      {
+        "id": "78e40ea8ee485ecd2a14b0d99cd4b30042dc698211ab554d6ecb2593e214a72f",
+        "effect": "rain",
+        "floor": {
+          "pixels": 243731,
+          "hits": 243731,
+          "coverage": 1.0,
+          "signed_p50_m": -1.591392601573106e-07,
+          "signed_p95_m": 3.0358271299146367e-07,
+          "abs_p50_m": 2.1566743721979909e-07,
+          "abs_p95_m": 8.550413048075406e-07,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 2099,
+          "mesh_hit": 1552,
+          "reference_valid": 2099,
+          "paired": 1552,
+          "signed_p50_m": 1.3781933784484863,
+          "abs_p50_m": 1.3781933784484863,
+          "abs_p95_m": 9.07959270477295,
+          "analytic_floor": 1552,
+          "above_floor_tsdf": 0
+        },
+        "fence_nht_candidate": {
+          "pixels": 16293,
+          "mesh_hit": 9104,
+          "reference_valid": 16293,
+          "paired": 9104,
+          "signed_p50_m": 2.5605406761169434,
+          "abs_p50_m": 2.591115951538086,
+          "abs_p95_m": 9.470797538757324,
+          "analytic_floor": 8322,
+          "above_floor_tsdf": 782
+        },
+        "net_plane": {
+          "pixels": 27606,
+          "mesh_hit": 26886,
+          "reference_valid": 27606,
+          "paired": 26886,
+          "signed_p50_m": 2.9417940062405914,
+          "abs_p50_m": 2.9417940062405914,
+          "abs_p95_m": 7.338591551170669,
+          "near_sheet": 0,
+          "behind_sheet": 26886,
+          "analytic_floor": 26886,
+          "background_geometry": 0,
+          "foreground_geometry": 0,
+          "miss": 720,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 296343,
+          "shared_only": 74603,
+          "diagnostic_only": 0,
+          "both_miss": 145955,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 296343,
+            "coverage": 0.5733070742753448,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 4.267344024810882e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 296343,
+            "coverage": 0.5733070742753448,
+            "signed_p50_m": -2.513805118041313e-07,
+            "signed_p95_m": 5.642344685284209e-07,
+            "abs_p50_m": 3.257882908655634e-07,
+            "abs_p95_m": 1.8092013798742454e-06
+          }
+        }
+      },
+      {
+        "id": "746fe4ea3e3bc093a664bd47d36ba51972fd6b48eb3a5d11c644ecce6d9447e2",
+        "effect": "rain",
+        "floor": {
+          "pixels": 244060,
+          "hits": 244060,
+          "coverage": 1.0,
+          "signed_p50_m": -1.7755269697765055e-07,
+          "signed_p95_m": 2.68130897147531e-07,
+          "abs_p50_m": 2.2136992754599863e-07,
+          "abs_p95_m": 9.461468350722575e-07,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1760,
+          "mesh_hit": 1327,
+          "reference_valid": 1760,
+          "paired": 1327,
+          "signed_p50_m": 2.031914710998535,
+          "abs_p50_m": 2.031914710998535,
+          "abs_p95_m": 10.645746231079102,
+          "analytic_floor": 1327,
+          "above_floor_tsdf": 0
+        },
+        "fence_nht_candidate": {
+          "pixels": 16407,
+          "mesh_hit": 9463,
+          "reference_valid": 16407,
+          "paired": 9463,
+          "signed_p50_m": 1.5223109722137451,
+          "abs_p50_m": 1.831228256225586,
+          "abs_p95_m": 12.643153190612793,
+          "analytic_floor": 9111,
+          "above_floor_tsdf": 352
+        },
+        "net_plane": {
+          "pixels": 18387,
+          "mesh_hit": 17981,
+          "reference_valid": 18387,
+          "paired": 17981,
+          "signed_p50_m": 3.7719484934512377,
+          "abs_p50_m": 3.7719484934512377,
+          "abs_p95_m": 9.32432378528764,
+          "near_sheet": 0,
+          "behind_sheet": 17981,
+          "analytic_floor": 17981,
+          "background_geometry": 0,
+          "foreground_geometry": 0,
+          "miss": 406,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 287151,
+          "shared_only": 59504,
+          "diagnostic_only": 1,
+          "both_miss": 170245,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 287151,
+            "coverage": 0.5555241719400814,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 4.267344024810882e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 287151,
+            "coverage": 0.5555241719400814,
+            "signed_p50_m": -2.6911381974492396e-07,
+            "signed_p95_m": 5.249770890405657e-07,
+            "abs_p50_m": 3.361954166248731e-07,
+            "abs_p95_m": 1.8329866063974873e-06
+          }
+        }
+      },
+      {
+        "id": "223fe22e9c28fac0de5b237bce8e23436f06dea8e756c2753e647b6b5f1642e9",
+        "effect": "rain",
+        "floor": {
+          "pixels": 181657,
+          "hits": 181657,
+          "coverage": 1.0,
+          "signed_p50_m": -1.5391428399368384e-07,
+          "signed_p95_m": 5.185412148806811e-07,
+          "abs_p50_m": 2.753807069885397e-07,
+          "abs_p95_m": 1.3403588248055119e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 2493,
+          "mesh_hit": 2120,
+          "reference_valid": 2493,
+          "paired": 2120,
+          "signed_p50_m": -1.1259479522705078,
+          "abs_p50_m": 2.9284558296203613,
+          "abs_p95_m": 8.391792297363281,
+          "analytic_floor": 2081,
+          "above_floor_tsdf": 39
+        },
+        "fence_nht_candidate": {
+          "pixels": 16420,
+          "mesh_hit": 9150,
+          "reference_valid": 16420,
+          "paired": 9150,
+          "signed_p50_m": 1.3337101936340332,
+          "abs_p50_m": 1.8402249813079834,
+          "abs_p95_m": 8.943207740783691,
+          "analytic_floor": 8403,
+          "above_floor_tsdf": 747
+        },
+        "net_plane": {
+          "pixels": 17134,
+          "mesh_hit": 16944,
+          "reference_valid": 17134,
+          "paired": 16944,
+          "signed_p50_m": 2.51547903810613,
+          "abs_p50_m": 2.51547903810613,
+          "abs_p95_m": 7.692007450223503,
+          "near_sheet": 0,
+          "behind_sheet": 16944,
+          "analytic_floor": 16931,
+          "background_geometry": 13,
+          "foreground_geometry": 0,
+          "miss": 190,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 294577,
+          "shared_only": 52106,
+          "diagnostic_only": 0,
+          "both_miss": 170218,
+          "closer": 1,
+          "farther": 0,
+          "camera_z": {
+            "hits": 294577,
+            "coverage": 0.569890559314066,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 294577,
+            "coverage": 0.569890559314066,
+            "signed_p50_m": -2.334143088553183e-07,
+            "signed_p95_m": 8.915561710440371e-07,
+            "abs_p50_m": 3.524665870663927e-07,
+            "abs_p95_m": 2.0792524176627485e-06
+          }
+        }
+      },
+      {
+        "id": "73b20489db96e6daf4d4beed9985e57060ae8da4fc1b3cd9a3cec8df7dd5879f",
+        "effect": "rain",
+        "floor": {
+          "pixels": 120696,
+          "hits": 120696,
+          "coverage": 1.0,
+          "signed_p50_m": 8.62176571706185e-09,
+          "signed_p95_m": 7.58022547156562e-07,
+          "abs_p50_m": 3.3151675159687676e-07,
+          "abs_p95_m": 1.3165932120094376e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1077,
+          "mesh_hit": 699,
+          "reference_valid": 1077,
+          "paired": 699,
+          "signed_p50_m": 5.897950649261475,
+          "abs_p50_m": 5.897950649261475,
+          "abs_p95_m": 14.803956985473633,
+          "analytic_floor": 699,
+          "above_floor_tsdf": 0
+        },
+        "fence_nht_candidate": {
+          "pixels": 21536,
+          "mesh_hit": 14204,
+          "reference_valid": 21536,
+          "paired": 14204,
+          "signed_p50_m": 0.1333041489124298,
+          "abs_p50_m": 0.3861413896083832,
+          "abs_p95_m": 13.266551971435547,
+          "analytic_floor": 13582,
+          "above_floor_tsdf": 622
+        },
+        "net_plane": {
+          "pixels": 9075,
+          "mesh_hit": 7284,
+          "reference_valid": 9075,
+          "paired": 7284,
+          "signed_p50_m": 5.609077339025277,
+          "abs_p50_m": 5.609077339025277,
+          "abs_p95_m": 15.456211812740197,
+          "near_sheet": 0,
+          "behind_sheet": 7284,
+          "analytic_floor": 7132,
+          "background_geometry": 152,
+          "foreground_geometry": 0,
+          "miss": 1791,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 260416,
+          "shared_only": 94939,
+          "diagnostic_only": 0,
+          "both_miss": 161546,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 260416,
+            "coverage": 0.5038024689447302,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 260416,
+            "coverage": 0.5038024689447302,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 1.0317365256033854e-06,
+            "abs_p50_m": 3.467587150968929e-07,
+            "abs_p95_m": 1.9598006077883705e-06
+          }
+        }
+      },
+      {
+        "id": "8378f2ee75d09b1b5cf32188de8a3e64f6f1845e90109b1f83746c3eca0134f3",
+        "effect": "fog",
+        "floor": {
+          "pixels": 171254,
+          "hits": 171254,
+          "coverage": 1.0,
+          "signed_p50_m": 9.47410039715142e-09,
+          "signed_p95_m": 6.647208681684183e-07,
+          "abs_p50_m": 2.7300160257113326e-07,
+          "abs_p95_m": 1.1591810039248711e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1395,
+          "mesh_hit": 832,
+          "reference_valid": 1395,
+          "paired": 832,
+          "signed_p50_m": 5.105913162231445,
+          "abs_p50_m": 5.105913162231445,
+          "abs_p95_m": 15.7371187210083,
+          "analytic_floor": 814,
+          "above_floor_tsdf": 18
+        },
+        "fence_nht_candidate": {
+          "pixels": 17414,
+          "mesh_hit": 10448,
+          "reference_valid": 17414,
+          "paired": 10448,
+          "signed_p50_m": 0.40764614939689636,
+          "abs_p50_m": 0.6602602005004883,
+          "abs_p95_m": 14.02322769165039,
+          "analytic_floor": 9594,
+          "above_floor_tsdf": 854
+        },
+        "net_plane": {
+          "pixels": 7678,
+          "mesh_hit": 6495,
+          "reference_valid": 7678,
+          "paired": 6495,
+          "signed_p50_m": 6.007468998323011,
+          "abs_p50_m": 6.007468998323011,
+          "abs_p95_m": 16.36047034749285,
+          "near_sheet": 0,
+          "behind_sheet": 6495,
+          "analytic_floor": 6315,
+          "background_geometry": 180,
+          "foreground_geometry": 0,
+          "miss": 1183,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 261579,
+          "shared_only": 98465,
+          "diagnostic_only": 0,
+          "both_miss": 156857,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 261579,
+            "coverage": 0.5060524162267049,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 261579,
+            "coverage": 0.5060524162267049,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 9.895207789034106e-07,
+            "abs_p50_m": 3.4915515484913066e-07,
+            "abs_p95_m": 1.9319348746050506e-06
+          }
+        }
+      },
+      {
+        "id": "e4c816e748d11f5c0917834087d2124f719d1dad47040f92b53fc502f1151ea2",
+        "effect": "fog",
+        "floor": {
+          "pixels": 122939,
+          "hits": 122939,
+          "coverage": 1.0,
+          "signed_p50_m": -2.4255667580881543e-07,
+          "signed_p95_m": 2.9589239027173333e-07,
+          "abs_p50_m": 2.8843604974204286e-07,
+          "abs_p95_m": 1.4440598115525601e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1188,
+          "mesh_hit": 781,
+          "reference_valid": 1188,
+          "paired": 781,
+          "signed_p50_m": 3.4985511302948,
+          "abs_p50_m": 3.4985511302948,
+          "abs_p95_m": 10.687201499938965,
+          "analytic_floor": 781,
+          "above_floor_tsdf": 0
+        },
+        "fence_nht_candidate": {
+          "pixels": 15433,
+          "mesh_hit": 7083,
+          "reference_valid": 15433,
+          "paired": 7083,
+          "signed_p50_m": 2.3853044509887695,
+          "abs_p50_m": 2.5301594734191895,
+          "abs_p95_m": 10.848586082458496,
+          "analytic_floor": 6540,
+          "above_floor_tsdf": 543
+        },
+        "net_plane": {
+          "pixels": 10438,
+          "mesh_hit": 9986,
+          "reference_valid": 10438,
+          "paired": 9986,
+          "signed_p50_m": 5.113954013678916,
+          "abs_p50_m": 5.113954013678916,
+          "abs_p95_m": 13.343964818609319,
+          "near_sheet": 0,
+          "behind_sheet": 9986,
+          "analytic_floor": 9986,
+          "background_geometry": 0,
+          "foreground_geometry": 0,
+          "miss": 452,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 265655,
+          "shared_only": 167895,
+          "diagnostic_only": 0,
+          "both_miss": 83351,
+          "closer": 85,
+          "farther": 0,
+          "camera_z": {
+            "hits": 265655,
+            "coverage": 0.5139378720489998,
+            "signed_p50_m": -2.133672012405441e-07,
+            "signed_p95_m": 4.267344024810882e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 265655,
+            "coverage": 0.5139378720489998,
+            "signed_p50_m": -2.638091526661759e-07,
+            "signed_p95_m": 5.702202210109314e-07,
+            "abs_p50_m": 3.444786869209906e-07,
+            "abs_p95_m": 1.9165438281519225e-06
+          }
+        }
+      },
+      {
+        "id": "2a1a17cb09be22cf454c4b3e5f8310eea8334fc78f3052984dde0c02de9c73a9",
+        "effect": "fog",
+        "floor": {
+          "pixels": 104614,
+          "hits": 104614,
+          "coverage": 1.0,
+          "signed_p50_m": 1.3916195494609475e-08,
+          "signed_p95_m": 7.99926683139733e-07,
+          "abs_p50_m": 3.3347570731446785e-07,
+          "abs_p95_m": 1.4703756919948268e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1110,
+          "mesh_hit": 723,
+          "reference_valid": 1110,
+          "paired": 723,
+          "signed_p50_m": 4.757577419281006,
+          "abs_p50_m": 4.757577419281006,
+          "abs_p95_m": 12.792815208435059,
+          "analytic_floor": 723,
+          "above_floor_tsdf": 0
+        },
+        "fence_nht_candidate": {
+          "pixels": 20409,
+          "mesh_hit": 13047,
+          "reference_valid": 20409,
+          "paired": 13047,
+          "signed_p50_m": 0.09517542272806168,
+          "abs_p50_m": 0.260794460773468,
+          "abs_p95_m": 11.781183242797852,
+          "analytic_floor": 13002,
+          "above_floor_tsdf": 45
+        },
+        "net_plane": {
+          "pixels": 8858,
+          "mesh_hit": 8139,
+          "reference_valid": 8858,
+          "paired": 8139,
+          "signed_p50_m": 5.624094412810591,
+          "abs_p50_m": 5.624094412810591,
+          "abs_p95_m": 14.810313957202844,
+          "near_sheet": 0,
+          "behind_sheet": 8139,
+          "analytic_floor": 8139,
+          "background_geometry": 0,
+          "foreground_geometry": 0,
+          "miss": 719,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 262555,
+          "shared_only": 101841,
+          "diagnostic_only": 0,
+          "both_miss": 152505,
+          "closer": 1,
+          "farther": 0,
+          "camera_z": {
+            "hits": 262555,
+            "coverage": 0.507940592105645,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 262555,
+            "coverage": 0.507940592105645,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 1.0580694864422665e-06,
+            "abs_p50_m": 3.3863232597997093e-07,
+            "abs_p95_m": 1.940817340121199e-06
+          }
+        }
+      },
+      {
+        "id": "bd53532c61572ed07d320cd5f72b35468a85cb0e815cc9a4f04648cf1e75c052",
+        "effect": "rain",
+        "floor": {
+          "pixels": 156681,
+          "hits": 156681,
+          "coverage": 1.0,
+          "signed_p50_m": -1.2106099580001802e-07,
+          "signed_p95_m": 6.850318800347806e-07,
+          "abs_p50_m": 2.90329610175395e-07,
+          "abs_p95_m": 1.346162742970565e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1491,
+          "mesh_hit": 1015,
+          "reference_valid": 1491,
+          "paired": 1015,
+          "signed_p50_m": 3.855401039123535,
+          "abs_p50_m": 3.855401039123535,
+          "abs_p95_m": 12.471443176269531,
+          "analytic_floor": 1011,
+          "above_floor_tsdf": 4
+        },
+        "fence_nht_candidate": {
+          "pixels": 15525,
+          "mesh_hit": 8002,
+          "reference_valid": 15525,
+          "paired": 8002,
+          "signed_p50_m": 0.5162760615348816,
+          "abs_p50_m": 1.3490265607833862,
+          "abs_p95_m": 15.58188533782959,
+          "analytic_floor": 7039,
+          "above_floor_tsdf": 963
+        },
+        "net_plane": {
+          "pixels": 7876,
+          "mesh_hit": 7330,
+          "reference_valid": 7876,
+          "paired": 7330,
+          "signed_p50_m": 5.160042758282089,
+          "abs_p50_m": 5.160042758282089,
+          "abs_p95_m": 13.281413267086775,
+          "near_sheet": 0,
+          "behind_sheet": 7330,
+          "analytic_floor": 7257,
+          "background_geometry": 73,
+          "foreground_geometry": 0,
+          "miss": 546,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 266926,
+          "shared_only": 87347,
+          "diagnostic_only": 0,
+          "both_miss": 162628,
+          "closer": 6,
+          "farther": 0,
+          "camera_z": {
+            "hits": 266926,
+            "coverage": 0.5163967568257751,
+            "signed_p50_m": -1.0668360062027205e-07,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 266926,
+            "coverage": 0.5163967568257751,
+            "signed_p50_m": -1.3579973724206612e-07,
+            "signed_p95_m": 1.1064801231358322e-06,
+            "abs_p50_m": 3.862899921806241e-07,
+            "abs_p95_m": 2.131774757515592e-06
+          }
+        }
+      },
+      {
+        "id": "dcfad8082b76f316d50584403f2f181b1afb359e2ce39a54a5a3328f63e609b7",
+        "effect": "fog",
+        "floor": {
+          "pixels": 245262,
+          "hits": 245262,
+          "coverage": 1.0,
+          "signed_p50_m": -1.429402954497121e-07,
+          "signed_p95_m": 4.4127826741913044e-07,
+          "abs_p50_m": 2.377599737477702e-07,
+          "abs_p95_m": 1.222692591281868e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 860,
+          "mesh_hit": 562,
+          "reference_valid": 860,
+          "paired": 562,
+          "signed_p50_m": 5.233797550201416,
+          "abs_p50_m": 5.233797550201416,
+          "abs_p95_m": 14.250150680541992,
+          "analytic_floor": 502,
+          "above_floor_tsdf": 60
+        },
+        "fence_nht_candidate": {
+          "pixels": 10571,
+          "mesh_hit": 4148,
+          "reference_valid": 10571,
+          "paired": 4148,
+          "signed_p50_m": 3.524746894836426,
+          "abs_p50_m": 3.6569035053253174,
+          "abs_p95_m": 8.429604530334473,
+          "analytic_floor": 3550,
+          "above_floor_tsdf": 598
+        },
+        "net_plane": {
+          "pixels": 39243,
+          "mesh_hit": 39219,
+          "reference_valid": 39243,
+          "paired": 39219,
+          "signed_p50_m": 1.0519903504163435,
+          "abs_p50_m": 1.0519903504163435,
+          "abs_p95_m": 3.5647373401721767,
+          "near_sheet": 299,
+          "behind_sheet": 38920,
+          "analytic_floor": 39219,
+          "background_geometry": 0,
+          "foreground_geometry": 0,
+          "miss": 24,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 303945,
+          "shared_only": 55572,
+          "diagnostic_only": 0,
+          "both_miss": 157384,
+          "closer": 2,
+          "farther": 0,
+          "camera_z": {
+            "hits": 303945,
+            "coverage": 0.5880139523815973,
+            "signed_p50_m": -1.0668360062027205e-07,
+            "signed_p95_m": 6.401015752999228e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 303945,
+            "coverage": 0.5880139523815973,
+            "signed_p50_m": -1.8823769146509474e-07,
+            "signed_p95_m": 7.810243718049416e-07,
+            "abs_p50_m": 3.2568848605579847e-07,
+            "abs_p95_m": 1.9598411622224354e-06
+          }
+        }
+      },
+      {
+        "id": "dcef0c8240bc7a0e57cd5d5828be288df060808b85e9828950d29bafeae08b3a",
+        "effect": "rain",
+        "floor": {
+          "pixels": 181592,
+          "hits": 181592,
+          "coverage": 1.0,
+          "signed_p50_m": -6.2159823573795e-08,
+          "signed_p95_m": 5.907244053480821e-07,
+          "abs_p50_m": 2.3976974890175717e-07,
+          "abs_p95_m": 1.122342961779983e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1406,
+          "mesh_hit": 914,
+          "reference_valid": 1406,
+          "paired": 914,
+          "signed_p50_m": 4.380850791931152,
+          "abs_p50_m": 4.380850791931152,
+          "abs_p95_m": 13.638019561767578,
+          "analytic_floor": 902,
+          "above_floor_tsdf": 12
+        },
+        "fence_nht_candidate": {
+          "pixels": 11950,
+          "mesh_hit": 5876,
+          "reference_valid": 11950,
+          "paired": 5876,
+          "signed_p50_m": 2.351627826690674,
+          "abs_p50_m": 2.370723247528076,
+          "abs_p95_m": 13.610081672668457,
+          "analytic_floor": 5025,
+          "above_floor_tsdf": 851
+        },
+        "net_plane": {
+          "pixels": 7393,
+          "mesh_hit": 6480,
+          "reference_valid": 7393,
+          "paired": 6480,
+          "signed_p50_m": 5.786631366074303,
+          "abs_p50_m": 5.786631366074303,
+          "abs_p95_m": 15.161546727985009,
+          "near_sheet": 0,
+          "behind_sheet": 6480,
+          "analytic_floor": 6338,
+          "background_geometry": 142,
+          "foreground_geometry": 0,
+          "miss": 913,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 260400,
+          "shared_only": 99016,
+          "diagnostic_only": 0,
+          "both_miss": 157485,
+          "closer": 3,
+          "farther": 0,
+          "camera_z": {
+            "hits": 260400,
+            "coverage": 0.5037715152417968,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 260400,
+            "coverage": 0.5037715152417968,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 9.463024374248016e-07,
+            "abs_p50_m": 3.385810401410091e-07,
+            "abs_p95_m": 1.8788519533909758e-06
+          }
+        }
+      },
+      {
+        "id": "a3426b566c65e78e8e0632853f701348f015c9ba55531e7b1b847523dfc90bc4",
+        "effect": "fog",
+        "floor": {
+          "pixels": 243117,
+          "hits": 243117,
+          "coverage": 1.0,
+          "signed_p50_m": -1.5660258174549242e-07,
+          "signed_p95_m": 4.345265270821701e-07,
+          "abs_p50_m": 2.386202712828279e-07,
+          "abs_p95_m": 1.1740753278136102e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 818,
+          "mesh_hit": 477,
+          "reference_valid": 818,
+          "paired": 477,
+          "signed_p50_m": 4.965218544006348,
+          "abs_p50_m": 4.965218544006348,
+          "abs_p95_m": 13.086627960205078,
+          "analytic_floor": 474,
+          "above_floor_tsdf": 3
+        },
+        "fence_nht_candidate": {
+          "pixels": 12659,
+          "mesh_hit": 5427,
+          "reference_valid": 12659,
+          "paired": 5427,
+          "signed_p50_m": 2.525282621383667,
+          "abs_p50_m": 2.5488178730010986,
+          "abs_p95_m": 8.198827743530273,
+          "analytic_floor": 4966,
+          "above_floor_tsdf": 461
+        },
+        "net_plane": {
+          "pixels": 58579,
+          "mesh_hit": 58551,
+          "reference_valid": 58579,
+          "paired": 58551,
+          "signed_p50_m": 0.8373729433785261,
+          "abs_p50_m": 0.8373729433785261,
+          "abs_p95_m": 2.5095462672947173,
+          "near_sheet": 2323,
+          "behind_sheet": 56228,
+          "analytic_floor": 58551,
+          "background_geometry": 0,
+          "foreground_geometry": 0,
+          "miss": 28,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 323291,
+          "shared_only": 68506,
+          "diagnostic_only": 0,
+          "both_miss": 125104,
+          "closer": 5,
+          "farther": 0,
+          "camera_z": {
+            "hits": 323291,
+            "coverage": 0.6254408484409975,
+            "signed_p50_m": -1.0668360062027205e-07,
+            "signed_p95_m": 6.401015752999228e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 323291,
+            "coverage": 0.6254408484409975,
+            "signed_p50_m": -1.9719630155029747e-07,
+            "signed_p95_m": 7.735736528694419e-07,
+            "abs_p50_m": 3.1768704928964553e-07,
+            "abs_p95_m": 1.914922976730898e-06
+          }
+        }
+      },
+      {
+        "id": "32dc990da03e5a6bbcbb74f09b8eebed8a92b3de887165aa70570f4dd8d515c6",
+        "effect": "rain",
+        "floor": {
+          "pixels": 75023,
+          "hits": 75023,
+          "coverage": 1.0,
+          "signed_p50_m": -2.921291341242906e-08,
+          "signed_p95_m": 9.240969027593285e-07,
+          "abs_p50_m": 3.9400630119318894e-07,
+          "abs_p95_m": 1.6876034247333635e-06,
+          "off_plane_hits": 0
+        },
+        "post_nht_candidate": {
+          "pixels": 1122,
+          "mesh_hit": 729,
+          "reference_valid": 1122,
+          "paired": 729,
+          "signed_p50_m": 4.021572113037109,
+          "abs_p50_m": 4.021572113037109,
+          "abs_p95_m": 11.535794258117676,
+          "analytic_floor": 729,
+          "above_floor_tsdf": 0
+        },
+        "fence_nht_candidate": {
+          "pixels": 14978,
+          "mesh_hit": 7419,
+          "reference_valid": 14978,
+          "paired": 7419,
+          "signed_p50_m": 1.4982695579528809,
+          "abs_p50_m": 1.6510597467422485,
+          "abs_p95_m": 10.264416694641113,
+          "analytic_floor": 7382,
+          "above_floor_tsdf": 37
+        },
+        "net_plane": {
+          "pixels": 9238,
+          "mesh_hit": 8879,
+          "reference_valid": 9238,
+          "paired": 8879,
+          "signed_p50_m": 5.390734291691658,
+          "abs_p50_m": 5.390734291691658,
+          "abs_p95_m": 14.159937187110621,
+          "near_sheet": 0,
+          "behind_sheet": 8879,
+          "analytic_floor": 8876,
+          "background_geometry": 3,
+          "foreground_geometry": 0,
+          "miss": 359,
+          "retained_geometry_in_net_band": 0
+        },
+        "depth_change": {
+          "pixels": 516901,
+          "paired": 261177,
+          "shared_only": 98177,
+          "diagnostic_only": 0,
+          "both_miss": 157547,
+          "closer": 0,
+          "farther": 0,
+          "camera_z": {
+            "hits": 261177,
+            "coverage": 0.5052747044405022,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 8.534688049621764e-07,
+            "abs_p50_m": 2.133672012405441e-07,
+            "abs_p95_m": 1.7069376099243527e-06
+          },
+          "ray_range": {
+            "hits": 261177,
+            "coverage": 0.5052747044405022,
+            "signed_p50_m": 0.0,
+            "signed_p95_m": 1.1128701652883885e-06,
+            "abs_p50_m": 3.5978443055349626e-07,
+            "abs_p95_m": 1.9857564613474784e-06
+          }
+        }
+      }
+    ]
+  }
+}

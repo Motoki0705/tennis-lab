@@ -17,7 +17,7 @@ B00のA0画像にWeatherEditの雨・霧の粒子を重ねる。W1の対象は�
 
 `court-000` の原点を基準に、両コートの角と凍結したtrain・calibration・stressのカメラ中心を使って天候箱を一度決める。水平の余裕は3 m、上限は8 mと最高カメラ+6 mの大きい方。CPUで確認したB00の最小は `(-23.408, -18.711, 0.000) m`、最大は `(10.140, 18.721, 9.500) m`。公開デモのextent `7` と水平の最大辺から、粒子のスケールと速度用の1元単位を `5.347402 m` とした。alignmentの `NHT units/m=0.06983810646574976` を用い、NHTのカメラと画像に対応する959×539のネイティブ画素で描く。
 
-`adapter.py` はカメラの正のZと同じ単位の遮蔽proxyを使う。Gaussian中心より同じか手前にあるproxyが粒子を遮る近似で、Gaussianを奥行き方向に積分する処理は含まれない。smoke用proxyは既存alignmentから導く両コート床面と3 mの余裕を持つ矩形。床を横切らない光線は`+inf`として扱う。32視点の正式QA・本番の入力は検証済みの固定形状のカメラZを必要とする。各viewのproxy `.npy` は`(539,959)`の正のZまたは`+inf`で、manifest `court_weather_sun_proxy_v1` の `kind=verified_static_geometry`、`depth_space=nht_camera_z`、`view_manifest_sha256`、および `views[base_sample_id]` の相対パスとSHA-256を照合する。 [NHTのdepthと表示RGBの仕様](../../../src/synthetic_data_generation/rendering/nht/README.md)
+`adapter.py` は検証済みのW1・W2共通proxyから、各画素で粒子を描けるカメラZの上限を読む。Gaussian中心がproxyの手前にあるとき、その粒子を描画する。先行smokeと段階校正は両コートの診断用床面で実施した。 [共有proxyの定義と検証](#w1w2共有の遮蔽proxy) · [NHTのdepthと表示RGBの仕様](../../../src/synthetic_data_generation/rendering/nht/README.md)
 
 NHTのA0 JPEGを表示sRGBと仮定し、sRGB逆伝達関数で線形作業空間へ移す。そこで `P_w + T_w · I_A0` を合成し、sRGBへ1回変換してJPEG化する。WeatherEditのSH0の灰色も同じ逆伝達関数で線形値へ変換する。これは表示画像上の作業仮定であり、撮影時の放射輝度の校正値を表さない。
 
@@ -96,7 +96,7 @@ GPU作業は共有training queueの`all`を使う。`smoke.py` に `--inputs` �
 
 測定した候補の視点別中央値を雨・霧各512枚へ外挿すると、描画とJPEG化の壁時間は151–296秒（0.042–0.082 GPU時間）、CUDAは7.7–20.8秒、JPEGは約84–94 MiB。診断16視点で描画・JPEG化の計測に入らなかった残り16.70秒を2レンダープロセスで割り、64–128視点で8–16 shardを処理する場合の起動等の仮枠に加えると約3.6–7.2分。残差にはQA集計と床proxyの準備も含むため、正式な形状proxyの準備時間は別途計測する。JPEG容量は今回の濃い霧で平坦化した画像からの試算で、薄い霧で校正した後に更新する。生の粒子層は約7.89 MiB/枚、128視点shardの一時領域は約0.99 GiB。
 
-正式な32視点QAには、検証済みのB00静的形状によるカメラZの共有proxyと、W2の結果を使った距離bin・コート面ROIの強度合わせが必要。今回の16視点は両コート床面の診断proxyを使用した。弱／中のレシピは `pending` のまま。薄い霧の候補選択と正式QAの開始条件は、共有proxyとW2の測定を受け取って統合担当が判断する。
+先行smokeの16視点は両コート床面の診断proxyを使用した。正式な32視点の天候画像QAには、共有proxy上でW2の結果を使った距離bin・コート面ROIの強度合わせが必要。
 
 ### 段階校正
 
@@ -146,7 +146,7 @@ GPU総使用量は各viewで観測した最大、RSSは同じvendorプロセス�
 
 共有queueの `all` 枠で実行し、`systemd-run --user --scope -p MemoryMax=8G` でホストメモリを制限した。GPU総使用量の観測最大は1,423 MiB、実行前は14 MiB。コマンド本体61.67秒、queueの `running` から `done` までは67.55秒。先行smokeの110.21秒と合わせて177.76秒（0.0494 GPU時間）を消費し、W1の暫定配分30分の残りは27分02.24秒。ジョブ全体の実測RSSは未取得。
 
-段別の視点中央値から雨・霧各512枚へ外挿すると、1,024枚の描画＋JPEG化は115〜147秒、CUDAイベントは0.79〜6.63秒、JPEGは86〜149 MiB。先行smokeから得た起動等の仮枠8.35秒を8〜16 shard分加えた目安は3.0〜4.7分（0.050〜0.078 GPU時間）。W2 meshから共有proxyを作る処理と、正式QAの費用は未計測。
+段別の視点中央値から雨・霧各512枚へ外挿すると、1,024枚の描画＋JPEG化は115〜147秒、CUDAイベントは0.79〜6.63秒、JPEGは86〜149 MiB。先行smokeから得た起動等の仮枠8.35秒を8〜16 shard分加えた目安は3.0〜4.7分（0.050〜0.078 GPU時間）。正式QAと共有proxyでの生成GPU費用は未計測。
 
 #### 実行証拠
 
@@ -171,21 +171,78 @@ export PYTHONPATH=.
   --calibration "$LADDER/b00/calibration.json" --output "$LADDER_REPORT"
 ```
 
-### 固定meshからの遮蔽proxy
+### W1・W2共有の遮蔽proxy
 
-`proxy.py` はW2のNHT world座標の三角形PLYとSHA-256を受け取る。視点ごとにEmbreeのCPUレイを小分けに投げ、最初の面のcamera Zを `(539,959)` float32で保存する。レイのcamera Z成分を1にそろえるため、斜めのレイも距離のまま保存しない。ピクセル端を原点とする座標では画素中心が0.5 pxにあり、Kも同じだけ移したものと等価。凍結したOpenCV Kでは座標の整数が画素中心に当たる。保存する正のZはNHT単位で、near/farも凍結したrenderと同じ。 [Embree Python binding](https://pypi.org/project/embreex/4.4.0.post1/) · [PLYの固定長リストとmmap](https://github.com/dranjan/python-plyfile/blob/master/doc/usage.md)
+`proxy.py` はW2の共通箱TSDFのSHA-256を検証してからPLYを開く。W2の記録HEADは `9124f957d6bddfc4dd72018443348ad05f4489f5`、元meshのSHA-256は `3f85120cf6d6486d1670ad9f2b55483f543869f599d6737680ebf1c342240b64`。NHT単位/mは `0.06983810646574976`、TSDFの1 voxelは0.005 NHT単位（約0.07159 m）。 [W2の床の測定](https://github.com/Motoki0705/tennis-lab/blob/9124f957d6bddfc4dd72018443348ad05f4489f5/knowledge/runs/run-court-weather-sun-letitsnow/floor-depth-evidence.json) · [W2の支柱・フェンス・ネットの測定](https://github.com/Motoki0705/tennis-lab/blob/9124f957d6bddfc4dd72018443348ad05f4489f5/knowledge/runs/run-court-weather-sun-letitsnow/mesh-qa-evidence.json)
 
-全てのミスは `+inf` を保存する。別のuint8配列にhit、確認済みsky、unknownを保存し、各件数とhit率、meshと出力各ファイルのSHA-256を `court_weather_sun_proxy_v1` のmanifestに記録する。skyは同じ視点でレビュー済みのマスクを渡した画素に限定する。その他のミスはunknownとして残す。合成meshの穴を通るレイを検証済み。B00のネットが網目を表現できているかは、W2のmeshの受領後に同じカメラで確認する。
+- **床**はalignmentの `court-000 z=0` を、共通天候箱のXY全域 `[-23.408125, 10.140393] × [-18.710775, 18.721036] m` に2面で張る。TSDFの高さはcourt-000のダブルス面内でネット中心線から2 voxel以上離れた頂点を調べた。0.0358 m幅のbinは最頻区間 [0.0358, 0.0716) mで28,788頂点、[0.4296, 0.4654) mで1頂点、直後の [0.4654, 0.5012) mで初めて0頂点。下端の **0.4653619871 m** 以下の頂点を含む面412,480枚を除いた。
+- **ネット**の除去帯は各コートの局所座標で中心線 `y=0`、半幅 `|y|≤0.143188 m`（2 voxel）、高さ `0≤z≤1.213188 m`（ポスト高1.07 m＋2 voxel）。左右は `|x|≤6.327406 m`（ダブルス半幅5.485 m＋ポストの外側オフセット0.914 m−支柱側1 voxel）。帯に重なる面のAABBを除外する。床の除去後に残った範囲内の面は両コートとも0枚だった。**雨粒と霧はネットを素通りする。**
+- **成果物**は構造物721,326面＋解析床2面、432,197頂点。PLYのNHT world座標の範囲は `[-1.302627, -1.578452, -0.296971]〜[1.570524, 1.067911, 0.577500]`。メッシュ、変換とマスクを固定した32視点の深度manifest、計測値とハッシュを記録した。 [入力・変換・32視点の機械可読証拠](shared-proxy-evidence.json)
+
+weather worktreeの `outputs/court_detection/campaign/weather-sun-ablation-v1/weather-shared-proxy-v1/` を共有する。
+
+| ファイル | SHA-256 |
+| --- | --- |
+| `weather-proxy.ply` | `6bf532ad3c0050845be4896fe743c69b64e11cd336464ac333ab064de49aa448` |
+| `proxy-manifest.json` | `f7a3cc06128768fbb5dadf5e50b0f7eaae279c79c9a7f59b871a97ef3c3935b8` |
+| `proxy-qa-final.json` | `df06580ffcfe5ad8378f620cc918d4cf8573beefbb2d12d9785f3dfd3323e81c` |
+
+W1は設定の `proxy_manifest` に上記manifestを指定し、PLYと視点ごとの深度・分類をSHAで照合する。W2はレンダー設定の `proxy_mesh` に**同じ** `weather-proxy.ply` の絶対パスとSHA-256を指定する。W2の既存MPM軌跡は元TSDFのAABBと一致する入力を使用する。32視点では同一PLYをW2のOpen3D CPUレイキャストでも読み、hit/missが全画素で一致した。両方が命中した11,675,791画素のcamera Z差はp95 0.00043 mm、最大0.396 mm。0.1 mmを超えた画素は1件。
+
+各viewは整数画素中心の凍結OpenCV Kで、小分けのCPU raycastを行う。上限は最初の命中の正のcamera Zとし、`(539,959)` のfloat32で保存する。命中しない光線には `+inf` を保存し、奥行きによる天候粒子の遮蔽を掛けない。分類の `sky` はレビュー済みマスク上の非命中に限り、その他の非命中は `unknown` とする。どちらもZは `+inf`。今回の32視点は hit 11,675,791画素、unknown 4,865,041画素。ID欠落、NaN、分類と深度の矛盾はエラーとなる。 [Embree Python binding](https://pypi.org/project/embreex/4.4.0.post1/)
+
+#### 32視点のCPU検証
+
+W2の床・ネット・支柱・フェンスと同じ視点とマスクを使用した。支柱・フェンスの候補ROIは分析用で、同じ画素に床が見える場合がある。
+
+| ROI | W2元TSDFの命中 / 画素数 | 共通proxyの命中 / 画素数 | 共通proxyの命中の内訳 |
+| --- | ---: | ---: | --- |
+| 床 | 3,856,669 / 5,888,224（65.50%） | 5,888,224 / 5,888,224（100%） | 全て解析床。平面との絶対誤差p95 0.00118 mm、最大0.01069 mm |
+| 支柱候補 | 24,119 / 43,972（54.85%） | 30,544 / 43,972（69.46%） | 解析床30,128、TSDF構造物416 |
+| フェンス候補 | 152,179 / 507,840（29.97%） | 279,983 / 507,840（55.13%） | 解析床263,095、TSDF構造物16,888 |
+| ネット面 | 458,343 / 579,245（79.13%） | 561,034 / 579,245（96.86%） | 解析床559,781、背景構造物1,253 |
+
+床の欠測は0。ネットのROIは床・背景に当たるか、18,211画素で非命中だった。ネット帯に残った構造物への命中とネット面より手前の構造物への命中はどちらも0。
+
+霧割当16視点では、診断用床面から共有proxyへ切り替えると有限の遮蔽上限が4,571,580/8,270,416（55.28%）から6,031,749/8,270,416（72.93%）に増えた。新しく有限になった画素は1,460,169、両方が欠測した画素は2,238,667。両方が有限の画素で、光線距離差の絶対値p95は0.00193 mm。共有proxyでcamera Zが0.1 mmより手前になった125画素では、光線距離が中央値2.37 m、最大9.28 m短くなった。先行段階校正と同じ16視点（雨8、霧8）の差分も記録した。旧proxyだけが命中した1画素は、court-000のxが共通箱の下端より約1.36 mm外にあった。 [視点別の深度・遮蔽上限の差](shared-proxy-evidence.json)
+
+PLYと32視点の変換はCPUで13.12秒、ピークRSS 0.97 GiB。W2のCPU raycastが11.17秒、0.42 GiB、集計が17.44秒、1.36 GiB。GPU消費の累計は先行smoke・段階校正の0.0494 GPU時間。弱・中の確定と正式な天候画像QAはW2のSDS方針の決定後に進める。
+
+#### CPUで再現
 
 ```bash
 deps="$vendor_root/proxy-deps"
 uv pip install --python .venv/bin/python --target "$deps" --no-deps --only-binary :all: \
   'embreex==4.4.0.post1' 'plyfile==1.1.5'
+w2_root=../parent-2710-issue-2710-w2
+w2_run="$w2_root/knowledge/runs/run-court-weather-sun-letitsnow"
+w2_campaign="$w2_root/outputs/court_detection/campaign/weather-sun-ablation-v1"
+w2_smoke="$w2_campaign/w2-smoke-results"
+w2_python="$w2_campaign/vendor/2dgs/venv/bin/python"
+INPUTS="../parent-2710-issue-2710-primary/$campaign/inputs"
+B00_SCENE=data/synthetic_data_generation/scenes/B00
+bundle="$campaign/weather-shared-proxy-v1-repro"
+export CUDA_VISIBLE_DEVICES='' PYTHONDONTWRITEBYTECODE=1
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
 export PYTHONPATH="$shared:$deps:."
-tl parent-local-jobs start --name i2710-w1-proxy --cpu-slots 2 --memory-mib 8192 \
-  -- systemd-run --user --scope --quiet -p MemoryMax=8G \
+systemd-run --user --scope --quiet -p MemoryMax=8G -p MemorySwapMax=0 -- \
   .venv/bin/python -B "$w1/proxy.py" --inputs "$INPUTS" --scene-root "$B00_SCENE" \
-  --mesh "$W2_MESH" --mesh-sha256 "$W2_MESH_SHA" --role calibration --output "$PROXY_DIR"
+  --mesh "$w2_smoke/b00-tsdf-common/fuse_post.ply" \
+  --mesh-sha256 3f85120cf6d6486d1670ad9f2b55483f543869f599d6737680ebf1c342240b64 \
+  --role calibration --output "$bundle"
+jq '{views: [.samples.calibration[] | {id:.base_sample_id,K:.camera.intrinsics,
+    width:.camera.width,height:.camera.height,camera_to_nht_scene,near:0.01,far:1e10}]}' \
+  "$INPUTS/view-manifest.json" > "$bundle/w2-views.json"
+systemd-run --user --scope --quiet -p MemoryMax=8G -p MemorySwapMax=0 -- \
+  "$w2_python" -B "$w2_run/proxy_z.py" --mesh "$bundle/weather-proxy.ply" \
+  --views "$bundle/w2-views.json" --output "$bundle/w2-reference"
+export PYTHONPATH="$shared:$w2_run:."
+systemd-run --user --scope --quiet -p MemoryMax=8G -p MemorySwapMax=0 -- \
+  .venv/bin/python -B "$w1/proxy_qa.py" --inputs "$INPUTS" --scene-root "$B00_SCENE" \
+  --anchors "$campaign/qa-reference/qa-anchors.json" \
+  --references "$w2_smoke/b00-late-fixture/sds-inputs/qa-reference" \
+  --proxy-manifest "$bundle/proxy-manifest.json" --w2-depth "$bundle/w2-reference" \
+  --output "$bundle/proxy-qa-final.json"
 ```
 
 正式QA後の本番は親の判断を受け、共通 `shards.py` の64〜128視点単位で確定と再開を行う。`adapter.py --request` は `W1` の編集ID、K、pose、A0 hash、weather割当、NHT checkpoint、vendor buildとproxyのpinを照合する。`settings` に `inputs`、`scene_root`、`vendor_root`、`weatheredit_commit`、`weatheredit_build_sha256`、`proxy_manifest` のpin、`recipes[kind][strength]` を記録する。公開用のschemaは `court_weather_sun_weatheredit_settings_v1`、校正済みの `strength_status` は `frozen`。変化のないJPEGは失敗として扱い、共通runnerの同じIDで再試行する。

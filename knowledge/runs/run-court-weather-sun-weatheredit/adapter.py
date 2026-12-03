@@ -30,6 +30,9 @@ MAX_GPU_MIB = 13 * 1024
 APRON_M = 3.0
 SOURCE_SIDE = 7.0
 RECIPE_KEYS = {"count", "scale_factor", "opacity_factor"}
+PROXY_DEFINITION = "court_aligned_floor_tsdf_structures_no_net_v1"
+PROXY_MISS_POLICY = "positive_infinity_no_geometry_clip"
+UNKNOWN, HIT, SKY = 0, 1, 2
 
 
 def _transform_points(matrix: np.ndarray, points: np.ndarray) -> np.ndarray:
@@ -102,7 +105,8 @@ def scene_geometry(views: FrozenViews, scene_root: Path) -> dict[str, Any]:
 def camera_rays(width: int, height: int, k: np.ndarray) -> np.ndarray:
     """Return OpenCV camera rays normalized to camera z = 1 at pixel centres."""
     v, u = np.indices((height, width), dtype=np.float64)
-    return np.stack((u, v, np.ones_like(u)), axis=-1) @ np.linalg.inv(k).T
+    rays: np.ndarray = np.stack((u, v, np.ones_like(u)), axis=-1) @ np.linalg.inv(k).T
+    return rays
 
 
 def court_plane_depth(
@@ -127,7 +131,8 @@ def court_plane_depth(
         & (np.abs(hit_x) <= HALF_DOUBLES_WIDTH + APRON_M)
         & (np.abs(hit_y) <= HALF_LENGTH + APRON_M)
     )
-    return np.where(hit, z, np.inf).astype(np.float32)
+    depth: np.ndarray = np.where(hit, z, np.inf).astype(np.float32)
+    return depth
 
 
 def vendor_view(
@@ -199,7 +204,7 @@ def render_layers(
         check=True,
         stdin=subprocess.DEVNULL,
     )
-    report = read_json(output / "render.json")
+    report: dict[str, Any] = read_json(output / "render.json")
     expected = [(row["id"], row["id"] + ".npz") for row in rows]
     if (
         report.get("schema") != "weatheredit_court_layer_result_v1"
@@ -241,6 +246,54 @@ def _read_pin(pin: dict[str, str], root: Path | None = None) -> Path:
     if file_sha256(path) != pin["sha256"]:
         raise ValueError(f"Pinned artifact changed: {path}")
     return path
+
+
+def read_shared_proxy(
+    path: Path, views: FrozenViews, scene: dict[str, Any]
+) -> dict[str, Any]:
+    proxy: dict[str, Any] = read_json(path)
+    if (
+        proxy.get("schema") != "court_weather_sun_proxy_v1"
+        or proxy.get("view_manifest_sha256") != views.sha
+        or proxy.get("kind") != "verified_static_geometry"
+        or proxy.get("depth_space") != "nht_camera_z"
+        or proxy.get("definition") != PROXY_DEFINITION
+        or proxy.get("miss_policy") != PROXY_MISS_POLICY
+        or (proxy.get("near_z"), proxy.get("far_z"))
+        != (scene["near_z"], scene["far_z"])
+        or proxy.get("nht_scene_units_per_metre") != scene["nht_scene_units_per_metre"]
+        or proxy.get("class_codes") != {"hit": HIT, "sky": SKY, "unknown": UNKNOWN}
+        or proxy.get("mesh_sha256") != proxy.get("geometry", {}).get("sha256")
+    ):
+        raise ValueError(
+            "W1 requires the frozen W1/W2 camera-Z proxy without net occlusion."
+        )
+    _read_pin(proxy["geometry"], path.parent)
+    return proxy
+
+
+def read_proxy_depth(
+    path: Path, proxy: dict[str, Any], key: str, size: tuple[int, int]
+) -> tuple[Path, np.ndarray]:
+    if key not in proxy["views"]:
+        raise ValueError(f"Shared proxy has no depth for frozen view {key}.")
+    record = proxy["views"][key]
+    depth_path = _read_pin(record, path.parent)
+    class_path = _read_pin(record["classes"], path.parent)
+    depth = np.load(depth_path, allow_pickle=False)
+    classes = np.load(class_path, allow_pickle=False)
+    hits = classes == HIT
+    if (
+        depth.shape != size[::-1]
+        or classes.shape != depth.shape
+        or depth.dtype != np.float32
+        or classes.dtype != np.uint8
+        or (classes > SKY).any()
+        or not np.all((depth[hits] >= proxy["near_z"]) & (depth[hits] < proxy["far_z"]))
+        or not np.isposinf(depth[~hits]).all()
+    ):
+        raise ValueError(f"Shared proxy hit and miss depths are invalid for {key}.")
+    return depth_path, depth
 
 
 def weatheredit_head(vendor_root: Path) -> str:
@@ -302,14 +355,7 @@ def render_shard(request_path: Path) -> None:
         )
     scene = scene_geometry(views, Path(settings["scene_root"]))
     proxy_manifest_path = _read_pin(settings["proxy_manifest"])
-    proxy = read_json(proxy_manifest_path)
-    if (
-        proxy.get("schema") != "court_weather_sun_proxy_v1"
-        or proxy.get("view_manifest_sha256") != views.sha
-        or proxy.get("kind") != "verified_static_geometry"
-        or proxy.get("depth_space") != "nht_camera_z"
-    ):
-        raise ValueError("W1 production requires a frozen camera-Z geometry proxy.")
+    proxy = read_shared_proxy(proxy_manifest_path, views, scene)
     vendor_root = Path(settings["vendor_root"]).resolve(strict=True)
     build = verified_weatheredit_build(vendor_root)
     if (
@@ -328,9 +374,8 @@ def render_shard(request_path: Path) -> None:
     for sample in request["samples"]:
         key = sample["base_sample_id"]
         row = approved[key]
-        view = vendor_view(
-            row, scene, _read_pin(proxy["views"][key], proxy_manifest_path.parent)
-        )
+        depth_path, _ = read_proxy_depth(proxy_manifest_path, proxy, key, IMAGE_SIZE)
+        view = vendor_view(row, scene, depth_path)
         weather = row["edit"]["weather"]
         if (
             sample["K"] != view["K"]

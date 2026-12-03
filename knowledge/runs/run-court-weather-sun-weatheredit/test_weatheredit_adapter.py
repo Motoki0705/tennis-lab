@@ -3,11 +3,22 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from adapter import camera_rays, checked_recipe, compose_jpeg, court_plane_depth
+from adapter import (
+    HIT,
+    SKY,
+    UNKNOWN,
+    camera_rays,
+    checked_recipe,
+    compose_jpeg,
+    court_plane_depth,
+    read_proxy_depth,
+)
 from composite import linear_to_srgb, srgb_to_linear
 from frozen_views import IMAGE_SIZE, decode_jpeg
 from PIL import Image
 from smoke import _measure_attenuation, select_calibration
+
+from src.utils.data.image_record_store import file_sha256
 
 
 def test_plane_uses_full_k_and_returns_camera_z() -> None:
@@ -73,6 +84,35 @@ def test_distance_bins_include_far_court_pixels_and_count_open_rays() -> None:
         1.0,
         0.5,
     ]
+
+
+def test_shared_proxy_misses_keep_open_cutoffs_and_reject_guessed_depth(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "proxy-manifest.json"
+    depth_path = tmp_path / "z.npy"
+    classes = tmp_path / "classes.npy"
+    np.save(classes, np.array([[HIT, UNKNOWN, SKY]], dtype=np.uint8))
+    row = {
+        "path": depth_path.name,
+        "classes": {"path": classes.name, "sha256": file_sha256(classes)},
+    }
+    bundle = {"near_z": 0.01, "far_z": 10.0, "views": {"key": row}}
+    np.save(depth_path, np.array([[2, np.inf, np.inf]], dtype=np.float32))
+    row["sha256"] = file_sha256(depth_path)
+    _, depth = read_proxy_depth(path, bundle, "key", (3, 1))
+    # Reference CPU occlusion at a finite surface, an open unknown ray and sky.
+    np.testing.assert_array_equal(
+        np.array([[1, 1, 1], [2, 2, 2], [3, 3, 3]]) < depth,
+        [[True, True, True], [False, True, True], [False, True, True]],
+    )
+    for invalid in (np.nan, -np.inf, 10.0):
+        np.save(depth_path, np.array([[2, invalid, np.inf]], dtype=np.float32))
+        row["sha256"] = file_sha256(depth_path)
+        with pytest.raises(ValueError, match="hit and miss depths"):
+            read_proxy_depth(path, bundle, "key", (3, 1))
+    with pytest.raises(ValueError, match="no depth for frozen view"):
+        read_proxy_depth(path, bundle, "absent", (3, 1))
 
 
 @pytest.mark.parametrize(

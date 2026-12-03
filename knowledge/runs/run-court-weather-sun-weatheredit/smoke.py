@@ -203,19 +203,25 @@ def select_calibration(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return selected
 
 
-def prepare_geometry_proxy(
-    row: dict[str, Any],
-    scene: dict[str, Any],
-    destination: Path,
+def diagnostic_floor_z(
+    rays: np.ndarray, pose: np.ndarray, scene: dict[str, Any]
 ) -> np.ndarray:
-    k = np.asarray(row["camera"]["intrinsics"]).reshape(3, 3)
-    pose = np.asarray(row["camera_to_nht_scene"]).reshape(4, 4)
-    rays = camera_rays(*IMAGE_SIZE, k)
-    depth = np.full(IMAGE_SIZE[::-1], np.inf, dtype=np.float32)
+    depth: np.ndarray = np.full(rays.shape[:2], np.inf, dtype=np.float32)
     for transform in scene["court_transforms"].values():
         local = np.asarray(transform).reshape(4, 4)
         hit = court_plane_depth(rays, pose, local, scene["near_z"], scene["far_z"])
         np.minimum(depth, hit, out=depth)
+    return depth
+
+
+def prepare_geometry_proxy(
+    row: dict[str, Any], scene: dict[str, Any], destination: Path
+) -> np.ndarray:
+    k = np.asarray(row["camera"]["intrinsics"]).reshape(3, 3)
+    pose = np.asarray(row["camera_to_nht_scene"]).reshape(4, 4)
+    width, height = IMAGE_SIZE
+    rays = camera_rays(width, height, k)
+    depth = diagnostic_floor_z(rays, pose, scene)
     np.save(destination, depth, allow_pickle=False)
     distance: np.ndarray = (
         depth * np.linalg.norm(rays, axis=2) / scene["nht_scene_units_per_metre"]
