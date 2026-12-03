@@ -374,6 +374,11 @@ def persist_annotated_sequence(
         or (estimator == ESTIMATOR and set(clips) != transitions.keys())
     ):
         raise ValueError("Annotated sequence output must cover every pinned clip")
+    if any(
+        not isinstance(row["evidence"].get("source_event_ids"), list)
+        for row in result.options
+    ):
+        raise ValueError("Annotated sequence options require source_event_ids lists")
     with engine.begin() as connection:
         ingest_id, created = ensure_ingest_run(connection, identity, summary)
         if created:

@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.comparison.report import index_cells
+from src.tennis_scene.analytics.comparison.sequence_baseline import project_score_prefix
 from src.tennis_scene.analytics.comparison.stream_evidence import (
     read_excluded_unit_references,
     read_stream_fingerprints,
@@ -39,11 +40,14 @@ from src.tennis_scene.analytics.ingest.sequence_store import (
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event, V4Release
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
+from src.tennis_scene.analytics.point_outcome.score_candidates import CandidateStep
 from src.tennis_scene.analytics.point_outcome.sequence import joint
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import BASELINE_VERSION
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    ClipPrediction,
     LocalPoint,
     MatchInput,
+    MatchPrediction,
     ObservedServe,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.hypotheses import PointOption
@@ -242,6 +246,75 @@ def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(
         indexes.append(resolve_stream_evidence(index_cells(cells, tables, oracle=False), streams, units))
     assert len(set(match_ids)) == len(set(generations)) == 2
     assert indexes[0] == indexes[1]
+
+
+def test_c15_held_window_contacts_survive_statistics_and_evidence(
+    postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    with postgres_db.begin() as connection:
+        team = _access_rows(connection)["teams"]
+    observed = _observations(tmp_path)
+    [clip] = observed.match.clips
+    # The candidate covers frame 20 without a confirmed serve. Frame 40 is outside.
+    prediction = MatchPrediction((
+        ClipPrediction(
+            clip.clip_id,
+            (LocalPoint(10, 30, PointOutcome(hold_reason="serve_not_observed")),),
+            (CandidateStep(hold_reason="point_missing"),),
+        ),
+    ))
+    projection = project_score_prefix(observed.match, prediction)
+    comparison = SequenceComparison(BASELINE_VERSION, "1" * 64, "2" * 64)
+    [option] = projection.options
+    missing_sources = {
+        **option,
+        "evidence": {
+            key: value for key, value in option["evidence"].items() if key != "source_event_ids"
+        },
+    }
+    with pytest.raises(ValueError, match="source_event_ids"):
+        persist_annotated_sequence(
+            postgres_db, team, observed, replace(projection, options=(missing_sources,)),
+            identity_condition="match_default", source_head="f" * 40, comparison=comparison,
+        )
+    receipt = persist_annotated_sequence(
+        postgres_db, team, observed, projection,
+        identity_condition="match_default", source_head="f" * 40, comparison=comparison,
+    )
+    match_id = receipt["match_context_id"]
+    with postgres_db.begin() as connection:
+        database = export_records(connection, owner_team_id=team, match_context_id=match_id)
+        [stored_clip] = database["clips"]
+        _scoped_identity(connection, team, stored_clip["id"])
+
+    report = generate_statistics(
+        postgres_db, match_context_id=match_id, owner_team_id=team,
+        manifest_sha256=V6_MANIFEST, identity_manifest_sha256=V6_MANIFEST,
+        mode=ANNOTATED_SEQUENCE, comparison_estimator=BASELINE_VERSION,
+    )
+    assert {
+        view["frame"]: view["serve_context_hold"]
+        for shot in report["shot_results"] for view in shot["views"]
+    } == {20: "point_correspondence_unresolved", 40: None}
+    [cell] = [
+        row for row in report["metric_snapshots"]
+        if row["metric_id"] == "point.played_count" and row["subject_type"] == "team"
+        and row["subject_id"] == "A"
+    ]
+    with postgres_db.connect() as connection:
+        trace = statistics_evidence(connection, owner_team_id=team, snapshot_id=cell["id"])
+    [held] = [
+        item["record"] for item in trace["evidence"] if item["table"] == "match_sequence_points"
+    ]
+    assert held["projection"]["point_id"] is None
+    assert [item["event"]["source_event_id"] for item in held["events"]] == ["opening"]
+    script = PROJECT_ROOT / "knowledge/runs/run-i3449-sequence-error-propagation/resume_c15.py"
+    monkeypatch.syspath_prepend(str(script.parent))
+    audit = run_path(str(script))["read_back_c15"]
+    assert audit(postgres_db, receipt, report) == (
+        receipt["result_sha256"], report["generation"], [],
+    )
 
 
 def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(

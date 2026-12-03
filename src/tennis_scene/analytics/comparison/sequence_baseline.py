@@ -64,6 +64,7 @@ def project_score_prefix(
             point = predicted.points[index] if predicted.points else None
             start = point.start if point is not None else 0
             stop = point.end if point is not None else len(clip.track.valid)
+            window = [event for event in clip.events if start <= event.frame < stop]
             serve = point.serves[0] if point is not None and point.serves else None
             anchor = serve.attempt.source_event_id if serve is not None else None
             frame = serve.frame if serve is not None else start
@@ -125,9 +126,9 @@ def project_score_prefix(
             members = (
                 [
                     event.source_event_id
-                    for event in clip.events
+                    for event in window
                     if event.in_point
-                    and frame <= event.frame < stop
+                    and frame <= event.frame
                     and (terminal is None or event.frame <= terminal)
                 ]
                 if same_point
@@ -196,6 +197,7 @@ def project_score_prefix(
                     else "no_legal_transition",
                     "evidence": {
                         "point": point is not None,
+                        "source_event_ids": [event.source_event_id for event in window],
                         "local_outcome": asdict(outcome)
                         if outcome is not None
                         else None,
