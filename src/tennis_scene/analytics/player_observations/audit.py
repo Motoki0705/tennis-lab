@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import json
 from collections import Counter, defaultdict
 from hashlib import sha256
@@ -33,8 +32,7 @@ from src.tennis_scene.analytics.player_observations.reference import (
 )
 from src.tennis_scene.analytics.point_outcome.ground_truth import load_ground_truth
 from src.tennis_scene.clip_studio.project import count_from_dict, score_rules_from_dict
-from src.utils.configuration import PathResolver, RuntimePathRoots
-from src.utils.paths import PROJECT_ROOT
+from src.utils.configuration import PathResolver
 from src.utils.tennis_match import InitialCondition, MatchSetup
 from src.utils.tennis_scoring import CourtEnd, require_side
 
@@ -484,50 +482,31 @@ def audit_condition(
     }
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--benchmark", required=True, type=Path)
-    parser.add_argument("--manifest-sha256", required=True)
-    parser.add_argument("--gt-id", required=True, type=Path)
-    parser.add_argument("--match-default", required=True, type=Path)
-    parser.add_argument("--auto-binding-sha256", required=True)
-    for name in ("projects", "visual-labels", "match-settings"):
-        parser.add_argument(f"--{name}", required=True, type=Path)
-        parser.add_argument(f"--{name}-sha256", required=True)
-    parser.add_argument("--terminal-gt", required=True, type=Path)
-    parser.add_argument("--data-root", type=Path, default=PROJECT_ROOT / "data")
-    args = parser.parse_args()
-
-    frozen = FrozenInputs.read(args.benchmark, args.manifest_sha256)
+def audit_release(
+    frozen: FrozenInputs,
+    *,
+    auto_binding_sha256: str,
+    gt_document: Path,
+    auto_document: Path,
+    projects: FileRef,
+    terminal_gt: Path,
+    match_settings: FileRef,
+    visual_labels: FileRef,
+    resolver: PathResolver,
+) -> Record:
+    """Evaluate the two saved candidate documents on the same pinned references."""
     gt_id = frozen.identity("gt_id")
-    auto = frozen.identity(
-        "match_default", auto_binding_sha256=args.auto_binding_sha256
-    )
+    auto = frozen.identity("match_default", auto_binding_sha256=auto_binding_sha256)
     v4_root = frozen.root.with_name("multiview-v4")
     v5_root = frozen.root.with_name("multiview-v5")
     v4 = read_v4(v4_root, verify_scene_exports=False)
-    resolver = PathResolver(
-        RuntimePathRoots(
-            project_root=PROJECT_ROOT,
-            data_root=args.data_root.resolve(),
-            checkpoint_root=PROJECT_ROOT,
-            artifact_root=PROJECT_ROOT,
-            output_root=PROJECT_ROOT,
-            cache_root=PROJECT_ROOT,
-            external_asset_root=PROJECT_ROOT,
-        )
-    )
-    scored = read_scores(
-        v4, args.projects.resolve(), resolver, projects_sha256=args.projects_sha256
-    )
+    scored = read_scores(v4, projects.path, resolver, projects_sha256=projects.sha256)
     _check_frozen_timeline(frozen, scored)
-    terminal = load_ground_truth(args.terminal_gt, scored)
-    settings = FileRef(args.match_settings, args.match_settings_sha256).read_json()
+    terminal = load_ground_truth(terminal_gt, scored)
+    settings = match_settings.read_json()
     setup = _audit_setup(settings, scored)
     v5 = IdentityBenchmark.load(v5_root, frozen.manifest["base"]["manifest_sha256"])
-    players = visual_player_references(
-        scored, v4_root, v5, FileRef(args.visual_labels, args.visual_labels_sha256)
-    )
+    players = visual_player_references(scored, v4_root, v5, visual_labels)
     refs = build_references(scored, terminal, setup, players)
     anchor, alignment = _id_alignment(gt_id, auto)
     output: Record = {
@@ -537,8 +516,8 @@ def main() -> None:
         "reference_sha256": {
             "projects": scored.projects_sha256,
             "terminal": terminal.sha256,
-            "visual_hitter": args.visual_labels_sha256,
-            "match_settings": args.match_settings_sha256,
+            "visual_hitter": visual_labels.sha256,
+            "match_settings": match_settings.sha256,
             "v4_manifest": v4.manifest_sha256,
             "v5_manifest": v5.manifest_sha256,
             "v5_identity_links": v5.sidecars.links_sha256,
@@ -551,8 +530,8 @@ def main() -> None:
         "conditions": {},
     }
     for identity, path, ids in (
-        (gt_id, args.gt_id, {gid: gid for gid in SLOTS}),
-        (auto, args.match_default, alignment),
+        (gt_id, gt_document, {gid: gid for gid in SLOTS}),
+        (auto, auto_document, alignment),
     ):
         doc, digest = _load_document(
             path, frozen, identity, settings["team_a_court_side"]
@@ -563,12 +542,4 @@ def main() -> None:
             "identity": _identity_summary(doc, identity),
             **audit_condition(doc, refs, ids),
         }
-    print(
-        json.dumps(
-            output, ensure_ascii=False, allow_nan=False, sort_keys=True, indent=2
-        )
-    )
-
-
-if __name__ == "__main__":
-    main()
+    return output

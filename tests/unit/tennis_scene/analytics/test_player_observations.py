@@ -14,6 +14,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     sidecar_identity_spans,
 )
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event
+from src.tennis_scene.analytics.player_observations.__main__ import main
 from src.tennis_scene.analytics.player_observations.audit import (
     _field_metrics,
     _rule_metrics,
@@ -23,7 +24,10 @@ from src.tennis_scene.analytics.player_observations.candidates import (
     Record,
     point_candidates,
 )
-from src.tennis_scene.analytics.player_observations.inputs import FrozenWindow
+from src.tennis_scene.analytics.player_observations.inputs import (
+    FrozenInputs,
+    FrozenWindow,
+)
 from src.tennis_scene.analytics.player_observations.reference import (
     ROSTER,
     PointReference,
@@ -197,6 +201,61 @@ def test_score_and_visual_side_hints_cannot_change_candidates() -> None:
     assert point_candidates(original, TEAMS, automatic=False) == point_candidates(
         poisoned, TEAMS, automatic=False
     )
+
+
+def test_generate_rejects_evaluation_arguments(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        FrozenInputs, "read", lambda *_: pytest.fail("benchmark loaded")
+    )
+    with pytest.raises(SystemExit) as exc:
+        main(
+            [
+                "--benchmark",
+                str(tmp_path),
+                "--manifest-sha256",
+                "0" * 64,
+                "generate",
+                "--identity",
+                "gt_id",
+                "--opening-a-end",
+                "1",
+                "--projects",
+                str(tmp_path / "projects.json"),
+            ]
+        )
+    assert exc.value.code == 2
+    assert "unrecognized arguments: --projects" in capsys.readouterr().err
+
+
+def test_generation_validates_benchmark_kind_before_loading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    not_a_directory = tmp_path / "manifest.json"
+    not_a_directory.touch()
+    monkeypatch.setattr(
+        FrozenInputs, "read", lambda *_: pytest.fail("benchmark loaded")
+    )
+    assert (
+        main(
+            [
+                "--benchmark",
+                str(not_a_directory),
+                "--manifest-sha256",
+                "0" * 64,
+                "generate",
+                "--identity",
+                "gt_id",
+                "--opening-a-end",
+                "1",
+            ]
+        )
+        == 1
+    )
+    result = capsys.readouterr()
+    assert "benchmark must be an existing directory" in result.err
+    assert result.out == ""
 
 
 def test_unresolved_nearest_track_keeps_geometry_and_masks_its_identity() -> None:

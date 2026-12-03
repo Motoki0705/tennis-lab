@@ -2,7 +2,7 @@
 set -euo pipefail
 
 meiji=data/tennis_multiview/processed/meiji_4cam
-output=$(realpath -m -- "${1:?Specify a new output directory}")
+output=$(realpath --canonicalize-missing -- "${1:?Specify a new output directory}")
 case "$output/" in
   "$(realpath -- "$meiji")/"*|"$(realpath -- "$meiji/benchmarks")/"*)
     echo "Use an output directory outside the Meiji data" >&2
@@ -17,13 +17,13 @@ binding=d61bd7538591d4904108aec00341568b654673d3206b2bd2b1d7091d934f72bd
 settings=knowledge/runs/run-i2935-v5-analytics-modes/match-settings.json
 labels=knowledge/runs/run-i2759-v4-hitter-rule-eval/visual_ground_truth.csv
 generator=(.venv/bin/python -m src.tennis_scene.analytics.player_observations
-  --benchmark "$benchmark" --manifest-sha256 "$manifest" --opening-a-end 1)
+  --benchmark "$benchmark" --manifest-sha256 "$manifest" generate --opening-a-end 1)
 
 "${generator[@]}" --identity gt_id > "$output/gt-id.json"
 "${generator[@]}" --identity match_default --auto-binding-sha256 "$binding" > "$output/match-default.json"
 
-.venv/bin/python -m src.tennis_scene.analytics.player_observations.audit \
-  --benchmark "$benchmark" --manifest-sha256 "$manifest" --auto-binding-sha256 "$binding" \
+.venv/bin/python -m src.tennis_scene.analytics.player_observations \
+  --benchmark "$benchmark" --manifest-sha256 "$manifest" audit --auto-binding-sha256 "$binding" \
   --gt-id "$output/gt-id.json" --match-default "$output/match-default.json" \
   --projects "$meiji/projects.json" --projects-sha256 950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0 \
   --terminal-gt "$meiji/point_outcome_gt/terminal_cause_gt.v1.json" \

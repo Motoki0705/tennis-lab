@@ -165,8 +165,8 @@ Use `query` to inspect `player_identity_maps`, `team_pair_assignments` or `serve
 ### Meiji V6 player observations
 
 Run `python -m src.tennis_scene.analytics.player_observations` with a pinned
-`--benchmark`, its `--manifest-sha256`, the known `--opening-a-end` and one
-`--identity`. Use `gt_id` for the release's annotation links and
+`--benchmark` and its `--manifest-sha256`. Pass the known `--opening-a-end`
+and one `--identity` to `generate`. Use `gt_id` for the release's annotation links and
 `match_default` with `--auto-binding-sha256` for the detached automatic
 links. Each invocation writes one JSON document to stdout. The generator reads
 V6 court-space roots, available wrists and ball observations, along with the
@@ -197,11 +197,11 @@ observation has an empty candidate list. Each candidate carries `value`,
 point-level evidence keys across its attempts. Keys shared across fields
 identify the same contact or roster. Evidence includes frame indices,
 positions in metres, the observed local track and the identity interval.
-Intervals are half-open. Confidence is a heuristic weight in [0, 1]: contact
-scores are reduced for holds and stable rosters have weight 1. The document
+Intervals are half-open. Confidence is a heuristic weight in [0, 1]. Holds
+reduce contact scores. Stable rosters have weight 1. The document
 also retains `point_flags`, `identity_issues` and `possible_track_relinks`.
 
-Run the audit on the saved artifacts to compare them with independently
+Use `audit` on the saved artifacts to compare them with independently
 reviewed player contacts and the C12 replay of the confirmed score ledger.
 The audit also checks service-order consistency within each game. See the
 [fixed inputs, command and results](../../../knowledge/runs/run-meiji-v6-player-observations/README.md).
