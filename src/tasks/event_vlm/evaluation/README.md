@@ -39,7 +39,7 @@ override them. `--views cam0` applies to both sports. A JSON `--config` can
 specify `fps` as `[numerator, denominator]`, `before_s`, `after_s`, `size` as
 `[width, height]`, `tennis_views`, `soft_tennis_views` and `show_upstream_kind`.
 Explicit flags override the file. The default output and total token budgets
-are 128 and 8,192. `--limit` selects a fixed subset ranked by candidate ID hash,
+are 1,024 and 8,192. `--limit` selects a fixed subset ranked by candidate ID hash,
 with the first example from each source placed at the front.
 
 M4 additionally accepts `--enable-thinking`, which selects the thinking chat
@@ -68,6 +68,8 @@ the token limit ends an unfinished thought.
 Visual tokens count the placeholders filled by the video encoder. Generation
 counts include a returned stop token. Times shared by a batch are apportioned
 equally to its rows. The measured device memory is the sampled peak in MiB.
+For vLLM, the peak includes the KV-cache reservation. The vLLM startup log
+reports loaded model memory and the KV-cache allocation in GiB.
 `run.json` includes effective stop IDs, generation parameters, load and wall
 time. `SHA256SUMS` records artifact hashes.
 

@@ -93,6 +93,23 @@ def test_video_chat_preserves_pixels_presentation_ticks_and_view_order() -> None
         assert metadata["do_sample_frames"] is False
 
 
+@pytest.mark.parametrize("model", tuple(MODEL_SPECS))
+def test_greedy_generation_defaults_to_1024_output_tokens(
+    model: str, tmp_path: Path
+) -> None:
+    settings = generation_settings(
+        model,
+        tmp_path,
+        enable_thinking=False,
+        max_new_tokens=None,
+        max_length=None,
+        seed=None,
+    )
+    assert settings.max_new_tokens == 1024
+    assert settings.max_length == 8192
+    assert not settings.do_sample
+
+
 def test_only_m4_can_sample_and_requires_settings_from_the_pinned_snapshot(
     tmp_path: Path,
 ) -> None:

@@ -18,7 +18,12 @@ from src.tasks.event_vlm.sft.adapters import EncodedChat, ModelAdapter, video_pa
 from src.tasks.event_vlm.sft.chat import Chat
 from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VideoFrames
 
-from .scoring import FinishReason, GenerationSettings, SamplingSettings
+from .scoring import (
+    DEFAULT_MAX_NEW_TOKENS,
+    FinishReason,
+    GenerationSettings,
+    SamplingSettings,
+)
 from .vllm_video import VIDEO_LOADER, PresampledVideoLoader, video_part
 
 VLLM_MODELS = frozenset({"M2", "M3", "M4"})
@@ -187,7 +192,7 @@ def generation_settings(
     return GenerationSettings(
         max_new_tokens=max_new_tokens
         if max_new_tokens is not None
-        else (16384 if enable_thinking else 128),
+        else (16384 if enable_thinking else DEFAULT_MAX_NEW_TOKENS),
         max_length=max_length
         if max_length is not None
         else (32768 if enable_thinking else 8192),

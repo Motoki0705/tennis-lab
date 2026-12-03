@@ -33,6 +33,7 @@ Status = Literal[
 ]
 STATUSES: tuple[Status, ...] = get_args(Status)
 Seconds = Annotated[float, Field(ge=0)]
+DEFAULT_MAX_NEW_TOKENS = 1024
 
 
 class SamplingSettings(Record):
@@ -42,7 +43,7 @@ class SamplingSettings(Record):
 
 
 class GenerationSettings(Record):
-    max_new_tokens: PositiveInt = 128
+    max_new_tokens: PositiveInt = DEFAULT_MAX_NEW_TOKENS
     max_length: PositiveInt = 8192
     do_sample: bool = False
     enable_thinking: bool = False
