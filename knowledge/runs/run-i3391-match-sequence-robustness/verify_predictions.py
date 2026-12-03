@@ -44,6 +44,38 @@ from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
     read_meiji_references,
 )
 
+REPLAY_SECONDS = 120
+REPLAY_RSS_MIB = 3 * 1024
+RSS_LIMIT_EXIT = 86
+DIAGNOSTIC_CONDITION = "clip_missing_block-2-42"
+PRE_REFERENCE_FIELDS = (
+    "degraded_input_sha256",
+    "minimum_rejected_groups",
+    "source_windows",
+    "progress",
+)
+
+
+class PredictionBudget(ConditionBudget):
+    def __init__(self, output: Path, *, capped: bool) -> None:
+        super().__init__({})
+        self.output = output
+        self.capped = capped
+
+    def check(self, arcs: int, states: int) -> None:
+        self.arcs, self.states = arcs, states
+        if self.capped:
+            execution = self.receipt()
+            if execution["peak_rss_kib"] >= REPLAY_RSS_MIB * 1024:
+                _write(self.output.with_suffix(".limit.json"), execution)
+                raise SystemExit(RSS_LIMIT_EXIT)
+
+
+class ReplayLimit(Exception):
+    def __init__(self, details: dict[str, Any]) -> None:
+        self.details = details
+        super().__init__(str(details))
+
 
 def _head() -> str:
     return subprocess.check_output(
@@ -66,10 +98,15 @@ def _saved_case(raw_dir: Path, name: str, receipt: dict[str, Any]) -> dict[str, 
 
 
 def _infer(
-    condition: Condition, data: Path, players: Path, expected: str
+    condition: Condition,
+    data: Path,
+    players: Path,
+    expected: str,
+    budget: ConditionBudget | None = None,
 ) -> tuple[MeijiObservations, Inference, ConditionBudget]:
     plan = _require_preregistration()
-    budget = ConditionBudget(plan["limits"])
+    if budget is None:
+        budget = ConditionBudget(plan["limits"])
     read = read_meiji_observations(
         data / "tennis_multiview/processed/meiji_4cam",
         boundaries="observed",
@@ -241,10 +278,16 @@ def _prediction_digests(inferred: Inference) -> dict[str, dict[str, str]]:
 
 
 def _emit_inference(args: argparse.Namespace) -> None:
+    if args.uncapped and args.condition != DIAGNOSTIC_CONDITION:
+        raise ValueError(f"Uncapped diagnostics require {DIAGNOSTIC_CONDITION}")
     plan = _require_preregistration()
     condition = {item.name: item for item in conditions(plan)}[args.condition]
     read, inferred, budget = _infer(
-        condition, args.data.resolve(), args.players, args.expected_input
+        condition,
+        args.data.resolve(),
+        args.players,
+        args.expected_input,
+        PredictionBudget(args.output, capped=not args.uncapped),
     )
     clips = _progress_rows(
         inferred, {item.clip_id: item.split for item in read.release.clips}
@@ -272,7 +315,12 @@ def _emit_inference(args: argparse.Namespace) -> None:
 
 
 def _prediction_process(
-    checkout: Path, args: argparse.Namespace, name: str, expected: str, output: Path
+    checkout: Path,
+    args: argparse.Namespace,
+    name: str,
+    expected: str,
+    output: Path,
+    version: str,
 ) -> dict[str, Any]:
     run_path = RUN.relative_to(ROOT)
     env = {
@@ -284,29 +332,120 @@ def _prediction_process(
         "CUDA_VISIBLE_DEVICES": "",
         "PYTHONHASHSEED": "0",
     }
-    subprocess.run(
-        [
-            sys.executable,
-            "-B",
-            "-m",
-            "verify_predictions",
-            "emit",
-            name,
-            "--data",
-            str(args.data.resolve()),
-            "--players",
-            str(args.players.resolve()),
-            "--output",
-            str(output),
-            "--expected-input",
-            expected,
-        ],
-        cwd=checkout,
-        env=env,
-        check=True,
-        timeout=120,
-    )
+    try:
+        process = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-m",
+                "verify_predictions",
+                "emit",
+                name,
+                "--data",
+                str(args.data.resolve()),
+                "--players",
+                str(args.players.resolve()),
+                "--output",
+                str(output),
+                "--expected-input",
+                expected,
+            ],
+            cwd=checkout,
+            env=env,
+            timeout=REPLAY_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise ReplayLimit(
+            {
+                "condition": name,
+                "version": version,
+                "wall_limit_seconds": REPLAY_SECONDS,
+            }
+        ) from None
+    if process.returncode == RSS_LIMIT_EXIT:
+        raise ReplayLimit(
+            {
+                "condition": name,
+                "version": version,
+                "rss_limit_mib": REPLAY_RSS_MIB,
+                "execution": json.loads(output.with_suffix(".limit.json").read_bytes()),
+            }
+        )
+    process.check_returncode()
     return json.loads(output.read_bytes())
+
+
+def _output_digest(report: dict[str, Any]) -> str:
+    return _digest(
+        {field: report[field] for field in (*PRE_REFERENCE_FIELDS, "predictions")}
+    )
+
+
+def _previous_receipt(
+    path: Path,
+    expected: str,
+    batch: dict[str, Any],
+    batch_sha256: str,
+) -> dict[str, Any]:
+    raw = path.read_bytes()
+    if sha256(raw).hexdigest() != expected:
+        raise ValueError("The previous comparison receipt does not match its hash")
+    previous = json.loads(raw)
+    reused = previous["cases"].keys() | previous["frozen_only"].keys()
+    if (
+        previous["frozen_head"] != batch["source_head"]
+        or previous["frozen_batch_sha256"] != batch_sha256
+        or previous["expected_conditions"] != len(batch["cases"])
+        or previous["compared_conditions"] != len(previous["cases"])
+        or reused - batch["cases"].keys()
+        or any(not pair["matches"] for pair in previous["cases"].values())
+    ):
+        raise ValueError("The previous comparison does not match the frozen batch")
+    paths = ["src", *(str(RUN.relative_to(ROOT) / f) for f in _code()["run_files"])]
+    subprocess.run(
+        (
+            "git",
+            "diff",
+            "--exit-code",
+            "--quiet",
+            previous["repaired_head"],
+            "HEAD",
+            "--",
+            *paths,
+        ),
+        cwd=ROOT,
+        check=True,
+    )
+    return previous
+
+
+def _load_replay(path: Path, digest: str) -> dict[str, Any]:
+    replay = json.loads(path.read_bytes())
+    if _output_digest(replay) != digest:
+        raise ValueError(f"Reused prediction differs from the previous receipt: {path}")
+    return replay
+
+
+def _compare_pair(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
+    changed = {}
+    for method, old in before["predictions"].items():
+        new = after["predictions"][method]
+        if old != new:
+            changed[method] = sorted(
+                clip
+                for clip in old.keys() | new.keys()
+                if old.get(clip) != new.get(clip)
+            )
+    return {
+        "changed_clips": changed,
+        "changed_fields": [
+            field for field in PRE_REFERENCE_FIELDS if before[field] != after[field]
+        ],
+        "frozen_sha256": _output_digest(before),
+        "repaired_sha256": _output_digest(after),
+        "frozen_execution": before["execution"],
+        "repaired_execution": after["execution"],
+    }
 
 
 def check_c20(args: argparse.Namespace) -> None:
@@ -341,90 +480,99 @@ def check_c20(args: argparse.Namespace) -> None:
             "The frozen batch must contain the preregistered 85 conditions"
         )
     repaired_head = _head()
+    batch_sha256 = sha256((args.frozen / "batch.json").read_bytes()).hexdigest()
+    previous = (
+        _previous_receipt(args.resume_from, args.resume_sha256, batch, batch_sha256)
+        if args.resume_from is not None
+        else {"cases": {}, "frozen_only": {}}
+    )
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    fields = (
-        "degraded_input_sha256",
-        "minimum_rejected_groups",
-        "source_windows",
-        "progress",
-    )
     cases = {}
+    differences = []
+    limit = None
     for item in grid:
         name = item.name
         receipt = batch["cases"][name]
         raw = _saved_case(args.frozen, name, receipt)
         expected_input = receipt["input_sha256"]
         print(f"Comparing {name}", flush=True)
-        before = _prediction_process(
-            frozen_root, args, name, expected_input, out / f"{name}-frozen.json"
-        )
-        if before["source_head"] != trusted_head or any(
-            before[field] != raw[field] for field in fields
-        ):
+        pair = previous["cases"].get(name)
+        reused_frozen = pair or previous["frozen_only"].get(name)
+        try:
+            if reused_frozen is None:
+                before = _prediction_process(
+                    frozen_root,
+                    args,
+                    name,
+                    expected_input,
+                    out / f"{name}-frozen.json",
+                    "frozen",
+                )
+            else:
+                before = _load_replay(
+                    args.resume_from.parent / f"{name}-frozen.json",
+                    reused_frozen["frozen_sha256"],
+                )
+            if before["source_head"] != trusted_head or any(
+                before[field] != raw[field] for field in PRE_REFERENCE_FIELDS
+            ):
+                raise ValueError(
+                    f"The frozen replay differs from the saved outputs: {name}"
+                )
+            if pair is None:
+                after = _prediction_process(
+                    ROOT,
+                    args,
+                    name,
+                    expected_input,
+                    out / f"{name}-repaired.json",
+                    "repaired",
+                )
+                expected_head = repaired_head
+            else:
+                after = _load_replay(
+                    args.resume_from.parent / f"{name}-repaired.json",
+                    pair["repaired_sha256"],
+                )
+                expected_head = previous["repaired_head"]
+        except ReplayLimit as exc:
+            limit = exc.details
+            if limit["version"] == "repaired":
+                limit["frozen_execution"] = before["execution"]
+            break
+        if after["source_head"] != expected_head:
             raise ValueError(
-                f"The frozen prediction replay does not match the saved outputs: {name}"
+                f"The repaired replay has an unexpected source commit: {name}"
             )
-        after = _prediction_process(
-            ROOT, args, name, expected_input, out / f"{name}-repaired.json"
+        result = _compare_pair(before, after)
+        result.update(
+            reused_frozen=reused_frozen is not None, reused_repaired=pair is not None
         )
-        if after["source_head"] != repaired_head:
-            raise ValueError("The repaired checkout changed during the comparison")
-        changed = {
-            method: sorted(
-                clip
-                for clip in old.keys() | new.keys()
-                if old.get(clip) != new.get(clip)
-            )
-            for method, old in before["predictions"].items()
-            if old != (new := after["predictions"][method])
-        }
-        changed_fields = [field for field in fields if before[field] != after[field]]
-        cases[name] = {
-            "changed_clips": changed,
-            "changed_fields": changed_fields,
-            "frozen_sha256": _digest(
-                {field: before[field] for field in (*fields, "predictions")}
-            ),
-            "repaired_sha256": _digest(
-                {field: after[field] for field in (*fields, "predictions")}
-            ),
-        }
-        print(
-            json.dumps(
-                {
-                    "condition": name,
-                    "frozen": before["execution"],
-                    "repaired": after["execution"],
-                },
-                sort_keys=True,
-            ),
-            flush=True,
-        )
-        if changed or changed_fields:
-            print(
-                json.dumps({"condition": name, **cases[name]}, sort_keys=True),
-                flush=True,
-            )
-    differences = [
-        name
-        for name, record in cases.items()
-        if record["changed_clips"] or record["changed_fields"]
-    ]
+        cases[name] = result
+        print(json.dumps({"condition": name, **result}, sort_keys=True), flush=True)
+        if result["changed_clips"] or result["changed_fields"]:
+            differences.append(name)
+            break
     _write(
         out / "comparison.json",
         {
             "frozen_head": trusted_head,
             "repaired_head": repaired_head,
-            "frozen_batch_sha256": sha256(
-                (args.frozen / "batch.json").read_bytes()
-            ).hexdigest(),
+            "frozen_batch_sha256": batch_sha256,
+            "previous_receipt_sha256": args.resume_sha256,
             "conditions": cases,
             "differences": differences,
+            "limit": limit,
+            "pending": sorted(batch["cases"].keys() - cases.keys()),
         },
     )
     if differences:
         raise SystemExit("C20 predictions differ: " + ", ".join(differences))
+    if limit is not None:
+        raise SystemExit(
+            f"C20 prediction limit reached: {json.dumps(limit, sort_keys=True)}"
+        )
 
 
 def main() -> None:
@@ -438,11 +586,18 @@ def main() -> None:
         if mode == "emit":
             command.add_argument("condition")
             command.add_argument("--expected-input", required=True)
+            command.add_argument("--uncapped", action="store_true")
         else:
             command.add_argument("--frozen", type=Path, required=True)
             if mode == "c20-compare":
                 command.add_argument("--frozen-checkout", type=Path, required=True)
+                command.add_argument("--resume-from", type=Path)
+                command.add_argument("--resume-sha256")
     args = parser.parse_args()
+    if args.mode == "c20-compare" and (
+        (args.resume_from is None) != (args.resume_sha256 is None)
+    ):
+        parser.error("--resume-from and --resume-sha256 must be supplied together")
     {"c18-control": check_c18, "c20-compare": check_c20, "emit": _emit_inference}[
         args.mode
     ](args)
