@@ -108,3 +108,5 @@ timeout "$((21600 - SPENT_WALL_SECONDS))" \
   --output "$OUT" --prior-wall-seconds "$SPENT_WALL_SECONDS" \
   --retained-db-bytes "$RETAINED_DB_BYTES"
 ```
+
+開発再生は `20261203T190740Z_57b95026317e_c23-development-replay` として投入した。投入時のコードHEADは `b82aad0c9acde476c09407442d994cee51b37e05`、専用DBは `tennis-c23-3449-development`、出力先は `outputs/c23/development/`。終了時の `replay.json`、条件別の編集台帳と出力のSHA-256を確認してから、train・valの採点に進む。
