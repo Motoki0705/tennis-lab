@@ -28,6 +28,11 @@ from src.tennis_scene.pipeline.observation_types import ObjectObservations
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
+    ModelBorrower,
+    ModelSpec,
+)
 from src.utils.configuration import PathRole
 from src.utils.geometry.triangulation import PinholeCamera
 from src.utils.schema.court import CourtConfig, court_keypoints_3d
@@ -76,13 +81,19 @@ def materialize_assets(paths: Any, tmp_path: Path, *, court: Any = None) -> None
     materialize_dino_sources(tmp_path / "third_party/DINO")
 
 
-class FixedStage:
+class FixedStage(InferenceComponent[Any, Any]):
     io: ComponentIO[Any, Any]
     def __init__(self, result: Any) -> None:
         self.result, self.calls = result, 0
     def process(self, *args: Any, **kwargs: Any) -> Any:
         self.calls += 1
         return self.result
+
+    def model_specs(self) -> dict[str, ModelSpec[Any]]:
+        return {}
+
+    def process_with_models(self, inputs: Any, models: ModelBorrower) -> Any:
+        return self.process(inputs)
     def cache_identity(self) -> dict[str, Any]:
         from src.tennis_scene.pipeline.provenance.artifacts import document_digest
         from src.utils.io import json_value
@@ -211,7 +222,7 @@ def project_fixture_player_boxes(stages: dict[str, Any]) -> None:
         stage.result = replace(selection, tracks=replace(selection.tracks, boxes_xyxy=box[None].astype(np.float32)))
 
 
-class TrackIdentities:
+class TrackIdentities(InferenceComponent[Any, Any]):
     """Stands in for the association on the fixture's placeholder boxes: equal tracker IDs are one player."""
 
     def __init__(self, camera_ids: tuple[str, ...]) -> None:
@@ -239,6 +250,12 @@ class TrackIdentities:
 
     def cache_identity(self) -> dict[str, Any]:
         return {'policy': 'equal_tracker_ids', 'inputs': tuple(self.io.inputs)}
+
+    def model_specs(self) -> dict[str, ModelSpec[Any]]:
+        return {}
+
+    def process_with_models(self, inputs: Any, models: ModelBorrower) -> Any:
+        return self.process(inputs)
 
 
 def setup_pipeline(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, empty: bool = False) -> tuple[TennisSceneOrchestrator, tuple[Path, ...], dict[str, Any]]:

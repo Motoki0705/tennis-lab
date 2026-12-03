@@ -37,6 +37,7 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
 from src.tennis_scene.pipeline.provenance.source_identity import source_digests
+from src.tennis_scene.pipeline.runtime.batching import BatchConfig
 from src.tennis_scene.pipeline.runtime.errors import is_clip_failure
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
@@ -161,7 +162,7 @@ def run_recipe(
                 raise
             failed(key, exc)
 
-    def finalize(key: str) -> None:
+    def verify_for_export(key: str) -> None:
         selected, media, _ = prepared[key]
         media.assert_unchanged()
         if dual_sha256(selected.legacy_index) != selected.pins["legacy_index_sha256"]:
@@ -173,17 +174,20 @@ def run_recipe(
             for name, value in old_ball.items()
         ):
             raise ValueError(f"{key}: original ball arrays do not match")
-        executor.finalize_clip(key)
+
+    def finalize(key: str) -> None:
+        scene = executor.output(plan.scene_key(key))
         print(f"{key} exported {scene.metadata['status']}", flush=True)
 
     timing: dict[str, Any] = {"phase": args.phase, "clips": {}, "errors": errors}
     if executions:
         plan = ExecutionPlan(executions)
-        executor = PlanExecutor(plan)
+        executor = PlanExecutor(plan, batching=BatchConfig(cpu_workers=args.cpu_workers))
         executor.run(
             continue_on_error=True,
             on_clip_error=failed,
             on_clip_complete=None if prepare_only else finalize,
+            before_export=None if prepare_only else verify_for_export,
         )
         for key, (_, _, bind_seconds) in prepared.items():
             timing["clips"][key] = {
@@ -306,10 +310,13 @@ def main() -> int:
         help="Legacy scene generation for report (default: active)",
     )
     parser.add_argument("--players-per-side", type=int, required=True, choices=(1, 2))
+    parser.add_argument("--cpu-workers", type=int, default=BatchConfig().cpu_workers)
     parser.add_argument(
         "--clip", action="append", help="Select full clip ID; repeat to select several"
     )
     args = parser.parse_args()
+    if args.cpu_workers < 1:
+        parser.error("--cpu-workers must be a positive integer")
     if args.legacy_generation is not None and args.phase != "report":
         parser.error("--legacy-generation is only available for report")
     if args.phase in {"prepare", "run"} and (

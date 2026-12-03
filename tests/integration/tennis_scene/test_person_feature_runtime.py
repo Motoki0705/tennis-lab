@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pytest
@@ -34,6 +35,7 @@ from src.tennis_scene.pipeline.recipes.assets import (
     standard_model_components,
 )
 from src.tennis_scene.pipeline.recipes.standard import standard_definition
+from src.tennis_scene.pipeline.runtime import cpu_workers
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ExecutionPlan,
@@ -50,6 +52,20 @@ from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     materialize_assets,
     runtime,
 )
+
+
+class IdentityLinker:
+    def __init__(self, path: Path) -> None:
+        pass
+
+    def links(self, boxes: np.ndarray, observed: np.ndarray) -> Any:
+        return {i: i for i in range(len(boxes))}, []
+
+
+def _initialize_feature_worker(threads: int) -> None:
+    # The fresh interpreter must substitute the test checkpoint backend too.
+    cpu_workers._initialize_worker(threads)
+    patch.object(person_tracking, "AFLink", IdentityLinker).start()
 
 
 def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, precision: str, *, detector: bool = False) -> Any:
@@ -97,14 +113,10 @@ def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, precision: str, *, 
         assert kwargs['checkpoint'] == cfg.tracking_encoder_weights
         return Encoder()
 
-    class Link:
-        def __init__(self, path: Path) -> None: pass
-        def links(self, boxes: np.ndarray, observed: np.ndarray) -> Any:
-            return {i: i for i in range(len(boxes))}, []
-
     monkeypatch.setattr(person_features, 'ViTPosePose2D', Pose)
     monkeypatch.setattr(person_features, 'OpenCVVideoFrameReader', reader)
-    monkeypatch.setattr(person_tracking, 'AFLink', Link)
+    monkeypatch.setattr(person_tracking, 'AFLink', IdentityLinker)
+    monkeypatch.setattr(cpu_workers, '_initialize_worker', _initialize_feature_worker)
     monkeypatch.setattr('src.tennis_scene.pipeline.recipes.assets.build_encoder', encoder)
     detector_spec = replace(PersonDetectionModule(cfg.people).model_specs()['detector'], factory=object,
                             initialize=lambda _: None, release=lambda _: None)

@@ -98,9 +98,17 @@ class ResourceSampler:
             _core_busy_percent(self._previous_cores[index], core) if index < len(self._previous_cores) else None
             for index, core in enumerate(cores)
         ]
+        rss_bytes = self._process.memory_info().rss
+        children_rss = 0
+        for child in self._process.children(recursive=True):
+            try:
+                children_rss += child.memory_info().rss
+            except psutil.NoSuchProcess:
+                continue
         result = {
             "at_ns": now_ns - self._started_ns,
-            "rss_bytes": self._process.memory_info().rss,
+            "rss_bytes": rss_bytes,
+            "process_tree_rss_bytes": rss_bytes + children_rss,
             "system_memory_available_bytes": memory.available,
             "system_memory_total_bytes": memory.total,
             "process_cpu_percent": process_percent,

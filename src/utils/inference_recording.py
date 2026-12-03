@@ -19,6 +19,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
@@ -364,6 +365,8 @@ class InferenceRecorder:
         self.samples.append(sample)
         self.resources["ram_rss_sampled_peak_bytes"] = max(
             self.resources["ram_rss_sampled_peak_bytes"], sample["rss_bytes"])
+        self.resources["ram_process_tree_rss_sampled_peak_bytes"] = max(
+            self.resources.get("ram_process_tree_rss_sampled_peak_bytes", 0), sample["process_tree_rss_bytes"])
         minimum = self.resources.get("system_memory_available_min_bytes", sample["system_memory_available_bytes"])
         self.resources["system_memory_available_min_bytes"] = min(minimum, sample["system_memory_available_bytes"])
         self.resources["system_memory_total_bytes"] = sample["system_memory_total_bytes"]
@@ -421,6 +424,58 @@ def recording_context(**attributes: Any) -> Iterator[None]:
         yield
     finally:
         _ATTRIBUTES.reset(token)
+
+
+@dataclass(frozen=True)
+class WorkerRecording:
+    started_ns: int
+    attributes: dict[str, Any]
+    parent_id: int | None
+    depth: int
+
+
+def worker_recording_context() -> WorkerRecording | None:
+    recorder = _ACTIVE.get()
+    if recorder is None:
+        return None
+    assert recorder._started_ns is not None
+    stack = _STACK.get()
+    return WorkerRecording(recorder._started_ns, dict(_ATTRIBUTES.get() or {}), stack[-1] if stack else None, len(stack))
+
+
+@contextmanager
+def collect_worker_events(context: WorkerRecording | None) -> Iterator[list[dict[str, Any]]]:
+    """Record CPU spans on the parent's monotonic clock without starting a sampler."""
+    if context is None:
+        yield []
+        return
+    recorder = InferenceRecorder(None)
+    recorder._started_ns = context.started_ns
+    recorder._roles[threading.get_native_id()] = "cpu_worker"
+    active = _ACTIVE.set(recorder)
+    stack = _STACK.set(())
+    try:
+        with recording_context(**context.attributes):
+            yield recorder.events
+    finally:
+        _STACK.reset(stack)
+        _ACTIVE.reset(active)
+
+
+def merge_worker_events(context: WorkerRecording | None, events: Sequence[dict[str, Any]]) -> None:
+    if context is None:
+        return
+    recorder = _ACTIVE.get()
+    if recorder is None or recorder._started_ns != context.started_ns:
+        raise RuntimeError("Worker events belong to a different inference recording")
+    with recorder._lock:
+        offset = recorder._next_id
+        for event in sorted(events, key=lambda item: item["id"]):
+            parent = event["parent_id"]
+            recorder.events.append({**event, "id": event["id"] + offset,
+                "parent_id": context.parent_id if parent is None else parent + offset,
+                "depth": event["depth"] + context.depth})
+        recorder._next_id += len(events)
 
 
 @contextmanager

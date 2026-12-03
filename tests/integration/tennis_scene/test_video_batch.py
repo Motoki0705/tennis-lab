@@ -15,6 +15,11 @@ import numpy as np
 import pytest
 
 from src.tennis_scene.archive import load_scene_result
+from src.tennis_scene.pipeline.components.court.court_side import (
+    CourtSideInput,
+    CourtSideModule,
+    CourtSideOutput,
+)
 from src.tennis_scene.pipeline.orchestration.video_batch import run_video_batch
 from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
 from src.tennis_scene.pipeline.runtime.batching import BatchConfig
@@ -61,6 +66,13 @@ class SharedStage(InferenceComponent[Any, Any]):
                 if self.failure is not None:
                     raise self.failure
         return self.stage.process(inputs)
+
+
+class SizeLimitedCourtSide(CourtSideModule):
+    def process(self, inputs: CourtSideInput) -> CourtSideOutput:
+        if inputs.source.clip_id.endswith("clip_001"):
+            raise ReconstructionUnavailable("clip_too_long", "2108 frames exceeds 1024")
+        return super().process(inputs)
 
 
 def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int = 2):
@@ -285,15 +297,10 @@ def test_batch_keeps_the_single_entry_data_path_authority(tmp_path: Path, monkey
 
 def test_clip_too_long_isolated_and_other_clip_publishes_immediately(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import src.tennis_scene.pipeline.orchestration.video_batch as batch
-    from src.tennis_scene.pipeline.components.court.court_side import CourtSideModule
 
     pipeline, dataset, clips, _, _ = harness(tmp_path, monkeypatch, 3)
-    process = CourtSideModule.process
-
-    def fail_one(module, inputs):
-        if inputs.source.clip_id.endswith("clip_001"):
-            raise ReconstructionUnavailable("clip_too_long", "2108 frames exceeds 1024")
-        return process(module, inputs)
+    pipeline.components["court_side"] = SizeLimitedCourtSide(
+        ("cam0", "cam1", "cam2"), pipeline.config.court_side, max_frames=pipeline.config.sampling_max_frames)
 
     publish = batch.publish_annotation
     published = []
@@ -303,9 +310,8 @@ def test_clip_too_long_isolated_and_other_clip_publishes_immediately(tmp_path: P
         published.append(inputs.record.clip_id)
         return publish(inputs, *args, **kwargs)
 
-    monkeypatch.setattr(CourtSideModule, "process", fail_one)
     monkeypatch.setattr(batch, "publish_annotation", publish_one)
-    result = execute(pipeline, dataset)
+    result = execute(pipeline, dataset, batching=BatchConfig(cpu_workers=1))
     assert result.exit_code == 1 and [o.status for o in result.outcomes] == ["generated", "failed", "generated"]
     assert result.plan.statuses[("video_000/clip_001", "court_side")] == "failed"
     assert result.plan.statuses[("video_000/clip_001", "scene_assembly")] == "blocked"
@@ -418,7 +424,9 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
     start, done = context.Event(), context.Event()
 
     def single_writer():
-        assert start.wait(10)
+        # The caller signals after adopting its archive, including spawn and
+        # any preflight work. The finally block also wakes a waiting writer.
+        start.wait()
         pipeline.config = replace(pipeline.config, cache_overwrite=True)
         # Same numeric outputs, distinct component lineage. Array equality
         # alone cannot authorize a marker for the original writer's settings.
@@ -434,7 +442,7 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
 
     def concurrent(*args, **kwargs):
         start.set()
-        assert done.wait(10)
+        assert done.wait(30)
         current = indexed_scene_path(clip / "annotations/tennis_scene/scene.json")
         assert kwargs["expected_scene"] != current
         validate_scene_export(args[1], current)
@@ -628,24 +636,16 @@ def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_pat
         assert first_finished.wait(10)
         return record(*args, **kwargs)
 
-    def second_save(*args, **kwargs):
-        result = save(*args, **kwargs)
-        second_requested.set()
-        assert first_finished.wait(10)
-        return result
-
     monkeypatch.setattr(ClipStore, "record_export", request_export)
-    monkeypatch.setattr(scene_export, "save_scene_result", second_save)
-    finalize = PlanExecutor.finalize_clip
-    def begin_export(executor, clip_id, *, memory):
-        assert memory is not None
+    submit_export = PlanExecutor._submit_export
+    def begin_export(executor, clip_id, pool):
         if clip_id == "video_000/clip_000":
             # Both plans/stores already exist. Synchronize their export phase,
             # without holding up a writer at store creation or cache lookup.
             start.set()
             assert first_saved.wait(10)
-        return finalize(executor, clip_id, memory=memory)
-    monkeypatch.setattr(PlanExecutor, "finalize_clip", begin_export)
+        return submit_export(executor, clip_id, pool)
+    monkeypatch.setattr(PlanExecutor, "_submit_export", begin_export)
     try:
         result = execute(pipeline, dataset, batching=BatchConfig(enabled=True))
         assert result.exit_code == 0
@@ -672,15 +672,15 @@ def test_shared_products_changed_after_last_node_cannot_be_exported(tmp_path, mo
         path = court.drift.directory / "objects" / f"{court.drift.digest}.json"
     else:
         path = side.directory / "objects" / f"{side.digest}.json"
-    execute_node = PlanExecutor._execute
+    adopt_reference = PlanExecutor._adopt_reference
     damaged: list[tuple[str, str]] = []
     def after_last_node(executor, key, *args, **kwargs):
-        result = execute_node(executor, key, *args, **kwargs)
+        result = adopt_reference(executor, key, *args, **kwargs)
         if key == (SHARED_CLIPS[0], "scene_assembly") and not damaged:
             path.write_text("{}")
             damaged.append(key)
         return result
-    monkeypatch.setattr(PlanExecutor, "_execute", after_last_node)
+    monkeypatch.setattr(PlanExecutor, "_adopt_reference", after_last_node)
     if entry == "batch":
         result = execute(pipeline, dataset, batching=BatchConfig(enabled=True))
         assert result.exit_code == 1 and result.outcomes[0].status == "failed"

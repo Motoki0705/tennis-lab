@@ -105,6 +105,7 @@ class VideoBatchProgress:
         self.document: dict[str, Any] = {
             "schema": "tennis_scene_video_batch_v1", "dataset_id": None, "video_id": video_id,
             "status": "running", "started_at": utc_now_iso(), "active_node": None,
+            "active_cpu_nodes": [],
             "pipeline_config_yaml": pipeline_yaml, "publication_identity": {},
             "overwrite": overwrite, "continue_on_error": continue_on_error,
             "batching": json_value(batching), "passes": [],
@@ -145,6 +146,7 @@ class VideoBatchProgress:
                 key = clip_id, name
                 nodes[clip_id][name] = {"status": self.plan.statuses.get(key, "pending"), "seconds": self.plan.seconds.get(key)}
             self.document["nodes"] = nodes
+            self.document["active_cpu_nodes"] = [list(key) for key in sorted(self.plan.in_flight)]
         write_json_atomic(self.path, self.document)
 
     @contextmanager
@@ -156,7 +158,9 @@ class VideoBatchProgress:
         finally:
             self.document["active_node"] = None
             self.flush()
-            if self.recorder.checkpoint_events(consume_pending=self._collect_events):
+            if (self.plan is None or not self.plan.in_flight) and self.recorder.checkpoint_events(
+                consume_pending=self._collect_events,
+            ):
                 self.cursor = 0
 
     def outcome(self, outcome: VideoClipOutcome) -> None:
@@ -348,13 +352,15 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
             progress.plan = plan
             executor = PlanExecutor(plan, model_event=orchestrator.model_event, node_event=progress.node_event, batching=batching)
 
-            def finalize(clip_id: str) -> tuple[SceneResult, Path]:
+            def verify_for_export(clip_id: str) -> None:
                 clip = bound[clip_id]
                 clip.inputs.snapshot.assert_unchanged()
+                orchestrator.verify_clip_inputs(clip.media.snapshot, video_court=video_court, video_court_side=video_court_side)
+
+            def finalize(clip_id: str) -> tuple[SceneResult, Path]:
                 memory = SourceMemory(executor.working_memory) if batching.enabled else None
                 try:
-                    return orchestrator.finalize_clip(executor, clip_id, clip.media.snapshot,
-                        video_court=video_court, video_court_side=video_court_side, memory=memory)
+                    return executor.finalize_clip(clip_id, memory=memory)
                 finally:
                     if memory is not None:
                         memory.close()
@@ -376,7 +382,8 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
                     targets = [key for key in plan.order if key in plan.required and key[0] in clip_group]
                     with recording_context(video_pass=pass_index), span("video_pass", clip_count=len(clip_group)):
                         executor.run(targets=targets, on_clip_complete=None if defer_publication else publish,
-                                     continue_on_error=continue_on_error, on_clip_error=failed)
+                                     continue_on_error=continue_on_error, on_clip_error=failed,
+                                     before_export=None if defer_publication else verify_for_export)
             finally:
                 budget = {"working_peak_bytes": executor.working_memory.peak, "store_cache_peak_bytes": store_cache.peak_bytes}
                 progress.recorder.metadata["budget"] = progress.document["budget"] = budget
@@ -427,8 +434,12 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
 
                 progress.document["active_stage"] = "replace_linked_publication"
                 progress.flush()
+                completed = {}
+                for key in bound:
+                    verify_for_export(key)
+                    completed[key] = finalize(key)
                 markers = publish_unlinked_video(
-                    publication_directory, executor, bound, {key: finalize(key) for key in bound},
+                    publication_directory, executor, bound, completed,
                     identity=identity, pipeline_yaml=pipeline_config_yaml,
                 )
                 for key, marker_path in markers.items():

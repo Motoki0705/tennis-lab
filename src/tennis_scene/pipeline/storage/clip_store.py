@@ -6,7 +6,6 @@ import fcntl
 import json
 import math
 import os
-import shutil
 import sys
 import tempfile
 from collections import OrderedDict
@@ -131,70 +130,16 @@ def clip_store_lock(root: Path) -> Iterator[None]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
-class ClipStore:
-    """Disk is authoritative; bounded in-memory entries never change semantics."""
+class ClipArtifactReader:
+    """Read immutable artifacts by reference, without opening an index for writing."""
 
-    def __init__(self, root: Path, source: Mapping[str, Any], *, memory_entries: int = 8,
-                 shared_cache: ClipStoreCache | None = None, defer_adoption: bool = False) -> None:
+    def __init__(self, root: Path, source_key: str, *, memory_entries: int = 0,
+                 shared_cache: ClipStoreCache | None = None) -> None:
         self.root = root.resolve()
-        self.root.mkdir(parents=True, exist_ok=True)
-        self.source = json_value(source)
-        self.source_key = document_digest(self.source)
+        self.source_key = source_key
         self.memory_entries = memory_entries
         self.shared_cache = shared_cache
         self._memory: OrderedDict[str, Any] = OrderedDict()
-        self._staged_index: dict[str, Any] | None = None
-        self._base_index: str | None = None
-        with self._lock():
-            if defer_adoption:
-                require_stable_scene_pointers(self.root)
-            if not self.index_path.exists():
-                write_json_atomic(self.index_path, {"schema": "tennis_scene_index_v1", "source": self.source,
-                    "source_sha256": self.source_key, "revision": 0, "artifacts": {}, "exports": {}})
-            snapshot = self.index_path.read_bytes().decode("utf-8")
-            index = self._decode_index(snapshot)
-            if defer_adoption:
-                self._base_index = snapshot
-                self._staged_index = index
-
-    @property
-    def index_path(self) -> Path:
-        return self.root / "scene.json"
-
-    @contextmanager
-    def _lock(self) -> Iterator[None]:
-        with clip_store_lock(self.root):
-            yield
-
-    def _decode_index(self, snapshot: str) -> dict[str, Any]:
-        value = json.loads(snapshot)
-        if value.get("schema") != "tennis_scene_index_v1" or value.get("source_sha256") != self.source_key:
-            raise ValueError("Clip store source/schema mismatch; use a separate clip store")
-        return cast(dict[str, Any], value)
-
-    def _index(self) -> dict[str, Any]:
-        if self._staged_index is not None:
-            return self._staged_index
-        return self._decode_index(self.index_path.read_text(encoding="utf-8"))
-
-    def _save_index(self, index: dict[str, Any]) -> None:
-        if self._staged_index is None:
-            write_json_atomic(self.index_path, index)
-        else:
-            self._staged_index = index
-
-    def staged_index_for_publication(self, live: str) -> dict[str, Any]:
-        """Check the original live index under the caller's publication lock."""
-        if self._staged_index is None or live != self._base_index:
-            raise ValueError(f"Live clip index changed since the publication was staged: {self.root}")
-        return deepcopy(self._staged_index)
-
-    def references(self) -> dict[str, ArtifactRef]:
-        return {key: ArtifactRef(**value) for key, value in self._index()["artifacts"].items()}
-
-    def active(self, node: str) -> ArtifactRef | None:
-        _component_name(node)
-        return self.references().get(node)
 
     def _path(self, relative: str) -> Path:
         result = (self.root / relative).resolve()
@@ -256,58 +201,138 @@ class ClipStore:
         while len(self._memory) > max(0, self.memory_entries):
             self._memory.popitem(last=False)
 
+class ClipStore(ClipArtifactReader):
+    """Disk is authoritative; bounded in-memory entries never change semantics."""
+
+    def __init__(self, root: Path, source: Mapping[str, Any], *, memory_entries: int = 8,
+                 shared_cache: ClipStoreCache | None = None, defer_adoption: bool = False) -> None:
+        self.source = json_value(source)
+        super().__init__(root, document_digest(self.source), memory_entries=memory_entries, shared_cache=shared_cache)
+        self.root.mkdir(parents=True, exist_ok=True)
+        self._staged_index: dict[str, Any] | None = None
+        self._base_index: str | None = None
+        with self._lock():
+            if defer_adoption:
+                require_stable_scene_pointers(self.root)
+            if not self.index_path.exists():
+                write_json_atomic(self.index_path, {"schema": "tennis_scene_index_v1", "source": self.source,
+                    "source_sha256": self.source_key, "revision": 0, "artifacts": {}, "exports": {}})
+            snapshot = self.index_path.read_bytes().decode("utf-8")
+            index = self._decode_index(snapshot)
+            if defer_adoption:
+                self._base_index = snapshot
+                self._staged_index = index
+
+    @property
+    def index_path(self) -> Path:
+        return self.root / "scene.json"
+
+    @contextmanager
+    def _lock(self) -> Iterator[None]:
+        with clip_store_lock(self.root):
+            yield
+
+    def _decode_index(self, snapshot: str) -> dict[str, Any]:
+        value = json.loads(snapshot)
+        if value.get("schema") != "tennis_scene_index_v1" or value.get("source_sha256") != self.source_key:
+            raise ValueError("Clip store source/schema mismatch; use a separate clip store")
+        return cast(dict[str, Any], value)
+
+    def _index(self) -> dict[str, Any]:
+        if self._staged_index is not None:
+            return self._staged_index
+        return self._decode_index(self.index_path.read_text(encoding="utf-8"))
+
+    def _save_index(self, index: dict[str, Any]) -> None:
+        if self._staged_index is None:
+            write_json_atomic(self.index_path, index)
+        else:
+            self._staged_index = index
+
+    def staged_index_for_publication(self, live: str) -> dict[str, Any]:
+        """Check the original live index under the caller's publication lock."""
+        if self._staged_index is None or live != self._base_index:
+            raise ValueError(f"Live clip index changed since the publication was staged: {self.root}")
+        return deepcopy(self._staged_index)
+
+    def references(self) -> dict[str, ArtifactRef]:
+        return {key: ArtifactRef(**value) for key, value in self._index()["artifacts"].items()}
+
+    def active(self, node: str) -> ArtifactRef | None:
+        _component_name(node)
+        return self.references().get(node)
+
+    def stage_artifact(self, node: str) -> tempfile.TemporaryDirectory[str]:
+        """Leave a private same-filesystem directory for the caller to clean up."""
+        parent = self.root / "components" / _component_name(node)
+        parent.mkdir(parents=True, exist_ok=True)
+        return tempfile.TemporaryDirectory(prefix=".writing-", dir=parent)
+
     @measured("publication")
     def publish(self, node: str, value: OutputT, codec: ArtifactCodec[OutputT], *, schema: str,
                 version: int, identity: Mapping[str, Any], dependencies: Mapping[str, ArtifactRef],
                 provenance: Mapping[str, Any], adopt: bool = True) -> ArtifactRef:
-        """Write an immutable artifact. A staged publication can adopt it later."""
+        """Write an immutable artifact, optionally installing its reference in the index."""
+        with self.stage_artifact(node) as directory:
+            staging = Path(directory)
+            reference = prepare_artifact(staging, node, value, codec, schema=schema, version=version,
+                source_key=self.source_key, identity=identity, dependencies=dependencies, provenance=provenance)
+            return self._install_artifact(staging, node, reference, adopt=adopt)
+
+    @measured("publication")
+    def adopt_artifact(self, staging: Path, node: str, reference: ArtifactRef, *,
+                       schema: str, version: int, identity: Mapping[str, Any],
+                       dependencies: Mapping[str, ArtifactRef]) -> ArtifactRef:
+        """Check a worker's private files and admit them through the owning index."""
+        return self._install_artifact(staging, node, reference, adopt=True,
+            expected=(schema, version, document_digest(identity), json_value(dependencies)))
+
+    def _install_artifact(self, staging: Path, node: str, reference: ArtifactRef, *, adopt: bool,
+                          expected: tuple[str, int, str, Any] | None = None) -> ArtifactRef:
         component = _component_name(node)
-        execution_key = document_digest(identity)
         parent = self.root / "components" / component
-        parent.mkdir(parents=True, exist_ok=True)
-        temporary = Path(tempfile.mkdtemp(prefix=".writing-", dir=parent))
-        try:
-            with temporary_directory(temporary):
-                with span("save", operation="artifact_codec"):
-                    payload, arrays = codec.dump(value, temporary)
-                document = {"schema": "component_artifact_v1", "node": node, "output_schema": schema,
-                    "output_version": version, "source_sha256": self.source_key, "execution_key": execution_key,
-                    "identity": json_value(identity), "dependencies": json_value(dependencies),
-                    "provenance": json_value(provenance), "payload": payload, "arrays": arrays, "status": "complete"}
-                artifact_id = document_digest(document)
-                document["artifact_id"] = artifact_id
-                filename = f"{component}.json"
-                write_json_atomic(temporary / filename, document)
-            destination = parent / artifact_id
-            with self._lock():
-                if adopt:
-                    require_stable_scene_pointers(self.root)
-                if destination.exists():
-                    if (destination / filename).read_bytes() != (temporary / filename).read_bytes():
-                        raise ValueError("Artifact identity collision")
-                    shutil.rmtree(temporary)
-                else:
-                    os.replace(temporary, destination)
-                descriptor_path = destination / filename
-                reference = ArtifactRef(artifact_id, str(descriptor_path.relative_to(self.root)),
-                    dual_sha256(descriptor_path), schema, version, execution_key)
-                if adopt:
-                    index = self._index()
-                    encoded = json_value(reference)
-                    if index["artifacts"].get(node) != encoded:
-                        # The published scene is a snapshot of one complete input
-                        # lineage. Keep old export bytes immutable, but withdraw its
-                        # active pointer as soon as any adopted component changes.
-                        index["exports"].clear()
-                    index["artifacts"][node] = encoded
-                    index["revision"] += 1
-                    self._save_index(index)
-            # The first consumer uses the same decoded representation as a restarted run.
-            self._memory.pop(artifact_id, None)
-            return reference
-        finally:
-            if temporary.exists():
-                shutil.rmtree(temporary)
+        if staging.parent != parent or not staging.name.startswith(".writing-"):
+            raise ValueError(f"Invalid staging directory for component: {node}")
+        if len(reference.artifact_id) != 64 or any(c not in "0123456789abcdef" for c in reference.artifact_id):
+            raise ValueError(f"Invalid artifact identifier: {node}")
+        destination = parent / reference.artifact_id
+        filename = f"{component}.json"
+        if reference.path != str((destination / filename).relative_to(self.root)):
+            raise ValueError(f"Worker artifact path does not match component: {node}")
+        with self._lock():
+            if adopt:
+                require_stable_scene_pointers(self.root)
+                index = self._index()
+            if expected is not None:
+                schema, version, execution_key, dependencies = expected
+                document = read_component_descriptor(staging, {**json_value(reference), "path": filename},
+                    node=node, source_sha256=self.source_key)
+                if ((reference.schema, reference.version, reference.execution_key) != (schema, version, execution_key)
+                        or document["execution_key"] != execution_key or document["dependencies"] != dependencies
+                        or document_digest(document["identity"]) != execution_key
+                        or document["status"] != "complete"
+                        or document_digest({k: v for k, v in document.items() if k != "artifact_id"}) != reference.artifact_id):
+                    raise ValueError(f"Worker artifact disagrees with the plan: {node}")
+                if any(encoded not in index["artifacts"].values() for encoded in dependencies.values()):
+                    raise ValueError(f"Cannot adopt an artifact with a superseded dependency: {node}")
+                for name in document["arrays"]:
+                    verified_array_path(destination if destination.exists() else staging, name, document["arrays"])
+            if destination.exists():
+                if (destination / filename).read_bytes() != (staging / filename).read_bytes():
+                    raise ValueError("Artifact identity collision")
+            else:
+                os.replace(staging, destination)
+            if adopt:
+                encoded = json_value(reference)
+                if index["artifacts"].get(node) != encoded:
+                    # A scene only represents one complete lineage. Withdraw the
+                    # pointer on change while keeping old export bytes immutable.
+                    index["exports"].clear()
+                index["artifacts"][node] = encoded
+                index["revision"] += 1
+                self._save_index(index)
+        self._memory.pop(reference.artifact_id, None)
+        return reference
 
     @measured("publication")
     def record_export(self, name: str, files: Mapping[str, Path], inputs: Mapping[str, ArtifactRef], *,
@@ -326,3 +351,25 @@ class ClipStore:
                 "inputs": json_value(inputs)}
             index["revision"] += 1
             self._save_index(index)
+
+
+
+def prepare_artifact(staging: Path, node: str, value: OutputT, codec: ArtifactCodec[OutputT], *,
+                     schema: str, version: int, source_key: str, identity: Mapping[str, Any],
+                     dependencies: Mapping[str, ArtifactRef], provenance: Mapping[str, Any]) -> ArtifactRef:
+    """Encode the same immutable component files for local or worker execution."""
+    component = _component_name(node)
+    execution_key = document_digest(identity)
+    with temporary_directory(staging), span("save", operation="artifact_codec"):
+        payload, arrays = codec.dump(value, staging)
+    document = {"schema": "component_artifact_v1", "node": node, "output_schema": schema,
+        "output_version": version, "source_sha256": source_key, "execution_key": execution_key,
+        "identity": json_value(identity), "dependencies": json_value(dependencies),
+        "provenance": json_value(provenance), "payload": payload, "arrays": arrays, "status": "complete"}
+    artifact_id = document_digest(document)
+    document["artifact_id"] = artifact_id
+    filename = f"{component}.json"
+    path = staging / filename
+    write_json_atomic(path, document)
+    return ArtifactRef(artifact_id, str(Path("components") / component / artifact_id / filename),
+        dual_sha256(path), schema, version, execution_key)

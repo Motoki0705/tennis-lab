@@ -26,6 +26,11 @@ from src.tennis_scene.pipeline.runtime.execution_plan import (
     ExecutionPlan,
     NodeKey,
 )
+from src.tennis_scene.pipeline.runtime.inference_runtime import (
+    InferenceComponent,
+    ModelBorrower,
+    ModelSpec,
+)
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner, PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import (
     ArtifactReader,
@@ -62,7 +67,7 @@ class Assembler:
         return Request(context.source.clip_id, artifacts.get("previous"))
 
 
-class Model:
+class Model(InferenceComponent[Request, Reading]):
     def __init__(self, offset: float, *, downstream: bool = False) -> None:
         self.calls = 0
         self.offset = offset
@@ -76,6 +81,12 @@ class Model:
             assert inputs.previous.clip_id == inputs.clip_id
             values = inputs.previous.values * 2
         return Reading(inputs.clip_id, values)
+
+    def model_specs(self) -> Mapping[str, ModelSpec[Any]]:
+        return {}
+
+    def process_with_models(self, inputs: Request, models: ModelBorrower) -> Reading:
+        return self.process(inputs)
 
 
 @dataclass(frozen=True)
