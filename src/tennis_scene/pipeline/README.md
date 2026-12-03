@@ -85,9 +85,13 @@ nodeを`(clip_id, node名)`で識別する。bindingsは同じclip内のproducer
 異なるclipに同じnode名があってもstoreと依存参照は混ざらない。clip IDとstoreの重複は拒否する。
 `targets`を指定すると、その依存閉包だけを実行する。
 
-`PlanExecutor.run()`は依存が揃ったnodeを順次処理する。
+`PlanExecutor.run()`は、実行するCPU nodeをspawnで作成したプロセスに渡す。
+`InferenceComponent`の実行、cache/load判定、公開と進捗は主プロセスが担当する。
 `select_ready(ready_keys) -> key`で、その時点で実行可能なnodeの選択方針を差し替えられる。
-既定はruntimeが常駐中のモデルを使うready nodeを優先し、次にモデル不要のnode、最後に宣言順を使う。
+2ワーカー以上では、空き枠にCPU nodeを先に投入する。その候補内と主プロセスの候補内では、
+同じclip内の残り依存鎖の長さとフレーム数の積が大きいものを優先する。同順位は
+既存のモデル常駐・必要モデル数・宣言順で決める。GPU batchはその時点で処理可能なready nodeから組む。
+1ワーカーでは、各CPU処理を待ってから、従来のモデル常駐・必要モデル数・宣言順で次を選ぶ。
 `ComponentNode.after_components`はnode名の`/`より前で指定した、選択されたcomponent群の間に実行順の制約を置く。
 全clip/cameraの対象群が完了するまで後段をreadyにせず、部分cache/loadでもモデルのpassを揃える。
 この制約はartifactの入力依存・cache identityへ加えず、target閉包にも含めない。
@@ -100,10 +104,13 @@ cache/load判定は依存artifactが確定してから1回だけ行い、完了�
 シーンを公開するrecipeは、`ClipExecution.scene_node`に終端ノードを指定する。
 `finalize_clip(clip_id)`は、そのclipの必要nodeが完了した時点で、指定ノードの`SceneResult`をexportする。
 終端ノードの宣言と成果物参照が同じ`scene_result`の版を示し、`SceneResult.schema_version`も一致する場合に公開する。
-`run(on_clip_complete=callback)`はclipが完成した直後に1回通知するため、
-callbackから最終化とdataset公開を呼び、後続clipの処理を待たずに公開できる。
+`run(before_export=validate, on_clip_complete=callback)`は、完成したclipの圧縮と書き出しを
+CPUワーカーに渡す。主プロセスは入力の再検証とarchiveの採用を済ませたclipから1回ずつ通知する。
+`run(on_clip_complete=callback)`はnodeが完成した時点で通知する。
 通知はcallbackを呼ぶ前に`completion_attempts`へ記録し、成功・失敗とエラー情報を
 `completion_results[clip_id]`（`ClipCompletionResult`）へ保存する。
+exportの投入中は通知を試行済みにしない。別clipの失敗で未採用のexportを回収した場合は、
+同じexecutorの再開時にexportから行う。
 callbackの例外はそのまま呼出し側へ伝わる。同じexecutorを再開しても、失敗したcallbackは再通知しない。
 呼出し側はnode完了と公開成否を分けて読み、失敗clipの処理と独立した他clipの再開を判断する。
 失敗・未処理のclipは最終化しない。モデルの共有と寿命はruntimeが管理し、runnerはready nodeのbatchを実行する。
@@ -145,6 +152,28 @@ adapterはモデルalias、推論単位の列挙、互換キー、forward、書�
 | `batching.max_working_bytes` | 3 GiB | decode作業領域、queue内の入力、前後処理、保持中のfeature/evidence、読み出すartifactとSMPL頂点を含む明示的な作業量 |
 | `batching.store_cache_bytes` | 0 | 全clipのClipStoreが共有するLRUのバイト上限。0でディスクから読む |
 | `batching.clips_per_pass` | null | 既定では選択した全clipを1回のruntimeで実行。整数で1passあたりのclip数を指定 |
+| `batching.cpu_workers` | 4 | CPU nodeとscene export用のプロセス数。横断バッチの有効・無効にかかわらず適用 |
+
+CPUは1 clipあたり1件、全体でワーカー数まで投入する。GPUはCPU処理中のclipを除いた
+ready nodeから最大 `max_sources` を開くので、既定では最大8 clipの処理が同時に進む。
+pass内のstage barrierは、そのpassの全clipに対して適用する。
+ワーカーあたりのOMP・MKL・OpenBLAS・Torchのスレッド上限は2、Torchのinter-opとOpenCVは1。
+CUDAはワーカーから隠し、初期化された場合は実行を止める。
+配列はstoreを使って渡し、IPCの宣言・参照・診断はメッセージあたり最大8 MiB。
+親のGPU作業枠とCPU各処理にそれぞれ `max_working_bytes` を適用する。既定の予約上限は計15 GiBで、
+ライブラリやネイティブの内部領域を含むRSSは計測の `ram_process_tree_rss_sampled_peak_bytes` で確認する。
+これは親と子孫のRSSを同時刻に合算した値で、共有ページを含む。
+
+ワーカーは採用済みのimmutableな依存参照を読み、componentとexportをstore内の専用一時ディレクトリに生成する。
+主プロセスがclip lock内で配列またはarchiveのチェックサムと参照を確認し、同じ内容の既存成果物は
+再利用する。新しい成果物のディレクトリとlive indexの更新はそれぞれatomic renameを使う。
+公開を保留する経路では、主プロセスの保留indexに参照を採用する。
+失敗や中断で計画を終了するときは、実行中のワーカーを停止・回収してから未採用の一時ディレクトリを削除する。
+回収と進捗の最終書込中は重ねてのSIGINTを抑える。採用済みのimmutableな成果物はresumeで再利用する。
+既知のclipエラーは型と診断を復元する。異常終了と未知の例外はnodeを示して実行を止める。
+進捗JSONは主プロセスが原子的に更新し、実行中のCPU処理は `active_cpu_nodes` に現れる。
+ワーカーの計測区間は、主プロセスと共通の単調時計（`perf_counter_ns`）で一時ファイルへ逐次書きし、
+主プロセスが取り込む。IPCには計測区間の件数を返す。 [計測ファイルの仕様](../../utils/inference_recording.md)
 
 DINOとViTPoseでは、CPUワーカー1本が開いている各sourceの次の1件を先読みする。
 個別camera実行では、次の1バッチを先読みする。DINOは動画のdecode・resize・正規化、

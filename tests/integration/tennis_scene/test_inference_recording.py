@@ -23,6 +23,7 @@ from src.tennis_scene.pipeline.contracts import (
     ComponentIO,
     SourceVideo,
 )
+from src.tennis_scene.pipeline.runtime.batching import BatchConfig
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ClipExecution,
     ComponentNode,
@@ -95,14 +96,16 @@ def test_multi_clip_executor_records_the_selected_clip_and_camera(tmp_path: Path
         component = Component(CpuModel(weights))
         node = ComponentNode("values", component, component.io, Assembler(request), {}, context, {}, "fixed-main")
         clips.append(ClipExecution(name, [node], ClipStore(tmp_path / name, {"input": name})))
-    executor = PlanExecutor(ExecutionPlan(clips), select_ready=lambda ready: ready[-1])
+    executor = PlanExecutor(ExecutionPlan(clips), select_ready=lambda ready: ready[-1],
+                            batching=BatchConfig(cpu_workers=1))
     with InferenceRecorder(tmp_path / "multi.json"):
         executor.run()
         executor.execute(("first", "values"))
     events = json.loads((tmp_path / "multi.json").read_text())["events"]
-    nodes = [e["attributes"] for e in events if e["stage"] == "node"]
+    nodes = [e["attributes"] for e in events if e["stage"] == "node" and e["thread_role"] == "cpu_worker"]
     assert [(e["clip_id"], e["camera_id"], e["outcome"]) for e in nodes] == [
-        ("second", "cam0", "executed"), ("first", "cam2", "executed")]
+        ("second", "cam0", "prepared"), ("first", "cam2", "prepared")]
+    assert list(executor.plan.statuses.items()) == [(("second", "values"), "executed"), (("first", "values"), "executed")]
     loads = [e["attributes"] for e in events if e["stage"] == "model_load"]
     assert [(e["clip_id"], e["camera_id"]) for e in loads] == [("second", "cam0"), ("first", "cam2")]
     np.testing.assert_array_equal(executor.output(("first", "values")).values, [[2., 14.], [10., -6.], [18., 4.]])

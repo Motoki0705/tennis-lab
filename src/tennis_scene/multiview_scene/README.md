@@ -19,6 +19,9 @@ SceneResult のsidecarの `player_reconstruction_method` と `multiview_inputs` 
 
 ## 実行と確認
 
+`prepare` と `run` のCPUノードとscene書き出しは、標準経路と同じworker poolを使います。
+`--cpu-workers` でワーカー数を指定できます（既定4）。 [公開とメモリの仕様](../pipeline/README.md#横断バッチの設定)
+
 `I2363_RUN` は `i2363-all-v1`、`POSE_OUTPUT` は #2444 の `outputs/i2444`、
 `TRACK_OUTPUT` は #2445 の `outputs/i2445` です。リポジトリのrootで実行します。
 

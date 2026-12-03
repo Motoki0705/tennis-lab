@@ -18,6 +18,7 @@ import os
 import runpy
 import sys
 import types
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 import pytest
@@ -26,8 +27,6 @@ package = types.ModuleType('tests')
 package.__path__ = [str(Path.cwd() / 'tests')]
 sys.modules['tests'] = package
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
-from src.tennis_scene.pipeline.components.court.court_side import PlayerCourtSideModule
-from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import setup_pipeline, runtime, project_fixture_player_boxes
 
 monkeypatch = pytest.MonkeyPatch()
@@ -40,16 +39,13 @@ if not include_ball:
     pipeline.components = {name: stage for name, stage in pipeline.components.items() if not name.startswith('ball_detection/')}
 project_fixture_player_boxes(pipeline.components)
 pipeline.publication_identity = lambda: {'fixture': 'cli'}
-if os.environ['VIDEO_BATCH_TEST_FAIL'] == '1':
-    def fail(*args):
-        raise ReconstructionUnavailable('clip_too_long', 'fixture clip too long')
-    monkeypatch.setattr(PlayerCourtSideModule, 'process', fail)
 def configured_pipeline(runtime):
     assert runtime.people.runtime.dino_detector.precision == 'fp16'
     assert runtime.people.runtime.vitpose.precision == 'fp16'
     assert runtime.court_side_evidence == 'player'
     assert runtime.event_detection.method == 'rule'
     assert runtime.enabled['ball_detection'] == runtime.enabled['ball_reconstruction'] == include_ball
+    pipeline.config = replace(pipeline.config, court_side=runtime.court_side)
     return pipeline
 with patch.object(TennisSceneOrchestrator, 'from_runtime_config', side_effect=configured_pipeline):
     runpy.run_module('src.tennis_scene.scripts.run_video_batch', run_name='__main__')
@@ -59,12 +55,15 @@ with patch.object(TennisSceneOrchestrator, 'from_runtime_config', side_effect=co
 @pytest.mark.parametrize("failed", [False, True])
 def test_cli_runs_one_video_and_exits_nonzero_for_unresolved_failure(tmp_path: Path, failed: bool) -> None:
     dataset = tmp_path / "dataset"
-    clip = add_clip(dataset, "video_000/clip_000")
+    frames = 24
+    clip = add_clip(dataset, "video_000/clip_000", frames=frames)
     enabled = "true" if failed else "false"
+    # The production court-side component must reject the clip in a spawned process.
+    min_frames = frames + 1 if failed else 8
     result = subprocess.run([sys.executable, "-c", _HARNESS,
         f"paths.data_root={tmp_path}", f"paths.output_root={tmp_path / 'outputs'}",
         "dataset_directory=dataset", "video_id=video_000", "progress_directory=progress",
-        f'pipeline_overrides=["device=cuda","people_models.runtime.dino_detector.precision=fp16","people_models.runtime.vitpose.precision=fp16","court_side.evidence=player","ball_detection.enabled={enabled}","ball_reconstruction.enabled={enabled}","event_detection.method=rule"]'],
+        f'pipeline_overrides=["device=cuda","people_models.runtime.dino_detector.precision=fp16","people_models.runtime.vitpose.precision=fp16","court_side.evidence=player","court_side.player.min_frames={min_frames}","ball_detection.enabled={enabled}","ball_reconstruction.enabled={enabled}","event_detection.method=rule"]'],
         cwd=PROJECT_ROOT, env={**os.environ, "CUDA_VISIBLE_DEVICES": "", "VIDEO_BATCH_TEST_ROOT": str(tmp_path),
                               "VIDEO_BATCH_TEST_FAIL": str(int(failed)), "OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1",
                               "OPENBLAS_NUM_THREADS": "1"},
@@ -74,5 +73,8 @@ def test_cli_runs_one_video_and_exits_nonzero_for_unresolved_failure(tmp_path: P
     receipt = json.loads(next((tmp_path / "outputs/progress").rglob("progress.json")).read_text())
     assert receipt["status"] == ("failed" if failed else "complete")
     assert len(receipt["targets"]) == 1
-    ball_nodes = {name for name in receipt["nodes"]["video_000/clip_000"] if name.startswith("ball_")}
-    assert bool(ball_nodes) == failed
+    nodes = receipt["nodes"]["video_000/clip_000"]
+    assert any(name.startswith("ball_") for name in nodes) == failed
+    if failed:
+        assert nodes["court_side"]["status"] == "failed"
+        assert receipt["clips"]["video_000/clip_000"]["reason"] == "court_side_insufficient_frames"

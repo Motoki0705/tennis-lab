@@ -62,6 +62,7 @@ from src.tennis_scene.pipeline.runtime.batching import (
 from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceComponent,
     ModelBorrower,
+    ModelDeclaration,
     ModelSpec,
     model_identities,
 )
@@ -93,21 +94,22 @@ def appearance_feature_settings(config: FeatureConfig, enabled: bool = True) -> 
             'pose_prompt': False, 'output_precision': 'float32'}
 
 
-def feature_model_identity(spec: ModelSpec[Any] | None) -> str:
+def feature_model_identity(spec: ModelSpec[Any] | ModelDeclaration | None) -> str:
     # Use the signature-checked asset cache, rather than rereading large weights
     # for every camera's CPU tracker. This has exactly ModelBorrower.identity's key.
-    return str(document_digest({'enabled': False} if spec is None else
-                               spec._key_with(lambda path: file_identity(path)['sha256'])))
+    declared = spec.declaration if isinstance(spec, ModelSpec) else spec
+    return str(document_digest({'enabled': False} if declared is None else
+                               declared.key_with(lambda path: file_identity(path)['sha256'])))
 
 
 def require_feature_identity(model: str | None, preprocessing: str | None,
-                             spec: ModelSpec[Any] | None, settings: Mapping[str, Any]) -> None:
+                             spec: ModelSpec[Any] | ModelDeclaration | None, settings: Mapping[str, Any]) -> None:
     if not matches_feature_identity(model, preprocessing, spec, settings):
         raise ValueError('Stored feature model/preprocessing identity differs from the expected declaration; regenerate features')
 
 
 def matches_feature_identity(model: str | None, preprocessing: str | None,
-                             spec: ModelSpec[Any] | None, settings: Mapping[str, Any]) -> bool:
+                             spec: ModelSpec[Any] | ModelDeclaration | None, settings: Mapping[str, Any]) -> bool:
     return model == feature_model_identity(spec) and preprocessing == document_digest(settings)
 
 

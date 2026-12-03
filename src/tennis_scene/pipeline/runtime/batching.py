@@ -49,11 +49,12 @@ class BatchConfig:
     max_working_bytes: int = 3 * 1024**3
     store_cache_bytes: int = 0
     clips_per_pass: int | None = None
+    cpu_workers: int = 4
 
     def __post_init__(self) -> None:
         if type(self.enabled) is not bool:
             raise ValueError("batching.enabled must be a boolean")
-        for name in ("max_sources", "max_pending_items", "max_working_bytes", "store_cache_bytes", "clips_per_pass"):
+        for name in ("max_sources", "max_pending_items", "max_working_bytes", "store_cache_bytes", "clips_per_pass", "cpu_workers"):
             value = getattr(self, name)
             if name == "clips_per_pass" and value is None:
                 continue

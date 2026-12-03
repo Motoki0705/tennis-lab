@@ -373,8 +373,8 @@ class TennisSceneOrchestrator:
                                          scene_node=standard_scene_node(self.config), model_event=self.model_event)
                 self.last_runner = runner
                 runner.run()
-                scene, archive = self.finalize_clip(runner.executor, runner.clip_id, inputs.snapshot,
-                                                   video_court=shared, video_court_side=side)
+                self.verify_clip_inputs(inputs.snapshot, video_court=shared, video_court_side=side)
+                scene, archive = runner.finalize_clip()
                 if direct is not None and workflow is not None:
                     self.last_receipt["scene"] = scene_receipt(store, direct, workflow.reference.digest, archive,
                         people_runtime=self.config.people.runtime, model_identity=direct_model_identity,
