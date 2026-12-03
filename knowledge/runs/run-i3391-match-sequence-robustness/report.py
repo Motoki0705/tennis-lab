@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+from collections.abc import Iterator
+from fractions import Fraction
 from hashlib import sha256
 from math import ceil
 from pathlib import Path
@@ -21,6 +23,12 @@ FACTS = (
 )
 DETECTIONS = ("point_detection", "game_boundaries", "serve_detections")
 METHODS = ("baseline", "connected_dp")
+FACT_SECTIONS = (
+    "facts",
+    "serve_attempts",
+    "terminal_cause_by_provenance",
+    "serve_result_by_basis",
+)
 
 
 def _candidates(
@@ -94,14 +102,26 @@ def _metrics(
     }
 
 
-def export(batch_dir: Path, destination: Path, selected: tuple[str, ...] = ()) -> None:
-    batch = json.loads((batch_dir / "batch.json").read_bytes())
-    rows = []
+def _verified_cases(
+    batch_dir: Path, batch: dict[str, Any]
+) -> Iterator[tuple[str, dict[str, Any], dict[str, Any]]]:
     for name, receipt in batch["cases"].items():
         raw = (batch_dir / f"{name}.json").read_bytes()
         if sha256(raw).hexdigest() != receipt["report_sha256"]:
             raise ValueError(f"Case does not match batch receipt: {name}")
         case = json.loads(raw)
+        if (
+            case["degraded_input_sha256"] != receipt["input_sha256"]
+            or case["input_sha256"] != batch["pins"]
+        ):
+            raise ValueError(f"Case inputs do not match batch receipt: {name}")
+        yield name, case, receipt
+
+
+def export(batch_dir: Path, destination: Path, selected: tuple[str, ...] = ()) -> None:
+    batch = json.loads((batch_dir / "batch.json").read_bytes())
+    rows = []
+    for name, case, receipt in _verified_cases(batch_dir, batch):
         for split in case["connected_dp"]["groups"]:
             if selected and split not in selected:
                 continue
@@ -139,10 +159,148 @@ def export(batch_dir: Path, destination: Path, selected: tuple[str, ...] = ()) -
         )
 
 
+def _rate(numerator: int, denominator: int) -> str | None:
+    return f"{numerator}/{denominator}" if denominator else None
+
+
+def _fact(fact: dict[str, Any]) -> dict[str, int | str | None]:
+    return {
+        "eligible": fact["eligible"],
+        "decided": fact["decided"],
+        "accuracy": _rate(fact["correct"], fact["decided"]),
+        "coverage": _rate(fact["decided"], fact["eligible"]),
+        "wrong": fact["wrong"],
+        "false_confirmation_rate": _rate(fact["wrong"], fact["decided"]),
+        "candidate_inclusion_rate": _rate(fact["included"], fact["eligible"]),
+        "with_candidates": fact["with_candidates"],
+    }
+
+
+def _all_metrics(report: dict[str, Any], split: str) -> dict[str, Any]:
+    group = report["groups"][split]
+    facts = {
+        f"{section}.{name}": result
+        for section in FACT_SECTIONS
+        for name, result in group.get(section, {}).items()
+    }
+    facts["high_confidence_terminal_cause"] = group["high_confidence_terminal_cause"]
+    rows = [
+        row for row in report["rows"] if split == "overall" or row["split"] == split
+    ]
+    values = {
+        f"{section}.{field}": value
+        for section, fact in facts.items()
+        for field, value in _fact(fact).items()
+    }
+    for name in DETECTIONS:
+        result = group[name]
+        matched, predicted, reference = (
+            result[field] for field in ("matched", "predicted", "reference")
+        )
+        values.update(
+            {
+                f"{name}.matched": matched,
+                f"{name}.predicted": predicted,
+                f"{name}.reference": reference,
+                f"{name}.false_positive": predicted - matched,
+                f"{name}.precision": _rate(matched, predicted),
+                f"{name}.recall": _rate(matched, reference),
+            }
+        )
+    return {
+        **values,
+        **_candidates(rows, "score_after_candidates"),
+        **_candidates(rows, "scored_transition_candidates"),
+    }
+
+
+def _write_table(
+    destination: Path, rows: list[dict[str, Any]], keys: tuple[str, ...]
+) -> None:
+    fields = dict.fromkeys(field for row in rows for field in row if field not in keys)
+    with destination.open("x", newline="", encoding="utf-8") as stream:
+        writer = csv.DictWriter(
+            stream, fieldnames=(*keys, *fields), lineterminator="\n"
+        )
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _differences(merged: dict[str, Any], gap: dict[str, Any]) -> dict[str, str | None]:
+    return {
+        field: str(Fraction(merged[field]) - Fraction(gap[field]))
+        if merged.get(field) is not None and gap.get(field) is not None
+        else None
+        for field in dict.fromkeys((*merged, *gap))
+    }
+
+
+def export_facts(batch_dir: Path, destination: Path) -> None:
+    raw = (batch_dir / "batch.json").read_bytes()
+    batch = json.loads(raw)
+    scope = batch["scope"]
+    receipt = Path(__file__).resolve().parent / "receipts" / f"{scope}.json"
+    if raw != receipt.read_bytes() or len(batch["cases"]) != 85:
+        raise ValueError(f"Expected the published 85-condition receipt for {scope}")
+    tables: dict[str, list[dict[str, Any]]] = {}
+    merge: dict[tuple[str, str, int, int], dict[str, dict[str, Any]]] = {}
+    keys = ("condition", "axis", "level", "seed", "method", "split")
+    raw_edits: dict[tuple[int, int], dict[str, list[dict[str, Any]]]] = {}
+    for name, case, _ in _verified_cases(batch_dir, batch):
+        condition = case["condition"]
+        axis, level, seed = (condition[field] for field in ("axis", "level", "seed"))
+        paired = axis in {"merged_boundary", "merge_gap_control"}
+        if paired:
+            raw_edits.setdefault((level, seed), {})[axis] = case["edits"]
+        for method in METHODS:
+            report = case[method]
+            for split in report["groups"]:
+                metrics = _all_metrics(report, split)
+                tables.setdefault(split, []).append(
+                    {
+                        "condition": name,
+                        **condition,
+                        "method": method,
+                        "split": split,
+                        **metrics,
+                    }
+                )
+                if paired:
+                    merge.setdefault((split, method, level, seed), {})[axis] = metrics
+    for edits in raw_edits.values():
+        if edits["merged_boundary"] != edits["merge_gap_control"]:
+            raise ValueError(
+                "Boundary merge and padded control must edit the same clip pairs"
+            )
+    destination.mkdir(parents=True, exist_ok=False)
+    for split, rows in tables.items():
+        _write_table(destination / f"{split}.csv", rows, keys)
+    deltas = [
+        {
+            "split": split,
+            "method": method,
+            "level": level,
+            "seed": seed,
+            **_differences(items["merged_boundary"], items["merge_gap_control"]),
+        }
+        for (split, method, level, seed), items in sorted(merge.items())
+    ]
+    _write_table(
+        destination / "boundary-merge-vs-gap.csv",
+        deltas,
+        ("split", "method", "level", "seed"),
+    )
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("batch", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument(
+        "--facts",
+        action="store_true",
+        help="Export all saved fact metrics and merge deltas to a directory",
+    )
     parser.add_argument(
         "--split",
         choices=("overall", "train", "val", "test"),
@@ -150,4 +308,9 @@ if __name__ == "__main__":
         default=[],
     )
     args = parser.parse_args()
-    export(args.batch, args.destination, tuple(args.split))
+    if args.facts:
+        if args.split:
+            parser.error("--facts exports all saved splits")
+        export_facts(args.batch, args.destination)
+    else:
+        export(args.batch, args.destination, tuple(args.split))

@@ -40,6 +40,8 @@ artifacts:
   report: knowledge/runs/run-i3391-match-sequence-robustness/README.md
   development: knowledge/runs/run-i3391-match-sequence-robustness/development.csv
   final: knowledge/runs/run-i3391-match-sequence-robustness/final.csv
+  final_facts: knowledge/runs/run-i3391-match-sequence-robustness/facts/final/overall.csv
+  final_merge_deltas: knowledge/runs/run-i3391-match-sequence-robustness/facts/final/boundary-merge-vs-gap.csv
   final_receipt: knowledge/runs/run-i3391-match-sequence-robustness/receipts/final.json
 repro:
   commit: 1c02e98b15bf02ebdb4d49bc37b54430264aaa74
