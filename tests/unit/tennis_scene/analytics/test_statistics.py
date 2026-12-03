@@ -1128,7 +1128,7 @@ def _inferred_point(
     """Store one state-machine point with probable detected contacts."""
     clip = fixture.clip()
     fixture.mappings(clip)
-    point = fixture.point(
+    point: Row = fixture.point(
         clip,
         server="A",
         winner=winner,  # type: ignore[arg-type]
