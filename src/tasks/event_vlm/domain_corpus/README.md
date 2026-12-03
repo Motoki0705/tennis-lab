@@ -78,7 +78,27 @@ pilotの除外率と知識ID当たりの使用量を計測してからremaining�
 
 releaseは自然文の抜粋と合成の各文を引用節に結び、審査が `pass` の場合も競技・規則版・大会や研究の適用範囲を検査する。評価資料のGTと教師説明は8文字以上の完全一致を調べ、dev/testの本文はcleanと同じ言語別のn-gram基準で照合する。引用したtrainの節に由来する一致は許可し、その裏付けのない一致は除外に記録する。
 
-`curate_domain_corpus` のreleaseは初版のN/Mを再現する経路で、行は `TrainingRowV1`、混合manifestは `domain_corpus.mixture.v1`。N版は原文由来のみ。M版はN版の全原資料グループを維持し、Qwen3.5-4B本文tokenで自然文80%・合成20%になる章節のうち、本文tokenが最大の組を選ぶ。shardのSHA-256、採用行・文の出典と保持した条件・例外のID、4 tokenizerの本文token数と知識密度をmanifestに記録する。採択前に必要条件・例外の台帳を `curation/retention-ledger.json` に固定する。台帳とshardのSHA-256を照合し、保存したmanifestから保持率を再計算できる。台帳が出典全体を網羅するかは #3149 で標本検査する。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
+出典から先に棚卸しする版では、計画の `source_inventory` を設定し、教材作成前に `inventory` を実行する。PDFの選定ページと前後を `pdftoppm` で描画し、ローカルのHTML・PDF原本と正規化本文を用いて、保留を含む全train章節を棚卸しする。既知の監査結果を使うときは `known_review` で版・裁定ファイル・SHA-256を指定する。該当箇所・条件と例外の種別・既知IDの対応を検査し、出典の条件・例外、未確認箇所と理由を `curation/retention-ledger.json` に固定する。抽出・知識・教材に関する全workerの実測と予約を、cache込み入力3,000万・cache除外入力300万・出力80万token、並列6件で管理する。
+
+```bash
+.venv/bin/python -m scripts.analysis.curate_domain_corpus inventory "${corpus_input[@]}"
+# pilot と remaining の後、旧版の5 manifestを固定して再計測する場合
+.venv/bin/python -m scripts.analysis.curate_domain_corpus baseline "${corpus_input[@]}" --baseline-pins "$BASELINE_PINS"
+```
+
+自然抜粋では出典の条件・例外が明示される行範囲を照合する。合成では引用文自身の正例と対比例を審査し、学習行には正例だけを集約する。研究結果は同じ研究の方法と実測結果に結ぶ。帰属・対象競技や方式を本文に含む用具や入門の説明は、規則を裁定する証拠と区別する。収集時に適格なlocatorのうち学習本文が引用した箇所を照合し、出典数の基準を割ったセルと欠落したlocatorを記録する。
+
+残りの全件審査の予約が上限に収まらない場合は、`remaining --focused-review <出力tokenの見積予約> --parallel 1` で未審査バッチを再開できる。固定台帳に照合できる抜粋候補を示し、全章節と、判別に寄与する知識・教材の一部を審査する。確認対象から外れた知識・文は `unreviewed` で除外する。予約前と終了後に計画の共通上限を照合する。
+
+既存版を再審査する場合は、別の版IDを指定し、計画の `revision` で元のmanifest、独立裁定、V4定義を固定する。`revise-author --revision-evidence <独立裁定の保存先>` が台帳の欠落と元版の採用教材を照合し、`revise-review` が各改稿と選定範囲を点検する。出典の本文と候補の両方からV4のポイント範囲・打球前の接地を示す。図表に依存する場合は選定済みlocator・原文SHA-256・利用根拠の照合が必要。研究本文の調査対象・試験条件と計測範囲、保留を支える観測を確認する。出力した各自然行のゲートと合成文の証拠は非公開の `curation/claim-audit.json` に置く。 [V4の採用条件](../../../../knowledge/runs/run-i2733-meiji-event-labels-v4/README.md)
+
+再審査には今回の草稿と切り直し候補のlocatorを渡す。再審査記録に `revision` として第二の判定がある場合は、候補のID、文番号、採否、根拠を照合する。競合した候補は `conflicting_revision_review` で保留し、審査の原本とSHA-256を保存する。
+
+棚卸しを使う新版は `TrainingRow` と `domain_corpus.training.v2` を使う。Nは全ゲートを通った自然抜粋のshardを参照し、Mは同じ自然shardと合成shardを参照する。合成の各文を独立した例とし、親の知識IDごとに数える。複数の知識IDを結ぶ例は各親系列で1件。初回は30系列まで、各系列は3例まで受け入れ、観測条件を変えた対比例を優先する。4 tokenizerで計数した合成比率は実測値を記録する。 [用途別の受入](DESIGN.md#用途別の受入)
+
+`release-manifest.json` は層別受入の `training-manifest.json` と各版のmanifestをSHA-256で結ぶ。N・Mのmanifestにはshard、採用行・文の出典、保持した条件・例外のID、知識密度を記録する。台帳と参照する全shardを照合して保持率を再計算できる。費用上限で未審査のバッチが残った場合は、`release --exclude-unreviewed-batches` で該当草稿を `unreviewed` として除外する。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
+
+初版の固定計画を再生する場合は `TrainingRowV1` と `domain_corpus.mixture.v1` を使い、当時の80対20の構成を再現する。
 
 ## Codex実行の費用記録
 
