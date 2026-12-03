@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from src.tasks.person_tracking.sequence import TrackEvidence
 from src.tasks.person_tracking.strongsort_offline import ReconstructedTracks
@@ -134,6 +135,111 @@ def test_standard_track_rejects_same_box_from_wrong_frame(
         score.observed_predictions(
             "clip", [0, 1], detections, replace(tracks, evidence=evidence)
         )
+
+
+def test_standard_track_pins_are_complete_and_reject_modified_ids(run, tmp_path):
+    score = importlib.import_module("score_standard_tracks")
+    path = RUN / "followup/standard-track-upstream.csv"
+    pins = score.load_track_pins(path)
+    assert set(pins) == {
+        (f"video_000/clip_{clip}", f"{component}/{camera}")
+        for clip in run.protocol.CLIP_FRAMES
+        for component in score.COMPONENTS
+        for camera in run.protocol.CAMERAS
+    }
+    changed = tmp_path / path.name
+    changed.write_bytes(path.read_bytes() + b"\n")
+    with pytest.raises(ValueError, match="pin CSV differs"):
+        score.load_track_pins(changed)
+
+
+def test_scene_connection_keeps_source_rows_and_observed_native_features(run):
+    connection = importlib.import_module("scene_connection")
+    raw_type, track_type, step_type = (
+        run.sequence_contract.RawRows,
+        run.sequence_contract.TrackRows,
+        run.sequence_contract.StepOutput,
+    )
+    video = connection.SourceVideo("cam3", Path("cam3.mp4"), "a" * 64, 3, 60.0, 40, 30)
+    a, b, c = [[1, 2, 12, 22], [15, 4, 29, 22], [17, 4, 31, 22]]
+
+    def raw(boxes, scores):
+        return raw_type(
+            np.asarray(boxes, np.float32).reshape(-1, 4),
+            np.array(scores, np.float32),
+            np.zeros(len(scores), np.uint8),
+        )
+
+    def tracks(boxes, scores, ids, origins, indexes):
+        return track_type(
+            raw(boxes, scores).boxes_xyxy,
+            np.array(scores, np.float32),
+            np.array(ids, np.int64),
+            np.array(origins, np.uint8),
+            np.array(indexes, np.int64),
+        )
+
+    steps = [
+        step_type(
+            0,
+            0,
+            raw([a, b], [0.8, 0.7]),
+            tracks([b, a], [0.7, 0.8], [31, 5], [0, 1], [1, -1]),
+        ),
+        step_type(1, 1, raw([], []), tracks([b], [0.65], [31], [2], [-1])),
+        step_type(
+            2,
+            2,
+            raw([c, a], [0.66, 0.82]),
+            tracks([a, c], [0.82, 0.66], [5, 31], [0, 0], [1, 0]),
+        ),
+    ]
+    adapted = connection.adapt_sequence(video, steps, 0.8)
+    decoder = adapted["decoder-retracked"]
+    assert decoder.detections.frame_offsets.tolist() == [0, 1, 1, 2]
+    assert decoder.detections.boxes_xyxy.tolist() == [a, a]
+    native = adapted["native-ids"]
+    assert native.detections.frame_offsets.tolist() == [0, 1, 1, 3]
+    assert native.decoder_indices.tolist() == [1, 1, 0]
+    det = native.detections
+    features = dict(
+        camera_id=video.camera_id,
+        frame_offsets=det.frame_offsets,
+        source_rows=det.source_rows,
+        preprocessing_identity="b" * 64,
+    )
+    keypoints: NDArray[np.float32] = np.full((3, 17, 3), 1, np.float32)
+    keypoints[:, 0, 0] = [8, 4, 19]
+    pose = connection.PersonPoseFeaturesOutput(
+        **features, keypoints=keypoints, model_identity="c" * 64
+    )
+    embeddings: NDArray[np.float32] = np.zeros((3, 1280), np.float32)
+    embeddings[0, 11] = embeddings[2, 13] = 1.0
+    appearance = connection.PersonAppearanceFeaturesOutput(
+        **features,
+        embeddings=embeddings,
+        appearance_valid=np.array([True, False, True]),
+        encoder="clipreid_vitb16_market1501",
+        encoder_identity="d" * 64,
+        frame_sha256=np.zeros((3, 32), np.uint8),
+    )
+    result = connection.native_tracks(video, det, native.native_ids, pose, appearance)
+    assert result.track_ids.tolist() == [5, 31]
+    assert result.observed.tolist() == [[False, False, True], [True, False, True]]
+    assert result.boxes_xyxy[1, 2].tolist() == c
+    assert result.evidence.detection_rows.tolist() == [[-1, -1, 1], [0, -1, 2]]
+    assert result.evidence.poses[:, :, 0, 0].tolist() == [[0, 0, 4], [8, 0, 19]]
+    assert result.evidence.appearance_valid.tolist() == [
+        [False, False, False],
+        [True, False, True],
+    ]
+
+    with pytest.raises(ValueError, match="Duplicate native ID"):
+        connection.native_tracks(
+            video, det, np.array([31, 31, 31], np.int64), pose, appearance
+        )
+    with pytest.raises(ValueError, match="source frames in display order"):
+        connection.adapt_sequence(video, [steps[0], steps[2], steps[1]], 0.8)
 
 
 def test_decoder_reads_display_order_and_nominal_stride_uses_published_grid(

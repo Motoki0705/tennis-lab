@@ -182,12 +182,15 @@ done
 
 ### Archived standard tracking comparison
 
-Set `archive` to the original `i2363-all-v1` output root. The scorer reads the detections and tracks before court-player selection from `inputs/dataset`. It verifies the #2460 artifact IDs at `61fef16091952b5c0df06f89b32603656a29a745`, the media bytes, the source frame axes, and the original detection score and box for each observation. GSI interpolations are excluded. The shared temporal scorer uses the fixed quality mask and reports the saved DINO threshold and the post-tracking score ≥0.50 condition. The archive's AFLink IDs use offline linking. [Original #2363 output location](../run-i2363-trt-player-video/README.md#保存先と可視化)
+Set `archive` to the original `i2363-all-v1` output root. The scorer reads the detections and tracks before court-player selection from `inputs/dataset`. It verifies the artifact IDs against the checked-in CSV, checks the media bytes and source frame axes, and verifies the original detection score and box for each observation. GSI interpolations are excluded. The shared temporal scorer uses the fixed quality mask and reports the saved DINO threshold and the post-tracking score ≥0.50 condition. The archive's AFLink IDs use offline linking. [Original #2363 output location](../run-i2363-trt-player-video/README.md#保存先と可視化)
+
+The CSV is the 96-row subset of `knowledge/runs/run-meiji-doubles-player-reconstruction/cpu-upstream.csv` at `61fef16091952b5c0df06f89b32603656a29a745`. The original blob's SHA-256 is `210b689f9df7c6a1e2c133482bfc17410fd6ef68674e512962a633ef1d931113`. Keep rows for each `(clip_id, camera_id)` in the pinned evaluation manifest and the four nodes `person_detection`, `person_pose_features`, `person_appearance_features`, and `person_tracking`. Preserve the original header and row order, writing LF line endings. The subset's SHA-256 is `aff34f8ef5c3217b5122ef1d8f7feb1c6ffed61340e130247d6f871eb30f8ad5`. The repro needs the archived data and the PR checkout. [Fixed artifact IDs](followup/standard-track-upstream.csv)
 
 ```bash
 env PYTHONPATH=. CUDA_VISIBLE_DEVICES='' OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 \
   .venv/bin/python -B "$run/score_standard_tracks.py" \
   --cohort "$bench/multiview-player-evaluation-v1" --archive "$archive" \
+  --pins "$run/followup/standard-track-upstream.csv" \
   --output "$analysis/standard-track-identity.json"
 cmp "$analysis/standard-track-identity.json" "$run/followup/standard-track-identity.json"
 ```

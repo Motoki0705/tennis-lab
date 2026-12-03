@@ -4,7 +4,7 @@
 
 ## 検出段だけを置き換える
 
-時系列 decoder の人物行を、元ピクセルの `xyxy` と `float32` score の `person_detections` v2 に変換する。camera と clip を固定し、空フレームも含めて全 T フレームの `frame_offsets`（`int64[T+1]`）と昇順で一意の `source_rows` を作る。選んだ score 設定と元の query 行が追えるようにする。stride 1 sidecar を入力にし、検出 v2 の artifact identity にはモデル・backend・媒体・閾値と変換条件を含める。実験用の検出差替えは、保存行から `PersonDetectionOutput` を作る既存の replay の構成を利用できる。 [検出 v2 実装](../../../src/tennis_scene/pipeline/components/people/person_detection.py) · [保存行を開く既存 replay](../run-multiview-pose-meiji-20261124/replay.py)
+時系列 decoder の人物行を、元ピクセルの `xyxy` と `float32` score の `person_detections` v2 に変換する。camera と clip を固定し、空フレームも含めて全 T フレームの `frame_offsets`（`int64[T+1]`）と昇順で一意の `source_rows` を作る。保存済みの標準 stride 1 sidecar から公式閾値 score ≥0.80 の行を選び、sidecar のフレーム内 query 行と変換後の行の対応を保存する。 [検出 v2 実装](../../../src/tennis_scene/pipeline/components/people/person_detection.py) · [接続の実行入口](scene_connection.py)
 
 ViTPose と CLIP を新しい検出行から生成し、既存 tracker を使う。pose と外観は検出と同じ camera・frame offset・元行 ID が必要。画像外まで伸びる box の crop は既存の各 extractor の座標処理と無効 crop の扱いに従う。ViTPose の COCO17 は `(N,17,3)`（元ピクセルの座標と joint confidence）、外観は既定 CLIP の `(N,1280)`、有効行は L2 正規化し、無効行は zero と mask で保持する。従来の検出結果を元にした特徴は、新しい行や crop と一致する場合に限って再利用できる。この経路で標準追跡を固定した検出器置換の効果を測る。 [特徴の対応検査](../../../src/tennis_scene/pipeline/components/people/person_features.py) · [CPU 追跡](../../../src/tennis_scene/pipeline/components/people/person_tracking.py)
 
@@ -17,6 +17,19 @@ native ID を camera-local の `int64` ID として `person_tracks` v7 に写し
 ## 代表の検証候補
 
 #2636 が保存した `004/cam3 f282` と `028/cam3 f641` は、二人を同じ box が囲み、片方の独立 box が途切れた時点。実験時は4視点の元媒体と校正・選別・対応設定を固定して、元の停止を再現してから、検出置換と検出＋追跡置換を個別に比較する。独立 box と ID の前後、各選手の選別残存、各4人の同一性と2視点以上での観測、停止段と理由、三角測量の有効観測数と再投影誤差を確認する。停止した多数の clip には選別や対応の別の要因もあるため、この2区間は局所仮説の検証対象。 [#2636 の事象](../run-meiji-stopped-clip-observations/events.json) · [停止理由と再生](../run-meiji-stopped-clip-observations/README.md)
+
+### 代表1視点の接続手順
+
+`archive` に #2363 の `i2363-all-v1`、`sequence` に TAQ PT16 標準条件の `sequence` を指定する。`vitpose_engine` と `clip_engine` はそれぞれ #2363 の ViTPose-H と CLIP-ReID の engine ディレクトリ。ViTPose-H は8 crop/バッチで flip 有効、CLIP-ReID は16 crop/バッチ。両モデルと AFLink の資産ハッシュを #2363 の記録と照合する。clipごとに新しい `out` を用意し、共有 training queue の `half` で次のコマンドを実行する。 `--inputs-only` は媒体・成果物の照合と行数の集計をCPUで行う。 [#2363 の資産と測定](../run-i2363-trt-player-video/README.md) · [TAQ 保存済み条件](pt16/pt16-evidence.json)
+
+```bash
+export PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=4 MKL_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1
+.venv/bin/python -B "$run/scene_connection.py" \
+  --cohort "$bench/multiview-player-evaluation-v1" --archive "$archive" --sequence "$sequence" \
+  --vitpose-engine "$vitpose_engine" --clip-engine "$clip_engine" --clip 028 --output "$out"
+```
+
+028/cam3 は両経路計10,863 crop、004/cam3 は計4,367 crop。#2363 の全件壁時計から ViTPose と CLIP 部分を15,230 cropに換算すると約2分半相当で、媒体decode、資産検証、CPU追跡、保存と描画の時間が加わる。#2363 の単体計測の VRAM 最大増分は ViTPose 約1.66 GiB、CLIP 約0.43 GiB。入力を2経路で切り替えながらモデルを一種類ずつ実行する。 [#2363 の計測内訳](../run-i2363-trt-player-video/README.md#時間と資源)
 
 ## 固定6 clipの結果と採用判断
 

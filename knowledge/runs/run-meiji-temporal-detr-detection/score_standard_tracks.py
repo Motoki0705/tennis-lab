@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-import subprocess
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -32,13 +31,24 @@ from src.utils.checksum import dual_sha256
 from src.utils.io import write_json_atomic
 
 UPSTREAM_HEAD = "61fef16091952b5c0df06f89b32603656a29a745"
-UPSTREAM_CSV = "knowledge/runs/run-meiji-doubles-player-reconstruction/cpu-upstream.csv"
+UPSTREAM_SHA256 = "210b689f9df7c6a1e2c133482bfc17410fd6ef68674e512962a633ef1d931113"
+PINS_SHA256 = "aff34f8ef5c3217b5122ef1d8f7feb1c6ffed61340e130247d6f871eb30f8ad5"
 COMPONENTS = {
     "person_detection": ("person_detections", 2),
     "person_pose_features": ("person_pose_features", 2),
     "person_appearance_features": ("person_appearance_features", 4),
     "person_tracking": ("person_tracks", 7),
 }
+
+
+def load_track_pins(path: Path) -> dict[tuple[str, str], str]:
+    data = path.read_bytes()
+    if sha256(data).hexdigest() != PINS_SHA256:
+        raise ValueError("Standard tracking pin CSV differs from the archived subset")
+    return {
+        (row["clip_id"], row["node"]): row["artifact_id"]
+        for row in csv.DictReader(data.decode().splitlines())
+    }
 
 
 def observed_predictions(
@@ -176,7 +186,8 @@ def _settings(identities: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def score_archive(bundle: Path, archive: Path) -> dict[str, Any]:
+def score_archive(bundle: Path, archive: Path, pin_path: Path) -> dict[str, Any]:
+    pins = load_track_pins(pin_path)
     manifest = load_manifest(bundle, expected_sha256=EVALUATION_SHA256)
     reference = open_reference(bundle)
     receipt_path = RUN_DIR.with_name("run-i2363-trt-player-video") / "full-video.json"
@@ -185,13 +196,6 @@ def score_archive(bundle: Path, archive: Path) -> dict[str, Any]:
     dataset_sha = dual_sha256(dataset / "dataset.json")
     if dataset_sha != receipt["dataset"]["manifest_sha256"]:
         raise ValueError("Dataset manifest differs from the #2363 receipt")
-    upstream = subprocess.check_output(
-        ["git", "show", f"{UPSTREAM_HEAD}:{UPSTREAM_CSV}"]
-    )
-    pins = {
-        (row["clip_id"], row["node"]): row["artifact_id"]
-        for row in csv.DictReader(upstream.decode().splitlines())
-    }
     predictions, track_ids, series = {}, {}, {}
     identities = {}
     for clip in manifest["clips"]:
@@ -306,7 +310,7 @@ def score_archive(bundle: Path, archive: Path) -> dict[str, Any]:
             "receipt_sha256": dual_sha256(receipt_path),
             "dataset_manifest_sha256": dataset_sha,
             "upstream_ids_head": UPSTREAM_HEAD,
-            "upstream_ids_sha256": sha256(upstream).hexdigest(),
+            "upstream_ids_sha256": UPSTREAM_SHA256,
         },
         "evaluation_manifest_sha256": EVALUATION_SHA256,
         "source_manifest_sha256": manifest["source_benchmark"]["manifest_sha256"],
@@ -323,11 +327,12 @@ def main() -> None:
     parser.add_argument(
         "--archive", type=Path, required=True, help="Original i2363-all-v1 output root"
     )
+    parser.add_argument("--pins", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Choose a new output file")
-    write_json_atomic(args.output, score_archive(args.cohort, args.archive))
+    write_json_atomic(args.output, score_archive(args.cohort, args.archive, args.pins))
 
 
 if __name__ == "__main__":
