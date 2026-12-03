@@ -95,7 +95,7 @@ def test_search_includes_two_frames_and_clips_the_window_to_the_native_axis(
     assert all(len(row.evidence_sha256) == 64 for row in rows)
 
 
-def test_alignment_reads_real_motion_and_is_independent_of_scoring_labels() -> None:
+def test_alignment_reads_real_motion() -> None:
     observed = _observation()
     contacts: list[Contact] = [
         (LANDING + 2, "bounce"),
@@ -103,17 +103,11 @@ def test_alignment_reads_real_motion_and_is_independent_of_scoring_labels() -> N
         (65, "bounce"),
     ]
     rows = align_contact_hypotheses(observed, contacts)
-    observed.arrays["projects"] = {"winner": "B", "score": [0, 1]}
-    observed.arrays["ball_events"] = [
-        {"frame": 65, "subtype": "bounce_out", "side": -1}
-    ]
-
     assert [(row.kind, row.selected_frame) for row in rows] == [
         ("shot", SERVE + 1),
         ("bounce", LANDING),
         ("bounce", None),
     ]
-    assert align_contact_hypotheses(observed, contacts) == rows
 
 
 def test_duplicate_coarse_hypotheses_are_rejected() -> None:

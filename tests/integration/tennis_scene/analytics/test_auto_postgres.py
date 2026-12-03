@@ -6,8 +6,9 @@ import json
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
-from dataclasses import replace
+from dataclasses import asdict, replace
 from functools import partial
+from importlib import import_module
 from pathlib import Path
 from shutil import rmtree
 from typing import Any
@@ -26,6 +27,7 @@ from src.tennis_scene.analytics.comparison.contact_edits import (
     check_edited_contacts,
     delete_contacts,
 )
+from src.tennis_scene.analytics.comparison.inputs import FrozenRelease
 from src.tennis_scene.analytics.comparison.report import compare_cells, index_cells
 from src.tennis_scene.analytics.comparison.stream_evidence import (
     read_excluded_unit_references,
@@ -38,6 +40,7 @@ from src.tennis_scene.analytics.db.statistics import (
     generate_statistics,
     read_statistics_tables,
 )
+from src.tennis_scene.analytics.events import stream_coverage
 from src.tennis_scene.analytics.export import export_records
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.ingest.auto import (
@@ -47,13 +50,22 @@ from src.tennis_scene.analytics.ingest.auto import (
 )
 from src.tennis_scene.analytics.ingest.auto_store import persist_auto_ingest
 from src.tennis_scene.analytics.ingest.projection import project_auto_clip
+from src.tennis_scene.analytics.ingest.score_adapter import read_scores
+from src.tennis_scene.analytics.ingest.terminal_cause import derive_terminal_cause
+from src.tennis_scene.analytics.ingest.v4_reader import (
+    V4Release,
+    _BenchmarkFiles,
+    _read_clip,
+)
 from src.tennis_scene.analytics.input_policy import InputPolicy, validate_inputs
 from src.tennis_scene.analytics.point_outcome import auto_point
 from src.tennis_scene.analytics.point_outcome.auto_point import stored_outcome
+from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
 from src.tennis_scene.analytics.point_outcome.stored import (
     read_persisted_run,
 )
+from src.tennis_scene.analytics.profiles import resolve_profile
 from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.player_identity.descriptors import ClipAppearance
@@ -66,7 +78,9 @@ from src.tennis_scene.player_identity.linking_config import (
 from src.tennis_scene.schema import SceneResult
 from tests.support.tennis_scene.analytics_ingest import (
     _create_clip,
+    _event,
     digest,
+    make_ingest_fixture,
     write_json,
     write_sums,
 )
@@ -782,6 +796,138 @@ def test_projected_contact_and_ball_conditions_use_the_same_database_and_cell_ke
     report = compare_cells(indexes)
     assert report["metrics"]["point.played_count"]["cells"]
     assert not any("point_outcome_gt_" in statement for statement in sql_statements)
+
+
+def test_e_control_inference_is_independent_of_annotation_and_scoring_labels(
+    tmp_path: Path,
+) -> None:
+    root, pin, _, links, links_pin, settings_path = _observations(tmp_path)
+    settings = read_settings(settings_path)
+    release = read_auto_release(
+        root, pin, settings, read_auto_identities(links, links_pin)
+    )
+    [clip] = release.clips
+    profile = resolve_profile(dataset_id=release.dataset_id, sport_type="soft_tennis")
+    pilot = import_module("knowledge.runs.run-meiji-v6-error-propagation-pilot.pilot")
+    reference = make_ingest_fixture(tmp_path / "reference")
+    projects = json.loads(reference.projects.read_bytes())
+    match = projects["projects"][release.video_id]
+    fixture_score = next(row for row in match["clips"] if row["name"] == "clip_009")
+
+    inferences = []
+    decoded_details = []
+    for index, (serve, side, status, cause_label, winner) in enumerate(
+        (
+            ("serve_overhead", "near", "certain", "net_fault", "A"),
+            ("serve_underhand", "far", "probable", "net_in", "B"),
+        )
+    ):
+        annotations = reference.data_root / f"annotations-{index}"
+        row = _create_clip(
+            annotations,
+            clip.clip.clip_name,
+            clip.start,
+            [
+                _event("e01", SERVE, serve, hint=side, status=status),
+                _event("e02", LANDING, "bounce"),
+                _event("e03", LANDING + 8, "groundstroke_forehand", hint="far"),
+                _event("e04", SECOND_BOUNCE - 2, cause_label),
+                _event("e05", SECOND_BOUNCE, "bounce", in_point=False),
+            ],
+            [],
+            [],
+            end=clip.end,
+            num_frames=FRAMES,
+        )
+        write_sums(annotations)
+        files = _BenchmarkFiles(annotations, (annotations / "SHA256SUMS").read_bytes())
+        annotated = _read_clip(
+            files,
+            row,
+            clip.split,
+            release.dataset_id,
+            scene_evidence="component",
+            scene_schema_version=5,
+        )
+        match["clips"] = [
+            {
+                **fixture_score,
+                "name": clip.clip.clip_name,
+                "start_sec": clip.start,
+                "end_sec": clip.end,
+                "score": {**fixture_score["score"], "winner": winner},
+            }
+        ]
+        projects_path = annotations / "projects.json"
+        write_json(projects_path, projects)
+        [scored] = read_scores(
+            V4Release(
+                "fixture",
+                release.dataset_id,
+                release.video_id,
+                pin,
+                digest(annotations / "SHA256SUMS"),
+                0,
+                0,
+                (annotated,),
+            ),
+            projects_path,
+            reference.resolver(),
+        ).clips
+        e01 = annotated.events[0]
+        decoded_details.append(
+            (
+                e01.subtype,
+                e01.court_side,
+                e01.status,
+                derive_terminal_cause(scored).cause,
+                scored.score_after,
+            )
+        )
+
+        benchmark = FrozenRelease(annotations, pin, {clip.clip.clip_id: row}, {})
+        coarse = pilot.AnnotatedContacts.read(benchmark, files, clip)
+        rows = align_contact_hypotheses(clip.observed, coarse.contacts)
+        accepted, _ = check_edited_contacts(
+            clip.observed, delete_contacts(rows, frozenset())
+        )
+        projected = project_auto_clip(clip, contacts=accepted)
+        estimates = {
+            boundary: auto_point.infer_points(
+                projected.observed.hitter_scene(),
+                projected.observed.trajectory(stream_coverage(projected.stream)),
+                projected.stream,
+                profile=profile,
+                match_format=settings.match_format,
+                boundaries=boundary,
+            )
+            for boundary in auto_point.BOUNDARY_KINDS
+        }
+        inferences.append(
+            digest_json(
+                {
+                    "stream": asdict(projected.stream),
+                    "points": {
+                        boundary: [
+                            {
+                                **asdict(point),
+                                "retry_candidates": sorted(point.retry_candidates),
+                            }
+                            for point in points
+                        ]
+                        for boundary, points in estimates.items()
+                    },
+                }
+            )
+        )
+
+    original, swapped = decoded_details
+    assert original[:4] == ("serve_overhead", -1, "certain", "net_error")
+    assert swapped[:4] == ("serve_underhand", 1, "probable", "unknown")
+    assert original[-1] != swapped[-1] and all(
+        row[-1] is not None for row in decoded_details
+    )
+    assert inferences[0] == inferences[1]
 
 
 @pytest.fixture
