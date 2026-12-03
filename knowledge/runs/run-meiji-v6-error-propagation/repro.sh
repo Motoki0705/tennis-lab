@@ -2,13 +2,12 @@
 # Run from the repository root at the pinned code HEAD, using PostgreSQL 17.
 set -euo pipefail
 umask 077
-run_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-pilot=knowledge/runs/run-meiji-v6-error-propagation-pilot
-export PYTHONPATH="$PWD:$PWD/$pilot${PYTHONPATH:+:$PYTHONPATH}"
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+export PYTHONPATH="$PWD:$PWD/knowledge/runs/run-meiji-v6-error-propagation-pilot${PYTHONPATH:+:$PYTHONPATH}"
 export CUDA_VISIBLE_DEVICES='' PYTHONHASHSEED=0 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 phase=${1:?choose plan, overlap, overlap-resume, development, assess-development, confirmation or score-confirmation}
 case "$phase" in
-  plan) exec .venv/bin/python -B "$run_dir/replay.py" plan ;;
+  plan) exec .venv/bin/python -B "$SCRIPT_DIR/replay.py" plan ;;
   overlap|overlap-resume|development|assess-development|confirmation|score-confirmation) ;;
   *) printf 'Unknown replay phase %s\n' "$phase" >&2; exit 2 ;;
 esac
@@ -20,7 +19,7 @@ export C22_STARTED_NS
 C22_STARTED_NS=$(.venv/bin/python -B -c 'import time; print(time.monotonic_ns())')
 export PGDATABASE=c22_development
 if [[ "$phase" == confirmation || "$phase" == score-confirmation ]]; then
-  cmp "$run_dir/freeze.json" <(git show "$C22_REPRO_COMMIT:knowledge/runs/run-meiji-v6-error-propagation/freeze.json")
+  cmp "$SCRIPT_DIR/freeze.json" <(git show "$C22_REPRO_COMMIT:knowledge/runs/run-meiji-v6-error-propagation/freeze.json")
   export PGDATABASE=c22_confirmation
 fi
 export DATABASE_URL="$C22_DATABASE_PREFIX/$PGDATABASE"
@@ -54,7 +53,7 @@ fi
 export OWNER
 [[ "$OWNER" =~ ^[1-9][0-9]*$ ]]
 if [[ "$phase" == confirmation || "$phase" == score-confirmation ]]; then
-  .venv/bin/python -B - "$run_dir/freeze.json" "$(psql_c22 -c 'SHOW server_version')" \
+  .venv/bin/python -B - "$SCRIPT_DIR/freeze.json" "$(psql_c22 -c 'SHOW server_version')" \
     "$(psql_c22 -c 'SELECT version_num FROM alembic_version')" <<'PY'
 import json
 import sys
@@ -66,7 +65,7 @@ if (freeze["postgres_version"], freeze["migration"]) != tuple(sys.argv[2:]):
 PY
 fi
 assessment_precheck_wall=${C22_ASSESSMENT_PRECHECK_SECONDS:-0}
-remaining_seconds=$(.venv/bin/python -B - "$C22_OUTPUT" "$phase" "$run_dir" "$assessment_precheck_wall" <<'PY'
+remaining_seconds=$(.venv/bin/python -B - "$C22_OUTPUT" "$phase" "$SCRIPT_DIR" "$assessment_precheck_wall" <<'PY'
 import json
 import math
 import os
@@ -102,12 +101,12 @@ PY
 (( remaining_seconds > 0 ))
 if [[ "$phase" == assess-development ]]; then
   exec timeout --foreground --kill-after=5s "$remaining_seconds" \
-    .venv/bin/python -B "$run_dir/assess.py" --output "$C22_OUTPUT/development-assessment" \
+    .venv/bin/python -B "$SCRIPT_DIR/assess.py" --output "$C22_OUTPUT/development-assessment" \
       --precheck-wall-seconds "$assessment_precheck_wall"
 fi
 if [[ "$phase" == score-confirmation ]]; then
   exec timeout --foreground --kill-after=5s "$remaining_seconds" \
-    .venv/bin/python -B "$run_dir/score_confirmation.py"
+    .venv/bin/python -B "$SCRIPT_DIR/score_confirmation.py"
 fi
 exec timeout --foreground --kill-after=10s "$remaining_seconds" \
-  .venv/bin/python -B "$run_dir/replay.py" "$phase"
+  .venv/bin/python -B "$SCRIPT_DIR/replay.py" "$phase"
