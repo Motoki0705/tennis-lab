@@ -22,26 +22,54 @@ were generated on CUDA.
 
 ## Meiji multiview-v6 evaluation
 
-Use the published v6 directory, the pinned D0 evaluation manifest and the
-neutral SMPL assets. The default split is the 11 validation clips. Run from
-each relevant checkout with absolute paths to the shared inputs and outputs.
+Use the 11 validation clips in the published v6 directory, the pinned D0
+evaluation manifest and the neutral SMPL assets. Set `main_checkout` to the
+absolute path of a current `main` checkout and `evaluation_checkout` to a
+checkout of `9bdf7f649946b5942475cb6eb52db7cb39ac7c28`. Both checkouts need the
+project Python environment. The released v6 settings predate the eight G90F45
+fields, so the current checkout requires all eight in `--placement-overrides`.
 
 ```bash
 export CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2
 module=src.tennis_scene.evaluation.body_placement
-benchmark="$main_checkout/data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6"
+benchmark=$(realpath "$main_checkout/data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6")
+manifest="$evaluation_checkout/knowledge/runs/run-i2743-player-motion-d0/evaluation-manifest.json"
 models="$main_checkout/ckpt/body_models"
+mkdir -p "$main_checkout/outputs"
+out=$(mktemp -d "$main_checkout/outputs/v6-placement.XXXXXX")
+common=(--split val --benchmark "$benchmark" --evaluation-manifest "$manifest")
 
-# Evaluation checkout and baseline implementation
-.venv/bin/python -m "$module" reference --benchmark "$benchmark" --output "$out/reference"
-.venv/bin/python -m "$module" replay --benchmark "$benchmark" --body-models "$models" --output "$out/baseline"
+cat > "$out/g90f45.json" <<'JSON'
+{
+  "exclude_single_outlier_view": true,
+  "outlier_view_heading_window_frames": 8,
+  "outlier_view_heading_max_deg": 45,
+  "gvhmr_boundary_hold": "fixed_endpoint",
+  "gvhmr_flip_refit_seed_deg": 90,
+  "gvhmr_flip_refit_grow_deg": 90,
+  "gvhmr_flip_refit_max_deg": 45,
+  "gvhmr_flip_refit_sigma_deg": 10
+}
+JSON
 
-# Candidate checkout
-.venv/bin/python -m "$module" replay --benchmark "$benchmark" --body-models "$models" --output "$out/candidate"
+(
+  cd "$evaluation_checkout"
+  env -u PYTHONPATH .venv/bin/python -m "$module" reference "${common[@]}" --output "$out/reference"
+  env -u PYTHONPATH .venv/bin/python -m "$module" replay "${common[@]}" --body-models "$models" \
+    --output "$out/baseline"
+)
 
-# Evaluation checkout
-.venv/bin/python -m "$module" score --benchmark "$benchmark" --reference "$out/reference" \
-  --baseline "$out/baseline" --candidate "$out/candidate" --output "$out/report.json"
+(
+  cd "$main_checkout"
+  env -u PYTHONPATH .venv/bin/python -m "$module" replay "${common[@]}" --body-models "$models" \
+    --placement-overrides "$out/g90f45.json" --output "$out/candidate"
+)
+
+(
+  cd "$evaluation_checkout"
+  env -u PYTHONPATH .venv/bin/python -m "$module" score "${common[@]}" --reference "$out/reference" \
+    --baseline "$out/baseline" --candidate "$out/candidate" --output "$out/report.json"
+)
 ```
 
 `replay` uses the checked-out placement and scene assembly with the released
@@ -56,9 +84,15 @@ windows also require the frozen identity and track continuity.
 Validation generation and scoring check the heading arrays and turn continuity
 against the [published validation hashes](validation_reference_sha256.json).
 
-`score` uses a clean baseline replay with the released solver settings and
-matching input hashes. It checks the replay against the checksum-pinned public
-SceneResult before scoring. The root, heading and mesh validity masks, root
+The scoring baseline requires a clean replay with an empty override map. The
+evaluation checkout above predates the eight fields and produces that baseline
+from the released settings. For an NPZ SHA-256 comparison on current `main`, make
+a separate replay with `exclude_single_outlier_view` and `gvhmr_boundary_hold`
+set to `false` and the other six fields set to `null`. Use that bundle for the
+hash comparison and the empty-override bundle for `score`.
+
+`score` checks the input hashes and the replay against the checksum-pinned
+public SceneResult before scoring. The root, heading and mesh validity masks, root
 rejection codes and availability of physical heading must match exactly. The
 maximum root position difference is limited to 1 mm and the maximum circular
 difference in both scene yaw and physical heading to 0.25°. The validation
