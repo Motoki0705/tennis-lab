@@ -142,6 +142,8 @@ def test_separate_passes_publish_reload_and_cache_without_model_overlap(tmp_path
     from src.tennis_scene.pipeline.runtime.model_assets import file_identity
     from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
     from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+    from tests.unit.tennis_scene.pipeline.test_auto_pipeline import FixedStage
+
     original = inputs(tmp_path)
     people = make_people_config(tmp_path)
     class Pose:
@@ -161,8 +163,9 @@ def test_separate_passes_publish_reload_and_cache_without_model_overlap(tmp_path
         camera = video.camera_id
         context = AssemblyContext(source, camera)
         detection = replace(original.detections, camera_id=camera)
-        fixed = SimpleNamespace(process=lambda _, value=detection: value)
-        nodes.append(ComponentNode(f'person_detection/{camera}', fixed, PersonDetectionModule.io, PersonDetectionInputAssembler(), {}, context, {}, 'test'))
+        fixed = FixedStage(detection)
+        fixed.io = PersonDetectionModule.io
+        nodes.append(ComponentNode(f'person_detection/{camera}', fixed, fixed.io, PersonDetectionInputAssembler(), {}, context, {}, 'test'))
         pose = materialize_model_weights(module.PersonPoseFeaturesModule(people))
         appearance = materialize_model_weights(module.PersonAppearanceFeaturesModule(fake_encoder_spec(Encoder), batch_size=3))
         nodes.append(ComponentNode(f'person_pose_features/{camera}', pose, pose.io, PersonPoseFeaturesInputAssembler(),
