@@ -1,0 +1,36 @@
+{
+  "cutoff": "2026-12-03T03:38:56+00:00",
+  "earlier_exclusions": {
+    "formal_without_result": 1,
+    "knowledge_merge": 45,
+    "post_merge_confirmation": 18
+  },
+  "exclusion_statuses": {
+    "formal_without_result/parent_wait": 1,
+    "knowledge_merge/completed": 45,
+    "knowledge_merge/parent_wait": 2,
+    "post_merge_confirmation/completed": 13,
+    "post_merge_confirmation/parent_wait": 5
+  },
+  "exclusions": {
+    "archived_round_without_result": 1,
+    "formal_without_result": 1,
+    "knowledge_merge": 47,
+    "post_merge_confirmation": 18
+  },
+  "github_ci_workflow_reruns_scanned": 40,
+  "github_ci_workflow_runs_scanned": 1091,
+  "october_polling_findings": {
+    "blocker": 3,
+    "major": 122,
+    "minor": 128,
+    "nit": 106
+  },
+  "october_polling_review_records": 175,
+  "previous_schema_records": {
+    "adoption/succeeded": 1,
+    "result/failed": 5,
+    "result/succeeded": 41
+  },
+  "state_records": 229
+}

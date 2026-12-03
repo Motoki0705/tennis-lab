@@ -186,6 +186,10 @@ def test_appearance_factory_reads_the_declared_checkpoint(tmp_path: Path, monkey
     spec = model_component(node).model_specs()["encoder"]
     spec.factory()
     assert calls == [spec.weights["checkpoint"]] == [checkpoint]
+    if name == encoders.CLIP_REID_PROFILE:
+        assert spec.settings["normalization"] == encoders.CLIP_REID_NORMALIZATION_VERSION
+        legacy = replace(spec, settings={key: val for key, val in spec.settings.items() if key != "normalization"})
+        assert legacy.key != spec.key
 
 
 def test_publication_covers_every_enabled_node_model_asset(tmp_path: Path) -> None:

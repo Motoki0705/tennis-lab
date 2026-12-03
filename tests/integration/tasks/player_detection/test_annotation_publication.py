@@ -71,13 +71,22 @@ def test_corrected_tracking_preserves_all_rows_boxes_scores_and_never_detects(
     tmp_path, monkeypatch
 ):
     from src.submodules.models.dino import person_detector
+    from src.tasks.base.annotation.artifacts import (
+        annotation_reference,
+        verify_reference,
+    )
+    from src.tasks.base.annotation.contracts import content_digest
+    from src.tasks.player_association.appearance.encoders import (
+        CLIP_REID_NORMALIZATION_VERSION,
+    )
+    from src.tasks.player_detection.annotation.pose.storage import write_json
 
     monkeypatch.setattr(
         person_detector,
         "DinoPersonDetector",
         lambda *a, **k: pytest.fail("must not detect"),
     )
-    fixture = PublicationFixture(tmp_path / "annotation")
+    fixture = PublicationFixture(tmp_path / "annotation", finalize=False)
     inputs, receipt, raw = load_tracking(fixture.env.layout, fixture.tracking)
     items = real_observations(inputs.labels)
     assert receipt.observations == 6
@@ -93,6 +102,28 @@ def test_corrected_tracking_preserves_all_rows_boxes_scores_and_never_detects(
         )
         assert raw["bbox_hashes"][at, frame] == item.box.sha256
     assert len({o.observation_id for _, o in items}) == 6
+
+    # The original namespace used the same input, model weights and tracking profile.
+    layout = fixture.env.layout
+    legacy_id = content_digest(
+        [fixture.input.model_dump(mode="json"), fixture.models.model_dump(mode="json"), receipt.profile]
+    )
+    legacy_path = layout.path("annotations", "player-pose", inputs.manifest.clip_id, legacy_id, "tracking.json")
+    write_json(legacy_path, receipt.model_dump(mode="json", exclude={"clip_reid_normalization"}))
+    legacy_ref = annotation_reference(layout, legacy_path)
+    current_path = verify_reference(layout, fixture.tracking)
+    assert current_path != legacy_path
+    current_path.rename(current_path.with_name("original-tracking.json"))
+    rebuilt = track_corrected(
+        layout, fixture.input, models=fixture.models, extractor=fixture.extractor, aflink=Linker(),
+    )
+    assert rebuilt.path == fixture.tracking.path and rebuilt != legacy_ref
+    _, current, rebuilt_raw = load_tracking(layout, rebuilt)
+    assert current.clip_reid_normalization == CLIP_REID_NORMALIZATION_VERSION
+    np.testing.assert_array_equal(rebuilt_raw["detection_rows"], raw["detection_rows"])
+    _, legacy, _ = load_tracking(layout, legacy_ref)
+    assert legacy.clip_reid_normalization is None
+
     monkeypatch.setattr(
         fixture.extractor,
         "extract",
@@ -106,7 +137,7 @@ def test_corrected_tracking_preserves_all_rows_boxes_scores_and_never_detects(
             extractor=fixture.extractor,
             aflink=Linker(),
         )
-        == fixture.tracking
+        == rebuilt
     )
 
 
