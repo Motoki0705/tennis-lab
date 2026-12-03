@@ -15,6 +15,8 @@ from src.tennis_scene.analytics.events import (
     validate_coverage,
 )
 from src.tennis_scene.analytics.metrics import (
+    ANNOTATED_SEQUENCE,
+    MATCH_SEQUENCE_SOURCE,
     POINT_RULE_SOURCE,
     TERMINAL_CAUSES_BY_SOURCE,
 )
@@ -47,13 +49,13 @@ from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 from src.tennis_scene.clip_studio.project import score_rules_from_dict
 from src.utils.tennis_rules import ScoringRules
 
-MODES = ("gt", "hybrid", "auto")
+MODES = ("gt", "hybrid", "auto", ANNOTATED_SEQUENCE)
 _OUTCOME_GT_FACTS = ("terminal_cause", "serve_attempt")
 _UNKNOWN_SOURCE = "unknown"
 _GT_TERMINAL = tuple(
     source
     for source in TERMINAL_CAUSES_BY_SOURCE
-    if source not in (_UNKNOWN_SOURCE, POINT_RULE_SOURCE)
+    if source not in (_UNKNOWN_SOURCE, POINT_RULE_SOURCE, MATCH_SEQUENCE_SOURCE)
 )
 _GT = {
     "events": ("annotation",),
@@ -77,6 +79,17 @@ _AUTO: dict[str, tuple[str, ...]] = {
     "line_call": ("geometry",),
     "serve_attempt": (POINT_RULE_SOURCE,),
 }
+_SEQUENCE: dict[str, tuple[str, ...]] = {
+    "events": ("annotation",),
+    "hitter": ("rule",),
+    "player_id": ("auto_link", "annotation"),
+    "score": (MATCH_SEQUENCE_SOURCE,),
+    "point_winner": (MATCH_SEQUENCE_SOURCE,),
+    "terminal_cause": (MATCH_SEQUENCE_SOURCE,),
+    "line_call": ("geometry",),
+    "serve_attempt": (MATCH_SEQUENCE_SOURCE,),
+}
+SEQUENCE_ID_SOURCES = MappingProxyType({"match_default": "auto_link", "gt_id": "annotation"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +124,8 @@ class InputPolicy:
                 if self.mode == "gt"
                 else _AUTO[fact]
                 if self.mode == "auto"
+                else _SEQUENCE[fact]
+                if self.mode == ANNOTATED_SEQUENCE
                 else (*_GT[fact], *_AUTO[fact])
             )
             if (
@@ -127,6 +142,17 @@ class InputPolicy:
             sources[fact] = tuple(sorted(values))
         if len(sources["events"]) != 1:
             raise ValueError("Select one contact stream source for each generation")
+        if self.mode == ANNOTATED_SEQUENCE and (
+            self.oracle_clip_boundaries
+            or self.score_anchor_policy is not None
+            or len(sources["player_id"]) != 1
+            or any(
+                sources[fact] != expected
+                for fact, expected in _SEQUENCE.items()
+                if fact != "player_id"
+            )
+        ):
+            raise ValueError("Annotated sequences require observed boundaries and one pinned identity source")
         if type(self.geometry_line_call_reference) is not bool:
             raise ValueError("geometry_line_call_reference must be a boolean")
         if self.geometry_line_call_reference:
@@ -141,8 +167,9 @@ class InputPolicy:
         if AUTO_SCORE_SOURCE in sources["score"] and self.score_anchor_policy != AUTO_ANCHOR_POLICY:
             raise ValueError("The auto_score source requires an explicit P0 policy")
         if self.outcome_gt is not None:
-            if self.mode == "auto":
-                raise ValueError("Auto input policy rejects outcome GT")
+            if self.mode in ("auto", ANNOTATED_SEQUENCE):
+                mode_name = "Auto" if self.mode == "auto" else self.mode
+                raise ValueError(f"{mode_name} input policy rejects outcome GT")
             for source in self.outcome_gt.sources:
                 if not any(source in sources[fact] for fact in _OUTCOME_GT_FACTS):
                     raise ValueError(
@@ -161,6 +188,7 @@ class InputPolicy:
         outcome_gt: OutcomeGtPolicy | None = None,
         score_anchor_policy: AnchorPolicy | None = None,
         geometry_line_call_reference: bool = False,
+        sequence_identity: str | None = None,
     ) -> InputPolicy:
         if sources is None:
             if mode == "hybrid":
@@ -173,6 +201,14 @@ class InputPolicy:
                         if source not in GT_SOURCE_KINDS or source in selected
                     )
                     for fact, allowed in _GT.items()
+                }
+            elif mode == ANNOTATED_SEQUENCE:
+                if sequence_identity is None or sequence_identity not in SEQUENCE_ID_SOURCES:
+                    raise ValueError("Specify the pinned annotated sequence identity condition")
+                sources = {
+                    **_SEQUENCE,
+                    "events": (event_source,),
+                    "player_id": (SEQUENCE_ID_SOURCES[sequence_identity],),
                 }
             else:
                 sources = {**_AUTO, "events": (event_source,)}
@@ -221,6 +257,15 @@ def snapshot_policy(filters: Mapping[str, Any]) -> InputPolicy:
 
 def validate_input_scope(ingest: Mapping[str, Any], mode: str) -> None:
     ingest_mode = ingest["summary_json"].get("input_mode", "gt")
+    if mode == ANNOTATED_SEQUENCE or ingest_mode == ANNOTATED_SEQUENCE:
+        if (
+            mode != ingest_mode
+            or ingest["derived_inputs_sha256"] is None
+            or ingest["projects_json_sha256"] is not None
+            or ingest["manual_supplement_sha256"] is not None
+        ):
+            raise ValueError("Annotated sequences require their own score-reference-free ingest scope")
+        return
     if ingest_mode == "hybrid" and mode != "hybrid":
         raise ValueError("This ingest selected detached identities for Hybrid mode")
     if mode == "auto" and (
@@ -462,6 +507,8 @@ def validate_inputs(
         metadata = clip["metadata_json"]
         if (metadata.get("input_mode") == "auto") != (policy.mode == "auto"):
             raise ValueError("Clip input mode disagrees with its ingest")
+        if (metadata.get("input_mode") == ANNOTATED_SEQUENCE) != (policy.mode == ANNOTATED_SEQUENCE):
+            raise ValueError("Clip input mode disagrees with its annotated sequence ingest")
         if policy.mode != "auto" and (
             clip["annotation_sha256"] is None or clip["scene_npz_sha256"] is None
         ):
@@ -562,6 +609,14 @@ def validate_inputs(
             )
         policy.require("hitter", source)
     identity_pin = run["summary_json"].get("identity_links_sha256")
+    if policy.mode == ANNOTATED_SEQUENCE:
+        condition = run["summary_json"].get("identity_condition")
+        if condition not in SEQUENCE_ID_SOURCES or policy.sources["player_id"] != (
+            SEQUENCE_ID_SOURCES[condition],
+        ):
+            raise ValueError("Annotated sequence policy disagrees with its pinned identity condition")
+        if identity_pin is None:
+            raise ValueError("Annotated sequences require a stored identity digest")
     for table in ("player_identity_maps", "team_pair_assignments"):
         if identity_pin is not None and not tables[table]:
             raise ValueError(
@@ -580,4 +635,5 @@ def validate_inputs(
             for anchor in evidence.get("anchors", ()):
                 if anchor.get("projects_json_sha256") is not None:
                     policy.require("score", "projects_json")
-    _validate_auto_scores(tables, policy)
+    if policy.mode != ANNOTATED_SEQUENCE:
+        _validate_auto_scores(tables, policy)

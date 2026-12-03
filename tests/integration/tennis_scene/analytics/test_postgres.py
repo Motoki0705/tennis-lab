@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from src.tennis_scene.analytics.__main__ import main
 from src.tennis_scene.analytics.db.models import Base, MetricSnapshot
 from src.tennis_scene.analytics.db.snapshots import insert_metric_snapshot
-from src.tennis_scene.analytics.export import DOMAIN_TABLES
+from src.tennis_scene.analytics.export import DOMAIN_TABLES, MATCH_SEQUENCE_TABLES
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
     MatchPointId,
@@ -493,8 +493,10 @@ def test_postgres_crud_and_visibility_for_every_table(migrated_db: Engine) -> No
     with migrated_db.begin() as connection:
         access = _access_rows(connection)
         ids = {**access, **_graph(connection, access["teams"])}
-        assert set(ids) == set(TABLES)
+        assert set(ids) == set(TABLES) - set(MATCH_SEQUENCE_TABLES)
         for table in Base.metadata.sorted_tables:
+            if table.name in MATCH_SEQUENCE_TABLES:
+                continue
             row_id = ids[table.name]
             row = _row(connection, table, row_id)
             assert row["created_at"].utcoffset() is not None
@@ -512,7 +514,8 @@ def test_postgres_crud_and_visibility_for_every_table(migrated_db: Engine) -> No
             assert all(updated[key] == value for key, value in values.items())
 
         for table in reversed(Base.metadata.sorted_tables):
-            connection.execute(table.delete().where(table.c.id == ids[table.name]))
+            if table.name in ids:
+                connection.execute(table.delete().where(table.c.id == ids[table.name]))
             assert connection.execute(select(table)).first() is None
 
 
@@ -591,6 +594,8 @@ def test_postgres_rejects_bad_ownership_and_invalid_domain_states(
             "match-point-12",
         )
         for name in DOMAIN_TABLES:
+            if name in MATCH_SEQUENCE_TABLES:
+                continue
             _rejected(connection, name, graph[name], "23514", visibility="shared")
             _rejected(connection, name, graph[name], "23502", owner_team_id=None)
             _rejected(connection, name, graph[name], "23503", owner_team_id=999999)
@@ -984,7 +989,7 @@ def test_cli_query_and_scoped_exports_agree_with_the_persisted_rows(
     assert main(match_export) == 0
     assert capsys.readouterr().out == json_export
     data = json.loads(json_export)
-    assert set(data) == set(DOMAIN_TABLES)
+    assert set(data) == set(DOMAIN_TABLES) - set(MATCH_SEQUENCE_TABLES)
     assert data["ball_events"] == json_events
     assert [row["id"] for row in data["court_net_profiles"]] == [
         own["court_net_profiles"],

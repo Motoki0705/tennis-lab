@@ -174,6 +174,24 @@ def score_candidates(
     }
 
 
+def observation_arcs(
+    graph: JointGraph, arcs: Iterable[Arc], frame: int
+) -> list[Arc]:
+    return _covering(graph, arcs, frame)
+
+
+def observed_opening(graph: JointGraph, arc: Arc) -> tuple[int, str] | None:
+    return _point_opening(graph, arc)
+
+
+def arc_projection(graph: JointGraph, arc: Arc) -> dict[str, Hashable | None]:
+    return _projection(graph, arc)
+
+
+def count_bounds(values: Iterable[Hashable]) -> dict[str, list[int]] | None:
+    return _counts_bounds(values)
+
+
 def _start_frame(graph: JointGraph, arc: Arc) -> int | None:
     opening = _point_opening(graph, arc)
     return None if opening is None else opening[0]

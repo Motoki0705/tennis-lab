@@ -1,0 +1,16 @@
+{
+  "condition": "development/B1-5-s42",
+  "failed_job_id": "20261203T101448Z_b8f73117cf42_c22-development-overlap",
+  "failed_exit_code": 1,
+  "stopped_wall_seconds": 632.363600028,
+  "prior_wall_seconds": 641.633,
+  "prior_repro_commit": "3de6db2e3230d5544ff6c86c7500f70f9e8d22da",
+  "budget_sha256": "b673d642ffc751cfa35d0f96c7c93c964439b12643af1de96dcb9ab236a76d2d",
+  "diagnosis_sha256": "9c45b9a903b9f8c42aac1cba730b41fe0b35c43ad78086fc69294c376b542503",
+  "saved_result_sha256": {
+    "B-control-0-s42": "fc649220cfe34d9b7aeed2feffac29dc4dc93b791140eed903ffd59ab3667378",
+    "B-control-0-s43": "854ae552e890e3f5000c60443d62a193334f704bbb55f0c9b237d9ec6439613c",
+    "B-control-0-s44": "5b5059a3a263354e8ebd1782a92e32ffadecf59e76b33104ce824eef6ea88a99",
+    "B1-5-s42": "092444bcd24c77efb8943f0f49f3e8295cfb2b5361d8277e924ee3c26b2f22f8"
+  }
+}

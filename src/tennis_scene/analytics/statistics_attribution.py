@@ -101,7 +101,7 @@ class AttributionReader:
         )
 
     def point_pairs(
-        self, point: Row, frames: list[int]
+        self, point: Row, frames: list[int], *, include_unlabelled: bool = False,
     ) -> tuple[dict[str, Side | None], dict[str, tuple[int, ...]]]:
         start, end = point.get("start_frame"), point.get("end_frame")
         if start is None:
@@ -120,7 +120,7 @@ class AttributionReader:
         for key, group in group_rows(rows, "pair_key").items():
             team: Side | None = only_known(row["scoring_team"] for row in group)
             teams[key] = team
-            if team is not None:
+            if team is not None or include_unlabelled:
                 evidence[key] = tuple(
                     sorted(row["id"] for row in group if row["scoring_team"] == team)
                 )

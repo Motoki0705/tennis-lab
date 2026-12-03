@@ -2,7 +2,7 @@
 id: run-i3391-match-sequence-robustness
 type: run
 task: tennis_scene
-sequence: 193
+sequence: 195
 recorded_at: '2026-12-03'
 title: 明治 V6 の全試合 DP の耐性
 issue: 3391

@@ -72,6 +72,16 @@ class ConfirmationPolicy:
 
 R = ConfirmationRoute
 
+SEQUENCE_SERVICE_RATE_ROUTES: Mapping[str, ConfirmationRoute] = MappingProxyType(
+    {
+        "serve.point_win_rate": R.RULE_WINNER,
+        "return.point_win_rate": R.RULE_WINNER,
+        "serve.first_in_rate": R.RULE_SERVE,
+        "serve.first_point_win_rate": R.RULE_WINNER,
+        "serve.second_point_win_rate": R.RULE_WINNER,
+    }
+)
+
 
 def _fixed(
     population: str, route: ConfirmationRoute, rationale: str

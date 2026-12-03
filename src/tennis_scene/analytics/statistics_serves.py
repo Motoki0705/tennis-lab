@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from src.tennis_scene.analytics.metrics import POINT_RULE_SOURCE
+from src.tennis_scene.analytics.metrics import MATCH_SEQUENCE_SOURCE, POINT_RULE_SOURCE
 from src.tennis_scene.analytics.outcome_gt.vocabulary import ServeEvidenceBasis
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_scene.analytics.statistics_confirmation import (
@@ -81,7 +81,7 @@ def serve_outcome_route(attempt: Row) -> ConfirmationRoute:
             ServeEvidenceBasis.RETURNED: ConfirmationRoute.GT_SERVE_RETURN,
             ServeEvidenceBasis.ACE: ConfirmationRoute.GT_SERVE_ACE,
         }[basis]
-    if attempt["source_kind"] == POINT_RULE_SOURCE:
+    if attempt["source_kind"] in (POINT_RULE_SOURCE, MATCH_SEQUENCE_SOURCE):
         return ConfirmationRoute.RULE_SERVE
     if attempt["evidence_json"].get("result_reason") == "certain_in_point_return":
         return ConfirmationRoute.SERVE_BY_RETURN
@@ -160,6 +160,8 @@ def serve_number_evidence(attempt: Row) -> tuple[str, str | None]:
     number = attempt["serve_number"]
     if number is None:
         return basis, "serve_number_unknown"
+    if attempt["source_kind"] == MATCH_SEQUENCE_SOURCE:
+        return MATCH_SEQUENCE_SOURCE, NUMBER_DEPENDS_ON_RESULT
     if attempt["source_kind"] == "manual_confirmed":
         return "manual_confirmed", None
     if (
