@@ -38,3 +38,5 @@ bash knowledge/runs/run-i3449-sequence-error-propagation/parity.sh \
 継続ジョブ `20261203T180235Z_ceee91b2dbed_c23-c15-database-parity` は終了値1、所要8.449秒。投入時に誤って渡したSHA-256は `88f4d7e4dc3bc749604d191dc820ccd06ed64bb661a022ab22d36dc75adb59c99` で、C18 SQL監査の値と取り違えていた。保存済み `parity.json` の正しいSHA-256は `88f4f3be1a6b873ac9061311d5620cab200d8beca41507b81643e23900ccb189`。C15の計算・書き込みに入る前の検査で止まり、既存DBにはC21の照合スコープ1件だけが残った。失敗記録は `outputs/c23/control-parity-c15/resume-c15.json` に保存した。
 
 転記箇所を減らすため、親が採用した照合記録のSHA-256を再開コードで固定した。回帰テストでは、記録を読めることと、C18のSQL監査を照合記録の位置に置いた場合に拒否することを確認する。再投入の既消費枠は425秒。
+
+起動時の引数エラーに対して承認された1回の再投入は `20261203T180721Z_b63d32f06fd5_c23-c15-database-parity-retry`。投入前に、ジョブが使う同じ関数で承認済みの `parity.json` のSHA-256を確認した。このジョブの出力先は `outputs/c23/control-parity-c15-retry`。
