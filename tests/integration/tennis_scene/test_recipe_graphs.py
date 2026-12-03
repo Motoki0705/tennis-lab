@@ -48,6 +48,18 @@ from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
 FIXTURES = Path(__file__).with_name("fixtures")
 BASELINE = FIXTURES / "recipe_graphs_before_split.json"
 
+# Node settings that now include the version of CLIP-ReID normalization.
+CLIP_REID_SETTINGS_DIGESTS = {
+    # Appearance features.
+    "af191d5c6effbde1da480e6346d52c66c21085f40b4298533d2316cbd4aeea03": "82b9adb721b562e2239dd9f10847a675c845bb7297daf808b7b117b7bff35cdd",
+    # Tracking, with each of the two pose backends in the fixture.
+    "2913dfd1106ecff482b3b61ff9a8fb2fd9cf034131d8485a109912028d943e2c": "380e7294c5693f3d3ad2263d1b198b8ac5e0ad2dbf90594f2aa264b43946b3eb",
+    "5cc930dfe0f670962471521c5387f5c390e184adf01b8164f6040ab4ae34d2d0": "dcdadc97c8a6ba876b1edf51889144ffdc925caaf0bacbb2da2cb90ed1890b36",
+    # Player selection and cross-camera association.
+    "7f56b8bcb9201643e584da4c8ccfde70708901f9f72fd77b28fbee37fc0a8ac0": "f7ef409b7117d474f680d8433c48a4b4645be51fef2d7202b24d57b171787544",
+    "b94b834d4b986cbf0b42c8000f9c112ab10697628fb939ebb0616d23b89707fd": "47976f66f72b61c8c35f63a31eddfb8a328021153f6cc735cfd8cf25b24e7f7a",
+}
+
 
 def _source(root: Path, cameras: int) -> ClipSource:
     return ClipSource(
@@ -155,9 +167,33 @@ def _assert_baseline(case: str, actual: dict[str, Any]) -> None:
                 "settings:a5f3bd19d68473a14eb3efef832fb612f4bd515fb248258cf724f3e1dc44cd08",
                 "settings:2e6d12e60ae9a85157aa3df9936f9cad7c62a93c74ccddbd9d038ab84eb3fc0c",
             )
+        elif node.startswith(
+            (
+                "person_appearance_features/",
+                "person_tracking/",
+                "player_selection/",
+                "player_association ",
+            )
+        ):
+            for old_digest, new_digest in CLIP_REID_SETTINGS_DIGESTS.items():
+                node = node.replace(f"settings:{old_digest}", f"settings:{new_digest}")
         expected_nodes.append(node.replace("ball_points@4", "ball_points@5"))
+    # CLIP-ReID publication identities now include the normalization version.
+    expected_models = expected["publication_models"]
+    if expected_models is not None:
+        for stage in (
+            "person_appearance_features",
+            "player_selection",
+            "player_association",
+        ):
+            if expected_models.get(stage) == (
+                "1ddebf5af8d9846338f4b255f1a9e3a7f0344cc0faf27d4844b14632dfadd840"
+            ):
+                expected_models[stage] = (
+                    "ec83c217b6d9140a64ddbbc6e04ad0e6d657fe0ec4dd611626b763d4c0608859"
+                )
     assert actual["scene_node"] == expected["scene_node"]
-    assert actual["publication_models"] == expected["publication_models"]
+    assert actual["publication_models"] == expected_models
     assert actual["nodes"] == expected_nodes
 
 
