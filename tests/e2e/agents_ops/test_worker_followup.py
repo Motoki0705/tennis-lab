@@ -1330,6 +1330,8 @@ def test_wait_cannot_acknowledge_after_handoff_to_the_same_session(
 
 
 def add_unrelated_series_result(p: ParentEnv) -> str:
+    """Seed an unhandled result from another series after an ambiguous send."""
+    parent_bells = importlib.import_module("board.parent_bells")
     notifications = importlib.import_module("parent.worker_notifications")
     registry = store(p)
     with registry.locked():
@@ -1339,6 +1341,15 @@ def add_unrelated_series_result(p: ParentEnv) -> str:
         receipt = notifications.record(
             row, {**source, "id": "a" * 32, "run_dir": str(run)}, 10, "primary"
         )
+        assert receipt is not None
+        receipt["delivery"] = {
+            **parent_bells.delivery(
+                "notification_uncertain",
+                receipt["delivery"]["engine"],
+                receipt["finished_at"],
+            ),
+            "retryable": False,
+        }
         registry.save()
     return str(receipt["id"])
 
@@ -1517,6 +1528,9 @@ def test_local_auto_result_notifies_without_wait_and_wait_acknowledges_it(
         )
         assert Path(inspected["final_file"]).read_text().strip() == NEEDS_PARENT
         assert inspected["worker_result_id"] == identifier
+        (unhandled,) = [r for r in saved_worker_results(p) if not r["acknowledged"]]
+        assert unhandled["id"] == other
+        assert unhandled["delivery"]["state"] == "notification_uncertain"
         for _ in range(2):
             ack = json.loads(p.cli("ack-worker-result", "--id", other).stdout)
             assert ack["acknowledged"] is True
@@ -1524,7 +1538,7 @@ def test_local_auto_result_notifies_without_wait_and_wait_acknowledges_it(
             "count": 0,
             "pending": [],
         }
-    assert len(messages) == 1
+    assert [payload["msg_id"] for _, payload in messages] == [identifier]
 
 
 @pytest.mark.parametrize(
