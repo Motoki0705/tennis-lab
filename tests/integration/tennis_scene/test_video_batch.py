@@ -397,7 +397,17 @@ def test_shared_model_load_failure_is_fatal_even_when_it_is_a_value_error(tmp_pa
         execute(pipeline, dataset)
     assert not list(dataset.rglob("annotation.json"))
     receipt = json.loads(next(dataset.rglob("progress.json")).read_text())
-    assert [c["status"] for c in receipt["clips"].values()] == ["failed", "blocked"]
+    assert receipt["status"] == "failed"
+    clip_statuses = {clip: row["status"] for clip, row in receipt["clips"].items()}
+    assert sorted(clip_statuses.values()) == ["blocked", "failed"]
+    [(failed_clip, failed_node)] = [
+        (clip, name)
+        for clip, nodes in receipt["nodes"].items()
+        for name, node in nodes.items()
+        if node["status"] == "failed"
+    ]
+    assert failed_node.startswith("ball_detection/")
+    assert clip_statuses[failed_clip] == "failed"
 
 
 @pytest.mark.parametrize("export_damage", ["archive", "coordinates"])
