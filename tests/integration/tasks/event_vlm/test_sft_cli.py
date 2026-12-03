@@ -4,6 +4,8 @@ from pathlib import Path
 import pytest
 
 from src.tasks.event_vlm.sft import __main__ as cli
+from src.tasks.event_vlm.sft.training import runner
+from src.tasks.event_vlm.sft.training.config import TrainingConfig
 
 
 def test_verify_resolves_project_relative_inputs_before_dispatch(
@@ -93,4 +95,95 @@ def test_web_windows_rejects_a_file_as_a_preparation_root_before_dispatch(
         "event_vlm.sft.prepared must be an existing directory"
         in capsys.readouterr().err
     )
+    assert not output.exists()
+
+
+def test_train_m4_passes_validated_paths_to_the_runner(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = tmp_path / "checkout"
+    project.mkdir()
+    inputs = tmp_path / "train"
+    cache = tmp_path / "hub"
+    checkpoint = tmp_path / "previous" / "step-000003"
+    for directory in (inputs, cache, checkpoint):
+        directory.mkdir(parents=True)
+    source = (
+        Path(__file__).resolve().parents[4]
+        / "src/tasks/event_vlm/sft/training/m4-a1.json"
+    )
+    config = project / "training.json"
+    config.write_bytes(source.read_bytes())
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "PROJECT_ROOT", project)
+    received: list[dict[str, object]] = []
+
+    def train_m4(**kwargs: object) -> None:
+        received.append(kwargs)
+
+    monkeypatch.setattr(runner, "train_m4", train_m4)
+    cli.main(
+        [
+            "train-m4",
+            "--config",
+            "training.json",
+            "--inputs",
+            str(inputs),
+            "--cache",
+            str(cache),
+            "--resume",
+            str(checkpoint),
+            "--output",
+            "runs/attempt-2",
+            "--manifest-sha256",
+            "a" * 64,
+            "--commit",
+            "b" * 40,
+            "--smoke-examples",
+            "16",
+        ]
+    )
+    assert received == [
+        {
+            "cfg": TrainingConfig.model_validate_json(config.read_bytes()),
+            "data_root": inputs,
+            "cache": cache,
+            "resume": checkpoint,
+            "output": project / "runs/attempt-2",
+            "manifest_sha256": "a" * 64,
+            "commit": "b" * 40,
+            "precision": "bf16",
+            "drive_output": None,
+            "segment_seconds": 36000,
+            "smoke_examples": 16,
+            "checkpoint_at_step": None,
+            "stop_after_step": None,
+        }
+    ]
+
+
+def test_unpack_requires_an_archive_file_before_dispatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def unexpected_unpack(*_args: object) -> None:
+        pytest.fail("No unpack may start before validating the archive path")
+
+    monkeypatch.setattr(cli, "unpack_train", unexpected_unpack)
+    output = tmp_path / "train"
+    with pytest.raises(SystemExit) as error:
+        cli.main(
+            [
+                "unpack-train",
+                "--archive",
+                str(tmp_path),
+                "--archive-sha256",
+                "a" * 64,
+                "--manifest-sha256",
+                "b" * 64,
+                "--output",
+                str(output),
+            ]
+        )
+    assert error.value.code == 2
+    assert "event_vlm.sft.archive must be an existing file" in capsys.readouterr().err
     assert not output.exists()

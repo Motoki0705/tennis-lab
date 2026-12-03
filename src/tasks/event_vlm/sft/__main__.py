@@ -1,4 +1,4 @@
-"""Build, verify and measure the fixed Event VLM SFT dataset."""
+"""Prepare the fixed Event VLM SFT dataset and fine-tune M4."""
 
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from src.utils.paths import PROJECT_ROOT
 from . import VERSION
 from .measure import measure
 from .release import FrozenInputs, Release, assemble, verify
+from .training.bundle import pack_train, unpack_train
 from .web_windows import WebArchive, build_web_windows
 
 _INPUT_ROOT = "data/event_vlm"
@@ -104,6 +105,33 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
+            "archive",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "training_config",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "resume",
+            PathRole.CHECKPOINT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
             "output",
             PathRole.OUTPUT,
             PathDirection.OUTPUT,
@@ -162,6 +190,34 @@ def _parser() -> argparse.ArgumentParser:
     probe.add_argument(
         "--output", dest="token_output", required=True, type=_project_path
     )
+
+    pack = commands.add_parser("pack-train", help="bundle the pinned train partition")
+    unpack = commands.add_parser(
+        "unpack-train", help="verify and unpack a train bundle"
+    )
+    trainer = commands.add_parser("train-m4", help="fine-tune the M4 A1 adapter")
+    for command in (pack, trainer):
+        command.add_argument("--inputs", required=True, type=_project_path)
+    for command in (pack, unpack, trainer):
+        command.add_argument("--output", required=True, type=_project_path)
+    for command in (unpack, trainer):
+        command.add_argument("--manifest-sha256", required=True)
+    unpack.add_argument("--archive", required=True, type=_project_path)
+    unpack.add_argument("--archive-sha256", required=True)
+    trainer.add_argument(
+        "--config", dest="training_config", required=True, type=_project_path
+    )
+    trainer.add_argument("--cache", required=True, type=_project_path)
+    trainer.add_argument("--commit", required=True)
+    trainer.add_argument("--precision", choices=("bf16", "nf4"), default="bf16")
+    trainer.add_argument("--resume", type=_project_path)
+    trainer.add_argument(
+        "--drive-output", help="Write checkpoints and logs to this rclone URI"
+    )
+    trainer.add_argument("--segment-seconds", type=int, default=36000)
+    trainer.add_argument("--smoke-examples", type=int)
+    trainer.add_argument("--checkpoint-at-step", type=int)
+    trainer.add_argument("--stop-after-step", type=int)
     return parser
 
 
@@ -181,7 +237,7 @@ def main(argv: list[str] | None = None) -> None:
         roots = RuntimePathRoots(
             project_root=PROJECT_ROOT,
             data_root=input_root if input_root is not None else PROJECT_ROOT,
-            checkpoint_root=PROJECT_ROOT,
+            checkpoint_root=values.get("resume", PROJECT_ROOT),
             artifact_root=PROJECT_ROOT,
             output_root=output.parent if output is not None else PROJECT_ROOT,
             cache_root=cache_root if cache_root is not None else PROJECT_ROOT,
@@ -208,8 +264,43 @@ def main(argv: list[str] | None = None) -> None:
         )
         return
 
+    if args.command == "unpack-train":
+        unpack_train(
+            paths.declared("archive").path,
+            paths.declared("output").path,
+            args.archive_sha256,
+            args.manifest_sha256,
+        )
+        return
+
     inputs = paths.declared("inputs").path
-    if args.command == "assemble":
+    if args.command == "pack-train":
+        print(
+            json.dumps(
+                pack_train(inputs, paths.declared("output").path), sort_keys=True
+            )
+        )
+    elif args.command == "train-m4":
+        from .training.config import TrainingConfig
+        from .training.runner import train_m4
+
+        config = paths.declared("training_config").path
+        train_m4(
+            cfg=TrainingConfig.model_validate_json(config.read_bytes()),
+            data_root=inputs,
+            cache=paths.declared("cache").path,
+            output=paths.declared("output").path,
+            manifest_sha256=args.manifest_sha256,
+            commit=args.commit,
+            precision=args.precision,
+            resume=paths.declared("resume").path if "resume" in paths else None,
+            drive_output=args.drive_output,
+            segment_seconds=args.segment_seconds,
+            smoke_examples=args.smoke_examples,
+            checkpoint_at_step=args.checkpoint_at_step,
+            stop_after_step=args.stop_after_step,
+        )
+    elif args.command == "assemble":
         sources = FrozenInputs.load(inputs, paths.declared("campaign").path)
         assemble(
             sources,

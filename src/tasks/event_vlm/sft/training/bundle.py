@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import io
 import json
@@ -121,6 +120,7 @@ def unpack_train(
     if destination.exists():
         raise FileExistsError(destination)
     verify_file(archive, archive_sha256)
+    destination.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=destination.parent) as temp:
         root = Path(temp) / "train"
         root.mkdir(mode=0o700)
@@ -139,27 +139,3 @@ def unpack_train(
         for path, digest in files.items():
             verify_file(within(root, path), digest)
         root.rename(destination)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    subcommands = parser.add_subparsers(dest="command", required=True)
-    pack = subcommands.add_parser("pack")
-    pack.add_argument("--data-root", required=True, type=Path)
-    pack.add_argument("--output", required=True, type=Path)
-    unpack = subcommands.add_parser("unpack")
-    unpack.add_argument("--archive", required=True, type=Path)
-    unpack.add_argument("--destination", required=True, type=Path)
-    unpack.add_argument("--archive-sha256", required=True)
-    unpack.add_argument("--manifest-sha256", required=True)
-    args = parser.parse_args()
-    if args.command == "pack":
-        print(json.dumps(pack_train(args.data_root, args.output), sort_keys=True))
-    else:
-        unpack_train(
-            args.archive, args.destination, args.archive_sha256, args.manifest_sha256
-        )
-
-
-if __name__ == "__main__":
-    main()

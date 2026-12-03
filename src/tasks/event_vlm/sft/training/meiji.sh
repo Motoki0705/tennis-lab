@@ -55,9 +55,9 @@ case "${1:-}" in
         receipt="$root/inputs/train-bundle/receipt.json"
         sha256=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["train_manifest_sha256"])' "$receipt")
         commit=$(git rev-parse HEAD)
-        exec python -u -m src.tasks.event_vlm.sft.training --config "$training/m4-a1.json" "$@" \
+        exec python -u -m src.tasks.event_vlm.sft train-m4 --config "$training/m4-a1.json" "$@" \
             --commit "$commit" \
-            --cache "$root/cache/hf" --data-root "$root/inputs/train" --manifest-sha256 "$sha256" \
+            --cache "$root/cache/hf" --inputs "$root/inputs/train" --manifest-sha256 "$sha256" \
             --output "${TENNIS_MEIJI_IA_OUTPUT_DIR:?}/training" \
             --drive-output "${TENNIS_MEIJI_IA_DRIVE_OUTPUTS:?}/training"
         ;;

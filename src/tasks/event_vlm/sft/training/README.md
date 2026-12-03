@@ -23,9 +23,9 @@ projection, the pinned examples, and the referenced Web and Meiji windows.
 The packer checks each file against the release SHA-256 before adding it.
 
 ```bash
-module=src.tasks.event_vlm.sft.training
+module=src.tasks.event_vlm.sft
 bundle=outputs/event_vlm/sft/m4-a1/train-input
-.venv/bin/python -m "$module.bundle" pack --data-root data/event_vlm --output "$bundle"
+.venv/bin/python -m "$module" pack-train --inputs data/event_vlm --output "$bundle"
 ```
 
 The Drive input is `data/event_vlm/event-vlm-sft-v1-train-v1`.
@@ -38,10 +38,10 @@ procedure](../../../../../.agents/skills/tennis-drive/references/commands.md#閉
 and unpack the archive under the same private root.
 
 ```bash
-python -m "$module.bundle" unpack \
+python -m "$module" unpack-train \
     --archive "$TENNIS_MEIJI_IA_ROOT/inputs/train-bundle/train.tar" \
     --archive-sha256 "$archive_sha256" --manifest-sha256 "$train_manifest_sha256" \
-    --destination "$TENNIS_MEIJI_IA_ROOT/inputs/train"
+    --output "$TENNIS_MEIJI_IA_ROOT/inputs/train"
 ```
 
 ## LSF job and checkpoint resume
