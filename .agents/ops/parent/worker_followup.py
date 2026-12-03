@@ -114,12 +114,15 @@ def reserve(
     if automatic is None:
         if record is not None:
             task.setdefault("manual_followup_history", {})[record["id"]] = record
+        # Keep consumed events from earlier series for deduplication.
+        resumptions = list(record["resumptions"]) if record else []
         record = {
             "id": directory.name,
             "delegation_id": task["delegation_id"],
             "owner": row["session"],
             "generation": row["generation"],
-            "resumptions": list(record["resumptions"]) if record else [],
+            "resumptions": resumptions,
+            "resumptions_at_start": len(resumptions),
             "wait": None,
             "monitor_started": False,
             "run_dirs": [],
@@ -163,7 +166,7 @@ def terminal_notice(
 ) -> dict[str, Any] | None:
     if (
         record is not None
-        and (record["monitor_started"] or record["wait"] is not None)
+        and record["run_dir"] is not None
         and record["state"] in worker_result.TERMINAL_STATES
         and same_owner(row, record)
         and not row.get("dispatch")
@@ -196,11 +199,17 @@ def stop(task: dict[str, Any]) -> None:
         record.update(state="needs_parent", reason="worker_stopped")
 
 
+def automatic_resume_count(record: dict[str, Any]) -> int:
+    # Old series keep their cumulative count until the next manual launch.
+    resumptions_at_start: int = record.get("resumptions_at_start", 0)
+    return len(record["resumptions"]) - resumptions_at_start
+
+
 def public_view(record: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": record["id"],
         "state": record["state"],
-        "auto_resumes": len(record["resumptions"]),
+        "auto_resumes": automatic_resume_count(record),
         "wait": record["wait"],
         "reason": record["reason"],
         "observation": record.get("observation"),

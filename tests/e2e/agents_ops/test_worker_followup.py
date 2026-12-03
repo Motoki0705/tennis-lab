@@ -401,7 +401,14 @@ def test_run_worker_rejects_invalid_declaration(
     assert value["runner_summary"]["result"] == "completed"
     assert "PARENT_RESULT" in value["followup"]["reason"]
     assert not (p.root / "service-starts.jsonl").exists()
-    assert joined(p, ok=False)["wait_state"] == "followup_error"
+    (notice,) = saved_worker_results(p)
+    assert (notice["result"], notice["reason"]) == (
+        "error",
+        "details_in_inspect_worker",
+    )
+    result = joined(p, ok=False)
+    assert result["wait_state"] == "followup_error"
+    assert result["worker_result_id"] == notice["id"]
 
 
 @pytest.mark.parametrize(
@@ -655,6 +662,23 @@ def test_queue_deduplicates_events_and_stops_at_the_resume_limit(
     assert result["reason"] == reason
     assert result["auto_resumes"] == count - 1
     assert_same_worker(p, count)
+
+    if not repeated:
+        # The limit left the last event unconsumed. A manual resume can wait
+        # for it again, while a previously consumed event still stops the chain.
+        with monitor_exit(p):
+            resumed = json.loads(
+                run(
+                    p,
+                    "--resume",
+                    MANUAL_FINAL_SEQUENCE=json.dumps([*reports, reports[-1], reports[0]]),
+                ).stdout
+            )
+        result = joined(p)["followup"]
+        assert result["reason"] == "event_already_consumed"
+        assert result["auto_resumes"] == 1
+        assert resumed["followup"]["auto_resumes"] == 0
+        assert_same_worker(p, count + 2)
 
 
 def test_queue_rejects_unknown_job_instead_of_waiting_forever(
@@ -1038,6 +1062,44 @@ def change_assignment(p: ParentEnv, *, same_session: bool = False) -> None:
         registry.save()
 
 
+@pytest.mark.parametrize(
+    ("report", "exit_code", "state"),
+    [(DONE, 0, "done"), (NEEDS_PARENT, 0, "needs_parent"), (DONE, 7, "runtime_failed")],
+    ids=["done", "needs-parent", "runtime-failed"],
+)
+def test_manual_result_notifies_without_wait_and_wait_acknowledges_it(
+    service: ParentEnv, report: str, exit_code: int, state: str
+) -> None:
+    p = service
+    with inbox_socket() as (path, messages, condition):
+        bind_receiver(p, path)
+        result = run(
+            p,
+            ok=exit_code == 0,
+            MANUAL_FINAL_SEQUENCE=json.dumps([report]),
+            MANUAL_RUNNER_EXIT=str(exit_code),
+        )
+        assert result.returncode == exit_code
+        assert json.loads(result.stdout)["followup"]["state"] == state
+        assert not (p.root / "service-starts.jsonl").exists()
+
+        status = json.loads(p.cli("status").stdout)["worker_results"]
+        assert status["count"] == 1
+        (notice,) = status["pending"]
+        assert (notice["result"], notice["delivery"]["state"]) == (state, "notified")
+        wait_received(messages, condition)
+        assert messages[0][1]["msg_id"] == notice["id"]
+
+        waited = joined(p)
+        assert (waited["run_dir"], waited["worker_result_id"]) == (
+            str(latest(p)),
+            notice["id"],
+        )
+        (saved,) = saved_worker_results(p)
+        assert saved["acknowledged"]
+    assert len(messages) == 1
+
+
 def test_local_auto_result_notifies_without_wait_and_wait_acknowledges_it(
     service: ParentEnv,
 ) -> None:
@@ -1184,6 +1246,7 @@ def test_worker_operations_acknowledge_only_the_bound_series(
     identifier = notice["id"]
     source_run = latest(p)
     other = add_unrelated_series_result(p)
+    pending_ids = [other]
 
     if operation == "review-request":
         tree = Path(task(p)["worktree"])
@@ -1219,8 +1282,15 @@ def test_worker_operations_acknowledge_only_the_bound_series(
             restart_evidence = p.root / "restart.md"
             restart_evidence.write_text("終了とセッションの消失を照合した。")
             flags = ("--restart-evidence-file", str(restart_evidence))
-        run(p, f"--{operation}", *flags)
+        result = json.loads(run(p, f"--{operation}", *flags).stdout)
         assert latest(p) != source_run
+        (new_notice,) = [
+            n for n in saved_worker_results(p) if n["id"] not in {identifier, other}
+        ]
+        assert new_notice["run_dir_id"] == latest(p).name
+        assert new_notice["result"] == "done"
+        assert result["followup"]["auto_resumes"] == 0
+        pending_ids.append(new_notice["id"])
     else:
         if operation == "inspect-worker":
             rejected = manual(
@@ -1240,8 +1310,8 @@ def test_worker_operations_acknowledge_only_the_bound_series(
         assert response["run_dir"] == str(source_run)
 
     pending = json.loads(p.cli("status").stdout)["worker_results"]
-    assert [r["id"] for r in pending["pending"]] == [other]
-    assert pending["count"] == 1
+    assert [r["id"] for r in pending["pending"]] == pending_ids
+    assert pending["count"] == len(pending_ids)
     if operation == "resume":
         old_run = json.loads(
             manual(
@@ -1252,9 +1322,9 @@ def test_worker_operations_acknowledge_only_the_bound_series(
             str(source_run),
             identifier,
         )
-        assert [r["id"] for r in saved_worker_results(p) if not r["acknowledged"]] == [
-            other
-        ]
+        assert {
+            r["id"] for r in saved_worker_results(p) if not r["acknowledged"]
+        } == set(pending_ids)
 
 
 @pytest.mark.parametrize(

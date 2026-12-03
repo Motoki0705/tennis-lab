@@ -321,7 +321,10 @@ class Monitor:
                 event = worker_followup.event_key(request)
                 if event in record["resumptions"]:
                     record.update(state="needs_parent", reason="event_already_consumed")
-                elif len(record["resumptions"]) >= worker_followup.RESUME_LIMIT:
+                elif (
+                    worker_followup.automatic_resume_count(record)
+                    >= worker_followup.RESUME_LIMIT
+                ):
                     record.update(state="needs_parent", reason="automatic_resume_limit")
                 else:
                     record["state"] = "resuming"
