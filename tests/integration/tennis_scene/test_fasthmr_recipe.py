@@ -15,6 +15,7 @@ import pytest
 from src.submodules.models.fasthmr.assets import CHECKPOINT_SHA256, FastHMRConfig
 from src.submodules.models.fasthmr.inference import FastHMRPrediction, SelectionRows
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodySelection,
     BodyViewSelectionOutput,
@@ -247,6 +248,7 @@ def test_fast_recipe_publishes_and_reuses_native_lineage(
 
     cfg = fast_config
     assert cfg.fasthmr is not None
+    assert cfg.player_placement == TemporalPlacementConfig()
     assert cfg.output_path.parent == tmp_path / "run/recipes/fasthmr"
     assert not cfg.people.hmr2_checkpoint.exists() and not cfg.people.gvhmr_checkpoint.exists()
     calls: Counter[str] = Counter()

@@ -53,7 +53,10 @@ from src.tennis_scene.configuration.dataset import (
     GenerateDatasetRuntimeConfig,
     _generate_dataset_runtime,
 )
-from src.tennis_scene.motion_alignment.configuration import PLACEMENT_SCHEMA
+from src.tennis_scene.motion_alignment.configuration import (
+    GVHMR_PLACEMENT_FIELDS,
+    PLACEMENT_SCHEMA,
+)
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionConfig
 from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsConfig
@@ -656,7 +659,11 @@ class PipelineRuntimeConfig:
             if not math.isfinite(error) or error <= 0:
                 raise SemanticConfigurationError("Reprojection thresholds must be finite and positive")
         joint_confidence = float(cast(float, player["joint_confidence"]))
-        placement = TemporalPlacementConfig(**cast(dict[str, Any], dict(_mapping(player["placement"], name="player_reconstruction.placement"))))
+        placement_values = dict(_mapping(player["placement"], name="player_reconstruction.placement"))
+        if recipe == FASTHMR_RECIPE:
+            for field in GVHMR_PLACEMENT_FIELDS:
+                placement_values.pop(field, None)
+        placement = TemporalPlacementConfig(**cast(dict[str, Any], placement_values))
         _unit_interval(joint_confidence, name="joint_confidence")
         _positive(cast(int, ball["min_frames"]), name="ball_min_frames")
         enabled = {key: cast(bool, _mapping(value[key], name=key)["enabled"]) for key in OPTIONAL_FEATURES}
@@ -718,6 +725,7 @@ class PipelineRuntimeConfig:
                 raise SemanticConfigurationError("Use direct_annotation.resume=publication for publication-only recovery")
         settings = {key: item for key, item in value.items() if key not in {"paths", "video_paths", "camera_ids",
             "output_name", "output_directory", "cache", "max_frames", "recipe", "player_identity_linking"}}
+        settings["player_reconstruction"] = {**player, "placement": placement_values}
         linking = (PlayerIdentityLinkingConfig.from_mapping(_mapping(value["player_identity_linking"], name="player_identity_linking"), resolver)
                    if "player_identity_linking" in value else None)
         if isinstance(court_side, PlayerCourtSideConfig):

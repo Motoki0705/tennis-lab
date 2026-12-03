@@ -11,8 +11,8 @@ from omegaconf import OmegaConf
 
 from src.tasks.court_side.hypothesis import CourtSideConfig
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
-from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
+from src.tennis_scene.pipeline.recipes.assets import body_placement_settings
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.configuration import ConfigurationError, UnknownConfigurationKeyError
 from src.utils.configuration.errors import PathContractError
@@ -188,9 +188,10 @@ def test_missing_model_selection_fails_instead_of_guessing_checkpoint() -> None:
         _runtime(["~ball_detection.model_type"])
 
 
-def test_default_pipeline_placement_uses_s1() -> None:
-    placement = _runtime([]).player_placement
-    assert placement.recorded_settings() == {
+def test_default_pipeline_placement_records_gvhmr_recovery_settings() -> None:
+    runtime = _runtime([])
+    settings = runtime.player_placement.recorded_settings()
+    assert settings == {
         "data_sigma_m": 0.1,
         "root_acceleration_sigma": 10.0,
         "yaw_acceleration_sigma": 20.0,
@@ -208,15 +209,19 @@ def test_default_pipeline_placement_uses_s1() -> None:
         "window_seconds": 2.0,
         "window_overlap_seconds": 0.5,
         "window_max_nfev": 200,
-        "exclude_single_outlier_view": False,
-        "outlier_view_heading_window_frames": None,
-        "outlier_view_heading_max_deg": None,
-        "gvhmr_boundary_hold": False,
+        "exclude_single_outlier_view": True,
+        "outlier_view_heading_window_frames": 8,
+        "outlier_view_heading_max_deg": 45,
+        "gvhmr_boundary_hold": "fixed_endpoint",
+        "gvhmr_flip_refit_seed_deg": 90,
+        "gvhmr_flip_refit_grow_deg": 90,
+        "gvhmr_flip_refit_max_deg": 45,
+        "gvhmr_flip_refit_sigma_deg": 10,
     }
-    assert placement == TemporalPlacementConfig()
+    assert body_placement_settings(runtime)["config"] == settings
 
 
-def test_flip_refit_comparison_settings_reach_the_placement_recipe() -> None:
+def test_flip_refit_overrides_reach_the_placement_recipe() -> None:
     angles = {
         "gvhmr_flip_refit_seed_deg": 90,
         "gvhmr_flip_refit_grow_deg": 60,
@@ -224,9 +229,9 @@ def test_flip_refit_comparison_settings_reach_the_placement_recipe() -> None:
         "gvhmr_flip_refit_sigma_deg": 10,
     }
     runtime = _runtime(
-        [f"+player_reconstruction.placement.{name}={value}" for name, value in angles.items()]
+        [f"player_reconstruction.placement.{name}={value}" for name, value in angles.items()]
     )
-    placement = runtime.processing_settings["player_reconstruction"]["placement"]
+    placement = body_placement_settings(runtime)["config"]
     assert {name: placement[name] for name in angles} == angles
 
 
@@ -250,7 +255,7 @@ def test_placement_comparison_overrides_reach_component_settings() -> None:
         f"{prefix}.solver_method=window_then_whole",
         f"{prefix}.max_nfev=200",
         f"{prefix}.window_overlap_seconds=0.25",
-        f"+{prefix}.gvhmr_boundary_hold=fixed_endpoint",
+        f"{prefix}.gvhmr_boundary_hold=false",
     ])
     assert runtime.player_placement.resolved_orientation_weight == 0
     assert runtime.player_placement.temporal_weight == 0.05
@@ -260,7 +265,7 @@ def test_placement_comparison_overrides_reach_component_settings() -> None:
     assert settings["max_nfev"] == 200
     assert settings["window_overlap_seconds"] == 0.25
     assert settings["window_max_nfev"] == 200
-    assert settings["gvhmr_boundary_hold"] == "fixed_endpoint"
+    assert settings["gvhmr_boundary_hold"] is False
 
 
 @pytest.mark.parametrize(("overrides", "field"), [
