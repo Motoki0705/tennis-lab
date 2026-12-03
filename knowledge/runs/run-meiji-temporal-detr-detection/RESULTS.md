@@ -131,7 +131,9 @@ TAQ PT16およびMeMOTR PT16・TRT16の標準設定は両frontierの外にある
 
 004/cam3 の source frame 270–294 と028/cam3 の629–653を、疑似BBox・Co-DINO ViT-L・TAQ PT16・MeMOTR PT16およびTRT16のdecoder／native trackの8面で比較した。各25連続フレーム、H.264、1920×2160、1/4速。中心282・641では、Co-DINOは手前右の選手を検出し、3つの時系列設定は共通閾値を満たすBBoxを出していなかった。単フレーム予測が保存されていない採点外フレームは画面内に表示した。 [004のreceipt](followup/overlay-004-cam3.json) · [028のreceipt](followup/overlay-028-cam3.json) · [動画の保存先とSHA-256](followup/evidence.json)
 
-下流の候補は、同じ pose・選手選別・3D入力の下で、decoder のBBoxを既存 tracker に渡す構成と native track の camera-local ID を使う構成。標準のカメラ間対応には引き続き pose・選手選別・外観特徴が必要。#2636 の停止例への接続と3Dの検証は未実施。 [下流の入出力契約](TENNIS_SCENE.md)
+保存済み TAQ PT16 を 028/cam3（1,288フレーム）と004/cam3（586フレーム）で接続した。decoder BBoxを標準trackerに渡す経路と native IDを渡す経路が、いずれも既存の保存契約、コート上の選手選別、選別後のCOCO17観測出力を通過した。選別グループ数は標準／decoder／nativeの順に028で4／2／2、004で5／1／1。 [1視点の入出力と選別結果](TENNIS_SCENE.md#代表1視点の接続結果)
+
+標準経路との4面overlayを別に作成した。交差の2人への独立box対応は 028 の13採点点で標準3点、TAQ両経路8点。004は標準2点、TAQ両経路0点だった。028の f641ではTAQが交差の2人を保持し、手前2人が欠測した。004の f282では標準のboxが交差の2人を囲み、TAQは両者が欠測した。カメラ間対応・3D置換の効果は未検証。 [接続のreceipt・全フレームのID・overlayハッシュ](followup/scene-connection.json)
 
 ## 未測定条件と再現
 

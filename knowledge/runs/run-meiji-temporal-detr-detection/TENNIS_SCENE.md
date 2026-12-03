@@ -10,13 +10,29 @@ ViTPose と CLIP を新しい検出行から生成し、既存 tracker を使う
 
 ## 検出と追跡を置き換える
 
-native ID を camera-local の `int64` ID として `person_tracks` v7 に写し、`boxes_xyxy[P,T,4]` と `observed[P,T]` を作る。各 track の初期 `source_track_ids` はその ID だけを持つ。 `origin=0` の行を実観測とし、保持・予測・不明は `observed=False` とする。 `raw_index` はフレーム内の decoder 行番号なので、対応する observed box が使うフレームと crop を確認してから、全系列で一意の `TrackEvidence.detection_rows` に変換する。対応が証明できない current-decoder 行の pose・外観は、その観測 box を使って計算し、出典を記録する。未観測の evidence 行番号は `-1`、pose と埋め込みは zero、mask は false。 [追跡 v7 契約](../../../src/tennis_scene/pipeline/components/people/person_tracking.py) · [TrackEvidence の契約](../../../src/tasks/person_tracking/sequence.py)
+native ID を camera-local の `int64` ID として `person_tracks` v7 に写し、`boxes_xyxy[P,T,4]` と `observed[P,T]` を作る。各 track の初期 `source_track_ids` はその ID だけを持つ。`origin=0` の native 観測BBoxから pose と外観を計算し、経路内で一意の行番号を `TrackEvidence.detection_rows` に格納する。sidecar の `raw_index` と native ID の対応も保存する。保持・予測・由来不明を含む未観測位置は evidence 行番号 `-1`、pose と埋め込みはゼロ、mask は false。 [追跡 v7 契約](../../../src/tennis_scene/pipeline/components/people/person_tracking.py) · [TrackEvidence の契約](../../../src/tasks/person_tracking/sequence.py)
 
 この経路では native tracker がカメラ内の ID を作り、StrongSORT++／AFLink／GSI の代わりに v7 成果物を供給する。標準 pose 出力は選別後の v7 が持つ ViTPose evidence を参照するため、ID と BBox だけの成果物では下流の観測が揃わない。コート上の選手選別と calibrated `player_association` は独立した段として使う。視点をまたぐ同一性は `player_association` がカメラ幾何・side・外観から求める。 [選手選別](../../../src/tennis_scene/pipeline/components/people/player_selection.py) · [観測 pose](../../../src/tennis_scene/pipeline/components/people/pose_estimation.py) · [視点間対応](../../../src/tennis_scene/pipeline/components/people/identity.py)
 
-## 代表の検証候補
+## 代表1視点の接続結果
 
-#2636 が保存した `004/cam3 f282` と `028/cam3 f641` は、二人を同じ box が囲み、片方の独立 box が途切れた時点。実験時は4視点の元媒体と校正・選別・対応設定を固定して、元の停止を再現してから、検出置換と検出＋追跡置換を個別に比較する。独立 box と ID の前後、各選手の選別残存、各4人の同一性と2視点以上での観測、停止段と理由、三角測量の有効観測数と再投影誤差を確認する。停止した多数の clip には選別や対応の別の要因もあるため、この2区間は局所仮説の検証対象。 [#2636 の事象](../run-meiji-stopped-clip-observations/events.json) · [停止理由と再生](../run-meiji-stopped-clip-observations/README.md)
+保存済み TAQ PT16 標準 stride 1 の `028/cam3` 全1,288フレームと `004/cam3` 全586フレームを両経路で処理した。#2363 の媒体・校正・選別設定を照合し、`person_detections` v2、特徴、`person_tracks` v7 を ClipStore の codec で保存・再読込した。両経路とも標準の `player_selection` v3 と `pose_estimation` v2 の契約を満たし、選別後の COCO17 観測maskが選別済み追跡と一致した。TAQ の検出と native track は保存行を再利用した。MeMOTR の全query R50 は43.47%で、この接続比較の対象は TAQ とした。 [接続 receipt とハッシュ](followup/scene-connection.json) · [全query の確認](RECALL_AUDIT.md)
+
+| clip・camera | 経路 | 追跡 ID 数 | 選別グループ数（元の track ID） | 選別グループの観測点数 |
+| --- | --- | ---: | --- | ---: |
+| 028/cam3 | #2363 標準 | 26 | 4（1、2、6、43） | 4,387 |
+| 028/cam3 | TAQ decoder ＋ 標準追跡 | 9 | 2（1、3） | 2,563 |
+| 028/cam3 | TAQ native ID | 6 | 2（1、3） | 2,576 |
+| 004/cam3 | #2363 標準 | 15 | 5（1、3、4、10） | 2,156 |
+| 004/cam3 | TAQ decoder ＋ 標準追跡 | 6 | 1（1） | 573 |
+| 004/cam3 | TAQ native ID | 4 | 1（1） | 586 |
+
+グループは cam3 内で選別された観測の単位。交差の2人がともに採点対象となる13点で、両者を別々の観測BBoxに IoU ≥0.50 で割り当てた点数を数えた。下記の ID は各経路内の値。 [フレーム別の対応・選別・局所ID](followup/scene-connection.json)
+
+- **028/cam3 f641**　交差の選手1・2に独立boxが対応したのは標準3/13点、TAQの両経路で8/13点。標準は f633 でID 2・6がそれぞれ対応し、f641では選手1にID 2だけが対応した。f649では2人とも対応が途切れた。TAQの両経路は f633・641・651で選手1・2をID 1・3として選別後にも保持した。f649では decoder 経路で両者が採点上欠測し、native 経路は選手2だけを保持した。f641の手前2人は標準で対応があり、TAQの両経路で欠測した。
+- **004/cam3 f282**　標準は交差の選手0・1を f270 でID 10・1、f290でID 1・10の個別boxへ対応させた。中心 f282では2人を囲むID 1のboxが見えるが、両者への独立対応は得られなかった。2人同時の独立対応は標準2/13点、TAQの両経路0/13点。TAQ は全13採点点で交差の2人が欠測し、選別で残ったID 1は遠方の選手4に対応した。
+
+各25連続フレームの4面 overlay を1920×1080・H.264・約14.99 fpsで保存し、中心と前後のフレームを目視した。queue ログの receipt ハッシュ、各媒体・出力、両経路の保存配列を照合した。4視点への拡張では、選手選別・視点間対応の停止理由と三角測量の観測数・再投影誤差が追加の検証項目になる。 [2区間の保存先・SHA-256・目視点](followup/scene-connection.json) · [#2636 の事象](../run-meiji-stopped-clip-observations/events.json)
 
 ### 代表1視点の接続手順
 
@@ -33,8 +49,8 @@ export PYTHONPATH=. PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=4 MKL_NUM_THREADS=
 
 ## 固定6 clipの結果と採用判断
 
-両経路を既存のartifact契約に接続するには、上記の変換と特徴の計算が必要。共通 score ≥0.50 の全体 R50/R75 はTAQ PT16が75.96%/17.46%、MeMOTR TRT16が21.11%/7.54%、Co-DINO ViT-L PT16が97.71%/48.72%だった。交差での独立boxはnative trackのTAQが220/521、MeMOTR TRT16が25/521、Co-DINOの検出が333/521。MeMOTR TRT16のID一貫性90.93%は対応済み5,546点についての値で、欠測を含む3D観測の維持は評価していない。 [精度と時系列診断](RESULTS.md)
+共通 score ≥0.50 の全体 R50/R75 はTAQ PT16が75.96%/17.46%、MeMOTR TRT16が21.11%/7.54%、Co-DINO ViT-L PT16が97.71%/48.72%だった。交差での独立boxはnative trackのTAQが220/521、MeMOTR TRT16が25/521、Co-DINOの検出が333/521。MeMOTR TRT16のID一貫性90.93%は対応済み5,546点についての値。 [精度と時系列診断](RESULTS.md)
 
 連続入力の適格wall P50はTAQ PT16 87.38、MeMOTR TRT16 68.69、RF-DETR-L TRT16 26.34 ms/frame。RF-DETR-L TRT16は全体R50・R75と小人物R50も両時系列モデルを上回った。MeMOTRのTRT16化はPT16比で速度とVRAMを改善した。今回の精度と速度の組み合わせには、標準の検出器やtrackerをTAQ・MeMOTRへ置き換える根拠が得られなかった。 [同一jobのPareto・VRAM](followup/pareto.json)
 
-004/cam3と028/cam3の連続25フレームを、疑似BBox、Co-DINO、TAQ PT16、MeMOTR PT16・TRT16の出力で比較した。中心フレームでMeMOTR TRT16はPT16と同じ選手の欠測を残した。ここまでにartifact契約、2D出力と時刻、局所IDを照合した。4視点のpose・選手選別・対応から3Dまでの置換検証は未実施。 [2区間の動画の保存先とSHA-256](followup/evidence.json)
+確認した接続範囲は cam3 の選別後 COCO17 観測まで。4視点の人物対応から3D再構成への置換効果は未検証。 [1視点の接続結果](#代表1視点の接続結果)
