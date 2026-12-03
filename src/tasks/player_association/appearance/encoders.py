@@ -42,6 +42,28 @@ def _normalized(crops: torch.Tensor, mean: tuple[float, ...], std: tuple[float, 
     return (crops - torch.tensor(mean, device=device)[:, None, None]) / torch.tensor(std, device=device)[:, None, None]
 
 
+def _normalize_embedding_rows(features: torch.Tensor) -> torch.Tensor:
+    """L2-normalize a matrix of embeddings in fixed-shape FP32 blocks."""
+    features = features.float()
+    if not len(features):
+        return features
+
+    # Match the production CLIP reduction shape even for single rows and
+    # tails. Equal, aligned row strides keep vectorized loads independent of
+    # the row index. CLIP's 1280 coefficients already meet this alignment.
+    rows_per_block = 16
+    width = features.shape[1]
+    column_padding = -width % 32
+    normalized = []
+    for block in features.split(rows_per_block):
+        row_count = len(block)
+        row_padding = rows_per_block - row_count
+        if row_padding or column_padding:
+            block = F.pad(block, (0, column_padding, 0, row_padding))
+        normalized.append(F.normalize(block.contiguous(), dim=-1)[:row_count, :width])
+    return normalized[0] if len(normalized) == 1 else torch.cat(normalized)
+
+
 def _load_state(path: Path) -> dict[str, torch.Tensor]:
     state = torch.load(path, map_location="cpu", weights_only=True)
     if isinstance(state, Mapping) and "state_dict" in state:
@@ -175,7 +197,7 @@ class ClipReIDEncoder:
                 )
             del pixels
         with span("postprocess", model="CLIP-ReID", operation="normalize_features", device=self.device):
-            features = F.normalize(features.float(), dim=-1)
+            features = _normalize_embedding_rows(features)
         with span("transfer", model="CLIP-ReID", operation="output_to_host", device=self.device):
             return features.cpu()
 
