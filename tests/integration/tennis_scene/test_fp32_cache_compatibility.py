@@ -460,6 +460,23 @@ def test_exact_tensorrt_patch_preserves_the_previous_fp32_source_identity() -> N
     assert source_identity.compatible_source_digests(changed) == changed
 
 
+def test_people_inference_overlap_preserves_source_identity_for_pytorch_and_trt() -> None:
+    from src.tennis_scene.pipeline.provenance import source_identity
+
+    manifest = Path(source_identity.__file__).with_name("people_inference_overlap_cache_compatibility.json")
+    files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
+    live = source_identity.source_digests(PROJECT_ROOT / "src")
+    before = live | {path: versions["before"] for path, versions in files.items()}
+    changed_path = "submodules/models/vitpose/pose2d.py"
+    changed = live | {changed_path: "0" * 64}
+    for trt in (False, True):
+        flags = dict(standard_recipe=True, standard_people=True, tensorrt=trt)
+        expected = source_identity.compatible_source_digests(before, **flags)
+        assert source_identity.compatible_source_digests(live, **flags) == expected
+        assert source_identity.compatible_source_digests(changed, **flags)[changed_path] == changed[changed_path]
+        assert source_identity.compatible_source_digests(changed, **flags) != expected
+
+
 def test_ball_side_preserves_the_exact_pre_player_source_identity() -> None:
     from src.tennis_scene.pipeline.provenance import source_identity
 

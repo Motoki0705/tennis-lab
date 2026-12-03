@@ -1,4 +1,5 @@
 """Full-frame detections do not depend on calibration or a court polygon."""
+from collections.abc import Iterator
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,8 +29,9 @@ def test_full_frame_keeps_off_court_people_without_calibration(tmp_path: Path, m
             assert checkpoint == people.dino_checkpoint
             assert repository == people.dino_repository
             calls.append(kwargs)
-        def predict(self, request: Any) -> PersonDetectionResult:
-            return PersonDetectionResult(boxes, np.array([.31, .95], np.float32))
+        def predict_frames(self, requests: Any, *, batch_size: int) -> Iterator[PersonDetectionResult]:
+            for _ in requests:
+                yield PersonDetectionResult(boxes, np.array([.31, .95], np.float32))
         def load(self) -> None:
             pass
         def unload(self) -> None:
@@ -55,8 +57,9 @@ def test_optional_merge_records_original_clip_rows_and_roundtrips(tmp_path: Path
     class Detector:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             pass
-        def predict(self, request: Any) -> PersonDetectionResult:
-            return PersonDetectionResult(boxes, np.array([.7, .9], np.float32))
+        def predict_frames(self, requests: Any, *, batch_size: int) -> Iterator[PersonDetectionResult]:
+            for _ in requests:
+                yield PersonDetectionResult(boxes, np.array([.7, .9], np.float32))
         def load(self) -> None:
             pass
         def unload(self) -> None:

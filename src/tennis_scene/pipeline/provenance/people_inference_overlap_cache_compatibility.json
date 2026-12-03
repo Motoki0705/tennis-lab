@@ -1,0 +1,33 @@
+{
+  "baseline_commit": "04e1efec953e12af5eed14c813a63870e04bc89c",
+  "files": {
+    "submodules/models/dino/person_detector.py": {
+      "before": "4fcd815f6c3afce240a4aae481c5187555d0f1a183783317b82a65a1d3ebc457",
+      "after": "5ce0a947b36ff4625169aea52c539f127805956318e36c89bc407d61c4a55d8a"
+    },
+    "submodules/models/vitpose/pose2d.py": {
+      "before": "ee7cec64d9e90d6bd1a03ac123a1293e8da37b4500745cf092c48aff7b53b482",
+      "after": "7b87aa8c5ad6ac5c91a8913c1f77946a897abe06f29ca28a41dd229c5e2bd35f"
+    },
+    "tennis_scene/pipeline/components/people/person_detection.py": {
+      "before": "328f07480d97c25029a56d4075849549f7f6c01325e5d3e73246e53453421e82",
+      "after": "510a85b9c1894224a9966d7b121344bb0409506133e59894255c5102558d0c7b"
+    },
+    "tennis_scene/pipeline/components/people/person_features.py": {
+      "before": "813264f4c7c5b8e825c29cef1eb9b2dd025c38d84c19ab21b5329be44560fdf8",
+      "after": "4e5f8648b9de8160389da73be1311e1760d6ab763ccbcdc4a86bee56754f2cad"
+    },
+    "tennis_scene/pipeline/provenance/source_identity.py": {
+      "before": "ed4eae1e3606faf4a784a0f1175351769d6c875359da7c0fed023178ed4998b7",
+      "after": "8b1eab1103ac5546182d3925ece0444e285563e10886c1a32b965a009a9fdd9e"
+    },
+    "tennis_scene/pipeline/runtime/batching.py": {
+      "before": "889797356a681546752bac941f742ecbd4a336dfebe91d7d97cc1b6f3d71ec42",
+      "after": "9a2e35d5a95ec67c55f4d364a0053743402d03873075778b4b14e78ce5470161"
+    },
+    "utils/video/prefetch.py": {
+      "before": "21b2258d118af44b33426db162c61672309acc844f7c6ec3e3539489fe6122be",
+      "after": "b3e2cc179987a18a41a5193e0d2d1326cc557354680e3f1f03d23eb84c6f76f2"
+    }
+  }
+}

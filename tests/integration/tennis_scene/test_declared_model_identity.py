@@ -277,9 +277,10 @@ def person_runtime_case(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, precisi
             state.events.append("unload")
             if state.failure == "release":
                 raise RuntimeError("pinned DINO release failed")
-        def predict(self, request: Any) -> Any:
-            state.events.append("predict")
-            return PersonDetectionResult(np.array([[1, 2, 8, 14]], np.float32), np.array([.9], np.float32))
+        def predict_frames(self, requests: Any, *, batch_size: int) -> Any:
+            for _ in requests:
+                state.events.append("predict")
+                yield PersonDetectionResult(np.array([[1, 2, 8, 14]], np.float32), np.array([.9], np.float32))
 
     monkeypatch.setattr(detector, "DinoPersonDetector", Detector)
     monkeypatch.setattr(detector, "OpenCVVideoFrameReader", lambda *a, **k:
