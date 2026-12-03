@@ -2,7 +2,7 @@
 id: run-meiji-v6-annotated-sequence
 type: run
 task: tennis_scene
-sequence: 181
+sequence: 182
 recorded_at: '2026-12-03'
 title: 明治 V6 の詳細イベント注釈によるポイントとスコアのベースライン
 issue: 3279
