@@ -1,0 +1,14 @@
+{
+  "added_git_attribute": "v6/meiji_4cam_video_000_gt.sql filter=lfs diff=lfs merge=lfs -text",
+  "dataset": "Motoki098/tennis-lab-meiji-stats-demo",
+  "existing_files_unchanged": 12,
+  "files_sha256": {
+    "v6/README.md": "2f9d2b08b4e4a0a05bce3155a535698aeed4739f7f90777808b11c50e43a656c",
+    "v6/SHA256SUMS": "9eaa5b81c28b7341fe0139424bd905864d0a695be507863caa0726f7f76ffb74",
+    "v6/geometry-line-call-comparison.json": "d1de633a0b657d9235e1bd3531fb277f5f44608e72caf9fa8e66a0ace16f1f59",
+    "v6/meiji_4cam_video_000_gt.sql": "1dc15ee7907c1da59ab5604b587d6c1f1a889135a0f99936f314a082967d9c67"
+  },
+  "previous_revision": "d398d8f48843038a6534b0573a1f61ec4e55cfc0",
+  "private": true,
+  "revision": "72ef42651ac00f72da7f716d5e284312bda078e2"
+}

@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 # Run from the repository root against dedicated PostgreSQL 17 databases.
 set -euo pipefail
-run_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-c5="$run_dir/../run-i2939-meiji-analytics-comparison"
-c8="$run_dir/../run-i3002-meiji-gt-demo-db"
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 action=${1:?usage: repro.sh v5|v6|demo}
 shift
 : "${DATABASE_URL:?}" "${OUT:?}" "${OWNER:?}"
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES=''
-source "$c5/v5-pins.sh"
+source "$SCRIPT_DIR/../run-i2939-meiji-analytics-comparison/v5-pins.sh"
 v5_root=$RELEASE_ROOT
 v5_manifest=$MANIFEST_SHA256
 v5_sums=d9a1d0ce37955b811ee4550d9f4839bd0007ae891faba60a6653df98a8fa6e0b
@@ -26,7 +24,7 @@ timed() {
 if [[ $action == v5 ]]; then
   export LINKS_DIR="${V5_LINKS_DIR:?}"
   check_pin "$v5_sums" "$RELEASE_ROOT/SHA256SUMS"
-  exec bash "$c5/repro.sh" "$@"
+  exec bash "$SCRIPT_DIR/../run-i2939-meiji-analytics-comparison/repro.sh" "$@"
 fi
 
 export RELEASE_ROOT="$MEIJI_ROOT/benchmarks/multiview-v6"
@@ -40,13 +38,13 @@ case "$action" in
   v6)
     check_pin "$v5_sums" "$v5_root/SHA256SUMS"
     check_pin "$LINKS_SHA256" "$LINKS_DIR/player_identity_links.json"
-    /usr/bin/time -f '%e' -o "$OUT/v6-input-audit.seconds" .venv/bin/python "$run_dir/v6_inputs.py" \
+    /usr/bin/time -f '%e' -o "$OUT/v6-input-audit.seconds" .venv/bin/python "$SCRIPT_DIR/v6_inputs.py" \
       --v5-root "$v5_root" --v5-sha "$v5_manifest" --v6-root "$RELEASE_ROOT" --v6-sha "$MANIFEST_SHA256" \
       --hitter-reference "$HITTER_REFERENCE" --hitter-sha "$HITTER_REFERENCE_SHA256" --out "$OUT"
     export HITTER_REFERENCE="$OUT/hitter-reference-v6.csv"
     export HITTER_REFERENCE_SHA256
     HITTER_REFERENCE_SHA256=$(jq -er .v6_hitter_reference_sha256 "$OUT/v6-input-audit.json")
-    /usr/bin/time -f '%e' -o "$OUT/comparison.seconds" bash "$c5/repro.sh" "$@"
+    /usr/bin/time -f '%e' -o "$OUT/comparison.seconds" bash "$SCRIPT_DIR/../run-i2939-meiji-analytics-comparison/repro.sh" "$@"
     (cd "$OUT" && sha256sum comparison.json hitter-reference-v6.csv v6-input-audit.json > SHA256SUMS)
     ;;
   demo)
@@ -77,7 +75,7 @@ case "$action" in
       "$OUT/geometry-max.json" > /dev/null
     mkdir -p "$VERSION_DIR"
     jq -e .geometry_line_call_comparison "$OUT/geometry-max.json" > "$VERSION_DIR/geometry-line-call-comparison.json"
-    bash "$c8/dump_and_verify.sh"
+    bash "$SCRIPT_DIR/../run-i3002-meiji-gt-demo-db/dump_and_verify.sh"
     ;;
   *) printf 'Usage: repro.sh v5|v6|demo\n' >&2; exit 2 ;;
 esac
