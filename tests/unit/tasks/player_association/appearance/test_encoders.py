@@ -22,6 +22,37 @@ def test_embedding_normalization_is_bitwise_independent_of_batch(batch_size: int
             assert embeddings[position].numpy().tobytes() == expected
 
 
+@pytest.mark.parametrize("device", ["cpu", pytest.param("cuda", marks=pytest.mark.cuda)])
+def test_embedding_normalization_handles_offset_fp32_views_across_blocks(
+    device: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("CUDA is unavailable for the FP32 offset-view comparison")
+
+    generator = torch.Generator().manual_seed(3321)
+    anchors = torch.randn((3, 1280), generator=generator).to(device)
+    expected = [_normalize_embedding_rows(row[None]).cpu().numpy().tobytes() for row in anchors]
+    normalize = torch.nn.functional.normalize
+
+    def check_layout(block: torch.Tensor, *, dim: int) -> torch.Tensor:
+        assert block.shape == (16, 1280) and block.stride() == (1280, 1)
+        assert block.dtype == torch.float32 and block.data_ptr() % 16 == 0
+        return normalize(block, dim=dim)
+
+    monkeypatch.setattr(torch.nn.functional, "normalize", check_layout)
+    arrangements = {16: ((0, 7, 15), (15, 0, 7)), 33: ((0, 16, 32), (31, 15, 17))}
+    for size, groups in arrangements.items():
+        features = torch.empty(size * 1280 + 1, dtype=torch.float32, device=device)[1:].view(size, 1280)
+        assert features.is_contiguous() and features.data_ptr() % 16 == 4
+        for positions in groups:
+            features.copy_(torch.randn((size, 1280), generator=generator))
+            features[list(positions)] = anchors
+            result = _normalize_embedding_rows(features)
+            assert result.shape == features.shape
+            for position, single_row in zip(positions, expected, strict=True):
+                assert result[position].cpu().numpy().tobytes() == single_row
+
+
 def test_embedding_normalization_preserves_rows_across_blocks() -> None:
     features = torch.zeros((33, 129), dtype=torch.float64)
     features[:, 0] = 3.0

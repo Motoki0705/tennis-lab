@@ -44,23 +44,23 @@ def _normalized(crops: torch.Tensor, mean: tuple[float, ...], std: tuple[float, 
 
 def _normalize_embedding_rows(features: torch.Tensor) -> torch.Tensor:
     """L2-normalize a matrix of embeddings in fixed-shape FP32 blocks."""
-    features = features.float()
     if not len(features):
-        return features
+        return features.float()
 
-    # Match the production CLIP reduction shape even for single rows and
-    # tails. Equal, aligned row strides keep vectorized loads independent of
-    # the row index. CLIP's 1280 coefficients already meet this alignment.
+    # Use the production reduction shape and a fresh, aligned allocation
+    # even when a full block is a contiguous view with a storage offset.
+    # Padding the width gives every row the same vector-load alignment.
     rows_per_block = 16
     width = features.shape[1]
-    column_padding = -width % 32
+    block_width = width + (-width % 32)
     normalized = []
     for block in features.split(rows_per_block):
         row_count = len(block)
-        row_padding = rows_per_block - row_count
-        if row_padding or column_padding:
-            block = F.pad(block, (0, column_padding, 0, row_padding))
-        normalized.append(F.normalize(block.contiguous(), dim=-1)[:row_count, :width])
+        padded = features.new_empty((rows_per_block, block_width), dtype=torch.float32)
+        if row_count != rows_per_block or width != block_width:
+            padded.zero_()
+        padded[:row_count, :width].copy_(block)
+        normalized.append(F.normalize(padded, dim=-1)[:row_count, :width])
     return normalized[0] if len(normalized) == 1 else torch.cat(normalized)
 
 
