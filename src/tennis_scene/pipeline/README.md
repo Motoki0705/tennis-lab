@@ -146,8 +146,20 @@ adapterはモデルalias、推論単位の列挙、互換キー、forward、書�
 | `batching.store_cache_bytes` | 0 | 全clipのClipStoreが共有するLRUのバイト上限。0でディスクから読む |
 | `batching.clips_per_pass` | null | 既定では選択した全clipを1回のruntimeで実行。整数で1passあたりのclip数を指定 |
 
+DINOとViTPoseでは、CPUワーカー1本が開いている各sourceの次の1件を先読みする。
+個別camera実行では、次の1バッチを先読みする。DINOは動画のdecode・resize・正規化、
+ViTPoseは動画のdecodeと人物cropの作成を先読みする。失敗のない実行では、互換キー、バッチの形状、書き戻す順序を維持する。
+ViTPoseはGPUで反転平均したFP32 heatmapを専用のCUDA streamでpinnedメモリへ転送する。
+次バッチをGPUへ投入してから、前バッチの転送完了を待ってUDP decodeと書き戻しを行う。
+失敗clipの行は投入済みでも破棄する。残るclipへの書き戻しはViTPoseのバッチ不変性に依存する。
+転送中とdecode中を合わせて最大2バッチを保持する。8 crops・COCO17・64×48では、
+pinned heatmapはモデルインスタンスあたり最大3,342,336バイト。GPU上の転送用FP32 heatmapも
+2バッチ分まで同時に使う。
+
 作業量の上限を超える場合は、その時点の要求量を示して停止する。ViTPoseはflipで増えるcropとheatmap、
 Ballは固定長のrolling window、stack、heatmap、候補patch、camera単位の蓄積配列を見積もる。
+DINOとViTPoseの横断バッチでは、各sourceの先読み1件と、投入済みのViTPoseの各バッチを
+`batching.max_working_bytes` に計上する。
 X3DではFP32のRGB・MDDと結合後の5チャネル入力の同時保持分を、forward前に窓ごとに予約する。
 720×1280・T32でこの前処理は1窓あたり1,125 MiB。固定3clipの最長356 frameを4 sourceで
 同時に処理すると、B=1の予約は約2.24 GiBに収まる。B=2では約3.69 GiBとなり、上限の明示指定が必要。

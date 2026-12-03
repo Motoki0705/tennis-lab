@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Callable, Generator, Hashable, Iterator, Sequence
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.utils.inference_recording import recording_context, span
+from src.utils.video.prefetch import LookaheadIterator
 
 if TYPE_CHECKING:
     from src.tennis_scene.pipeline.runtime.inference_runtime import (
@@ -129,10 +131,21 @@ class BatchUnit:
 
 
 @dataclass(frozen=True)
+class DeferredBatch:
+    """An enqueued forward whose output can be collected after the next submit."""
+
+    collect: Callable[[], Sequence[Any]]
+    wait: Callable[[], None]
+    close: Callable[[], None]
+
+
+@dataclass(frozen=True)
 class BatchSource:
     units: Generator[BatchUnit, None, None]
     write: Callable[[BatchUnit, Any], None]
     finish: Callable[[], Any]
+    prefetch: bool = False
+    submit: Callable[[Sequence[BatchUnit]], DeferredBatch] | None = None
 
 
 class BatchAdapter(Protocol):
@@ -169,6 +182,16 @@ class BatchJob:
                 self.memory.close()
 
 
+_BatchEntries = list[tuple[BatchJob, BatchUnit]]
+
+
+@dataclass(frozen=True)
+class _PendingDispatch:
+    entries: _BatchEntries
+    addresses: list[NodeKey]
+    deferred: DeferredBatch
+
+
 def drain_batch_jobs(
     jobs: Sequence[BatchJob],
     config: BatchConfig,
@@ -184,15 +207,28 @@ def drain_batch_jobs(
     capacity = config.sizes.for_model(model)
     active = {job.key: job for job in jobs}
     readers = deque(jobs)
-    queues: dict[Hashable, list[tuple[BatchJob, BatchUnit]]] = {}
+    lookahead: dict[NodeKey, LookaheadIterator[BatchUnit]] = {}
+    queues: dict[Hashable, _BatchEntries] = {}
     pending = 0
+    in_flight: _PendingDispatch | None = None
+
+    def release(entries: _BatchEntries) -> None:
+        budget.release(sum(unit.working_bytes for _, unit in entries))
 
     def retire(job: BatchJob) -> None:
         if active.pop(job.key, None) is not None:
-            job.close()
+            try:
+                if reader := lookahead.pop(job.key, None):
+                    reader.close()
+            finally:
+                job.close()
 
     def reject(job: BatchJob, error: Exception) -> None:
         nonlocal pending
+        if in_flight is not None and any(owner.key[0] == job.key[0] for owner, _ in in_flight.entries):
+            # The error callback may unload the model. Its submitted work must be finished.
+            with recording_context(batch_nodes=in_flight.addresses):
+                in_flight.deferred.wait()
         for other in tuple(active.values()):
             if other.key[0] == job.key[0]:
                 retire(other)
@@ -218,44 +254,89 @@ def drain_batch_jobs(
             else:
                 retire(job)
 
+    def write(entries: _BatchEntries, results: Sequence[Any]) -> None:
+        if len(results) != len(entries):
+            raise RuntimeError("Batch adapter changed the inference unit count")
+        for (job, unit), result in zip(entries, results, strict=True):
+            if job.key not in active:
+                # A deferred batch may still contain rows from a rejected clip.
+                # Reusing the surviving rows relies on batch invariance.
+                continue
+            assert job.source is not None
+            job.pending -= 1
+            try:
+                if isinstance(result, Exception):
+                    raise result
+                with recording_context(clip_id=job.key[0], camera_id=job.camera_id, node=job.key[1]), span(
+                    "postprocess", operation="batch_write", model=model,
+                ):
+                    job.source.write(unit, result)
+            except Exception as error:
+                reject(job, error)
+            else:
+                if job.exhausted and not job.pending:
+                    finish(job)
+
+    def collect(dispatch: _PendingDispatch) -> None:
+        try:
+            with closing(dispatch.deferred), recording_context(batch_nodes=dispatch.addresses):
+                results = dispatch.deferred.collect()
+            write(dispatch.entries, results)
+        finally:
+            release(dispatch.entries)
+
     def flush(key: Hashable) -> None:
-        nonlocal pending
+        nonlocal pending, in_flight
         queue = queues.pop(key)
         pending -= len(queue)
         first = queue[0][0]
-        try:
+        with ExitStack() as rollback:
+            rollback.callback(release, queue)
             units = [unit for _, unit in queue]
             sources = {(unit.address.clip_id, unit.address.camera_id) for unit in units}
             addresses = list(dict.fromkeys(job.key for job, _ in queue))
+            assert first.source is not None
+            submit = first.source.submit
+            deferred = None
             with recording_context(batch_nodes=addresses), span(
                       "batch_dispatch", model=model, batch_items=len(units), batch_capacity=capacity,
                       fill_fraction=len(units) / capacity, source_count=len(sources),
                       clip_count=len({clip for clip, _ in sources}), queued_items=pending + len(queue),
                       active_sources=len(active)):
-                results = first.adapter.infer_batch(units, first.models)
-                if len(results) != len(units):
-                    raise RuntimeError("Batch adapter changed the inference unit count")
-            for (job, unit), result in zip(queue, results, strict=True):
-                if job.key not in active:
-                    continue
-                assert job.source is not None
-                job.pending -= 1
-                try:
-                    if isinstance(result, Exception):
-                        raise result
-                    with recording_context(clip_id=job.key[0], camera_id=job.camera_id, node=job.key[1]), span(
-                        "postprocess", operation="batch_write", model=model,
-                    ):
-                        job.source.write(unit, result)
-                except Exception as error:
-                    reject(job, error)
+                if submit is None:
+                    if in_flight is not None:
+                        raise RuntimeError("Batch sources disagree on deferred output")
+                    results = first.adapter.infer_batch(units, first.models)
                 else:
-                    if job.exhausted and not job.pending:
-                        finish(job)
-        finally:
-            budget.release(sum(unit.working_bytes for _, unit in queue))
+                    deferred = submit(units)
+                    rollback.callback(deferred.close)
+            if deferred is None:
+                write(queue, results)
+            else:
+                previous, in_flight = in_flight, _PendingDispatch(queue, addresses, deferred)
+                rollback.pop_all()
+                if previous is not None:
+                    collect(previous)
 
-    try:
+    def abandon() -> None:
+        if in_flight is not None:
+            try:
+                in_flight.deferred.close()
+            finally:
+                release(in_flight.entries)
+
+    with ExitStack() as cleanup:
+        executor = cleanup.enter_context(ThreadPoolExecutor(max_workers=1, thread_name_prefix="inference-prefetch"))
+        cleanup.callback(lambda: budget.release(sum(unit.working_bytes for queue in queues.values() for _, unit in queue)))
+        for job in jobs:
+            cleanup.callback(retire, job)
+        cleanup.callback(abandon)
+        for job in jobs:
+            assert job.source is not None
+            if job.source.prefetch:
+                with recording_context(clip_id=job.key[0], camera_id=job.camera_id, node=job.key[1]):
+                    lookahead[job.key] = LookaheadIterator(job.source.units, executor)
+
         while readers:
             job = readers.popleft()
             if job.key not in active:
@@ -265,7 +346,7 @@ def drain_batch_jobs(
                 with recording_context(clip_id=job.key[0], camera_id=job.camera_id, node=job.key[1]), span(
                     "preprocess", operation="batch_source", model=model,
                 ):
-                    unit = next(job.source.units, None)
+                    unit = next(lookahead.get(job.key, job.source.units), None)
             except Exception as error:
                 reject(job, error)
                 continue
@@ -291,7 +372,6 @@ def drain_batch_jobs(
             del unit, queue
         while queues:
             flush(next(iter(queues)))
-    finally:
-        for job in jobs:
-            retire(job)
-        budget.release(sum(unit.working_bytes for queue in queues.values() for _, unit in queue))
+        if in_flight is not None:
+            last, in_flight = in_flight, None
+            collect(last)
