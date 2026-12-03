@@ -7,6 +7,7 @@ There is no fallback transport or session launch.
 from __future__ import annotations
 
 import json
+import re
 import socket
 import subprocess
 import uuid
@@ -14,7 +15,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from herdr_labels.coordination import locked
+from herdr_labels.coordination import locked, owner_token
 from lib import codex_queue
 
 from . import receivers
@@ -75,6 +76,22 @@ def _accepted(task: dict[str, Any]) -> NotificationResult:
     if delivery.get("queue_id") or delivery.get("turn_id"):
         return NotificationResult(True)
     return NotificationResult(False, "notification_uncertain")
+
+
+def codex_receipt(env: Mapping[str, str], key: str, owner: str, message: str) -> bool:
+    """Check a durable bell's receipt without submitting another queue message."""
+    if not re.fullmatch(r"[0-9a-f]{64}", key):
+        raise BoardError("invalid receiver bell key")
+    root = receivers.root(env)
+    with locked(root / "routes.lock"):
+        task = receivers.read(root / "progression-queue" / key / "task.json")
+        if not task or task.get("prompt") != message:
+            return False
+        identity = f"codex:{task['thread_id']}"
+        if task.get("identity") != identity or owner_token(identity) != owner:
+            return False
+        codex_queue.reconcile(task, lambda: None)
+        return _accepted(task).accepted
 
 
 def codex(
