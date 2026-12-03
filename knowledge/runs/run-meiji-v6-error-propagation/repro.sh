@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Run from the repository root at the pinned code HEAD, using PostgreSQL 17.
+set -euo pipefail
+umask 077
+run_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+pilot=knowledge/runs/run-meiji-v6-error-propagation-pilot
+export PYTHONPATH="$PWD:$PWD/$pilot${PYTHONPATH:+:$PYTHONPATH}"
+export CUDA_VISIBLE_DEVICES='' PYTHONHASHSEED=0 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+phase=${1:?choose plan, overlap or development}
+case "$phase" in
+  plan) exec .venv/bin/python -B "$run_dir/replay.py" plan ;;
+  overlap|development) ;;
+  *) printf 'Unknown replay phase %s\n' "$phase" >&2; exit 2 ;;
+esac
+: "${C22_OUTPUT:?}" "${C22_CODE_HEAD:?}" "${C22_REPRO_COMMIT:?}" "${DATA_ROOT:?}"
+: "${PG_CONTAINER:?}" "${PGUSER:?}" "${C22_DATABASE_PREFIX:?}"
+exec 9>"$C22_OUTPUT/replay.lock"
+flock -n 9
+export C22_STARTED_NS
+C22_STARTED_NS=$(.venv/bin/python -B -c 'import time; print(time.monotonic_ns())')
+export PGDATABASE=c22_development DATABASE_URL="$C22_DATABASE_PREFIX/c22_development"
+psql_c22() {
+  docker exec -i "$PG_CONTAINER" psql -X -qAt -v ON_ERROR_STOP=1 -U "$PGUSER" -d "$PGDATABASE" "$@"
+}
+if [[ "$phase" == overlap ]]; then
+  : "${C22_C17_ARCHIVE:?}"
+  export C22_REFERENCE_DATABASE_URL="$C22_DATABASE_PREFIX/c22_control"
+  docker exec "$PG_CONTAINER" createdb -U "$PGUSER" --template=template0 "$PGDATABASE"
+  .venv/bin/python -B -m src.tennis_scene.analytics db upgrade
+  OWNER=$(psql_c22 <<'SQL'
+WITH org AS (
+  INSERT INTO organizations (slug, name) VALUES ('meiji-c22', 'Meiji C22') RETURNING id
+)
+INSERT INTO teams (organization_id, slug, name)
+SELECT id, 'meiji-c22', 'Meiji C22' FROM org RETURNING id;
+SQL
+)
+else
+  OWNER=$(psql_c22 -c "SELECT id FROM teams WHERE slug = 'meiji-c22'")
+fi
+export OWNER
+[[ "$OWNER" =~ ^[1-9][0-9]*$ ]]
+remaining_seconds=$(.venv/bin/python -B - "$C22_OUTPUT" <<'PY'
+import json
+import math
+import os
+import sys
+import time
+from pathlib import Path
+
+path = Path(sys.argv[1])
+ledger = path / "budget.jsonl"
+if ledger.exists():
+    prior = json.loads(ledger.read_text().splitlines()[-1])
+else:
+    prior = json.loads((path / "c14-control/receipt.json").read_bytes())
+startup = (time.monotonic_ns() - int(os.environ["C22_STARTED_NS"])) / 1e9
+print(math.floor(10800 - prior["cumulative_wall_seconds"] - startup))
+PY
+)
+(( remaining_seconds > 0 ))
+exec timeout --foreground --kill-after=10s "$remaining_seconds" \
+  .venv/bin/python -B "$run_dir/replay.py" "$phase"
