@@ -597,6 +597,7 @@ def read_statistics_tables(
     manifest_sha256: str | None = None,
     *,
     geometry_line_call_reference: bool = False,
+    comparison_estimator: str | None = None,
 ) -> tuple[dict[str, list[Row]], InputPolicy]:
     """Read a validated generation scope under the selected input policy."""
     tables = export_records(
@@ -611,6 +612,8 @@ def read_statistics_tables(
     if manifest_sha256 is not None and ingest["v4_manifest_sha256"] != manifest_sha256:
         raise ValueError("Manifest SHA-256 disagrees with the selected ingest run")
     summary = ingest["summary_json"]
+    if summary.get("comparison_estimator") != comparison_estimator:
+        raise ValueError("Select the estimator of the stored sequence comparison")
     policy = InputPolicy.for_mode(
         mode,
         event_source=summary.get("event_source", "annotation"),
@@ -660,6 +663,13 @@ def _validate_sequence_projection(tables: Tables) -> None:
         or run["input_pins"]["v6_manifest_sha256"] != ingest["v4_manifest_sha256"]
     ):
         raise ValueError("Annotated sequence result disagrees with its pinned ingest")
+    comparison = ingest["summary_json"].get("comparison_estimator")
+    if comparison is not None and (
+        comparison != run["estimator"]
+        or comparison != run["settings"].get("comparison_estimator")
+        or "comparison_observation_sha256" not in run["input_pins"]
+    ):
+        raise ValueError("Sequence comparison estimator or observation pin differs")
     clips = {row["id"]: row for row in tables["clips"]}
     events = {row["id"]: row for row in tables["ball_events"]}
     projected = {row["id"]: row for row in tables["points"]}
@@ -708,6 +718,7 @@ def generate_statistics(
     mode: str = "gt",
     input_sources: dict[str, tuple[str, ...]] | None = None,
     geometry_line_call_reference: bool = False,
+    comparison_estimator: str | None = None,
 ) -> Row:
     """Generate cells. ``outcome_gt=None`` uses no GT. There is no default policy."""
     pin = sha256_value(manifest_sha256, "manifest-sha256")
@@ -716,6 +727,7 @@ def generate_statistics(
         tables, policy = read_statistics_tables(
             connection, match_context_id, owner_team_id, mode, input_sources, outcome_gt, pin,
             geometry_line_call_reference=geometry_line_call_reference,
+            comparison_estimator=comparison_estimator,
         )
     ingest = tables["ingest_runs"][0]
     identity_manifests = {
@@ -1100,6 +1112,7 @@ def statistics_evidence(
         connection, snapshot["match_context_id"], owner_team_id,
         policy.mode, dict(policy.sources), policy.outcome_gt,
         geometry_line_call_reference=policy.geometry_line_call_reference,
+        comparison_estimator=snapshot["filters"].get("comparison_estimator"),
     )
     generation = snapshot["filters"].get("generation")
     versions = (

@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 import pytest
 
+from src.tennis_scene.analytics.comparison.sequence_baseline import project_score_prefix
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.ingest.v4_reader import V4Release
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import infer_baseline
@@ -232,6 +233,33 @@ def test_unknown_opening_preserves_both_labels_for_the_same_scoring_end() -> Non
     assert {edge.winner for edge in prediction.steps[0].transitions} == {"A", "B"}
     with pytest.raises(ValueError, match="condition"):
         replace(_match(clip), condition="auto")  # type: ignore[arg-type]
+
+
+def test_stats_projection_keeps_local_winner_after_score_prefix_stops() -> None:
+    contacts = (OPENING, BOUNCE, replace(BOUNCE, source_event_id="last", frame=44))
+    knots = {20: ORIGIN, 32: LEGAL, 44: (-2.0, -7.0, 0.04)}
+    first = _clip(0, contacts, knots)
+    missing = _clip(1, (), {0: ORIGIN})
+    later = _clip(2, contacts, knots)
+    match = _match(first, missing, later, opening=InitialCondition(ScoreCount()))
+
+    projection = project_score_prefix(match, infer_baseline(match))
+
+    earlier, gap, tail = projection.points
+    assert earlier["facts"]["winner_team"]["confirmed"] is None
+    assert set(earlier["facts"]["winner_team"]["candidates"]) == {"A", "B"}
+    assert earlier["facts"]["winner_team"]["hold_reason"] == "multiple_candidates"
+    assert {row["clip_id"] for row in projection.transitions} == {first.clip_id}
+    assert gap["facts"]["score_after"]["hold_reason"] == "point_missing"
+    assert tail["facts"]["score_after"] == {
+        "confirmed": None,
+        "candidates": [],
+        "bounds": None,
+        "missing_value": True,
+        "hold_reason": "score_chain_interrupted",
+    }
+    assert tail["facts"]["winner_side"]["confirmed"] == 1
+    assert tail["attempts"]["serve"]["facts"]["result"]["confirmed"] == "in"
 
 
 def test_joint_uses_next_serving_pair_to_resolve_a_winner() -> None:

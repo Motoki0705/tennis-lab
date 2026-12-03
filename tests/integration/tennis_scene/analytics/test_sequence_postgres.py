@@ -14,9 +14,16 @@ from sqlalchemy import Connection, Engine, select
 from sqlalchemy.exc import IntegrityError
 
 from src.tennis_scene.analytics.__main__ import main
+from src.tennis_scene.analytics.comparison.report import index_cells
+from src.tennis_scene.analytics.comparison.stream_evidence import (
+    read_excluded_unit_references,
+    read_stream_fingerprints,
+    resolve_stream_evidence,
+)
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.db.statistics import (
     generate_statistics,
+    read_statistics_tables,
     statistics_evidence,
 )
 from src.tennis_scene.analytics.export import export_records
@@ -25,11 +32,15 @@ from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
     MAPPING_VERSION,
 )
-from src.tennis_scene.analytics.ingest.sequence_store import persist_annotated_sequence
+from src.tennis_scene.analytics.ingest.sequence_store import (
+    SequenceComparison,
+    persist_annotated_sequence,
+)
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event, V4Release
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
 from src.tennis_scene.analytics.point_outcome.sequence import joint
+from src.tennis_scene.analytics.point_outcome.sequence.baseline import BASELINE_VERSION
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
     LocalPoint,
     MatchInput,
@@ -52,6 +63,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     project_sequence,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_match import InitialCondition, MatchSetup
@@ -168,6 +180,70 @@ def _scoped_identity(connection: Connection, team: int, clip_id: int) -> None:
     )
 
 
+def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(
+    postgres_db: Engine, tmp_path: Path,
+) -> None:
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    with postgres_db.begin() as connection:
+        team = _access_rows(connection)["teams"]
+    observed = _observations(tmp_path)
+    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}))
+    indexes = []
+    generations = []
+    match_ids = []
+    for scope in (None, SequenceComparison(BASELINE_VERSION, "1" * 64, "2" * 64)):
+        estimator = None if scope is None else scope.estimator
+        receipt = persist_annotated_sequence(
+            postgres_db,
+            team,
+            observed,
+            projection,
+            identity_condition="match_default",
+            source_head="f" * 40,
+            comparison=scope,
+        )
+        match_id = receipt["match_context_id"]
+        match_ids.append(match_id)
+        with postgres_db.begin() as connection:
+            database = export_records(
+                connection, owner_team_id=team, match_context_id=match_id,
+            )
+            [clip] = database["clips"]
+            _scoped_identity(connection, team, clip["id"])
+        kwargs = {
+            "match_context_id": match_id,
+            "owner_team_id": team,
+            "manifest_sha256": V6_MANIFEST,
+            "identity_manifest_sha256": V6_MANIFEST,
+            "mode": ANNOTATED_SEQUENCE,
+        }
+        if scope is not None:
+            with pytest.raises(ValueError, match="Select the estimator"):
+                generate_statistics(postgres_db, **kwargs)
+        report = generate_statistics(
+            postgres_db, comparison_estimator=estimator, **kwargs,
+        )
+        generations.append(report["generation"])
+        assert {
+            row["filters"].get("comparison_estimator") for row in report["metric_snapshots"]
+        } == {estimator}
+        with postgres_db.connect() as connection:
+            tables, policy = read_statistics_tables(
+                connection, match_id, team, ANNOTATED_SEQUENCE, None, None,
+                comparison_estimator=estimator,
+            )
+            _, cells = aggregate_statistics(tables, generation=report["generation"], input_policy=policy)
+            streams = read_stream_fingerprints(
+                connection, match_context_id=match_id, owner_team_id=team,
+            )
+            units = read_excluded_unit_references(
+                connection, match_context_id=match_id, owner_team_id=team,
+            )
+        indexes.append(resolve_stream_evidence(index_cells(cells, tables, oracle=False), streams, units))
+    assert len(set(match_ids)) == len(set(generations)) == 2
+    assert indexes[0] == indexes[1]
+
+
 def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
     postgres_db: Engine,
     tmp_path: Path,
@@ -191,13 +267,14 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
 
     observed = _observations(tmp_path)
     projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}))
-    persist_kwargs = dict(identity_condition="match_default", source_head="f" * 40)
     result = persist_annotated_sequence(
-        postgres_db, team, observed, projection, **persist_kwargs
+        postgres_db, team, observed, projection,
+        identity_condition="match_default", source_head="f" * 40,
     )
     assert (
         persist_annotated_sequence(
-            postgres_db, team, observed, projection, **persist_kwargs
+            postgres_db, team, observed, projection,
+            identity_condition="match_default", source_head="f" * 40,
         )
         == result
     )
@@ -207,7 +284,8 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
             team,
             observed,
             replace(projection, rejected_groups=projection.rejected_groups + 1),
-            **persist_kwargs,
+            identity_condition="match_default",
+            source_head="f" * 40,
         )
     match_id = result["match_context_id"]
     with postgres_db.begin() as connection:

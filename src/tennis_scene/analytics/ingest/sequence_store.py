@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from sqlalchemy import Connection, Engine, insert, select, update
 
 from src.tennis_scene.analytics.db.models import SCHEMA_VERSION, Base
+from src.tennis_scene.analytics.ingest.input_files import sha256_value
 from src.tennis_scene.analytics.ingest.store import (
     _insert,
     annotation_clip_fields,
@@ -19,6 +20,7 @@ from src.tennis_scene.analytics.ingest.store import (
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, MATCH_SEQUENCE_SOURCE
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
+from src.tennis_scene.analytics.point_outcome.sequence.baseline import BASELINE_VERSION
 from src.tennis_scene.analytics.point_outcome.sequence.meiji import MeijiObservations
 from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     ESTIMATOR,
@@ -30,6 +32,19 @@ from src.tennis_scene.analytics.statistics_attribution import group_rows
 
 _TABLES = Base.metadata.tables
 Row = dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class SequenceComparison:
+    estimator: str
+    observation_sha256: str
+    player_evidence_sha256: str
+
+    def __post_init__(self) -> None:
+        if self.estimator not in (BASELINE_VERSION, ESTIMATOR):
+            raise ValueError("Unknown annotated sequence comparison estimator")
+        sha256_value(self.observation_sha256, "comparison observation")
+        sha256_value(self.player_evidence_sha256, "comparison player evidence")
 
 
 def point_columns(projection: Mapping[str, Any]) -> Row:
@@ -283,6 +298,7 @@ def persist_annotated_sequence(
     *,
     identity_condition: str,
     source_head: str,
+    comparison: SequenceComparison | None = None,
 ) -> Row:
     release = observed.release
     setup = observed.match.setup
@@ -301,7 +317,21 @@ def persist_annotated_sequence(
         "player_weight": 0.5,
         "repair_weight": 2.0,
     }
-    pins = {**observed.pins, "c16": PLAYER_PINS[identity_condition]}
+    estimator = ESTIMATOR if comparison is None else comparison.estimator
+    pins = {
+        **observed.pins,
+        "c16": (
+            PLAYER_PINS[identity_condition]
+            if comparison is None
+            else comparison.player_evidence_sha256
+        ),
+    }
+    if comparison is not None:
+        pins["comparison_observation_sha256"] = comparison.observation_sha256
+        settings["comparison_estimator"] = estimator
+        if estimator == BASELINE_VERSION:
+            del settings["player_weight"], settings["repair_weight"]
+            settings["score_prefix_observations"] = "service"
     # JSONB decodes arrays as lists, including the immutable score vectors.
     from json import dumps, loads
 
@@ -319,6 +349,8 @@ def persist_annotated_sequence(
         "result_version": RESULT_VERSION,
         "input_sha256": input_sha,
     }
+    if comparison is not None:
+        summary["comparison_estimator"] = estimator
     identity = {
         "owner_team_id": owner_team_id,
         "dataset_id": release.dataset_id,
@@ -338,7 +370,8 @@ def persist_annotated_sequence(
     if (
         set(clips) != points.keys()
         or set(clips) != options.keys()
-        or set(clips) != transitions.keys()
+        or not transitions.keys() <= clips.keys()
+        or (estimator == ESTIMATOR and set(clips) != transitions.keys())
     ):
         raise ValueError("Annotated sequence output must cover every pinned clip")
     with engine.begin() as connection:
@@ -367,7 +400,7 @@ def persist_annotated_sequence(
                     "owner_team_id": owner_team_id,
                     "match_context_id": match_id,
                     "result_version": RESULT_VERSION,
-                    "estimator": ESTIMATOR,
+                    "estimator": estimator,
                     "rule_version": setup.rules.profile.version,
                     "source_head": source_head,
                     "input_sha256": input_sha,
@@ -387,7 +420,7 @@ def persist_annotated_sequence(
                     clips[clip_id],
                     points[clip_id],
                     options[clip_id],
-                    transitions[clip_id],
+                    transitions.get(clip_id, []),
                     scene_schema=release.scene_schema_version,
                     manifest=release.manifest_sha256,
                 )
@@ -407,6 +440,7 @@ def persist_annotated_sequence(
             match_id, sequence_id = stored["match_context_id"], stored["id"]
             if (
                 stored["input_sha256"] != input_sha
+                or stored["estimator"] != estimator
                 or stored["settings"] != settings
                 or stored["input_pins"] != pins
                 or stored["result_sha256"] != result_sha

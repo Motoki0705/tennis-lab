@@ -1397,6 +1397,11 @@ def aggregate_statistics(
     outcome_gt = input_policy.outcome_gt if input_policy is not None else None
     if input_policy is not None:
         scope.update(mode=mode, input_policy=input_policy.to_record())
+    if mode == ANNOTATED_SEQUENCE:
+        runs = tables.get("ingest_runs", ())
+        comparison = runs[0]["summary_json"].get("comparison_estimator") if runs else None
+        if comparison is not None:
+            scope["comparison_estimator"] = comparison
     return data, aggregate_cells(
         tables, data, scope=scope, reference=mode in ("auto", ANNOTATED_SEQUENCE),
         reference_below_high=outcome_gt is not None and outcome_gt.reference_below_high,
