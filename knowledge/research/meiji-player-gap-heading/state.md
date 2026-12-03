@@ -2,7 +2,7 @@
 
 - 研究issue: #3277（合意 2026-12-03、固定条件は本文「指標」以下）。研究ループの子: #3308。評価の準備の子: #3307。
 - 取り込み中の成果: なし。
-- 記録branch: `codex/research-meiji-player-gap-heading`。draft PR は本ファイルを含むPR。
+- 記録branch: `codex/research-meiji-player-gap-heading`。draft PR #3309。
   - #3308 の `primary` への予約は、依存先 #3307 にPRが無いため拒否された（2026-12-03）。#3307 のmerge後に予約する。
 - 現在のbest: なし。v6 validation の baseline は #3307 で測定中。#2743 の v5 での値は参考として [run記録](../../runs/run-meiji-player-motion-ablation/README.md) にある。
 - 実行中: #3307 `primary`（Sol、評価の準備。v6 用の再生・採点の入口、v5 parity、v6 validation の baseline）。
