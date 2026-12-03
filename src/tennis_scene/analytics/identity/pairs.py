@@ -11,6 +11,7 @@ from typing import Any
 
 import numpy as np
 
+from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
 from src.tennis_scene.schema import SceneResult
 
 MAPPING_VERSION = "s3_identity.v1"
@@ -30,6 +31,33 @@ class IdentitySpan:
     end: int
     global_id: str | None
     evidence: dict[str, Any]
+
+
+def auto_link_spans(
+    clip_id: str, scene: SceneResult, sidecars: PlayerIdentitySidecars,
+) -> list[IdentitySpan]:
+    links = sidecars.per_clip[clip_id]
+    ids = scene.player_track_ids
+    if (
+        sidecars.links["source"] != "auto_link" or ids is None
+        or ids.tolist() != [link["player_track_id"] for link in links]
+        or any(link["status"] not in ("accepted", "unresolved") or link["frame_intervals"] for link in links)
+    ):
+        raise ValueError(f"{clip_id}: auto_link identities differ from the observed P axis")
+    return [
+        IdentitySpan(
+            link["local_player_index"], link["player_track_id"],
+            0, scene.num_frames, link["global_player_id"],
+            {
+                "local_player_index": link["local_player_index"],
+                "sidecar_row": {"clip_id": clip_id, "local_player_index": link["local_player_index"]},
+                "identity_status": link["status"],
+                "purity": link["purity"],
+                "reason": link["reason"],
+            },
+        )
+        for link in links
+    ]
 
 
 def identity_spans(scene: SceneResult) -> list[IdentitySpan]:
