@@ -3,8 +3,8 @@
 All raw tracks participate in the occlusion test. Only core-entering tracks
 can ever link/qualify, so the other tracks need no embeddings. No reviewed
 label, detector score or preliminary selection influences crop eligibility.
-Keys include video hash, encoder weight hash, frame and exact resized RGB
-pixels. The cache never approximates a new box with a neighbouring old box.
+Keys include video hash, encoder weight hash, CLIP postprocessing version,
+frame and exact resized RGB pixels.
 """
 from __future__ import annotations
 
@@ -15,7 +15,11 @@ from typing import Any
 import numpy as np
 import torch
 
-from src.tasks.player_association.appearance.encoders import AppearanceEncoder
+from src.tasks.player_association.appearance.encoders import (
+    CLIP_REID_NORMALIZATION_VERSION,
+    CLIP_REID_PROFILE,
+    AppearanceEncoder,
+)
 from src.tasks.player_association.appearance.sampling import (
     CropSamplingConfig,
     TrackAppearance,
@@ -41,6 +45,8 @@ def cached_appearance(tracks: CameraTracks, core: np.ndarray, video: dict[str, A
               'core_tracks': int(core_rows.sum()), 'all_tracks': len(core_rows)}
     cache.mkdir(parents=True, exist_ok=True)
     prefix = f"{video['sha256']}:{encoder.name}:{weight_sha}:".encode()
+    if encoder.name == CLIP_REID_PROFILE:
+        prefix += f"{CLIP_REID_NORMALIZATION_VERSION}:".encode()
     def flush() -> None:
         if not pending:
             return

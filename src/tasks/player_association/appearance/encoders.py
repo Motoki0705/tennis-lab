@@ -24,6 +24,7 @@ from src.utils.models.tensorrt_artifacts import PLAN_FILE, EngineBundle
 from src.utils.models.tensorrt_runtime import TensorRTRunner
 
 CLIP_REID_PROFILE = "clipreid_vitb16_market1501"
+CLIP_REID_NORMALIZATION_VERSION = "fp32-fixed-blocks-v1"
 
 
 class AppearanceEncoder(Protocol):
@@ -40,6 +41,28 @@ def _normalized(crops: torch.Tensor, mean: tuple[float, ...], std: tuple[float, 
         raise ValueError("Crops must be (N, 3, H, W)")
     device = crops.device
     return (crops - torch.tensor(mean, device=device)[:, None, None]) / torch.tensor(std, device=device)[:, None, None]
+
+
+def _normalize_embedding_rows(features: torch.Tensor) -> torch.Tensor:
+    """L2-normalize a matrix of embeddings in fixed-shape FP32 blocks."""
+    if not len(features):
+        return features.float()
+
+    # Use the production reduction shape and a fresh, aligned allocation
+    # even when a full block is a contiguous view with a storage offset.
+    # Padding the width gives every row the same vector-load alignment.
+    rows_per_block = 16
+    width = features.shape[1]
+    block_width = width + (-width % 32)
+    normalized = []
+    for block in features.split(rows_per_block):
+        row_count = len(block)
+        padded = features.new_empty((rows_per_block, block_width), dtype=torch.float32)
+        if row_count != rows_per_block or width != block_width:
+            padded.zero_()
+        padded[:row_count, :width].copy_(block)
+        normalized.append(F.normalize(padded, dim=-1)[:row_count, :width])
+    return normalized[0] if len(normalized) == 1 else torch.cat(normalized)
 
 
 def _load_state(path: Path) -> dict[str, torch.Tensor]:
@@ -175,7 +198,7 @@ class ClipReIDEncoder:
                 )
             del pixels
         with span("postprocess", model="CLIP-ReID", operation="normalize_features", device=self.device):
-            features = F.normalize(features.float(), dim=-1)
+            features = _normalize_embedding_rows(features)
         with span("transfer", model="CLIP-ReID", operation="output_to_host", device=self.device):
             return features.cpu()
 

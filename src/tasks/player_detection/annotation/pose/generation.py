@@ -36,6 +36,21 @@ def _save_chunk(path: Path, *, seconds: float = 0.0, **arrays: Any) -> None:
     )
 
 
+def verify_generation(path: Path) -> dict[str, Any]:
+    """Verify a generation receipt used to continue the current campaign."""
+    from src.tasks.player_association.appearance.encoders import (
+        CLIP_REID_NORMALIZATION_VERSION,
+    )
+
+    record: dict[str, Any] = verify_record(path)
+    if record.get("clip_reid_normalization") != CLIP_REID_NORMALIZATION_VERSION:
+        raise ValueError(
+            f"CLIP-ReID normalization version differs in {path}; "
+            "start a new campaign with the pinned corrected bbox input"
+        )
+    return record
+
+
 def generate_clip(campaign: Path, index: int) -> None:
     """Track pinned corrected boxes; detection is never repeated here."""
     if not os.environ.get("TENNIS_RUN_ID") or os.environ.get("TENNIS_GPU_RESOURCE") != "all":
@@ -51,7 +66,11 @@ def generate_clip(campaign: Path, index: int) -> None:
     from src.tasks.base.annotation.paths import AnnotationLayout
     from src.tasks.person_tracking.features import FeatureExtractor, UnpromptedEncoder
     from src.tasks.person_tracking.strongsort_offline import AFLink
-    from src.tasks.player_association.appearance.encoders import ClipReIDEncoder
+    from src.tasks.player_association.appearance.encoders import (
+        CLIP_REID_NORMALIZATION_VERSION,
+        CLIP_REID_PROFILE,
+        ClipReIDEncoder,
+    )
 
     from .corrected import TrackingModels, TrackingReceipt, load_input, track_corrected
 
@@ -69,16 +88,19 @@ def generate_clip(campaign: Path, index: int) -> None:
     root = clip_root(campaign, index)
     with lock(root / "generation.lock", blocking=False):
         if (root / "generation.json").exists():
-            existing = verify_record(root / "generation.json")
+            existing = verify_generation(root / "generation.json")
             if existing["corrected_input"] != reference.model_dump(mode="json"):
                 raise ValueError("Tracking input revision changed")
+            receipt = read_document(layout, ArtifactRef.model_validate(existing["tracking"]), TrackingReceipt)
+            if receipt.clip_reid_normalization != CLIP_REID_NORMALIZATION_VERSION:
+                raise ValueError("Generation references a different CLIP-ReID normalization; start a new campaign")
             return
         for name in ("clip_reid", "aflink"):
             if digest(Path(config["assets"][name])) != config["asset_hashes"][name]:
                 raise ValueError(f"Planned tracking weight changed: {name}")
         torch.set_num_threads(2)
         torch.cuda.set_per_process_memory_fraction(float(config["cuda_memory_fraction"]))
-        encoder = ClipReIDEncoder("clipreid_vitb16_market1501", Path(config["assets"]["clip_reid"]), "cuda")
+        encoder = ClipReIDEncoder(CLIP_REID_PROFILE, Path(config["assets"]["clip_reid"]), "cuda")
         extractor = FeatureExtractor(None, UnpromptedEncoder(encoder, 1280))
         started = time.monotonic()
         models = TrackingModels(**{name: file_reference(layout, Path(config["assets"][name]), role="checkpoint") for name in ("clip_reid", "aflink")})
@@ -95,6 +117,7 @@ def generate_clip(campaign: Path, index: int) -> None:
             "seconds": time.monotonic() - started, "clip_id": entry["clip_id"],
             "frame_count": inputs.clip.frame_count, "raw_tracks": len(raw["track_ids"]),
             "corrected_input": reference.model_dump(mode="json"), "tracking": tracking_ref.model_dump(mode="json"),
+            "clip_reid_normalization": receipt.clip_reid_normalization,
             "tracking_profile": receipt.profile, "unassigned_rows": list(receipt.unassigned_rows),
             "synthetic_poses_used": False,
             "files": {name: digest(root / name) for name in ("tracks.npz", "input.json")},

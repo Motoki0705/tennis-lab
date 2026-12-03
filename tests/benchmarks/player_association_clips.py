@@ -47,7 +47,11 @@ from src.tasks.player_association.appearance.affinity import (
     fit_cosine_log_likelihood_ratio,
     segment_embedding,
 )
-from src.tasks.player_association.appearance.encoders import build_encoder
+from src.tasks.player_association.appearance.encoders import (
+    CLIP_REID_NORMALIZATION_VERSION,
+    CLIP_REID_PROFILE,
+    build_encoder,
+)
 from src.tasks.player_association.appearance.sampling import (
     CropSamplingConfig,
     TrackAppearance,
@@ -283,12 +287,15 @@ def track_appearances(cache: Path, source: ClipSource, tracks: dict[str, PersonT
                       device: str, sampling: CropSamplingConfig) -> dict[str, tuple[TrackAppearance, ...]]:
     """Sampled-crop embeddings of every track, cached per clip and encoder."""
     path = cache / f"{source.clip_id}.{encoder_name}.npz"
-    key = json.dumps({"encoder": encoder_name, "sampling": json_value(sampling),
-                      "tracks": {c: t.track_ids.tolist() for c, t in tracks.items()}}, sort_keys=True)
+    identity = {"encoder": encoder_name, "sampling": json_value(sampling),
+                "tracks": {c: t.track_ids.tolist() for c, t in tracks.items()}}
+    if encoder_name == CLIP_REID_PROFILE:
+        identity["normalization"] = CLIP_REID_NORMALIZATION_VERSION
+    key = json.dumps(identity, sort_keys=True)
     if path.is_file():
         stored = np.load(path)
         if str(stored["key"]) != key:
-            raise ValueError(f"{path} was cached for other tracks or sampling; use a new --report")
+            raise ValueError(f"{path} has a different appearance cache identity; use a new --report")
     else:
         encoder = build_encoder(encoder_name, checkpoint_root=repo / "ckpt", external_root=repo / "third_party", device=device)
         arrays: dict[str, Any] = {"key": np.asarray(key)}
