@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+import torch
 
 from src.submodules.models import PersonDetectionResult
 from src.tennis_scene.pipeline.components.people import person_detection as module
@@ -49,6 +50,41 @@ def test_full_frame_keeps_off_court_people_without_calibration(tmp_path: Path, m
                       'short_side': people.runtime.dino_detector.short_side, 'max_long_side': people.runtime.dino_detector.max_long_side,
                       'precision': 'fp16'}]
     assert not module.PersonDetectionModule.io.inputs
+
+
+def test_camera_dino_splits_resize_shapes_within_fixed_frame_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    frames = [(23, (6, 12)), (65, (12, 6)), (112, (12, 6)), (188, (12, 6))]
+    forwarded: list[tuple[tuple[int, ...], list[int]]] = []
+    people = make_people_config(tmp_path)
+    detector = replace(people.runtime.dino_detector, batch_size=2, short_side=8, max_long_side=16)
+    people = replace(people, runtime=replace(people.runtime, dino_detector=detector))
+
+    class Network(torch.nn.Module):
+        def forward(self, images: torch.Tensor) -> dict[str, torch.Tensor]:
+            red = ((images[:, 0, 0, 0] * .229 + .485) * 255).round().int().tolist()
+            forwarded.append((tuple(images.shape), red))
+            return {"pred_logits": images.new_tensor([[[-5., 5.]]]).expand(len(images), 1, 2),
+                    "pred_boxes": images.new_tensor([[[.5, .5, .25, .25]]]).expand(len(images), 1, 4)}
+
+    def load_cpu(model: module.DinoPersonDetector) -> None:
+        model._model = Network()
+
+    def reader(*args: Any, **kwargs: Any) -> Iterator[SimpleNamespace]:
+        for index, (code, shape) in enumerate(frames):
+            yield SimpleNamespace(index=index, frame=np.full((*shape, 3), code, dtype=np.uint8))
+
+    monkeypatch.setattr(module.DinoPersonDetector, "_load_impl", load_cpu)
+    monkeypatch.setattr(module, "OpenCVVideoFrameReader", reader)
+    video = SourceVideo("cam0", tmp_path / "x.mp4", "hash", 4, 30., 12, 6)
+    component = materialize_model_weights(module.PersonDetectionModule(people))
+
+    output = component.process(module.PersonDetectionInput(video))
+
+    assert forwarded == [((1, 3, 8, 16), [23]), ((1, 3, 16, 8), [65]), ((2, 3, 16, 8), [112, 188])]
+    assert output.frame_offsets.tolist() == [0, 1, 2, 3, 4]
+    np.testing.assert_array_equal(output.boxes_xyxy[:, 2:], [[7.5, 3.75], [3.75, 7.5], [3.75, 7.5], [3.75, 7.5]])
 
 
 def test_optional_merge_records_original_clip_rows_and_roundtrips(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

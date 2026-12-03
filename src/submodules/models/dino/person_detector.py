@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -150,7 +151,8 @@ class DinoPersonDetector(
         ``batch_size=1`` to explicitly run one image per forward pass. Empty
         requests return an empty list without loading the model.
         """
-        return list(self.predict_frames(requests, batch_size=batch_size))
+        with prefetch_one(self._compatible_batches(requests, batch_size)) as batches:
+            return [result for batch in batches for result in self.predict_prepared_batch(batch)]
 
     def _predict_impl(self, request: PersonDetectionRequest) -> PersonDetectionResult:
         return self.predict_prepared_batch([self._prepare_frame(request)])[0]
@@ -161,29 +163,38 @@ class DinoPersonDetector(
     def predict_frames(
         self, requests: Iterable[PersonDetectionRequest], *, batch_size: int,
     ) -> Generator[PersonDetectionResult, None, None]:
-        """Infer a frame stream with one prepared batch of lookahead."""
+        """Prefetch one camera window, splitting resize shapes within each window."""
+        frames = iter(requests)
+
+        def windows() -> Generator[list[list[DinoPreparedFrame]], None, None]:
+            while window := list(self._compatible_batches(islice(frames, batch_size), batch_size)):
+                yield window
+
+        with prefetch_one(windows()) as prepared_windows:
+            for window in prepared_windows:
+                for batch in window:
+                    yield from self.predict_prepared_batch(batch)
+
+    def _compatible_batches(
+        self, requests: Iterable[PersonDetectionRequest], batch_size: int,
+    ) -> Generator[list[DinoPreparedFrame], None, None]:
         if type(batch_size) is not int:
             raise TypeError("batch_size must be an integer.")
         if batch_size <= 0:
             raise ValueError("batch_size must be positive.")
 
-        def batches() -> Generator[list[DinoPreparedFrame], None, None]:
-            batch: list[DinoPreparedFrame] = []
-            for request in requests:
-                prepared = self._prepare_frame(request)
-                if batch and prepared.pixels.shape != batch[0].pixels.shape:
-                    yield batch
-                    batch = []
-                batch.append(prepared)
-                if len(batch) == batch_size:
-                    yield batch
-                    batch = []
-            if batch:
+        batch: list[DinoPreparedFrame] = []
+        for request in requests:
+            prepared = self._prepare_frame(request)
+            if batch and prepared.pixels.shape != batch[0].pixels.shape:
                 yield batch
-
-        with prefetch_one(batches()) as prepared_batches:
-            for batch in prepared_batches:
-                yield from self.predict_prepared_batch(batch)
+                batch = []
+            batch.append(prepared)
+            if len(batch) == batch_size:
+                yield batch
+                batch = []
+        if batch:
+            yield batch
 
     def predict_prepared_batch(
         self, frames: Sequence[DinoPreparedFrame],

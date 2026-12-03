@@ -3,7 +3,7 @@
   "files": {
     "submodules/models/dino/person_detector.py": {
       "before": "4fcd815f6c3afce240a4aae481c5187555d0f1a183783317b82a65a1d3ebc457",
-      "after": "5ce0a947b36ff4625169aea52c539f127805956318e36c89bc407d61c4a55d8a"
+      "after": "e547589ed9a429a5ed81aeadc9b68e3b1c9afa94fa404590ca3768745f378a9f"
     },
     "submodules/models/vitpose/pose2d.py": {
       "before": "ee7cec64d9e90d6bd1a03ac123a1293e8da37b4500745cf092c48aff7b53b482",
