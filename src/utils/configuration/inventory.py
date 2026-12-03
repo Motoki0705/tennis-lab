@@ -645,6 +645,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.player_motion_refinement",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.evaluation.body_placement.__main__": (
+        "tennis_scene.body_placement_evaluation",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.visualization.pose_comparison.__main__": (
         "tennis_scene.pose_comparison",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -1067,6 +1071,16 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         "main",
         domain="tennis_scene",
         executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.evaluation.body_placement.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy=(
+            "Replay requires SMPL assets. Scoring requires reference and replay bundles. "
+            "The test split requires preregistration."
+        ),
     ),
     _non_hydra_boundary(
         "src.tennis_scene.visualization.pose_comparison.__main__",
