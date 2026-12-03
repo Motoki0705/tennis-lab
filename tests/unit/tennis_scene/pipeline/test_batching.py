@@ -87,3 +87,52 @@ def test_deferred_batches_collect_in_order_and_drain_on_error(fault: str | None)
     else:
         assert events[4:] == [("submit", 11), ("decode", 7), ("close", 7), ("decode", 11), ("close", 11)]
         assert published == [[16, 20, 24]]
+
+
+@pytest.mark.parametrize("defer", [False, True], ids=["synchronous", "deferred"])
+def test_clip_write_failure_preserves_surviving_batches_and_publication(defer: bool) -> None:
+    keys = (("a", "pose/cam"), ("b", "pose/cam"))
+    spec = ModelSpec("vitpose", {}, "fake", "cpu", "float32", {}, object)
+    batches: list[list[tuple[str, int]]] = []
+    closed: list[str] = []
+    published: dict[tuple[str, str], list[int]] = {}
+    failures: list[tuple[tuple[str, str], str]] = []
+    budget = WorkingMemory(100)
+
+    def infer(units: Sequence[BatchUnit]) -> list[int]:
+        batches.append([(unit.address.clip_id, unit.address.source_frame) for unit in units])
+        return [10 * unit.address.source_frame + row for row, unit in enumerate(units)]
+
+    def submit(units: Sequence[BatchUnit]) -> DeferredBatch:
+        result = infer(units)
+        return DeferredBatch(lambda: result, lambda: None, lambda: None)
+
+    def make_source(clip: str) -> BatchSource:
+        rows: list[int] = []
+
+        def units() -> Generator[BatchUnit, None, None]:
+            try:
+                for frame in range(3):
+                    yield BatchUnit(BatchAddress(clip, "cam", frame), "crop", None, 4)
+            finally:
+                closed.append(clip)
+
+        def write(unit: BatchUnit, value: int) -> None:
+            if clip == "a" and unit.address.source_frame == 0:
+                raise ValueError("invalid pose row")
+            rows.append(value)
+
+        return BatchSource(units(), write, lambda: rows.copy(), prefetch=defer, submit=submit if defer else None)
+
+    adapter = cast(BatchAdapter, SimpleNamespace(batch_model="vitpose", batch_alias="pose",
+                                                 infer_batch=lambda units, _models: infer(units)))
+    with InferenceRuntime({key: {"pose": spec} for key in keys}) as runtime, runtime.batch(keys) as borrowers:
+        jobs = [BatchJob(key, "cam", adapter, borrowers[key], make_source(key[0]), SourceMemory(budget)) for key in keys]
+        config = BatchConfig(sizes=replace(BatchSizes(), vitpose=2))
+        drain_batch_jobs(jobs, config, budget, complete=published.__setitem__,
+                         fail=lambda key, error: failures.append((key, str(error))))
+
+    assert batches == [[("a", 0), ("b", 0)], [("b", 1), ("b", 2)]]
+    assert failures == [(keys[0], "invalid pose row")]
+    assert published == {keys[1]: [1, 10, 21]}
+    assert sorted(closed) == ["a", "b"] and budget.used == 0

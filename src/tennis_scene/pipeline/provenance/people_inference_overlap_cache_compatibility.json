@@ -23,7 +23,7 @@
     },
     "tennis_scene/pipeline/runtime/batching.py": {
       "before": "889797356a681546752bac941f742ecbd4a336dfebe91d7d97cc1b6f3d71ec42",
-      "after": "9a2e35d5a95ec67c55f4d364a0053743402d03873075778b4b14e78ce5470161"
+      "after": "a2f89180c64786147aa465f4304007701da738815e32121cde8a11bb70b56881"
     },
     "utils/video/prefetch.py": {
       "before": "21b2258d118af44b33426db162c61672309acc844f7c6ec3e3539489fe6122be",

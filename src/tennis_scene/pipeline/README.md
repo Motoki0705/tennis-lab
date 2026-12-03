@@ -150,7 +150,8 @@ DINOとViTPoseでは、CPUワーカー1本が開いている各sourceの次の1�
 個別camera実行では、次の1バッチを先読みする。DINOは動画のdecode・resize・正規化、
 ViTPoseは動画のdecodeと人物cropの作成を先読みする。互換キー、バッチの形状、書き戻す順序は維持する。
 ViTPoseはGPUで反転平均したFP32 heatmapを専用のCUDA streamでpinnedメモリへ転送する。
-次バッチのGPU処理を投入してから、前バッチの転送完了イベントを待ってUDP decodeと書き戻しを行う。
+単一clipのグループでは、次バッチをGPUへ投入してから、前バッチの転送完了を待ってUDP decodeと書き戻しを行う。
+複数clipのグループでは、書き戻しと失敗clipの除外を済ませてから次バッチを組む。転送中もCPUの先読みを進める。
 転送中とdecode中を合わせて最大2バッチを保持する。8 crops・COCO17・64×48では、
 pinned heatmapはモデルインスタンスあたり最大3,342,336バイト。GPU上の転送用FP32 heatmapも
 2バッチ分まで同時に使う。
