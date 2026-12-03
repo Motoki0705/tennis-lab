@@ -20,13 +20,13 @@ from src.tennis_scene.pipeline.runtime.batching import (
     WorkingMemory,
     drain_batch_jobs,
 )
+from src.tennis_scene.pipeline.runtime.cpu_processes import finish_interrupt_cleanup
 from src.tennis_scene.pipeline.runtime.cpu_workers import (
     CpuPool,
     ExportWork,
     NodeWork,
     TaskFailure,
     assemble_inputs,
-    finish_interrupt_cleanup,
     load_artifact,
     worker_result,
 )

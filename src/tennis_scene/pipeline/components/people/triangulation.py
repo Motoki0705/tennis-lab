@@ -34,6 +34,7 @@ from src.tennis_scene.pipeline.runtime.cpu_processes import (
     cpu_spawn_environment,
     finish_interrupt_cleanup,
 )
+from src.tennis_scene.pipeline.runtime.cpu_workers import CpuWorkerComponent
 from src.utils.geometry.triangulation import (
     PinholeCamera,
     PointTriangulationConfig,
@@ -74,7 +75,7 @@ class PlayerTriangulationOutput:
     skeleton: PlayerSkeleton | None
 
 
-class PlayerTriangulationModule:
+class PlayerTriangulationModule(CpuWorkerComponent[PlayerTriangulationInput, PlayerTriangulationOutput]):
     def __init__(
         self,
         camera_ids: tuple[str, ...],

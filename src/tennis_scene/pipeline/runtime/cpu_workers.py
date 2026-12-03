@@ -8,25 +8,20 @@ import pickle
 import signal
 import time
 import traceback
+from abc import ABC, abstractmethod
 from collections.abc import Mapping
 from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass, replace
 from multiprocessing.connection import wait
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Generic, TypeVar, cast
 
 from src.tennis_scene.archive import save_scene_result
-from src.tennis_scene.pipeline.components.people.triangulation import (
-    PlayerTriangulationModule,
-)
 from src.tennis_scene.pipeline.runtime.batching import SourceMemory, WorkingMemory
 from src.tennis_scene.pipeline.runtime.cpu_processes import (
     CPU_WORKER_THREADS,
     STARTUP_SIGNALS,
     cpu_spawn_environment,
-)
-from src.tennis_scene.pipeline.runtime.cpu_processes import (
-    finish_interrupt_cleanup as finish_interrupt_cleanup,
 )
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.execution_plan import (
@@ -57,10 +52,20 @@ from src.utils.video.reader import VideoReadError
 # Bound both directions of the multiprocessing pipe. Arrays live in the store.
 _MAX_MESSAGE_BYTES = 8 * 1024**2
 _CANCEL_GRACE_SECONDS = 2
+InputT = TypeVar("InputT")
+OutputT = TypeVar("OutputT")
 
 
 class CpuWorkerError(RuntimeError):
     """A task could not be executed safely by the CPU process pool."""
+
+
+class CpuWorkerComponent(ABC, Generic[InputT, OutputT]):
+    """A component that accepts the CPU worker's resources for nested work."""
+
+    @abstractmethod
+    def process(self, inputs: InputT, *, workers: int = 1, memory: SourceMemory | None = None,
+                staging: Path | None = None) -> OutputT: ...
 
 
 class _CpuWorkerCancelled(BaseException):
@@ -109,7 +114,7 @@ class NodeWork:
         if callable(estimate):
             memory.reserve(estimate(inputs))
         with span("postprocess", operation=self.key[1].partition("/")[0]):
-            if isinstance(self.node.component, PlayerTriangulationModule):
+            if isinstance(self.node.component, CpuWorkerComponent):
                 output = self.node.component.process(inputs, workers=self.triangulation_workers,
                                                      memory=memory, staging=self.staging)
             else:

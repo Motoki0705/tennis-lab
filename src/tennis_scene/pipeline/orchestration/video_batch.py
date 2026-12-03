@@ -35,7 +35,7 @@ from src.tennis_scene.pipeline.recipes.standard import (
     standard_scene_node,
 )
 from src.tennis_scene.pipeline.runtime.batching import BatchConfig, SourceMemory
-from src.tennis_scene.pipeline.runtime.cpu_workers import finish_interrupt_cleanup
+from src.tennis_scene.pipeline.runtime.cpu_processes import finish_interrupt_cleanup
 from src.tennis_scene.pipeline.runtime.errors import (
     ReconstructionUnavailable,
     is_clip_failure,
