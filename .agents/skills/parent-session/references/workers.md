@@ -109,10 +109,11 @@ tl parent --parent 1216 run-worker --child 1217 --worker primary --from "$base" 
 
 [共通のワーカー指示](../../../ops/parent/worker_prompt.md) が、最終メッセージ末尾の `PARENT_RESULT` の形式を定める。親が書く具体指示も、投入／push／長時間ローカルコマンド起動までの作業と、結果を受け取ってからの作業に区切る。
 
-- 通常PR・major修正の例「必要なローカル検証とpre-commitを通してcommitし、共通指示の規約テストを実行してからpushする。ready PRの番号・完全なHEAD・規約テストを含む検証結果を報告して、PR CI完了前に `state: "done"` を返す」。CI待機と失敗時の自動修復は [レビュー進行](review.md) が担当する。
+- 通常PR・major修正では、変更箇所の回帰と不具合の再現をローカル検証に指定し、全件CPU検証はGitHub CIに任せる。ローカル固有の入力、CIで再現できない障害、合意済みの受入計測には、その条件を確かめる範囲を指定する。workerはローカル検証・pre-commit・規約テストを通してpushし、ready PRの番号・完全なHEAD・検証結果を報告して、PR CI完了前に `state: "done"` を返す。現HEADの `Python` の成功確認と失敗時の自動修復は [レビュー進行](review.md) が担当する。
+- push前の規約テストは、ターン内に終わる見込みがあり共有資源枠を即時取得できる場合に `--no-resource-wait` 付きで実行できる。枠待ち（終了値75）、長時間の見込み、または同オプションが未導入の場合は `tl parent-local-jobs start --name prepush -- .venv/bin/python -m scripts.ci_metrics.prepush` で同じHEAD・選択条件を投入する。規約テストの見積もりに未対応のCLIでは `--cpu-slots 1 --memory-mib 3072` を `--` の前に明示する。workerは `job_id` を `kind: "local"` で宣言し、結果を受け取ったターンで成功を確認してからpushする。
 - `wait.kind: "ci"` は、正式レビュー前の中間段階でPython CI成功後に同じworkerが追加実験などを続ける場合や、記録専用PRで `Knowledge library` の完了後に後続作業を行う場合に限る。例えば「追加実験の前提となるCIをドラフトPRで走らせ、成功後に実験を開始する」と具体指示に書く。
 - 計測の例「条件AとBを共有queueに投入し、両方のjob IDを宣言して終了。結果を受け取ったターンで集計して記録する」
-- 長時間ローカル検証の例「`parent.local_jobs start` で全体pytestとmypyを起動し、両方の `job_id` を `kind: "local"` で宣言して終了。結果を受け取ったターンで成否を確認し、問題なければcommit・pushする」
+- 長時間ローカル検証の例「CIで使えない固定入力での再現テストを `tl parent-local-jobs start` で起動し、`job_id` を `kind: "local"` で宣言して終了。結果を受け取ったターンで成否を確認する」
 
 手動委任では `run-worker` が宣言を検査する。監視はユーザーのsystemd transient serviceで実行する。GitHubとCodexのCLI認証は、そのユーザーの設定を使う。CIは宣言したPR・HEADのPythonを照合する。Pythonが未登録またはskipで、Git差分が記録専用と確定した場合は [Knowledge library の結果](../../../ops/lib/README.md#ナレッジ記録専用prのci) を照合する。失敗・コンフリクトでCI未起動のときと、成功後の後続作業があるときは同じsessionを再開する。queueは宣言した全jobの終端を待ち、終了状態・ログ・取得できた出力先をまとめて一度だけ渡す。`local` は [local_jobs.py](../../../ops/parent/local_jobs.py) がGPU queue枠を消費せず独立したsystemd user transient service（`tennis-lab-local-job-<job_id>`）として実行するため、worker終了や共通ランナーのプロセス回収後も継続し、監視が全jobの完了を待って `exit_code`・`log`・`log_excerpt` をまとめて一度だけ渡す（保存先は `PARENT_LOCAL_JOBS_DIR` または `<state_dir>/local-jobs`）。再開が必要で枠が埋まっているときは、CLIが結果を保存し、空き枠を取得して再開する。[自動再開の上限](../../../ops/parent/README.md#自動再開の上限)や人間の判断が返ったら、理由と成果を照合し、続行するときは手動でワーカーを再開する。
 
