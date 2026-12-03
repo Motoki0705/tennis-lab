@@ -6,8 +6,10 @@ import argparse
 import csv
 import json
 from collections import Counter, defaultdict
+from hashlib import sha256
 from itertools import combinations
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 from pilot import REFERENCE, RUN, Condition, _control_gate
@@ -18,6 +20,12 @@ CellIndex = dict[str, dict[str, dict[str, Any]]]
 SHIFT_FIELDS = (
     "max_abs_value", "max_abs_bounds", "max_abs_denominator", "paired_values",
     "available_delta_pp", "reference_cells", "changed_estimate_kind", "lost_keys", "gained_keys",
+)
+GEOMETRY_FIELDS = (
+    "geometry.contact_height_m", "geometry.incoming_speed_mps", "geometry.outgoing_speed_mps",
+    "net_crossings.z_center_m", "net_crossings.net_clearance_bottom_m", "net_crossings.time_s",
+    "geometry.landing_depth_m", "geometry.landing_course", "geometry.landing_lane",
+    "shots.player", "shots.pair",
 )
 
 
@@ -147,10 +155,94 @@ def combine_pairs(
 
 
 def _case_index(out: Path, case: Condition) -> dict[str, CellIndex]:
-    document = json.loads((out / f"{case.label}.json").read_bytes())
+    document, _ = _read_case(out, case)
+    return document["indexes"]
+
+
+def _read_case(out: Path, case: Condition) -> tuple[dict[str, Any], str]:
+    raw = (out / f"{case.label}.json").read_bytes()
+    document = json.loads(raw)
     if Condition(**document["condition"]) != case:
         raise ValueError(f"Pilot result differs from its registered case: {case.label}")
-    return document["indexes"]
+    return document, sha256(raw).hexdigest()
+
+
+def _median(rows: list[dict[str, Any]], field: str) -> float | None:
+    values = [row[field] for row in rows if row.get(field) is not None]
+    return round(median(values), 5) if values else None
+
+
+def condition_receipts(out: Path, destination: Path) -> None:
+    plan = json.loads((RUN / "conditions.json").read_bytes())
+    cases = [
+        Condition(axis, 0, seed)
+        for axis in ("B-control", "E-control")
+        for seed in plan["control_seeds"]
+    ]
+    cases.extend(
+        Condition(axis, strength, seed)
+        for axis, strengths in plan["levels"].items()
+        for strength in strengths
+        for seed in plan["intervention_seeds"]
+    )
+    results = []
+    for case in cases:
+        doc, raw_digest = _read_case(out, case)
+        rows = list(doc["diagnostic_by_clip"].values())
+        trajectories = [row["ball_3d"] for row in rows if "ball_3d" in row]
+        contacts = {
+            kind: {
+                field: sum(row["contact_evaluation"][kind][field] for row in rows)
+                for field in (
+                    "tp", "fp", "fn", "fn_outside_detector_coverage",
+                    "prediction_outside_reference_coverage",
+                )
+            }
+            for kind in ("shot", "bounce", "net")
+        }
+        tp, fp, fn = (sum(counts[name] for counts in contacts.values()) for name in ("tp", "fp", "fn"))
+        result = {
+            "axis": case.axis,
+            "strength": case.strength,
+            "seed": case.seed,
+            "clips": len(rows),
+            "condition_sha256": doc["condition_sha256"],
+            "raw_result_sha256": raw_digest,
+            "seconds": round(doc["seconds"], 3),
+            **{
+                field: sum(row[field] for row in rows) if field in rows[0] else None
+                for field in (
+                    "native_pixels", "removed_by_condition", "outside_image", "remaining_pixels",
+                    "source_contacts", "edited", "ineligible", "collisions", "eligible_contacts",
+                )
+            },
+            "pixel_error_clip_p90_median_fhd_px": _median(rows, "pixel_error_p90_fhd_px"),
+            "reprojection_clip_p90_median_px": _median(rows, "reprojection_p90_px"),
+            "position_error_clip_p90_median_m": _median(trajectories, "position_p90_m"),
+            "original_3d_valid": sum(row["original_valid"] for row in trajectories) if trajectories else None,
+            "edited_3d_valid": sum(row["edited_valid"] for row in trajectories) if trajectories else None,
+            "lost_3d_frames": sum(row["lost"] for row in trajectories) if trajectories else None,
+            "shift_clip_p90_median_ms": _median(rows, "ms_shift_p90"),
+            "event_f1_at_2_frames": round(2 * tp / (2 * tp + fp + fn), 5) if tp or fp or fn else None,
+            "event_counts_by_kind": compact(contacts),
+        }
+        for boundary, report in doc["reports"].items():
+            availability = report["coverage"]
+            result.update({
+                f"{boundary}.points": report["points"],
+                f"{boundary}.resolved_winner_teams": report["resolved_winners"],
+                f"{boundary}.scores_after_available": availability["points.score_after_json"]["available"],
+                f"{boundary}.snapshots": report["statistic_rows"],
+                f"{boundary}.geometry_availability": compact({
+                    field: [availability[field]["available"], availability[field]["total"]]
+                    for field in GEOMETRY_FIELDS
+                }),
+            })
+        results.append(result)
+    with destination.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=list(results[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(results)
 
 
 def pilot_changes(
@@ -187,6 +279,7 @@ def main() -> None:
     parser.add_argument("--control", type=Path, required=True)
     parser.add_argument("--pilot", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--cases-out", type=Path)
     args = parser.parse_args()
     _control_gate(args.control)
     metrics, reference = v6_reference(args.control / "comparison.json")
@@ -203,8 +296,9 @@ def main() -> None:
         ))
         for name, spec in sorted(metrics.items()):
             current, previous = reference.get(name, {}), changes.get(name, {})
+            unit = "pp" if kinds[name] == 100 else "打/point" if name.startswith("rally.") else spec["unit"]
             writer.writerow((
-                name, "pp" if kinds[name] == 100 else spec["unit"],
+                name, unit,
                 compact(current), compact(previous),
                 compact({key: [row[field] for field in SHIFT_FIELDS] for key, row in noise[name].items()}),
                 compact({
@@ -213,6 +307,8 @@ def main() -> None:
                 }),
                 "", "", "",
             ))
+    if args.cases_out is not None:
+        condition_receipts(args.pilot, args.cases_out)
 
 
 if __name__ == "__main__":
