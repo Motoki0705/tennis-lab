@@ -341,6 +341,7 @@ def test_resume_prompt_conflict_builds_resolution_prompt_and_rejects_unknown_sta
     assert "merge conflict" in prompt
     assert "最新のmain" in prompt
     assert "PARENT_RESULT" in prompt
+    assert "`needs_parent`" in prompt
     assert '"pr_conflict"' in prompt
     assert "CIが成功" not in prompt
     assert "ドラフトを解除する" not in prompt
@@ -359,6 +360,30 @@ def test_resume_prompt_conflict_builds_resolution_prompt_and_rejects_unknown_sta
 
     with pytest.raises(ValueError, match="unknown CI observation status"):
         monitor_mod.resume_prompt(wait, {**observed, "status": "bogus"})
+
+
+def test_resume_prompt_local_failure_preserves_delegated_limits(
+    monitor_mod: Any,
+) -> None:
+    job_id = "20261203T043136Z_0123456789ab_parity"
+    wait = {"kind": "local", "job_ids": [job_id]}
+    observed = {
+        "kind": "local",
+        "jobs": [
+            {
+                "job_id": job_id,
+                "state": "failed",
+                "exit_code": 1,
+                "log_excerpt": "parity check failed",
+            }
+        ],
+    }
+    guidance, result = monitor_mod.resume_prompt(wait, observed).rsplit("\n\n", 1)
+    assert "失敗や取消があれば原因を修正して再実行する" not in guidance
+    assert "再試行上限" in guidance
+    assert "停止条件" in guidance
+    assert "`needs_parent`" in guidance
+    assert json.loads(result) == observed
 
 
 @pytest.mark.parametrize(
