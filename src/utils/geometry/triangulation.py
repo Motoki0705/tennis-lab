@@ -178,7 +178,11 @@ def triangulate_points(
     config: PointTriangulationConfig,
     confidence: NDArray[np.floating] | None = None,
 ) -> TriangulatedPoints:
-    """Pair hypotheses, inlier consensus, weighted DLT and bounded robust refinement."""
+    """Pair hypotheses, inlier consensus, weighted DLT and bounded robust refinement.
+
+    Refinement uses an analytic Jacobian. Near the minimum ray angle, fitted
+    coordinates can differ by tens of micrometers from a finite-difference fit.
+    """
     if uv_px.ndim < 3 or uv_px.shape[-1] != 2 or visibility.shape != uv_px.shape[:-1] or visibility.dtype != np.bool_:
         raise ValueError("Expected UV (V,...,2) and boolean visibility (V,...)")
     views = len(cameras)

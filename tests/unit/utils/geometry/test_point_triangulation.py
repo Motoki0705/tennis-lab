@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from itertools import permutations
+from typing import Any
 from unittest.mock import Mock
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
-from scipy.optimize import OptimizeResult
+from scipy.optimize import OptimizeResult, least_squares
 
 import src.utils.geometry.triangulation as triangulation
 from src.utils.geometry.triangulation import (
@@ -36,6 +38,14 @@ def camera(name: str, center: list[float]) -> PinholeCamera:
 
 def scene_cameras() -> tuple[PinholeCamera, ...]:
     return (camera("a", [-8, -16, 9]), camera("b", [8, -16, 9]), camera("c", [5, 16, 9]))
+
+
+def near_parallel_cameras() -> tuple[PinholeCamera, ...]:
+    return (
+        camera("a", [7.8, -16, 9]),
+        camera("b", [8.24, -16, 9.07]),
+        camera("c", [8.12, -16, 9.03]),
+    )
 
 
 def project(cameras: tuple[PinholeCamera, ...], xyz: NDArray[np.float64]) -> NDArray[np.float32]:
@@ -155,6 +165,84 @@ def test_pair_consensus_ignores_one_bad_camera(order: tuple[int, ...]) -> None:
 def test_degenerate_rays_are_rejected(baseline: float, pixels: list[list[float]]) -> None:
     result = triangulate_points(np.array(pixels)[:, None], np.ones((2, 1), bool), stereo_cameras(baseline), config=_CONFIG)
     assert_rejected(result, PointRejection.DEGENERATE_RAYS)
+
+
+def test_refines_point_just_above_minimum_ray_angle() -> None:
+    # The widest observed ray pair has an angle of about 1.025 degrees.
+    uv = np.array([[607, 385.7], [608.7, 386.1], [607.6, 384.8]], np.float32)[:, None]
+    confidence = np.array([0.3, 0.5, 0.6], np.float32)[:, None]
+    result = triangulate_points(
+        uv,
+        np.ones((3, 1), bool),
+        near_parallel_cameras(),
+        config=PointTriangulationConfig(20.0, (-0.5, 4.0)),
+        confidence=confidence,
+    )
+
+    assert result.valid.tolist() == [True]
+    assert result.reasons.tolist() == [PointRejection.VALID]
+    np.testing.assert_array_equal(result.inliers[:, 0], [True, True, True])
+    # The analytic fit is about 39 micrometers from this finite-difference reference.
+    finite_difference_xyz_m = np.array([-1.253104687, 0.791261494, -0.230669260])
+    assert np.linalg.norm(result.positions[0] - finite_difference_xyz_m) < 1e-3
+
+
+@pytest.mark.parametrize("max_nfev", [2, 30], ids=["two-evaluations", "default-budget"])
+def test_near_parallel_fit_accepts_at_both_evaluation_limits(max_nfev: int) -> None:
+    uv = np.array([[827.38, 319.65], [828.32, 321.68], [829.89, 320.03]], np.float32)[:, None]
+    confidence = np.array([0.61, 0.67, 0.32], np.float32)[:, None]
+    result = triangulate_points(
+        uv,
+        np.ones((3, 1), bool),
+        near_parallel_cameras(),
+        config=PointTriangulationConfig(2.0, (-0.5, 4.0), max_nfev=max_nfev),
+        confidence=confidence,
+    )
+
+    # The analytic fit meets the gradient tolerance in two residual evaluations.
+    # The finite-difference fit selects the same inliers with the default budget.
+    assert result.valid.tolist() == [True]
+    assert result.reasons.tolist() == [PointRejection.VALID]
+    np.testing.assert_array_equal(result.inliers[:, 0], [True, True, False])
+
+
+def test_near_parallel_refinement_rejects_negative_depth(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A noisy observation with a maximum ray angle of 1.013 degrees can fit behind the cameras.
+    centers = (
+        [7.847043125, -16.076478438, 9.0],
+        [7.944935525, -16.027532238, 9.017101099],
+        [8.047416631, -15.976291684, 8.982898901],
+        [8.152956875, -15.923521562, 9.0],
+    )
+    intrinsic = np.array([[1350.0, 0, 960], [0, 1350.0, 540], [0, 0, 1]])
+    cameras = tuple(
+        replace(camera(str(i), center), intrinsic=intrinsic)
+        for i, center in enumerate(centers)
+    )
+    uv = np.array(
+        [
+            [791.809937, 590.254272],
+            [791.547180, 592.160767],
+            [793.951233, 592.327271],
+            [791.509399, 593.437378],
+        ],
+        np.float32,
+    )[:, None]
+    confidence = np.array([0.881671965, 0.322547287, 0.655877054, 0.446761280], np.float32)[:, None]
+    visible: NDArray[np.bool_] = np.ones((4, 1), bool)
+    config = PointTriangulationConfig(40.0, (-0.5, 4.0))
+
+    analytic = triangulate_points(uv, visible, cameras, config=config, confidence=confidence)
+    assert_rejected(analytic, PointRejection.BEHIND_CAMERA)
+
+    def finite_difference_fit(*args: Any, **kwargs: Any) -> OptimizeResult:
+        kwargs["jac"] = "2-point"
+        return least_squares(*args, **kwargs)
+
+    monkeypatch.setattr(triangulation, "least_squares", finite_difference_fit)
+    finite_difference = triangulate_points(uv, visible, cameras, config=config, confidence=confidence)
+    np.testing.assert_array_equal(finite_difference.valid, analytic.valid)
+    np.testing.assert_array_equal(finite_difference.inliers, analytic.inliers)
 
 
 def test_intersection_behind_the_cameras_is_rejected() -> None:
