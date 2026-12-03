@@ -207,6 +207,7 @@ class PlanExecutor:
                     clip_ready(clip_id)
             except Exception as error:
                 if exporting:
+                    self._completion_attempts.add(clip_id)
                     self.completion_results[clip_id] = ClipCompletionResult("failed", str(error), type(error).__name__)
                 elif key not in plan.references:
                     plan.statuses[key] = "failed"
@@ -239,6 +240,7 @@ class PlanExecutor:
                                 with self._event(plan.scene_key(clip_id)):
                                     pending[clip_id] = self._submit_export(clip_id, pool)
                             except Exception as error:
+                                self._completion_attempts.add(clip_id)
                                 self.completion_results[clip_id] = ClipCompletionResult("failed", str(error), type(error).__name__)
                                 failed(clip_id, error)
 

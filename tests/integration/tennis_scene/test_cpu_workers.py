@@ -45,7 +45,7 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import (
     ModelBorrower,
     ModelSpec,
 )
-from src.tennis_scene.pipeline.runtime.runner import PlanExecutor
+from src.tennis_scene.pipeline.runtime.runner import PendingWork, PlanExecutor
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore
 from src.tennis_scene.pipeline.storage.scene_index import resolve_indexed_scene
 from src.tennis_scene.schema import SceneResult
@@ -301,6 +301,39 @@ def test_cancelled_export_can_be_retried_in_the_same_executor(tmp_path: Path, mo
     assert resolve_indexed_scene(json.loads(first.store.index_path.read_text()), first.store.root) == plan.exports["a"]
 
 
+@pytest.mark.parametrize("fail_during", ["submit", "adopt"])
+def test_failed_export_does_not_repeat_while_another_clip_completes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_during: str,
+) -> None:
+    clips = [clip_at(tmp_path / clip_id, clip_id, CpuStage()) for clip_id in ("a", "b")]
+    plan = ExecutionPlan(clips)
+    executor = PlanExecutor(plan)
+    executor.run()
+    submit_export = executor._submit_export
+    attempted: set[str] = set()
+    completed: list[str] = []
+    failed: list[str] = []
+
+    def submit(clip_id: str, pool: CpuPool) -> PendingWork:
+        assert clip_id not in attempted, f"Export was submitted again for {clip_id}"
+        attempted.add(clip_id)
+        if clip_id == "a" and fail_during == "submit":
+            raise ValueError("Invalid export")
+        return submit_export(clip_id, pool)
+
+    def before_export(clip_id: str) -> None:
+        if clip_id == "a" and fail_during == "adopt":
+            raise ValueError("Invalid export")
+
+    monkeypatch.setattr(executor, "_submit_export", submit)
+    executor.run(before_export=before_export, on_clip_complete=completed.append,
+                 on_clip_error=lambda clip_id, _: failed.append(clip_id), continue_on_error=True)
+    assert attempted == {"a", "b"} and failed == ["a"] and completed == ["b"]
+    assert executor.completion_attempts == {"a", "b"}
+    assert executor.completion_results["a"].status == "failed"
+    assert set(plan.exports) == {"b"}
+
+
 def test_large_cpu_recording_preserves_export_and_parent_checkpoints(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     expected = clip_at(tmp_path / "plain", "cpu", CpuStage())
     expected_plan = ExecutionPlan([expected])
@@ -324,7 +357,7 @@ def test_large_cpu_recording_preserves_export_and_parent_checkpoints(tmp_path: P
         progress.plan = plan
         progress.flush()
         overlapped_checkpoints: list[bool] = []
-        checkpoint = progress.recorder.checkpoint_events
+        checkpoint: Callable[..., bool] = progress.recorder.checkpoint_events
 
         def checkpoint_during_run(**kwargs: Any) -> bool:
             pending = bool(plan.in_flight)

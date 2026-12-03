@@ -43,7 +43,7 @@
     },
     "tennis_scene/pipeline/runtime/runner.py": {
       "before": "2c2bde66dedec161597479b9b1a9404827255b68950ed001ba23df83d54e7433",
-      "after": "bc2878355009148e6c608dbc0d35aaead693a3e00f1a3ac6793ed13bc40d8652"
+      "after": "65bd360fbd52cfb66e0a47d9db46c3115c93049152bcd1b72b3b82fab6499852"
     },
     "tennis_scene/pipeline/storage/clip_store.py": {
       "before": "57ae953231563e299cce0041fd3b917ff13741b8c53dce80556d1f9275bf7720",
