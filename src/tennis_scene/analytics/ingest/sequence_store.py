@@ -374,11 +374,28 @@ def persist_annotated_sequence(
         or (estimator == ESTIMATOR and set(clips) != transitions.keys())
     ):
         raise ValueError("Annotated sequence output must cover every pinned clip")
-    if any(
-        not isinstance(row["evidence"].get("source_event_ids"), list)
-        for row in result.options
-    ):
-        raise ValueError("Annotated sequence options require source_event_ids lists")
+    for clip_id, clip_options in options.items():
+        contacts = {
+            event.source_event_id: event.frame
+            for event in clips[clip_id].events
+            if event.adopted_in_v4
+        }
+        for row in clip_options:
+            expected = {
+                key for key, frame in contacts.items()
+                if row["start_frame"] <= frame < row["stop_frame"]
+            }
+            sources = row["evidence"].get("source_event_ids")
+            if (
+                not isinstance(sources, list)
+                or not all(isinstance(key, str) for key in sources)
+                or len(sources) != len(expected)
+                or set(sources) != expected
+            ):
+                raise ValueError(
+                    f"{clip_id}: option {row['option_index']} source_event_ids "
+                    "must match the adopted contacts in the observation window"
+                )
     with engine.begin() as connection:
         ingest_id, created = ensure_ingest_run(connection, identity, summary)
         if created:

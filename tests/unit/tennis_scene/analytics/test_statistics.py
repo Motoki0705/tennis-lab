@@ -1240,6 +1240,49 @@ def test_sequence_split_game_rates_keep_whole_supported_games_and_attribution_ho
     ] == [4, 5, 6, 7, 8]
 
 
+def test_sequence_split_game_keeps_a_hold_when_a_scoring_edge_has_no_serve() -> None:
+    fixture = MatchFixture()
+    _score_ledger(fixture, ScoreCount(), ["B"] * 4)
+    points = tuple(
+        replace(point, clip_id=1, sequence={
+            "projection_key": f"event/serve-{index}",
+            "evidence": {"option_indices": [index]},
+        })
+        for index, point in enumerate(statistics_input(fixture.tables).points)
+    )
+    fixture.tables["match_sequence_options"] = [
+        {
+            "id": index + 1, "option_index": index,
+            "evidence": {
+                "point": True,
+                "serves": [] if index == 1 else [
+                    {"attempt": {"source_event_id": f"serve-{index}"}}
+                ],
+            },
+        }
+        for index in range(4)
+    ]
+    fixture.tables["match_sequence_transitions"] = [
+        {
+            "id": index + 1, "option_id": index + 1, "clip_id": 1,
+            "start_layer": index, "stop_layer": index + 1,
+            "before_state": index, "after_state": index + 1,
+            "facts": {
+                "server_team": row["server_team"], "winner_team": row["winner_team"],
+                "score_before": row["score_before_json"], "game_boundary": index == 3,
+            },
+        }
+        for index, row in enumerate(fixture.tables["points"])
+    ]
+    for subset in (None, frozenset({1})):
+        population = SequenceRatePopulation(
+            fixture.tables, points, ScoringRules.soft_tennis(3), clip_subset=subset,
+        )
+        [(closing, held)] = population.units("game.service_win_rate", "team", "B")
+        assert closing.id == 4
+        assert held.hold_reason == "game_boundaries_unresolved"
+
+
 def _inferred_point(
     fixture: MatchFixture,
     *,

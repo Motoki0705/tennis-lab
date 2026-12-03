@@ -24,9 +24,15 @@ from assess_sequence import (
 from assessment_archive import METHODS, RUN, Row, read_inventory
 from assessment_compare import select_development
 from assessment_rules import rule_settings
-from assessment_scope import CONFIRMATION, DEVELOPMENT, scoring_reference
+from assessment_scope import (
+    CONFIRMATION,
+    DEVELOPMENT,
+    read_verified_scope,
+    scoring_reference,
+)
 from control_parity import PLAN_COMMIT
 from degraded import development_conditions
+from development_reference import connect_development_reference
 from execution import (
     DATABASE_LIMIT_BYTES,
     DP_LIMIT_RSS_KIB,
@@ -185,7 +191,7 @@ def freeze(args: argparse.Namespace) -> None:
     _git("merge-base", "--is-ancestor", assessment["head"], head)
     _git("merge-base", "--is-ancestor", PLAN_COMMIT, head)
     with ExitStack() as stack:
-        db = connect_reference(stack)
+        db = connect_development_reference(stack)
         reference_db = _reference_database(db)
         trainval, provenance = scoring_reference(
             db, args.reference_archive, plan.settings, phase="development"
@@ -348,9 +354,19 @@ def confirm(args: argparse.Namespace) -> None:
         saved, inventory = read_inventory(dbs, args.replay_root, cases)
         if inventory_pin(inventory) != document["inventory_sha256"]:
             raise ValueError("Replay archives differ from the committed freeze")
+        # Use the same read-only snapshot for verification and scoring.
+        for case in chosen:
+            condition = saved[case.label]
+            for method in METHODS:
+                read_verified_scope(dbs[condition.archive], condition, method)
         _space(
             engines, args.output.parent, document["budget"]["retained_database_bytes"]
         )
+        if (
+            spent + monotonic() - started + document["budget"]["estimate_test_wall_seconds"]
+            > WALL_LIMIT_S
+        ):
+            raise RuntimeError("Frozen scoring exceeds the remaining budget after DB verification")
         with ExitStack() as ref_stack:
             db = connect_reference(ref_stack)
             if _reference_database(db) != document["reference_database"]:
