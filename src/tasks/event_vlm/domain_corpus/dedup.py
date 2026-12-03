@@ -79,7 +79,7 @@ def _units(
     documents: Iterable[CleanDocument], scope: Literal["document", "section"]
 ) -> list[_Unit]:
     result = []
-    for document in sorted(documents, key=lambda doc: doc.source_id):
+    for document in documents:
         context = (
             document.language,
             document.sport,
@@ -244,11 +244,17 @@ def scan_duplicates(
     scope: Literal["document", "section"] = "document",
     profiles: Mapping[Language, MinHashProfile] = DEFAULT_PROFILES,
     confirmed: Mapping[UnitRef, UnitRef] | None = None,
+    preserve_input_order: bool = False,
 ) -> DuplicateReport:
-    """Select exact representatives. Approximate and cross-edition matches need review."""
+    """Select exact representatives, by source ID unless given a preferred input order."""
     if scope not in {"document", "section"}:
         raise ValueError("deduplication scope must be document or section")
-    units = _units(documents, scope)
+    ordered = (
+        documents
+        if preserve_input_order
+        else sorted(documents, key=lambda doc: doc.source_id)
+    )
+    units = _units(ordered, scope)
     normalized = [normalize_text(unit.text) for unit in units]
     text_hashes = [sha256(text.encode()).hexdigest() for text in normalized]
     raw_index: dict[str, int] = {}

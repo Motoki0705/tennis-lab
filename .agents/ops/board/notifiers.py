@@ -19,7 +19,7 @@ from lib import codex_queue
 
 from . import receivers
 from .delivery import Notification, NotificationResult, Notifiers
-from .errors import BoardError
+from .errors import BoardError, ReceiverPaused
 from .safety import public
 
 TRANSPORT_TIMEOUT = 5
@@ -109,6 +109,8 @@ def codex(
             _, task["observed_boundary"] = codex_queue.history(task, None)
             if not task["observed_boundary"]["line_complete"]:
                 raise BoardError("Codex rollout is incomplete")
+        except ReceiverPaused:
+            return NotificationResult(False, "receiver_paused", True)
         except (BoardError, OSError, ValueError, KeyError, TypeError):
             return NotificationResult(False, "route_unavailable", True)
 

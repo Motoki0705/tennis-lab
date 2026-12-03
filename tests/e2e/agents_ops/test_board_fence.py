@@ -104,16 +104,6 @@ def test_owner_changes_wait_for_send_and_then_proceed(
         w.labels.set_registry(parents)
     expired = tmp_path / "expired"
     expired.mkdir()
-    if action == "expiry":
-        w.change(
-            1,
-            owner_runtime={
-                "session": "claude:board-owner-1",
-                "generation": 1,
-                "cwd": str(expired),
-                "process": None,
-            },
-        )
     entered, release = threading.Event(), threading.Event()
     registry, fence = lock_paths(w)
 
@@ -157,14 +147,22 @@ def test_owner_changes_wait_for_send_and_then_proceed(
         if action == "recover":
             command += ["--accept", "--recover", "--summary", "New owner"]
     elif action == "expiry":
+        native = [
+            {
+                "identity": {"pid": 123, "boot_id": "fixture", "start_ticks": "1"},
+                "sessions": ["claude:board-owner-1"],
+            }
+        ]
         command = [
             sys.executable,
             "-c",
-            "import sys; from pathlib import Path; from worktree_cleanup.lifecycle import Stopper; "
-            "Stopper(Path(sys.argv[1]), root=Path(sys.argv[2])).registry(Path(sys.argv[3]), [], 'expiry-test')",
+            "import json, sys; from pathlib import Path; from worktree_cleanup.lifecycle import Stopper; "
+            "Stopper(Path(sys.argv[1]), root=Path(sys.argv[2])).registry("
+            "Path(sys.argv[3]), json.loads(sys.argv[4]), '2026-11-13T00:00:00Z', expiry_id='expiry-test')",
             str(p.repo),
             str(w.labels.registry.parent.parent),
             str(expired),
+            json.dumps(native),
         ]
     else:
         command = [

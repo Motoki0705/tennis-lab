@@ -1,0 +1,2708 @@
+{
+ "standard": {
+  "kernel_gpu_floor_s": 2759.002329721323,
+  "cpu_service_s": 2867.831836751746,
+  "single_clip_critical_path_s": {
+   "video_000/clip_007": 436.3294145924077,
+   "video_000/clip_022": 982.4345430033538,
+   "video_000/clip_027": 264.7259940584519,
+   "video_000/clip_030": 526.927796469162,
+   "video_000/clip_035": 2079.808582764398,
+   "video_000/clip_037": 329.45617877809457,
+   "video_000/clip_041": 793.916595419965
+  },
+  "serial_s": {
+   "kernel": 5626.834166473065,
+   "transfer": 5655.450742407318,
+   "span": 5897.44482430973
+  },
+  "schedules": {
+   "kernel": {
+    "1": {
+     "makespan_s": 4215.81475041996,
+     "critical_path_s": 2516.137997356806,
+     "exposure": {}
+    },
+    "2": {
+     "makespan_s": 3367.985773250222,
+     "critical_path_s": 2516.137997356806,
+     "exposure": {}
+    },
+    "4": {
+     "makespan_s": 3416.560202538939,
+     "critical_path_s": 2516.137997356806,
+     "exposure": {
+      "admit": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "progress": {
+       "wall_s": 91.11183569199056,
+       "overlap_s": 56.714399273431354,
+       "exposed_s": 34.39743641855921,
+       "wall_over_overlap": 1.606502702298271
+      },
+      "dino/pre": {
+       "wall_s": 543.82689032,
+       "overlap_s": 316.8828178809399,
+       "exposed_s": 226.94407243906005,
+       "wall_over_overlap": 1.7161766420681355
+      },
+      "court_detection": {
+       "wall_s": 66.77740882102808,
+       "overlap_s": 41.16617500552476,
+       "exposed_s": 25.61123381550332,
+       "wall_over_overlap": 1.6221426647500317
+      },
+      "court_calibration": {
+       "wall_s": 1.7706339829892386,
+       "overlap_s": 1.2508473887698983,
+       "exposed_s": 0.5197865942193403,
+       "wall_over_overlap": 1.4155475710993857
+      },
+      "dino/post": {
+       "wall_s": 5.0988916720002635,
+       "overlap_s": 5.0988916720002635,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "vitpose/pre": {
+       "wall_s": 200.31328962200018,
+       "overlap_s": 197.83712374241077,
+       "exposed_s": 2.4761658795894164,
+       "wall_over_overlap": 1.0125161841860046
+      },
+      "vitpose/post": {
+       "wall_s": 65.99209649500006,
+       "overlap_s": 59.91440039662791,
+       "exposed_s": 6.077696098372144,
+       "wall_over_overlap": 1.1014396548765963
+      },
+      "clip_observation/pre": {
+       "wall_s": 85.09993733099986,
+       "overlap_s": 73.83934809099969,
+       "exposed_s": 11.260589240000172,
+       "wall_over_overlap": 1.1525012006623163
+      },
+      "clip_observation/post": {
+       "wall_s": 4.233481561000076,
+       "overlap_s": 3.002587391785596,
+       "exposed_s": 1.23089416921448,
+       "wall_over_overlap": 1.4099444940659944
+      },
+      "person_tracking": {
+       "wall_s": 186.46040852693113,
+       "overlap_s": 154.29670254298549,
+       "exposed_s": 32.16370598394565,
+       "wall_over_overlap": 1.208453618605266
+      },
+      "player_selection": {
+       "wall_s": 180.06757731899415,
+       "overlap_s": 105.09658971686395,
+       "exposed_s": 74.97098760213021,
+       "wall_over_overlap": 1.7133531906611452
+      },
+      "court_side": {
+       "wall_s": 5.677574970963178,
+       "overlap_s": 2.6062509149560356,
+       "exposed_s": 3.0713240560071426,
+       "wall_over_overlap": 2.1784452672543053
+      },
+      "pose_estimation": {
+       "wall_s": 14.062988389967359,
+       "overlap_s": 5.843335725003271,
+       "exposed_s": 8.219652664964087,
+       "wall_over_overlap": 2.4066713007422633
+      },
+      "clip_association/pre": {
+       "wall_s": 56.551047344966946,
+       "overlap_s": 27.661968313471334,
+       "exposed_s": 28.889079031495612,
+       "wall_over_overlap": 2.0443609328200507
+      },
+      "clip_association/post": {
+       "wall_s": 72.51241631999915,
+       "overlap_s": 21.34794137599806,
+       "exposed_s": 51.164474944001086,
+       "wall_over_overlap": 3.3966936222490465
+      },
+      "camera_alignment": {
+       "wall_s": 2.6804122349931276,
+       "overlap_s": 0.8630790379756945,
+       "exposed_s": 1.8173331970174331,
+       "wall_over_overlap": 3.1056393644780096
+      },
+      "player_triangulation": {
+       "wall_s": 847.2790642980254,
+       "overlap_s": 282.5262875591267,
+       "exposed_s": 564.7527767388988,
+       "wall_over_overlap": 2.998938865540815
+      },
+      "body_view_selection": {
+       "wall_s": 1.6429307719736244,
+       "overlap_s": 0.5696138910134323,
+       "exposed_s": 1.073316880960192,
+       "wall_over_overlap": 2.88428845906583
+      },
+      "hmr2/pre": {
+       "wall_s": 68.42959811999992,
+       "overlap_s": 15.63826845126789,
+       "exposed_s": 52.79132966873203,
+       "wall_over_overlap": 4.375778452278194
+      },
+      "hmr2/post": {
+       "wall_s": 0.11115393199975188,
+       "overlap_s": 0.01948210699970332,
+       "exposed_s": 0.09167182500004856,
+       "wall_over_overlap": 5.7054368914740365
+      },
+      "gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "body_placement": {
+       "wall_s": 184.83146445096645,
+       "overlap_s": 44.813562421175675,
+       "exposed_s": 140.01790202979078,
+       "wall_over_overlap": 4.124453724831042
+      },
+      "scene_assembly": {
+       "wall_s": 27.823196399964218,
+       "overlap_s": 9.87101908998011,
+       "exposed_s": 17.95217730998411,
+       "wall_over_overlap": 2.8186751688290257
+      },
+      "event_detection": {
+       "wall_s": 28.982476540011703,
+       "overlap_s": 9.428159872590186,
+       "exposed_s": 19.554316667421517,
+       "wall_over_overlap": 3.074033208141748
+      },
+      "standard_export": {
+       "wall_s": 93.2447049479888,
+       "overlap_s": 28.902850658761054,
+       "exposed_s": 64.34185428922774,
+       "wall_over_overlap": 3.2261421563178714
+      },
+      "standard_marker": {
+       "wall_s": 33.250356686992745,
+       "overlap_s": 13.669449898774246,
+       "exposed_s": 19.5809067882185,
+       "wall_over_overlap": 2.4324575555871006
+      }
+     }
+    },
+    "6": {
+     "makespan_s": 3343.462301541817,
+     "critical_path_s": 2516.137997356806,
+     "exposure": {}
+    },
+    "8": {
+     "makespan_s": 3343.462301541817,
+     "critical_path_s": 2516.137997356806,
+     "exposure": {}
+    }
+   },
+   "span": {
+    "1": {
+     "makespan_s": 4415.767459652131,
+     "critical_path_s": 2634.551528379992,
+     "exposure": {}
+    },
+    "2": {
+     "makespan_s": 3534.2190754229523,
+     "critical_path_s": 2634.551528379992,
+     "exposure": {}
+    },
+    "4": {
+     "makespan_s": 3562.142807678999,
+     "critical_path_s": 2634.551528379992,
+     "exposure": {
+      "admit": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "progress": {
+       "wall_s": 91.11183569199056,
+       "overlap_s": 67.20439514999498,
+       "exposed_s": 23.907440541995584,
+       "wall_over_overlap": 1.3557422172855813
+      },
+      "dino/pre": {
+       "wall_s": 543.8268903200002,
+       "overlap_s": 459.0404513170938,
+       "exposed_s": 84.78643900290638,
+       "wall_over_overlap": 1.1847036328925575
+      },
+      "court_detection": {
+       "wall_s": 66.77740882102808,
+       "overlap_s": 43.46266540852363,
+       "exposed_s": 23.31474341250445,
+       "wall_over_overlap": 1.5364315141135385
+      },
+      "court_calibration": {
+       "wall_s": 1.7706339829892386,
+       "overlap_s": 1.4883727039923542,
+       "exposed_s": 0.28226127899688436,
+       "wall_over_overlap": 1.189644218978054
+      },
+      "dino/post": {
+       "wall_s": 5.0988916720002635,
+       "overlap_s": 5.0988916720002635,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "vitpose/pre": {
+       "wall_s": 200.31328962200018,
+       "overlap_s": 200.17193900934876,
+       "exposed_s": 0.14135061265142213,
+       "wall_over_overlap": 1.0007061459930446
+      },
+      "vitpose/post": {
+       "wall_s": 65.99209649500006,
+       "overlap_s": 62.3198707057403,
+       "exposed_s": 3.6722257892597554,
+       "wall_over_overlap": 1.0589254397943015
+      },
+      "clip_observation/pre": {
+       "wall_s": 85.09993733099986,
+       "overlap_s": 48.54857338358738,
+       "exposed_s": 36.55136394741248,
+       "wall_over_overlap": 1.7528823485422798
+      },
+      "clip_observation/post": {
+       "wall_s": 4.233481561000417,
+       "overlap_s": 1.9163904014437776,
+       "exposed_s": 2.3170911595566395,
+       "wall_over_overlap": 2.2090914031978977
+      },
+      "person_tracking": {
+       "wall_s": 186.46040852693113,
+       "overlap_s": 130.35003994021736,
+       "exposed_s": 56.110368586713776,
+       "wall_over_overlap": 1.4304591591413993
+      },
+      "player_selection": {
+       "wall_s": 180.06757731899415,
+       "overlap_s": 134.08118774393097,
+       "exposed_s": 45.986389575063185,
+       "wall_over_overlap": 1.3429742109898986
+      },
+      "court_side": {
+       "wall_s": 5.677574970963178,
+       "overlap_s": 5.302054962958209,
+       "exposed_s": 0.375520008004969,
+       "wall_over_overlap": 1.0708253706588233
+      },
+      "pose_estimation": {
+       "wall_s": 14.062988389967359,
+       "overlap_s": 12.727911686997686,
+       "exposed_s": 1.3350767029696726,
+       "wall_over_overlap": 1.1048936177278423
+      },
+      "clip_association/pre": {
+       "wall_s": 56.55104734496672,
+       "overlap_s": 55.411272650139836,
+       "exposed_s": 1.1397746948268832,
+       "wall_over_overlap": 1.02056936504641
+      },
+      "clip_association/post": {
+       "wall_s": 72.5124163199996,
+       "overlap_s": 37.058669573816815,
+       "exposed_s": 35.45374674618279,
+       "wall_over_overlap": 1.9566923787040655
+      },
+      "camera_alignment": {
+       "wall_s": 2.6804122349931276,
+       "overlap_s": 0.927547239982232,
+       "exposed_s": 1.7528649950108957,
+       "wall_over_overlap": 2.889785144576004
+      },
+      "player_triangulation": {
+       "wall_s": 847.2790642980253,
+       "overlap_s": 486.887565650522,
+       "exposed_s": 360.39149864750334,
+       "wall_over_overlap": 1.7401945008926045
+      },
+      "body_view_selection": {
+       "wall_s": 1.6429307719736244,
+       "overlap_s": 0.8356319679951412,
+       "exposed_s": 0.8072988039784832,
+       "wall_over_overlap": 1.966093728935915
+      },
+      "hmr2/pre": {
+       "wall_s": 68.4295981199997,
+       "overlap_s": 28.522062150125635,
+       "exposed_s": 39.90753596987406,
+       "wall_over_overlap": 2.3991812990176196
+      },
+      "hmr2/post": {
+       "wall_s": 0.11115393199975188,
+       "overlap_s": 0.10642950699980247,
+       "exposed_s": 0.004724424999949406,
+       "wall_over_overlap": 1.0443901802529083
+      },
+      "gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "body_placement": {
+       "wall_s": 184.83146445096645,
+       "overlap_s": 83.32527447856955,
+       "exposed_s": 101.5061899723969,
+       "wall_over_overlap": 2.2181920864659532
+      },
+      "scene_assembly": {
+       "wall_s": 27.823196399964218,
+       "overlap_s": 10.01214297698607,
+       "exposed_s": 17.811053422978148,
+       "wall_over_overlap": 2.7789451732679673
+      },
+      "event_detection": {
+       "wall_s": 28.982476540011703,
+       "overlap_s": 11.687424736482171,
+       "exposed_s": 17.29505180352953,
+       "wall_over_overlap": 2.4798000580524135
+      },
+      "standard_export": {
+       "wall_s": 93.2447049479888,
+       "overlap_s": 40.29646428604019,
+       "exposed_s": 52.9482406619486,
+       "wall_over_overlap": 2.3139674063238185
+      },
+      "standard_marker": {
+       "wall_s": 33.250356686992745,
+       "overlap_s": 19.04105613669799,
+       "exposed_s": 14.209300550294756,
+       "wall_over_overlap": 1.746245399849909
+      }
+     }
+    },
+    "6": {
+     "makespan_s": 3562.142807678999,
+     "critical_path_s": 2634.551528379992,
+     "exposure": {}
+    },
+    "8": {
+     "makespan_s": 3562.142807678999,
+     "critical_path_s": 2634.551528379992,
+     "exposure": {}
+    }
+   },
+   "transfer": {
+    "1": {
+     "makespan_s": 4234.17055803146,
+     "critical_path_s": 2529.3210201958054,
+     "exposure": {}
+    },
+    "2": {
+     "makespan_s": 3394.866911258839,
+     "critical_path_s": 2529.3210201958054,
+     "exposure": {}
+    },
+    "4": {
+     "makespan_s": 3442.409881660182,
+     "critical_path_s": 2529.3210201958054,
+     "exposure": {
+      "admit": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "progress": {
+       "wall_s": 91.11183569199056,
+       "overlap_s": 58.016668551714474,
+       "exposed_s": 33.09516714027609,
+       "wall_over_overlap": 1.5704423912375451
+      },
+      "dino/pre": {
+       "wall_s": 543.82689032,
+       "overlap_s": 317.49013212093973,
+       "exposed_s": 226.33675819906023,
+       "wall_over_overlap": 1.7128938360605268
+      },
+      "court_detection": {
+       "wall_s": 66.77740882102808,
+       "overlap_s": 41.26933890952474,
+       "exposed_s": 25.508069911503334,
+       "wall_over_overlap": 1.6180876792677725
+      },
+      "court_calibration": {
+       "wall_s": 1.7706339829892386,
+       "overlap_s": 1.2515004127697011,
+       "exposed_s": 0.5191335702195374,
+       "wall_over_overlap": 1.4148089484610242
+      },
+      "dino/post": {
+       "wall_s": 5.0988916720002635,
+       "overlap_s": 5.0988916720002635,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "vitpose/pre": {
+       "wall_s": 200.3132896220003,
+       "overlap_s": 198.64735141641097,
+       "exposed_s": 1.6659382055893275,
+       "wall_over_overlap": 1.0083864103584101
+      },
+      "vitpose/post": {
+       "wall_s": 65.99209649500006,
+       "overlap_s": 59.97520667811352,
+       "exposed_s": 6.016889816886533,
+       "wall_over_overlap": 1.1003229526023834
+      },
+      "clip_observation/pre": {
+       "wall_s": 85.09993733099986,
+       "overlap_s": 73.83934809099969,
+       "exposed_s": 11.260589240000172,
+       "wall_over_overlap": 1.1525012006623163
+      },
+      "clip_observation/post": {
+       "wall_s": 4.23348156100019,
+       "overlap_s": 3.002837593785671,
+       "exposed_s": 1.2306439672145189,
+       "wall_over_overlap": 1.4098270148746368
+      },
+      "person_tracking": {
+       "wall_s": 186.46040852693113,
+       "overlap_s": 154.57590379099634,
+       "exposed_s": 31.884504735934797,
+       "wall_over_overlap": 1.2062708608131198
+      },
+      "player_selection": {
+       "wall_s": 180.06757731899415,
+       "overlap_s": 105.3584405480301,
+       "exposed_s": 74.70913677096405,
+       "wall_over_overlap": 1.709094937077264
+      },
+      "court_side": {
+       "wall_s": 5.677574970963178,
+       "overlap_s": 2.6062509149560356,
+       "exposed_s": 3.0713240560071426,
+       "wall_over_overlap": 2.1784452672543053
+      },
+      "pose_estimation": {
+       "wall_s": 14.062988389967359,
+       "overlap_s": 5.843335725003271,
+       "exposed_s": 8.219652664964087,
+       "wall_over_overlap": 2.4066713007422633
+      },
+      "clip_association/pre": {
+       "wall_s": 56.551047344966946,
+       "overlap_s": 27.690806350471576,
+       "exposed_s": 28.86024099449537,
+       "wall_over_overlap": 2.0422318739737197
+      },
+      "clip_association/post": {
+       "wall_s": 72.51241631999903,
+       "overlap_s": 21.557323232009026,
+       "exposed_s": 50.95509308799001,
+       "wall_over_overlap": 3.3637022342518947
+      },
+      "camera_alignment": {
+       "wall_s": 2.6804122349931276,
+       "overlap_s": 0.5248418379778741,
+       "exposed_s": 2.1555703970152535,
+       "wall_over_overlap": 5.107085679983703
+      },
+      "player_triangulation": {
+       "wall_s": 847.2790642980253,
+       "overlap_s": 284.03909823844833,
+       "exposed_s": 563.239966059577,
+       "wall_over_overlap": 2.982966322427703
+      },
+      "body_view_selection": {
+       "wall_s": 1.6429307719736244,
+       "overlap_s": 0.5696138910134323,
+       "exposed_s": 1.073316880960192,
+       "wall_over_overlap": 2.88428845906583
+      },
+      "hmr2/pre": {
+       "wall_s": 68.42959811999981,
+       "overlap_s": 16.758440317268196,
+       "exposed_s": 51.671157802731614,
+       "wall_over_overlap": 4.083291572753864
+      },
+      "hmr2/post": {
+       "wall_s": 0.11115393199975188,
+       "overlap_s": 0.01948210699970332,
+       "exposed_s": 0.09167182500004856,
+       "wall_over_overlap": 5.7054368914740365
+      },
+      "gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "body_placement": {
+       "wall_s": 184.83146445096645,
+       "overlap_s": 45.116383477175305,
+       "exposed_s": 139.71508097379115,
+       "wall_over_overlap": 4.096770401476749
+      },
+      "scene_assembly": {
+       "wall_s": 27.823196399964218,
+       "overlap_s": 9.87101908998011,
+       "exposed_s": 17.95217730998411,
+       "wall_over_overlap": 2.8186751688290257
+      },
+      "event_detection": {
+       "wall_s": 28.982476540011703,
+       "overlap_s": 9.428306241590235,
+       "exposed_s": 19.554170298421468,
+       "wall_over_overlap": 3.0739854855545445
+      },
+      "standard_export": {
+       "wall_s": 93.2447049479888,
+       "overlap_s": 29.576412655932472,
+       "exposed_s": 63.66829229205632,
+       "wall_over_overlap": 3.1526712192151423
+      },
+      "standard_marker": {
+       "wall_s": 33.250356686992745,
+       "overlap_s": 13.949671728991689,
+       "exposed_s": 19.300684958001057,
+       "wall_over_overlap": 2.383594204434813
+      }
+     }
+    },
+    "6": {
+     "makespan_s": 3366.8774195943106,
+     "critical_path_s": 2529.3210201958054,
+     "exposure": {}
+    },
+    "8": {
+     "makespan_s": 3366.8774195943106,
+     "critical_path_s": 2529.3210201958054,
+     "exposure": {}
+    }
+   },
+   "prefetch": {
+    "1": {
+     "makespan_s": 3966.984906514796,
+     "critical_path_s": 2159.3087877042976,
+     "exposure": {}
+    },
+    "2": {
+     "makespan_s": 3156.025549826031,
+     "critical_path_s": 2159.3087877042976,
+     "exposure": {}
+    },
+    "4": {
+     "makespan_s": 2922.2798218922358,
+     "critical_path_s": 2159.3087877042976,
+     "exposure": {
+      "admit": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "progress": {
+       "wall_s": 91.11183569199056,
+       "overlap_s": 77.41320271797576,
+       "exposed_s": 13.6986329740148,
+       "wall_over_overlap": 1.1769547376036142
+      },
+      "dino/pre": {
+       "wall_s": 543.8268903199994,
+       "overlap_s": 533.431724905738,
+       "exposed_s": 10.395165414261442,
+       "wall_over_overlap": 1.0194873400454356
+      },
+      "court_detection": {
+       "wall_s": 66.77740882102808,
+       "overlap_s": 62.91153227877674,
+       "exposed_s": 3.8658765422513355,
+       "wall_over_overlap": 1.0614494100242333
+      },
+      "court_calibration": {
+       "wall_s": 1.7706339829892386,
+       "overlap_s": 1.7706339829892386,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "dino/post": {
+       "wall_s": 5.098891671998246,
+       "overlap_s": 5.098891671998246,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "vitpose/pre": {
+       "wall_s": 200.31328962199927,
+       "overlap_s": 200.31328962199927,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "vitpose/post": {
+       "wall_s": 65.9920964950004,
+       "overlap_s": 65.9920964950004,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "clip_observation/pre": {
+       "wall_s": 85.09993733100055,
+       "overlap_s": 84.377254314541,
+       "exposed_s": 0.7226830164595412,
+       "wall_over_overlap": 1.00856490321154
+      },
+      "clip_observation/post": {
+       "wall_s": 4.23348156099928,
+       "overlap_s": 4.23348156099928,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "person_tracking": {
+       "wall_s": 186.4604085269309,
+       "overlap_s": 177.97201187733822,
+       "exposed_s": 8.488396649592687,
+       "wall_over_overlap": 1.047695121047702
+      },
+      "player_selection": {
+       "wall_s": 180.06757731899415,
+       "overlap_s": 158.71113444700313,
+       "exposed_s": 21.35644287199102,
+       "wall_over_overlap": 1.1345617177169278
+      },
+      "court_side": {
+       "wall_s": 5.677574970963178,
+       "overlap_s": 5.677574970963178,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "pose_estimation": {
+       "wall_s": 14.062988389967359,
+       "overlap_s": 12.784360282680154,
+       "exposed_s": 1.2786281072872043,
+       "wall_over_overlap": 1.1000150245311413
+      },
+      "clip_association/pre": {
+       "wall_s": 56.55104734496655,
+       "overlap_s": 52.9665550649691,
+       "exposed_s": 3.5844922799974483,
+       "wall_over_overlap": 1.067674634976745
+      },
+      "clip_association/post": {
+       "wall_s": 72.51241631999949,
+       "overlap_s": 63.18027525661557,
+       "exposed_s": 9.332141063383915,
+       "wall_over_overlap": 1.147706559135428
+      },
+      "camera_alignment": {
+       "wall_s": 2.6804122349931276,
+       "overlap_s": 2.4829581646959014,
+       "exposed_s": 0.19745407029722628,
+       "wall_over_overlap": 1.0795237201756918
+      },
+      "player_triangulation": {
+       "wall_s": 847.2790642980253,
+       "overlap_s": 666.5091577691833,
+       "exposed_s": 180.76990652884206,
+       "wall_over_overlap": 1.2712189388873243
+      },
+      "body_view_selection": {
+       "wall_s": 1.6429307719736244,
+       "overlap_s": 1.2731047069828492,
+       "exposed_s": 0.3698260649907752,
+       "wall_over_overlap": 1.2904914756518588
+      },
+      "hmr2/pre": {
+       "wall_s": 68.42959811999935,
+       "overlap_s": 60.83183021551076,
+       "exposed_s": 7.597767904488592,
+       "wall_over_overlap": 1.1248979009438274
+      },
+      "hmr2/post": {
+       "wall_s": 0.11115393200111612,
+       "overlap_s": 0.0966380966253837,
+       "exposed_s": 0.014515835375732422,
+       "wall_over_overlap": 1.150208208590892
+      },
+      "gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "body_placement": {
+       "wall_s": 184.83146445096645,
+       "overlap_s": 66.18642072995999,
+       "exposed_s": 118.64504372100646,
+       "wall_over_overlap": 2.7925889089104423
+      },
+      "scene_assembly": {
+       "wall_s": 27.823196399964218,
+       "overlap_s": 9.173412551670935,
+       "exposed_s": 18.649783848293282,
+       "wall_over_overlap": 3.0330257407747596
+      },
+      "event_detection": {
+       "wall_s": 28.982476540011703,
+       "overlap_s": 8.753889981570865,
+       "exposed_s": 20.22858655844084,
+       "wall_over_overlap": 3.3108111480755515
+      },
+      "standard_export": {
+       "wall_s": 93.2447049479888,
+       "overlap_s": 27.347376243125836,
+       "exposed_s": 65.89732870486296,
+       "wall_over_overlap": 3.409639890825988
+      },
+      "standard_marker": {
+       "wall_s": 33.250356686992745,
+       "overlap_s": 12.27810989099089,
+       "exposed_s": 20.972246796001855,
+       "wall_over_overlap": 2.708100593837356
+      }
+     }
+    },
+    "6": {
+     "makespan_s": 2921.7653194901136,
+     "critical_path_s": 2159.3087877042976,
+     "exposure": {}
+    },
+    "8": {
+     "makespan_s": 2921.7653194901136,
+     "critical_path_s": 2159.3087877042976,
+     "exposure": {}
+    }
+   },
+   "async": {
+    "1": {
+     "makespan_s": 3958.302720462126,
+     "critical_path_s": 2149.4295316961734,
+     "exposure": {}
+    },
+    "2": {
+     "makespan_s": 3129.9394961074668,
+     "critical_path_s": 2149.4295316961734,
+     "exposure": {}
+    },
+    "4": {
+     "makespan_s": 2893.7980325036215,
+     "critical_path_s": 2149.4295316961734,
+     "exposure": {
+      "admit": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "progress": {
+       "wall_s": 91.11183569199056,
+       "overlap_s": 77.15527605641137,
+       "exposed_s": 13.956559635579197,
+       "wall_over_overlap": 1.1808892450255117
+      },
+      "dino/pre": {
+       "wall_s": 543.8268903199994,
+       "overlap_s": 533.167415999488,
+       "exposed_s": 10.659474320511436,
+       "wall_over_overlap": 1.019992733990559
+      },
+      "court_detection": {
+       "wall_s": 66.77740882102808,
+       "overlap_s": 62.82342931002674,
+       "exposed_s": 3.953979511001336,
+       "wall_over_overlap": 1.06293797639554
+      },
+      "court_calibration": {
+       "wall_s": 1.7706339829892386,
+       "overlap_s": 1.7706339829892386,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "dino/post": {
+       "wall_s": 5.098891671998473,
+       "overlap_s": 5.098891671998473,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "vitpose/pre": {
+       "wall_s": 200.31328962199927,
+       "overlap_s": 200.31328962199927,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "vitpose/post": {
+       "wall_s": 65.9920964950004,
+       "overlap_s": 65.9920964950004,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "clip_observation/pre": {
+       "wall_s": 85.09993733100055,
+       "overlap_s": 84.24837990004062,
+       "exposed_s": 0.8515574309599288,
+       "wall_over_overlap": 1.0101077009667163
+      },
+      "clip_observation/post": {
+       "wall_s": 4.23348156099928,
+       "overlap_s": 4.125154219248998,
+       "exposed_s": 0.10832734175028236,
+       "wall_over_overlap": 1.026260191981381
+      },
+      "person_tracking": {
+       "wall_s": 186.46040852693113,
+       "overlap_s": 177.94310819733846,
+       "exposed_s": 8.517300329592672,
+       "wall_over_overlap": 1.0478653004090892
+      },
+      "player_selection": {
+       "wall_s": 180.06757731899415,
+       "overlap_s": 158.71113444700313,
+       "exposed_s": 21.35644287199102,
+       "wall_over_overlap": 1.1345617177169278
+      },
+      "court_side": {
+       "wall_s": 5.677574970963178,
+       "overlap_s": 5.671258938963092,
+       "exposed_s": 0.006316032000086125,
+       "wall_over_overlap": 1.001113691345795
+      },
+      "pose_estimation": {
+       "wall_s": 14.062988389967359,
+       "overlap_s": 12.784327386680161,
+       "exposed_s": 1.2786610032871977,
+       "wall_over_overlap": 1.1000178550354882
+      },
+      "clip_association/pre": {
+       "wall_s": 56.55104734496655,
+       "overlap_s": 52.9665550649691,
+       "exposed_s": 3.5844922799974483,
+       "wall_over_overlap": 1.067674634976745
+      },
+      "clip_association/post": {
+       "wall_s": 72.51241631999949,
+       "overlap_s": 62.88303026461483,
+       "exposed_s": 9.629386055384657,
+       "wall_over_overlap": 1.1531317116058775
+      },
+      "camera_alignment": {
+       "wall_s": 2.6804122349931276,
+       "overlap_s": 2.4670245966958646,
+       "exposed_s": 0.21338763829726304,
+       "wall_over_overlap": 1.0864959508644776
+      },
+      "player_triangulation": {
+       "wall_s": 847.2790642980253,
+       "overlap_s": 665.2008072898702,
+       "exposed_s": 182.0782570081551,
+       "wall_over_overlap": 1.2737192363761098
+      },
+      "body_view_selection": {
+       "wall_s": 1.6429307719736244,
+       "overlap_s": 1.2731047069828492,
+       "exposed_s": 0.3698260649907752,
+       "wall_over_overlap": 1.2904914756518588
+      },
+      "hmr2/pre": {
+       "wall_s": 68.42959811999935,
+       "overlap_s": 60.53222020669955,
+       "exposed_s": 7.897377913299806,
+       "wall_over_overlap": 1.130465690607954
+      },
+      "hmr2/post": {
+       "wall_s": 0.11115393200111612,
+       "overlap_s": 0.08996335387450927,
+       "exposed_s": 0.02119057812660685,
+       "wall_over_overlap": 1.2355467778153957
+      },
+      "gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "body_placement": {
+       "wall_s": 184.83146445096645,
+       "overlap_s": 65.54728611051996,
+       "exposed_s": 119.28417834044649,
+       "wall_over_overlap": 2.819818720477919
+      },
+      "scene_assembly": {
+       "wall_s": 27.823196399964218,
+       "overlap_s": 9.407199238358317,
+       "exposed_s": 18.4159971616059,
+       "wall_over_overlap": 2.957649316760909
+      },
+      "event_detection": {
+       "wall_s": 28.982476540011703,
+       "overlap_s": 8.740055384570951,
+       "exposed_s": 20.242421155440752,
+       "wall_over_overlap": 3.316051817151551
+      },
+      "standard_export": {
+       "wall_s": 93.2447049479888,
+       "overlap_s": 27.682978336186352,
+       "exposed_s": 65.56172661180244,
+       "wall_over_overlap": 3.368304660561112
+      },
+      "standard_marker": {
+       "wall_s": 33.250356686992745,
+       "overlap_s": 12.27810989099089,
+       "exposed_s": 20.972246796001855,
+       "wall_over_overlap": 2.708100593837356
+      }
+     }
+    },
+    "6": {
+     "makespan_s": 2893.277036977496,
+     "critical_path_s": 2149.4295316961734,
+     "exposure": {}
+    },
+    "8": {
+     "makespan_s": 2893.277036977496,
+     "critical_path_s": 2149.4295316961734,
+     "exposure": {}
+    }
+   }
+  },
+  "async_4worker_sensitivities_s": {
+   "8_GBps": 2893.901577524371,
+   "24_GBps": 2893.765138056953,
+   "4_chunks": 2897.601306827227,
+   "16_chunks": 2885.3590152544566,
+   "longest_first": 2886.4635143583732,
+   "player_selection_measured_probe": 2869.4482582124942,
+   "player_triangulation_measured_probe": 2885.680245050973
+  },
+  "async_4worker_counterfactual_savings_s": {
+   "body_placement": {
+    "1.25": 7.501915204522447,
+    "1.5": 9.496999841860543,
+    "2.0": 6.304693915003554,
+    "inf": 11.69335893924881
+   },
+   "body_view_selection": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "camera_alignment": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "clip_association/post": {
+    "1.25": -0.1701617639473625,
+    "1.5": -0.1262122516600357,
+    "2.0": 7.353019095751279,
+    "inf": 8.007748953750252
+   },
+   "clip_association/pre": {
+    "1.25": 0.0,
+    "1.5": 0.17385087087177453,
+    "2.0": 0.17385087087177453,
+    "inf": 8.35784950962352
+   },
+   "clip_observation/post": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "clip_observation/pre": {
+    "1.25": 0.17385087087177453,
+    "1.5": 0.17385087087177453,
+    "2.0": 0.04952604437539776,
+    "inf": 0.04952604437539776
+   },
+   "court_calibration": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "court_detection": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": -0.5980238375086628
+   },
+   "court_side": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "dino/post": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "dino/pre": {
+    "1.25": 0.563746518550488,
+    "1.5": 0.9395775309171768,
+    "2.0": 1.3582263042594604,
+    "inf": 4.296261693759334
+   },
+   "event_detection": {
+    "1.25": 2.122102511673347,
+    "1.5": 2.3909085240752574,
+    "2.0": 2.8069992485102375,
+    "inf": 8.618376276943309
+   },
+   "gvhmr/post": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "gvhmr/pre": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "hmr2/post": {
+    "1.25": 0.0004134419996262295,
+    "1.5": 0.0006890699996802141,
+    "2.0": 0.0010336049999750685,
+    "inf": 0.002067209999950137
+   },
+   "hmr2/pre": {
+    "1.25": 0.3776004734008893,
+    "1.5": -0.6064937793189529,
+    "2.0": -1.0040058306190076,
+    "inf": 0.5209955261252617
+   },
+   "person_tracking": {
+    "1.25": 0.17385087087177453,
+    "1.5": 8.049607718999141,
+    "2.0": 8.528744479875058,
+    "inf": 8.42381917087505
+   },
+   "player_selection": {
+    "1.25": 8.35784950962352,
+    "1.5": 8.528744479875513,
+    "2.0": 16.237534531032907,
+    "inf": 24.244848982127223
+   },
+   "player_triangulation": {
+    "1.25": 8.291827065252619,
+    "1.5": 15.841604961852681,
+    "2.0": 28.459308898969084,
+    "inf": 37.593632535762026
+   },
+   "pose_estimation": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.2127537355008826
+   },
+   "progress": {
+    "1.25": 0.5902324647822752,
+    "1.5": 0.9265101317159861,
+    "2.0": 1.2525946603759621,
+    "inf": 10.369922667017363
+   },
+   "scene_assembly": {
+    "1.25": 2.1405625324714492,
+    "1.5": 2.374092357733389,
+    "2.0": 2.5549003356295543,
+    "inf": 8.741239140435937
+   },
+   "standard_export": {
+    "1.25": 5.6775227141529285,
+    "1.5": 5.420599302785831,
+    "2.0": 6.405749912968076,
+    "inf": 11.066760654932295
+   },
+   "standard_marker": {
+    "1.25": 2.2529152972715565,
+    "1.5": 2.6752616377866616,
+    "2.0": 3.1221074587388102,
+    "inf": 5.466027416118322
+   },
+   "vitpose/post": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": -0.5624811634929756
+   },
+   "vitpose/pre": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.17385087087177453
+   }
+  }
+ },
+ "standard_then_multiview": {
+  "kernel_gpu_floor_s": 2794.684191092364,
+  "cpu_service_s": 3408.9435869107615,
+  "single_clip_critical_path_s": {
+   "video_000/clip_007": 479.39357342717466,
+   "video_000/clip_022": 1095.2967205741006,
+   "video_000/clip_027": 292.9850955800661,
+   "video_000/clip_030": 584.9623688791644,
+   "video_000/clip_035": 2301.331298125468,
+   "video_000/clip_037": 360.49387653808526,
+   "video_000/clip_041": 875.9297834918315
+  },
+  "serial_s": {
+   "kernel": 6203.627778003123,
+   "transfer": 6232.779448663874,
+   "span": 6493.887083685214
+  },
+  "schedules": {
+   "kernel": {
+    "1": {
+     "makespan_s": 4734.267594071805,
+     "critical_path_s": 2780.724871552643,
+     "exposure": {}
+    },
+    "2": {
+     "makespan_s": 3637.886490117446,
+     "critical_path_s": 2780.724871552643,
+     "exposure": {}
+    },
+    "4": {
+     "makespan_s": 3677.383951764752,
+     "critical_path_s": 2780.724871552643,
+     "exposure": {
+      "admit": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "progress": {
+       "wall_s": 91.11183569199056,
+       "overlap_s": 55.66988010121577,
+       "exposed_s": 35.441955590774796,
+       "wall_over_overlap": 1.6366450857507915
+      },
+      "dino/pre": {
+       "wall_s": 543.8268903200002,
+       "overlap_s": 283.2741132238916,
+       "exposed_s": 260.55277709610857,
+       "wall_over_overlap": 1.9197902841555283
+      },
+      "court_detection": {
+       "wall_s": 66.77740882102808,
+       "overlap_s": 33.35122932851433,
+       "exposed_s": 33.42617949251375,
+       "wall_over_overlap": 2.0022472983907473
+      },
+      "court_calibration": {
+       "wall_s": 1.7706339829892386,
+       "overlap_s": 0.9900888669872074,
+       "exposed_s": 0.7805451160020311,
+       "wall_over_overlap": 1.7883586433783385
+      },
+      "dino/post": {
+       "wall_s": 5.0988916720002635,
+       "overlap_s": 5.0988916720002635,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "vitpose/pre": {
+       "wall_s": 200.31328962200018,
+       "overlap_s": 189.81901263279997,
+       "exposed_s": 10.494276989200216,
+       "wall_over_overlap": 1.0552857000131022
+      },
+      "vitpose/post": {
+       "wall_s": 65.99209649500006,
+       "overlap_s": 51.42404640413076,
+       "exposed_s": 14.568050090869292,
+       "wall_over_overlap": 1.2832925666016644
+      },
+      "clip_observation/pre": {
+       "wall_s": 85.09993733099986,
+       "overlap_s": 36.85130183599972,
+       "exposed_s": 48.248635495000144,
+       "wall_over_overlap": 2.309278996701996
+      },
+      "clip_observation/post": {
+       "wall_s": 4.233481561000076,
+       "overlap_s": 3.002587391785596,
+       "exposed_s": 1.23089416921448,
+       "wall_over_overlap": 1.4099444940659944
+      },
+      "person_tracking": {
+       "wall_s": 186.46040852693113,
+       "overlap_s": 125.24142422613681,
+       "exposed_s": 61.21898430079432,
+       "wall_over_overlap": 1.4888077940590716
+      },
+      "player_selection": {
+       "wall_s": 180.06757731899415,
+       "overlap_s": 111.93094671835252,
+       "exposed_s": 68.13663060064164,
+       "wall_over_overlap": 1.6087380889584646
+      },
+      "court_side": {
+       "wall_s": 5.677574970963178,
+       "overlap_s": 4.75775628095289,
+       "exposed_s": 0.9198186900102883,
+       "wall_over_overlap": 1.1933303506303323
+      },
+      "pose_estimation": {
+       "wall_s": 14.062988389967359,
+       "overlap_s": 11.468114915005572,
+       "exposed_s": 2.594873474961787,
+       "wall_over_overlap": 1.2262685274950025
+      },
+      "clip_association/pre": {
+       "wall_s": 56.551047344966946,
+       "overlap_s": 48.81758982155225,
+       "exposed_s": 7.7334575234147,
+       "wall_over_overlap": 1.1584153898560656
+      },
+      "clip_association/post": {
+       "wall_s": 72.51241631999915,
+       "overlap_s": 31.721701858509277,
+       "exposed_s": 40.79071446148987,
+       "wall_over_overlap": 2.285893002948953
+      },
+      "camera_alignment": {
+       "wall_s": 2.6804122349931276,
+       "overlap_s": 0.8014529690972267,
+       "exposed_s": 1.878959265895901,
+       "wall_over_overlap": 3.3444410818171897
+      },
+      "player_triangulation": {
+       "wall_s": 847.2790642980254,
+       "overlap_s": 332.20032960137326,
+       "exposed_s": 515.0787346966522,
+       "wall_over_overlap": 2.5505063926779528
+      },
+      "body_view_selection": {
+       "wall_s": 1.6429307719736244,
+       "overlap_s": 1.0643317079957342,
+       "exposed_s": 0.5785990639778902,
+       "wall_over_overlap": 1.5436266340946119
+      },
+      "hmr2/pre": {
+       "wall_s": 68.42959811999992,
+       "overlap_s": 21.696037899662883,
+       "exposed_s": 46.73356022033704,
+       "wall_over_overlap": 3.1540135777999905
+      },
+      "hmr2/post": {
+       "wall_s": 0.11115393199975188,
+       "overlap_s": 0.06682195562757443,
+       "exposed_s": 0.04433197637217745,
+       "wall_over_overlap": 1.6634342852708075
+      },
+      "gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "body_placement": {
+       "wall_s": 184.83146445096645,
+       "overlap_s": 67.34915650999415,
+       "exposed_s": 117.4823079409723,
+       "wall_over_overlap": 2.7443768271030797
+      },
+      "scene_assembly": {
+       "wall_s": 27.823196399964218,
+       "overlap_s": 12.755529887981538,
+       "exposed_s": 15.06766651198268,
+       "wall_over_overlap": 2.1812654310958632
+      },
+      "event_detection": {
+       "wall_s": 28.982476540011703,
+       "overlap_s": 9.080589816734573,
+       "exposed_s": 19.90188672327713,
+       "wall_over_overlap": 3.191695377165924
+      },
+      "standard_export": {
+       "wall_s": 93.2447049479888,
+       "overlap_s": 27.48399363944236,
+       "exposed_s": 65.76071130854643,
+       "wall_over_overlap": 3.392691257728027
+      },
+      "standard_marker": {
+       "wall_s": 33.250356686992745,
+       "overlap_s": 11.076608823955667,
+       "exposed_s": 22.17374786303708,
+       "wall_over_overlap": 3.001853474782042
+      },
+      "multiview_pose": {
+       "wall_s": 160.20148829800746,
+       "overlap_s": 56.603412097006185,
+       "exposed_s": 103.59807620100128,
+       "wall_over_overlap": 2.830244368015417
+      },
+      "multiview_tracking": {
+       "wall_s": 14.024406761993305,
+       "overlap_s": 5.825939706999634,
+       "exposed_s": 8.198467054993671,
+       "wall_over_overlap": 2.4072351358431567
+      },
+      "multiview_prepare": {
+       "wall_s": 7.423536573995079,
+       "overlap_s": 3.877621683997859,
+       "exposed_s": 3.5459148899972206,
+       "wall_over_overlap": 1.9144561225842316
+      },
+      "multiview_hmr2/pre": {
+       "wall_s": 57.75074777900022,
+       "overlap_s": 29.770179214497375,
+       "exposed_s": 27.980568564502846,
+       "wall_over_overlap": 1.9398857952080104
+      },
+      "multiview_hmr2/post": {
+       "wall_s": 0.09658704399976159,
+       "overlap_s": 0.03771509524881367,
+       "exposed_s": 0.05887194875094792,
+       "wall_over_overlap": 2.560965135115223
+      },
+      "multiview_gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "multiview_gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "multiview_placement": {
+       "wall_s": 189.47999374601932,
+       "overlap_s": 15.328998627396459,
+       "exposed_s": 174.15099511862286,
+       "wall_over_overlap": 12.360885296667378
+      },
+      "multiview_assembly": {
+       "wall_s": 17.24101175701071,
+       "overlap_s": 2.6413490480190376,
+       "exposed_s": 14.599662708991673,
+       "wall_over_overlap": 6.527350775521754
+      },
+      "multiview_export": {
+       "wall_s": 94.89397819899023,
+       "overlap_s": 22.134148972246976,
+       "exposed_s": 72.75982922674325,
+       "wall_over_overlap": 4.287220544054961
+      }
+     }
+    },
+    "6": {
+     "makespan_s": 3643.1678072085156,
+     "critical_path_s": 2780.724871552643,
+     "exposure": {}
+    },
+    "8": {
+     "makespan_s": 3643.1678072085156,
+     "critical_path_s": 2780.724871552643,
+     "exposure": {}
+    }
+   },
+   "span": {
+    "1": {
+     "makespan_s": 5061.139212515446,
+     "critical_path_s": 2908.8261197279817,
+     "exposure": {}
+    },
+    "2": {
+     "makespan_s": 3845.173615602349,
+     "critical_path_s": 2908.8261197279817,
+     "exposure": {}
+    },
+    "4": {
+     "makespan_s": 3890.658672291501,
+     "critical_path_s": 2908.8261197279817,
+     "exposure": {
+      "admit": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "progress": {
+       "wall_s": 91.11183569199056,
+       "overlap_s": 64.81227667460394,
+       "exposed_s": 26.299559017386628,
+       "wall_over_overlap": 1.4057805151549607
+      },
+      "dino/pre": {
+       "wall_s": 543.8268903200002,
+       "overlap_s": 341.2888703118688,
+       "exposed_s": 202.5380200081314,
+       "wall_over_overlap": 1.5934504099798297
+      },
+      "court_detection": {
+       "wall_s": 66.77740882102808,
+       "overlap_s": 34.6797032705144,
+       "exposed_s": 32.09770555051367,
+       "wall_over_overlap": 1.925547294915986
+      },
+      "court_calibration": {
+       "wall_s": 1.7706339829892386,
+       "overlap_s": 0.9900888669872074,
+       "exposed_s": 0.7805451160020311,
+       "wall_over_overlap": 1.7883586433783385
+      },
+      "dino/post": {
+       "wall_s": 5.0988916720002635,
+       "overlap_s": 5.0988916720002635,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "vitpose/pre": {
+       "wall_s": 200.31328962200018,
+       "overlap_s": 194.98896627575664,
+       "exposed_s": 5.3243233462435455,
+       "wall_over_overlap": 1.0273057673361567
+      },
+      "vitpose/post": {
+       "wall_s": 65.99209649500006,
+       "overlap_s": 62.3198707057403,
+       "exposed_s": 3.6722257892597554,
+       "wall_over_overlap": 1.0589254397943015
+      },
+      "clip_observation/pre": {
+       "wall_s": 85.09993733099986,
+       "overlap_s": 38.08680316589857,
+       "exposed_s": 47.01313416510129,
+       "wall_over_overlap": 2.2343680817820646
+      },
+      "clip_observation/post": {
+       "wall_s": 4.23348156100019,
+       "overlap_s": 3.933910994000371,
+       "exposed_s": 0.29957056699981877,
+       "wall_over_overlap": 1.0761508248297167
+      },
+      "person_tracking": {
+       "wall_s": 186.46040852693113,
+       "overlap_s": 130.425453580237,
+       "exposed_s": 56.03495494669414,
+       "wall_over_overlap": 1.4296320496383919
+      },
+      "player_selection": {
+       "wall_s": 180.06757731899415,
+       "overlap_s": 123.84336105591638,
+       "exposed_s": 56.22421626307778,
+       "wall_over_overlap": 1.4539945927153257
+      },
+      "court_side": {
+       "wall_s": 5.677574970963178,
+       "overlap_s": 5.133276288957859,
+       "exposed_s": 0.5442986820053193,
+       "wall_over_overlap": 1.1060333890806062
+      },
+      "pose_estimation": {
+       "wall_s": 14.062988389967359,
+       "overlap_s": 12.803191617975244,
+       "exposed_s": 1.2597967719921144,
+       "wall_over_overlap": 1.0983970879747986
+      },
+      "clip_association/pre": {
+       "wall_s": 56.551047344966946,
+       "overlap_s": 50.91955140696564,
+       "exposed_s": 5.631495938001308,
+       "wall_over_overlap": 1.1105959456121788
+      },
+      "clip_association/post": {
+       "wall_s": 72.51241631999915,
+       "overlap_s": 37.25298275774344,
+       "exposed_s": 35.25943356225571,
+       "wall_over_overlap": 1.9464861858592155
+      },
+      "camera_alignment": {
+       "wall_s": 2.6804122349931276,
+       "overlap_s": 1.2437335279973922,
+       "exposed_s": 1.4366787069957354,
+       "wall_over_overlap": 2.1551338567747833
+      },
+      "player_triangulation": {
+       "wall_s": 847.2790642980253,
+       "overlap_s": 426.85385478835633,
+       "exposed_s": 420.425209509669,
+       "wall_over_overlap": 1.984939470016325
+      },
+      "body_view_selection": {
+       "wall_s": 1.6429307719736244,
+       "overlap_s": 1.0643317079957342,
+       "exposed_s": 0.5785990639778902,
+       "wall_over_overlap": 1.5436266340946119
+      },
+      "hmr2/pre": {
+       "wall_s": 68.42959811999992,
+       "overlap_s": 26.987108076708523,
+       "exposed_s": 41.4424900432914,
+       "wall_over_overlap": 2.5356402740706674
+      },
+      "hmr2/post": {
+       "wall_s": 0.11115393199975188,
+       "overlap_s": 0.06551392400001532,
+       "exposed_s": 0.045640007999736554,
+       "wall_over_overlap": 1.6966459221664982
+      },
+      "gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "body_placement": {
+       "wall_s": 184.83146445096645,
+       "overlap_s": 78.43632632796653,
+       "exposed_s": 106.39513812299992,
+       "wall_over_overlap": 2.3564523366141468
+      },
+      "scene_assembly": {
+       "wall_s": 27.823196399964218,
+       "overlap_s": 12.755529887981538,
+       "exposed_s": 15.06766651198268,
+       "wall_over_overlap": 2.1812654310958632
+      },
+      "event_detection": {
+       "wall_s": 28.982476540011703,
+       "overlap_s": 13.299332390997733,
+       "exposed_s": 15.68314414901397,
+       "wall_over_overlap": 2.1792429640776425
+      },
+      "standard_export": {
+       "wall_s": 93.2447049479888,
+       "overlap_s": 35.67749633963467,
+       "exposed_s": 57.56720860835412,
+       "wall_over_overlap": 2.6135439566817875
+      },
+      "standard_marker": {
+       "wall_s": 33.250356686992745,
+       "overlap_s": 19.539225633247042,
+       "exposed_s": 13.711131053745703,
+       "wall_over_overlap": 1.7017233595181724
+      },
+      "multiview_pose": {
+       "wall_s": 160.20148829800746,
+       "overlap_s": 63.5771818899957,
+       "exposed_s": 96.62430640801176,
+       "wall_over_overlap": 2.5197953658152983
+      },
+      "multiview_tracking": {
+       "wall_s": 14.024406761993305,
+       "overlap_s": 5.825939706999634,
+       "exposed_s": 8.198467054993671,
+       "wall_over_overlap": 2.4072351358431567
+      },
+      "multiview_prepare": {
+       "wall_s": 7.423536573995079,
+       "overlap_s": 3.877621683997859,
+       "exposed_s": 3.5459148899972206,
+       "wall_over_overlap": 1.9144561225842316
+      },
+      "multiview_hmr2/pre": {
+       "wall_s": 57.75074777900022,
+       "overlap_s": 24.942395544999954,
+       "exposed_s": 32.80835223400027,
+       "wall_over_overlap": 2.3153649245441925
+      },
+      "multiview_hmr2/post": {
+       "wall_s": 0.09658704399976159,
+       "overlap_s": 0.0439531800000168,
+       "exposed_s": 0.05263386399974479,
+       "wall_over_overlap": 2.197498429003878
+      },
+      "multiview_gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "multiview_gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "multiview_placement": {
+       "wall_s": 189.47999374601932,
+       "overlap_s": 32.71753713455337,
+       "exposed_s": 156.76245661146595,
+       "wall_over_overlap": 5.791389277462065
+      },
+      "multiview_assembly": {
+       "wall_s": 17.24101175701071,
+       "overlap_s": 5.000567182328268,
+       "exposed_s": 12.240444574682442,
+       "wall_over_overlap": 3.447811243880395
+      },
+      "multiview_export": {
+       "wall_s": 94.89397819899023,
+       "overlap_s": 33.0423588259373,
+       "exposed_s": 61.85161937305293,
+       "wall_over_overlap": 2.871888738297376
+      }
+     }
+    },
+    "6": {
+     "makespan_s": 3890.658672291501,
+     "critical_path_s": 2908.8261197279817,
+     "exposure": {}
+    },
+    "8": {
+     "makespan_s": 3890.658672291501,
+     "critical_path_s": 2908.8261197279817,
+     "exposure": {}
+    }
+   },
+   "transfer": {
+    "1": {
+     "makespan_s": 4754.823030842806,
+     "critical_path_s": 2794.157393120142,
+     "exposure": {}
+    },
+    "2": {
+     "makespan_s": 3660.725177219474,
+     "critical_path_s": 2794.157393120142,
+     "exposure": {}
+    },
+    "4": {
+     "makespan_s": 3702.863511389501,
+     "critical_path_s": 2794.157393120142,
+     "exposure": {
+      "admit": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "progress": {
+       "wall_s": 91.11183569199056,
+       "overlap_s": 56.51550839021547,
+       "exposed_s": 34.59632730177509,
+       "wall_over_overlap": 1.6121563494200957
+      },
+      "dino/pre": {
+       "wall_s": 543.8268903200002,
+       "overlap_s": 284.389996941891,
+       "exposed_s": 259.4368933781092,
+       "wall_over_overlap": 1.9122574498677587
+      },
+      "court_detection": {
+       "wall_s": 66.77740882102808,
+       "overlap_s": 33.477713808514146,
+       "exposed_s": 33.29969501251393,
+       "wall_over_overlap": 1.9946824685515132
+      },
+      "court_calibration": {
+       "wall_s": 1.7706339829892386,
+       "overlap_s": 0.9900888669872074,
+       "exposed_s": 0.7805451160020311,
+       "wall_over_overlap": 1.7883586433783385
+      },
+      "dino/post": {
+       "wall_s": 5.0988916720002635,
+       "overlap_s": 5.0988916720002635,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "vitpose/pre": {
+       "wall_s": 200.3132896220003,
+       "overlap_s": 190.70680467880004,
+       "exposed_s": 9.606484943200257,
+       "wall_over_overlap": 1.050373058053068
+      },
+      "vitpose/post": {
+       "wall_s": 65.99209649500006,
+       "overlap_s": 52.18891748213048,
+       "exposed_s": 13.803179012869577,
+       "wall_over_overlap": 1.2644848691792812
+      },
+      "clip_observation/pre": {
+       "wall_s": 85.09993733099986,
+       "overlap_s": 36.85130183599972,
+       "exposed_s": 48.248635495000144,
+       "wall_over_overlap": 2.309278996701996
+      },
+      "clip_observation/post": {
+       "wall_s": 4.23348156100019,
+       "overlap_s": 3.002837593785671,
+       "exposed_s": 1.2306439672145189,
+       "wall_over_overlap": 1.4098270148746368
+      },
+      "person_tracking": {
+       "wall_s": 186.46040852693113,
+       "overlap_s": 126.41313482713622,
+       "exposed_s": 60.047273699794914,
+       "wall_over_overlap": 1.4750081847262677
+      },
+      "player_selection": {
+       "wall_s": 180.06757731899415,
+       "overlap_s": 112.66755134635241,
+       "exposed_s": 67.40002597264174,
+       "wall_over_overlap": 1.5982203852593428
+      },
+      "court_side": {
+       "wall_s": 5.677574970963178,
+       "overlap_s": 4.75775628095289,
+       "exposed_s": 0.9198186900102883,
+       "wall_over_overlap": 1.1933303506303323
+      },
+      "pose_estimation": {
+       "wall_s": 14.062988389967359,
+       "overlap_s": 11.468114915005572,
+       "exposed_s": 2.594873474961787,
+       "wall_over_overlap": 1.2262685274950025
+      },
+      "clip_association/pre": {
+       "wall_s": 56.551047344966946,
+       "overlap_s": 49.04302310155208,
+       "exposed_s": 7.508024243414866,
+       "wall_over_overlap": 1.1530905675995584
+      },
+      "clip_association/post": {
+       "wall_s": 72.51241631999903,
+       "overlap_s": 32.08534860250859,
+       "exposed_s": 40.427067717490445,
+       "wall_over_overlap": 2.259985304143763
+      },
+      "camera_alignment": {
+       "wall_s": 2.6804122349931276,
+       "overlap_s": 0.8476967460974265,
+       "exposed_s": 1.8327154888957011,
+       "wall_over_overlap": 3.1619942477460747
+      },
+      "player_triangulation": {
+       "wall_s": 847.2790642980253,
+       "overlap_s": 334.86006083637335,
+       "exposed_s": 512.419003461652,
+       "wall_over_overlap": 2.5302481943704875
+      },
+      "body_view_selection": {
+       "wall_s": 1.6429307719736244,
+       "overlap_s": 1.0643317079957342,
+       "exposed_s": 0.5785990639778902,
+       "wall_over_overlap": 1.5436266340946119
+      },
+      "hmr2/pre": {
+       "wall_s": 68.42959811999981,
+       "overlap_s": 22.76996598866299,
+       "exposed_s": 45.65963213133682,
+       "wall_over_overlap": 3.0052569316120383
+      },
+      "hmr2/post": {
+       "wall_s": 0.11115393199975188,
+       "overlap_s": 0.06696957562758143,
+       "exposed_s": 0.04418435637217044,
+       "wall_over_overlap": 1.6597676027974277
+      },
+      "gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "body_placement": {
+       "wall_s": 184.83146445096645,
+       "overlap_s": 67.41897590199392,
+       "exposed_s": 117.41248854897253,
+       "wall_over_overlap": 2.7415347382264237
+      },
+      "scene_assembly": {
+       "wall_s": 27.823196399964218,
+       "overlap_s": 12.755529887981538,
+       "exposed_s": 15.06766651198268,
+       "wall_over_overlap": 2.1812654310958632
+      },
+      "event_detection": {
+       "wall_s": 28.982476540011703,
+       "overlap_s": 9.507710199734447,
+       "exposed_s": 19.474766340277256,
+       "wall_over_overlap": 3.048312993471466
+      },
+      "standard_export": {
+       "wall_s": 93.2447049479888,
+       "overlap_s": 28.056888486442176,
+       "exposed_s": 65.18781646154662,
+       "wall_over_overlap": 3.323415744873031
+      },
+      "standard_marker": {
+       "wall_s": 33.250356686992745,
+       "overlap_s": 11.735649079955692,
+       "exposed_s": 21.514707607037053,
+       "wall_over_overlap": 2.833278028377982
+      },
+      "multiview_pose": {
+       "wall_s": 160.20148829800746,
+       "overlap_s": 56.59703872100613,
+       "exposed_s": 103.60444957700133,
+       "wall_over_overlap": 2.8305630810070683
+      },
+      "multiview_tracking": {
+       "wall_s": 14.024406761993305,
+       "overlap_s": 5.825939706999634,
+       "exposed_s": 8.198467054993671,
+       "wall_over_overlap": 2.4072351358431567
+      },
+      "multiview_prepare": {
+       "wall_s": 7.423536573995079,
+       "overlap_s": 3.877621683997859,
+       "exposed_s": 3.5459148899972206,
+       "wall_over_overlap": 1.9144561225842316
+      },
+      "multiview_hmr2/pre": {
+       "wall_s": 57.75074777900022,
+       "overlap_s": 29.76261083049735,
+       "exposed_s": 27.98813694850287,
+       "wall_over_overlap": 1.9403790920057256
+      },
+      "multiview_hmr2/post": {
+       "wall_s": 0.09658704399976159,
+       "overlap_s": 0.039033651248928436,
+       "exposed_s": 0.057553392750833154,
+       "wall_over_overlap": 2.4744557813410584
+      },
+      "multiview_gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "multiview_gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "multiview_placement": {
+       "wall_s": 189.47999374601932,
+       "overlap_s": 16.430901568396166,
+       "exposed_s": 173.04909217762315,
+       "wall_over_overlap": 11.531929210170214
+      },
+      "multiview_assembly": {
+       "wall_s": 17.24101175701071,
+       "overlap_s": 2.6413490480190376,
+       "exposed_s": 14.599662708991673,
+       "wall_over_overlap": 6.527350775521754
+      },
+      "multiview_export": {
+       "wall_s": 94.89397819899023,
+       "overlap_s": 23.127111857246746,
+       "exposed_s": 71.76686634174348,
+       "wall_over_overlap": 4.10314866744832
+      }
+     }
+    },
+    "6": {
+     "makespan_s": 3668.6709401132644,
+     "critical_path_s": 2794.157393120142,
+     "exposure": {}
+    },
+    "8": {
+     "makespan_s": 3668.6709401132644,
+     "critical_path_s": 2794.157393120142,
+     "exposure": {}
+    }
+   },
+   "prefetch": {
+    "1": {
+     "makespan_s": 4484.237490417916,
+     "critical_path_s": 2409.345658061352,
+     "exposure": {}
+    },
+    "2": {
+     "makespan_s": 3300.4733703767342,
+     "critical_path_s": 2409.345658061352,
+     "exposure": {}
+    },
+    "4": {
+     "makespan_s": 2977.8132591669996,
+     "critical_path_s": 2409.345658061352,
+     "exposure": {
+      "admit": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "progress": {
+       "wall_s": 91.11183569199079,
+       "overlap_s": 80.15649686951679,
+       "exposed_s": 10.955338822474005,
+       "wall_over_overlap": 1.1366743713901035
+      },
+      "dino/pre": {
+       "wall_s": 543.8268903199995,
+       "overlap_s": 533.4317249057381,
+       "exposed_s": 10.395165414261442,
+       "wall_over_overlap": 1.0194873400454356
+      },
+      "court_detection": {
+       "wall_s": 66.77740882102808,
+       "overlap_s": 62.91153227877674,
+       "exposed_s": 3.8658765422513355,
+       "wall_over_overlap": 1.0614494100242333
+      },
+      "court_calibration": {
+       "wall_s": 1.7706339829892386,
+       "overlap_s": 1.7706339829892386,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "dino/post": {
+       "wall_s": 5.098891671997563,
+       "overlap_s": 5.098891671997563,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "vitpose/pre": {
+       "wall_s": 200.31328962199905,
+       "overlap_s": 200.31328962199905,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "vitpose/post": {
+       "wall_s": 65.99209649500085,
+       "overlap_s": 65.99209649500085,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "clip_observation/pre": {
+       "wall_s": 85.09993733100032,
+       "overlap_s": 85.09993733100032,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "clip_observation/post": {
+       "wall_s": 4.23348156099928,
+       "overlap_s": 4.23348156099928,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "person_tracking": {
+       "wall_s": 186.46040852693113,
+       "overlap_s": 184.15921094065516,
+       "exposed_s": 2.3011975862759755,
+       "wall_over_overlap": 1.0124956963842418
+      },
+      "player_selection": {
+       "wall_s": 180.06757731899415,
+       "overlap_s": 165.47740895273182,
+       "exposed_s": 14.590168366262333,
+       "wall_over_overlap": 1.0881701524008631
+      },
+      "court_side": {
+       "wall_s": 5.677574970963178,
+       "overlap_s": 5.302054962958209,
+       "exposed_s": 0.375520008004969,
+       "wall_over_overlap": 1.0708253706588233
+      },
+      "pose_estimation": {
+       "wall_s": 14.062988389967359,
+       "overlap_s": 12.727911686997686,
+       "exposed_s": 1.3350767029696726,
+       "wall_over_overlap": 1.1048936177278423
+      },
+      "clip_association/pre": {
+       "wall_s": 56.55104734496655,
+       "overlap_s": 52.9665550649691,
+       "exposed_s": 3.5844922799974483,
+       "wall_over_overlap": 1.067674634976745
+      },
+      "clip_association/post": {
+       "wall_s": 72.51241631999949,
+       "overlap_s": 64.85698267850978,
+       "exposed_s": 7.655433641489708,
+       "wall_over_overlap": 1.1180356119777728
+      },
+      "camera_alignment": {
+       "wall_s": 2.6804122349931276,
+       "overlap_s": 2.050989561008464,
+       "exposed_s": 0.6294226739846636,
+       "wall_over_overlap": 1.3068873123250704
+      },
+      "player_triangulation": {
+       "wall_s": 847.2790642980253,
+       "overlap_s": 738.7262555331217,
+       "exposed_s": 108.5528087649036,
+       "wall_over_overlap": 1.1469459193467593
+      },
+      "body_view_selection": {
+       "wall_s": 1.6429307719736244,
+       "overlap_s": 1.4688410159797058,
+       "exposed_s": 0.17408975599391852,
+       "wall_over_overlap": 1.1185218509695565
+      },
+      "hmr2/pre": {
+       "wall_s": 68.42959811999935,
+       "overlap_s": 67.12459731224726,
+       "exposed_s": 1.3050008077520943,
+       "wall_over_overlap": 1.0194414694464615
+      },
+      "hmr2/post": {
+       "wall_s": 0.11115393200111612,
+       "overlap_s": 0.10746256387596986,
+       "exposed_s": 0.003691368125146255,
+       "wall_over_overlap": 1.034350270382593
+      },
+      "gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "body_placement": {
+       "wall_s": 184.83146445096645,
+       "overlap_s": 142.24400887260845,
+       "exposed_s": 42.587455578358,
+       "wall_over_overlap": 1.2993971831636064
+      },
+      "scene_assembly": {
+       "wall_s": 27.823196399964218,
+       "overlap_s": 20.152017822675134,
+       "exposed_s": 7.6711785772890835,
+       "wall_over_overlap": 1.380665531600386
+      },
+      "event_detection": {
+       "wall_s": 28.982476540011703,
+       "overlap_s": 19.644572889514166,
+       "exposed_s": 9.337903650497537,
+       "wall_over_overlap": 1.4753426660389193
+      },
+      "standard_export": {
+       "wall_s": 93.2447049479888,
+       "overlap_s": 63.77856529499695,
+       "exposed_s": 29.466139652991842,
+       "wall_over_overlap": 1.462006937859157
+      },
+      "standard_marker": {
+       "wall_s": 33.250356686992745,
+       "overlap_s": 24.269395254988922,
+       "exposed_s": 8.980961432003824,
+       "wall_over_overlap": 1.370052955075494
+      },
+      "multiview_pose": {
+       "wall_s": 160.20148829800746,
+       "overlap_s": 115.46440722300349,
+       "exposed_s": 44.73708107500397,
+       "wall_over_overlap": 1.387453433927916
+      },
+      "multiview_tracking": {
+       "wall_s": 14.024406761993305,
+       "overlap_s": 9.806646823992196,
+       "exposed_s": 4.217759938001109,
+       "wall_over_overlap": 1.4300919584135792
+      },
+      "multiview_prepare": {
+       "wall_s": 7.423536573995079,
+       "overlap_s": 4.948961695695743,
+       "exposed_s": 2.474574878299336,
+       "wall_over_overlap": 1.500019000036219
+      },
+      "multiview_hmr2/pre": {
+       "wall_s": 57.75074777900227,
+       "overlap_s": 48.095362608204596,
+       "exposed_s": 9.655385170797672,
+       "wall_over_overlap": 1.2007550135228746
+      },
+      "multiview_hmr2/post": {
+       "wall_s": 0.09658704400408169,
+       "overlap_s": 0.07876999900236115,
+       "exposed_s": 0.017817045001720544,
+       "wall_over_overlap": 1.226190748094163
+      },
+      "multiview_gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "multiview_gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "multiview_placement": {
+       "wall_s": 189.47999374601932,
+       "overlap_s": 69.2069144490406,
+       "exposed_s": 120.27307929697872,
+       "wall_over_overlap": 2.7378766306008324
+      },
+      "multiview_assembly": {
+       "wall_s": 17.24101175701071,
+       "overlap_s": 10.08865113961292,
+       "exposed_s": 7.15236061739779,
+       "wall_over_overlap": 1.7089511291865536
+      },
+      "multiview_export": {
+       "wall_s": 94.89397819899023,
+       "overlap_s": 32.194039904169585,
+       "exposed_s": 62.69993829482064,
+       "wall_over_overlap": 2.947563539135084
+      }
+     }
+    },
+    "6": {
+     "makespan_s": 2977.8132591669996,
+     "critical_path_s": 2409.345658061352,
+     "exposure": {}
+    },
+    "8": {
+     "makespan_s": 2977.8132591669996,
+     "critical_path_s": 2409.345658061352,
+     "exposure": {}
+    }
+   },
+   "async": {
+    "1": {
+     "makespan_s": 4463.514985951982,
+     "critical_path_s": 2399.466402053225,
+     "exposure": {}
+    },
+    "2": {
+     "makespan_s": 3280.874960130943,
+     "critical_path_s": 2399.466402053225,
+     "exposure": {}
+    },
+    "4": {
+     "makespan_s": 2949.5630759715073,
+     "critical_path_s": 2399.466402053225,
+     "exposure": {
+      "admit": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "progress": {
+       "wall_s": 91.11183569199056,
+       "overlap_s": 80.13786899064144,
+       "exposed_s": 10.973966701349127,
+       "wall_over_overlap": 1.1369385889538774
+      },
+      "dino/pre": {
+       "wall_s": 543.8268903199995,
+       "overlap_s": 533.1674159994881,
+       "exposed_s": 10.659474320511436,
+       "wall_over_overlap": 1.019992733990559
+      },
+      "court_detection": {
+       "wall_s": 66.77740882102808,
+       "overlap_s": 62.82342931002674,
+       "exposed_s": 3.953979511001336,
+       "wall_over_overlap": 1.06293797639554
+      },
+      "court_calibration": {
+       "wall_s": 1.7706339829892386,
+       "overlap_s": 1.7706339829892386,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "dino/post": {
+       "wall_s": 5.098891671997563,
+       "overlap_s": 5.098891671997563,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "vitpose/pre": {
+       "wall_s": 200.31328962199905,
+       "overlap_s": 200.31328962199905,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "vitpose/post": {
+       "wall_s": 65.99209649500085,
+       "overlap_s": 65.99209649500085,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "clip_observation/pre": {
+       "wall_s": 85.09993733100032,
+       "overlap_s": 85.09993733100032,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "clip_observation/post": {
+       "wall_s": 4.23348156099928,
+       "overlap_s": 4.23348156099928,
+       "exposed_s": 0.0,
+       "wall_over_overlap": 1.0
+      },
+      "person_tracking": {
+       "wall_s": 186.46040852693113,
+       "overlap_s": 184.04192253665542,
+       "exposed_s": 2.4184859902757125,
+       "wall_over_overlap": 1.0131409515665868
+      },
+      "player_selection": {
+       "wall_s": 180.06757731899415,
+       "overlap_s": 165.3402769812319,
+       "exposed_s": 14.727300337762244,
+       "wall_over_overlap": 1.089072672470689
+      },
+      "court_side": {
+       "wall_s": 5.677574970963178,
+       "overlap_s": 5.302054962958209,
+       "exposed_s": 0.375520008004969,
+       "wall_over_overlap": 1.0708253706588233
+      },
+      "pose_estimation": {
+       "wall_s": 14.062988389967359,
+       "overlap_s": 12.727911686997686,
+       "exposed_s": 1.3350767029696726,
+       "wall_over_overlap": 1.1048936177278423
+      },
+      "clip_association/pre": {
+       "wall_s": 56.55104734496655,
+       "overlap_s": 52.9665550649691,
+       "exposed_s": 3.5844922799974483,
+       "wall_over_overlap": 1.067674634976745
+      },
+      "clip_association/post": {
+       "wall_s": 72.51241631999949,
+       "overlap_s": 64.85657924950976,
+       "exposed_s": 7.655837070489724,
+       "wall_over_overlap": 1.1180425665226184
+      },
+      "camera_alignment": {
+       "wall_s": 2.6804122349931276,
+       "overlap_s": 2.050989561008464,
+       "exposed_s": 0.6294226739846636,
+       "wall_over_overlap": 1.3068873123250704
+      },
+      "player_triangulation": {
+       "wall_s": 847.2790642980253,
+       "overlap_s": 737.9932197726239,
+       "exposed_s": 109.28584452540144,
+       "wall_over_overlap": 1.1480851606727125
+      },
+      "body_view_selection": {
+       "wall_s": 1.6429307719736244,
+       "overlap_s": 1.4688410159797058,
+       "exposed_s": 0.17408975599391852,
+       "wall_over_overlap": 1.1185218509695565
+      },
+      "hmr2/pre": {
+       "wall_s": 68.42959811999935,
+       "overlap_s": 67.07828319037435,
+       "exposed_s": 1.3513149296250049,
+       "wall_over_overlap": 1.0201453416121258
+      },
+      "hmr2/post": {
+       "wall_s": 0.11115393200111612,
+       "overlap_s": 0.10229508699944745,
+       "exposed_s": 0.00885884500166867,
+       "wall_over_overlap": 1.0866008843779225
+      },
+      "gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "body_placement": {
+       "wall_s": 184.83146445096645,
+       "overlap_s": 141.9354315491114,
+       "exposed_s": 42.89603290185505,
+       "wall_over_overlap": 1.3022221613988787
+      },
+      "scene_assembly": {
+       "wall_s": 27.823196399964218,
+       "overlap_s": 20.145668894675055,
+       "exposed_s": 7.677527505289163,
+       "wall_over_overlap": 1.3811006497440501
+      },
+      "event_detection": {
+       "wall_s": 28.982476540011703,
+       "overlap_s": 19.637878004514278,
+       "exposed_s": 9.344598535497425,
+       "wall_over_overlap": 1.4758456353252285
+      },
+      "standard_export": {
+       "wall_s": 93.2447049479888,
+       "overlap_s": 63.77856529499695,
+       "exposed_s": 29.466139652991842,
+       "wall_over_overlap": 1.462006937859157
+      },
+      "standard_marker": {
+       "wall_s": 33.250356686992745,
+       "overlap_s": 24.269395254988922,
+       "exposed_s": 8.980961432003824,
+       "wall_over_overlap": 1.370052955075494
+      },
+      "multiview_pose": {
+       "wall_s": 160.20148829800746,
+       "overlap_s": 115.43537030300604,
+       "exposed_s": 44.76611799500142,
+       "wall_over_overlap": 1.3878024376540306
+      },
+      "multiview_tracking": {
+       "wall_s": 14.024406761993305,
+       "overlap_s": 9.806646823992196,
+       "exposed_s": 4.217759938001109,
+       "wall_over_overlap": 1.4300919584135792
+      },
+      "multiview_prepare": {
+       "wall_s": 7.423536573995079,
+       "overlap_s": 4.945379615695856,
+       "exposed_s": 2.4781569582992233,
+       "wall_over_overlap": 1.501105506730756
+      },
+      "multiview_hmr2/pre": {
+       "wall_s": 57.75074777900227,
+       "overlap_s": 48.26483113710083,
+       "exposed_s": 9.48591664190144,
+       "wall_over_overlap": 1.1965388963022743
+      },
+      "multiview_hmr2/post": {
+       "wall_s": 0.09658704400408169,
+       "overlap_s": 0.04452624500117963,
+       "exposed_s": 0.05206079900290206,
+       "wall_over_overlap": 2.1692160208327205
+      },
+      "multiview_gvhmr/pre": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "multiview_gvhmr/post": {
+       "wall_s": 0.0,
+       "overlap_s": 0.0,
+       "exposed_s": 0.0,
+       "wall_over_overlap": null
+      },
+      "multiview_placement": {
+       "wall_s": 189.47999374601932,
+       "overlap_s": 68.68102693427772,
+       "exposed_s": 120.7989668117416,
+       "wall_over_overlap": 2.7588404280462577
+      },
+      "multiview_assembly": {
+       "wall_s": 17.24101175701071,
+       "overlap_s": 10.143648429501809,
+       "exposed_s": 7.097363327508901,
+       "wall_over_overlap": 1.6996854609892547
+      },
+      "multiview_export": {
+       "wall_s": 94.89397819899023,
+       "overlap_s": 32.02237312341049,
+       "exposed_s": 62.87160507557974,
+       "wall_over_overlap": 2.9633649521626615
+      }
+     }
+    },
+    "6": {
+     "makespan_s": 2949.5630759715073,
+     "critical_path_s": 2399.466402053225,
+     "exposure": {}
+    },
+    "8": {
+     "makespan_s": 2949.5630759715073,
+     "critical_path_s": 2399.466402053225,
+     "exposure": {}
+    }
+   }
+  },
+  "async_4worker_sensitivities_s": {
+   "8_GBps": 2949.6579623722573,
+   "24_GBps": 2949.5314471712572,
+   "4_chunks": 2946.697222604869,
+   "16_chunks": 2943.9084270003577,
+   "longest_first": 2943.928683174729,
+   "player_selection_measured_probe": 2926.132320481677,
+   "player_triangulation_measured_probe": 2934.011351441307
+  },
+  "async_4worker_counterfactual_savings_s": {
+   "body_placement": {
+    "1.25": 5.114953540401075,
+    "1.5": 8.291515022980093,
+    "2.0": 12.454001697501553,
+    "inf": 16.93472970884477
+   },
+   "body_view_selection": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "camera_alignment": {
+    "1.25": 0.06323725760285015,
+    "1.5": 0.10539542933838675,
+    "2.0": 0.15809314400758012,
+    "inf": 0.31618628801516024
+   },
+   "clip_association/post": {
+    "1.25": 1.9763713112010919,
+    "1.5": 3.2939521853350016,
+    "2.0": 4.940928278002502,
+    "inf": 9.85379208113227
+   },
+   "clip_association/pre": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 8.007748953749797
+   },
+   "clip_observation/post": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "clip_observation/pre": {
+    "1.25": 21.53906601887138,
+    "1.5": 21.510188846409164,
+    "2.0": 21.51018884640962,
+    "inf": 21.51018884640962
+   },
+   "court_calibration": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "court_detection": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": -0.5980238375086628
+   },
+   "court_side": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "dino/post": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "dino/pre": {
+    "1.25": 0.5637465185500332,
+    "1.5": 0.939577530916722,
+    "2.0": 1.3582263042590057,
+    "inf": 4.296261693759334
+   },
+   "event_detection": {
+    "1.25": 0.4850003648011807,
+    "1.5": 0.8083339413351496,
+    "2.0": 1.2125009120027244,
+    "inf": 2.4250018240054487
+   },
+   "gvhmr/post": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "gvhmr/pre": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "hmr2/post": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "hmr2/pre": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "multiview_assembly": {
+    "1.25": 0.2711579348019768,
+    "1.5": 0.45192989133647643,
+    "2.0": 0.6778948370047146,
+    "inf": 1.3557896740094293
+   },
+   "multiview_export": {
+    "1.25": 1.839338370799851,
+    "1.5": 3.0655639513329334,
+    "2.0": 4.598345926999173,
+    "inf": 8.716160523765211
+   },
+   "multiview_gvhmr/post": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "multiview_gvhmr/pre": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "multiview_hmr2/post": {
+    "1.25": 0.00022191167499840958,
+    "1.5": 0.00036985279166401597,
+    "2.0": 0.000554779187496024,
+    "inf": 0.001109558374992048
+   },
+   "multiview_hmr2/pre": {
+    "1.25": 1.1498555893995217,
+    "1.5": 1.9164259823342036,
+    "2.0": 2.3990175916887893,
+    "inf": 2.2778161331430056
+   },
+   "multiview_placement": {
+    "1.25": 4.10575970672744,
+    "1.5": 6.889706969333929,
+    "2.0": 9.882093598640495,
+    "inf": 12.661371954252445
+   },
+   "multiview_pose": {
+    "1.25": 3.042985751128981,
+    "1.5": 5.118417043335739,
+    "2.0": 7.6776255650038365,
+    "inf": 15.09841353676893
+   },
+   "multiview_prepare": {
+    "1.25": 0.19165371639974182,
+    "1.5": 0.3194228606662364,
+    "2.0": 0.47913429099935456,
+    "inf": 0.9582685819987091
+   },
+   "multiview_tracking": {
+    "1.25": 0.2640400236005007,
+    "1.5": 0.4400667060012893,
+    "2.0": 0.6601000590017065,
+    "inf": 1.320200118003413
+   },
+   "person_tracking": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 8.007748953749797,
+    "inf": 15.987433432627768
+   },
+   "player_selection": {
+    "1.25": 0.0,
+    "1.5": 8.007748953749797,
+    "2.0": 7.979684478877061,
+    "inf": 15.981885640751898
+   },
+   "player_triangulation": {
+    "1.25": 17.14916767656041,
+    "1.5": 20.396721292378515,
+    "2.0": 35.1503142326128,
+    "inf": 55.28945077407025
+   },
+   "pose_estimation": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 0.0
+   },
+   "progress": {
+    "1.25": 0.6894189931967958,
+    "1.5": 8.661951352791675,
+    "2.0": 9.673644105997482,
+    "inf": 11.280754163736674
+   },
+   "scene_assembly": {
+    "1.25": 0.5034603855992827,
+    "1.5": 0.839100642665926,
+    "2.0": 1.2586509639986616,
+    "inf": 2.409093768124876
+   },
+   "standard_export": {
+    "1.25": 1.8201825831988572,
+    "1.5": 3.033637638664459,
+    "2.0": 4.327109453272897,
+    "inf": 9.100912915993831
+   },
+   "standard_marker": {
+    "1.25": 0.61581315039939,
+    "1.5": 1.0263552506658016,
+    "2.0": 1.5395328759987024,
+    "inf": 3.0510012771246693
+   },
+   "vitpose/post": {
+    "1.25": 0.0,
+    "1.5": 0.0,
+    "2.0": 0.0,
+    "inf": 7.757063071001085
+   },
+   "vitpose/pre": {
+    "1.25": 0.0,
+    "1.5": 7.757063071001085,
+    "2.0": 7.757063071001085,
+    "inf": 0.645881998124878
+   }
+  }
+ }
+}

@@ -1,6 +1,6 @@
 # Herdrの担当表示
 
-HerdrのAgent一覧へ、自分の名前と担当する親issueの要約を同期する。担当の割当や他セッションの一括変更は行わない。
+HerdrのAgent一覧へ、自分の名前・セッションの要約・担当中の全Issue番号を同期する。
 
 担当の正本はparent registry。`parent display <操作>` で使い、共通引数は付けない。
 仕様・ホスト設定・失敗時の扱いは[表示CLI README](../../../ops/herdr_labels/README.md)を参照する。
@@ -8,13 +8,13 @@ HerdrのAgent一覧へ、自分の名前と担当する親issueの要約を同�
 会話に現れたissue番号や古いターミナル題名から担当を推測しない。
 
 parent CLIの`register` / `reconcile` / `sync` / `handoff` / `release`が同期する。
-結果の`display_sync`を確認し、`error`を放置しない。
+結果の `display_sync` を確認する。引継ぎ受領では `previous_display_sync` で前任の表示・未読も確かめる。
 `parent_action_applied: true`なら担当操作は適用済みなので、表示だけを`parent display sync`で再試行する。
 
-表示する要約は親自身が作り、parent CLIで保存する（[担当と合意](ownership.md)）。
+表示する要約はセッションの作業をまとめ、`parent summary --text` で保存する（[担当と合意](ownership.md)）。
 保存済みの要約がない `register` / `handoff --accept` は、担当を書き込む前に拒否される。
 `register --summary` / `handoff --accept --summary` で指定して再実行する。
-既に担当中の親の表示同期で要約不足になった場合は、`parent summary --text` で保存・同期する。
+`missing_legacy` が出た場合も、名前・担当番号・未読で作業を続けられる。要約を入れるときは `parent summary --text` で保存・同期する。
 接続失敗などで `parent_action_applied: true` と表示エラーが返った場合は、
 `display_sync.repair` に従い、原因を解消してから表示だけを再試行する。
 
@@ -25,7 +25,8 @@ parent CLIの`register` / `reconcile` / `sync` / `handoff` / `release`が同期�
 agyは[専用ランチャー](../../../ops/herdr_labels/README.md#agyの手動起動と表示)で端末から起動し、
 同じ端末の会話で登録・再開する。切替は会話ロックを確認したstatusLine、終了はランチャーで同期する。
 
-Claudeの起動・再開・終了hookは表示の復元・解除だけを行う。担当登録・解除は親の明示操作を使う。
+Claudeの起動・再開・終了hookでセッションの表示と受信経路を同期する。担当登録・解除には親の明示操作を使う。
+Codexで切替時に表示と受信経路を同期するには[パッチ適用済みのTUI](../../../ops/herdr_labels/README.md#codexのclear通知)を使う。
 別画面で再開した登録済みClaudeの担当は、旧端末が空いたと確認できれば表示先が自動で移る。
 移動・拒否・通知の条件は[READMEのSessionStart仕様](../../../ops/herdr_labels/README.md#claudeのsessionstartによる表示先の移動)を参照する。
 

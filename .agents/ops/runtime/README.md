@@ -41,3 +41,8 @@ State 検査は通常の `XDG_STATE_HOME` 配下で、親レジストリと保�
 対応世代は入口表に `board_migration_protocol: 1` を宣言する。Supervisor はその世代の verifier に引数 `--board-migration-protocol 1` を渡す。終了0では `schema_version: 1`・`status: "passed"`・`reason: "passed"` と `checks` のオブジェクトを確認し、対応世代では `checks.board_migration_required` の真偽値も必須とする。
 
 検査に合格した対応世代では、Supervisor は同じプロトコル引数と `--migrate-board` で別プロセスを起動し、共有DBを確認する。検査後に作られたDBも対象になる。実行上限は120秒で、移行できないDBは `held/state_incompatible` になる。運用手順は [共有DBのschema更新](../board/README.md#共有dbのschemaを更新する)を参照。
+
+`board_session_migration: true` の世代は、同じプロトコルで共有stateをv8へ移す。候補検査の `checks.board_session_migration` はコピーでの照合件数を返す。
+有効化処理は互換段階を含む有効世代を確認し、旧世代のディレクトリflockと固定user serviceの残存を検査する。
+確定時点の所有者索引・親記録・保存済み要約を再照合する。セッション記録は互換世代でも読める形で準備し、親の投影値を保持する。旧CLIによる新しい要約が検証できた場合はセッション記録にも反映する。
+SQLiteの確定時の件数はDB内に保存し、`board migration-check` から取得できる。

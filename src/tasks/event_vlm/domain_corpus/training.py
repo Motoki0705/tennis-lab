@@ -2,38 +2,64 @@
 
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 from collections.abc import Iterable, Mapping
+from hashlib import file_digest
 from pathlib import Path
+from typing import TypeVar
 
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
-from .schemas import SourceAssignment, SourceRecord, Split, TrainingRow
-from .store import CorpusStore, validate_id
+from src.utils.io import write_json_atomic
+
+from .schemas import (
+    SourceAssignment,
+    SourceRecord,
+    Split,
+    TrainingAdmission,
+    TrainingManifest,
+    TrainingRow,
+    TrainingRowV1,
+    TrainingShardManifest,
+)
+from .store import CorpusStore, exclusive_file, validate_id
 
 _LIST_OF_STRINGS = pa.list_(pa.field("element", pa.string(), nullable=False))
-PARQUET_SCHEMA = pa.schema(
-    [
-        pa.field(
-            field,
-            _LIST_OF_STRINGS
-            if field in {"source_ids", "topic_path", "label_links"}
-            else pa.string(),
-            nullable=False,
-        )
-        for field in TrainingRow.model_fields
-    ]
-)
+Row = TypeVar("Row", bound=TrainingRowV1)
+
+
+def _parquet_schema(row_schema: type[TrainingRowV1]) -> pa.Schema:
+    return pa.schema(
+        [
+            pa.field(
+                field,
+                _LIST_OF_STRINGS
+                if field in {"source_ids", "topic_path", "label_links"}
+                else pa.string(),
+                nullable=False,
+            )
+            for field in row_schema.model_fields
+        ]
+    )
+
+
+PARQUET_SCHEMA = _parquet_schema(TrainingRow)
+_PARQUET_SCHEMA_V1 = _parquet_schema(TrainingRowV1)
 
 
 def validate_training_rows(
-    rows: Iterable[TrainingRow],
+    rows: Iterable[Row],
     sources: Mapping[str, SourceRecord],
     assignments: Mapping[str, SourceAssignment],
-) -> tuple[TrainingRow, ...]:
+    *,
+    row_schema: type[TrainingRowV1] = TrainingRow,
+) -> tuple[Row, ...]:
     """Check the complete release before chunking it into shards."""
+    if row_schema not in (TrainingRow, TrainingRowV1):
+        raise ValueError("unsupported training row schema")
     group_splits: dict[str, Split] = {}
     raw_groups: dict[str, str] = {}
     for source_id, assignment in assignments.items():
@@ -93,7 +119,9 @@ def validate_training_rows(
     ids: set[str] = set()
     text_splits: dict[str, Split] = {}
     for row in rows:
-        row = TrainingRow.model_validate(row.model_dump())
+        if type(row) is not row_schema:
+            raise ValueError(f"training row schema differs from {row_schema.__name__}")
+        row = type(row).model_validate(row.model_dump())
         if row.id in ids or row.quality_status != "approved":
             raise ValueError(f"unapproved quality or repeated row ID: {row.id}")
         ids.add(row.id)
@@ -112,14 +140,18 @@ def validate_training_rows(
 def write_shard(
     store: CorpusStore,
     filename: str,
-    rows: Iterable[TrainingRow],
+    rows: Iterable[TrainingRowV1],
     assignments: Mapping[str, SourceAssignment],
+    *,
+    row_schema: type[TrainingRowV1] = TrainingRow,
 ) -> Path:
     """Write an immutable shard in the private area of this corpus version."""
-    destination = store.training_dir / validate_id(filename)
+    destination: Path = store.training_dir / validate_id(filename)
     if destination.suffix not in {".jsonl", ".parquet"}:
         raise ValueError("unsupported shard suffix")
-    validated = validate_training_rows(rows, store.sources(), assignments)
+    validated = validate_training_rows(
+        rows, store.sources(), assignments, row_schema=row_schema
+    )
     if len({row.split for row in validated}) != 1:
         raise ValueError("each shard contains exactly one split")
 
@@ -127,7 +159,9 @@ def write_shard(
         if destination.suffix == ".parquet":
             table = pa.Table.from_pylist(
                 [row.model_dump(mode="json") for row in validated],
-                schema=PARQUET_SCHEMA,
+                schema=PARQUET_SCHEMA
+                if row_schema is TrainingRow
+                else _PARQUET_SCHEMA_V1,
             )
             pq.write_table(table, temporary)
         else:
@@ -136,4 +170,65 @@ def write_shard(
         temporary.flush()
         os.fsync(temporary.fileno())
         os.link(temporary.name, destination)
+    return destination
+
+
+def write_training_manifest(
+    store: CorpusStore,
+    shard_names: Iterable[str],
+    assignments: Mapping[str, SourceAssignment],
+    audit_artifacts_sha256: Mapping[str, str],
+) -> Path:
+    """Record the admission policy and hash of each immutable v2 shard."""
+    shards: dict[str, TrainingShardManifest] = {}
+    release_rows = []
+    for name in sorted(shard_names):
+        shard = store.training_dir / validate_id(name)
+        if shard.suffix not in {".jsonl", ".parquet"}:
+            raise ValueError(f"unsupported shard suffix: {name}")
+        if name in shards:
+            raise ValueError(f"repeated training shard: {name}")
+        with shard.open("rb") as handle:
+            digest = file_digest(handle, "sha256").hexdigest()
+            handle.seek(0)
+            values = (
+                pq.read_table(handle).to_pylist()
+                if shard.suffix == ".parquet"
+                else [json.loads(line) for line in handle if line.strip()]
+            )
+        rows = [TrainingRow.model_validate(value) for value in values]
+        splits = {row.split for row in rows}
+        if len(splits) != 1:
+            raise ValueError(f"each training shard requires one split: {name}")
+        release_rows.extend(rows)
+        shards[name] = TrainingShardManifest(
+            split=splits.pop(),
+            sha256=digest,
+            row_admissions={
+                row.id: TrainingAdmission(
+                    admission_layer=row.admission_layer, audit_level=row.audit_level
+                )
+                for row in rows
+            },
+        )
+
+    validate_training_rows(release_rows, store.sources(), assignments)
+    version_dir: Path = store.registry_dir.parent
+    manifest = TrainingManifest(
+        schema_version="domain_corpus.training.v2",
+        version=version_dir.name,
+        shards=shards,
+        audit_artifacts_sha256=dict(audit_artifacts_sha256),
+    )
+    destination = version_dir / "training-manifest.json"
+    lock = store.training_dir.parent / "locks" / "training-manifest.lock"
+    with exclusive_file(lock):
+        if destination.exists():
+            saved = TrainingManifest.model_validate_json(destination.read_bytes())
+            if saved != manifest:
+                raise ValueError(
+                    "existing training manifest differs from the supplied release"
+                )
+        else:
+            write_json_atomic(destination, manifest.model_dump(mode="json"))
     return destination

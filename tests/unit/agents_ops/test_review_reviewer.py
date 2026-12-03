@@ -9,7 +9,11 @@ from typing import Any
 
 import pytest
 
-from tests.support.agents_ops.model_pins import CONFIG, OLD_SOL, previous_config
+from tests.support.agents_ops.model_pins import (
+    OLD_SOL,
+    previous_config,
+    switched_review_config,
+)
 
 OPS = Path(__file__).resolve().parents[3] / ".agents/ops"
 
@@ -47,7 +51,8 @@ def test_saved_runtime_must_come_from_the_frozen_policys_reviewer(
     settings, impl, _ = modules
     (tmp_path / "prompt.md").write_text("review prompt")
     if frozen == "claude":
-        agent, selection = "claude", settings.choose(settings.load_policy(CONFIG))
+        opus = switched_review_config(tmp_path / "opus.conf", "claude")
+        agent, selection = "claude", settings.choose(settings.load_policy(opus))
     else:
         # A review launched before the switch is still collected as its own run.
         agent, selection = (

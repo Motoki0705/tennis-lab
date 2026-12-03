@@ -16,9 +16,7 @@ def restored(env: Mapping[str, str]) -> dict[str, Any]:
     receiver = bind_receiver(env)
     with as_parent(env) as (_, caller, _):
         assignment_id = caller.id
-    deliveries = dispatch(
-        env, configured(env), assignment_id=assignment_id, held_only=True
-    )
+    deliveries = deliver_held(env, assignment_id=assignment_id)
     displays = update(env, [assignment_id])
     failed = any(row["delivery_state"] == "delivery_failed" for row in deliveries)
     return {
@@ -30,3 +28,12 @@ def restored(env: Mapping[str, str]) -> dict[str, Any]:
         "inbox_display": displays,
         "inbox": snapshot(env),
     }
+
+
+def deliver_held(
+    env: Mapping[str, str], *, assignment_id: int | None = None
+) -> list[dict[str, Any]]:
+    if assignment_id is None:
+        with as_parent(env) as (_, caller, _):
+            assignment_id = caller.id
+    return dispatch(env, configured(env), assignment_id=assignment_id, held_only=True)

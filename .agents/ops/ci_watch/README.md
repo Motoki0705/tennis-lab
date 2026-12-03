@@ -29,13 +29,21 @@ timerは2分周期で有効世代の `tl ci-watch watch` を1回実行する。
   そのSHAの次から失敗SHAまでfirst-parentを辿り、GitHubで実際のmerge SHAとbaseが一致するPRを記録する。
   成功の観測がない場合は観測開始点からの候補を記録し、`no_prior_success` を付ける。
 - **配送。** PRのclose対象と親の担当課題、またはPRのhead branchと割当済みbranchを照合する。
-  親を一意に照合できた候補の担当親へ、テスト・完全SHA・runとattempt・候補を届ける。
-  どの候補でも担当親を特定できないときは同じrepoの全担当親へ要約を出す。
+  照合には引継ぎ待ち・解除済み・dispatcher受理前の記録も使う。対応する親を特定したあとで現在の配送資格を確認する。
+  親が受理前・引継ぎ待ち・解除済みの場合は理由を保存し、次回の監視でも同じ親を照合する。
+  複数の親に対応する候補も保留し、一意になった時点で対象の親へ配送する。独立に一意に決まった候補は先に配送する。
+  最初の照合でどの候補も親の記録に対応しないときは、同じrepoの配送資格がある全担当親へ要約を出す。
+  通知はテスト・完全SHA・runとattempt・候補を含む。
   ClaudeとCodexは[boardの共通配送](../board/parent_bells.py)で受信経路を照合する。
-  agyのhookは同一担当世代の未受領通知を回復済みも含めて表示する。
-  確認した通知は担当のagyから `tl ci-watch main-ack --incident <id>` で受領を記録する。
+  `notified` は配送経路による受理を表す。Codexのキューに入った通知も含み、受領は `main-ack` で記録する。
+  agy受信待ちと引継ぎで受け取った未受領通知は親の `status` とClaude・agyのhookに表示する。回復済みの通知も対象になる。
+  確認した通知は現在の担当セッションから `tl ci-watch main-ack --incident <id> --parent <親番号>` で受領を記録する。
+  未受領通知が1つの親に絞れる場合は `--parent` を省略できる。複数の親が該当するときは、受領を保存する前に親番号の指定を求める。
   送信先を親番号・担当sessionのハッシュ・世代・engineで固定し、明示的に未配送だった場合は同じ冪等キーで再試行する。
-  送信結果が不明なら状態を残す。
+  新規通知は送信キーとCodexの照合マーカーにrepoと親番号を含める。同じ会話・世代の複数の親にも別々に送れる。
+  版の記録がない通知は、旧形式の送信キーと照合マーカーを使って保存済みの配送を再確認する。
+  受領キーは通知ID・親番号・当初の担当・世代で照合し、受領した担当世代を添える。
+  送信結果が不明なら状態を残し、Codex TUIの一時保留など未送信が確認できた場合は次回の監視で再試行する。
 - **回復。** 取得済みの結果をfirst-parent順に再評価する。通常CPU shard間でテストが移動しても、同じテストと
   エラー本文を1つの失敗として追跡する。間の合格が遅れて届いた場合は回復とその後の再発を記録し、既送の通知を引き継ぐ。
   後続SHAの合格は、通常CPU shardとSystem dependency testsの計測artifact `results.json`、
@@ -49,7 +57,7 @@ timerは2分周期で有効世代の `tl ci-watch watch` を1回実行する。
 `first_seen_at` は失敗を収集したチェック時刻、`notification_at` は候補を含めて通知を保存した時刻。
 `recovery.completed_at` は回復の根拠となったActions attemptの更新時刻、`recorded_at` はその保存時刻。
 APIの失敗は `last_poll.errors`、回復証拠の取得エラーは `recovery_evidence_errors` で確認する。
-未配送とagyの未受領は `pending_delivery` とincidentの `delivery` に表示される。
+未配送と未受領は `pending_delivery` とincidentの `delivery` に表示される。
 保存済み宛先の親番号が欠損・不正の場合は `parent: null` と表示する。
 原本を読むには `--state-dir` に監視状態の `main/` を指定して `evidence` を実行する。
 
