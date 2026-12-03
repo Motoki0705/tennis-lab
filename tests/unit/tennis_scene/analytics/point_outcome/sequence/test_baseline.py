@@ -8,9 +8,24 @@ import pytest
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import infer_baseline
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
+from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
+    ReferencePoint,
+    References,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.joint import build_graph
+from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
+    evaluate_joint,
+    score_candidates,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.lattice import reachability
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     ClipObservation,
     CourtRoster,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
+    Candidate,
+    PlayerAttempt,
+    PlayerEvidence,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.utils.tennis_match import InitialCondition, MatchSetup
@@ -191,3 +206,107 @@ def test_unknown_opening_preserves_both_labels_for_the_same_scoring_end() -> Non
     assert {edge.winner for edge in prediction.steps[0].transitions} == {"A", "B"}
     with pytest.raises(ValueError, match="condition"):
         replace(_match(clip), condition="auto")  # type: ignore[arg-type]
+
+
+def test_joint_uses_next_serving_pair_to_resolve_a_winner() -> None:
+    first = _clip(0, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    second = _clip(1, (OPENING, BOUNCE), {20: (-2, 11, 2), 32: (2, -4, 0.04)})
+    initial = InitialCondition(ScoreCount(points=(3, 0)), "A", 1)
+    match = _match(first, second, opening=initial)
+    evidence = PlayerEvidence(
+        {},
+        {(second.clip_id, "serve"): PlayerAttempt({"server_pair": Candidate(1, 1)})},
+        {},
+    )
+    graph = build_graph(match, evidence)
+    reach = reachability(graph.lattice)
+    prefix = score_candidates(graph, reach.through_windows(graph.window_layers), 0, 20)
+    both = score_candidates(graph, reach.connected, 0, 20)
+    assert prefix["winner_team"]["candidates"] == {"A", "B"}
+    assert both["winner_team"]["candidates"] == {"B"}
+    assert both["winner_team"]["confirmed"]
+    assert both["score_after"]["bounds"]["points"] == [3, 3, 1, 1]
+
+
+def test_joint_keeps_an_unseen_window_and_continues_without_a_gt_anchor() -> None:
+    empty = _clip(0, (), {0: ORIGIN})
+    empty = replace(
+        empty, track=replace(empty.track, valid=np.zeros(60, dtype=np.bool_))
+    )
+    later = _clip(1, (OPENING, BOUNCE), {20: (-2, 11, 2), 32: (2, -4, 0.04)})
+    match = _match(empty, later)
+    graph = build_graph(match, PlayerEvidence({}, {}, {}))
+    reach = reachability(graph.lattice)
+    rules = reachability(graph.lattice, rules_only=True)
+    assert any(
+        graph.choices[arc.choice].reason == "unobserved_point_opening"
+        for arc in rules.connected[0]
+    )
+    assert any(
+        graph.choices[arc.choice].point is not None for arc in reach.connected[1]
+    )
+    candidates = score_candidates(graph, rules.connected, 0, 20)["score_after"]
+    assert candidates["candidates"] == {
+        ScoreCount(points=(1, 0)),
+        ScoreCount(points=(0, 1)),
+    }
+    assert not candidates["confirmed"]
+
+
+def test_joint_reference_changes_only_scoring_and_development_omits_test(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    point = _clip(0, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    second = replace(point, clip_id="clip-1", source_start_s=30, source_end_s=50)
+    match = _match(point, second)
+    allowlist = {"serve", "first_bounce"}
+    assert {event.source_event_id for event in point.events} == allowlist
+
+    def denied(*args: object, **kwargs: object) -> None:
+        raise AssertionError("Inference unexpectedly opened a file")
+
+    with monkeypatch.context() as patcher:
+        patcher.setattr("pathlib.Path.open", denied)
+        patcher.setattr("builtins.open", denied)
+        graph = build_graph(match, PlayerEvidence({}, {}, {}))
+        supported = reachability(graph.lattice).connected
+    prediction = score_candidates(graph, supported, 0, 20)
+    original = ReferencePoint(
+        point.clip_id,
+        "train",
+        20,
+        terminal_frame=44,
+        winner_side=1,
+        winner="A",
+        after=ScoreCount(points=(1, 0)),
+        terminal_cause="unreturned",
+        game_ended=False,
+    )
+    changed = replace(
+        original,
+        terminal_frame=48,
+        winner_side=-1,
+        winner="B",
+        after=ScoreCount(points=(4, 0)),
+        terminal_cause="double_fault",
+        game_ended=True,
+    )
+    test = ReferencePoint(second.clip_id, "test", 20, after=ScoreCount())
+
+    def report(ref: ReferencePoint) -> dict[str, object]:
+        return evaluate_joint(
+            graph,
+            supported,
+            supported,
+            match,
+            References((ref, test), {}),
+            splits=frozenset({"train"}),
+        )
+
+    first, altered = report(original), report(changed)
+    assert first != altered
+    assert "whole_score_path_included" not in first
+    rows = first["rows"]
+    assert isinstance(rows, list)
+    assert [row["clip_id"] for row in rows] == [point.clip_id]
+    assert score_candidates(graph, supported, 0, 20) == prediction

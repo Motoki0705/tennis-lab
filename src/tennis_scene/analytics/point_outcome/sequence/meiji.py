@@ -27,6 +27,7 @@ from src.tennis_scene.analytics.outcome_gt.serve_evidence import (
     classify_serve_attempts,
     read_serve_observations,
 )
+from src.tennis_scene.analytics.player_observations.inputs import FrozenInputs
 from src.tennis_scene.analytics.point_outcome.auto_point import BoundaryKind
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
     GroundTruth,
@@ -84,7 +85,11 @@ class MeijiObservations:
 
 
 def read_meiji_observations(
-    root: Path, *, boundaries: BoundaryKind, opening: Opening
+    root: Path,
+    *,
+    boundaries: BoundaryKind,
+    opening: Opening,
+    identity: Literal["match_default", "gt_id"] = "match_default",
 ) -> MeijiObservations:
     release_root = root / "benchmarks" / "multiview-v6"
     release = read_annotation_components(release_root, manifest_sha256=V6_MANIFEST)
@@ -96,10 +101,19 @@ def read_meiji_observations(
         raise ValueError("Expected the pinned 47/11/11 Meiji V6 release")
     manifest = read_pinned_json(release_root / "manifest.json", V6_MANIFEST)
     rows = {row["clip_id"]: row for row in manifest["clips"]}
-    links_dir = (
-        release_root.with_name("multiview-v6-identity") / V6_MANIFEST / "match_default"
-    )
-    sidecars = read_auto_identities(links_dir, V6_IDENTITY_LINKS, V6_MANIFEST)
+    if identity == "match_default":
+        links_dir = (
+            release_root.with_name("multiview-v6-identity")
+            / V6_MANIFEST
+            / "match_default"
+        )
+        sidecars = read_auto_identities(links_dir, V6_IDENTITY_LINKS, V6_MANIFEST)
+    elif identity == "gt_id":
+        sidecars = (
+            FrozenInputs.read(release_root, V6_MANIFEST).identity("gt_id").sidecars
+        )
+    else:
+        raise ValueError("Unknown identity condition")
     if sidecars.per_clip.keys() != rows.keys():
         raise ValueError("V6 automatic player links must cover the same clips")
 
