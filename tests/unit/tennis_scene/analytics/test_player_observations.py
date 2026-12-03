@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from numpy.typing import NDArray
 
-from src.tennis_scene.analytics.hitter import HitterScene
+from src.tennis_scene.analytics.hitter import HitterScene, estimate_hitter
 from src.tennis_scene.analytics.identity.pairs import (
     IdentitySpan,
     sidecar_identity_spans,
@@ -22,6 +22,7 @@ from src.tennis_scene.analytics.player_observations.audit import (
 )
 from src.tennis_scene.analytics.player_observations.candidates import (
     Record,
+    _opening_anchor,
     point_candidates,
 )
 from src.tennis_scene.analytics.player_observations.inputs import (
@@ -339,22 +340,111 @@ def test_mixed_sidecar_intervals_hold_a_contact_spanning_an_id_change() -> None:
         sidecar_identity_spans(CLIP_ID, FRAMES, list(reversed(TRACKS)), sidecar)
 
 
-def test_possible_relink_keeps_earlier_id_and_marks_later_candidate() -> None:
+def _window_with_cross_team_relink() -> FrozenWindow:
     window = _window()
     players = window.scene.players
-    players.positions[1, :, 0] = players.positions[0, :, 0] + (0.5, 0.2, 0)
-    players.valid[1, 10:13, 0] = False
+    players.positions[0, :, 0] = (-3, 0.36, 0.9)
+    players.positions[2, :, 0] = (-3, -0.36, 0.9)
+    players.valid[2, 10:13, 0] = False
+    for start in (4, 13):
+        contact = slice(start, start + 3)
+        players.positions[0, contact, 1] = (-2.7, 1.1, 1.8)
+        window.scene.ball[contact] = players.positions[0, contact, 1]
+    return window
+
+
+def test_possible_relink_holds_only_later_id_dependent_candidates() -> None:
+    window = _window_with_cross_team_relink()
     point = point_candidates(window, TEAMS, automatic=True)
-    early, late = (
-        attempt["observations"]["server_player"] for attempt in point["attempts"]
-    )
-    assert early["status"] == "resolved"
-    assert late["status"] == "ambiguous"
-    assert late["candidates"][0]["value"] == "player_02"
-    assert "possible_track_relink" in late["reasons"]
+    early, late = (attempt["observations"] for attempt in point["attempts"])
+    for field, value in {
+        "server_player": "player_02",
+        "server_team": "A",
+        "team_a_end": 1,
+        "team_b_end": -1,
+    }.items():
+        assert early[field]["status"] == "resolved"
+        assert "possible_track_relink" not in early[field]["reasons"]
+        assert late[field]["status"] == "ambiguous"
+        assert "possible_track_relink" in late[field]["reasons"]
+        [candidate] = late[field]["candidates"]
+        assert candidate["value"] == value
+        assert candidate["confidence"] < early[field]["candidates"][0]["confidence"]
+    assert late["serve_end"]["status"] == late["service_court"]["status"] == "resolved"
     [before, after] = point["possible_track_relinks"]
     assert (before["sample_frame"], after["sample_frame"]) == (9, 13)
     assert before["gap_frames"] == [10, 13]
+    assert before["root_distance_m"] == pytest.approx(0.72)
+    assert before["local_player_indices"] == [2, 0]
+
+
+def test_opening_roster_with_suspect_ids_leaves_team_mapping_unavailable() -> None:
+    window = _window_with_cross_team_relink()
+    teams, anchor = _opening_anchor(window, 1, automatic=True)
+    assert teams == TEAMS and "reason" not in anchor
+    opening = replace(
+        window, timeline=replace(window.timeline, events=window.timeline.events[3:])
+    )
+    teams, anchor = _opening_anchor(opening, 1, automatic=True)
+    assert teams == {}
+    assert anchor["reason"] == "possible_track_relink"
+    assert anchor["source_event_id"] == "s2"
+    point = point_candidates(
+        opening, teams, automatic=True, anchor_reason=anchor["reason"]
+    )
+    for field in ("server_team", "team_a_end", "team_b_end"):
+        observation = point["attempts"][0]["observations"][field]
+        assert observation["status"] == "missing"
+        assert "possible_track_relink" in observation["reasons"]
+
+
+def test_wrist_contact_without_root_holds_four_serve_facets() -> None:
+    window = _window()
+    window.scene.players.valid[0, 4:7, 0] = False
+    attempt = point_candidates(window, TEAMS, automatic=False)["attempts"][0]
+    fields = attempt["observations"]
+    for field in ("server_player", "server_team", "serve_end", "service_court"):
+        assert "root_at_contact_unavailable" in fields[field]["reasons"]
+    assert (
+        fields["server_player"]["status"]
+        == fields["server_team"]["status"]
+        == "ambiguous"
+    )
+    assert (
+        fields["serve_end"]["status"] == fields["service_court"]["status"] == "missing"
+    )
+    assert fields["server_player"]["candidates"][0]["value"] == "player_02"
+    assert fields["server_team"]["candidates"][0]["value"] == "A"
+    assert attempt["evidence"]["s1:server:0"]["contact"]["landmark"] == "left_wrist"
+
+
+@pytest.mark.parametrize(
+    ("rival_x", "status", "courts"),
+    [(0.9, "ambiguous", {"right", "left"}), (-0.9, "resolved", {"right"})],
+)
+def test_service_court_retains_score_competitor_beyond_reach(
+    rival_x: float,
+    status: str,
+    courts: set[str],
+) -> None:
+    window = _window(server_x=-0.85)
+    players, ball = window.scene.players, window.scene.ball[4:7]
+    players.positions[1, :, 0] = (rival_x, 8, 0.9)
+    players.positions[0, 4:7, 1] = ball + (0, 0, 0.9)
+    players.positions[1, 4:7, 1] = ball + (0, 0, 1.3195)
+    players.valid[:2, 4:7, 2] = False
+    hitter = estimate_hitter(window.scene, frame=5, frame_uncertainty=1, court_side=0)
+    assert hitter.rejection_reason == "same_side_competing_players"
+    runner = hitter.candidates[1]
+    assert runner.local_player_index == 1 and runner.contact is not None
+    assert runner.contact.relative_distance == pytest.approx(1.015)
+    attempt = point_candidates(window, TEAMS, automatic=False)["attempts"][0]
+    court = attempt["observations"]["service_court"]
+    assert court["status"] == status
+    assert {candidate["value"] for candidate in court["candidates"]} == courts
+    assert "same_side_competing_players" in court["reasons"]
+    assert attempt["observations"]["server_player"]["status"] == "ambiguous"
+    assert "s1:server:1" in attempt["evidence"]
 
 
 def _resolved(value: str | int) -> dict[str, object]:
@@ -427,6 +517,7 @@ def test_audit_distinguishes_reference_gaps_ambiguity_and_wrong_ends() -> None:
             {
                 "serve_end": {
                     "status": "ambiguous",
+                    "reasons": ["two_supported_ends"],
                     "candidates": [{"value": 1}, {"value": -1}],
                 }
             },
@@ -437,6 +528,7 @@ def test_audit_distinguishes_reference_gaps_ambiguity_and_wrong_ends() -> None:
     assert metrics["resolution_rate"] == pytest.approx(2 / 3)
     assert metrics["coverage"] == 0.5 and metrics["accuracy_decided"] == 0
     assert metrics["candidate_reference_inclusion"] == 0.5
+    assert metrics["hold_reasons"] == {"two_supported_ends": 1}
     assert metrics["errors"] == [
         {"clip_id": "a", "expected": 1, "observed": -1, "kind": "reversed_end"}
     ]
@@ -472,4 +564,5 @@ def test_an_absent_attempt_remains_in_the_reference_denominator() -> None:
         2,
         0.5,
     )
+    assert metrics["hold_reasons"] == {"reference_attempt_without_observation": 1}
     assert audit["attempt_reference_join"]["reference_attempts_missing"] == 1

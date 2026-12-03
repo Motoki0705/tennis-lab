@@ -38,11 +38,14 @@ SCHEMA = "tennis_scene.player_observations.v1"
 CONTACT_FIELDS = ("server_player", "server_team", "serve_end", "service_court")
 TEAM_FIELDS = {"A": "team_a_end", "B": "team_b_end"}
 FIELDS = (*CONTACT_FIELDS, "receiver", *TEAM_FIELDS.values())
+IDENTITY_CONTACT_FIELDS = {"server_player", "server_team", "receiver"}
+SCORE_COMPETITION = {"same_side_competing_players", "competing_players"}
 
 # An occlusion with a close neighbour can hide a track change. Keep it as a
 # suspicion in a score-free auto-link condition, with the measured gap and root.
 RELINK_GAP_S = 0.5
 RELINK_NEIGHBOUR_M = 0.75
+RELINK_REASON = "possible_track_relink"
 UNSAFE_CONTACT = {
     "high_time_uncertainty",
     "net_area_ambiguous",
@@ -131,7 +134,7 @@ def _relink_risks(window: FrozenWindow) -> list[Record]:
                 frame = int(frames[sample])
                 risks.append(
                     {
-                        "reason": "possible_track_relink",
+                        "reason": RELINK_REASON,
                         "local_player_indices": [p, int(other)],
                         "gap_frames": [int(before + 1), int(after)],
                         "sample_frame": frame,
@@ -139,6 +142,16 @@ def _relink_risks(window: FrozenWindow) -> list[Record]:
                     }
                 )
     return risks
+
+
+def _suspect_players(risks: list[Record], stop: int) -> set[int]:
+    """Return tracks affected by a gap starting in or before the evidence window."""
+    return {
+        p
+        for risk in risks
+        if risk["gap_frames"][0] < stop
+        for p in risk["local_player_indices"]
+    }
 
 
 def _root(
@@ -188,14 +201,30 @@ def _contact_options(
     key: str,
     fields: tuple[str, ...],
     evidence: dict[str, Record],
+    *,
+    anchor_reason: str | None = None,
 ) -> tuple[dict[str, Record], set[CourtEnd]]:
     hitter = estimate_hitter(
         window.scene, frame=event.frame, frame_uncertainty=uncertainty, court_side=0
     )
+    # S2 can hold the hitter on the score margin even if the runner-up's
+    # distance slightly exceeds reach. That runner-up still informs geometry
+    # shared by all plausible hitters, such as the service half.
+    best_score = hitter.best_score
+    score_competition = hitter.rejection_reason in SCORE_COMPETITION
     samples = [
         candidate
         for candidate in hitter.candidates
-        if candidate.contact is not None and candidate.contact.relative_distance <= 1
+        if candidate.contact is not None
+        and (
+            candidate.contact.relative_distance <= 1
+            or (
+                score_competition
+                and best_score is not None
+                and candidate.score is not None
+                and best_score - candidate.score < DEFAULT_THRESHOLDS.min_margin
+            )
+        )
     ]
     if hitter.resolution_status == "resolved":
         samples = [
@@ -231,8 +260,9 @@ def _contact_options(
         assert contact is not None and sample.score is not None
         p, frame = sample.local_player_index, contact.frame
         root = _root(window, p, frame)
+        support_stop = max(stop, frame + 1)
         identity, issue = _identity_at(
-            window, sample, min(start, frame), max(stop, frame + 1), frame
+            window, sample, min(start, frame), support_stop, frame
         )
         gid = identity.global_id if issue is None else None
         end: CourtEnd | None = None
@@ -251,16 +281,18 @@ def _contact_options(
             flags.append(issue)
         if identity.evidence["identity_status"] == "mixed_track":
             flags.append("mixed_identity_track")
+        if root is None:
+            flags.append("root_at_contact_unavailable")
+            blocked.update(fields)
+        if contact.relative_distance > 1:
+            flags.append("score_competitor_beyond_reach")
         if end is not None and contact.ball_y_m * end < -NET_DEADBAND_M:
             flags.append("ball_player_end_conflict")
             blocked.update(fields)
-        relink = any(
-            p in risk["local_player_indices"] and risk["gap_frames"][0] < stop
-            for risk in risks
-        )
+        relink = p in _suspect_players(risks, support_stop)
         if relink:
-            flags.append("possible_track_relink")
-            blocked.add(fields[0])
+            flags.append(RELINK_REASON)
+            blocked.update(IDENTITY_CONTACT_FIELDS.intersection(fields))
         ref = f"{key}:{p}"
         evidence[ref] = {
             "source_event_id": event.source_event_id,
@@ -284,7 +316,7 @@ def _contact_options(
         projected = (gid, team, end, court)
         missing = (
             issue or "global_identity_unresolved",
-            issue or "team_anchor_unavailable",
+            issue or anchor_reason or "team_anchor_unavailable",
             "root_end_unavailable",
             "root_service_half_unavailable",
         )
@@ -348,17 +380,28 @@ def _roster_evidence(
 
 def _rosters(window: FrozenWindow) -> list[CourtSpan]:
     players = window.scene.players
-    return stable_roster_spans(
+    spans: list[CourtSpan] = stable_roster_spans(
         players.positions[:, :, 0],
         players.valid[:, :, 0],
         window.identities,
         fps=window.scene.fps,
         size=2,
     )
+    return spans
+
+
+def _suspect_roster(
+    window: FrozenWindow, span: CourtSpan, suspects: set[int]
+) -> list[int]:
+    return sorted(
+        window.identities[i].local_index
+        for i in (*span.negative_slots, *span.positive_slots)
+        if window.identities[i].local_index in suspects
+    )
 
 
 def _opening_anchor(
-    opening: FrozenWindow, end: CourtEnd
+    opening: FrozenWindow, end: CourtEnd, *, automatic: bool
 ) -> tuple[dict[str, Side], Record]:
     events, uncertainties = _serve_events(opening)
     first = next(
@@ -368,10 +411,10 @@ def _opening_anchor(
     clip_id = opening.timeline.clip_id
     if first is None or first.status != "certain":
         return {}, {"reason": "opening_serve_unavailable", "clip_id": clip_id}
-    span = _roster_at(
-        _rosters(opening),
-        *_attempt_window(first, uncertainties[first.id], len(opening.scene.ball)),
+    start, stop = _attempt_window(
+        first, uncertainties[first.id], len(opening.scene.ball)
     )
+    span = _roster_at(_rosters(opening), start, stop)
     if span is None or span.reason:
         return {}, {
             "reason": "opening_roster_unavailable",
@@ -382,17 +425,26 @@ def _opening_anchor(
         team: _roster_evidence(opening, span, first.frame, side)
         for team, side in (("A", end), ("B", -end))
     }
-    teams: dict[str, Side] = {}
-    for team in ("A", "B"):
-        for player in roster[team]["players"]:
-            teams[player["global_player_id"]] = team
-    return teams, {
+    anchor = {
         "source": "operator_opening_team_a_end",
         "team_a_end": end,
         "clip_id": clip_id,
         "source_event_id": first.source_event_id,
         "roster": roster,
     }
+    suspects = _suspect_players(_relink_risks(opening), stop) if automatic else set()
+    suspect_roster = _suspect_roster(opening, span, suspects)
+    if suspect_roster:
+        return {}, {
+            **anchor,
+            "reason": RELINK_REASON,
+            "suspected_player_indices": suspect_roster,
+        }
+    teams: dict[str, Side] = {}
+    for team in ("A", "B"):
+        for player in roster[team]["players"]:
+            teams[player["global_player_id"]] = team
+    return teams, anchor
 
 
 def _team_ends(
@@ -401,12 +453,15 @@ def _team_ends(
     serve: ServeEvent,
     teams: dict[str, Side],
     evidence: dict[str, Record],
+    *,
+    suspects: set[int],
+    anchor_reason: str | None,
 ) -> dict[str, Record]:
     if span is None or span.reason or not teams:
         reason = (
             "roster_changes_within_event_window"
             if span is None
-            else span.reason or "team_anchor_unavailable"
+            else span.reason or anchor_reason or "team_anchor_unavailable"
         )
         evidence[f"{serve.source_event_id}:roster"] = {
             "method": "s3_stable_roster",
@@ -415,10 +470,14 @@ def _team_ends(
             "reason": reason,
         }
         return {field: _observation([], [reason]) for field in TEAM_FIELDS.values()}
+    # Each end is supported by the two matching pairs as a partition.
+    suspect_roster = _suspect_roster(window, span, suspects)
+    reasons = [RELINK_REASON] if suspect_roster else []
     for end in (-1, 1):
-        evidence[f"{serve.source_event_id}:roster:{end}"] = _roster_evidence(
-            window, span, serve.frame, end
-        )
+        roster = _roster_evidence(window, span, serve.frame, end)
+        if suspect_roster:
+            roster["suspected_player_indices"] = suspect_roster
+        evidence[f"{serve.source_event_id}:roster:{end}"] = roster
     negative, positive = span.members(window.identities)
     end_members = ((-1, negative), (1, positive))
     votes = [(end, {teams.get(gid) for gid in members}) for end, members in end_members]
@@ -427,7 +486,7 @@ def _team_ends(
         frozenset({"B"}),
     }:
         return {
-            field: _observation([], ["pair_membership_conflict"])
+            field: _observation([], ["pair_membership_conflict", *reasons])
             for field in TEAM_FIELDS.values()
         }
 
@@ -436,7 +495,11 @@ def _team_ends(
         [label] = labels
         assert label is not None
         ref = f"{serve.source_event_id}:roster:{end}"
-        result[TEAM_FIELDS[label]] = _observation([WeightedValue(end, 1.0, ref)], [])
+        result[TEAM_FIELDS[label]] = _observation(
+            [WeightedValue(end, 0.5 if suspect_roster else 1.0, ref)],
+            reasons,
+            held=bool(suspect_roster),
+        )
     return result
 
 
@@ -468,7 +531,11 @@ def _merge_attempts(
 
 
 def point_candidates(
-    window: FrozenWindow, teams: dict[str, Side], *, automatic: bool
+    window: FrozenWindow,
+    teams: dict[str, Side],
+    *,
+    automatic: bool,
+    anchor_reason: str | None = None,
 ) -> Record:
     events, uncertainties = _serve_events(window)
     rosters = _rosters(window)
@@ -496,12 +563,22 @@ def point_candidates(
             f"{serve.source_event_id}:server",
             CONTACT_FIELDS,
             evidence,
+            anchor_reason=anchor_reason,
         )
-        span = _roster_at(
-            rosters,
-            *_attempt_window(serve, uncertainties[serve.id], len(window.scene.ball)),
+        roster_start, roster_stop = _attempt_window(
+            serve, uncertainties[serve.id], len(window.scene.ball)
         )
-        observations.update(_team_ends(window, span, serve, teams, evidence))
+        observations.update(
+            _team_ends(
+                window,
+                _roster_at(rosters, roster_start, roster_stop),
+                serve,
+                teams,
+                evidence,
+                suspects=_suspect_players(risks, roster_stop),
+                anchor_reason=anchor_reason,
+            )
+        )
 
         # Find the first post-serve shot under the same bounce, mask and opposing
         # end checks used by S3. Position-derived sides replace the visual labels.
@@ -613,9 +690,12 @@ def build_observations(
 ) -> Record:
     windows = inputs.windows(identity)
     first = next(windows)
-    teams, anchor = _opening_anchor(first, opening_a_end)
+    automatic = identity.condition == "match_default"
+    teams, anchor = _opening_anchor(first, opening_a_end, automatic=automatic)
     points = [
-        point_candidates(window, teams, automatic=identity.condition == "match_default")
+        point_candidates(
+            window, teams, automatic=automatic, anchor_reason=anchor.get("reason")
+        )
         for window in chain((first,), windows)
     ]
     return {

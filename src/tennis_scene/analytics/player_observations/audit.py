@@ -301,11 +301,14 @@ def _field_metrics(
     alignment: dict[str, str],
 ) -> Record:
     states: Counter[str] = Counter()
+    hold_reasons: Counter[str] = Counter()
     errors = []
     correct = covered = referenced = candidate_hits = 0
     for key, reference, fields in rows:
         observed = fields[field]
         states[observed["status"]] += 1
+        if observed["status"] != "resolved":
+            hold_reasons.update(observed["reasons"])
         expected = reference.get(field)
         if expected is None:
             continue
@@ -329,6 +332,7 @@ def _field_metrics(
     return {
         "opportunities": len(rows),
         "by_status": dict(states),
+        "hold_reasons": dict(hold_reasons),
         "resolution_rate": _ratio(states["resolved"], len(rows)),
         "reference_count": referenced,
         "decided_against_reference": covered,
@@ -430,7 +434,14 @@ def audit_condition(
         list
     )
     attempt_counts: Counter[str] = Counter()
-    missing = {field: {"status": "missing", "candidates": []} for field in FIELDS}
+    missing = {
+        field: {
+            "status": "missing",
+            "reasons": ["reference_attempt_without_observation"],
+            "candidates": [],
+        }
+        for field in FIELDS
+    }
     for point in doc["points"]:
         cid = point["clip_id"]
         ref = references[cid]

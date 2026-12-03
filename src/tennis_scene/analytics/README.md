@@ -198,8 +198,13 @@ point-level evidence keys across its attempts. Keys shared across fields
 identify the same contact or roster. Evidence includes frame indices,
 positions in metres, the observed local track and the identity interval.
 Intervals are half-open. Confidence is a heuristic weight in [0, 1]. Holds
-reduce contact scores. Stable rosters have weight 1. The document
+reduce contact and roster scores. The document
 also retains `point_flags`, `identity_issues` and `possible_track_relinks`.
+When a relink is suspected, later observations that use the affected IDs are
+held, including the team and roster ends. An affected opening roster leaves the
+A/B mapping unavailable. A server contact without a valid root holds all four
+serve fields. A score-gap competitor contributes its own root and service half,
+including when its distance is just beyond the hitter's reach cutoff.
 
 Use `audit` on the saved artifacts to compare them with independently
 reviewed player contacts and the C12 replay of the confirmed score ledger.
