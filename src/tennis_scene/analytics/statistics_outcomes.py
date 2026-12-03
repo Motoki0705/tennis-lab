@@ -742,6 +742,15 @@ def bind_point(
         point_server, point_winner = server, winner
     else:
         end = point["end_frame"]
+        terminal_event = point["evidence_json"].get("terminal_ball_event_id")
+        contact = next(
+            (event for event in events if event["id"] == terminal_event and event["frame"] == end),
+            None,
+        )
+        # The sequence score stores the nominal frame. Coverage checks use the
+        # full time interval of the same confirmed terminal observation.
+        if contact is not None:
+            end = _bounds(contact)[1]
         deciding = point["evidence_json"].get("deciding_contact_ball_event_id")
         terminal = next(
             (shot for shot in shots if shot.id == deciding and shot.excluded is None and shot.context_hold is None),
@@ -885,7 +894,10 @@ def bind_point(
         pairs=pair_teams,
         pair_assignment_ids=pair_ids,
         confirmed_outcome=confirmed,
-        contact_coverage_reason=_point_contact_coverage(point, clip, events),
+        contact_coverage_reason=_point_contact_coverage(
+            {**point, "end_frame": end} if sequence_facts is not None else point,
+            clip, events,
+        ),
         winner=winner,
         server=server,
         cause=cause,

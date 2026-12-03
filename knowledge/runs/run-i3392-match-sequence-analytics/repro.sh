@@ -6,7 +6,7 @@ export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES=''
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 : "${DATA_ROOT:?}" "${OWNER:?}" "${OUT:?}" "${DATABASE_URL:?}"
-action=${1:?Choose build or legacy}
+action=${1:?Choose build, statistics or legacy}
 c14=knowledge/runs/run-i3276-meiji-v6-analytics
 c5=knowledge/runs/run-i2939-meiji-analytics-comparison
 source "$c5/v5-pins.sh"
@@ -23,6 +23,15 @@ run() {
   /usr/bin/time -f '%e' -o "$OUT/$name.seconds" .venv/bin/python -m src.tennis_scene.analytics "$@" > "$OUT/$name.json"
 }
 
+statistics() {
+  run statistics metrics generate --mode annotated_sequence --owner-team "$OWNER" \
+    --match-context "$(jq -er .match_context_id "$OUT/ingest.json")" \
+    --manifest-sha256 "$MANIFEST_SHA256" --identity-manifest-sha256 "$MANIFEST_SHA256"
+  jq -e '.clip_count == 69 and .clips_by_split == {train:47,val:11,test:11}
+    and .mode == "annotated_sequence" and ([.metric_snapshots[].metric_id] | unique | length == 32)' \
+    "$OUT/statistics.json" > /dev/null
+}
+
 case "$action" in
   build)
     : "${C16_PLAYER:?}"
@@ -37,13 +46,9 @@ case "$action" in
     run hitter hitter "${scope[@]}"
     run geometry geometry "${scope[@]}"
     run identity identity "${scope[@]}" --auto-identity-dir "$LINKS_DIR" --identity-links-sha256 "$LINKS_SHA256"
-    run statistics metrics generate --mode annotated_sequence --owner-team "$OWNER" \
-      --match-context "$(jq -er .match_context_id "$OUT/ingest.json")" \
-      --manifest-sha256 "$MANIFEST_SHA256" --identity-manifest-sha256 "$MANIFEST_SHA256"
-    jq -e '.clip_count == 69 and .clips_by_split == {train:47,val:11,test:11}
-      and .mode == "annotated_sequence" and ([.metric_snapshots[].metric_id] | unique | length == 32)' \
-      "$OUT/statistics.json" > /dev/null
+    statistics
     ;;
+  statistics) statistics ;;
   legacy)
     : "${C14_CONTEXT_DIR:?}"
     for scope in gt hybrid auto auto-observed; do
@@ -57,5 +62,5 @@ case "$action" in
     printf '%s  %s\n' 20c7045f719b19f195a9dff9be16b7c6b9868f6c6f0f6b325ff8e31f353404e1 \
       "$OUT/comparison.json" | sha256sum --check
     ;;
-  *) printf 'Usage: repro.sh build|legacy\n' >&2; exit 2 ;;
+  *) printf 'Usage: repro.sh build|statistics|legacy\n' >&2; exit 2 ;;
 esac
