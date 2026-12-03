@@ -12,11 +12,17 @@ from omegaconf import OmegaConf
 
 from src.tasks.court_side.hypothesis import CourtSideConfig
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
 from src.tennis_scene.pipeline.recipes.assets import body_placement_settings
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.configuration import ConfigurationError, UnknownConfigurationKeyError
 from src.utils.configuration.errors import PathContractError
+
+_FASTHMR_OPTIONS = [
+    "recipe=fasthmr",
+    "+fasthmr={repository:FastHMR,assets:fasthmr,backend:pt32,feature_batch_size:2,seed:0}",
+]
 
 
 def _runtime(
@@ -221,6 +227,30 @@ def test_default_pipeline_placement_records_gvhmr_recovery_settings() -> None:
     }
     without_gvhmr = replace(runtime, enabled={**runtime.enabled, "gvhmr": False})
     assert body_placement_settings(without_gvhmr)["config"] == settings
+
+
+def test_fasthmr_defaults_record_the_shared_placement_settings() -> None:
+    runtime = _runtime(_FASTHMR_OPTIONS, bind_inputs=False)
+    shared = TemporalPlacementConfig()
+    assert runtime.player_placement == shared
+    assert body_placement_settings(runtime)["config"] == shared.recorded_settings()
+
+
+@pytest.mark.parametrize("override", [
+    "exclude_single_outlier_view=true",
+    "gvhmr_boundary_hold=fixed_endpoint",
+    "gvhmr_flip_refit_seed_deg=null",
+])
+def test_fasthmr_rejects_explicit_gvhmr_placement_settings(override: str) -> None:
+    field = override.split("=", 1)[0]
+    with pytest.raises(ValueError, match=rf"recipe=fasthmr.*{field}"):
+        _runtime([*_FASTHMR_OPTIONS, f"++player_reconstruction.placement.{override}"], bind_inputs=False)
+
+
+@pytest.mark.parametrize("options", [[], _FASTHMR_OPTIONS], ids=["standard", "fasthmr"])
+def test_invalid_boundary_hold_is_rejected_for_every_recipe(options: list[str]) -> None:
+    with pytest.raises(ValueError, match="gvhmr_boundary_hold.*fixed_endpoint"):
+        _runtime([*options, "++player_reconstruction.placement.gvhmr_boundary_hold=broken"], bind_inputs=False)
 
 
 def test_flip_refit_overrides_reach_the_placement_recipe() -> None:

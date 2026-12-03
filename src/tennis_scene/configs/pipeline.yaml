@@ -2,6 +2,7 @@
 # Person source/selection follow the 2026-09-30 decision in #964; full pipeline qualification is pending.
 defaults:
 - paths: default
+- recipe: standard
 - _self_
 video_paths:
 - samples/cam0.mp4
@@ -12,7 +13,6 @@ camera_ids:
 - cam1
 - cam2
 clip_id: null
-recipe: standard
 direct_annotation:
   request: null
   request_sha256: null
@@ -380,14 +380,6 @@ player_reconstruction:
     window_seconds: 2.0
     window_overlap_seconds: 0.5
     window_max_nfev: 200
-    exclude_single_outlier_view: true
-    outlier_view_heading_window_frames: 8
-    outlier_view_heading_max_deg: 45
-    gvhmr_boundary_hold: fixed_endpoint
-    gvhmr_flip_refit_seed_deg: 90
-    gvhmr_flip_refit_grow_deg: 90
-    gvhmr_flip_refit_max_deg: 45
-    gvhmr_flip_refit_sigma_deg: 10
 ball_reconstruction:
   enabled: true
   reprojection_px: 20.0

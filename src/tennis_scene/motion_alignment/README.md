@@ -15,7 +15,8 @@
 位置と向きの加速度はnative FPSで時間単位を変換します。有効triplet数は連続支持区間の
 `T−2`で、位置項はさらに3成分で割ります。解析的な疎Jacobianを用いるfloat64 CPU最小二乗です。
 
-設定の唯一の入口は`configs/pipeline.yaml`の`player_reconstruction.placement`です。
+配置設定は`player_reconstruction.placement`に指定します。共通設定は`configs/pipeline.yaml`、
+GVHMRを使うレシピの既定は[`configs/body_placement/gvhmr.yaml`](../configs/body_placement/gvhmr.yaml)から読み込みます。
 この節の設定は`body_placement`の実行識別に反映します。
 `data_sigma_m`、加速度のsigmaと各時間項の係数が目的関数、`min_joints`がframe支持、
 `min_scale_pairs`とscale上下限が体格推定を制御します。
@@ -110,7 +111,8 @@ GVHMRを使うパイプラインは、`player_reconstruction.placement`に次の
   `gvhmr_flip_refit_max_deg: 45` を超えた分に `gvhmr_flip_refit_sigma_deg: 10` の罰則をかけ、
   区間の全frameがゲートを通った場合に反映します。
 
-`recipe=fasthmr` は共通のCOCO17配置設定を使います。保存済みバッチの再構成では、バッチに記録された設定を読み込みます。
+`recipe=fasthmr` は共通のCOCO17配置設定を使い、GVHMRの8項目を明示すると設定検査で停止します。
+保存済みバッチの再構成では、バッチに記録された設定を読み込みます。
 
 ## SMPLとrendererの境界
 

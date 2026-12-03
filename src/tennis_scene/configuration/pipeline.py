@@ -660,10 +660,13 @@ class PipelineRuntimeConfig:
                 raise SemanticConfigurationError("Reprojection thresholds must be finite and positive")
         joint_confidence = float(cast(float, player["joint_confidence"]))
         placement_values = dict(_mapping(player["placement"], name="player_reconstruction.placement"))
-        if recipe == FASTHMR_RECIPE:
-            for field in GVHMR_PLACEMENT_FIELDS:
-                placement_values.pop(field, None)
         placement = TemporalPlacementConfig(**cast(dict[str, Any], placement_values))
+        gvhmr_fields = placement_values.keys() & GVHMR_PLACEMENT_FIELDS.keys()
+        if recipe == FASTHMR_RECIPE and gvhmr_fields:
+            fields = ", ".join(sorted(gvhmr_fields))
+            raise SemanticConfigurationError(
+                f"recipe=fasthmr does not support GVHMR placement settings {fields}"
+            )
         _unit_interval(joint_confidence, name="joint_confidence")
         _positive(cast(int, ball["min_frames"]), name="ball_min_frames")
         enabled = {key: cast(bool, _mapping(value[key], name=key)["enabled"]) for key in OPTIONAL_FEATURES}
@@ -725,7 +728,6 @@ class PipelineRuntimeConfig:
                 raise SemanticConfigurationError("Use direct_annotation.resume=publication for publication-only recovery")
         settings = {key: item for key, item in value.items() if key not in {"paths", "video_paths", "camera_ids",
             "output_name", "output_directory", "cache", "max_frames", "recipe", "player_identity_linking"}}
-        settings["player_reconstruction"] = {**player, "placement": placement_values}
         linking = (PlayerIdentityLinkingConfig.from_mapping(_mapping(value["player_identity_linking"], name="player_identity_linking"), resolver)
                    if "player_identity_linking" in value else None)
         if isinstance(court_side, PlayerCourtSideConfig):
