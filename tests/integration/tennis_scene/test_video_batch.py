@@ -372,7 +372,8 @@ def test_interruption_and_device_failure_stop_without_partial_markers_then_resum
     attempts = {clip: row["ball_detection/cam1"]["status"] for clip, row in nodes.items()}
     assert sorted(attempts.values()) == ["blocked", "failed"]
     failed_clip, = (clip for clip, status in attempts.items() if status == "failed")
-    assert all(row["scene_assembly"]["status"] == "blocked" for row in nodes.values())
+    assert nodes[failed_clip]["scene_assembly"]["status"] == ("blocked" if continue_on_error else "pending")
+    assert all(nodes[clip]["scene_assembly"]["status"] == "blocked" for clip in nodes if clip != failed_clip)
     committed = [(clip, "ball_detection/cam0") for clip, row in nodes.items()
                  if row["ball_detection/cam0"]["status"] == "executed"]
     assert committed
