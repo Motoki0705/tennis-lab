@@ -82,3 +82,5 @@ timeout "$((21600 - SPENT_WALL_SECONDS))" \
   --fixed-c15-statistics "$C15_CONTROL/c15-statistics.json" --output "$OUT" \
   --prior-wall-seconds "$SPENT_WALL_SECONDS" --retained-db-bytes "$RETAINED_DB_BYTES"
 ```
+
+測定用経路の照合を `20261203T185323Z_5b2ca6e58e79_c23-replay-preflight` として投入した。投入時のコードHEADは `f015c8e2694d28dad9dbcc790389c69e1b873c0a`。既消費枠936秒と保存済み2 DBの61,304,166 Bを計上し、専用DB `tennis-c23-3449-preflight` と `outputs/c23/preflight-replay/` を割り当てた。新しい出力先の `replay.json` に照合結果と所要時間を記録する。
