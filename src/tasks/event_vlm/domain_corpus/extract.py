@@ -129,8 +129,10 @@ def extract(
                 sections.append(CleanSection(locator=f"#page={page}", text=text))
             else:
                 empty_pages.append(page)
-    else:
+    elif source.raw.media_type == "text/html":
         sections = list(_html_sections(payload, source.raw.charset, html_selector))
+    else:
+        raise ValueError("XML requires the source-specific Wikipedia or JATS extractor")
 
     if not sections:
         raise ValueError(f"{source_id}: no extractable text; review the source")

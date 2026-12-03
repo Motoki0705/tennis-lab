@@ -1,4 +1,4 @@
-"""Version-one record schemas for the tennis domain corpus."""
+"""Record schemas for the tennis domain corpus."""
 
 from __future__ import annotations
 
@@ -24,8 +24,10 @@ NonEmpty = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)
 Language = Literal["ja", "en"]
 Sport = Literal["tennis", "soft_tennis"]
 Split = Literal["train", "dev", "test"]
-MediaType = Literal["text/html", "application/pdf"]
+MediaType = Literal["text/html", "application/pdf", "application/xml"]
 BlockedStatus = Literal["held", "excluded"]
+AdmissionLayer = Literal["verified_knowledge", "wide_text", "synthetic"]
+AuditLevel = Literal["full_gate", "group_sampled"]
 
 
 def public_url(value: str) -> str:
@@ -259,7 +261,9 @@ class SourceAssignment(CorpusRecord):
     split: Split
 
 
-class TrainingRow(CorpusRecord):
+class TrainingRowV1(CorpusRecord):
+    """Historical curation row, with its original approval meaning."""
+
     id: Identifier
     text: Annotated[str, Field(min_length=1)]
     source_ids: Annotated[tuple[Identifier, ...], Field(min_length=1)]
@@ -274,6 +278,7 @@ class TrainingRow(CorpusRecord):
     split: Split
 
     def model_post_init(self, context: Any) -> None:
+        super().model_post_init(context)
         if (
             not self.text.strip()
             or self.content_hash != sha256(self.text.encode()).hexdigest()
@@ -283,3 +288,43 @@ class TrainingRow(CorpusRecord):
             raise ValueError("label_links must use V4 subtype names")
         if len(set(self.source_ids)) != len(self.source_ids):
             raise ValueError("duplicate source_ids")
+
+
+class TrainingAdmission(CorpusRecord):
+    admission_layer: AdmissionLayer
+    audit_level: AuditLevel
+
+    def model_post_init(self, context: Any) -> None:
+        if (
+            self.admission_layer == "verified_knowledge"
+            and self.audit_level != "full_gate"
+        ):
+            raise ValueError("verified_knowledge requires full_gate")
+        if self.admission_layer == "wide_text" and self.audit_level != "group_sampled":
+            raise ValueError("wide_text requires group_sampled")
+
+
+class TrainingRow(TrainingRowV1, TrainingAdmission):
+    """A training row with an explicit layer and release audit policy."""
+
+    def model_post_init(self, context: Any) -> None:
+        super().model_post_init(context)
+        if (self.admission_layer == "synthetic") != (self.data_type == "synthetic"):
+            raise ValueError(
+                "admission_layer and data_type must agree on synthetic text"
+            )
+
+
+class TrainingShardManifest(CorpusRecord):
+    split: Split
+    sha256: Digest
+    row_admissions: Annotated[dict[Identifier, TrainingAdmission], Field(min_length=1)]
+
+
+class TrainingManifest(CorpusRecord):
+    """Metadata-only manifest for shards using TrainingRow."""
+
+    schema_version: Literal["domain_corpus.training.v2"]
+    version: Identifier
+    shards: Annotated[dict[Identifier, TrainingShardManifest], Field(min_length=1)]
+    audit_artifacts_sha256: Annotated[dict[Identifier, Digest], Field(min_length=1)]

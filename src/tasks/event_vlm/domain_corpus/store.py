@@ -112,7 +112,11 @@ class CorpusStore:
     def _raw_path(self, record: SourceRecord) -> Path:
         if record.status != "acquired" or record.raw is None:
             raise ValueError("raw access requires an acquired registry record")
-        suffix = "html" if record.raw.media_type == "text/html" else "pdf"
+        suffix = {
+            "text/html": "html",
+            "application/pdf": "pdf",
+            "application/xml": "xml",
+        }[record.raw.media_type]
         return self._raw_dir / f"{record.raw.content_hash}.{suffix}"
 
     def _checked_raw(self, record: SourceRecord) -> bytes:

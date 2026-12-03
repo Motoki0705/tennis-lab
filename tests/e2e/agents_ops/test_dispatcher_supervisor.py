@@ -1616,9 +1616,29 @@ def test_dispatcher_role_is_bound_to_the_reserved_parent_before_and_after_accept
         assert saved is not None and saved.mode == "autonomous"
         assigned = store.parents["o/r#1"]
         assert assigned["owner_mode"] == "autonomous"
+        assert records.summary_fields(store, assigned) == {
+            "display_summary": None,
+            "display_summary_reason": "missing_legacy",
+        }
         assert assigned["assignment_updated_at"] != row["assignment_updated_at"]
         with pytest.raises(ValueError, match="missing runner environment"):
             records.owner_mode(store, identity, None, env={})
+        target = d.mod.ParentSession(d.h.gh, store, 2, identity)
+        with pytest.raises(ValueError, match="reserved for a different parent"):
+            target.register("予約外の要約")
+        offered = {
+            "session": "claude:outgoing",
+            "status": "handoff_pending",
+            "generation": 1,
+            "tasks": {},
+            "reviews": [],
+        }
+        store.parents["o/r#2"] = offered
+        store.save()
+        with pytest.raises(ValueError, match="reserved for a different parent"):
+            target.accept("引継ぎ", summary="受領側の要約")
+        assert store.parents["o/r#2"] == offered
+        assert store.parents["o/r#1"] == assigned
 
 
 @pytest.mark.parametrize("command", ["register", "handoff", "register_unverified"])

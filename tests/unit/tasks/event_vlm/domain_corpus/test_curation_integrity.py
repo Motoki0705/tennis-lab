@@ -20,7 +20,7 @@ from src.tasks.event_vlm.domain_corpus.retention import (
 from src.tasks.event_vlm.domain_corpus.schemas import (
     Citation,
     KnowledgeItem,
-    TrainingRow,
+    TrainingRowV1,
 )
 from src.utils.io import load_json, write_json_atomic
 
@@ -156,7 +156,7 @@ def test_saved_shard_manifest_and_ledger_reproduce_retention(tmp_path: Path) -> 
     )
     write_json_atomic(ledger, retention_ledger((item,)))
     text = "Check contact in the footage."
-    row = TrainingRow(
+    row = TrainingRowV1(
         id="lesson",
         text=text,
         source_ids=("guide",),
@@ -181,6 +181,7 @@ def test_saved_shard_manifest_and_ledger_reproduce_retention(tmp_path: Path) -> 
     write_json_atomic(
         manifest,
         {
+            "schema_version": "domain_corpus.mixture.v1",
             "retention_ledger_sha256": file_hash(ledger),
             "shard": {"sha256": file_hash(shard)},
             "row_provenance": provenance,

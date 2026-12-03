@@ -53,6 +53,7 @@ _REGISTRY_REASONS = {
     "registry_mismatch": "disagrees with its parent records",
     "registry_record_missing": "is missing a parent record listed in the index",
     "registry_expiry_journal": "has an invalid worktree expiry transaction",
+    "registry_ownership_journal": "has an ownership transaction that could not be reconciled",
     "registry_native_failed": "could not be accessed by tl-registry",
     "registry_native_protocol": "could not be read through the tl-registry protocol",
 }

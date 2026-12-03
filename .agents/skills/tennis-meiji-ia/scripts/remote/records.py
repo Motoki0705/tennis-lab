@@ -12,6 +12,7 @@ from pathlib import Path
 from probes import DRIVE_CONFIG, DRIVE_ROOT, TERMINAL
 
 OUTPUT_DIRECTORY = "result-files"
+SOURCE_DIRECTORY = "checkout"
 
 
 def utc_now():

@@ -1,5 +1,6 @@
 use crate::error::{Error, Result};
-use crate::files::{Files, INDEX, PinnedFile, Reads, same_fingerprint, same_stamp};
+use crate::files::{Files, INDEX, JOURNAL, PinnedFile, Reads, same_fingerprint, same_stamp};
+use crate::transaction::ownership_rows;
 use caseless::default_case_fold_str as casefold;
 use serde::Serialize;
 use serde_json::{Map, Number, Value};
@@ -223,6 +224,20 @@ impl Record {
             .expect("validated parent has ownership fields")
     }
 
+    fn check_split_value(&self, value: &Value) -> Result<()> {
+        if Owner::fields(value).as_ref() != self.owner.as_ref() {
+            return Err(Error::registry(
+                "registry_mismatch",
+                INDEX,
+                "parent ownership index disagrees with its record; restore the saved migration/transaction backup",
+            ));
+        }
+        if self.validated {
+            record_owner(&self.disk_key, value)?;
+        }
+        Ok(())
+    }
+
     pub fn read(&self, reads: &mut Reads) -> Result<&Value> {
         if self.value.get().is_none() {
             let file = self
@@ -230,20 +245,7 @@ impl Record {
                 .as_ref()
                 .expect("unmaterialized record owns a file");
             let value = file.json(&self.path, reads)?;
-            let ownership = serde_json::to_value(self.owner()).expect("owner serializes as JSON");
-            if ["session", "status", "generation"]
-                .iter()
-                .any(|key| value[key] != ownership[key])
-            {
-                return Err(Error::registry(
-                    "registry_mismatch",
-                    INDEX,
-                    "parent ownership index disagrees with its record; restore the saved migration/transaction backup",
-                ));
-            }
-            if self.validated {
-                record_owner(&self.disk_key, &value)?;
-            }
+            self.check_split_value(&value)?;
             let _ = self.value.set(Rc::new(value));
         }
         Ok(self.value.get().expect("record was materialized"))
@@ -284,6 +286,30 @@ pub(crate) struct View<'a> {
 
 impl Snapshot {
     pub fn read(
+        files: &mut Files,
+        previous: Option<&Self>,
+        validated: bool,
+        reads: &mut Reads,
+    ) -> Result<Self> {
+        if files.writable() {
+            return Self::capture(files, previous, validated, reads);
+        }
+        // Lock-free readers can straddle index publication. Retry with the
+        // matching journal and index instead of pairing two transactions.
+        for _ in 0..3 {
+            let index = files.stat(INDEX)?;
+            let journal = files.stat(JOURNAL)?;
+            let snapshot = Self::capture(files, previous, validated, reads);
+            if same_stamp(index, files.stat(INDEX)?) && same_stamp(journal, files.stat(JOURNAL)?) {
+                return snapshot;
+            }
+        }
+        Err(Error::conflict(
+            "parent registry changed while opening a read-only view",
+        ))
+    }
+
+    fn capture(
         files: &mut Files,
         previous: Option<&Self>,
         validated: bool,
@@ -342,6 +368,11 @@ impl Snapshot {
             }
             entries.clone()
         };
+        let mut recovered = if version == 2 && !files.writable() {
+            ownership_rows(files, &index, reads)?
+        } else {
+            BTreeMap::new()
+        };
         let mut rows = BTreeMap::new();
         for (disk_key, value) in entries {
             let key = if validated {
@@ -381,6 +412,21 @@ impl Snapshot {
                 let path = old
                     .filter(|_| previous.is_some_and(|s| s.version == 2))
                     .map_or_else(|| record_path(&disk_key), |row| row.path.clone());
+                if let Some(value) = recovered.remove(&path) {
+                    let row = Record {
+                        disk_key,
+                        owner,
+                        validated,
+                        path,
+                        file: None,
+                        value: OnceCell::from(Rc::new(value)),
+                    };
+                    row.check_split_value(
+                        row.value.get().expect("journal record was materialized"),
+                    )?;
+                    rows.insert(key, row);
+                    continue;
+                }
                 let stamp = files.stat(&path)?;
                 if let Some(old) = old.filter(|old| {
                     old.owner == owner

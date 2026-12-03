@@ -9,7 +9,10 @@ from __future__ import annotations
 import copy
 import importlib
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -18,6 +21,8 @@ from tests.e2e.agents_ops.test_merge_gate import GateEnv
 from tests.e2e.agents_ops.test_merge_gate import gate_env as gate_env
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
+from tests.e2e.agents_ops.test_progression_cli import fake_reviewer, request
+from tests.support.agents_ops.decision_logs import navigation_snapshot
 from tests.support.agents_ops.improvements import finish_for
 from tests.support.agents_ops.runtime_dev import use_repository
 
@@ -431,6 +436,161 @@ def test_self_result_review_merge_completion_without_creating_children(
     assert requirement_body(body) == requirement_body(p.state()["issues"]["1"]["body"])
     assert_no_hierarchy_writes(p)
     assert len(g.merge_calls()) == len(g.review.calls()) == 1
+
+
+def test_three_assignments_run_self_work_and_finish_independently(
+    parent_env: ParentEnv,
+) -> None:
+    p, numbers = parent_env, (1, 2, 3)
+    policy = importlib.import_module("parent.policy")
+    journal = importlib.import_module("decision_logs.journal")
+    registry = store(p)
+    remote = p.state()
+    remote["issues"]["3"] = {
+        **remote["issues"]["2"],
+        "id": 10003,
+        "number": 3,
+        "title": "[開発] 親3",
+    }
+    for number in numbers:
+        issue = remote["issues"][str(number)]
+        issue["body"] = policy.replace_section(
+            issue["body"], "全体の完了条件", "- [ ] 自分の成果を検証できる。"
+        )
+    p.save(remote)
+    (p.repo / "AGENTS.md").write_text("# Fixture rules\n")
+    run_git(p.repo, "add", "AGENTS.md")
+    run_git(p.repo, "commit", "-m", "base review rules")
+
+    @contextmanager
+    def preserve_peers(target: int) -> Iterator[None]:
+        def snapshot() -> dict[int, tuple[Any, ...]]:
+            remote = p.state()
+            return {
+                n: (
+                    registry.read_record(f"o/r#{n}"),
+                    remote["issues"][str(n)],
+                    p.comments(n),
+                    journal.Journal(registry.directory, "o/r", n).read(),
+                )
+                for n in numbers
+                if n != target
+            }
+
+        before = snapshot()
+        yield
+        assert snapshot() == before
+
+    p.migrate_board()
+    for number in (1, 2):
+        p.cli("register", parent=str(number))
+    previous = {"CLAUDE_CODE_SESSION_ID": "outgoing-parent-session"}
+    p.cli("register", parent="3", extra=previous)
+    note = p.note("検証の担当を引き継ぐ。")
+    p.cli("handoff", "--note-file", note, parent="3", extra=previous)
+    with preserve_peers(3):
+        for _ in range(2):
+            p.cli("handoff", "--accept", "--note-file", note, parent="3", summary=None)
+    assignments = json.loads(p.cli("assignments", parent=None).stdout)["assignments"]
+    assert [(a["parent"], a["status"]) for a in assignments] == [
+        (n, "active") for n in numbers
+    ]
+
+    prs: dict[int, dict[str, Any]] = {}
+    for number in numbers:
+        with preserve_peers(number):
+            p.agreed(parent=str(number))
+            branch = f"assignment-{number}"
+            tree = p.worktree(branch)
+            file = f"change-{number}.txt"
+            (tree / file).write_text(f"result for #{number}\n")
+            run_git(tree, "add", file)
+            run_git(tree, "commit", "-m", f"implement #{number}")
+            ref = f"codex/{branch}"
+            prs[number] = p.pr(
+                100 + number, number, run_git(tree, "rev-parse", "HEAD"), ref
+            )
+            prs[number].update(
+                mergeable=True,
+                labels=[],
+                statusCheckRollup=[
+                    {
+                        "__typename": "CheckRun",
+                        "name": "Python",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                    }
+                ],
+            )
+            p.cli(
+                "delegate",
+                "--child",
+                str(number),
+                "--agent",
+                "codex",
+                "--branch",
+                ref,
+                "--worktree",
+                str(tree),
+                parent=str(number),
+            )
+
+    fake, calls = fake_reviewer(p)
+    for number in numbers:
+        with preserve_peers(number):
+            status = json.loads(p.cli("status", parent=str(number)).stdout)
+            assert (
+                status["assignment"] == "active" and status["current_session_is_owner"]
+            )
+            assert set(status["tasks"]) == {str(number)}
+            assert status["phase"] == "要件合意済み"
+            manual(
+                p,
+                "run-worker",
+                "--child",
+                str(number),
+                "--prompt-file",
+                p.note(),
+                parent=number,
+            )
+            remote = p.state()
+            remote["prs"].append(prs[number])
+            p.save(remote)
+            result = request(p, [prs[number]["number"]], fake, parent=number)
+            assert result["status"] == "completed", result
+            assert [pr["stage"] for pr in result["prs"]] == ["completed"]
+            assert p.state()["issues"][str(number)]["state_reason"] == "completed"
+            evidence = json.loads(
+                p.cli(
+                    "note",
+                    "--body-file",
+                    "-",
+                    stdin="実mergeを確認した。",
+                    parent=str(number),
+                ).stdout
+            )
+            spec = {
+                **finish_for(p, parent=number),
+                "schema_version": 2,
+                "evidence": [evidence["url"]],
+            }
+            result = json.loads(
+                p.cli(
+                    "release", "--ended", "--spec", p.spec(spec), parent=str(number)
+                ).stdout
+            )
+            assert (
+                result["assignment"] == "ended"
+                and result["completion"]["acceptance"] == "completed"
+            )
+            public = navigation_snapshot(registry.directory, parent=number)
+            assert (
+                "最後の親の受入（明示記録時点）: completed" in public
+                and "担当終了" in public
+            )
+    assert len(calls.read_text().splitlines()) == len(numbers)
+    assert sum(c[:2] == ["pr", "merge"] for c in p.calls()) == len(numbers)
+    assert p.state()["parents"] == {}
 
 
 @pytest.mark.parametrize("gate_env", ["parent_self"], indirect=True)
