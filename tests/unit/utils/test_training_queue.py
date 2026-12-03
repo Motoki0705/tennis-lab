@@ -8,8 +8,12 @@ from pathlib import Path
 import pytest
 
 from src.utils.training_queue import (
+    NS_PER_SECOND,
     RETENTION_NS,
+    ScheduleJob,
+    ScheduleTime,
     expired_completion,
+    forecast_schedule,
     job_label,
     latest_named_job,
     read_completion,
@@ -17,7 +21,7 @@ from src.utils.training_queue import (
 
 
 @pytest.mark.parametrize(
-    "damage", ["json", "identity", "source", "time", "premature", "symlink"]
+    "damage", ["json", "identity", "source", "time", "premature", "timing", "symlink"]
 )
 def test_invalid_completion_never_authorizes_expiry(
     tmp_path: Path, damage: str
@@ -41,6 +45,13 @@ def test_invalid_completion_never_authorizes_expiry(
         record["finished_at_ns"] = "123"
     elif damage == "premature":
         record["expired_at_ns"] = 123 + RETENTION_NS
+    elif damage == "timing":
+        record["timing"] = dict(
+            started_at_ns=122,
+            initial_estimate_seconds=2,
+            estimate_at_start_seconds=2,
+            updates=[dict(estimate_seconds=True, updated_at_ns=121)],
+        )
     path.write_text("{" if damage == "json" else json.dumps(record))
     if damage == "symlink":
         target = path.with_suffix(".saved")
@@ -90,3 +101,68 @@ def test_expired_completion_cannot_override_active_identity(tmp_path: Path) -> N
     (tmp_path / "running/123.job").touch()
     with pytest.raises(ValueError, match="conflicts with an active"):
         expired_completion(tmp_path, "123.job")
+
+
+NOW = 1_792_368_000 * NS_PER_SECOND
+
+
+def _at(seconds: int) -> ScheduleTime:
+    return ScheduleTime(NOW + seconds * NS_PER_SECOND)
+
+
+def test_fifo_forecast_fills_both_slots_and_waits_for_all() -> None:
+    running = [
+        ScheduleJob("slot-0", "half", "0", 50, _at(-30).at_ns),
+        ScheduleJob("slot-1", "half", "1", 75, _at(-10).at_ns),
+    ]
+    pending = [
+        ScheduleJob("next-half", "half", "-", 10, None),
+        ScheduleJob("all", "all", "-", 40, None),
+        ScheduleJob("tail-half", "half", "-", 16, None),
+    ]
+    assert forecast_schedule(NOW, running, pending) == {
+        "slot-0": (_at(-30), _at(20)),
+        "slot-1": (_at(-10), _at(65)),
+        "next-half": (_at(20), _at(30)),
+        "all": (_at(65), _at(105)),
+        "tail-half": (_at(105), _at(121)),
+    }
+
+
+@pytest.mark.parametrize(
+    ("estimate", "started_at", "block", "reason"),
+    [
+        (None, _at(-30).at_ns, None, "missing-estimate"),
+        (30, _at(-30).at_ns, None, "estimate-overrun"),
+        (60, None, None, "missing-start"),
+        (60, _at(-30).at_ns, "external-teardown", "external-teardown"),
+    ],
+)
+def test_unknown_release_only_blocks_dependent_jobs(
+    estimate: int | None, started_at: int | None, block: str | None, reason: str
+) -> None:
+    running = [ScheduleJob("active", "half", "0", estimate, started_at, block)]
+    pending = [
+        ScheduleJob("free-slot", "half", "-", 20, None),
+        ScheduleJob("needs-both", "all", "-", 5, None),
+        ScheduleJob("tail", "half", "-", 7, None),
+    ]
+    unknown = ScheduleTime(None, reason)
+    result = forecast_schedule(NOW, running, pending)
+    assert result["active"][1] == unknown
+    assert result["free-slot"] == (_at(0), _at(20))
+    assert result["needs-both"] == result["tail"] == (unknown, unknown)
+
+
+def test_pending_without_estimate_can_start_but_blocks_a_later_forecast() -> None:
+    pending = [
+        ScheduleJob("legacy", "half", "-", None, None),
+        ScheduleJob("known", "half", "-", 20, None),
+        ScheduleJob("tail", "half", "-", 10, None),
+    ]
+    unknown = ScheduleTime(None, "missing-estimate")
+    assert forecast_schedule(NOW, [], pending) == {
+        "legacy": (_at(0), unknown),
+        "known": (_at(0), _at(20)),
+        "tail": (unknown, unknown),
+    }

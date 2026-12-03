@@ -24,6 +24,7 @@ from unittest.mock import patch
 
 import pytest
 
+from src.utils.training_queue import NS_PER_SECOND, RETENTION_NS, read_completion
 from tests.support.d_capacity import GIB, PROBE_PATH, set_available
 from tests.support.d_capacity import fake_d_drive as fake_d_drive
 
@@ -129,6 +130,7 @@ def _add(
     cwd: Path,
     name: str,
     resource: str | None = None,
+    estimate_seconds: int | None = None,
     require_external_teardown_ack: bool = False,
     system_lock_file: Path | None = None,
     now_ns: int | None = None,
@@ -136,6 +138,8 @@ def _add(
     arguments = ["add", command, "--name", name]
     if resource is not None:
         arguments.extend(["--resource", resource])
+    if estimate_seconds is not None:
+        arguments.extend(["--estimate-seconds", str(estimate_seconds)])
     if require_external_teardown_ack:
         arguments.append("--require-external-teardown-ack")
     result = _queue(
@@ -183,6 +187,14 @@ def _wait_for(predicate: Callable[[], bool], *, timeout: float = 5) -> None:
     raise AssertionError("condition was not satisfied before timeout")
 
 
+def _schedule_rows(output: str) -> dict[str, dict[str, str]]:
+    return {
+        fields[0]: dict(field.split("=", 1) for field in fields[1:])
+        for line in output.splitlines()
+        if (fields := shlex.split(line)) and "fifo=" in line
+    }
+
+
 def test_capacity_change_after_gpu_wait_preserves_fifo_and_running_job(
     tmp_path: Path, fake_d_drive: Path
 ) -> None:
@@ -200,18 +212,30 @@ def test_capacity_change_after_gpu_wait_preserves_fifo_and_running_job(
         resource="half",
     )
     second = _add(
-        queue, lock, f"echo second >> {shlex.quote(str(order))}", cwd=tmp_path, name="blocked"
+        queue,
+        lock,
+        f"echo second >> {shlex.quote(str(order))}",
+        cwd=tmp_path,
+        name="blocked",
+        estimate_seconds=20,
     )
     third = _add(
-        queue, lock, f"echo third >> {shlex.quote(str(order))}", cwd=tmp_path, name="successor"
+        queue,
+        lock,
+        f"echo third >> {shlex.quote(str(order))}",
+        cwd=tmp_path,
+        name="successor",
+        estimate_seconds=60,
     )
     state = queue / "state" / f"{second[:-4]}.state"
     worker = _serve(queue, lock, cwd=tmp_path)
     try:
         _wait_for(
-            lambda: ready.exists()
-            and state.exists()
-            and "wait=main-exclusive-lock" in state.read_text()
+            lambda: (
+                ready.exists()
+                and state.exists()
+                and "wait=main-exclusive-lock" in state.read_text()
+            )
         )
         set_available(fake_d_drive, 20 * GIB - 1)
         # Handshake with the admitted job. It must finish while D: is low.
@@ -221,15 +245,23 @@ def test_capacity_change_after_gpu_wait_preserves_fifo_and_running_job(
         finally:
             os.close(fd)
         _wait_for(
-            lambda: state.exists()
-            and "wait=d-capacity" in state.read_text()
-            and (queue / "done" / first).exists()
+            lambda: (
+                state.exists()
+                and "wait=d-capacity" in state.read_text()
+                and (queue / "done" / first).exists()
+            )
         )
         assert order.read_text().splitlines() == ["first"]
         assert sorted(path.name for path in (queue / "jobs").glob("*.job")) == sorted(
             (second, third)
         )
         assert not list((queue / "failed").glob("*.job"))
+        forecast = _schedule_rows(
+            _queue(queue, lock, "status", "--schedule", cwd=tmp_path).stdout
+        )
+        for job in (second, third):
+            assert forecast[job]["start"] == "unknown"
+            assert forecast[job]["start_reason"] == "d-capacity"
         set_available(fake_d_drive, 20 * GIB)
         stdout, stderr = worker.communicate(timeout=8)
     finally:
@@ -239,7 +271,11 @@ def test_capacity_change_after_gpu_wait_preserves_fifo_and_running_job(
     assert worker.returncode == 0, (stdout, stderr)
     assert "21474836479 bytes available" in stderr
     assert order.read_text().splitlines() == ["first", "second", "third"]
-    assert {path.name for path in (queue / "done").glob("*.job")} == {first, second, third}
+    assert {path.name for path in (queue / "done").glob("*.job")} == {
+        first,
+        second,
+        third,
+    }
 
 
 def _wait_for_slot_waiter(queue_dirs: list[Path], lock_file: Path) -> None:
@@ -372,6 +408,8 @@ def test_idempotent_add_recovers_publish_before_reply_crash(
         f"printf 'once\\n' >> {shlex.quote(str(output))}",
         "--idempotency-key",
         "publish-crash",
+        "--estimate-seconds",
+        "100",
     ]
     environment = _queue_env(queue_dir, lock_file)
     environment.update(
@@ -407,6 +445,9 @@ def test_idempotent_add_recovers_publish_before_reply_crash(
             assert worker.returncode == 0
         assert output.read_text() == "once\n"
         assert list((queue_dir / "done").glob("*.job")) == [queue_dir / "done" / job]
+        completion = read_completion(queue_dir, job)
+        assert completion is not None
+        assert completion["timing"]["estimate_at_start_seconds"] == 100
         assert not list((queue_dir / "jobs").glob("*.job"))
     finally:
         if caller.poll() is None:
@@ -570,9 +611,38 @@ def test_keyless_add_keeps_independent_jobs_and_clear(tmp_path: Path) -> None:
     first = _queue(queue_dir, lock_file, "add", "true", cwd=tmp_path).stdout
     second = _queue(queue_dir, lock_file, "add", "true", cwd=tmp_path).stdout
     assert first != second
+    estimated = _add(queue_dir, lock_file, "true", cwd=tmp_path, name="estimated")
+    _queue(queue_dir, lock_file, "set-estimate", estimated, "42", cwd=tmp_path)
     _queue(queue_dir, lock_file, "clear", cwd=tmp_path)
     assert not list((queue_dir / "jobs").glob("*.job"))
-    assert not list((queue_dir / "cancelled").glob("*.job"))
+    assert [path.name for path in (queue_dir / "cancelled").glob("*.job")] == [
+        estimated
+    ]
+    completion = read_completion(queue_dir, estimated)
+    assert completion is not None
+    assert completion["state"] == "cancelled"
+    assert completion["timing"]["started_at_ns"] is None
+    assert completion["timing"]["initial_estimate_seconds"] is None
+    assert completion["timing"]["updates"][0]["estimate_seconds"] == 42
+
+
+@pytest.mark.parametrize("seconds", [None, "0", "-3", "1.5"])
+def test_add_rejects_invalid_estimates(tmp_path: Path, seconds: str | None) -> None:
+    queue, lock = tmp_path / "queue", tmp_path / "gpu.lock"
+    value = [] if seconds is None else [seconds]
+    result = _queue(
+        queue,
+        lock,
+        "add",
+        "true",
+        "--estimate-seconds",
+        *value,
+        cwd=tmp_path,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "estimate-seconds" in result.stderr
+    assert not list((queue / "jobs").glob("*.job"))
 
 
 def test_serve_reports_running_and_honours_shared_gpu_lock(tmp_path: Path) -> None:
@@ -582,7 +652,7 @@ def test_serve_reports_running_and_honours_shared_gpu_lock(tmp_path: Path) -> No
     env = _queue_env(queue_dir, lock_file)
     command = f"printf finished > {shlex.quote(str(result_file))}"
 
-    subprocess.run(
+    added = subprocess.run(
         [
             "bash",
             str(QUEUE_SCRIPT),
@@ -592,6 +662,8 @@ def test_serve_reports_running_and_honours_shared_gpu_lock(tmp_path: Path) -> No
             "lock-test",
             "--resource",
             "half",
+            "--estimate-seconds",
+            "45",
         ],
         cwd=tmp_path,
         env=env,
@@ -599,6 +671,12 @@ def test_serve_reports_running_and_honours_shared_gpu_lock(tmp_path: Path) -> No
         capture_output=True,
         text=True,
     )
+    job = added.stdout.strip().removeprefix("queued: ")
+    stopped = _schedule_rows(
+        _queue(queue_dir, lock_file, "list", "--schedule", cwd=tmp_path).stdout
+    )
+    assert stopped[job]["estimate_seconds"] == "45"
+    assert stopped[job]["start_reason"] == "worker-stopped"
 
     with lock_file.open("w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -628,6 +706,23 @@ def test_serve_reports_running_and_honours_shared_gpu_lock(tmp_path: Path) -> No
             assert "worker: RUNNING" in status
             assert "running=1" in status
             assert not result_file.exists()
+            schedule = _schedule_rows(
+                _queue(
+                    queue_dir, lock_file, "status", "--schedule", cwd=tmp_path
+                ).stdout
+            )
+            assert schedule[job]["start"] == "unknown"
+            assert schedule[job]["start_reason"] == "shared-gpu-lock"
+            other_namespace = tmp_path / "other/gpu.lock"
+            _provision_lock_namespace(other_namespace)
+            mismatched = _schedule_rows(
+                _queue(
+                    queue_dir, other_namespace, "list", "--schedule", cwd=tmp_path
+                ).stdout
+            )
+            assert mismatched[job]["start"] == "unknown"
+            assert mismatched[job]["end"] == "unknown"
+            assert mismatched[job]["start_reason"] == "worker-lock-mismatch"
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
 
@@ -976,43 +1071,98 @@ def test_all_is_exclusive_and_preserves_local_fifo(tmp_path: Path) -> None:
     started_all = tmp_path / "started-all"
     started_tail = tmp_path / "started-tail"
 
-    _add(
+    active = _add(
         queue_dir,
         lock_file,
         f"touch {started_half}; while [ ! -f {release_half} ]; do sleep 0.02; done",
         cwd=tmp_path,
         name="half",
         resource="half",
+        estimate_seconds=60,
+        now_ns=END_NS - 8 * NS_PER_SECOND,
     )
-    _add(
+    worker = _serve(
         queue_dir,
         lock_file,
-        f"touch {started_all}; while [ ! -f {release_all} ]; do sleep 0.02; done",
         cwd=tmp_path,
-        name="all",
-        resource="all",
+        extra_env={"TRAINING_QUEUE_TEST_NOW_NS": str(END_NS)},
     )
-    _add(
-        queue_dir,
-        lock_file,
-        f"touch {started_tail}",
-        cwd=tmp_path,
-        name="tail-half",
-        resource="half",
-    )
-
-    worker = _serve(queue_dir, lock_file, cwd=tmp_path)
-    _wait_for(started_half.exists)
-    assert not started_all.exists()
-    assert not started_tail.exists()
-    release_half.touch()
-    _wait_for(started_all.exists)
-    assert not started_tail.exists()
-    release_all.touch()
-    stdout, stderr = worker.communicate(timeout=5)
-
-    assert worker.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
-    assert started_tail.is_file()
+    try:
+        _wait_for(started_half.exists)
+        exclusive = _add(
+            queue_dir,
+            lock_file,
+            f"touch {started_all}; while [ ! -f {release_all} ]; do sleep 0.02; done",
+            cwd=tmp_path,
+            name="all",
+            resource="all",
+            estimate_seconds=120,
+            now_ns=END_NS + NS_PER_SECOND,
+        )
+        tail = _add(
+            queue_dir,
+            lock_file,
+            f"touch {started_tail}",
+            cwd=tmp_path,
+            name="tail-half",
+            resource="half",
+            estimate_seconds=15,
+            now_ns=END_NS + 2 * NS_PER_SECOND,
+        )
+        state = queue_dir / "state" / f"{exclusive[:-4]}.state"
+        _wait_for(
+            lambda: state.exists() and "wait=main-exclusive-lock" in state.read_text()
+        )
+        assert not started_all.exists()
+        assert not started_tail.exists()
+        for subcommand in ("list", "status"):
+            listing = _queue(
+                queue_dir,
+                lock_file,
+                subcommand,
+                "--schedule",
+                cwd=tmp_path,
+                now_ns=END_NS + 10 * NS_PER_SECOND,
+            ).stdout
+            assert "as_of=2026-10-19T00:00:10Z" in listing
+            forecast = _schedule_rows(listing)
+            assert list(forecast) == [active, exclusive, tail]
+            assert forecast[active]["start_source"] == "recorded"
+            assert forecast[active]["start"] == "2026-10-19T00:00:00Z"
+            assert forecast[active]["waited_seconds"] == "8"
+            assert forecast[exclusive]["fifo"] == "1"
+            assert forecast[exclusive]["waited_seconds"] == "9"
+            assert forecast[exclusive]["start_source"] == "estimated"
+            assert forecast[exclusive]["start"] == "2026-10-19T00:01:00Z"
+            assert forecast[exclusive]["end"] == "2026-10-19T00:03:00Z"
+            assert forecast[tail]["fifo"] == "2"
+            assert forecast[tail]["start"] == forecast[exclusive]["end"]
+        overrun = _schedule_rows(
+            _queue(
+                queue_dir,
+                lock_file,
+                "list",
+                "--schedule",
+                cwd=tmp_path,
+                now_ns=END_NS + 61 * NS_PER_SECOND,
+            ).stdout
+        )
+        assert overrun[active]["end_reason"] == "estimate-overrun"
+        assert overrun[exclusive]["start"] == "unknown"
+        assert overrun[tail]["start_reason"] == "estimate-overrun"
+        release_half.touch()
+        _wait_for(started_all.exists)
+        assert not started_tail.exists()
+        release_all.touch()
+        stdout, stderr = worker.communicate(timeout=5)
+        assert worker.returncode == 0, (stdout, stderr)
+        assert started_tail.is_file()
+    finally:
+        if worker.poll() is None:
+            release_half.touch()
+            release_all.touch()
+            worker.terminate()
+            worker.communicate(timeout=5)
 
 
 def test_separate_workers_share_the_two_slot_namespace(tmp_path: Path) -> None:
@@ -1241,8 +1391,9 @@ def test_git_common_root_default_is_shared_by_linked_worktrees(tmp_path: Path) -
 def test_non_git_default_uses_queue_local_namespace(tmp_path: Path) -> None:
     queue_dir = tmp_path / "queue"
     system_lock = tmp_path / "unprovisioned-system/gpu.lock"
+    local_lock = queue_dir / "gpu.lock"
     marker = tmp_path / "started"
-    _add(
+    first = _add(
         queue_dir,
         None,
         f"touch {shlex.quote(str(marker))}",
@@ -1251,18 +1402,42 @@ def test_non_git_default_uses_queue_local_namespace(tmp_path: Path) -> None:
         resource="half",
         system_lock_file=system_lock,
     )
-
-    worker = _serve(
+    successor = _add(
         queue_dir,
         None,
+        "true",
         cwd=tmp_path,
+        name="successor",
+        resource="all",
         system_lock_file=system_lock,
     )
-    stdout, stderr = worker.communicate(timeout=5)
+
+    _provision_lock_namespace(local_lock)
+    state = queue_dir / "state" / f"{first[:-4]}.state"
+    with local_lock.open("a") as local:
+        fcntl.flock(local, fcntl.LOCK_EX)
+        worker = _serve(queue_dir, None, cwd=tmp_path, system_lock_file=system_lock)
+        try:
+            _wait_for(
+                lambda: state.exists() and "wait=main-shared-lock" in state.read_text()
+            )
+            assert not marker.exists()
+            _provision_lock_namespace(system_lock)
+            with system_lock.open("a") as system:
+                fcntl.flock(system, fcntl.LOCK_EX)
+                fcntl.flock(local, fcntl.LOCK_UN)
+                # Later wrappers must use the originally announced namespace
+                # even after the preferred system namespace is provisioned.
+                stdout, stderr = worker.communicate(timeout=5)
+        finally:
+            fcntl.flock(local, fcntl.LOCK_UN)
+            if worker.poll() is None:
+                worker.communicate(timeout=5)
 
     assert worker.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
     assert marker.is_file()
-    assert all(member.is_file() for member in _lock_namespace(queue_dir / "gpu.lock"))
+    assert (queue_dir / "done" / first).is_file()
+    assert (queue_dir / "done" / successor).is_file()
 
 
 def test_legacy_failure_and_worker_term_release_capacity(tmp_path: Path) -> None:
@@ -2255,18 +2430,22 @@ def test_running_cancel_waits_for_required_external_teardown_ack(
     started = tmp_path / "started"
     identity = tmp_path / "identity"
     successor = tmp_path / "successor"
+    idle = tmp_path / "idle"
+    os.mkfifo(idle)
     active_job = _add(
         queue_dir,
         lock_file,
         (
-            "trap '' TERM; pgid=$(ps -o pgid= -p $$ | tr -d ' '); "
-            f"printf '%s %s\\n' \"$$\" \"$pgid\" > {shlex.quote(str(identity))}; "
-            f"touch {shlex.quote(str(started))}; while :; do sleep 0.05; done"
+            f"trap '' TERM; exec 7<>{shlex.quote(str(idle))}; "
+            "pgid=$(ps -o pgid= -p $$ | tr -d ' '); "
+            f'printf \'%s %s\\n\' "$$" "$pgid" > {shlex.quote(str(identity))}; '
+            f"touch {shlex.quote(str(started))}; read -r -u 7 _"
         ),
         cwd=tmp_path,
         name="external-owner",
         resource="all",
         require_external_teardown_ack=True,
+        estimate_seconds=60,
     )
     successor_job = _add(
         queue_dir,
@@ -2287,8 +2466,10 @@ def test_running_cancel_waits_for_required_external_teardown_ack(
         cancelled = _queue(queue_dir, lock_file, "cancel", active_job, cwd=tmp_path)
         assert cancelled.stdout.strip() == "terminating"
         _wait_for(
-            lambda: "state=terminating wait=external-teardown"
-            in _queue(queue_dir, lock_file, "list", cwd=tmp_path).stdout,
+            lambda: (
+                "state=terminating wait=external-teardown"
+                in _queue(queue_dir, lock_file, "list", cwd=tmp_path).stdout
+            ),
             timeout=5,
         )
         assert not _process_group_exists(pgid)
@@ -2297,6 +2478,12 @@ def test_running_cancel_waits_for_required_external_teardown_ack(
         assert not (queue_dir / "cancelled" / active_job).exists()
         assert not successor.exists()
         assert not ack.exists()
+        forecast = _schedule_rows(
+            _queue(queue_dir, lock_file, "list", "--schedule", cwd=tmp_path).stdout
+        )
+        assert forecast[active_job]["end"] == "unknown"
+        assert forecast[active_job]["end_reason"] == "external-teardown"
+        assert forecast[successor_job]["start_reason"] == "external-teardown"
         with (
             lock_file.open("a+", encoding="utf-8") as raw_exclusive,
             pytest.raises(BlockingIOError),
@@ -2441,6 +2628,7 @@ def test_worker_term_after_move_fails_job_without_launch_and_releases_capacity(
         cwd=tmp_path,
         name="post-move-term",
         resource="half",
+        estimate_seconds=45,
     )
     successor_job = _add(
         queue_dir,
@@ -2476,6 +2664,10 @@ def test_worker_term_after_move_fails_job_without_launch_and_releases_capacity(
         assert worker.returncode != 0, f"stdout={stdout}\nstderr={stderr}"
         assert not target_started.exists()
         assert (queue_dir / "failed" / active_job).is_file()
+        completion = read_completion(queue_dir, active_job)
+        assert completion is not None and completion["state"] == "failed"
+        assert completion["timing"]["initial_estimate_seconds"] == 45
+        assert completion["timing"]["started_at_ns"] is None
         assert not (queue_dir / "running" / active_job).exists()
         assert (queue_dir / "jobs" / successor_job).is_file()
         assert not (queue_dir / "running" / successor_job).exists()
@@ -2735,6 +2927,210 @@ END_NS = 1_792_368_000 * 10**9
 
 def _completion(queue: Path, job: str) -> Path:
     return queue / "control/completions" / f"{job[:-4]}.json"
+
+
+def test_terminal_publication_survives_mixed_queue_bundle_versions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queue, lock = tmp_path / "queue", tmp_path / "gpu.lock"
+    bundle = tmp_path / "bin"
+    subprocess.run(
+        [
+            "bash",
+            str(ROOT / "scripts/github_actions/install_queue_bundle.sh"),
+            str(bundle),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.setattr(
+        sys.modules[__name__], "QUEUE_SCRIPT", bundle / "training_queue.sh"
+    )
+    reader = bundle / "src/utils/training_queue.py"
+    original = reader.read_bytes()
+    reader.with_name("reader_implementation.py").write_bytes(original)
+    replacement = reader.with_suffix(".next")
+    # Model the reader API deployed before estimates. The old public names
+    # resolve to the real implementation and the newly added names are absent.
+    replacement.write_text(
+        "from .reader_implementation import (CEILING, RETENTION_NS, TERMINAL, "
+        "InvalidQueueRecord, completion_path, parse_completion, read_completion, "
+        "registration_order, regular)\n"
+    )
+    started, release = tmp_path / "started", tmp_path / "release"
+    os.mkfifo(release)
+    command = (
+        f"touch {shlex.quote(str(started))}; read -r _ < {shlex.quote(str(release))}"
+    )
+    job = _add(
+        queue, lock, command, cwd=tmp_path, name="version-switch", estimate_seconds=63
+    )
+    _queue(queue, lock, "set-estimate", job, "70", cwd=tmp_path)
+    gate = os.open(release, os.O_RDWR | os.O_NONBLOCK)
+    worker = _serve(
+        queue, lock, cwd=tmp_path, extra_env={"TRAINING_QUEUE_TEST_NOW_NS": str(END_NS)}
+    )
+    try:
+        _wait_for(started.exists)
+        os.replace(replacement, reader)
+        os.write(gate, b"complete\n")
+        out, err = worker.communicate(timeout=5)
+        assert worker.returncode == 0, (out, err)
+        assert "timing runtime version mismatch" in err
+        assert (queue / "done" / job).is_file(), (out, err)
+        recorded = read_completion(queue, job)
+        assert recorded is not None, (out, err)
+        assert recorded["state"] == "done"
+        assert recorded["finished_at_ns"] == END_NS
+        assert recorded["time_source"] == "recorded"
+    finally:
+        replacement.write_bytes(original)
+        os.replace(replacement, reader)
+        try:
+            if worker.poll() is None:
+                os.write(gate, b"complete\n")
+                worker.communicate(timeout=5)
+        finally:
+            os.close(gate)
+    _queue(queue, lock, "status", cwd=tmp_path, now_ns=END_NS)
+    history = read_completion(queue, job)
+    assert history is not None and history["finished_at_ns"] == END_NS
+    assert history["timing"]["started_at_ns"] == END_NS
+    assert history["timing"]["initial_estimate_seconds"] == 63
+    assert history["timing"]["estimate_at_start_seconds"] == 70
+
+
+@pytest.mark.parametrize("already_expired", [False, True])
+def test_retention_transfers_timing_from_legacy_completion(
+    tmp_path: Path, already_expired: bool
+) -> None:
+    queue, lock = tmp_path / "queue", tmp_path / "gpu.lock"
+    added = END_NS - NS_PER_SECOND
+    job = _add(
+        queue,
+        lock,
+        "true",
+        cwd=tmp_path,
+        name="legacy-cancel",
+        estimate_seconds=60,
+        now_ns=added,
+    )
+    _queue(queue, lock, "set-estimate", job, "75", cwd=tmp_path, now_ns=added)
+    # An older cancel wrote a receipt without timing. An older sweep could
+    # additionally remove the job header while leaving the newer sidecar.
+    terminal = queue / "cancelled" / job
+    (queue / "jobs" / job).rename(terminal)
+    receipt = dict(
+        version=1,
+        job=job,
+        state="cancelled",
+        time_source="recorded",
+        finished_at_ns=END_NS,
+        retention_started_at_ns=END_NS,
+    )
+    expiry = END_NS + RETENTION_NS + 1
+    if already_expired:
+        terminal.unlink()
+        receipt["expired_at_ns"] = expiry
+    _completion(queue, job).write_text(json.dumps(receipt))
+    _queue(queue, lock, "list", "--include-expired", cwd=tmp_path, now_ns=expiry)
+    history = read_completion(queue, job)
+    assert history is not None
+    assert history["finished_at_ns"] == END_NS and history["expired_at_ns"] == expiry
+    assert history["timing"]["initial_estimate_seconds"] == (
+        None if already_expired else 60
+    )
+    assert history["timing"]["started_at_ns"] is None
+    assert history["timing"]["updates"] == [
+        dict(estimate_seconds=75, updated_at_ns=added)
+    ]
+    assert not terminal.exists()
+    assert not (queue / "state" / f"{job[:-4]}.timing").exists()
+
+
+def test_estimate_updates_survive_launch_terminal_publication_and_expiry(
+    tmp_path: Path,
+) -> None:
+    queue, lock = tmp_path / "queue", tmp_path / "gpu.lock"
+    started, ready = tmp_path / "started", tmp_path / "ready"
+    release, complete = tmp_path / "release", tmp_path / "complete"
+    os.mkfifo(release)
+    os.mkfifo(complete)
+    command = (
+        f"touch {shlex.quote(str(started))}; read -r _ < {shlex.quote(str(release))}"
+    )
+    args = ("add", command, "--idempotency-key", "estimate", "--estimate-seconds", "60")
+    reply = _queue(queue, lock, *args, cwd=tmp_path).stdout
+    job = reply.strip().removeprefix("queued: ")
+    _queue(queue, lock, "set-estimate", job, "90", cwd=tmp_path, now_ns=END_NS)
+    released = os.open(release, os.O_RDWR | os.O_NONBLOCK)
+    completed = os.open(complete, os.O_RDWR | os.O_NONBLOCK)
+    before_launch = time.time_ns()
+    worker = _serve(
+        queue,
+        lock,
+        cwd=tmp_path,
+        extra_env={
+            "TRAINING_QUEUE_TEST_PRE_COMPLETE_READY_FILE": str(ready),
+            "TRAINING_QUEUE_TEST_PRE_COMPLETE_BARRIER_FIFO": str(complete),
+        },
+    )
+    try:
+        _wait_for(started.exists)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            list(
+                executor.map(
+                    lambda seconds: _queue(
+                        queue, lock, "set-estimate", job, str(seconds), cwd=tmp_path
+                    ),
+                    (100, 110),
+                )
+            )
+        assert _queue(queue, lock, *args, cwd=tmp_path).stdout == reply
+        changed = _queue(queue, lock, *args[:-1], "110", cwd=tmp_path, check=False)
+        assert changed.returncode == 2 and "different request" in changed.stderr
+        os.write(released, b"release\n")
+        _wait_for(ready.exists)
+        assert not _completion(queue, job).exists()
+        rejected = _queue(
+            queue, lock, "set-estimate", job, "120", cwd=tmp_path, check=False
+        )
+        assert rejected.returncode != 0 and "queued or running job" in rejected.stderr
+    finally:
+        os.write(released, b"release\n")
+        os.write(completed, b"complete\n")
+        try:
+            stdout, stderr = worker.communicate(timeout=5)
+        finally:
+            os.close(released)
+            os.close(completed)
+    assert worker.returncode == 0, (stdout, stderr)
+    finished = read_completion(queue, job)
+    assert finished is not None and finished["state"] == "done"
+    timing = finished["timing"]
+    assert timing["initial_estimate_seconds"] == 60
+    assert timing["estimate_at_start_seconds"] == 90
+    assert timing["updates"][0] == {"estimate_seconds": 90, "updated_at_ns": END_NS}
+    assert {update["estimate_seconds"] for update in timing["updates"][1:]} == {
+        100,
+        110,
+    }
+    assert (
+        before_launch
+        <= timing["started_at_ns"]
+        < finished["finished_at_ns"]
+        <= time.time_ns()
+    )
+    assert all(
+        timing["started_at_ns"] <= update["updated_at_ns"] < finished["finished_at_ns"]
+        for update in timing["updates"][1:]
+    )
+
+    after_expiry = finished["finished_at_ns"] + RETENTION_NS + 1
+    assert _queue(queue, lock, *args, cwd=tmp_path, now_ns=after_expiry).stdout == reply
+    assert not (queue / "done" / job).exists()
+    assert not (queue / "state" / f"{job[:-4]}.timing").exists()
+    assert read_completion(queue, job) == {**finished, "expired_at_ns": after_expiry}
 
 
 def _finished_job(tmp_path: Path, state: str) -> tuple[Path, Path, str]:
@@ -3463,7 +3859,19 @@ def test_legacy_registration_survives_migration_and_history_expiry(
     legacy = f"{END_NS - 20 * DAY_NS}_123_old.job"
     (queue_dir / "jobs" / new_job).rename(queue_dir / "done" / legacy)
     receipt = next((queue_dir / "control/registrations").glob("*.receipt"))
-    digest, _job = receipt.read_text().split()
+    request = (
+        "queue.add.v1",
+        "true",
+        str(tmp_path),
+        "old",
+        "",
+        "",
+        "",
+        "all",
+        "0",
+        "0",
+    )
+    digest = hashlib.sha256(("\0".join(request) + "\0").encode()).hexdigest()
     receipt.write_text(f"{digest} {legacy}\n")
     _queue(queue_dir, lock_file, "status", cwd=tmp_path, now_ns=END_NS)
     result = _queue(
@@ -3539,3 +3947,34 @@ def test_new_names_cannot_be_added_to_legacy_or_unknown_workers(
     assert worker.returncode == 0, (stdout, stderr)
     assert len(list((queue_dir / "done").glob("*.job"))) == 1
     assert not (queue_dir / "control/worker.protocol").exists()
+
+
+def test_reverse_name_worker_without_timing_support_refuses_estimates(
+    tmp_path: Path,
+) -> None:
+    queue, lock = tmp_path / "queue", tmp_path / "gpu.lock"
+    _queue(queue, lock, "status", cwd=tmp_path)
+    pid = os.getpid()
+    (queue / "worker.pid").write_text(str(pid))
+    (queue / "control/worker.protocol").write_text(f"{pid} reverse-name-v1\n")
+    job = _add(queue, lock, "true", cwd=tmp_path, name="ordinary")
+    refused = [
+        _queue(
+            queue,
+            lock,
+            "add",
+            "true",
+            "--estimate-seconds",
+            "10",
+            cwd=tmp_path,
+            check=False,
+        ),
+        _queue(queue, lock, "set-estimate", job, "10", cwd=tmp_path, check=False),
+    ]
+    assert all(
+        result.returncode != 0
+        and "worker does not support timing records" in result.stderr
+        for result in refused
+    )
+    assert [path.name for path in (queue / "jobs").glob("*.job")] == [job]
+    assert not (queue / "state" / f"{job[:-4]}.timing").exists()

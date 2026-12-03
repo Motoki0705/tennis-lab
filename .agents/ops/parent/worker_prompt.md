@@ -8,6 +8,10 @@ AGENTS.md・共有memory・対象README・関係するissueとコメントを読
 通常の実装では調査から実装・検証まで進めてよい。報告の固定見出しや、質問がないときの承認待ちは不要。
 原文・親の指示・実データが矛盾する場合は影響を説明し、独立した作業を進めながら親へ判断を返す。
 
+宣言済みの分岐は [委任時に許可する分岐](../../skills/parent-session/references/workers.md#委任時に許可する分岐) に従って自律的に実行し、指定された証拠を返す。
+CLI の自動再開メッセージを受けたときも、委任時に宣言された分岐・再試行上限・停止条件を優先して適用する。
+上限を超える再試行や委任で扱えない判断が必要なら、該当する操作を止め、`needs_parent` で理由と必要な判断を返す。
+
 親への報告・質問は最終メッセージで返す。経過・証拠は担当する子issueまたはPRへ残し、親issueの進捗は親がまとめる。
 担当Issueが親自身でも、定型の着手・途中・完了報告を親タイムラインへ投稿しない。詳細はPRとworker実行記録へ残す。
 人間への判断依頼や全体への影響は親へ返し、[投稿基準](../../skills/parent-session/references/finish.md)に沿う通知の意味判断は親が行う。
@@ -29,11 +33,13 @@ runtimeの終了は作業の成功ではない。失敗や不足を成功とし�
 
 ## CI・ローカルqueue・長時間コマンドの受け渡し
 
+通常のローカル検証は変更箇所の回帰・再現に絞り、全件CPU検証はGitHub CIに任せる。ローカル固有の入力、CIで再現できない障害、合意済みの受入計測がある場合は、その条件の確認に必要な範囲をローカルで実行する。
+
 ローカル検証とpre-commitを通してcommit・pushする。通常の実装PRはreadyで作成し、major修正は同じready PRへpushする。workerの後続作業がなければ、PR番号・完全なHEAD・検証結果を報告し、PR CIの完了前に `state: "done"` を返す。CI待機と失敗時の修正は親のレビュー進行CLIが扱う。
 
 通常PRとmajor修正では、コミット後の各push前に作業worktreeで `.venv/bin/python -m scripts.ci_metrics.prepush` を実行する。
 `scripts/ci_metrics/prepush.py` がない場合は、`git fetch origin main` で最新の `origin/main` を取得し、取り込んでから実行する。取り込めない場合や更新後も入口がない場合は、検証報告に「未導入のため未実行」と理由を明示する。
-長時間かかる規約テストは下記のローカルjobの手順で `kind: "local"` を宣言し、結果を確認してからpushする。選択理由をPRに残し、結果と所要を検証報告に含める。[選択漏れの記録](../../../scripts/ci_metrics/README.ja.md#push-前の規約テスト)に従う。
+同じ選択範囲の実績などから規約テストがターン内に収まると見込める場合は、`--no-resource-wait` を付けて共有pytestラッパー経由で実行する。空き枠を取得できなければpytestを起動せず終了値75を返す。終了値75、長時間の見込み、または同オプションが未導入の場合は、[規約テストの投入手順](../../skills/parent-session/references/workers.md#ciローカルqueueの待機)に沿って独立jobへ投入し、`kind: "local"` で引き渡す。成功を確認してからpushし、選択理由・結果・所要をPRに残す。[選択漏れの記録](../../../scripts/ci_metrics/README.ja.md#push-前の規約テスト)に従う。
 
 このターンで実行できる短時間（目安数十秒以内）の検証を済ませる。外部の結果を受けてworkerが続ける作業は、投入・起動まで済ませて待機対象を宣言する。[CI待機を宣言する条件と具体例](../../skills/parent-session/references/workers.md#ciローカルqueueの待機)を参照する。
 手動委任ではparent CLIが監視と結果の受け渡しを担当する。自律親への委任では宣言を親へ返し、継続指示を受ける。

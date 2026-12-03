@@ -341,6 +341,7 @@ def test_resume_prompt_conflict_builds_resolution_prompt_and_rejects_unknown_sta
     assert "merge conflict" in prompt
     assert "最新のmain" in prompt
     assert "PARENT_RESULT" in prompt
+    assert "`needs_parent`" in prompt
     assert '"pr_conflict"' in prompt
     assert "CIが成功" not in prompt
     assert "ドラフトを解除する" not in prompt
@@ -361,18 +362,45 @@ def test_resume_prompt_conflict_builds_resolution_prompt_and_rejects_unknown_sta
         monitor_mod.resume_prompt(wait, {**observed, "status": "bogus"})
 
 
+def test_resume_prompt_local_failure_preserves_delegated_limits(
+    monitor_mod: Any,
+) -> None:
+    job_id = "20261203T043136Z_0123456789ab_parity"
+    wait = {"kind": "local", "job_ids": [job_id]}
+    observed = {
+        "kind": "local",
+        "jobs": [
+            {
+                "job_id": job_id,
+                "state": "failed",
+                "exit_code": 1,
+                "log_excerpt": "parity check failed",
+            }
+        ],
+    }
+    guidance, result = monitor_mod.resume_prompt(wait, observed).rsplit("\n\n", 1)
+    assert "失敗や取消があれば原因を修正して再実行する" not in guidance
+    assert "再試行上限" in guidance
+    assert "停止条件" in guidance
+    assert "`needs_parent`" in guidance
+    assert json.loads(result) == observed
+
+
 @pytest.mark.parametrize(
-    ("resumptions", "expected_state", "expected_reason"),
+    ("resumptions", "generation", "expected_state", "expected_reason"),
     [
-        ([], "resuming", None),
-        (["same"], "needs_parent", "event_already_consumed"),
-        ([f"r{i}" for i in range(10)], "needs_parent", "automatic_resume_limit"),
+        ([], 1, "resuming", None),
+        (["same"], 1, "needs_parent", "event_already_consumed"),
+        ([f"r{i}" for i in range(10)], 1, "needs_parent", "automatic_resume_limit"),
+        ([], 2, "waiting", None),
     ],
+    ids=["fresh", "consumed", "legacy-limit", "old-generation"],
 )
 def test_monitor_accept_resumes_on_conflict_respecting_dedup_and_limit(
     tmp_path: Path,
     monitor_mod: Any,
     resumptions: list[str],
+    generation: int,
     expected_state: str,
     expected_reason: str | None,
 ) -> None:
@@ -397,7 +425,7 @@ def test_monitor_accept_resumes_on_conflict_respecting_dedup_and_limit(
     with store.locked():
         store.parents["o/r#1"] = {
             "session": "claude:p",
-            "generation": 1,
+            "generation": generation,
             "status": "active",
             "reviews": [],
             "tasks": {
@@ -421,5 +449,5 @@ def test_monitor_accept_resumes_on_conflict_respecting_dedup_and_limit(
     saved = store.read_data()["parents"]["o/r#1"]["tasks"]["10"]["manual_followup"]
     assert saved["state"] == expected_state
     assert saved["reason"] == expected_reason
-    assert saved["observation"] == observed
+    assert saved.get("observation") == (observed if generation == 1 else None)
     assert (resumed is not None) is (expected_state == "resuming")

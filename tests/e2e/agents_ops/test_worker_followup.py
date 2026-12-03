@@ -38,7 +38,13 @@ from tests.e2e.agents_ops.test_manual_worker_runs import (
 from tests.e2e.agents_ops.test_manual_worker_runs import reserved as reserved
 from tests.e2e.agents_ops.test_parent_session import ParentEnv, run_git
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
-from tests.e2e.agents_ops.test_wait_worker import WAIT_SLEEP_PROBE, connected, listening
+from tests.e2e.agents_ops.test_wait_worker import (
+    WAIT_SLEEP_PROBE,
+    connected,
+    listening,
+    message,
+    running,
+)
 from tests.e2e.agents_ops.test_wait_worker import command as wait_command
 from tests.support.agents_ops.native_registry import place_registry
 from tests.support.agents_ops.runtime_dev import dev_command, dev_source
@@ -140,7 +146,7 @@ if address := env.get("FAKE_SERVICE_STOPPED"):
         channel.sendall(b"removed")
 """
 FAKE_SERVICE_ENTRY = r"""
-import json, os, signal, socket, sys
+import json, os, signal, socket, subprocess, sys
 from pathlib import Path
 from issues.transport import HTTPClient, HTTPResponse
 from parent import manual_workers, worker_monitor
@@ -149,6 +155,13 @@ manual_workers.RUNNER = Path(os.environ["FAKE_SERVICE_ROOT"]) / "fake-runner"
 worker_monitor.POLL_SECONDS = 0.01
 if code := os.environ.get("FAKE_AUTO_RUNNER_EXIT"):
     os.environ["MANUAL_RUNNER_EXIT"] = code
+if os.environ.get("FAKE_AUTO_RUNNER_START_REFUSED"):
+    original_popen = subprocess.Popen
+    def reject_automatic_start(command, *args, **kwargs):
+        if command[:2] == [str(manual_workers.RUNNER), "resume"]:
+            raise OSError("fixture rejected automatic Popen")
+        return original_popen(command, *args, **kwargs)
+    subprocess.Popen = reject_automatic_start
 if reason := os.environ.get("FAKE_WORKER_NOTIFIER_REASON"):
     from board import notifiers
     from board.delivery import NotificationResult
@@ -401,7 +414,14 @@ def test_run_worker_rejects_invalid_declaration(
     assert value["runner_summary"]["result"] == "completed"
     assert "PARENT_RESULT" in value["followup"]["reason"]
     assert not (p.root / "service-starts.jsonl").exists()
-    assert joined(p, ok=False)["wait_state"] == "followup_error"
+    (notice,) = saved_worker_results(p)
+    assert (notice["result"], notice["reason"]) == (
+        "error",
+        "details_in_inspect_worker",
+    )
+    result = joined(p, ok=False)
+    assert result["wait_state"] == "followup_error"
+    assert result["worker_result_id"] == notice["id"]
 
 
 @pytest.mark.parametrize(
@@ -656,6 +676,23 @@ def test_queue_deduplicates_events_and_stops_at_the_resume_limit(
     assert result["auto_resumes"] == count - 1
     assert_same_worker(p, count)
 
+    if not repeated:
+        # The limit left the last event unconsumed. A manual resume can wait
+        # for it again, while a previously consumed event still stops the chain.
+        with monitor_exit(p):
+            resumed = json.loads(
+                run(
+                    p,
+                    "--resume",
+                    MANUAL_FINAL_SEQUENCE=json.dumps([*reports, reports[-1], reports[0]]),
+                ).stdout
+            )
+        result = joined(p)["followup"]
+        assert result["reason"] == "event_already_consumed"
+        assert result["auto_resumes"] == 1
+        assert resumed["followup"]["auto_resumes"] == 0
+        assert_same_worker(p, count + 2)
+
 
 def test_queue_rejects_unknown_job_instead_of_waiting_forever(
     service: ParentEnv,
@@ -799,6 +836,40 @@ def test_auto_resume_records_admission_refusal_for_parent(
         "automatic_resume_refused",
     )
     assert_same_worker(p, 1)
+
+
+def test_rejected_automatic_spawn_can_wait_for_the_same_event_after_manual_resume(
+    service: ParentEnv,
+) -> None:
+    p = service
+    job = "100_1_spawn-refused.job"
+    set_job(p, job, "done")
+    report = waiting("queue", job_ids=[job])
+    p.env["FAKE_AUTO_RUNNER_START_REFUSED"] = "1"
+    with monitor_exit(p):
+        launch(p, report)
+
+    source = latest(p)
+    followup = joined(p)["followup"]
+    assert followup["state"] == "needs_parent"
+    assert (
+        followup["reason"] == "rejected_before_start: fixture rejected automatic Popen"
+    )
+    current = task(p)
+    (failure,) = current["launch_failures"]
+    assert failure["exit_code"] == 127
+    assert current["preflight"]["turns"][-1]["cancelled"] is True
+    assert_same_worker(p, 1)
+    assert followup["auto_resumes"] == 0
+    assert current["manual_followup"]["resumptions"] == []
+    assert current["manual_followup"]["run_dirs"] == [str(source)]
+
+    p.env.pop("FAKE_AUTO_RUNNER_START_REFUSED")
+    with monitor_exit(p):
+        run(p, "--resume", MANUAL_FINAL_SEQUENCE=json.dumps([report, report, DONE]))
+    followup = joined(p)["followup"]
+    assert (followup["state"], followup["auto_resumes"]) == ("done", 1)
+    assert_same_worker(p, 3)
 
 
 def test_queue_monitor_runs_its_launch_source_while_main_moves(
@@ -1038,6 +1109,108 @@ def change_assignment(p: ParentEnv, *, same_session: bool = False) -> None:
         registry.save()
 
 
+@pytest.mark.parametrize(
+    ("report", "exit_code", "state"),
+    [(DONE, 0, "done"), (NEEDS_PARENT, 0, "needs_parent"), (DONE, 7, "runtime_failed")],
+    ids=["done", "needs-parent", "runtime-failed"],
+)
+def test_manual_result_notifies_without_wait_and_wait_acknowledges_it(
+    service: ParentEnv, report: str, exit_code: int, state: str
+) -> None:
+    p = service
+    with inbox_socket() as (path, messages, condition):
+        bind_receiver(p, path)
+        result = run(
+            p,
+            ok=exit_code == 0,
+            MANUAL_FINAL_SEQUENCE=json.dumps([report]),
+            MANUAL_RUNNER_EXIT=str(exit_code),
+        )
+        assert result.returncode == exit_code
+        assert json.loads(result.stdout)["followup"]["state"] == state
+        assert not (p.root / "service-starts.jsonl").exists()
+
+        status = json.loads(p.cli("status").stdout)["worker_results"]
+        assert status["count"] == 1
+        (notice,) = status["pending"]
+        assert (notice["result"], notice["delivery"]["state"]) == (state, "notified")
+        wait_received(messages, condition)
+        assert messages[0][1]["msg_id"] == notice["id"]
+
+        waited = joined(p)
+        assert (waited["run_dir"], waited["worker_result_id"]) == (
+            str(latest(p)),
+            notice["id"],
+        )
+        (saved,) = saved_worker_results(p)
+        assert saved["acknowledged"]
+    assert len(messages) == 1
+
+
+def test_stop_records_and_acknowledges_one_result_while_run_worker_finishes(
+    reserved: ParentEnv,
+) -> None:
+    p = reserved
+    stop_args = ("stop-worker", "--child", "10", "--spec", p.spec({}))
+    with inbox_socket() as (path, messages, condition):
+        bind_receiver(p, path)
+        address = path.with_name("stop.sock")
+        with (
+            running(p, code=143, reason="stopped") as worker,
+            listening(address) as server,
+        ):
+            source = latest(p)
+            with subprocess.Popen(
+                wait_command(worker.runner, *stop_args),
+                cwd=p.repo,
+                env={**worker.env, "WAIT_STATUS_SOCKET": str(address)},
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            ) as stopping:
+                try:
+                    with connected(server) as stop:
+                        assert message(stop) == b"stop\n"
+                        followup = task(p)["manual_followup"]
+                        assert followup["state"] == "running" and followup["wait"] is None
+                        assert saved_worker_results(p) == []
+                        # stop-worker owns the operation lock. Let the launcher
+                        # save cleanup and reach its competing finalization.
+                        worker.connection.sendall(b"F")
+                        assert worker.connection.recv(1) == b""
+                        stop.sendall(b"C")
+                    stop_out, stop_err = stopping.communicate(timeout=10)
+                    assert stopping.returncode == 0, stop_err
+                finally:
+                    if stopping.poll() is None:
+                        stopping.kill()
+                        stopping.communicate(timeout=10)
+            run_out, run_err = worker.process.communicate(timeout=10)
+            assert worker.process.returncode == 143, run_err
+
+        stopped = json.loads(stop_out)
+        assert stopped["termination_confirmed"] and stopped["run_dir"] == str(source)
+        assert (stopped["followup"]["state"], stopped["followup"]["reason"]) == (
+            "needs_parent",
+            "worker_stopped",
+        )
+        assert json.loads(run_out)["followup"] == stopped["followup"]
+        (notice,) = saved_worker_results(p)
+        assert (notice["run_dir_id"], notice["result"], notice["reason"]) == (
+            source.name,
+            "needs_parent",
+            "worker_stopped",
+        )
+        assert stopped["worker_result_id"] == notice["id"]
+        assert notice["acknowledged"] and notice["delivery"]["state"] == "notified"
+        wait_received(messages, condition)
+        repeated = manual(p, *stop_args, runner=worker.runner)
+        assert json.loads(repeated.stdout)["worker_result_id"] == notice["id"]
+
+    assert saved_worker_results(p) == [notice]
+    assert [payload["msg_id"] for _, payload in messages] == [notice["id"]]
+
+
 def test_local_auto_result_notifies_without_wait_and_wait_acknowledges_it(
     service: ParentEnv,
 ) -> None:
@@ -1184,6 +1357,7 @@ def test_worker_operations_acknowledge_only_the_bound_series(
     identifier = notice["id"]
     source_run = latest(p)
     other = add_unrelated_series_result(p)
+    pending_ids = [other]
 
     if operation == "review-request":
         tree = Path(task(p)["worktree"])
@@ -1219,8 +1393,15 @@ def test_worker_operations_acknowledge_only_the_bound_series(
             restart_evidence = p.root / "restart.md"
             restart_evidence.write_text("終了とセッションの消失を照合した。")
             flags = ("--restart-evidence-file", str(restart_evidence))
-        run(p, f"--{operation}", *flags)
+        result = json.loads(run(p, f"--{operation}", *flags).stdout)
         assert latest(p) != source_run
+        (new_notice,) = [
+            n for n in saved_worker_results(p) if n["id"] not in {identifier, other}
+        ]
+        assert new_notice["run_dir_id"] == latest(p).name
+        assert new_notice["result"] == "done"
+        assert result["followup"]["auto_resumes"] == 0
+        pending_ids.append(new_notice["id"])
     else:
         if operation == "inspect-worker":
             rejected = manual(
@@ -1240,8 +1421,8 @@ def test_worker_operations_acknowledge_only_the_bound_series(
         assert response["run_dir"] == str(source_run)
 
     pending = json.loads(p.cli("status").stdout)["worker_results"]
-    assert [r["id"] for r in pending["pending"]] == [other]
-    assert pending["count"] == 1
+    assert [r["id"] for r in pending["pending"]] == pending_ids
+    assert pending["count"] == len(pending_ids)
     if operation == "resume":
         old_run = json.loads(
             manual(
@@ -1252,9 +1433,9 @@ def test_worker_operations_acknowledge_only_the_bound_series(
             str(source_run),
             identifier,
         )
-        assert [r["id"] for r in saved_worker_results(p) if not r["acknowledged"]] == [
-            other
-        ]
+        assert {
+            r["id"] for r in saved_worker_results(p) if not r["acknowledged"]
+        } == set(pending_ids)
 
 
 @pytest.mark.parametrize(
