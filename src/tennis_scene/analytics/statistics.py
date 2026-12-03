@@ -1417,7 +1417,11 @@ def aggregate_cells(
     """Evaluate cells, computing score context before any clip selection."""
     sequence = scope.get("mode") == ANNOTATED_SEQUENCE
     if sequence and clip_subset is not None:
-        raise ValueError("Annotated sequence statistics require the whole match")
+        comparison = scope.get("comparison_estimator")
+        if comparison is None or comparison != tables["ingest_runs"][0]["summary_json"].get(
+            "comparison_estimator"
+        ):
+            raise ValueError("Annotated sequence statistics require the whole match")
     auto_identity = any(
         row.get("evidence_json", {}).get("source") == "auto_link" for row in tables["player_identity_maps"]
     )
@@ -1430,7 +1434,9 @@ def aggregate_cells(
         rules = match_scoring_rules(match)
         if rules is None:
             raise ValueError("Annotated sequence statistics require valid scoring rules")
-        sequence_population = SequenceRatePopulation(tables, data.points, rules)
+        sequence_population = SequenceRatePopulation(
+            tables, data.points, rules, clip_subset=clip_subset,
+        )
     candidate_population = None
     if config.get("estimator_version") == AUTO_SCORE_VERSION:
         rules = match_scoring_rules(match)

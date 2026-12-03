@@ -67,7 +67,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     project_sequence,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
-from src.tennis_scene.analytics.statistics import aggregate_statistics
+from src.tennis_scene.analytics.statistics import aggregate_cells, aggregate_statistics
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_match import InitialCondition, MatchSetup
@@ -236,7 +236,18 @@ def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(
                 connection, match_id, team, ANNOTATED_SEQUENCE, None, None,
                 comparison_estimator=estimator,
             )
-            _, cells = aggregate_statistics(tables, generation=report["generation"], input_policy=policy)
+            data, cells = aggregate_statistics(tables, generation=report["generation"], input_policy=policy)
+            if estimator is not None:
+                split = aggregate_cells(
+                    tables, data,
+                    scope={
+                        "generation": report["generation"], "mode": ANNOTATED_SEQUENCE,
+                        "input_policy": policy.to_record(), "comparison_estimator": estimator,
+                    },
+                    reference=True,
+                    clip_subset=frozenset(clip["id"] for clip in tables["clips"]),
+                )
+                assert index_cells(split, tables, oracle=False) == index_cells(cells, tables, oracle=False)
             streams = read_stream_fingerprints(
                 connection, match_context_id=match_id, owner_team_id=team,
             )

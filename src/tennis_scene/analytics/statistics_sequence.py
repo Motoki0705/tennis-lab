@@ -96,9 +96,14 @@ def pair_point(point: CanonicalPoint) -> CanonicalPoint:
 
 class SequenceRatePopulation:
     def __init__(
-        self, tables: Tables, points: tuple[CanonicalPoint, ...], rules: ScoringRules
+        self, tables: Tables, points: tuple[CanonicalPoint, ...], rules: ScoringRules,
+        *, clip_subset: frozenset[int] | None = None,
     ):
-        self.points = points
+        self.points = (
+            points if clip_subset is None
+            else tuple(point for point in points if point.clip_id in clip_subset)
+        )
+        self.clip_subset = clip_subset
         self.rules = rules
         transitions = tables["match_sequence_transitions"]
         self.options = {row["id"]: row for row in tables["match_sequence_options"]}
@@ -156,6 +161,16 @@ class SequenceRatePopulation:
             if point.id is None:
                 yield point, RateUnit(None, hold_reason=point.reason)
             elif not game or any(edge["facts"].get("game_boundary") for edge in edges):
+                if game and (subset := self.clip_subset) is not None:
+                    paths = (
+                        self._path_game_points(edge) for edge in edges
+                        if edge["facts"].get("game_boundary")
+                    )
+                    if not all(
+                        path and all(item.clip_id in subset for item in path)
+                        for path in paths
+                    ):
+                        continue
                 yield (
                     point,
                     self._unit(point, edges, metric, subject_type, subject_id, game),

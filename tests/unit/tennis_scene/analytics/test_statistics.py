@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -25,6 +26,7 @@ from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_inputs import (
     statistics_input,
 )
+from src.tennis_scene.analytics.statistics_sequence import SequenceRatePopulation
 from src.tennis_scene.clip_studio.project import MatchSettings, count_to_dict
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import (
@@ -1187,6 +1189,55 @@ def test_annotated_sequence_statistics_reject_a_clip_subset() -> None:
             reference=True,
             clip_subset=frozenset({1}),
         )
+
+
+def test_sequence_split_game_rates_keep_whole_supported_games_and_attribution_holds() -> None:
+    fixture = MatchFixture()
+    _score_ledger(fixture, ScoreCount(), ["B"] * 8)
+    points = statistics_input(fixture.tables).points
+    projected = tuple(
+        replace(point, sequence={
+            "projection_key": f"event/serve-{index}",
+            "evidence": {"option_indices": [index]},
+        })
+        for index, point in enumerate(points)
+    )
+    fixture.tables["match_sequence_options"] = [
+        {
+            "id": index + 1, "option_index": index,
+            "evidence": {
+                "point": True,
+                "serves": [{"attempt": {"source_event_id": f"serve-{index}"}}],
+            },
+        }
+        for index in range(8)
+    ]
+    fixture.tables["match_sequence_transitions"] = [
+        {
+            "id": index + 1, "option_id": index + 1, "clip_id": row["clip_id"],
+            "start_layer": index, "stop_layer": index + 1,
+            "before_state": index, "after_state": index + 1,
+            "facts": {
+                "server_team": row["server_team"], "winner_team": row["winner_team"],
+                "score_before": row["score_before_json"], "game_boundary": index in (3, 7),
+            },
+        }
+        for index, row in enumerate(fixture.tables["points"])
+    ]
+    split = SequenceRatePopulation(
+        fixture.tables, projected, ScoringRules.soft_tennis(3),
+        clip_subset=frozenset({4, 5, 6, 7, 8}),
+    )
+
+    # The first game's end lies in the subset, and its other three points lie outside.
+    [(_, completed)] = split.units("game.service_win_rate", "team", "B")
+    assert completed.outcomes == {"won"}
+    assert completed.point_ids == (5, 6, 7, 8)
+    [(_, held)] = split.units("game.service_win_rate", "pair", "unresolved")
+    assert held.hold_reason == "pair_participation_unknown"
+    assert [
+        point.clip_id for point, _ in split.units("score.game_point_conversion_rate", "team", "B")
+    ] == [4, 5, 6, 7, 8]
 
 
 def _inferred_point(
