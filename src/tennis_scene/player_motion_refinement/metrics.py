@@ -20,6 +20,7 @@ from src.tennis_scene.player_motion_refinement.heading import (
     wrap,
 )
 from src.tennis_scene.player_motion_refinement.v5_replay import ReplayClip
+from src.utils.geometry.triangulation import PinholeCamera
 
 HeadingEvaluator = Callable[[ReplayClip, RefinedPlayerMotion], dict[str, Any]]
 TURN_WINDOW_S = 0.15
@@ -56,13 +57,26 @@ def fixed_reprojection(
     clip: ReplayClip, motion: RefinedPlayerMotion
 ) -> NDArray[np.float64]:
     """Score supplied 2D points using the same mask for every configuration."""
-    fixed = clip.inputs.raw.inlier_views & clip.observed_uv_valid
+    return fixed_point_residuals(
+        clip.cameras, motion.joints_court, motion.state.mesh_valid,
+        clip.observed_uv_px, clip.inputs.raw.inlier_views & clip.observed_uv_valid,
+    )
+
+
+def fixed_point_residuals(
+    cameras: tuple[PinholeCamera, ...],
+    joints_court: NDArray[np.float32],
+    mesh_valid: NDArray[np.bool_],
+    pixels: NDArray[np.floating],
+    fixed: NDArray[np.bool_],
+) -> NDArray[np.float64]:
+    """Project onto the fixed visible input inliers in native pixels."""
     residual = np.full(fixed.shape, np.nan)
-    for view, camera in enumerate(clip.cameras):
-        projected, front = camera.project(motion.joints_court)
-        use = fixed[:, :, view] & motion.state.mesh_valid[..., None] & front
+    for view, camera in enumerate(cameras):
+        projected, front = camera.project(joints_court)
+        use = fixed[:, :, view] & mesh_valid[..., None] & front
         residual[:, :, view][use] = np.linalg.norm(
-            (projected - clip.observed_uv_px[:, :, view])[use],
+            (projected - pixels[:, :, view])[use],
             axis=-1,
         )
     return residual

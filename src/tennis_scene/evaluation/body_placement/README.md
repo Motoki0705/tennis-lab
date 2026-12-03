@@ -20,6 +20,60 @@ archive or overrides raise an error.
 positions. These are floating-point CPU replays of placements whose saved meshes
 were generated on CUDA.
 
+## Meiji multiview-v6 evaluation
+
+Use the published v6 directory, the pinned D0 evaluation manifest and the
+neutral SMPL assets. The default split is the 11 validation clips. Run from
+each relevant checkout with absolute paths to the shared inputs and outputs.
+
+```bash
+export CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2
+module=src.tennis_scene.evaluation.body_placement
+benchmark="$main_checkout/data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6"
+models="$main_checkout/ckpt/body_models"
+
+# Evaluation checkout and baseline implementation
+.venv/bin/python -m "$module" reference --benchmark "$benchmark" --output "$out/reference"
+.venv/bin/python -m "$module" replay --benchmark "$benchmark" --body-models "$models" --output "$out/baseline"
+
+# Candidate checkout
+.venv/bin/python -m "$module" replay --benchmark "$benchmark" --body-models "$models" --output "$out/candidate"
+
+# Evaluation checkout
+.venv/bin/python -m "$module" score --benchmark "$benchmark" --reference "$out/reference" \
+  --baseline "$out/baseline" --candidate "$out/candidate" --output "$out/report.json"
+```
+
+`replay` uses the checked-out placement and scene assembly with the released
+T2-backed observations, selected views and GVHMR parameters. It restores the
+released solver settings and accepts explicit solver changes via
+`--placement-overrides` with a JSON object. Use a new directory for each bundle.
+Receipts record the source commit, solver overrides and file checksums. The
+reference bundle records canonical SHA-256 hashes of `reference_heading_rad`
+and `heading_score_mask` in the raw player and native frame order. Scoring
+checks the raw player ID, frame, time and frozen body segment keys. Turn
+windows also require the frozen identity and track continuity.
+
+The JSON report includes per-clip values, both replay commits, baseline mask
+and root position differences against the released SceneResult, and the
+candidate-minus-baseline differences and 95% intervals from 10,000 paired clip
+resamples (seed 2855). Mesh coverage pools player-frames and disappearance
+counts contiguous missing runs per player. Heading statistics use the common
+scoring cohort. The report gives frame-pooled heading quantiles and uses paired
+within-clip quantiles for decisions. Fixed-point P95 uses common inlier
+observations. Turn amplitude P10 pools common turn windows. At least one
+primary metric must improve with its interval clear of zero, and all primary
+and secondary metrics must stay within their noninferiority margins.
+
+For the final test, record the candidate and command in the study's
+preregistration and pass `--split test --preregistration FILE` to each operation.
+The JSON file contains `experiment_id`, a full candidate `commit`,
+`decision_rule` set to `meiji_player_gap_heading_v1`, and `evaluation_command`
+as the exact Python argument list starting with `-m`, the module name and
+`score`. Use absolute paths in the command. The reference and replay outputs
+must match the registered score inputs, and the candidate replay must use the
+registered commit.
+
 ## Player-frame trace v1
 
 Pass a `StageRecorder` as `trace_sink` and call `finish(placed)` to receive the
