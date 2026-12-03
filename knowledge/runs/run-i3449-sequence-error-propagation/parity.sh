@@ -15,4 +15,12 @@ docker compose --project-name "$project" up -d --wait
 address=$(docker compose --project-name "$project" port postgres 5432)
 export DATABASE_URL="postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${address}/${POSTGRES_DB}"
 run=knowledge/runs/run-i3449-sequence-error-propagation
-timeout 21600 .venv/bin/python -B "$run/control_parity.py" parity +    --meiji "$meiji" --players "$players" +    --fixed-c18 "$review/audit/c18-observed-facts.json" +    --fixed-statistics "$review/meiji/statistics.json" +    --output "$output" --compose-project "$project"
+parity_args=(
+    --meiji "$meiji"
+    --players "$players"
+    --fixed-c18 "$review/audit/c18-observed-facts.json"
+    --fixed-statistics "$review/meiji/statistics.json"
+    --output "$output"
+    --compose-project "$project"
+)
+exec timeout 21600 .venv/bin/python -B "$run/control_parity.py" parity "${parity_args[@]}"

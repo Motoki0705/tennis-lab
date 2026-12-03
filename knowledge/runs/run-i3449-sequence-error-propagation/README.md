@@ -14,3 +14,5 @@ bash knowledge/runs/run-i3449-sequence-error-propagation/parity.sh \
 ```
 
 `C23_OVERLAY` は共有venv外に置いた `uv.lock` 固定版のPython依存。 `POSTGRES_PROJECT` は新規の専用Composeプロジェクト、 `OUT` は新規出力ディレクトリを指定する。 `parity.json` に実行版、照合ハッシュ、DPの時間とRSS、DBの容量と空きを記録する。
+
+初回ジョブ `20261203T170634Z_3bb73623a708_c23-unedited-control-parity` は終了値2。起動スクリプトが余分な `+` 4個を渡し、引数解析で停止した。照合は0件で、専用DBの公開スキーマにはテーブルがなかった。引数をBash配列で渡す形に修正し、空白を含むパスも含めた実際の引数列を回帰テストで確認した。
