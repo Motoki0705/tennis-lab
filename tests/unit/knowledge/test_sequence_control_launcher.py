@@ -42,8 +42,6 @@ def test_sequence_control_launcher_passes_only_parser_arguments(
     resume_args = [
         "--saved-controls",
         str(tmp_path / "saved controls"),
-        "--saved-receipt-sha256",
-        "a" * 64,
         "--prior-wall-seconds",
         "406.043",
     ]

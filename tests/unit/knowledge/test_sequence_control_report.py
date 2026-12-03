@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import replace
+from hashlib import sha256
+from pathlib import Path
 from runpy import run_path
 from typing import Any
 
@@ -110,3 +112,27 @@ def test_restore_c15_preserves_service_facts_and_candidate_state_identity(
     assert {item.before for item in restored.clips[0].steps[0].transitions} == {
         edge.before
     }
+
+
+def test_c15_continuation_checks_the_approved_receipt_pin(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    run = PROJECT_ROOT / "knowledge/runs/run-i3449-sequence-error-propagation"
+    monkeypatch.syspath_prepend(str(run))
+    read_receipt = run_path(str(run / "resume_c15.py"))["read_approved_control_receipt"]
+    original = b'{"status":"failed","different_sections":["generation"]}\n'
+    monkeypatch.setitem(
+        read_receipt.__globals__,
+        "APPROVED_CONTROL_RECEIPT_SHA256",
+        sha256(original).hexdigest(),
+    )
+    receipt = tmp_path / "parity.json"
+    receipt.write_bytes(original)
+    sibling = tmp_path / "c18-sql-audit.json"
+    sibling.write_bytes(b'{"mismatches":{}}\n')
+    assert read_receipt(tmp_path)["different_sections"] == ["generation"]
+
+    receipt.write_bytes(sibling.read_bytes())
+    with pytest.raises(ValueError, match="SHA-256 differs from the registered input"):
+        read_receipt(tmp_path)

@@ -45,6 +45,15 @@ from src.utils.tennis_scoring import ScoreCount, ScorePosition
 from src.utils.tennis_service import ServiceState
 
 Row = dict[str, Any]
+APPROVED_CONTROL_RECEIPT_SHA256 = (
+    "88f4f3be1a6b873ac9061311d5620cab200d8beca41507b81643e23900ccb189"
+)
+
+
+def read_approved_control_receipt(saved_controls: Path) -> Row:
+    return json.loads(
+        fixed_bytes(saved_controls / "parity.json", APPROVED_CONTROL_RECEIPT_SHA256)
+    )
 
 
 def _state(row: Row) -> SequenceState:
@@ -312,7 +321,7 @@ def resume(args: argparse.Namespace) -> None:
         "status": "running",
         "head": head,
         "plan_commit": PLAN_COMMIT,
-        "saved_receipt_sha256": args.saved_receipt_sha256,
+        "saved_receipt_sha256": APPROVED_CONTROL_RECEIPT_SHA256,
         "prior_wall_seconds": args.prior_wall_seconds,
     }
     engine = analytics_engine()
@@ -322,12 +331,7 @@ def resume(args: argparse.Namespace) -> None:
 
     previous_handler = signal.signal(signal.SIGALRM, expire)
     try:
-        previous = json.loads(
-            fixed_bytes(
-                args.saved_controls / "parity.json",
-                args.saved_receipt_sha256,
-            )
-        )
+        previous = read_approved_control_receipt(args.saved_controls)
         if (
             previous["status"] != "failed"
             or previous["plan_commit"] != PLAN_COMMIT
@@ -440,7 +444,6 @@ def main() -> None:
     ):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--compose-project", required=True)
-    parser.add_argument("--saved-receipt-sha256", required=True)
     parser.add_argument("--prior-wall-seconds", type=float, required=True)
     args = parser.parse_args()
     guard_reference_files()

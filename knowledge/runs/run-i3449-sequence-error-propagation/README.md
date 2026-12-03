@@ -30,10 +30,11 @@ bash knowledge/runs/run-i3449-sequence-error-propagation/parity.sh \
 ```bash
 bash knowledge/runs/run-i3449-sequence-error-propagation/parity.sh \
   "$C23_OVERLAY" "$MEIJI_ROOT" "$C16_PLAYER" "$C21_REVIEW" "$OUT" "$POSTGRES_PROJECT" \
-  --resume-c15 --saved-controls "$SAVED_CONTROLS" \
-  --saved-receipt-sha256 "$PARITY_SHA256" --prior-wall-seconds "$SPENT_WALL_SECONDS"
+  --resume-c15 --saved-controls "$SAVED_CONTROLS" --prior-wall-seconds "$SPENT_WALL_SECONDS"
 ```
 
 `POSTGRES_PROJECT` は既存のC21照合DBを指し、`OUT` は再開結果の新規ディレクトリ。今回の既消費枠は416秒。先行ジョブ2件の資源枠取得後の経過396.578秒と、読み取り専用の世代監査2回の実時間を合算して切り上げた。
 
-継続ジョブ `20261203T180235Z_ceee91b2dbed_c23-c15-database-parity` を登録した。保存済み照合記録のSHA-256は `88f4d7e4dc3bc749604d191dc820ccd06ed64bb661a022ab22d36dc75adb59c99`。ジョブの出力先は `outputs/c23/control-parity-c15`。
+継続ジョブ `20261203T180235Z_ceee91b2dbed_c23-c15-database-parity` は終了値1、所要8.449秒。投入時に誤って渡したSHA-256は `88f4d7e4dc3bc749604d191dc820ccd06ed64bb661a022ab22d36dc75adb59c99` で、C18 SQL監査の値と取り違えていた。保存済み `parity.json` の正しいSHA-256は `88f4f3be1a6b873ac9061311d5620cab200d8beca41507b81643e23900ccb189`。C15の計算・書き込みに入る前の検査で止まり、既存DBにはC21の照合スコープ1件だけが残った。失敗記録は `outputs/c23/control-parity-c15/resume-c15.json` に保存した。
+
+転記箇所を減らすため、親が採用した照合記録のSHA-256を再開コードで固定した。回帰テストでは、記録を読めることと、C18のSQL監査を照合記録の位置に置いた場合に拒否することを確認する。再投入の既消費枠は425秒。
