@@ -8,15 +8,24 @@ import pytest
 
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
-from src.tennis_scene.analytics.statistics import Cell
+from src.tennis_scene.analytics.point_outcome.auto_score import (
+    AUTO_SCORE_VERSION,
+    SCORE_EVIDENCE,
+)
+from src.tennis_scene.analytics.point_outcome.score_candidates import (
+    ScoreCandidate,
+    ScoreTransition,
+)
+from src.tennis_scene.analytics.statistics import Cell, aggregate_cells
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_inputs import (
     statistics_input,
 )
-from src.tennis_scene.clip_studio.project import count_to_dict
+from src.tennis_scene.clip_studio.project import MatchSettings, count_to_dict
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import (
     ScoreCount,
+    ScorePosition,
     Side,
     advance_point,
     server_at,
@@ -1077,6 +1086,53 @@ def test_auto_score_rates_use_the_complete_game_and_report_the_stopped_tail() ->
     assert converted.unknown_by_reason == {
         "score_chain_interrupted": 1, "winner_side_unresolved": 1,
     }
+
+
+def test_split_statistics_keep_point_opportunities_and_require_complete_games() -> None:
+    fixture = MatchFixture()
+    rules = ScoringRules.soft_tennis(3)
+    match = MatchSettings("A", "B", rules, "A")
+    fixture.tables["ingest_runs"] = [
+        {"summary_json": {SCORE_EVIDENCE: {"estimator_version": AUTO_SCORE_VERSION}}}
+    ]
+    before = ScoreCandidate(ScorePosition(ScoreCount(), "A"), 1)
+    for index in range(8):
+        after = before.advance(match, "B")
+        server = server_at(rules, before.position.count, "A")
+        clip = fixture.clip()
+        if index != 5:
+            fixture.mappings(clip)
+        fixture.point(
+            clip, winner="B", server=server,
+            outcome_prediction_id=index + 1, score_status="unknown",
+            evidence_json={
+                SCORE_EVIDENCE: {"transitions": [ScoreTransition(before, after, server, "B").to_record()]}
+            },
+        )
+        before = after
+
+    data = statistics_input(fixture.tables)
+    cells = aggregate_cells(
+        fixture.tables, data, scope={"generation": "fixture"}, reference=True,
+        clip_subset=frozenset({4, 5, 6, 7, 8}),
+    )
+    assert _metric(cells, "point.played_count", "A").value == 5
+    assert _metric(cells, "game.return_win_rate", "B").estimate_kind == "unavailable"
+    assert _metric(cells, "game.service_win_rate", "B").source_ids[
+        "excluded_support_point_ids"
+    ] == [5, 6, 7, 8]
+    assert _metric(cells, "score.break_point_conversion_rate", "B").source_ids[
+        "excluded_point_ids"
+    ] == [4]
+    held = _cell(cells, "game.service_win_rate", "pair-B", kind="pair")
+    assert held.record.candidate_count == 1
+    assert held.unknown_by_reason == {"game_subject_unknown": 1}
+    whole = aggregate_cells(
+        fixture.tables, data, scope={"generation": "fixture"}, reference=True,
+    )
+    assert _cell(whole, "game.service_win_rate", "pair-B", kind="pair").unknown_by_reason == (
+        held.unknown_by_reason
+    )
 
 
 def _inferred_point(
