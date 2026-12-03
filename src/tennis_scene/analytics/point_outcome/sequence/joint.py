@@ -9,6 +9,11 @@ from itertools import pairwise
 from time import perf_counter
 
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import opening_roster
+from src.tennis_scene.analytics.point_outcome.sequence.connections import (
+    RelaxedConstraint,
+    connection_key,
+    connection_members,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
     MatchInput,
     SequenceEdge,
@@ -41,6 +46,14 @@ RosterVotes = tuple[tuple[RosterSpan, float], ...]
 
 
 @dataclass(frozen=True, slots=True)
+class DiagnosticArc(Arc):
+    """The lattice endpoints are connection keys; these are the legal move endpoints."""
+
+    score_before: int
+    score_after: int
+
+
+@dataclass(frozen=True, slots=True)
 class JointGraph:
     lattice: Lattice
     states: tuple[SequenceState, ...]
@@ -50,10 +63,24 @@ class JointGraph:
     window_layers: tuple[tuple[int, int], ...]
     local_seconds: float
     graph_seconds: float
+    relaxed_constraint: RelaxedConstraint | None = None
+
+    def point_context(self, arc: Arc) -> PointContext | None:
+        return self.contexts[
+            arc.score_before if isinstance(arc, DiagnosticArc) else arc.before
+        ]
+
+    def score_after(self, arc: Arc) -> SequenceState:
+        return self.states[
+            arc.score_after if isinstance(arc, DiagnosticArc) else arc.after
+        ]
 
     def score_edge(self, arc: Arc) -> SequenceEdge:
-        before, after = self.states[arc.before], self.states[arc.after]
-        context = self.contexts[arc.before]
+        before = self.states[
+            arc.score_before if isinstance(arc, DiagnosticArc) else arc.before
+        ]
+        after = self.score_after(arc)
+        context = self.point_context(arc)
         assert context is not None
         winner = (
             other_side(context.server.team)
@@ -185,6 +212,7 @@ def build_graph(
     evidence: PlayerEvidence,
     *,
     check_budget: Callable[[int, int], None] | None = None,
+    relaxed_constraint: RelaxedConstraint | None = None,
 ) -> JointGraph:
     """Use C12 for the canonical states and every scoring move."""
     setup = observed.setup
@@ -237,14 +265,24 @@ def build_graph(
     started = perf_counter()
     states: list[SequenceState] = []
     paid_rosters: list[RosterVotes] = []
-    ids: dict[tuple[SequenceState, RosterVotes], int] = {}
+    can_join: list[bool] = []
+    ids: dict[tuple[SequenceState, RosterVotes, bool], int] = {}
+    representatives: dict[tuple[tuple[object, ...], RosterVotes], int] = {}
+    members = (
+        None
+        if relaxed_constraint is None
+        else connection_members(setup, relaxed_constraint)
+    )
 
-    def state_id(state: SequenceState, paid: RosterVotes = ()) -> int:
-        key = state, paid
+    def state_id(
+        state: SequenceState, paid: RosterVotes = (), *, joined: bool = False
+    ) -> int:
+        key = state, paid, joined
         if key not in ids:
             ids[key] = len(states)
             states.append(state)
             paid_rosters.append(paid)
+            can_join.append(joined)
         return ids[key]
 
     @cache
@@ -257,10 +295,30 @@ def build_graph(
         )
 
     @cache
+    def representative(state: int) -> int:
+        if relaxed_constraint is None or not can_join[state]:
+            return state
+        if service_context(state) is None:
+            return state
+        key = connection_key(states[state], relaxed_constraint), paid_rosters[state]
+        return representatives.setdefault(key, state)
+
+    @cache
+    def possible_starts(state: int) -> tuple[int, ...]:
+        if members is None or not can_join[state] or service_context(state) is None:
+            return (state,)
+        return tuple(
+            state_id(before, paid_rosters[state], joined=True)
+            for before in members(states[state])
+        )
+
+    @cache
     def advance(state: int, winner: Side) -> tuple[int, ...]:
         before = states[state]
         return tuple(
-            state_id(SequenceState(after, before.opening_a_end))
+            state_id(
+                SequenceState(after, before.opening_a_end), joined=members is not None
+            )
             for after in transition(setup, before.match, PointWon(winner)).states
         )
 
@@ -277,6 +335,14 @@ def build_graph(
     count = 0
     for start, row in enumerate(indexed):
         arcs: list[Arc] = []
+        incoming = sorted(reached[start])
+        starts = (
+            tuple((state, state) for state in incoming)
+            if members is None
+            else tuple(
+                (key, state) for key in incoming for state in possible_starts(key)
+            )
+        )
         for index, stop in row:
             option = choices[index]
             future = future_rosters[stop]
@@ -284,20 +350,23 @@ def build_graph(
                 skip_cost = EvidenceCost(
                     option.rejected, float(option.rejected), repairs=option.repairs
                 )
-                for state in sorted(reached[start]):
+                for state in incoming:
                     paid = paid_rosters[state]
                     following = (
                         state_id(
                             states[state],
                             tuple(row for row in paid if row[0] in future),
+                            joined=can_join[state],
                         )
                         if paid
                         else state
                     )
+                    if members is not None:
+                        following = representative(following)
                     arcs.append(Arc(state, following, stop, index, skip_cost))
                     reached[stop].add(following)
                 continue
-            for state in sorted(reached[start]):
+            for source, state in starts:
                 context = service_context(state)
                 if context is None:
                     continue
@@ -320,9 +389,20 @@ def build_graph(
                         penalty, paid = charge_rosters(penalty, paid, votes, future)
                     for after in advance(state, winner):
                         if paid:
-                            after = state_id(states[after], paid)
-                        arcs.append(Arc(state, after, stop, index, penalty))
-                        reached[stop].add(after)
+                            after = state_id(
+                                states[after], paid, joined=can_join[after]
+                            )
+                        if members is None:
+                            arcs.append(Arc(state, after, stop, index, penalty))
+                            reached[stop].add(after)
+                        else:
+                            target = representative(after)
+                            arcs.append(
+                                DiagnosticArc(
+                                    source, target, stop, index, penalty, state, after
+                                )
+                            )
+                            reached[stop].add(target)
         count += len(arcs)
         if check_budget is not None:
             check_budget(count, len(states))
@@ -336,4 +416,5 @@ def build_graph(
         tuple(ranges),
         local_seconds,
         perf_counter() - started,
+        relaxed_constraint,
     )

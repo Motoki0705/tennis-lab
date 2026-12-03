@@ -233,6 +233,7 @@ def _compare_identities(
         )
         auto_track = {span.local_index: span.global_id for span in aid}
         differences = []
+        assert window.placed is not None
         for gt_span in window.identities:
             gid = auto_track[gt_span.local_index]
             if gid is None:

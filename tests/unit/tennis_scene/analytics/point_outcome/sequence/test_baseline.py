@@ -4,10 +4,12 @@ import builtins
 import io
 import json
 from argparse import Namespace
-from dataclasses import replace
+from dataclasses import asdict, replace
+from importlib import import_module
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from runpy import run_path
+from time import monotonic
 from typing import Any
 
 import numpy as np
@@ -16,13 +18,19 @@ import pytest
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.ingest.v4_reader import V4Release
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import infer_baseline
+from src.tennis_scene.analytics.point_outcome.sequence.connections import (
+    RelaxedConstraint,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     ReferenceAttempt,
     ReferencePoint,
     References,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.joint import build_graph
+from src.tennis_scene.analytics.point_outcome.sequence.joint import (
+    DiagnosticArc,
+    build_graph,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
     evaluate_joint,
     score_candidates,
@@ -46,7 +54,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.utils.paths import PROJECT_ROOT
-from src.utils.tennis_match import InitialCondition, MatchSetup
+from src.utils.tennis_match import InitialCondition, MatchSetup, PointWon, transition
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
 
@@ -452,18 +460,25 @@ def test_joint_charges_both_ends_of_one_roster_span_once_across_points() -> None
     )
 
 
+@pytest.mark.parametrize("runner", ["c18", "c19"])
 def test_joint_reference_changes_only_scoring_and_development_omits_test(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    runner: str,
 ) -> None:
     source = PROJECT_ROOT / "knowledge/runs/run-i3353-match-sequence/compare.py"
-    # A file import can cache bytecode next to the script.
-    runner = tmp_path / source.name
-    runner.write_bytes(source.read_bytes())
-    spec = spec_from_file_location("meiji_match_comparison", runner)
-    assert spec is not None and spec.loader is not None
-    comparison = module_from_spec(spec)
-    spec.loader.exec_module(comparison)
+    if runner == "c18":
+        # A file import can cache bytecode next to the script.
+        script = tmp_path / source.name
+        script.write_bytes(source.read_bytes())
+        spec = spec_from_file_location("meiji_match_comparison", script)
+        assert spec is not None and spec.loader is not None
+        comparison = module_from_spec(spec)
+        spec.loader.exec_module(comparison)
+    else:
+        comparison = import_module(
+            "knowledge.runs.run-i3390-match-sequence-ablation.measure"
+        )
     stable_report = run_path(str(source.with_name("compare_reproduction.py")))[
         "stable_report"
     ]
@@ -481,15 +496,26 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     )
     observed = MeijiObservations(_match(train, val, test), release, {})
     monkeypatch.setattr(comparison, "PROJECT_ROOT", tmp_path)
-    monkeypatch.setattr(
-        comparison, "read_meiji_observations", lambda *args, **kwargs: observed
+    if runner == "c18":
+        monkeypatch.setattr(
+            comparison, "read_meiji_observations", lambda *args, **kwargs: observed
+        )
+        monkeypatch.setattr(
+            comparison,
+            "load_player_evidence",
+            lambda *args, **kwargs: PlayerEvidence({}, {}, {}),
+        )
+        monkeypatch.setattr(comparison, "GRID", ((1.0, 1.0),))
+    else:
+        monkeypatch.setattr(
+            comparison,
+            "load_condition",
+            lambda *_: (observed, PlayerEvidence({}, {}, {})),
+        )
+        monkeypatch.setattr(comparison, "source_commit", lambda: "fixture-head")
+    reference_pins = dict.fromkeys(
+        getattr(comparison, "REFERENCE_PINS", ()), "test-pin"
     )
-    monkeypatch.setattr(
-        comparison,
-        "load_player_evidence",
-        lambda *args, **kwargs: PlayerEvidence({}, {}, {}),
-    )
-    monkeypatch.setattr(comparison, "GRID", ((1.0, 1.0),))
 
     root = tmp_path / "data/tennis_multiview/processed/meiji_4cam"
     scores = root / "projects.json"
@@ -552,6 +578,7 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
                 ),
             ),
             {
+                **reference_pins,
                 "ledger_points": 3,
                 "game_boundaries": int(score["game_ended"])
                 + int(test_score["game_ended"]),
@@ -609,9 +636,21 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
         with monkeypatch.context() as guarded:
             guarded.setattr(io, "open", guard)
             guarded.setattr(builtins, "open", guard)
-            budget = comparison.ConditionBudget()
-            result: dict[str, Any] = comparison.run(options, budget)
-            result["execution"] = budget.receipt()
+            if runner == "c18":
+                budget = comparison.ConditionBudget()
+                result: dict[str, Any] = comparison.run(options, budget)
+                result["execution"] = budget.receipt()
+            else:
+                result = comparison.measure(
+                    root,
+                    tmp_path,
+                    {},
+                    "ball",
+                    comparison.Budget(monotonic()),
+                    final=False,
+                    frozen_inputs=None,
+                    reference_pins=reference_pins,
+                )
         assert opened == guarded_paths
         return result
 
@@ -620,10 +659,85 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     changed_test = run(1, "A", 44, "unreturned", "in", change_test=True)
     assert predictions[0] == predictions[1] == predictions[2]
     assert stable_report(original) == stable_report(changed_test)
-    first, altered = original["connected_dp"], changed["connected_dp"]
+    key = "connected_dp" if runner == "c18" else "connected"
+    first, altered = original[key], changed[key]
     for name in ("score_after", "winner_side", "terminal_cause", "game_boundary"):
         assert first["groups"]["train"]["facts"][name]["correct"] == 1
         assert altered["groups"]["train"]["facts"][name]["wrong"] == 1
     assert "test" not in first["groups"]
     assert "whole_score_path_included" not in first
     assert [row["clip_id"] for row in first["rows"]] == [train.clip_id, val.clip_id]
+
+
+@pytest.mark.parametrize(
+    "constraint", ["service_order", "end_changes", "game_boundary"]
+)
+def test_diagnostic_connects_legal_moves_across_only_the_selected_field(
+    constraint: RelaxedConstraint,
+) -> None:
+    first = _clip(0, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    gap = _clip(1, (), {0: ORIGIN})
+    last = _clip(2, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    match = _match(first, gap, last)
+    evidence = PlayerEvidence({}, {}, {})
+    graph = build_graph(match, evidence, relaxed_constraint=constraint)
+    support = reachability(graph.lattice, rules_only=True)
+    first_layer, last_layer = support.connected[0], support.connected[2]
+    following = next(
+        arc
+        for arc in first_layer
+        if isinstance(arc, DiagnosticArc)
+        and graph.score_edge(arc).after.match.count == ScoreCount(points=(0, 1))
+    )
+    point = graph.score_edge(following)
+    actual = point.after.match
+    assert following.before in graph.lattice.initial
+    assert point.before.match.count == ScoreCount()
+
+    found = []
+    for arc in last_layer:
+        if arc.before != following.after or not isinstance(arc, DiagnosticArc):
+            continue
+        move = graph.score_edge(arc)
+        before = move.before.match
+        assert (
+            move.after.match
+            in transition(match.setup, before, PointWon(move.winner)).states
+        )
+        if constraint == "game_boundary":
+            assert (
+                replace(before, position=replace(before.position, count=actual.count))
+                == actual
+            )
+            if before.count.points == (3, 2) and move.game_ended:
+                found.append(arc)
+        elif constraint == "service_order":
+            assert (
+                replace(
+                    before,
+                    position=replace(
+                        before.position, first_server=actual.position.first_server
+                    ),
+                    first_players=actual.first_players,
+                )
+                == actual
+            )
+            if move.server == "B":
+                found.append(arc)
+        else:
+            assert replace(before, team_a_end=actual.team_a_end) == actual
+            if before.team_a_end == -1:
+                found.append(arc)
+    assert found
+    assert graph.relaxed_constraint == constraint
+    report = import_module("knowledge.runs.run-i3390-match-sequence-ablation.report")
+    joins = report.diagnostic_connections(graph, support, match, {last.clip_id})
+    assert any(
+        row["constraint"] == constraint
+        and row["previous_move_after"] == asdict(point.after)
+        and row["next_move_before"] == asdict(graph.score_edge(candidate).before)
+        for row in joins
+        for candidate in found
+    )
+    with pytest.raises(ValueError, match="diagnostic scoring"):
+        score_candidates(graph, support.connected, 2, 20)
