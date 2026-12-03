@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "axes": {
+    "partial_point_missing": {"counts": [2, 7]},
+    "clip_missing_random": {"counts": [3, 10]},
+    "clip_missing_block": {"counts": [3, 10]},
+    "serve_missing": {"percent": [5, 15]},
+    "winner_missing": {"percent": [10, 30]},
+    "cause_missing": {"percent": [10, 30]},
+    "extra_boundary": {"percent": [5, 15]},
+    "merged_boundary": {"counts": [1, 3]},
+    "terminal_time_missing": {"percent": [10, 30]},
+    "winner_flipped": {"percent": [10, 30]},
+    "serve_end_flipped": {"percent": [5, 15]},
+    "pair_flipped": {"percent": [5, 15]},
+    "id_relinked": {"percent": [5, 15]}
+  },
+  "controls": ["clean", "merge_gap_control"],
+  "seeds": [42, 43, 44],
+  "conditions_per_batch": 85,
+  "minimum_retained_percent": 80,
+  "limits": {
+    "condition_wall_seconds": 120,
+    "condition_rss_mib": 2048,
+    "total_wall_seconds": 10800,
+    "total_cpu_seconds": 9000
+  },
+  "input_sha256": {
+    "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+    "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4",
+    "player_identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
+    "c16": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4"
+  }
+}
