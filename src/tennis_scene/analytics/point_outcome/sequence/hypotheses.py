@@ -318,6 +318,8 @@ def clip_options(
                 }
             )
         )
+        if clip.added_point_boundary is not None:
+            starts = sorted({*starts, clip.added_point_boundary})
     observed_cuts = (*starts, frames)
     gaps = (
         _gaps_after_contacts(clip, observed_cuts)
