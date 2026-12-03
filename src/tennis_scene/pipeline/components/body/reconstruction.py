@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, fields, replace
 from typing import Any, Protocol
 
@@ -61,9 +61,9 @@ class BodyGeometryModel(Protocol):
 class PlacementTrace:
     """Canonical body inputs and the fitted object transform for one identity.
 
-    ``frames`` lists every frame covered by a recovered GVHMR segment.  The
-    arrays are indexed by that list, so frames outside every segment (the
-    existing rejection code 1) are absent.
+    ``frames`` lists every frame covered by a recovered GVHMR segment. The
+    arrays are indexed by that list. Holds outside those segments are recorded
+    in the placement diagnostics.
 
     ``vertices_local`` is ``u_t = R_body,t @ v_t + root_from_hip_t``: the posed
     body at unit scale, hip-centered and court-oriented.  It is populated for
@@ -76,8 +76,8 @@ class PlacementTrace:
     ``target_joints`` marks triangulation missing values with NaN, and
     ``target_weights`` is 0 there.  Consumers must gate on ``target_weights``
     and never treat NaN as a coordinate.
-    ``hip_position``/``yaw_correction`` are the fit output, so frames rejected
-    by the fit (101-105) are 0; the excessive-speed gate changes only
+    ``hip_position``/``yaw_correction`` include any accepted local refit.
+    Frames rejected by the fit (101-105) are 0; the excessive-speed gate changes only
     ``valid``/``reasons``.  Those are the final root validity for this identity:
     0 is accepted, 6 is excessive speed, and 101-105 are ``PlacementRejection``
     values.
@@ -119,22 +119,14 @@ class _PlayerPlacement(PlacementTrace):
     canonical: CanonicalBody | None = None  # retained only for the post-gate refit
 
 
-def _readonly_trace_snapshot(
-    placement: PlacementTrace, refits: Sequence[_FlipRefit] = ()
-) -> PlacementTrace:
+def _readonly_trace_snapshot(placement: PlacementTrace) -> PlacementTrace:
     data: dict[str, Any] = {}
     for field in fields(PlacementTrace):
         value = getattr(placement, field.name)
-        data[field.name] = value.copy() if isinstance(value, np.ndarray) else value
-    for refit in refits:
-        # Coverage is packed in the trace and can have gaps on the native timeline.
-        start = np.searchsorted(placement.frames, refit.span.start)
-        stop = np.searchsorted(placement.frames, refit.span.stop)
-        data["hip_position"][start:stop] = refit.hip_position
-        data["yaw_correction"][start:stop] = refit.yaw_correction
-    for value in data.values():
         if isinstance(value, np.ndarray):
+            value = value.copy()
             value.setflags(write=False)
+        data[field.name] = value
     return PlacementTrace(**data)
 
 
@@ -163,19 +155,21 @@ def trace_player_placement(
     player: int,
     body: BodyGeometryModel,
     fps: float,
+    reprojection_px: float,
     placement_config: TemporalPlacementConfig,
 ) -> PlacementTrace:
-    """Return the canonical body and fitted transform for one identity.
+    """Return the canonical body and accepted placement for one identity.
 
     This is the pure per-player placement computation behind
     ``reconstruct_player_bodies``.  ``player`` indexes ``grouped`` and
     ``skeleton``; ``recovered_person.person_id`` must match that identity.  It
-    does not unload the body model, mutate the observations, or apply the mesh
-    reprojection gate.  ``valid`` and ``reasons`` include the existing
+    uses the production mesh gate at ``reprojection_px`` in native pixels to
+    decide local refits without mutating the observations or unloading the body
+    model. ``valid`` and ``reasons`` include the existing
     excessive-speed rejection, so they match
     ``ReconstructedPlayers.root_valid``/``root_reasons`` on ``frames``.
     """
-    return _place_player(
+    placement, _, _ = _place_player(
         recovered_person,
         skeleton,
         grouped,
@@ -183,8 +177,10 @@ def trace_player_placement(
         player=player,
         body=body,
         fps=fps,
+        reprojection_px=reprojection_px,
         placement_config=placement_config,
     )
+    return placement
 
 
 def _empty_player_placement(
@@ -228,7 +224,7 @@ def _empty_player_placement(
 
 
 def _gvhmr_boundary_sources(
-    recovered_person: RecoveredBody,
+    recovered_person: RecoveredBody | FastHMRBody,
     saved_segments: NDArray[np.int64],
     eligible: NDArray[np.bool_],
 ) -> dict[int, tuple[int, int]]:
@@ -303,8 +299,8 @@ def _root_speed_gate(
     )
 
 
-def _place_player(
-    recovered_person: RecoveredBody,
+def _fit_player(
+    recovered_person: RecoveredBody | FastHMRBody,
     skeleton: triangulation.PlayerSkeleton,
     grouped: GroupedObservations,
     cameras: tuple[PinholeCamera, ...],
@@ -314,7 +310,7 @@ def _place_player(
     fps: float,
     placement_config: TemporalPlacementConfig,
 ) -> _PlayerPlacement:
-    """Canonicalize, fit and place one identity; the sole per-player path."""
+    """Fit one identity and retain the geometry needed by the placement gates."""
     identity = int(grouped.identities[player])
     if int(recovered_person.person_id) != identity:
         raise ValueError("Recovered body does not match grouped identity")
@@ -887,6 +883,76 @@ def _post_gate_flip_refits(
     return approved
 
 
+def _place_player(
+    recovered_person: RecoveredBody | FastHMRBody,
+    skeleton: triangulation.PlayerSkeleton,
+    grouped: GroupedObservations,
+    cameras: tuple[PinholeCamera, ...],
+    *,
+    player: int,
+    body: BodyGeometryModel,
+    fps: float,
+    reprojection_px: float,
+    placement_config: TemporalPlacementConfig,
+) -> tuple[_PlayerPlacement, NDArray[np.bool_], NDArray[np.float32]]:
+    """Apply the mesh gate and commit accepted refits to both transform forms."""
+    placement = _fit_player(
+        recovered_person, skeleton, grouped, cameras,
+        player=player, body=body, fps=fps, placement_config=placement_config,
+    )
+    diagnostics = placement.player_diagnostics
+    if diagnostics is None:
+        return placement, np.zeros_like(placement.root_valid), np.zeros_like(placement.yaw)
+
+    error = _mesh_reprojection_errors(placement, cameras, reprojection_px, placement_config)
+    mesh_error = np.where(
+        np.isfinite(error), error, np.finfo(np.float32).max
+    ).astype(np.float32)
+    heading_valid = placement.heading_valid & placement.root_valid
+    mesh_valid = heading_valid & (error <= reprojection_px)
+    for held in diagnostics.get("gvhmr_boundary_holds", ()):
+        frame = held["frame"]
+        held.update(
+            root_reason=int(placement.root_reasons[frame]),
+            heading_valid=bool(heading_valid[frame]),
+            mesh_valid=bool(mesh_valid[frame]),
+        )
+    for interval in diagnostics["intervals"]:
+        if "start_frame" not in interval:
+            continue
+        frames_slice = slice(interval["start_frame"], interval["end_frame"])
+        roots = int(placement.root_valid[frames_slice].sum())
+        speed_rejected = int(np.count_nonzero(
+            placement.root_reasons[frames_slice] == PointRejection.EXCESSIVE_SPEED
+        ))
+        interval["validity"] = {
+            "solver_valid_frames": roots + speed_rejected,
+            "root_valid_frames": roots,
+            "heading_valid_frames": int(heading_valid[frames_slice].sum()),
+            "mesh_valid_frames": int(mesh_valid[frames_slice].sum()),
+            "speed_rejected_frames": speed_rejected,
+        }
+    if placement_config.gvhmr_flip_refit_seed_deg is not None:
+        updates = _post_gate_flip_refits(
+            placement, mesh_valid, skeleton, grouped, cameras,
+            player, fps, reprojection_px, placement_config,
+        )
+        for update in updates:
+            span, placed = update.span, update.placed
+            placement.position[span] = placed.position
+            placement.yaw[span] = placed.yaw
+            placement.global_orient[span] = placed.global_orient
+            mesh_error[span] = update.error
+            assert placement.vertices is not None
+            placement.vertices[span] = placed.vertices_local
+            # The trace packs the saved segments and omits gaps on the native axis.
+            start = np.searchsorted(placement.frames, span.start)
+            stop = np.searchsorted(placement.frames, span.stop)
+            placement.hip_position[start:stop] = update.hip_position
+            placement.yaw_correction[start:stop] = update.yaw_correction
+    return replace(placement, heading_valid=heading_valid), mesh_valid, mesh_error
+
+
 def reconstruct_player_bodies(
     grouped: GroupedObservations,
     raw: ObjectObservations,
@@ -948,7 +1014,7 @@ def reconstruct_player_bodies(
                 continue
             if len(matches) != 1:
                 raise ValueError("Body artifacts contain duplicate person IDs")
-            placement = trace_player_placement(
+            placement, accepted, error = _place_player(
                 matches[0],
                 skeleton,
                 grouped,
@@ -956,15 +1022,14 @@ def reconstruct_player_bodies(
                 player=player,
                 body=body,
                 fps=raw.fps,
+                reprojection_px=reprojection_px,
                 placement_config=placement_config,
             )
-            if not isinstance(placement, _PlayerPlacement):
-                raise TypeError("Placement trace is missing production arrays")
+            if trace_sink is not None:
+                trace_sink(player, _readonly_trace_snapshot(placement))
             diagnostics["source_cameras"][str(int(identity))] = placement.source_camera
             diagnostics["segments"].extend(placement.segment_diagnostics)
             if placement.player_diagnostics is None:
-                if trace_sink is not None:
-                    trace_sink(player, _readonly_trace_snapshot(placement))
                 continue
             diagnostics["players"][str(int(identity))] = placement.player_diagnostics
             betas[player] = placement.betas
@@ -974,13 +1039,7 @@ def reconstruct_player_bodies(
             root_valid[player] = placement.root_valid
             roots_reason[player] = placement.root_reasons
             heading_valid[player] = placement.heading_valid
-            error = _mesh_reprojection_errors(
-                placement, cameras, reprojection_px, placement_config
-            )
-            mesh_error[player] = np.where(
-                np.isfinite(error), error, np.finfo(np.float32).max
-            )
-            accepted = placement.heading_valid & (error <= reprojection_px)
+            mesh_error[player] = error
             mesh_valid[player] = accepted
             orient[player, accepted] = placement.global_orient[accepted]
             if placement.vertices is not None:
@@ -995,52 +1054,8 @@ def reconstruct_player_bodies(
                         np.float32,
                     )
                 vertices[player, accepted] = placement.vertices[accepted]
-            heading_valid[player] &= root_valid[player]
-            mesh_valid[player] &= root_valid[player]
             yaw[player, ~heading_valid[player]] = 0
             poses[player, ~mesh_valid[player]] = 0
-            orient[player, ~mesh_valid[player]] = 0
-            if vertices is not None:
-                vertices[player, ~mesh_valid[player]] = 0
-            player_diagnostics = placement.player_diagnostics
-            for held in player_diagnostics.get("gvhmr_boundary_holds", ()):
-                frame = held["frame"]
-                held.update(
-                    root_reason=int(roots_reason[player, frame]),
-                    heading_valid=bool(heading_valid[player, frame]),
-                    mesh_valid=bool(mesh_valid[player, frame]),
-                )
-            for interval in player_diagnostics["intervals"]:
-                if "start_frame" not in interval:
-                    continue
-                frames_slice = slice(interval["start_frame"], interval["end_frame"])
-                roots = int(root_valid[player, frames_slice].sum())
-                speed_rejected = int(np.count_nonzero(
-                    roots_reason[player, frames_slice] == PointRejection.EXCESSIVE_SPEED
-                ))
-                interval["validity"] = {
-                    "solver_valid_frames": roots + speed_rejected,
-                    "root_valid_frames": roots,
-                    "heading_valid_frames": int(heading_valid[player, frames_slice].sum()),
-                    "mesh_valid_frames": int(mesh_valid[player, frames_slice].sum()),
-                    "speed_rejected_frames": speed_rejected,
-                }
-            updates = []
-            if refit:
-                updates = _post_gate_flip_refits(
-                    placement, mesh_valid[player], skeleton, grouped, cameras,
-                    player, raw.fps, reprojection_px, placement_config,
-                )
-            for update in updates:
-                span, placed = update.span, update.placed
-                position[player, span] = placed.position
-                yaw[player, span] = placed.yaw
-                orient[player, span] = placed.global_orient
-                mesh_error[player, span] = update.error
-                assert vertices is not None
-                vertices[player, span] = placed.vertices_local
-            if trace_sink is not None:
-                trace_sink(player, _readonly_trace_snapshot(placement, updates))
             del placement
     return ReconstructedPlayers(
         position,

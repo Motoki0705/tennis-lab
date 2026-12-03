@@ -252,6 +252,7 @@ def _trace(case: _Case) -> PlacementTrace:
         player=0,
         body=case.geometry,
         fps=case.raw.fps,
+        reprojection_px=REPROJECTION_PX,
         placement_config=case.config,
     )
 
@@ -481,8 +482,10 @@ def test_post_gate_flip_refit_commits_only_complete_intervals(
         case.config, gvhmr_flip_refit_seed_deg=90, gvhmr_flip_refit_grow_deg=60,
         gvhmr_flip_refit_max_deg=45, gvhmr_flip_refit_sigma_deg=10,
     )
-    trace = _trace(replace(case, config=config))
-    assert isinstance(trace, reconstruction._PlayerPlacement)
+    trace = reconstruction._fit_player(
+        case.recovered.bodies[0], case.skeleton, case.grouped, case.cameras,
+        player=0, body=case.geometry, fps=case.raw.fps, placement_config=config,
+    )
     assert trace.canonical is not None
     assert trace.canonical.rotation.shape == (FRAMES, 3, 3)
     assert baseline.smpl_valid[0, 1:3].all()
@@ -511,7 +514,7 @@ def test_post_gate_flip_refit_commits_only_complete_intervals(
         yaw = np.deg2rad([95, 130 if status == "gate_rejected" else 95])
         return np.column_stack((yaw, trace.hip_position[1:3])).ravel(), diagnostics
 
-    monkeypatch.setattr(reconstruction, "trace_player_placement", primary_placement)
+    monkeypatch.setattr(reconstruction, "_fit_player", primary_placement)
     monkeypatch.setattr(reconstruction, "fit_flip_window", local_parameters)
     disabled = _reconstruct(case, reprojection_px=10)
     assert calls == []
@@ -591,7 +594,7 @@ def test_mesh_gate_checks_physical_heading_against_original_mesh_only(
             player_diagnostics={"intervals": []},
         )
 
-    monkeypatch.setattr(reconstruction, "trace_player_placement", synthetic_trace)
+    monkeypatch.setattr(reconstruction, "_fit_player", synthetic_trace)
     base = _reconstruct(case, reprojection_px=40)
     heading_config = replace(
         case.config,
@@ -1165,6 +1168,7 @@ def test_empty_recovered_body_keeps_the_existing_missing_output() -> None:
         player=0,
         body=case.geometry,
         fps=case.raw.fps,
+        reprojection_px=REPROJECTION_PX,
         placement_config=case.config,
     )
     assert trace.frames.size == 0
