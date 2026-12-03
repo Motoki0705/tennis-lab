@@ -1,23 +1,36 @@
 from __future__ import annotations
 
+import builtins
+import io
+import json
+from argparse import Namespace
 from dataclasses import replace
+from importlib.util import module_from_spec, spec_from_file_location
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.ingest.v4_reader import V4Release
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import infer_baseline
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
+    ReferenceAttempt,
     ReferencePoint,
     References,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.joint import build_graph
 from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
-    evaluate_joint,
     score_candidates,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.lattice import reachability
+from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
+    WeightedPaths,
+    reachability,
+    weighted_paths,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.meiji import MeijiObservations
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     ClipObservation,
     CourtRoster,
@@ -28,6 +41,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     PlayerEvidence,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_match import InitialCondition, MatchSetup
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount
@@ -254,59 +268,138 @@ def test_joint_keeps_an_unseen_window_and_continues_without_a_gt_anchor() -> Non
 
 
 def test_joint_reference_changes_only_scoring_and_development_omits_test(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    point = _clip(0, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
-    second = replace(point, clip_id="clip-1", source_start_s=30, source_end_s=50)
-    match = _match(point, second)
-    allowlist = {"serve", "first_bounce"}
-    assert {event.source_event_id for event in point.events} == allowlist
+    runner = PROJECT_ROOT / "knowledge/runs/run-i3353-match-sequence/compare.py"
+    spec = spec_from_file_location("meiji_match_comparison", runner)
+    assert spec is not None and spec.loader is not None
+    comparison = module_from_spec(spec)
+    spec.loader.exec_module(comparison)
 
-    def denied(*args: object, **kwargs: object) -> None:
-        raise AssertionError("Inference unexpectedly opened a file")
-
-    with monkeypatch.context() as patcher:
-        patcher.setattr("pathlib.Path.open", denied)
-        patcher.setattr("builtins.open", denied)
-        graph = build_graph(match, PlayerEvidence({}, {}, {}))
-        supported = reachability(graph.lattice).connected
-    prediction = score_candidates(graph, supported, 0, 20)
-    original = ReferencePoint(
-        point.clip_id,
-        "train",
-        20,
-        terminal_frame=44,
-        winner_side=1,
-        winner="A",
-        after=ScoreCount(points=(1, 0)),
-        terminal_cause="unreturned",
-        game_ended=False,
+    second_bounce = replace(BOUNCE, source_event_id="second_bounce", frame=44)
+    train = _clip(
+        0,
+        (OPENING, BOUNCE, second_bounce),
+        {20: (-2, 11, 2), 32: (2, -4, 0.04), 44: (2, -7, 0.04)},
     )
-    changed = replace(
-        original,
-        terminal_frame=48,
-        winner_side=-1,
-        winner="B",
-        after=ScoreCount(points=(4, 0)),
-        terminal_cause="double_fault",
-        game_ended=True,
+    val = _clip(1, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    test = _clip(2, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    release = V4Release(
+        "fixture", "meiji_4cam", "video_000", "manifest", "sums", 0, 0, ()
     )
-    test = ReferencePoint(second.clip_id, "test", 20, after=ScoreCount())
+    observed = MeijiObservations(_match(train, val, test), release, {})
+    monkeypatch.setattr(comparison, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(
+        comparison, "read_meiji_observations", lambda *args, **kwargs: observed
+    )
+    monkeypatch.setattr(
+        comparison,
+        "load_player_evidence",
+        lambda *args, **kwargs: PlayerEvidence({}, {}, {}),
+    )
+    monkeypatch.setattr(comparison, "GRID", ((1.0, 1.0),))
 
-    def report(ref: ReferencePoint) -> dict[str, object]:
-        return evaluate_joint(
-            graph,
-            supported,
-            supported,
-            match,
-            References((ref, test), {}),
-            splits=frozenset({"train"}),
+    root = tmp_path / "data/tennis_multiview/processed/meiji_4cam"
+    scores = root / "projects.json"
+    terminal = root / "point_outcome_gt/terminal_cause_gt.v1.json"
+    serves = root / "point_outcome_gt/observations_v1/serves.tsv"
+    serves.parent.mkdir(parents=True)
+    guarded_paths = {scores, terminal, serves}
+    guarded_names = {path.name for path in guarded_paths}
+    opened: set[Path] = set()
+    predictions: list[WeightedPaths] = []
+    inference_finished = False
+    original_open = io.open
+
+    def guard(file: Any, *args: Any, **kwargs: Any) -> Any:
+        if isinstance(file, (str, Path)) and Path(file).name in guarded_names:
+            path = Path(file).resolve()
+            if path in guarded_paths:
+                assert inference_finished, (
+                    f"read {path.name} before inference completed"
+                )
+                opened.add(path)
+        return original_open(file, *args, **kwargs)
+
+    def finish_inference(*args: Any, **kwargs: Any) -> WeightedPaths:
+        nonlocal inference_finished
+        assert not inference_finished
+        prediction = weighted_paths(*args, **kwargs)
+        predictions.append(prediction)
+        inference_finished = True
+        return prediction
+
+    def read_references(dataset: Path, *args: Any, **kwargs: Any) -> References:
+        assert dataset == root
+        score = json.loads(scores.read_text())
+        count = ScoreCount(points=(score.pop("points_a"), score.pop("points_b")))
+        attempt = ReferenceAttempt(20, 1, 0, serves.read_text(), None, 1, "visual")
+        return References(
+            (
+                ReferencePoint(
+                    train.clip_id,
+                    "train",
+                    20,
+                    after=count,
+                    attempts=(attempt,),
+                    **score,
+                    **json.loads(terminal.read_text()),
+                ),
+                ReferencePoint(val.clip_id, "val", 20),
+                ReferencePoint(test.clip_id, "test", 20),
+            ),
+            {},
         )
 
-    first, altered = report(original), report(changed)
-    assert first != altered
+    monkeypatch.setattr(comparison, "weighted_paths", finish_inference)
+    monkeypatch.setattr(comparison, "read_meiji_references", read_references)
+    options = Namespace(
+        scope="development",
+        boundaries="observed",
+        opening="c2",
+        identity="match_default",
+        players=root / "player-observations.json",
+    )
+
+    def run(
+        side: int, winner: str, frame: int, cause: str, service: str
+    ) -> dict[str, Any]:
+        nonlocal inference_finished
+        inference_finished = False
+        opened.clear()
+        scores.write_text(
+            json.dumps(
+                {
+                    "winner": winner,
+                    "winner_side": side,
+                    "game_ended": side == -1,
+                    "points_a": int(side == 1),
+                    "points_b": int(side == -1),
+                }
+            )
+        )
+        terminal.write_text(
+            json.dumps({"terminal_frame": frame, "terminal_cause": cause})
+        )
+        serves.write_text(service)
+        with monkeypatch.context() as guarded:
+            guarded.setattr(io, "open", guard)
+            guarded.setattr(builtins, "open", guard)
+            result: dict[str, Any] = comparison.run(
+                options, comparison.ConditionBudget()
+            )
+        assert opened == guarded_paths
+        return result
+
+    original = run(1, "A", 44, "unreturned", "in")
+    changed = run(-1, "B", 56, "double_fault", "fault")
+    original_prediction, changed_prediction = predictions
+    assert original_prediction == changed_prediction
+    first, altered = original["connected_dp"], changed["connected_dp"]
+    for name in ("score_after", "winner_side", "terminal_cause", "game_boundary"):
+        assert first["groups"]["train"]["facts"][name]["correct"] == 1
+        assert altered["groups"]["train"]["facts"][name]["wrong"] == 1
+    assert "test" not in first["groups"]
     assert "whole_score_path_included" not in first
-    rows = first["rows"]
-    assert isinstance(rows, list)
-    assert [row["clip_id"] for row in rows] == [point.clip_id]
-    assert score_candidates(graph, supported, 0, 20) == prediction
+    assert [row["clip_id"] for row in first["rows"]] == [train.clip_id, val.clip_id]
