@@ -17,6 +17,8 @@ from pathlib import Path
 
 import pytest
 
+from src.utils.configuration import PathResolver, PathRole, RuntimePathRoots
+
 REPO = Path(__file__).resolve().parents[3]
 REMOTE = Path(".agents/skills/tennis-meiji-ia/scripts/remote")
 DRIVE = Path(".agents/skills/tennis-drive")
@@ -79,7 +81,8 @@ elif name == "ssh":
 elif name == "rclone":
     commands = {"copy", "copyto", "cat", "lsf", "lsjson", "check", "deletefile"}
     operation = next(arg for arg in args if arg in commands)
-    vals = [arg for arg in args[args.index(operation) + 1:] if arg not in {"--checksum", "--one-way"}]
+    vals = [arg for arg in args[args.index(operation) + 1:]
+            if arg not in {"--checksum", "--no-traverse", "--one-way"}]
 
     def path(uri):
         if "--drive-root-folder-id" in args:
@@ -110,7 +113,12 @@ elif name == "rclone":
         if scenario == "cancel_before_status" and state == "finalizing" and not (test / "signal-sent").exists():
             (test / "signal-sent").touch()
             interrupt_supervisor()
-        shutil.copytree(vals[0], path(vals[1]), dirs_exist_ok=True)
+        target = path(vals[1])
+        if target.relative_to(test / "drive").parts[:2] == ("operations", "meiji-ia"):
+            with (test / "record-copies.jsonl").open("a") as log:
+                log.write(json.dumps({"state": state, "checksum": "--checksum" in args,
+                                      "no_traverse": "--no-traverse" in args}) + "\n")
+        shutil.copytree(vals[0], target, dirs_exist_ok=True)
     elif operation == "copyto":
         source, dest = Path(vals[0]), path(vals[1])
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -217,7 +225,8 @@ target.mkdir(parents=True)
 if os.environ.get("TEST_SCENARIO") == "gpu_during_input":
     (Path(os.environ["TENNIS_MEIJI_IA_ROOT"]).parent / "gpu-occupied").touch()
 print(json.dumps({
-    "source": src, "verified": True, "total_files": 1, "total_bytes": 5,
+    "source": src, "status": "completed", "verified": True, "reused": False,
+    "total_files": 1, "total_bytes": 5,
     "expected_manifest_sha256": "a" * 64,
 }))
 """
@@ -377,25 +386,67 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
         "-q", "gpu", "-gpu", "num=1:mode=exclusive_process:j_exclusive=yes", "-n", "8",
         "-R", "span[hosts=1] rusage[mem=65536]", "-J", "tl-" + run.name,
     ]
-    assert git(run / "src", "rev-parse", "HEAD") == host.commit
+    worktrees = git(host.root / "checkout", "worktree", "list", "--porcelain")
+    worktree_paths = [Path(line.removeprefix("worktree ")) for line in worktrees.splitlines() if line.startswith("worktree ")]
+    source, = (path for path in worktree_paths if path.parent == run)
+    roots = RuntimePathRoots.from_mapping(
+        {
+            "project_root": ".",
+            "data_root": "data",
+            "checkpoint_root": "ckpt",
+            "artifact_root": "outputs",
+            "output_root": "outputs",
+            "cache_root": ".cache",
+            "external_asset_root": "third_party",
+        },
+        repository_root=source,
+    )
+    assert PathResolver(roots).resolve(PathRole.PROJECT, "src/__init__.py").is_file()
+    assert source == run / "checkout"
+    assert git(source, "rev-parse", "HEAD") == host.commit
     (host.root / "checkout/src/__init__.py").write_text('VERSION = "edited"\n')
     result = host.call(*host.job_args(), TEST_SCENARIO="transient")
     assert result.returncode == 0, result.stderr
     value = host.status(run)
     assert [event["state"] for event in value["history"]] == ["submitted", "preflight", "running", "finalizing", "completed"]
     assert value["git"]["uv_lock_sha256"] == hashlib.sha256(b"uv lock\n").hexdigest()
-    assert value["inputs"] == [{
+    receipt, = value["inputs"]
+    assert receipt["elapsed_seconds"] > 0
+    assert {key: item for key, item in receipt.items() if key != "elapsed_seconds"} == {
         "drive_path": "data/test", "total_files": 1, "total_bytes": 5, "expected_manifest_sha256": "a" * 64,
-    }]
+        "status": "completed", "verified": True, "reused": False,
+    }
     assert value["outputs"]["last_saved_at"]
     assert value["gpu"]["device"] == "Fake A100"
     assert value["gpu"]["peak_memory_mib"] == 2048
     assert (host.drive / value["outputs"]["drive_path"] / "result.txt").read_text() == "pinned:12345"
     assert json.loads(host.remote_record(run).read_text()) == value
+    log = host.remote_record(run).with_name("job.log").read_text()
+    assert log.index("input download started: data/test") < log.index(
+        f"input download completed in {receipt['elapsed_seconds']:.3f}s: data/test"
+    )
+    record_copies = [
+        json.loads(line) for line in (host.root.parent / "record-copies.jsonl").read_text().splitlines()
+    ]
+    assert {"submitted", "preflight", "finalizing"} <= {copy["state"] for copy in record_copies}
+    assert all(copy["checksum"] and copy["no_traverse"] for copy in record_copies)
     assert not list((host.root.parent / "local").glob("*/*"))
     result = host.call("bash", str(REPO / REMOTE / "cleanup.sh"), reply["run_id"])
     assert result.returncode == 0, result.stderr
-    assert not (run / "src").exists()
+    assert not source.exists()
+    assert (run / "record/status.json").is_file()
+
+
+def test_cleanup_also_accepts_the_legacy_src_worktree(host: Host) -> None:
+    reply, run = host.submit(command=("true",))
+    result = host.call(*host.job_args())
+    assert result.returncode == 0, result.stderr
+    legacy = run / "src"
+    git(host.root / "checkout", "worktree", "move", str(run / "checkout"), str(legacy))
+
+    result = host.call("bash", str(REPO / REMOTE / "cleanup.sh"), reply["run_id"])
+    assert result.returncode == 0, result.stderr
+    assert not legacy.exists()
     assert (run / "record/status.json").is_file()
 
 
@@ -489,6 +540,7 @@ def test_failed_preflight_skips_command(host: Host, scenario: str, reason: str) 
     value = host.status(run)
     assert value["state"] == "failed"
     assert value["reason"] == reason
+    assert value["inputs"] == [{"drive_path": "data/test"}]
     assert "running" not in [event["state"] for event in value["history"]]
     assert not list((host.root.parent / "local").glob("*/*"))
 

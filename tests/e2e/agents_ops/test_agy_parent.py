@@ -3,18 +3,23 @@
 from __future__ import annotations
 
 import importlib
+import io
 import json
 import os
 import shutil
 import sqlite3
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tests.e2e.agents_ops.test_board import private_output_absent, run_board
+from tests.e2e.agents_ops.test_board_messages import World
+from tests.e2e.agents_ops.test_board_messages import board as board
+from tests.e2e.agents_ops.test_board_messages import world as world
 from tests.e2e.agents_ops.test_herdr_labels import Labels
 from tests.e2e.agents_ops.test_herdr_labels import labels as labels
 from tests.e2e.agents_ops.test_human_agreement import delegation_args
@@ -499,6 +504,91 @@ def _pre_invocation(
             stdin={**_hook_payload(conversation, invocation), "cwd": str(cwd)},
         )
     )
+
+
+def test_agy_hooks_restore_multi_parent_display_and_named_inbox(
+    world: World, tmp_path: Path
+) -> None:
+    w = world
+    w.change(3, session=f"agy:{ROOT}")
+    w.migrate_sessions()
+    w.share_session(8, 3)
+    w.labels.save_session_summary(f"agy:{ROOT}", "手動親二件")
+    name = w.assignments[3].name
+    pane = w.live_parent(3)
+    w.post(to=[name])
+    w.post(to=[name])
+    opsproc = importlib.import_module("lib.opsproc")
+    with foreground(w.labels.root / "agy-home") as tui:
+        process = opsproc.process_identity(tui.pid)
+        assert process is not None
+        state = w.labels.read()
+        state.setdefault("pane_pids", {})[pane] = tui.pid
+        w.labels.write(state)
+        env = {**_agy_env(w.labels.env), "HERDR_PANE_ID": pane}
+        assert tui.lock(ROOT)
+        tui.metadata(ROOT)
+        resumed = _status(tui, env, w.labels.root)
+        assert resumed.returncode == 0, resumed.stderr
+        active = w.labels.read()["panes"][pane]
+        assert active["display_agent"] == f"{name} · 手動親二件"
+        assert active["tokens"]["tl_issue"] == "#3 #8"
+        assert active["tokens"]["tl_inbox_label"] == "未読:2"
+        context = json.dumps(
+            _pre_invocation(tui, env, w.labels.root), ensure_ascii=False
+        )
+        assert f"[board] {name} 宛て未読:2" in context
+        private_output_absent(context, env)
+
+        assert tui.lock(OTHER)
+        assert _status(tui, env, w.labels.root, OTHER).returncode == 0
+        assert w.labels.read()["panes"][pane]["tokens"] == {}
+        assert _pre_invocation(tui, env, w.labels.root, OTHER) == {}
+        assert tui.lock(ROOT)
+        assert _status(tui, env, w.labels.root).returncode == 0
+        assert w.labels.read()["panes"][pane] == active
+    # Run the unmodified pre-PR wrapper and its local Herdr modules.
+    legacy_commit = "d396f0a9f4d2da158f4450a0c2c4f13fbbf44a5c"
+    legacy_root = tmp_path / "legacy"
+    package = subprocess.check_output(
+        ["git", "archive", legacy_commit, ".agents/ops/herdr_labels"],
+        cwd=OPS.parents[1],
+        timeout=10,
+    )
+    with tarfile.open(fileobj=io.BytesIO(package)) as archive:
+        archive.extractall(legacy_root, filter="data")
+    legacy_ops = legacy_root / ".agents/ops"
+    assert set(active["tokens"]) == {
+        "tl_name",
+        "tl_parent",
+        "tl_issue",
+        "tl_topic",
+        "tl_owner",
+        "tl_engine",
+        "tl_inbox",
+        "tl_inbox_label",
+    }
+    other = w.labels.read()["panes"]["w1:board-1"]
+    cleanup = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import json, os, sys; from herdr_labels.agy_tui import clear_after_exit; "
+            "clear_after_exit(os.environ, sys.argv[1], json.loads(sys.argv[2]))",
+            active["terminal_id"],
+            json.dumps(process),
+        ],
+        env={**env, "PYTHONPATH": os.pathsep.join(map(str, (legacy_ops, OPS)))},
+        cwd=legacy_root,
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    assert cleanup.returncode == 0, cleanup.stderr
+    panes = w.labels.read()["panes"]
+    assert panes[pane]["tokens"] == {}
+    assert panes["w1:board-1"] == other
 
 
 @pytest.mark.parametrize(

@@ -1,0 +1,215 @@
+{
+  "clip_count": 69,
+  "hitter_reference_by_split": {
+    "test": {
+      "no_unique_v6_frame_track": 1,
+      "remapped": 3,
+      "unchanged": 47
+    },
+    "val": {
+      "remapped": 8,
+      "unchanged": 52
+    }
+  },
+  "hitter_reference_changes": [
+    {
+      "clip_id": "video_000/clip_004",
+      "event": "e001",
+      "frame": 70,
+      "split": "test",
+      "status": "remapped",
+      "v5_local_id": 22,
+      "v5_local_index": 3,
+      "v6_local_id": 6,
+      "v6_local_index": 3
+    },
+    {
+      "clip_id": "video_000/clip_004",
+      "event": "e005",
+      "frame": 286,
+      "split": "test",
+      "status": "remapped",
+      "v5_local_id": 22,
+      "v5_local_index": 3,
+      "v6_local_id": 6,
+      "v6_local_index": 3
+    },
+    {
+      "clip_id": "video_000/clip_004",
+      "event": "e009",
+      "frame": 479,
+      "split": "test",
+      "status": "remapped",
+      "v5_local_id": 22,
+      "v5_local_index": 3,
+      "v6_local_id": 6,
+      "v6_local_index": 3
+    },
+    {
+      "clip_id": "video_000/clip_022",
+      "event": "e001",
+      "frame": 155,
+      "split": "val",
+      "status": "remapped",
+      "v5_local_id": 20,
+      "v5_local_index": 3,
+      "v6_local_id": 1,
+      "v6_local_index": 1
+    },
+    {
+      "clip_id": "video_000/clip_022",
+      "event": "e008",
+      "frame": 598,
+      "split": "val",
+      "status": "remapped",
+      "v5_local_id": 20,
+      "v5_local_index": 3,
+      "v6_local_id": 1,
+      "v6_local_index": 1
+    },
+    {
+      "clip_id": "video_000/clip_022",
+      "event": "e010",
+      "frame": 688,
+      "split": "val",
+      "status": "remapped",
+      "v5_local_id": 4,
+      "v5_local_index": 2,
+      "v6_local_id": 4,
+      "v6_local_index": 3
+    },
+    {
+      "clip_id": "video_000/clip_022",
+      "event": "e012",
+      "frame": 754,
+      "split": "val",
+      "status": "remapped",
+      "v5_local_id": 20,
+      "v5_local_index": 3,
+      "v6_local_id": 1,
+      "v6_local_index": 1
+    },
+    {
+      "clip_id": "video_000/clip_022",
+      "event": "e013",
+      "frame": 803,
+      "split": "val",
+      "status": "remapped",
+      "v5_local_id": 4,
+      "v5_local_index": 2,
+      "v6_local_id": 4,
+      "v6_local_index": 3
+    },
+    {
+      "clip_id": "video_000/clip_022",
+      "event": "e015",
+      "frame": 915,
+      "split": "val",
+      "status": "remapped",
+      "v5_local_id": 20,
+      "v5_local_index": 3,
+      "v6_local_id": 1,
+      "v6_local_index": 1
+    },
+    {
+      "clip_id": "video_000/clip_022",
+      "event": "e016",
+      "frame": 966,
+      "split": "val",
+      "status": "remapped",
+      "v5_local_id": 4,
+      "v5_local_index": 2,
+      "v6_local_id": 4,
+      "v6_local_index": 3
+    },
+    {
+      "clip_id": "video_000/clip_022",
+      "event": "e018",
+      "frame": 988,
+      "split": "val",
+      "status": "remapped",
+      "v5_local_id": 20,
+      "v5_local_index": 3,
+      "v6_local_id": 1,
+      "v6_local_index": 1
+    },
+    {
+      "clip_id": "video_000/clip_056",
+      "event": "e009",
+      "frame": 605,
+      "split": "test",
+      "status": "no_unique_v6_frame_track",
+      "v5_local_id": 15,
+      "v5_local_index": 3,
+      "v6_local_id": null,
+      "v6_local_index": null
+    }
+  ],
+  "identical_ball_and_event_inputs": {
+    "adopted_events": 620,
+    "ball_arrays": 345,
+    "excluded_events": 293
+  },
+  "placed_frames_without_gt_id": 1970,
+  "placed_gt_identity_gaps": [
+    {
+      "clip_id": "video_000/clip_013",
+      "end_exclusive": 469,
+      "placed_frames": 466,
+      "reason": "unverified_observed_frames",
+      "start": 0,
+      "status": "unresolved",
+      "track_id": 1
+    },
+    {
+      "clip_id": "video_000/clip_054",
+      "end_exclusive": 768,
+      "placed_frames": 751,
+      "reason": "unverified_observed_frames",
+      "start": 0,
+      "status": "unresolved",
+      "track_id": 2
+    },
+    {
+      "clip_id": "video_000/clip_056",
+      "end_exclusive": 763,
+      "placed_frames": 751,
+      "reason": "unverified_observed_frames",
+      "start": 0,
+      "status": "unresolved",
+      "track_id": 4
+    },
+    {
+      "clip_id": "video_000/clip_062",
+      "end_exclusive": 277,
+      "placed_frames": 0,
+      "reason": "mixed_track_gap",
+      "start": 276,
+      "status": "mixed_track",
+      "track_id": 0
+    },
+    {
+      "clip_id": "video_000/clip_062",
+      "end_exclusive": 276,
+      "placed_frames": 1,
+      "reason": "mixed_track_gap",
+      "start": 268,
+      "status": "mixed_track",
+      "track_id": 1
+    },
+    {
+      "clip_id": "video_000/clip_062",
+      "end_exclusive": 295,
+      "placed_frames": 1,
+      "reason": "mixed_track_gap",
+      "start": 277,
+      "status": "mixed_track",
+      "track_id": 1
+    }
+  ],
+  "v5_hitter_reference_sha256": "036e3bd6b57b852a09d87a0631b7591d5978553d3cae9ee1f5de558df5e4af1f",
+  "v5_manifest_sha256": "50851e22503254c75f3cff9d60450c4c21f03f26c9bb51e9e82f2259d0c830e7",
+  "v6_annotation_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+  "v6_hitter_reference_sha256": "6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2",
+  "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955"
+}

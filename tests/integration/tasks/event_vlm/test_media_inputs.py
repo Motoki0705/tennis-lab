@@ -20,21 +20,117 @@ from src.tasks.event_vlm.inputs import (
     presentation_span,
     render_frame_sheets,
 )
-from src.tasks.event_vlm.media import inspect_view, materialize_view
+from src.tasks.event_vlm.media import (
+    inspect_view,
+    materialize_presentation_frames,
+    materialize_view,
+)
 from src.tasks.event_vlm.schema import (
     Asset,
+    Candidate,
     FrameClock,
+    GroundTruth,
     PresentationClock,
     Split,
+    TargetView,
     Window,
     require_training_split,
 )
+from src.tasks.event_vlm.sft.adapters import video_payloads
+from src.tasks.event_vlm.sft.chat import make_example, prepare_chat
 from src.tasks.event_vlm.sources import SourceView, from_web_annotation
 from src.utils.io import write_json_atomic
 
 SIZE = (80, 48)
 FPS = (60_000, 1_001)
 FRAMES = 16
+
+
+def test_overlapping_vfr_windows_remux_once_and_keep_native_model_timestamps(
+    tmp_path: Path,
+) -> None:
+    clock = PresentationClock(
+        time_base=(1, 1000),
+        frame_pts=(0, 51, 100, 180, 203, 300, 331, 425, 490),
+        last_duration=45,
+    )
+    view = SourceView(
+        "cam0", Asset(path="released-input.mp4", sha256="a" * 64), clock, SIZE
+    )
+    source_frames = []
+
+    def read(index: int) -> av.VideoFrame:
+        source_frames.append(index)
+        pixels: NDArray[np.uint8] = np.full(
+            (SIZE[1], SIZE[0], 3), 25 + index * 12, dtype=np.uint8
+        )
+        return av.VideoFrame.from_ndarray(pixels, format="rgb24")
+
+    spans = [(2, 7), (4, 9), (2, 7)]
+    media = materialize_presentation_frames(
+        tmp_path, "web/clip", view, (20, 1), spans, read
+    )
+    assert source_frames == list(range(2, 9))
+    assert len(media) == 2
+    for start, stop in media:
+        path = tmp_path / media[start, stop].video.path
+        timeline = probe_video(path)
+        assert len(timeline.pts) == stop - start and timeline.pts[0] == 0
+        if start == 2:
+            assert [
+                duration * timeline.time_base for duration in timeline.durations
+            ] == [Fraction(n, 1000) for n in (80, 23, 97, 31, 94)]
+        with av.open(str(path)) as reader:
+            frames = list(reader.decode(video=0))
+        assert frames[0].key_frame
+        for index, frame in enumerate(frames, start=start):
+            assert np.asarray(frame.to_image()).mean() == pytest.approx(
+                25 + index * 12, abs=3
+            )
+    rebuild = tmp_path / "rebuild"
+    rebuild.mkdir()
+    assert (
+        materialize_presentation_frames(rebuild, "web/clip", view, (20, 1), spans, read)
+        == media
+    )
+    candidate = Candidate(
+        candidate_id="web/clip/web_annotation/e001",
+        clip_id="web/clip",
+        split="train",
+        source="web_annotation",
+        original_frame=4,
+        original_fps=(20, 1),
+        camera_views=(TargetView(camera_id="cam0", pts=203, time_base=(1, 1000)),),
+        ground_truth=GroundTruth(
+            event_id="e001",
+            original_frame=4,
+            kind="net",
+            subtype="net_fault",
+            annotation_status="certain",
+        ),
+    )
+    window = Window(
+        candidate_id=candidate.candidate_id,
+        clip_id=candidate.clip_id,
+        split="train",
+        original_fps=(20, 1),
+        clip_frames=9,
+        source_start=2,
+        source_stop=7,
+        target_frame=4,
+        camera_views=(media[2, 7],),
+    )
+    chat = prepare_chat(
+        make_example(candidate, window),
+        "a1",
+        for_training=True,
+        settings=InputSettings(
+            before_s=0.15, after_s=0.15, sample_fps=(10, 1), camera_ids=("cam0",)
+        ),
+    )
+    assert "0.103000 s from the first displayed frame (sample 2 of 3)" in chat.question
+    (video,) = video_payloads(chat, tmp_path)
+    assert [i / video.fps for i in video.indices] == [0.0, 0.103, 0.2]
 
 
 def _write_source(path: Path, phase: int, first: int) -> None:

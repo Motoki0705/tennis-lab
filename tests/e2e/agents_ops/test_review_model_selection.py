@@ -14,10 +14,11 @@ from tests.support.agents_ops.model_pins import (
     CODEX_REVIEW_MODEL,
     OLD_ASTRA,
     OLD_SOL,
-    REVIEW_FIXED_MODEL,
+    OPUS_REVIEW_MODEL,
     REVIEW_OTHER_MODEL,
     codex_review_config,
     previous_config,
+    switched_review_config,
 )
 
 
@@ -351,13 +352,14 @@ def test_review_selection_cannot_expand_other_profiles_or_permissions(
     assert not (h.root / "initial").exists()
 
 
-def test_repository_reviewer_is_read_only_claude_with_the_review_server(
+def test_switched_opus_reviewer_is_read_only_claude_with_the_review_server(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     h = Harness(tmp_path)
     monkeypatch.syspath_prepend(str(CONFIG.parents[1]))
     settings = importlib.import_module("lib.review_settings")
-    choice = settings.choose(settings.load_policy())
+    opus = switched_review_config(h.root / "opus.conf", "claude")
+    choice = settings.choose(settings.load_policy(opus))
     path, schema, mcp = (
         h.root / "choice.json",
         h.root / "schema.json",
@@ -374,6 +376,8 @@ def test_repository_reviewer_is_read_only_claude_with_the_review_server(
         extra=(
             "--profile",
             "review",
+            "--config-file",
+            str(opus),
             "--review-selection-file",
             str(path),
             "--json-schema",
@@ -384,7 +388,7 @@ def test_repository_reviewer_is_read_only_claude_with_the_review_server(
     )
     assert proc.returncode == 0, proc.stderr
     result, args = h.result(), h.args()
-    assert args[args.index("--model") + 1] == REVIEW_FIXED_MODEL
+    assert args[args.index("--model") + 1] == OPUS_REVIEW_MODEL
     assert args[args.index("--effort") + 1] == "xhigh"
     tools = args.index("--tools")
     assert args[tools + 1 : tools + 4] == ["Read", "Grep", "Glob"]
@@ -402,11 +406,11 @@ def test_repository_reviewer_is_read_only_claude_with_the_review_server(
         "review",
     )
     assert settings_record["selected"] == {
-        "model": REVIEW_FIXED_MODEL,
+        "model": OPUS_REVIEW_MODEL,
         "effort": "xhigh",
     }
     assert result["contract"]["review_selection"] == choice
-    assert result["runtime"]["effective"]["model"]["value"] == REVIEW_FIXED_MODEL
+    assert result["runtime"]["effective"]["model"]["value"] == OPUS_REVIEW_MODEL
     assert json.loads((h.root / "initial/final.md").read_text()) == {
         "message": "implementation task"
     }
@@ -420,8 +424,9 @@ def test_reviewer_must_match_the_frozen_selection_before_launch(
     monkeypatch.syspath_prepend(str(CONFIG.parents[1]))
     settings = importlib.import_module("lib.review_settings")
     codex = codex_review_config(h.root / "codex.conf")
+    opus = switched_review_config(h.root / "opus.conf", "claude")
     # Each agent runs under a config with its own pins and the other's choice.
-    config, frozen = (CONFIG, codex) if reviewer == "claude" else (codex, CONFIG)
+    config, frozen = (opus, codex) if reviewer == "claude" else (codex, opus)
     path = h.root / "choice.json"
     path.write_text(json.dumps(settings.choose(settings.load_policy(frozen))))
     proc = h.run(
@@ -447,10 +452,18 @@ def test_saved_codex_review_cannot_resume_under_the_claude_reviewer(
     codex = codex_review_config(h.root / "codex.conf")
     initial = h.run(extra=(*profile, "--config-file", str(codex)))
     assert initial.returncode == 0, initial.stderr
+    opus = switched_review_config(h.root / "opus.conf", "claude")
     proc = h.run(
         "continued",
         action="resume",
-        extra=(*profile, "--resume-from", str(h.root / "initial")),
+        extra=(
+            *profile,
+            "--config-file",
+            str(opus),
+            "--resume-from",
+            str(h.root / "initial"),
+        ),
     )
-    assert proc.returncode == 2 and "REVIEW_CODEX_MODEL" in proc.stderr
+    assert proc.returncode == 2
+    assert "configured reviewer agent is claude, not codex" in proc.stderr
     assert not (h.root / "continued").exists()

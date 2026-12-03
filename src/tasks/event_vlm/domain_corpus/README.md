@@ -39,6 +39,19 @@ HTMLは `main` / `[role=main]`、`article`、`body` の順に選ぶ。出版者�
 - `dedup.scan_duplicates(documents)` と `scope="section"` で文書・節を検査する。`representatives` は保持対象、`exact` は完全一致の来歴、`review` はMinHashまたは長い一致部分の候補。`MinHashProfile` を言語別に指定し、使用値を版に残す。審査で置換可能と確認した近似対は `confirmed={除去するUnitRef: 保持するUnitRef}` に直接対応を指定する。
 - `store.save_knowledge(item)` は `KnowledgeItem` の出典IDが取得済みであることを確認する。元のURLは `store.source(citation.source_id).url`、具体箇所は `citation.locator`。
 - `training.validate_training_rows(rows, store.sources(), assignments)` に版の全行を渡し、shardをまたぐ完全一致本文、グループ、派生元のsplitを検査する。`assignments` は出典IDを `SourceAssignment` に結ぶ。確認後にsplit単位で分け、`training.write_shard(store, filename, rows, assignments)` でJSONLまたはParquetに保存する。既存shardと同じ名前を指定するとエラーになる。
+- `TrainingRow` には受入を決めた層と監査水準を明示する。`training.write_training_manifest(store, shard_names, assignments, audit_artifacts_sha256)` は保存したshardを読み、版全体の割付を検査して可視版のmanifestに記録する。`audit_artifacts_sha256` は監査証拠IDとSHA-256の対応。旧版の読解と行の意味は設計正本を参照する。 [版とschema](DESIGN.md#版とschema)
+
+## 広い本文のpilot
+
+最初に `CorpusStore(version, create=True)` で取得版を作る。以下のサブコマンドは、作業worktreeのルートで `.venv/bin/python -m scripts.analysis.wide_domain_corpus` に続けて指定する。各サブコマンドの引数は `--help` で確認できる。
+
+`wikipedia` は日英の版別公式ダンプを参照し、索引と対応するバイト範囲を収集する。`--category-source tables` はカテゴリ表のリンクを使う。`--category-source articles` は題名条件で絞った記事のカテゴリを使い、対象と方式をmanifestに記録する。`pmc` はEurope PMCのCC BY検索枠とPMC OAI-PMHの本文を照合する。`--prior-inventory` と `--inventory-sha256` を同時に指定すると、保存済みの検索結果と本文のうち標本に含まれるものをハッシュ照合して再利用する。取得・保留の証拠は版の非公開 `acquisition/` に置く。
+
+`population` は取得manifestのSHA-256、既存収集版と評価資産の入力設定、Qwen3.5-4Bのtokenizer cacheから章節の選別と原資料群の仮splitを作る。`population.json` に選別・照合・量の記録を保存する。本文と `pending` の学習候補は非公開版の同じstageに置く。章節の原文がXMLの場合はWikipediaとJATSの専用抽出を使う。
+
+`draw --population <population.json> --sha256 <SHA-256> --stage comparison` で事前登録に使う固定標本を作る。対象群と標本を固定してから監査し、検証には受入候補を1節ずつ原資料に戻して照合する。 [#3275の監査計画](../../../../knowledge/runs/run-i3275-wide-text-pilot/audit-plan.md)
+
+`review prepare` は、母集団と標本のSHA-256を照合して正判定・再判定用のpacketを作る。原文・差分と必要なOCRの原ページ画像は非公開版に残す。出力した `review-plan.json` のSHA-256を登録JSONの `review_plan_sha256` に保存してコミットする。`review run` はその登録、packet、プロンプトを照合し、共通ランナーで判定する。受入監査の登録には同じ母集団の比較結果の `comparison_result_sha256` も使う。判定は `judgments.json`、群別結果・費用・train量は `review-result.json` に保存する。承認には権利・来歴、評価隔離、split、不要な個人情報の全行での確認が要る。不要な個人情報の全件ゲートが未実装のため、標本監査が合格した場合の承認出力は明示のエラーで停止する。
 
 ## 出典付き教材とN版・M版
 
@@ -65,7 +78,7 @@ pilotの除外率と知識ID当たりの使用量を計測してからremaining�
 
 releaseは自然文の抜粋と合成の各文を引用節に結び、審査が `pass` の場合も競技・規則版・大会や研究の適用範囲を検査する。評価資料のGTと教師説明は8文字以上の完全一致を調べ、dev/testの本文はcleanと同じ言語別のn-gram基準で照合する。引用したtrainの節に由来する一致は許可し、その裏付けのない一致は除外に記録する。
 
-N版は原文由来のみ。M版はN版の全原資料グループを維持し、Qwen3.5-4B本文tokenで自然文80%・合成20%になる章節のうち、本文tokenが最大の組を選ぶ。shardのSHA-256、採用行・文の出典と保持した条件・例外のID、4 tokenizerの本文token数と知識密度をmanifestに記録する。採択前に必要条件・例外の台帳を `curation/retention-ledger.json` に固定する。台帳とshardのSHA-256を照合し、保存したmanifestから保持率を再計算できる。台帳が出典全体を網羅するかは #3149 で標本検査する。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
+`curate_domain_corpus` のreleaseは初版のN/Mを再現する経路で、行は `TrainingRowV1`、混合manifestは `domain_corpus.mixture.v1`。N版は原文由来のみ。M版はN版の全原資料グループを維持し、Qwen3.5-4B本文tokenで自然文80%・合成20%になる章節のうち、本文tokenが最大の組を選ぶ。shardのSHA-256、採用行・文の出典と保持した条件・例外のID、4 tokenizerの本文token数と知識密度をmanifestに記録する。採択前に必要条件・例外の台帳を `curation/retention-ledger.json` に固定する。台帳とshardのSHA-256を照合し、保存したmanifestから保持率を再計算できる。台帳が出典全体を網羅するかは #3149 で標本検査する。 [固定tokenizerの準備](../vlm_inputs/README.md#environment)
 
 ## Codex実行の費用記録
 

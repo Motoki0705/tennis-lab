@@ -43,7 +43,7 @@ from .schemas import (
     KnowledgeItem,
     SourceAssignment,
     SourceRecord,
-    TrainingRow,
+    TrainingRowV1,
 )
 from .store import CorpusStore, exclusive_file, validate_id
 from .training import validate_training_rows, write_shard
@@ -910,7 +910,7 @@ def choose_mixture(
 
 @dataclass(frozen=True)
 class MeasuredRow:
-    row: TrainingRow
+    row: TrainingRowV1
     material: ApprovedMaterial
     groups: frozenset[str]
     token_counts: dict[str, int]
@@ -959,7 +959,9 @@ def _measure_row(
             for label in item.label_links
         }
     )
-    row = TrainingRow(
+    # The historical N/M recipe retains its pinned v1 row format and approval
+    # semantics. A layered release requires separate gate and audit evidence.
+    row = TrainingRowV1(
         id=material.id,
         text=material.text,
         source_ids=tuple(sorted(parent_ids)),
@@ -1064,7 +1066,10 @@ def _write_shard_once(
     assignments: Mapping[str, SourceAssignment],
 ) -> Path:
     rows = validate_training_rows(
-        (item.row for item in measured), store.sources(), assignments
+        (item.row for item in measured),
+        store.sources(),
+        assignments,
+        row_schema=TrainingRowV1,
     )
     destination: Path = store.training_dir / filename
     if destination.exists():
@@ -1072,7 +1077,9 @@ def _write_shard_once(
         if destination.read_bytes() != expected:
             raise ValueError(f"existing shard differs from reviewed inputs: {filename}")
         return destination
-    result: Path = write_shard(store, filename, rows, assignments)
+    result: Path = write_shard(
+        store, filename, rows, assignments, row_schema=TrainingRowV1
+    )
     return result
 
 

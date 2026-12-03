@@ -18,6 +18,9 @@ T2 の元検出行と #2746 の GT の重なりから ID が決まらない区�
 隔離 bundle と判定の出力先に限られ、画像確認も bundle 内のパネルに限られました。
 判定の指示には #3157 の本文だけを同梱しました。 [親の受入確認](https://github.com/Motoki0705/tennis-lab/issues/3157#issuecomment-7317007302)
 
+この判定は #3114 の GT（`gt_cross_clip.json` の SHA-256 `1639815bb31db108124709d72c95b63080a6952094b22b6749b0a975b2625543`）に取り込まれ、
+公開した multiview-v6 で自動連結を照合する基準になりました。確定 GT 271件はすべて一致しました。 [公開版の監査](../../nodes/tennis_scene/000181-run-i3113-meiji-v6-quality-audit.md)
+
 ## 画像の再生成
 
 [同一性 CLI](../../../src/tennis_scene/player_identity/README.md#入力と再現) の `track` で固定入力から

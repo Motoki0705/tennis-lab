@@ -170,7 +170,9 @@ def test_handoff_rebinds_or_invalidates_owner_runtime(
         store.save()
     lifecycle = importlib.import_module("worktree_cleanup.lifecycle")
     monkeypatch.setattr(lifecycle.processes, "agents", lambda root: [])
-    lifecycle.Stopper(env.repo, root=root).registry(old_cwd, [], "2026-11-13T00:00:00Z")
+    lifecycle.Stopper(env.repo, root=root).registry(
+        old_cwd, [], "2026-11-13T00:00:00Z", expiry_id="old-worktree-intent"
+    )
     current = store.read_data()["parents"]["o/r#1"]
     assert current["status"] == "active"
     assert current["tasks"]["2"]["stopped"] is False

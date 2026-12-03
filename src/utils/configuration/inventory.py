@@ -454,6 +454,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "event_vlm.teacher",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tasks.event_vlm.sft.__main__": (
+        "event_vlm.sft",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tasks.player_detection.annotation.pose.__main__": (
         "player_detection.annotation.pose",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -605,6 +609,14 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.analytics.point_outcome",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.analytics.player_observations.__main__": (
+        "tennis_scene.analytics.player_observations",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.analytics.point_outcome.sequence.__main__": (
+        "tennis_scene.analytics.point_outcome.sequence",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.analytics.hitter_eval.__main__": (
         "tennis_scene.hitter_evaluation",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -631,6 +643,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
     ),
     "src.tennis_scene.player_motion_refinement.__main__": (
         "tennis_scene.player_motion_refinement",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
+    "src.tennis_scene.evaluation.body_placement.__main__": (
+        "tennis_scene.body_placement_evaluation",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tennis_scene.visualization.pose_comparison.__main__": (
@@ -776,6 +792,12 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         executable_module=True,
         optional_policy="run requires the archived work directory and resolves a release output; "
         "verify reads an existing release",
+    ),
+    _non_hydra_boundary(
+        "src.tasks.event_vlm.sft.__main__", "main", domain="event_vlm",
+        executable_module=True,
+        optional_policy="web inputs, assembled dataset, processor cache and output paths "
+        "are selected by subcommand",
     ),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.train"),
     _runtime_boundary("ball_refiner_3d", "src.tasks.ball_refiner_3d.scripts.generate_dataset"),
@@ -988,6 +1010,24 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         ),
     ),
     _non_hydra_boundary(
+        "src.tennis_scene.analytics.player_observations.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy=(
+            "audit requires two saved candidate files and the score, terminal, "
+            "match settings and visual references; generation requires a detached "
+            "binding pin only for automatic identities"
+        ),
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.analytics.point_outcome.sequence.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy="the point boundary and opening condition choices are required",
+    ),
+    _non_hydra_boundary(
         "src.tennis_scene.analytics.hitter_eval.__main__",
         "main",
         domain="tennis_scene",
@@ -1031,6 +1071,16 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         "main",
         domain="tennis_scene",
         executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.evaluation.body_placement.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy=(
+            "Replay requires SMPL assets. Scoring requires reference and replay bundles. "
+            "The test split requires preregistration."
+        ),
     ),
     _non_hydra_boundary(
         "src.tennis_scene.visualization.pose_comparison.__main__",

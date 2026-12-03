@@ -1,0 +1,24 @@
+{
+  "collection": {
+    "version": "expanded-3145-v2",
+    "selection_sha256": "40126d482f3137d4096cc344f8f91a07adcec2224e175cbd583a93ecb681defe",
+    "manifest_sha256": "9329fc8fb3e8e620725bd8bd1888800dec9619fb403d9a98432aae4ad21a8718"
+  },
+  "meiji": {
+    "manifest": "data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v4/manifest.json",
+    "gt_dirs": [
+      "data/tennis_multiview/processed/meiji_4cam/dataset/videos/video_000/clip_000-068_ball_events",
+      "data/tennis_multiview/processed/meiji_4cam/dataset/videos/video_000/clip_000-068_ball_events_v2"
+    ],
+    "teacher_files": []
+  },
+  "known_sft_evaluation": {
+    "manifest": "data/event_vlm/event-vlm-sft-v1/manifest.json",
+    "manifest_sha256": "6676ad3a2b895449a1b8f2e04b1531caec91eafe3d0b101063b5c0c13629c285",
+    "sha256sums_sha256": "2850abc11e235ddbd160ae0054e9409b009c4828014800aa970b928e4aac64f8"
+  },
+  "previous_holdout_groups": {
+    "dev": ["crespo-tennis-competency-2024", "ishikawa-age-group-soft-tennis"],
+    "test": ["expansion-1dfff51b6edae1", "kudo-soft-tennis-anticipation-2017"]
+  }
+}

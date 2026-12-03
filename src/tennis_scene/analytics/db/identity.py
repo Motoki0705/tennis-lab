@@ -36,6 +36,7 @@ from src.tennis_scene.analytics.identity.pairs import (
     IdentitySpan,
     TeamAnchor,
     TeamResolution,
+    auto_link_spans,
     identity_spans,
     pair_key,
     resolve_teams,
@@ -158,7 +159,7 @@ def _load_clip(
         ):
             by_point[event["point_id"]].append(event)
     identities = (
-        _auto_link_spans(clip.clip_id, scene, benchmark.sidecars)
+        auto_link_spans(clip.clip_id, scene, benchmark.sidecars)
         if external_auto_link else identity_spans(scene)
     )
     return _Clip(
@@ -702,33 +703,6 @@ def _clip_report(
     }
 
 
-def _auto_link_spans(
-    clip_id: str, scene: SceneResult, sidecars: PlayerIdentitySidecars,
-) -> list[IdentitySpan]:
-    links = sidecars.per_clip[clip_id]
-    ids = scene.player_track_ids
-    if (
-        sidecars.links["source"] != "auto_link" or ids is None
-        or ids.tolist() != [link["player_track_id"] for link in links]
-        or any(link["status"] not in ("accepted", "unresolved") or link["frame_intervals"] for link in links)
-    ):
-        raise ValueError(f"{clip_id}: auto_link identities differ from the observed P axis")
-    return [
-        IdentitySpan(
-            link["local_player_index"], link["player_track_id"],
-            0, scene.num_frames, link["global_player_id"],
-            {
-                "local_player_index": link["local_player_index"],
-                "sidecar_row": {"clip_id": clip_id, "local_player_index": link["local_player_index"]},
-                "identity_status": link["status"],
-                "purity": link["purity"],
-                "reason": link["reason"],
-            },
-        )
-        for link in links
-    ]
-
-
 def store_auto_linked_clips(
     connection: Connection,
     scenes: Sequence[tuple[Mapping[str, Any], SceneResult]],
@@ -741,7 +715,7 @@ def store_auto_linked_clips(
     loaded = []
     for row, scene in scenes:
         clip_id = row["clip_id"]
-        identities = _auto_link_spans(clip_id, scene, sidecars)
+        identities = auto_link_spans(clip_id, scene, sidecars)
         assembly_pin = row["metadata_json"]["scene_assembly"]["sha256"]
         source = {
             "benchmark_manifest_sha256": manifest_sha256,

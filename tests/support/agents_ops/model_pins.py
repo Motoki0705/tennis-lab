@@ -20,8 +20,9 @@ WORKER_ALTERNATE_MODEL = "gpt-6.2-astra"  # previously selectable
 REVIEW_AGENT = pin("REVIEW_AGENT")
 REVIEW_FIXED_MODEL = pin(f"REVIEW_{REVIEW_AGENT.upper()}_MODEL")
 REVIEW_OTHER_MODEL = "gpt-6.2-astra"
+# The repository keeps the Opus pins for switching REVIEW_AGENT to claude.
+OPUS_REVIEW_MODEL = pin("REVIEW_CLAUDE_MODEL")
 
-# The Codex reviewer before the switch to Claude; REVIEW_AGENT can still select it.
 CODEX_REVIEW_MODEL = "gpt-6.2-sol"
 OLD_SOL = "gpt-6.1-sol"
 OLD_ASTRA = "gpt-6-astra"
@@ -36,6 +37,15 @@ def _write(path: Path, replace: dict[str, str], omit: set[str]) -> Path:
         and line.partition("=")[0] not in omit | replace.keys()
     ]
     lines += [f'{key}="{value}"' for key, value in replace.items()]
+    path.write_text("\n".join(lines) + "\n")
+    return path
+
+
+def switched_review_config(path: Path, agent: str) -> Path:
+    """The repository pins with only REVIEW_AGENT changed."""
+    lines = CONFIG.read_text().splitlines()
+    (index,) = [i for i, line in enumerate(lines) if line.startswith("REVIEW_AGENT=")]
+    lines[index] = f'REVIEW_AGENT="{agent}"'
     path.write_text("\n".join(lines) + "\n")
     return path
 

@@ -216,13 +216,35 @@ class Cleaner:
             raise CleanupError(
                 "replacement recovery target disappeared; inspect saved intent"
             )
+
+        def stop_registered() -> None:
+            try:
+                self.stopper.stop(path, utc(now), expiry_id=row["id"])
+            finally:
+                recorded = row.get("released_parents", [])
+                released = [
+                    {"repo": repo, "parent": parent}
+                    for repo, parent in sorted(
+                        {
+                            (ref["repo"], ref["parent"])
+                            for ref in [
+                                *recorded,
+                                *self.stopper.released_parents.get(path, []),
+                            ]
+                        }
+                    )
+                ]
+                if released != recorded:
+                    row["released_parents"] = released
+                    state.save()
+
         # Stop attempts are replayed after interruption; stopped is never success.
         live = self.current(row)
         replacement = live is None and (path.exists() or path.is_symlink())
         if replacement and not os.path.lexists(quarantine):
             self.superseded(state, row, now)
         if not replacement:
-            self.stopper.stop(path, utc(now))
+            stop_registered()
         if live is not None and live["path"] != str(path):
             raise CleanupError("worktree registration moved during expiry")
         if row["phase"] == "stopping":
@@ -253,7 +275,7 @@ class Cleaner:
         # Catch agents which claimed the old cwd while the first stop ran. Once
         # renamed, new launches through the registered path cannot acquire it.
         if not replacement:
-            self.stopper.stop(path, utc(now))
+            stop_registered()
         if quarantine.exists():
             self.stopper.stop_moved(quarantine, path, utc(now))
         # Legacy termination evidence follows the final stop in quarantine,
@@ -281,7 +303,17 @@ class Cleaner:
             sync_directory(quarantine.parent)
         if quarantine.exists() or quarantine.is_symlink():
             raise CleanupError("worktree directory remains after removal")
-        state.log(row, decided_at=utc(now), phase="done", deleted=True)
+        state.log(
+            row,
+            decided_at=utc(now),
+            phase="done",
+            deleted=True,
+            **(
+                {"released_parents": row["released_parents"]}
+                if "released_parents" in row
+                else {}
+            ),
+        )
         row.update(phase="deleted", deleted_at=utc(now))
         state.save()
 
@@ -362,7 +394,14 @@ class Cleaner:
                         phase="failed",
                         deleted=False,
                         error=str(exc),
+                        **(
+                            {"released_parents": row["released_parents"]}
+                            if "released_parents" in row
+                            else {}
+                        ),
                     )
+                if "released_parents" in row:
+                    result["released_parents"] = row["released_parents"]
                 result["head"] = row.get("head")
                 results.append(result)
             # An expired unsafe path is a failure requiring repair, not a
