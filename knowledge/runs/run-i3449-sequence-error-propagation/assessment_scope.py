@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from assessment_archive import Row, SavedCondition
-from assessment_inputs import ReferencePoint, read_reference
+from assessment_inputs import ReferencePoint
 from sqlalchemy import Connection
 
 from src.tennis_scene.analytics.comparison.report import index_cells
@@ -19,6 +19,11 @@ from src.tennis_scene.analytics.point_outcome.sequence.meiji import V6_MANIFEST
 from src.tennis_scene.analytics.statistics import aggregate_cells, statistics_input
 from src.tennis_scene.analytics.statistics_attribution import Tables
 from src.tennis_scene.analytics.statistics_inputs import StatisticsInput
+from src.tennis_scene.analytics.statistics_outcome_gt import (
+    OutcomeGtPolicy,
+    PointOutcomeGt,
+)
+from src.tennis_scene.clip_studio.project import count_from_dict, count_to_dict
 
 DEVELOPMENT = {"train": 47, "val": 11}
 CONFIRMATION = {"test": 11}
@@ -47,62 +52,80 @@ class AssessmentScope:
 def scoring_reference(
     db: Connection, directory: Path, settings: Row, *, phase: str
 ) -> tuple[dict[str, Reference], Row]:
-    # The SQL, including C22's ledger and attempts queries, is restricted
-    # before any rows reach Python. A phase cannot supply custom splits.
+    # Read the ledger, labels and opening anchor in one split-restricted batch.
     splits = {"development": DEVELOPMENT, "confirmation": CONFIRMATION}[phase]
-    points = read_reference(db, directory, settings, splits)
     context = json.loads((directory / "gt-ingest.json").read_bytes())
-    release_sha = settings["terminal_gt_policy"]["gt_sha256"]
+    policy = OutcomeGtPolicy.from_json(settings["terminal_gt_policy"])
+    if policy is None:
+        raise ValueError("Independent terminal scoring requires the fixed C14 policy")
     rows = (
         db.exec_driver_sql(
             """
-        SELECT c.clip_id, c.split, l.winner_side, l.winner_team,
-               l.label_source_kind, l.confidence
-        FROM point_outcome_gt_labels l
-        JOIN point_outcome_gt_releases r ON r.id = l.release_id
-        JOIN clips c ON c.id = l.clip_id
-        WHERE c.match_context_id = %s AND c.split = ANY(%s)
-          AND r.ingest_run_id = %s AND r.release_manifest_sha256 = %s
-          AND r.gt_sha256 = %s
-        ORDER BY c.clip_id
-        """,
+            SELECT c.clip_id, c.split, p.winner_team, p.score_source, p.score_after_json,
+                   l.winner_side, l.winner_team AS label_winner_team,
+                   l.label_source_kind, l.confidence, l.terminal_cause, l.terminal_frame,
+                   opening.frame AS opening_frame
+            FROM match_contexts m
+            JOIN ingest_runs i ON i.id = m.ingest_run_id
+            JOIN clips c ON c.match_context_id = m.id
+            JOIN points p ON p.clip_id = c.id AND p.match_context_id = m.id
+            JOIN point_outcome_gt_releases r ON r.ingest_run_id = i.id
+            JOIN point_outcome_gt_labels l
+                ON l.release_id = r.id AND l.point_id = p.id AND l.clip_id = c.id
+            LEFT JOIN LATERAL (
+                SELECT b.frame
+                FROM point_outcome_gt_serve_attempts a
+                LEFT JOIN ball_events b ON b.id = a.ball_event_id
+                WHERE a.label_id = l.id AND a.clip_id = c.id
+                ORDER BY a.attempt_index LIMIT 1
+            ) opening ON true
+            WHERE m.id = %s AND c.split = ANY(%s) AND i.id = %s
+              AND i.v4_manifest_sha256 = %s AND r.release_manifest_sha256 = %s
+              AND i.projects_json_sha256 = %s AND r.projects_json_sha256 = %s
+              AND r.gt_sha256 = %s
+            ORDER BY c.clip_id
+            """,
             (
                 context["match_context_id"],
                 list(splits),
                 context["ingest_run_id"],
                 V6_MANIFEST,
-                release_sha,
+                V6_MANIFEST,
+                settings["projects_sha256"],
+                settings["projects_sha256"],
+                policy.gt_sha256,
             ),
         )
         .mappings()
         .all()
     )
-    if len(rows) != len(points) or {row["clip_id"] for row in rows} != points.keys():
-        raise ValueError(
-            "C14 court-end labels and the reference ledger have different units"
-        )
     reference = {}
     for row in rows:
         name = row["clip_id"]
-        point = points[name]
         if (
-            row["split"] != point.split
-            or row["winner_team"] != point.winner
+            name in reference
+            or row["score_source"] != "projects_json"
+            or row["winner_team"] not in ("A", "B")
+            or row["label_winner_team"] != row["winner_team"]
             or row["winner_side"] not in (-1, 1)
-            or row["label_source_kind"] != point.cause_source
         ):
             raise ValueError(f"C14 label disagrees with the scoring ledger: {name}")
+        scored_label = dict(row)
+        cause = PointOutcomeGt(scored_label, (), policy.hold(scored_label)).cause
+        after = row["score_after_json"]
         reference[name] = Reference(
-            point.split,
-            point.winner,
-            point.cause,
-            point.cause_source,
-            point.score_after,
-            point.opening,
-            point.terminal,
+            row["split"],
+            row["winner_team"],
+            cause,
+            row["label_source_kind"],
+            count_to_dict(count_from_dict(after)) if after is not None else None,
+            row["opening_frame"],
+            row["terminal_frame"],
             row["winner_side"],
             row["confidence"],
         )
+    if Counter(row.split for row in reference.values()) != splits:
+        raise ValueError("C14 reference point counts differ from the requested split")
     provenance = {
         **context,
         "splits": splits,
