@@ -37,6 +37,7 @@ metrics:
   val_median_ratio_to_rules_only: 0.00808080808080808
   test_new_correct_winner_ends: 1
   adoption: declined
+  human_decision: adopted_as_exception
 artifacts:
   run_dir: knowledge/runs/run-i3353-match-sequence
   report: knowledge/runs/run-i3353-match-sequence/README.md
@@ -59,4 +60,4 @@ tags:
 
 ## 考察 / Findings
 
-全試合 DP は C15 が `clip_011` で停止した後もスコア候補をつなぎ、全69点の正しい得点遷移を同じ経路に残した。得点後の単一解の正解は1件から5件、勝者エンドの正しい確定は36件から46件に増え、誤確定は0件だった。val で後続観測が回復した局所勝者は1件で、事前基準2件に届かず採用を見送った。同じ手法の固定 test は11点中の包含を1点から11点に改善し、局所勝者1件を回復した。適用範囲は公開クリップ列の連続性を前提とする明治の同一試合。 [6条件の評価・採否・再現手順](../../runs/run-i3353-match-sequence/README.md)
+全試合 DP は C15 が `clip_011` で停止した後もスコア候補をつなぎ、全69点の正しい得点遷移を同じ経路に残した。得点後の単一解の正解は1件から5件、勝者エンドの正しい確定は36件から46件に増え、誤確定は0件だった。val で後続観測が回復した局所勝者は1件で、事前基準2件に届かず採用見送りとなった。全体の結果と val の小標本を理由に、人間がこの方式を後続工程の本命として例外的に採用した。同じ手法の固定 test は11点中の包含を1点から11点に改善し、局所勝者1件を回復した。適用範囲は公開クリップ列の連続性を前提とする明治の同一試合。 [6条件の評価・採否・再現手順](../../runs/run-i3353-match-sequence/README.md)
