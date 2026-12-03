@@ -2,6 +2,7 @@
 
 [#2882](https://github.com/Motoki0705/tennis-lab/issues/2882) の公開版を固定済み multiview-v5 と照合する。
 両版を読み取り専用で開き、監査の JSON と比較動画は指定した出力ディレクトリに保存する。
+公開版の集計と考察は [監査の run ノード](../../nodes/tennis_scene/000181-run-i3113-meiji-v6-quality-audit.md) を参照。
 
 ## 実行
 
