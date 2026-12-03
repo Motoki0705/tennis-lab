@@ -196,6 +196,7 @@ class PlacementInputs:
     recovered: GVHMROutput
     placed: ReconstructedPlayers
     placement_config: TemporalPlacementConfig
+    reprojection_px: float  # mesh gate in native pixels
     joint_regressor: NDArray[np.float32]
     body_assets: SmplAssetPaths
     body_models_dir: Path
@@ -375,7 +376,7 @@ def _read_placement_inputs(
         version=1,
         output_type=CameraAlignmentOutput,
     )
-    skeleton_output, _ = _read_artifact(
+    skeleton_output, skeleton_descriptor = _read_artifact(
         reader,
         "player_triangulation",
         schema="player_skeletons",
@@ -436,6 +437,19 @@ def _read_placement_inputs(
         AssemblyContext(source), artifacts
     )
     placement_config = _placement_config(placed_descriptor, source)
+    # Standard placement and triangulation use the same configured threshold.
+    # Recover it from the adopted triangulation artifact, which records it at 1080p.
+    try:
+        reprojection_px = skeleton_descriptor["identity"]["settings"]["reprojection_px"]
+    except (KeyError, TypeError) as exc:
+        raise ValueError("player_triangulation artifact lacks the saved reprojection threshold.") from exc
+    if (
+        isinstance(reprojection_px, bool)
+        or not isinstance(reprojection_px, (int, float))
+        or not math.isfinite(reprojection_px)
+        or reprojection_px <= 0
+    ):
+        raise ValueError("player_triangulation reprojection_px must be finite and positive.")
     assets, body_models_dir, asset_provenance = _asset_binding(placed_descriptor)
     if joint_regressor is None:
         joint_regressor = load_smpl_joint_regressor(
@@ -474,6 +488,7 @@ def _read_placement_inputs(
         recovered=recovered,
         placed=placed_output.players,
         placement_config=placement_config,
+        reprojection_px=reprojection_px * source.pixel_threshold_scale,
         joint_regressor=np.asarray(joint_regressor, np.float32),
         body_assets=assets,
         body_models_dir=body_models_dir,
@@ -747,6 +762,7 @@ def export_placement_bundle(
         player=player,
         body=body,
         fps=inputs.source.fps,
+        reprojection_px=inputs.reprojection_px,
         placement_config=inputs.placement_config,
     )
     scale = trace.scale

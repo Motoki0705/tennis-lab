@@ -214,11 +214,13 @@ def _cameras() -> tuple[PinholeCamera, ...]:
     return first, second
 
 
-def _segments(adjacent: bool = False) -> tuple[RecoveredBodySegment, ...]:
+def _segments(adjacent: bool = False, *, tilt_body: bool = False) -> tuple[RecoveredBodySegment, ...]:
     body_pose: NDArray[np.float32] = np.zeros((FRAMES, 63), np.float32)
     body_pose[:, 0] = np.linspace(-0.25, 0.25, FRAMES, dtype=np.float32)
     orient: NDArray[np.float32] = np.zeros((FRAMES, 3), np.float32)
     orient[:, 2] = np.linspace(-0.35, 0.40, FRAMES, dtype=np.float32)
+    if tilt_body:
+        orient[:] = (Rotation.from_rotvec(orient) * Rotation.from_euler("x", 0.5)).as_rotvec()
     betas: NDArray[np.float32] = np.zeros((FRAMES, 10), np.float32)
     betas[:, 0] = 0.3
     transl: NDArray[np.float32] = np.zeros((FRAMES, 3), np.float32)
@@ -291,11 +293,11 @@ def _dense_parameters(
 
 def _build_case(
     tmp_path: Path, *, adjacent: bool = False, t0: int = 2,
-    cameras: tuple[PinholeCamera, ...] | None = None,
+    cameras: tuple[PinholeCamera, ...] | None = None, refit: bool = False,
 ) -> _Case:
     geometry = _FakeGeometry()
     cameras = _cameras() if cameras is None else cameras
-    segments = _segments(adjacent)
+    segments = _segments(adjacent, tilt_body=refit)
     valid = _valid_mask()
     canonical_frames: NDArray[np.float64] = np.zeros((FRAMES, 17, 3), np.float64)
     for segment in segments:
@@ -354,6 +356,15 @@ def _build_case(
     )
     recovered = GVHMROutput((RecoveredBody(IDENTITY, "cam0", segments),))
     config = TemporalPlacementConfig()
+    if refit:
+        config = replace(
+            config,
+            gvhmr_flip_refit_seed_deg=15,
+            gvhmr_flip_refit_grow_deg=15,
+            gvhmr_flip_refit_max_deg=15,
+            gvhmr_flip_refit_sigma_deg=4,
+        )
+    reprojection_px = 20.0 if refit else 1e9
     placed = reconstruct_player_bodies(
         grouped,
         raw,
@@ -361,7 +372,7 @@ def _build_case(
         cameras,
         recovered,
         body=geometry,
-        reprojection_px=1e9,
+        reprojection_px=reprojection_px,
         placement_config=config,
     )
     geometry.unloaded = False
@@ -373,6 +384,7 @@ def _build_case(
         player=0,
         body=geometry,
         fps=FPS,
+        reprojection_px=reprojection_px,
         placement_config=config,
     )
 
@@ -406,6 +418,7 @@ def _build_case(
         recovered=recovered,
         placed=placed,
         placement_config=config,
+        reprojection_px=reprojection_px,
         joint_regressor=joint_regressor,
         body_assets=assets,
         body_models_dir=tmp_path / "body_models",
@@ -777,6 +790,7 @@ def test_target_joints_nan_comes_from_trace_not_zeros(tmp_path: Path) -> None:
         player=0,
         body=case.geometry,
         fps=FPS,
+        reprojection_px=case.inputs.reprojection_px,
         placement_config=case.inputs.placement_config,
     )
     invalid = ~case.skeleton.valid[0, trace.frames]
@@ -816,7 +830,8 @@ def _publish_placement_store(case: _Case, root: Path, *, body_version: int) -> C
             np.zeros((1, 1), np.int64), np.full((1, FRAMES, 1, 3), 20, np.float32))
         publish(f'pose_estimation/{camera_id}', 'person_poses', pose)
     publish('player_triangulation', 'player_skeletons', PlayerTriangulationOutput(inputs.skeleton),
-        dependencies={'alignment': refs['camera_alignment']})
+        dependencies={'alignment': refs['camera_alignment']},
+        settings={'reprojection_px': inputs.reprojection_px / inputs.source.pixel_threshold_scale})
     segments = inputs.recovered.bodies[0].segments
     video = inputs.source.video('cam0')
     requests = tuple(BodyRecoveryRequest(video.path, segment.source_frames,
@@ -883,6 +898,40 @@ def test_saved_body_versions_feed_placement_export_and_ranking(tmp_path: Path, b
         plate_camera_id='cam0', plate_video_path=case.video_path, output_path=tmp_path / 'ranking.json', git_commit='test')
     result = json.loads(ranking.read_text())
     assert result['candidates'] and result['artifacts']['gvhmr']['version'] == body_version
+
+
+@pytest.mark.parametrize("mode", ["export", "rank"])
+def test_saved_refit_mesh_feeds_placement_export_and_ranking(tmp_path: Path, mode: str) -> None:
+    import json
+
+    cameras = tuple(
+        replace(camera, translation=camera.translation + np.array([0.0, 1.0, 0.0]))
+        for camera in _cameras()
+    )
+    case = _build_case(tmp_path, cameras=cameras, refit=True)
+    refits = case.inputs.placed.diagnostics["players"][str(IDENTITY)]["gvhmr_flip_refits"]
+    assert any(
+        interval["status"] == "replaced"
+        and interval["start_frame"] <= case.config.t0 < interval["end_frame"]
+        for interval in refits
+    )
+    store = _publish_placement_store(case, tmp_path / "store", body_version=GVHMRModule.io.version)
+    restored = read_placement_inputs(
+        store.root, human_vis_threshold=0.15, joint_regressor=case.inputs.joint_regressor
+    )
+    assert restored.reprojection_px == 20.0
+    if mode == "export":
+        manifest = _export(replace(case, inputs=restored), tmp_path / "bundle")
+        assert json.loads(manifest.read_text())["t0"] == case.config.t0
+    else:
+        ranking = rank_placement_candidates(
+            restored, body=case.geometry, config=PlacementRankConfig(min_valid_ratio=0.5),
+            plate_camera_id="cam0", plate_video_path=case.video_path,
+            output_path=tmp_path / "ranking.json", git_commit="test",
+        )
+        result = json.loads(ranking.read_text())
+        assert result["candidates"]
+        assert result["verification"][str(IDENTITY)]["max_abs_difference_m"] < PLACEMENT_TOLERANCE_M
 
 
 class _StubReader:

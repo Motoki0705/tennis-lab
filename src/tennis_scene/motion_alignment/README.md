@@ -15,7 +15,8 @@
 位置と向きの加速度はnative FPSで時間単位を変換します。有効triplet数は連続支持区間の
 `T−2`で、位置項はさらに3成分で割ります。解析的な疎Jacobianを用いるfloat64 CPU最小二乗です。
 
-設定の唯一の入口は`configs/pipeline.yaml`の`player_reconstruction.placement`です。
+配置設定は`player_reconstruction.placement`に指定します。共通設定は`configs/pipeline.yaml`、
+GVHMRを使うレシピの既定は[`configs/body_placement/gvhmr.yaml`](../configs/body_placement/gvhmr.yaml)から読み込みます。
 この節の設定は`body_placement`の実行識別に反映します。
 `data_sigma_m`、加速度のsigmaと各時間項の係数が目的関数、`min_joints`がframe支持、
 `min_scale_pairs`とscale上下限が体格推定を制御します。
@@ -73,8 +74,7 @@ S2は`window_seconds=2.0`、`window_overlap_seconds=0.5`をnative frameに丸め
 ## 欠測と連続性
 
 有効点不足、yawの幾何的退化、身体復元区間の切れ目で時間方向の最適化を分割します。
-欠測frameを補間・外挿して有効3Dに復活させません。body poseの元frameへのSO(3)補間は、
-対応が確定した同一GVHMR区間内だけで行います。人体の関節角を観測へ再fitする処理ではありません。
+body poseの元frameへのSO(3)補間は、対応が確定した同一GVHMR区間内で行います。
 
 身体スケールの根拠不足・範囲外はその人物の配置を棄却します。ソルバ失敗は区間単位で
 棄却します。`body_placement` metadataへ人物別scale、骨長支持数、区間・収束診断・
@@ -96,6 +96,24 @@ SciPy status、message、optimality、非有限フラグ、nfev/njevを記録し
 `work.residual_values`を使います。
 最終系列に既存のroot速度、heading、mesh再投影判定を適用し、区間内の有効frame数を`validity`に保存します。
 
+### GVHMRの欠測と向きの補正
+
+GVHMRを使うパイプラインは、`player_reconstruction.placement`に次の既定を持ちます。
+
+- `exclude_single_outlier_view: true` は、胴体を支持する3視点以上のうち1視点だけが再投影の閾値を超えた場合、
+  その視点をmesh判定から外します。通常の判定で採用されたmeshを前後8 frame
+  （`outlier_view_heading_window_frames`）から探し、推定したheadingとの差が45°
+  （`outlier_view_heading_max_deg`）以内のframeを採用します。
+- `gvhmr_boundary_hold: fixed_endpoint` は、隣接するGVHMR区間が一意で、観測の支持がある区間外の1 frameを配置します。
+  端点の姿勢と形状を使い、人物のscaleと端点側の配置を固定して位置・yawを求めます。
+- `gvhmr_flip_refit_seed_deg: 90` と `gvhmr_flip_refit_grow_deg: 90` は、補正yawの絶対値で局所再配置の区間を選びます。
+  元のGVHMR自体が大きく旋回する区間を除き、前後の配置を固定します。補正yawの絶対値が
+  `gvhmr_flip_refit_max_deg: 45` を超えた分に `gvhmr_flip_refit_sigma_deg: 10` の罰則をかけ、
+  区間の全frameがゲートを通った場合に反映します。
+
+`recipe=fasthmr` は共通のCOCO17配置設定を使い、GVHMRの8項目を明示すると設定検査で停止します。
+保存済みバッチの再構成では、バッチに記録された設定を読み込みます。
+
 ## SMPLとrendererの境界
 
 `mesh_placement.py`はincam meshをroot中心のcanonical posed verticesへ変換します。
@@ -109,6 +127,8 @@ fitの原点はCOCO hip中心ですが、SceneResultの`player_position`はSMPL 
 本番の`place_canonical_body(...).vertices_court`と一致し、無効frameは補間しません。
 三角測量の欠測関節は`target_joints`でNaN、`target_weights`で0として表し、重みのないNaNを
 座標として扱いません。
+`reconstruct_player_bodies`の`trace_sink`には、GVHMRの保存区間上で採用した局所再配置を反映した
+読み取り専用のsnapshotを渡します。区間外の保持は配置の診断に記録します。
 
 SceneResultのvalidity・archive契約は[tennis_scene README](../README.md)を参照してください。
 旧v1 archiveの`gvhmr_aligned_*`とその閲覧機能は読込互換のため保持しますが、旧推定器はありません。

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import time
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, wait
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Literal
 
 from src.tennis_scene.pipeline.runtime.batching import (
@@ -17,6 +19,16 @@ from src.tennis_scene.pipeline.runtime.batching import (
     SourceMemory,
     WorkingMemory,
     drain_batch_jobs,
+)
+from src.tennis_scene.pipeline.runtime.cpu_workers import (
+    CpuPool,
+    ExportWork,
+    NodeWork,
+    TaskFailure,
+    assemble_inputs,
+    finish_interrupt_cleanup,
+    load_artifact,
+    worker_result,
 )
 from src.tennis_scene.pipeline.runtime.errors import is_clip_failure
 from src.tennis_scene.pipeline.runtime.execution_plan import (
@@ -40,11 +52,21 @@ from src.tennis_scene.pipeline.storage.clip_store import (
 )
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import (
+    adopt_scene_export,
     export_scene,
+    stage_scene_export,
     validate_scene_reference,
 )
 from src.tennis_scene.schema import SceneResult
-from src.utils.inference_recording import measured, recording_context, span
+from src.utils.inference_recording import (
+    WORKER_EVENTS_FILE,
+    WorkerRecording,
+    measured,
+    merge_worker_events,
+    recording_context,
+    span,
+    worker_recording_context,
+)
 
 ReadySelector = Callable[[tuple[NodeKey, ...]], NodeKey]
 
@@ -56,6 +78,15 @@ class ClipCompletionResult:
     status: Literal["succeeded", "failed"]
     error: str | None = None
     error_type: str | None = None
+
+
+@dataclass(frozen=True)
+class PendingWork:
+    task: NodeWork | ExportWork
+    future: Future[bytes]
+    staging: TemporaryDirectory[str]
+    recording: WorkerRecording | None
+    started: float
 
 
 class PlanExecutor:
@@ -82,16 +113,59 @@ class PlanExecutor:
     def run(self, *, targets: Sequence[NodeKey] | None = None,
             on_clip_complete: Callable[[str], None] | None = None,
             continue_on_error: bool = False,
-            on_clip_error: Callable[[str, Exception], None] | None = None) -> dict[NodeKey, ArtifactRef]:
-        references: dict[NodeKey, ArtifactRef] = self.plan.references
-        required = self.plan.required if targets is None else self.plan.target_nodes(targets)
-        if not required <= self.plan.required:
-            raise ValueError("Targets are outside the execution plan")
+            on_clip_error: Callable[[str, Exception], None] | None = None,
+            before_export: Callable[[str], None] | None = None) -> dict[NodeKey, ArtifactRef]:
+        """Execute the plan and optionally export finished scenes before notification."""
+        pool = CpuPool(self.batching.cpu_workers)
+        return self._run(pool, targets=targets, on_clip_complete=on_clip_complete,
+                         continue_on_error=continue_on_error, on_clip_error=on_clip_error,
+                         before_export=before_export)
+
+    def _event(self, key: NodeKey) -> AbstractContextManager[None]:
+        return nullcontext() if self.node_event is None else self.node_event(key)
+
+    def _is_cpu_node(self, key: NodeKey) -> bool:
+        node = self.plan.nodes[key]
+        return node.source == "execute" and not isinstance(node.component, InferenceComponent)
+
+    def _select_ready(self, ready: tuple[NodeKey, ...], runtime: InferenceRuntime,
+                      priorities: dict[NodeKey, int]) -> NodeKey:
+        if self.select_ready is not None:
+            selected = self.select_ready(ready)
+            if selected not in ready:
+                raise ValueError(f"Selected component is not ready: {selected}")
+            return selected
+        if priorities:
+            candidates = tuple(key for key in ready if self._is_cpu_node(key)) or ready
+            longest = max(priorities[key] for key in candidates)
+            ready = tuple(key for key in candidates if priorities[key] == longest)
+        return runtime.select_ready(ready)
+
+    def _priorities(self, required: frozenset[NodeKey]) -> dict[NodeKey, int]:
+        # Approximate remaining work by the longest chain of selected data
+        # dependencies weighted by the clip's frame count. Barriers still
+        # affect readiness, independently of this priority.
+        depth: dict[NodeKey, int] = {}
+        for key in reversed(self.plan.order):
+            if key in required and key not in self.plan.statuses:
+                depth.setdefault(key, 1)
+                for parent in self.plan.dependencies[key].values():
+                    depth[parent] = max(depth.get(parent, 1), depth[key] + 1)
+        return {key: value * self.plan.nodes[key].context.source.num_frames for key, value in depth.items()}
+
+    def _run(self, pool: CpuPool | None, *, targets: Sequence[NodeKey] | None = None,
+             on_clip_complete: Callable[[str], None] | None = None, continue_on_error: bool = False,
+             on_clip_error: Callable[[str, Exception], None] | None = None,
+             before_export: Callable[[str], None] | None = None) -> dict[NodeKey, ArtifactRef]:
+        plan = self.plan
+        required = plan.required if targets is None else plan.target_nodes(targets)
+        pending: dict[str, PendingWork] = {}
+        workers = self.batching.cpu_workers
+        priorities = self._priorities(required) if pool is not None and workers > 1 else {}
+
         def notify(clip_id: str) -> None:
-            if on_clip_complete is not None and clip_id not in self._completion_attempts and self.plan.clip_complete(clip_id):
-                # A failed or interrupted publication must not be retried when
-                # the caller resumes this executor for an independent clip.
-                self._completion_attempts.add(clip_id)
+            self._completion_attempts.add(clip_id)
+            if on_clip_complete is not None:
                 try:
                     on_clip_complete(clip_id)
                 except BaseException as error:
@@ -99,42 +173,198 @@ class PlanExecutor:
                     raise
                 else:
                     self.completion_results[clip_id] = ClipCompletionResult("succeeded")
+
+        def clip_ready(clip_id: str) -> None:
+            if (before_export is None and on_clip_complete is not None
+                    and clip_id not in self._completion_attempts and plan.clip_complete(clip_id)):
+                notify(clip_id)
+
         def failed(clip_id: str, error: Exception) -> None:
             self.clip_errors[clip_id] = ClipCompletionResult("failed", str(error), type(error).__name__)
             if continue_on_error:
-                self.plan.block_clip(clip_id)
+                plan.block_clip(clip_id)
                 runtime.discard(tuple(key for key in required if key[0] == clip_id))
             if on_clip_error is not None:
                 on_clip_error(clip_id, error)
+            if not continue_on_error or not runtime.healthy or not is_clip_failure(error):
+                raise error
 
-        with self._runtime(required) as runtime:
-            for clip_id in self.plan.clips:
-                notify(clip_id)
-            while required - self.plan.statuses.keys():
-                with span("planning", operation="select_ready"):
-                    ready = self.plan.ready(required)
+        def collect(clip_id: str) -> None:
+            work = pending.pop(clip_id)
+            key = work.task.key
+            exporting = isinstance(work.task, ExportWork)
+            try:
+                if not exporting and key in plan.statuses:
+                    return
+                with self._event(key):
+                    try:
+                        self._accept_work(work, runtime, before_export=before_export)
+                    finally:
+                        plan.in_flight.discard(key)
+                if exporting:
+                    notify(clip_id)
+                else:
+                    clip_ready(clip_id)
+            except Exception as error:
+                if exporting:
+                    self._completion_attempts.add(clip_id)
+                    self.completion_results[clip_id] = ClipCompletionResult("failed", str(error), type(error).__name__)
+                elif key not in plan.references:
+                    plan.statuses[key] = "failed"
+                failed(clip_id, error)
+            finally:
+                with finish_interrupt_cleanup():
+                    plan.in_flight.discard(key)
+                    work.staging.cleanup()
+
+        completed = False
+        try:
+            if not required <= plan.required:
+                raise ValueError("Targets are outside the execution plan")
+            with self._runtime(required) as runtime:
+                for clip_id in plan.clips:
+                    clip_ready(clip_id)
+                while True:
+                    for clip_id, work in tuple(pending.items()):
+                        if work.future.done():
+                            collect(clip_id)
+
+                    if before_export is not None:
+                        assert pool is not None
+                        for clip_id in plan.clips:
+                            if len(pending) >= workers:
+                                break
+                            if clip_id in pending or clip_id in self._completion_attempts or not plan.clip_complete(clip_id):
+                                continue
+                            try:
+                                with self._event(plan.scene_key(clip_id)):
+                                    pending[clip_id] = self._submit_export(clip_id, pool)
+                            except Exception as error:
+                                self._completion_attempts.add(clip_id)
+                                self.completion_results[clip_id] = ClipCompletionResult("failed", str(error), type(error).__name__)
+                                failed(clip_id, error)
+
+                    if not pending and not required - plan.statuses.keys():
+                        break
+                    if pending and workers == 1:
+                        wait(tuple(work.future for work in pending.values()), return_when=FIRST_COMPLETED)
+                        continue
+                    with span("planning", operation="select_ready"):
+                        ready = tuple(key for key in plan.ready(required) if key[0] not in pending
+                                      and (pool is None or len(pending) < workers or not self._is_cpu_node(key)))
+                        if ready:
+                            key = self._select_ready(ready, runtime, priorities)
+                            peers = self._batch_peers(key, ready, runtime)
+                        else:
+                            peers = {}
                     if not ready:
-                        raise ValueError("Execution plan is blocked by a failed component")
-                    key = runtime.select_ready(ready) if self.select_ready is None else self.select_ready(ready)
-                    if key not in ready:
-                        raise ValueError(f"Selected component is not ready: {key}")
-                    event = nullcontext() if self.node_event is None else self.node_event(key)
-                    peers = self._batch_peers(key, ready, runtime)
-                if peers:
-                    with event:
-                        self._execute_batch(peers, runtime, notify, failed, continue_on_error=continue_on_error)
-                    continue
-                try:
-                    with event:
-                        self._execute(key, runtime, required=required, continue_on_error=continue_on_error)
-                    notify(key[0])
-                except Exception as error:
-                    failed(key[0], error)
-                    if not continue_on_error or not runtime.healthy or not is_clip_failure(error):
-                        raise
-        if not continue_on_error and required - references.keys():
+                        if not pending:
+                            raise ValueError("Execution plan is blocked by a failed component")
+                        wait(tuple(work.future for work in pending.values()), return_when=FIRST_COMPLETED)
+                        continue
+                    if peers:
+                        with self._event(key):
+                            self._execute_batch(peers, runtime, clip_ready, failed, continue_on_error=continue_on_error)
+                        continue
+                    try:
+                        with self._event(key):
+                            if pool is not None and self._is_cpu_node(key):
+                                submitted = self._submit_node(key, pool, runtime)
+                                if submitted is not None:
+                                    pending[key[0]] = submitted
+                                    continue
+                            else:
+                                self._execute(key, runtime, required=required, continue_on_error=continue_on_error)
+                        clip_ready(key[0])
+                    except Exception as error:
+                        failed(key[0], error)
+            completed = True
+        finally:
+            self._close_cpu_pool(pool, pending.values(), abort=not completed)
+        if not continue_on_error and required - plan.references.keys():
             raise ValueError("Execution plan is blocked by a failed component")
+        references: dict[NodeKey, ArtifactRef] = plan.references
         return references
+
+    def _close_cpu_pool(self, pool: CpuPool | None, pending: Iterable[PendingWork], *, abort: bool) -> None:
+        with finish_interrupt_cleanup():
+            try:
+                if pool is not None:
+                    pool.close(abort=abort)
+            finally:
+                for work in pending:
+                    self.plan.in_flight.discard(work.task.key)
+                    work.staging.cleanup()
+
+    def _submit_node(self, key: NodeKey, pool: CpuPool, runtime: InferenceRuntime) -> PendingWork | None:
+        plan = self.plan
+        node, store = plan.nodes[key], plan.clips[key[0]].store
+        started = time.monotonic()
+        plan.active_node = key
+        try:
+            decision = plan.decide(key)
+            if decision.action != "execute":
+                memory = SourceMemory(self.working_memory) if self.batching.enabled else None
+                try:
+                    with recording_context(clip_id=key[0], camera_id=node.context.camera_id, node=key[1]), span(
+                        "node", source=node.source,
+                    ) as event:
+                        self._load_reused(key, decision, memory)
+                        runtime.discard((key,))
+                        self._publish(key, None, decision)
+                        event["outcome"] = plan.statuses[key]
+                finally:
+                    if memory is not None:
+                        memory.close()
+                return None
+            staging = store.stage_artifact(key[1])
+            task = NodeWork(key, store.root, store.source_key, Path(staging.name), self.batching.max_working_bytes,
+                node, decision, self._input_types(key), self._provenance(node))
+            return self._submit_work(pool, task, staging, started)
+        except BaseException:
+            plan.statuses[key] = "failed"
+            raise
+        finally:
+            plan.active_node = None
+            if key not in plan.in_flight:
+                plan.seconds[key] = time.monotonic() - started
+
+    def _submit_work(self, pool: CpuPool, task: NodeWork | ExportWork, staging: TemporaryDirectory[str],
+                     started: float) -> PendingWork:
+        try:
+            recording = worker_recording_context()
+            future = pool.submit(task, recording)
+        except BaseException:
+            staging.cleanup()
+            raise
+        self.plan.in_flight.add(task.key)
+        return PendingWork(task, future, staging, recording, started)
+
+    def _accept_work(self, work: PendingWork, runtime: InferenceRuntime | None,
+                     *, before_export: Callable[[str], None] | None = None) -> None:
+        key = work.task.key
+        store = self.plan.clips[key[0]].store
+        try:
+            result = worker_result(work.future, key)
+            merge_worker_events(work.recording, work.task.staging / WORKER_EVENTS_FILE, result.event_count)
+            if isinstance(result.value, TaskFailure):
+                raise result.value.to_exception(key)
+            if isinstance(work.task, ExportWork):
+                assert isinstance(result.value, dict)
+                if before_export is not None:
+                    before_export(key[0])
+                self.plan.exports[key[0]] = adopt_scene_export(
+                    store, work.task.reference, work.task.staging, node=key[1], checksums=result.value)
+            else:
+                assert isinstance(result.value, ArtifactRef) and runtime is not None
+                io, decision = work.task.node.io, work.task.decision
+                runtime.discard((key,))
+                reference = store.adopt_artifact(work.task.staging, key[1], result.value,
+                    schema=io.output_schema, version=io.version, identity=decision.identity, dependencies=decision.dependencies)
+                self._adopt_reference(key, reference, decision.action)
+        finally:
+            if isinstance(work.task, NodeWork):
+                self.plan.seconds[key] = time.monotonic() - work.started
 
     def _batch_adapter(self, key: NodeKey) -> BatchAdapter | None:
         node = self.plan.nodes[key]
@@ -247,8 +477,28 @@ class PlanExecutor:
         """Run or load one ready node; completed nodes are never reconsidered."""
         if key not in self.plan.required:
             raise ValueError("Targets are outside the execution plan")
-        with self._runtime(frozenset({key})) as runtime:
-            return self._execute(key, runtime, required=frozenset({key}))
+        if key in self.plan.references:
+            return self.plan.references[key]
+        required = frozenset({key})
+        if key not in self.plan.ready(required):
+            raise ValueError(f"Component is not ready: {key}")
+        with self._runtime(required) as runtime:
+            if not self._is_cpu_node(key):
+                return self._execute(key, runtime, required=required)
+            pool = CpuPool(1)
+            work = None
+            completed = False
+            try:
+                work = self._submit_node(key, pool, runtime)
+                if work is not None:
+                    self._accept_work(work, runtime)
+                completed = True
+            except BaseException:
+                self.plan.statuses[key] = "failed"
+                raise
+            finally:
+                self._close_cpu_pool(pool, () if work is None else (work,), abort=not completed)
+        return self.plan.references[key]
 
     def _execute(self, key: NodeKey, runtime: InferenceRuntime, *, required: frozenset[NodeKey] | None = None,
                  continue_on_error: bool = False) -> ArtifactRef:
@@ -291,43 +541,35 @@ class PlanExecutor:
         node, store = plan.nodes[key], plan.clips[key[0]].store
         reference: ArtifactRef | None = decision.reference
         if decision.action == "execute":
-            provenance = {"origin": "component", "implementation": node.implementation}
-            if self.code_commit is not None:
-                provenance["code_commit"] = self.code_commit
             reference = store.publish(key[1], output, ArtifactCodec(node.io.output_type),
                 schema=node.io.output_schema, version=node.io.version, identity=decision.identity,
-                dependencies=decision.dependencies, provenance=provenance)
+                dependencies=decision.dependencies, provenance=self._provenance(node))
         if reference is None:
             raise RuntimeError("Completed component has no artifact reference")
-        # Unload/recorder/cleanup must succeed before publication.
-        plan.references[key] = reference
-        plan.statuses[key] = {"execute": "executed", "load": "loaded", "cached": "cached"}[decision.action]
+        self._adopt_reference(key, reference, decision.action)
         return reference
+
+    def _provenance(self, node: ComponentNode) -> dict[str, Any]:
+        provenance = {"origin": "component", "implementation": node.implementation}
+        if self.code_commit is not None:
+            provenance["code_commit"] = self.code_commit
+        return provenance
+
+    def _adopt_reference(self, key: NodeKey, reference: ArtifactRef, action: str) -> None:
+        self.plan.references[key] = reference
+        self.plan.statuses[key] = {"execute": "executed", "load": "loaded", "cached": "cached"}[action]
 
     def _load_reused(self, key: NodeKey, decision: NodeDecision, memory: SourceMemory | None) -> None:
         node, store = self.plan.nodes[key], self.plan.clips[key[0]].store
         if decision.reference is None:
             raise RuntimeError("Reused component has no artifact reference")
-        node.validate_output(self._read_artifact(store, decision.reference, node.io.output_type, memory))
+        node.validate_output(load_artifact(store, decision.reference, node.io.output_type, memory))
 
-    @staticmethod
-    def _read_artifact(store: ClipStore, reference: ArtifactRef, output_type: type[Any],
-                       memory: SourceMemory | None) -> Any:
-        codec = ArtifactCodec(output_type)
-        if memory is None:
-            return store.load(reference, codec)
-        return store.load(reference, codec, reserve=memory.reserve)
+    def _input_types(self, key: NodeKey) -> dict[str, type[Any]]:
+        return {port: self.plan.nodes[parent].io.output_type for port, parent in self.plan.dependencies[key].items()}
 
     def _assemble(self, key: NodeKey, decision: NodeDecision, memory: SourceMemory | None) -> Any:
-        plan = self.plan
-        node, store = plan.nodes[key], plan.clips[key[0]].store
-        artifacts = {port: self._read_artifact(store, ref, plan.nodes[plan.dependencies[key][port]].io.output_type, memory)
-                     for port, ref in decision.dependencies.items()}
-        with span("preprocess", operation="input_assembly"):
-            inputs = node.assembler.assemble(node.context, artifacts)
-        if not isinstance(inputs, node.io.input_type):
-            raise TypeError(f"Assembler returned wrong input type for {key[1]}")
-        return inputs
+        return assemble_inputs(self.plan.nodes[key], self.plan.clips[key[0]].store, decision, self._input_types(key), memory)
 
     def _execute_node(self, key: NodeKey, models: ModelBorrower, memory: SourceMemory | None) -> tuple[Any, NodeDecision]:
         plan = self.plan
@@ -349,28 +591,60 @@ class PlanExecutor:
     def output(self, key: NodeKey) -> Any:
         return self.plan.clips[key[0]].store.load(self.plan.references[key], ArtifactCodec(self.plan.nodes[key].io.output_type))
 
-    def finalize_clip(self, clip_id: str, *, memory: SourceMemory | None = None) -> tuple[SceneResult, Path]:
-        """Export a completed clip independently of any other clip's outcome."""
+    def _scene_reference(self, clip_id: str) -> tuple[NodeKey, ArtifactRef]:
         plan = self.plan
         key = plan.scene_key(clip_id)
         if not plan.clip_complete(clip_id) or key not in plan.references:
             raise ValueError(f"Cannot finalize an incomplete clip: {clip_id}")
-        store = plan.clips[clip_id].store
         reference = plan.references[key]
         io = plan.nodes[key].io
+        if not issubclass(io.output_type, SceneResult):
+            raise TypeError(f"{key[1]} must produce a SceneResult")
         declared = (io.output_schema, io.version)
         stored = (reference.schema, reference.version)
         if type(io.version) is not int or stored != declared:
             raise ValueError(f"Scene artifact contract disagrees with the declared output for {key}: {stored!r} != {declared!r}")
-        scene = self._read_artifact(store, reference, io.output_type, memory)
+        return key, reference
+
+    def _submit_export(self, clip_id: str, pool: CpuPool) -> PendingWork:
+        key, reference = self._scene_reference(clip_id)
+        store, node = self.plan.clips[clip_id].store, self.plan.nodes[key]
+        staging = stage_scene_export(store)
+        task = ExportWork(key, store.root, store.source_key, Path(staging.name),
+                          self.batching.max_working_bytes, reference, node.io.output_type)
+        return self._submit_work(pool, task, staging, time.monotonic())
+
+    def _load_scene(self, clip_id: str, memory: SourceMemory | None) -> tuple[NodeKey, ArtifactRef, SceneResult]:
+        key, reference = self._scene_reference(clip_id)
+        store, node = self.plan.clips[clip_id].store, self.plan.nodes[key]
+        scene = load_artifact(store, reference, node.io.output_type, memory)
         if not isinstance(scene, SceneResult):
             raise TypeError(f"{key[1]} must produce a SceneResult")
         validate_scene_reference(scene, reference)
         if memory is not None:
             memory.reserve(artifact_memory_bytes(scene))
-        if clip_id not in plan.exports:
-            plan.exports[clip_id] = export_scene(store, scene, reference, node=key[1])
-        return scene, plan.exports[clip_id]
+        return key, reference, scene
+
+    def finalize_clip(self, clip_id: str, *, memory: SourceMemory | None = None) -> tuple[SceneResult, Path]:
+        """Export in a CPU process, or load the result of an already adopted export."""
+        if clip_id not in self.plan.exports:
+            pool = CpuPool(1)
+            pending = None
+            completed = False
+            try:
+                pending = self._submit_export(clip_id, pool)
+                self._accept_work(pending, None)
+                completed = True
+            finally:
+                self._close_cpu_pool(pool, () if pending is None else (pending,), abort=not completed)
+        _, _, scene = self._load_scene(clip_id, memory)
+        return scene, self.plan.exports[clip_id]
+
+    def _finalize_inline(self, clip_id: str, *, memory: SourceMemory | None = None) -> tuple[SceneResult, Path]:
+        key, reference, scene = self._load_scene(clip_id, memory)
+        if clip_id not in self.plan.exports:
+            self.plan.exports[clip_id] = export_scene(self.plan.clips[clip_id].store, scene, reference, node=key[1])
+        return scene, self.plan.exports[clip_id]
 
 
 class ComponentRunner:
@@ -416,7 +690,7 @@ class ComponentRunner:
 
     def run(self, targets: Sequence[str] | None = None) -> dict[str, ArtifactRef]:
         try:
-            self.executor.run(targets=None if targets is None else [(self.clip_id, name) for name in targets])
+            self.executor._run(None, targets=None if targets is None else [(self.clip_id, name) for name in targets])
         finally:
             self._sync()
         return self.references
@@ -425,4 +699,4 @@ class ComponentRunner:
         return self.executor.output((self.clip_id, node))
 
     def finalize_clip(self) -> tuple[SceneResult, Path]:
-        return self.executor.finalize_clip(self.clip_id)
+        return self.executor._finalize_inline(self.clip_id)

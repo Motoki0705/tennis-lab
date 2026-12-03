@@ -1,0 +1,10 @@
+{
+  "exclude_single_outlier_view": true,
+  "outlier_view_heading_window_frames": 8,
+  "outlier_view_heading_max_deg": 45,
+  "gvhmr_boundary_hold": "fixed_endpoint",
+  "gvhmr_flip_refit_seed_deg": null,
+  "gvhmr_flip_refit_grow_deg": null,
+  "gvhmr_flip_refit_max_deg": null,
+  "gvhmr_flip_refit_sigma_deg": null
+}

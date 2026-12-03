@@ -178,6 +178,7 @@ class ExecutionPlan:
         self.decisions: dict[NodeKey, NodeDecision] = {}
         self._decision_errors: dict[NodeKey, Exception] = {}
         self.active_node: NodeKey | None = None
+        self.in_flight: set[NodeKey] = set()
         self.exports: dict[str, Path] = {}
 
     def _dependency_order(self) -> tuple[NodeKey, ...]:

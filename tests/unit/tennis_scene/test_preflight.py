@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 from hydra import compose, initialize_config_dir
-from omegaconf import DictConfig, open_dict
+from omegaconf import DictConfig
 
 from src.submodules.models.fasthmr.assets import CHECKPOINT_SHA256
 from src.tennis_scene import preflight
@@ -25,12 +25,16 @@ from src.utils.configuration import PathContractError
 from src.utils.paths import PROJECT_ROOT
 
 
-@pytest.fixture
-def installation_config(tmp_path: Path) -> DictConfig:
+def _installation_config(tmp_path: Path, *overrides: str) -> DictConfig:
     with initialize_config_dir(config_dir=str(PROJECT_ROOT / "src/tennis_scene/configs"), version_base="1.3"):
         return compose(config_name="pipeline", overrides=[f"paths.checkpoint_root={tmp_path / 'ckpt'}",
             f"paths.data_root={tmp_path / 'data'}", f"paths.external_asset_root={tmp_path / 'third_party'}",
-            "event_detection.method=rule"])
+            "event_detection.method=rule", *overrides])
+
+
+@pytest.fixture
+def installation_config(tmp_path: Path) -> DictConfig:
+    return _installation_config(tmp_path)
 
 
 def test_reports_missing_corrupt_and_extension_faults_together(tmp_path: Path) -> None:
@@ -165,12 +169,11 @@ def test_diagnostic_inventory_matches_typed_runtime(installation_config: DictCon
         assert benchmark.sha256 == "0d11010fa2a10d73ba4b03ba01f107c90641868fbb8dd86978503cc761d4ac44"
 
 
-def test_fasthmr_inventory_uses_native_assets(installation_config: DictConfig) -> None:
-    installation_config.recipe = "fasthmr"
-    with open_dict(installation_config):
-        installation_config.fasthmr = dict(
-            repository="FastHMR", assets="fasthmr", backend="pt32", feature_batch_size=16, seed=0,
-        )
+def test_fasthmr_inventory_uses_native_assets(tmp_path: Path) -> None:
+    installation_config = _installation_config(
+        tmp_path, "recipe=fasthmr",
+        "+fasthmr={repository:FastHMR,assets:fasthmr,backend:pt32,feature_batch_size:16,seed:0}",
+    )
     runtime = PipelineRuntimeConfig.from_config(installation_config)
     requirements = {item.name: item for item in preflight.configured_requirements(installation_config)}
     assert requirements == {item.name: item for item in standard_requirements(runtime)}
@@ -190,13 +193,12 @@ def test_normalized_sample_spelling_keeps_byte_pins_and_companion_files(installa
     assert all(item.sha256 is not None for item in sample)
 
 
-def test_ecpose_inventory_selects_the_pinned_model_and_explicit_engine(installation_config: DictConfig) -> None:
-    installation_config.recipe = "ecpose"
-    with open_dict(installation_config):
-        installation_config.ecpose = dict(
-            repository="EdgeCrafter", checkpoint="ecpose/x.pth", model="ecpose-x-o365",
-            backend="trt16", engine="ecpose/x-engine", batch_size=2, confidence=0.3, box_margin=0.1,
-        )
+def test_ecpose_inventory_selects_the_pinned_model_and_explicit_engine(tmp_path: Path) -> None:
+    installation_config = _installation_config(
+        tmp_path, "recipe=ecpose",
+        "+ecpose={repository:EdgeCrafter,checkpoint:ecpose/x.pth,model:ecpose-x-o365,"
+        "backend:trt16,engine:ecpose/x-engine,batch_size:2,confidence:0.3,box_margin:0.1}",
+    )
     runtime = PipelineRuntimeConfig.from_config(installation_config)
     assert runtime.ecpose is not None
     requirements = {item.name: item for item in preflight.configured_requirements(installation_config)}

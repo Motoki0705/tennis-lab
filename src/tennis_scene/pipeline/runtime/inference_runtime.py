@@ -56,6 +56,22 @@ class ModelKey:
 
 
 @dataclass(frozen=True)
+class ModelDeclaration:
+    """The asset and settings identity without any model lifecycle callables."""
+
+    kind: str
+    weights: tuple[tuple[str, Path], ...]
+    architecture: str
+    device: str
+    dtype: str
+    settings_json: str
+
+    def key_with(self, digest: Callable[[Path], str]) -> ModelKey:
+        return ModelKey(self.kind, tuple(sorted((name, digest(path)) for name, path in self.weights)),
+                        self.architecture, self.device, self.dtype, self.settings_json)
+
+
+@dataclass(frozen=True)
 class ModelSpec(Generic[ModelT]):
     """A model declaration, containing no loaded weights or clip/camera state.
 
@@ -93,9 +109,12 @@ class ModelSpec(Generic[ModelT]):
 
     def _key_with(self, digest: Callable[[Path], str]) -> ModelKey:
         # Paths locate assets but do not define model equivalence.
-        return ModelKey(self.kind, tuple(sorted((name, digest(path)) for name, path in self.weights.items())),
-                        self.architecture, self.device, self.dtype,
-                        self._settings_json)
+        return self.declaration.key_with(digest)
+
+    @property
+    def declaration(self) -> ModelDeclaration:
+        return ModelDeclaration(self.kind, tuple(self.weights.items()), self.architecture,
+                                self.device, self.dtype, self._settings_json)
 
     @property
     def scheduling_key(self) -> tuple[Any, ...]:
@@ -103,12 +122,14 @@ class ModelSpec(Generic[ModelT]):
         return self._scheduling_key
 
 
-def model_identities(specs: Mapping[str, ModelSpec[Any]], identity: Callable[[Path], dict[str, Any]]) -> dict[str, Any]:
+def model_identities(specs: Mapping[str, ModelSpec[Any] | ModelDeclaration],
+                     identity: Callable[[Path], dict[str, Any]]) -> dict[str, Any]:
     """Bind effective settings and assets from runtime declarations."""
+    declarations = {alias: spec.declaration if isinstance(spec, ModelSpec) else spec for alias, spec in specs.items()}
     return {alias: {"kind": spec.kind, "architecture": spec.architecture,
-        "device": spec.device, "dtype": spec.dtype, "settings": dict(spec.settings),
-        "assets": {name: identity(path) for name, path in spec.weights.items()}}
-        for alias, spec in specs.items()}
+        "device": spec.device, "dtype": spec.dtype, "settings": json.loads(spec.settings_json),
+        "assets": {name: identity(path) for name, path in spec.weights}}
+        for alias, spec in declarations.items()}
 
 
 class ModelEventHook(Protocol):

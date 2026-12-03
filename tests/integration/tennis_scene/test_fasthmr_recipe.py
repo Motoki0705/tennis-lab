@@ -11,10 +11,12 @@ from typing import Any
 
 import numpy as np
 import pytest
+from hydra.errors import MissingConfigException
 
 from src.submodules.models.fasthmr.assets import CHECKPOINT_SHA256, FastHMRConfig
 from src.submodules.models.fasthmr.inference import FastHMRPrediction, SelectionRows
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
+from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.components.body.body_view_selection import (
     BodySelection,
     BodyViewSelectionOutput,
@@ -194,15 +196,18 @@ def test_only_the_exact_standard_recipe_patch_preserves_previous_source_identity
     assert compatible_source_digests(reviewed | publication_edit, standard_recipe=True, tensorrt=True) == before_pose | publication_edit
 
 
+def test_recipe_composition_rejects_an_unknown_choice(tmp_path: Path) -> None:
+    with pytest.raises(MissingConfigException, match="recipe/typo"):
+        runtime(tmp_path, overrides=("recipe=typo",))
+
+
 @pytest.mark.parametrize("override,message", [
-    ("recipe=typo", "Unknown pipeline recipe"),
     ("execution.gvhmr=load", "no execution.gvhmr stage"),
     ("fasthmr.backend=trt16", "TRT16"),
 ])
 def test_recipe_rejects_unavailable_stage_or_backend(tmp_path: Path, override: str, message: str) -> None:
-    options = (*FASTHMR[1:], override) if override.startswith("recipe=") else (*FASTHMR, override)
     with pytest.raises(ValueError, match=message):
-        runtime(tmp_path, overrides=options)
+        runtime(tmp_path, overrides=(*FASTHMR, override))
 
 
 def test_native_pose_drives_placement_with_legacy_scene_shape() -> None:
@@ -247,6 +252,7 @@ def test_fast_recipe_publishes_and_reuses_native_lineage(
 
     cfg = fast_config
     assert cfg.fasthmr is not None
+    assert cfg.player_placement == TemporalPlacementConfig()
     assert cfg.output_path.parent == tmp_path / "run/recipes/fasthmr"
     assert not cfg.people.hmr2_checkpoint.exists() and not cfg.people.gvhmr_checkpoint.exists()
     calls: Counter[str] = Counter()

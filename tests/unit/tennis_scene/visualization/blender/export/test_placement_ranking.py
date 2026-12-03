@@ -613,6 +613,7 @@ def _integration_inputs(
         recovered=GVHMROutput((RecoveredBody(IDENTITY, "cam0", ()),)),
         placed=placed,
         placement_config=TemporalPlacementConfig(),
+        reprojection_px=20.0,
         joint_regressor=joint_regressor,
         body_assets=assets,
         body_models_dir=tmp_path / "body_models",

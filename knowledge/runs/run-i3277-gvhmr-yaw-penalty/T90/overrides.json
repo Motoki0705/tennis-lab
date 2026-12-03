@@ -1,0 +1,8 @@
+{
+  "exclude_single_outlier_view": true,
+  "outlier_view_heading_window_frames": 8,
+  "outlier_view_heading_max_deg": 45,
+  "gvhmr_boundary_hold": "fixed_endpoint",
+  "gvhmr_yaw_deviation_max_deg": 90,
+  "gvhmr_yaw_deviation_sigma_deg": 10
+}
