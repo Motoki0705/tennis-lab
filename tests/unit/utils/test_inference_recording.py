@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import signal
+import socket
 import threading
 from collections.abc import Iterator
 from contextlib import closing
@@ -23,6 +24,7 @@ from src.utils.inference_recording import (
     model_action,
     model_event,
     recording_context,
+    recording_thread,
     span,
     temporary_directory,
     wall_breakdown,
@@ -30,6 +32,7 @@ from src.utils.inference_recording import (
 )
 from src.utils.inference_timing import timing_summary
 from src.utils.video.prefetch import PrefetchIterator
+from tests.support.time_limit import time_limit
 
 
 def test_failure_keeps_model_pair_context_batch_and_valid_json(tmp_path: Path) -> None:
@@ -251,7 +254,6 @@ def test_nvml_sampling_is_independent_of_cuda_timing_synchronization(
     shutdown = tmp_path / "nvml-shutdown"
     entrypoint = tmp_path / "fake_nvml_sampler.py"
     entrypoint.write_text(f"""
-import json
 import runpy
 from multiprocessing.connection import Connection
 from pathlib import Path
@@ -266,7 +268,7 @@ run_sampler.__globals__["NvmlSampler"] = nvml
 
 def _sampler_entrypoint(descriptor, config):
     with Connection(descriptor) as connection:
-        run_sampler(connection, json.loads(config))
+        run_sampler(connection, config)
 """)
     monkeypatch.setattr(inference_resources, "__file__", str(entrypoint))
     monkeypatch.setattr(torch.cuda, "init", lambda: None)
@@ -364,3 +366,64 @@ def test_killed_sampler_saves_error_record_and_restores_context(tmp_path: Path) 
     assert any(e["stage"] == "decode" for e in record["events"])
     with InferenceRecorder(tmp_path / "next.json"):
         pass
+
+
+def test_sampler_backpressure_does_not_block_inference(tmp_path: Path) -> None:
+    destination = tmp_path / "failed.json"
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    with (
+        time_limit(5.0),
+        pytest.raises(RuntimeError, match="resource sampling failed.*BlockingIOError"),
+        InferenceRecorder(destination, sample_interval=60) as recorder,
+    ):
+        sampler = recorder._resource_sampling
+        assert sampler is not None
+        pid = sampler._process.pid
+        try:
+            with socket.socket(fileno=os.dup(sampler._control.fileno())) as control:
+                control.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+            os.kill(pid, signal.SIGSTOP)
+            _, status = os.waitpid(pid, os.WUNTRACED)
+            assert os.WIFSTOPPED(status)
+            with recording_thread("x" * 16384), temporary_directory(stage):
+                (stage / "array").write_bytes(b"123")
+            with span("postprocess"):
+                pass
+        except BaseException:
+            sampler._process.kill()
+            raise
+    record = json.loads(destination.read_text())
+    assert record["status"] == "failed"
+    assert len(record["resource_samples"]) == 1
+    assert record["resources"]["temporary_disk_peak_bytes"] == 3
+    assert any(event["stage"] == "postprocess" for event in record["events"])
+    assert "control send failed" in record["measurement_errors"][0]
+    with pytest.raises(ChildProcessError):
+        os.waitpid(pid, os.WNOHANG)
+
+
+def test_stopped_sampler_shutdown_is_bounded_and_reaped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.utils import inference_resources
+
+    destination = tmp_path / "failed.json"
+    with (
+        time_limit(5.0),
+        pytest.raises(RuntimeError, match="resource sampling failed.*did not stop within"),
+        InferenceRecorder(destination, sample_interval=60) as recorder,
+    ):
+        sampler = recorder._resource_sampling
+        assert sampler is not None
+        pid = sampler._process.pid
+        monkeypatch.setattr(inference_resources, "_SAMPLER_TIMEOUT", 0.1)
+        os.kill(pid, signal.SIGSTOP)
+        _, status = os.waitpid(pid, os.WUNTRACED)
+        assert os.WIFSTOPPED(status)
+
+    record = json.loads(destination.read_text())
+    assert record["status"] == "failed"
+    assert "did not stop within 0.1 seconds" in record["measurement_errors"][0]
+    with pytest.raises(ChildProcessError):
+        os.waitpid(pid, os.WNOHANG)

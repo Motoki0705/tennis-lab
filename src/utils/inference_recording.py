@@ -374,7 +374,7 @@ class InferenceRecorder:
         return "synchronized_wall" if self.synchronize_cuda else "host_wall"
 
     def _update_sampling_state(self) -> None:
-        # The caller holds the recorder lock during thread and path updates.
+        # Serialize the nonblocking control sends with thread and path updates.
         if self._resource_sampling is not None:
             self._resource_sampling.update(self._roles, tuple(self._temporary))
 

@@ -1,8 +1,11 @@
 """Sampling values and thread roles with fixed CPU, RAM and GPU readings."""
 
+import ctypes
 import os
+import select
 import signal
 import subprocess
+import sys
 import threading
 import time
 from collections import namedtuple
@@ -122,11 +125,12 @@ def test_sampling_process_rejects_exit_zero_without_the_final_sample(
 ) -> None:
     entrypoint = tmp_path / "ends_early.py"
     entrypoint.write_text("""
+import os
 from multiprocessing.connection import Connection
 
 def _sampler_entrypoint(descriptor, config):
     with Connection(descriptor) as control:
-        control.send("ready")
+        os.write(descriptor, b"R")
         assert control.recv() is None
 """)
     monkeypatch.setattr(resources, "__file__", str(entrypoint))
@@ -161,3 +165,53 @@ def _sampler_entrypoint(descriptor, config):
     assert output.closed
     with pytest.raises(ChildProcessError):
         os.waitpid(process.pid, os.WNOHANG)
+
+
+def test_parent_sigkill_terminates_stopped_sampler_without_leaving_temp_files(tmp_path: Path) -> None:
+    program = """
+import os
+import signal
+import threading
+from src.utils.inference_recording import InferenceRecorder
+
+def record():
+    with InferenceRecorder(None) as recorder:
+        pid = recorder._resource_sampling._process.pid
+        os.kill(pid, signal.SIGSTOP)
+        _, status = os.waitpid(pid, os.WUNTRACED)
+        assert os.WIFSTOPPED(status)
+        print(pid, flush=True)
+        threading.Event().wait()
+
+thread = threading.Thread(target=record)
+thread.start()
+thread.join()
+"""
+    environment = os.environ | {"TMPDIR": str(tmp_path)}
+    with subprocess.Popen(
+        [sys.executable, "-c", program], stdout=subprocess.PIPE, text=True, env=environment,
+        cwd=Path(resources.__file__).resolve().parents[2], start_new_session=True,
+    ) as parent:
+        assert parent.stdout is not None
+        descriptor = -1
+        sampler_exited = False
+        try:
+            assert select.select([parent.stdout], [], [], 5.0)[0]
+            sampler_pid = int(parent.stdout.readline())
+            descriptor = ctypes.CDLL(None, use_errno=True).pidfd_open(sampler_pid, 0)
+            assert descriptor >= 0, os.strerror(ctypes.get_errno())
+            assert not list(tmp_path.iterdir())
+            parent.kill()
+            assert parent.wait(timeout=5.0) == -signal.SIGKILL
+            sampler_exited = bool(select.select([descriptor], [], [], 3.0)[0])
+            assert sampler_exited
+            assert not list(tmp_path.iterdir())
+        finally:
+            try:
+                if parent.poll() is None or (descriptor >= 0 and not sampler_exited):
+                    os.killpg(parent.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            finally:
+                if descriptor >= 0:
+                    os.close(descriptor)

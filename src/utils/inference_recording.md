@@ -89,6 +89,10 @@ recorder itself occur after its measured interval.
 Each `resource_samples` row uses the span clock and includes its sampling cost.
 A dedicated process takes the initial, periodic (0.5 seconds by default), and
 final readings. The recorder collects those readings at exit.
+Control updates use a nonblocking connection. A failed send or a missed
+shutdown deadline fails the recording and triggers sampler cleanup. Shutdown
+allows 30 seconds for the final reading and two seconds to reap after SIGKILL.
+Linux signals the sampler if the thread that entered the recorder terminates.
 Shorter intervals increase CPU and driver query cost and can repeat the same
 NVML reading. Process and per-thread CPU percentages use one logical core as
 100%, while each system logical core has its own percentage. The first reading

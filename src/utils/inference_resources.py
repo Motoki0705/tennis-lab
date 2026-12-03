@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import ExitStack
@@ -155,11 +156,32 @@ def temporary_bytes(roots: Sequence[Path]) -> int:
 
 
 _SAMPLER_TIMEOUT = 30.0
+_SAMPLER_REAP_TIMEOUT = 2.0
+_SAMPLER_READY = b"R"
 _SAMPLER_BOOTSTRAP = """\
-import runpy
+import ctypes
+import json
+import os
+import signal
 import sys
 
-source, descriptor, config = sys.argv[1:]
+source, descriptor, encoded_config = sys.argv[1:]
+config = json.loads(encoded_config)
+parent = config["pid"]
+owner = config["owner_tid"]
+PR_SET_PDEATHSIG = 1
+prctl = ctypes.CDLL(None, use_errno=True).prctl
+prctl.argtypes = (ctypes.c_int,) + (ctypes.c_ulong,) * 4
+if prctl(PR_SET_PDEATHSIG, signal.SIGKILL, 0, 0, 0):
+    error = ctypes.get_errno()
+    print(json.dumps({"error": f"PR_SET_PDEATHSIG failed: {os.strerror(error)} ({error})"}), flush=True)
+    sys.exit(1)
+# Linux uses the thread that launched the child. Check parent and owner after arming.
+if os.getppid() != parent or not os.path.isdir(f"/proc/{parent}/task/{owner}"):
+    sys.exit(1)
+
+import runpy
+
 runpy.run_path(source)["_sampler_entrypoint"](int(descriptor), config)
 """
 _SampleReceiver = Callable[[dict[str, Any], int], None]
@@ -177,14 +199,16 @@ class ResourceSamplingProcess:
         cuda_uuids: Mapping[str, str],
     ) -> None:
         config = json.dumps({
-            "pid": os.getpid(), "started_ns": started_ns, "interval": interval,
+            "pid": os.getpid(), "owner_tid": threading.get_native_id(),
+            "started_ns": started_ns, "interval": interval,
             "roles": dict(roles), "cuda_uuids": dict(cuda_uuids),
         }, allow_nan=False)
-        self._control_error: OSError | None = None
+        self._control_error: str | None = None
         with ExitStack() as opening:
             self._output = opening.enter_context(tempfile.TemporaryFile("w+b"))
             local, peer = socket.socketpair()
             with local, peer:
+                local.setblocking(False)
                 self._control = opening.enter_context(Connection(local.detach()))
                 # Resolve the source independently of the inference caller's working directory.
                 self._process = subprocess.Popen(
@@ -201,13 +225,12 @@ class ResourceSamplingProcess:
     def _await_ready(self) -> None:
         if not self._control.poll(_SAMPLER_TIMEOUT):
             raise TimeoutError("Inference resource sampler did not start")
-        try:
-            ready = self._control.recv()
-        except (EOFError, OSError) as error:
+        ready = os.read(self._control.fileno(), 1)
+        if not ready:
             self._process.wait(timeout=_SAMPLER_TIMEOUT)
             self._read_samples(None)
-            raise RuntimeError(f"Inference resource sampler exited before startup (status {self._process.returncode})") from error
-        if ready != "ready":
+            raise RuntimeError(f"Inference resource sampler exited before startup (status {self._process.returncode})")
+        if ready != _SAMPLER_READY:
             raise RuntimeError("Invalid startup message from the inference resource sampler")
 
     def update(self, roles: Mapping[int, str], roots: Sequence[Path]) -> None:
@@ -219,18 +242,31 @@ class ResourceSamplingProcess:
             try:
                 self._control.send(state)
             except OSError as error:
-                self._control_error = error
+                self._control_error = f"{type(error).__name__}: {error}"
+                if isinstance(error, BlockingIOError):
+                    # A partial message can remain on the connection. Stop the child;
+                    # the caller continues inference and reaps it at recorder exit.
+                    try:
+                        self._process.kill()
+                    except OSError as kill_error:
+                        self._control_error += f". Could not kill the sampler: {kill_error}"
 
     def finish(self, receive: _SampleReceiver) -> None:
         """Take the final sample and deliver all rows, preserving rows before an error."""
         try:
             self._send(None)
-            self._process.wait(timeout=_SAMPLER_TIMEOUT)
+            try:
+                self._process.wait(timeout=_SAMPLER_TIMEOUT)
+            except subprocess.TimeoutExpired as error:
+                raise TimeoutError(f"Inference resource sampler did not stop within {_SAMPLER_TIMEOUT:g} seconds") from error
             finished = self._read_samples(receive)
+            if self._control_error is not None:
+                raise RuntimeError(
+                    f"Inference resource sampler control send failed (exit status {self._process.returncode}). "
+                    f"{self._control_error}"
+                )
             if self._process.returncode:
                 raise RuntimeError(f"Inference resource sampler exited with status {self._process.returncode}")
-            if self._control_error is not None:
-                raise RuntimeError("Inference resource sampler closed its control connection") from self._control_error
             if not finished:
                 raise RuntimeError("Inference resource sampler exited without finishing")
         finally:
@@ -254,28 +290,29 @@ class ResourceSamplingProcess:
     def _reap(self) -> None:
         if self._process.poll() is None:
             self._process.kill()
-        self._process.wait()
+            try:
+                self._process.wait(timeout=_SAMPLER_REAP_TIMEOUT)
+            except subprocess.TimeoutExpired as error:
+                raise TimeoutError(
+                    f"Inference resource sampler could not be reaped within {_SAMPLER_REAP_TIMEOUT:g} seconds after SIGKILL"
+                ) from error
 
 
 def _run_sampler(control: Connection, config: dict[str, Any]) -> None:
-    pid = config["pid"]
-    if os.getppid() != pid:
-        return
     roles = {int(tid): role for tid, role in config["roles"].items()}
     roots: tuple[Path, ...] = ()
     nvml = NvmlSampler(config["cuda_uuids"]) if config["cuda_uuids"] else None
-    finished = False
     try:
-        sampler = ResourceSampler(config["started_ns"], nvml, target_pid=pid)
+        sampler = ResourceSampler(config["started_ns"], nvml, target_pid=config["pid"])
 
         def save_sample() -> None:
             row = {"sample": sampler.sample(roles), "temporary_bytes": temporary_bytes(roots)}
             print(json.dumps(row, allow_nan=False, separators=(",", ":")), flush=True)
 
         save_sample()
-        control.send("ready")
+        os.write(control.fileno(), _SAMPLER_READY)
         deadline = time.monotonic() + config["interval"]
-        while os.getppid() == pid:
+        while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 save_sample()
@@ -287,20 +324,18 @@ def _run_sampler(control: Connection, config: dict[str, Any]) -> None:
                     return
                 if state is None:
                     save_sample()
-                    finished = True
                     break
                 roles, roots = state
     finally:
         if nvml is not None:
             nvml.close()
-    if finished:
-        print('{"finished":true}', flush=True)
+    print('{"finished":true}', flush=True)
 
 
-def _sampler_entrypoint(descriptor: int, config: str) -> None:
+def _sampler_entrypoint(descriptor: int, config: dict[str, Any]) -> None:
     with Connection(descriptor) as connection:
         try:
-            _run_sampler(connection, json.loads(config))
+            _run_sampler(connection, config)
         except Exception as exc:
             print(json.dumps({"error": f"{type(exc).__name__}: {exc}"}), flush=True)
             raise SystemExit(1) from None
