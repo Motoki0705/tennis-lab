@@ -132,7 +132,7 @@ class BatchUnit:
 
 @dataclass(frozen=True)
 class DeferredBatch:
-    """An enqueued forward with results collected separately from submission."""
+    """An enqueued forward whose output can be collected after the next submit."""
 
     collect: Callable[[], Sequence[Any]]
     wait: Callable[[], None]
@@ -205,9 +205,6 @@ def drain_batch_jobs(
         return
     model = jobs[0].adapter.batch_model
     capacity = config.sizes.for_model(model)
-    # A rejected clip can change future batches for its peers. Collect its
-    # results before admitting more inputs when independent clips share a drain.
-    overlap_output = all(job.key[0] == jobs[0].key[0] for job in jobs)
     active = {job.key: job for job in jobs}
     readers = deque(jobs)
     lookahead: dict[NodeKey, LookaheadIterator[BatchUnit]] = {}
@@ -262,6 +259,8 @@ def drain_batch_jobs(
             raise RuntimeError("Batch adapter changed the inference unit count")
         for (job, unit), result in zip(entries, results, strict=True):
             if job.key not in active:
+                # A deferred batch may still contain rows from a rejected clip.
+                # Reusing the surviving rows relies on batch invariance.
                 continue
             assert job.source is not None
             job.pending -= 1
@@ -314,14 +313,10 @@ def drain_batch_jobs(
             if deferred is None:
                 write(queue, results)
             else:
-                submitted = _PendingDispatch(queue, addresses, deferred)
-                if overlap_output:
-                    to_collect, in_flight = in_flight, submitted
-                else:
-                    to_collect = submitted
+                previous, in_flight = in_flight, _PendingDispatch(queue, addresses, deferred)
                 rollback.pop_all()
-                if to_collect is not None:
-                    collect(to_collect)
+                if previous is not None:
+                    collect(previous)
 
     def abandon() -> None:
         if in_flight is not None:
