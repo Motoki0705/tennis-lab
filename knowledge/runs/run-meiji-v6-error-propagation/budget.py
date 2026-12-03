@@ -122,7 +122,13 @@ class Budget:
             os.fsync(handle.fileno())
 
     def start_case(
-        self, key: str, estimated_seconds: float, *, expected_scopes: int
+        self,
+        key: str,
+        estimated_seconds: float,
+        *,
+        expected_scopes: int,
+        minimum_database_increment_bytes: int = 0,
+        reserved_wall_seconds: float = 0,
     ) -> dict[str, Any]:
         if (
             self.recovery is not None
@@ -142,8 +148,11 @@ class Budget:
             row for name, row in self.completed.items() if name.startswith(f"{stage}/")
         ]
         projected_bytes = max(
-            (row["condition_database_bytes"] for row in prior),
-            default=round(1.9 * 1024**3 / self.settings["max_conditions"]),
+            minimum_database_increment_bytes,
+            max(
+                (row["condition_database_bytes"] for row in prior),
+                default=round(1.9 * 1024**3 / self.settings["max_conditions"]),
+            ),
         )
         axis = key.split("/", 1)[1].rsplit("-", 2)[0]
         same_axis = [
@@ -157,9 +166,12 @@ class Budget:
             axis=axis,
             estimated_seconds=estimated_seconds,
             projected_database_increment_bytes=projected_bytes,
+            reserved_wall_seconds=reserved_wall_seconds,
         )
         if (
-            measured["cumulative_wall_seconds"] + estimated_seconds
+            measured["cumulative_wall_seconds"]
+            + estimated_seconds
+            + reserved_wall_seconds
             > self.settings["max_wall_seconds"]
             or measured["database_bytes"] + projected_bytes
             > self.settings["max_database_bytes"]

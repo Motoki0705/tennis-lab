@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 from budget import Budget
+from freeze import file_sha256, read_freeze
 from numpy.typing import NDArray
 from pilot import (
     SETTINGS,
@@ -407,7 +408,8 @@ def read_overlap_recovery(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "phase", choices=("plan", "overlap", "overlap-resume", "development")
+        "phase",
+        choices=("plan", "overlap", "overlap-resume", "development", "confirmation"),
     )
     args = parser.parse_args()
     plan = read_plan()
@@ -418,6 +420,10 @@ def main() -> None:
     execution = check_execution()
     work = Path(os.environ["C22_OUTPUT"])
     c14, legacy = read_approval(work, plan)
+    frozen = (
+        read_freeze(work, plan, execution) if args.phase == "confirmation" else None
+    )
+    scope = "confirmation" if frozen is not None else "development"
     changed_code = check_output(
         [
             "git",
@@ -431,10 +437,15 @@ def main() -> None:
         ],
         text=True,
     ).splitlines()
-    if changed_code not in (
-        [],
-        ["A\tsrc/tennis_scene/analytics/comparison/stream_evidence.py"],
-    ):
+    permitted_changes = (
+        [
+            "A\tsrc/tennis_scene/analytics/comparison/stream_evidence.py",
+            "M\tsrc/tennis_scene/analytics/statistics.py",
+        ]
+        if frozen is not None
+        else ["A\tsrc/tennis_scene/analytics/comparison/stream_evidence.py"]
+    )
+    if changed_code not in ([], permitted_changes):
         raise ValueError(
             "The development code HEAD differs from the verified replay adapters"
         )
@@ -448,11 +459,21 @@ def main() -> None:
         ).hexdigest(),
     )
 
-    output = work / "development"
-    output.mkdir(exist_ok=True)
+    output = work / scope
+    output.mkdir(exist_ok=frozen is None)
     gate_path = work / "c17-overlap.json"
     recovery, saved_documents = None, {}
-    if args.phase in ("overlap", "overlap-resume"):
+    if frozen is not None:
+        if (
+            file_sha256(work / "budget.jsonl")
+            != frozen.document["development_budget_sha256"]
+        ):
+            raise ValueError(
+                "Confirmation must start once from the completed development ledger"
+            )
+        execution["freeze_sha256"] = frozen.sha256
+        cases, gate = frozen.cases, None
+    elif args.phase in ("overlap", "overlap-resume"):
         if gate_path.exists() or (
             args.phase == "overlap" and any(output.glob("*.json"))
         ):
@@ -498,19 +519,25 @@ def main() -> None:
         "auto_links_sha256": V6_IDENTITY_LINKS,
         "settings_sha256": settings.sha256,
     }
+    if frozen is not None and fixed_inputs != frozen.document["fixed_inputs"]:
+        raise ValueError("The V6 replay inputs do not match the confirmation freeze")
     sidecars = read_auto_identities(
         root.with_name("multiview-v6-identity") / V6_MANIFEST / "match_default",
         V6_IDENTITY_LINKS,
         V6_MANIFEST,
     )
-    source = read_auto_release(root, V6_MANIFEST, settings, sidecars, development=True)
-    if (
-        Counter(clip.split for clip in source.clips)
-        != plan.settings["development_split_counts"]
-        or not source.score_gap_before_clip
-    ):
+    source = read_auto_release(
+        root,
+        V6_MANIFEST,
+        settings,
+        sidecars,
+        development=frozen is None,
+    )
+    if Counter(clip.split for clip in source.clips) != plan.settings[
+        f"{scope}_split_counts"
+    ] or bool(source.score_gap_before_clip) != (frozen is None):
         raise ValueError(
-            "Expected 58 development clips and the P0 stop at the first test gap"
+            f"The clip inventory or P0 timeline differs from the registered {scope} stage"
         )
     ordinal = {name: number for number, name in enumerate(sorted(benchmark.rows))}
     fit_inputs = {
@@ -544,7 +571,7 @@ def main() -> None:
             for clip in source.clips
         }
         write_json_atomic(
-            work / "development-e-alignment.json",
+            work / f"{scope}-e-alignment.json",
             {
                 name: [
                     dict(asdict(row), offset_frames=row.offset_frames) for row in rows
@@ -556,6 +583,34 @@ def main() -> None:
     engine = analytics_engine()
     owner = int(os.environ["OWNER"])
     budget = Budget(engine, work, plan, c14, recovery=recovery)
+    if frozen is not None:
+        estimate = frozen.document["budget_before_replay"]
+        budget.previous_wall = estimate["cumulative_wall_seconds"]
+        expected = {f"development/{case.label}" for case in plan.development}
+        if budget.completed.keys() != expected:
+            raise ValueError(
+                "Confirmation requires the 90 completed development conditions"
+            )
+        measured = budget.measure()
+        if (
+            measured["scopes_in_scope_database"] != 0
+            or measured["cumulative_wall_seconds"]
+            + len(cases) * estimate["estimated_wall_seconds_per_condition"]
+            + estimate["scoring_wall_seconds_reserved"]
+            > plan.settings["max_wall_seconds"]
+            or measured["database_bytes"]
+            + len(cases) * estimate["estimated_db_bytes_per_condition"]
+            > plan.settings["max_database_bytes"]
+        ):
+            raise ValueError(
+                "The live database or elapsed wall time would exceed the frozen budget projection"
+            )
+    else:
+        estimate = {
+            "estimated_wall_seconds_per_condition": 47.13,
+            "estimated_db_bytes_per_condition": 0,
+            "scoring_wall_seconds_reserved": 0,
+        }
     overlap_results = {}
     control_document = None
     try:
@@ -593,12 +648,19 @@ def main() -> None:
                 },
             )
         for case in cases:
-            key = f"development/{case.label}"
+            key = f"{scope}/{case.label}"
             path = output / f"{case.label}.json"
             if path.exists():
                 raise ValueError(f"Refusing to rerun a stored condition: {case.label}")
             started = budget.start_case(
-                key, 47.13, expected_scopes=2 * len(budget.completed)
+                key,
+                estimate["estimated_wall_seconds_per_condition"],
+                expected_scopes=2
+                * sum(name.startswith(f"{scope}/") for name in budget.completed),
+                minimum_database_increment_bytes=estimate[
+                    "estimated_db_bytes_per_condition"
+                ],
+                reserved_wall_seconds=estimate["scoring_wall_seconds_reserved"],
             )
             began = perf_counter()
             print(f"{case.label} start, remaining wall and DB recorded", flush=True)
@@ -607,7 +669,11 @@ def main() -> None:
                 fit.samples.clear()
             if case.control == "B-control":
                 projected = _case_clips(
-                    source.clips, fit_inputs, annotations, benchmark, case
+                    source.clips,
+                    fit_inputs,
+                    {} if frozen is not None else annotations,
+                    benchmark,
+                    case,
                 )
             else:
                 projected = event_clips(
@@ -619,7 +685,7 @@ def main() -> None:
                     "condition": asdict(case),
                     **execution,
                     **fixed_inputs,
-                    "scope": "development",
+                    "scope": scope,
                 }
             )
             indexes, contexts, reports = store_scopes(
@@ -644,8 +710,21 @@ def main() -> None:
                     "eligible_contacts": sum(
                         row.statistical_eligible for row in clip.stream.events
                     ),
-                    "contact_evaluation": _event_accuracy(clip, annotations[name]),
                 }
+                if frozen is None:
+                    diag[name]["contact_evaluation"] = _event_accuracy(
+                        clip, annotations[name]
+                    )
+                else:
+                    diag[name]["contacts_for_scoring"] = {
+                        "frames": clip.stream.frames,
+                        "coverage": clip.stream.coverage,
+                        "eligible": [
+                            (row.contact.frame, row.contact.kind)
+                            for row in clip.stream.events
+                            if row.statistical_eligible
+                        ],
+                    }
                 details[name] = evidence_for_clip(
                     original, clip, fit_inputs[name], pooled[clip.split]
                 )
@@ -656,7 +735,7 @@ def main() -> None:
                 }
                 for split, pool in pooled.items()
             }
-            pooled_data["development"] = {
+            pooled_data[scope] = {
                 key: distribution(
                     np.concatenate(
                         [array for pool in pooled.values() for array in pool[key]]
@@ -669,7 +748,7 @@ def main() -> None:
                 "condition_sha256": condition_pin,
                 "execution": execution,
                 "fixed_inputs": fixed_inputs,
-                "scope": "development",
+                "scope": scope,
                 "score_gap_before_clip": source.score_gap_before_clip,
                 "diagnostic_by_clip": diag,
                 "measurements_by_clip": details,
@@ -703,6 +782,41 @@ def main() -> None:
             )
             print(
                 f"C22 development overlap verified: {len(overlap_results)} conditions, 22 boundaries",
+                flush=True,
+            )
+        if frozen is not None:
+            check_execution()
+            resources = budget.measure()
+            if (
+                resources["scopes_in_scope_database"] != 2 * len(cases)
+                or resources["cumulative_wall_seconds"]
+                > plan.settings["max_wall_seconds"]
+                or resources["database_bytes"] > plan.settings["max_database_bytes"]
+            ):
+                raise ValueError(
+                    "Confirmation did not finish within the registered resources"
+                )
+            verified = {
+                case.label: budget.completed[f"{scope}/{case.label}"]["result_sha256"]
+                for case in cases
+            }
+            write_json_atomic(
+                work / "confirmation-replay.json",
+                {
+                    "freeze_sha256": frozen.sha256,
+                    "execution": execution,
+                    "conditions": verified,
+                    "budget_sha256": file_sha256(work / "budget.jsonl"),
+                    "e_alignment_sha256": file_sha256(
+                        work / "confirmation-e-alignment.json"
+                    ),
+                    "scopes": 2 * len(cases),
+                    "test_scoring": "deferred",
+                    "resources": resources,
+                },
+            )
+            print(
+                f"C22 confirmation replay complete: {len(cases)} conditions, 96 boundaries",
                 flush=True,
             )
     finally:
