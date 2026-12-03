@@ -113,34 +113,41 @@ class Job:
         self._check(watching, allow_cancelled)
         if deadline is not None and time.monotonic() >= deadline:
             raise CommandFailed("deadline reached")
-        try:
-            process = subprocess.Popen(
-                args, env=self.env, cwd=str(self.source),
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE if output is None else output,
-                stderr=subprocess.DEVNULL if errors is None else errors,
-                start_new_session=True,
-            )
-        except OSError as exc:
-            raise CommandFailed("command unavailable") from exc
-        try:
-            while True:
-                self._check(watching, allow_cancelled)
-                if allow_cancelled and self.cancellation is not None:
-                    cancel_deadline = self.cancellation[1]
-                    deadline = cancel_deadline if deadline is None else min(deadline, cancel_deadline)
-                wait = POLL_SECONDS
-                if deadline is not None:
-                    wait = min(wait, deadline - time.monotonic())
-                    if wait <= 0:
-                        raise CommandFailed("deadline reached")
-                try:
-                    stdout, _ = process.communicate(timeout=wait)
-                    return process.returncode, stdout
-                except subprocess.TimeoutExpired:
-                    continue
-        except BaseException:
-            _terminate(process, self.cancellation[0] if self.cancellation else signal.SIGTERM)
-            raise
+        with ExitStack() as stack:
+            # Python 3.6 can retry communicate() on an already closed pipe.
+            captured = stack.enter_context(tempfile.TemporaryFile()) if output is None else None
+            try:
+                process = subprocess.Popen(
+                    args, env=self.env, cwd=str(self.source),
+                    stdin=subprocess.DEVNULL, stdout=output if captured is None else captured,
+                    stderr=subprocess.DEVNULL if errors is None else errors,
+                    start_new_session=True,
+                )
+            except OSError as exc:
+                raise CommandFailed("command unavailable") from exc
+            try:
+                while True:
+                    self._check(watching, allow_cancelled)
+                    if allow_cancelled and self.cancellation is not None:
+                        cancel_deadline = self.cancellation[1]
+                        deadline = cancel_deadline if deadline is None else min(deadline, cancel_deadline)
+                    wait = POLL_SECONDS
+                    if deadline is not None:
+                        wait = min(wait, deadline - time.monotonic())
+                        if wait <= 0:
+                            raise CommandFailed("deadline reached")
+                    try:
+                        code = process.wait(timeout=wait)
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+            except BaseException:
+                _terminate(process, self.cancellation[0] if self.cancellation else signal.SIGTERM)
+                raise
+            if captured is None:
+                return code, None
+            captured.seek(0)
+            return code, captured.read()
 
     def _checked_command(self, args, **kwargs):
         code, stdout = self._command(args, **kwargs)

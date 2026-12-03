@@ -383,7 +383,7 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
     )
     bsub = json.loads((host.root.parent / "bsub.json").read_text())
     assert bsub[:10] == [
-        "-q", "gpu", "-gpu", "num=1:mode=exclusive_process:j_exclusive=yes", "-n", "8",
+        "-q", "gpu", "-gpu", "num=1:mode=exclusive_process:j_exclusive=yes", "-n", "1",
         "-R", "span[hosts=1] rusage[mem=65536]", "-J", "tl-" + run.name,
     ]
     worktrees = git(host.root / "checkout", "worktree", "list", "--porcelain")

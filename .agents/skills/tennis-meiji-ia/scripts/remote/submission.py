@@ -221,7 +221,10 @@ def _parser():
     add.add_argument("--provider", type=_matching(LABEL))
     add.add_argument("--issue", type=int)
     add.add_argument("--resume-of", type=_matching(RUN_ID))
-    add.add_argument("--cpus", type=int, choices=range(1, 17), default=8)
+    add.add_argument(
+        "--cpus", type=int, choices=range(1, 17), default=1,
+        help="LSF job slots to request (default 1)",
+    )
     add.add_argument("--mem", type=_quantity(r"([1-9][0-9]*)([MG])", {"M": 1, "G": 1024}), default=65536)
     add.add_argument("--gpu-wait", type=_quantity(r"([0-9]+)([smh])", {"s": 1, "m": 60, "h": 3600}), default=900)
     add.add_argument("--input", action="append", type=lambda p: _drive_path(p, {"data", "ckpt"}, 2), default=[])
