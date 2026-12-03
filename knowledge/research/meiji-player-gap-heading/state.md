@@ -2,7 +2,7 @@
 
 - 研究issue: #3277（合意 2026-12-03、固定条件は本文「指標」以下）。研究ループの子: #3308。評価の準備の子: #3307。
 - 取り込んだ成果: E014（G90F45）。最終testで採否規則を満たし（2026-12-03、[E014 の最終test](experiments/E014.md#最終test2026-12-03)）、取り込みの子 #3403 の PR #3404 で main に入れた（merge commit `8c7697a6f3676145aa21de2f652750f376d2ce2d`、2026-12-03）。
-- 記録branch: `codex/research-meiji-player-gap-heading`。draft PR #3309。
+- 記録branch: `codex/research-meiji-player-gap-heading`。現在の draft PR #3424（終了時の記録PR）。付随する記録PR #3309 は merge 済み。
   - 記録branchは worktree `parent-3277-issue-3308-primary` に置き、#3308 の `primary` に予約した（予約の起点 `ad25b7ea`）。補助ワーカーは予約の起点を含むcommitからしか始められないため、実験は、記録branchに最新の main をmergeしたcommitから始める。
 - 現在のbest: E014（G90F45、E008 の上に局所的な配置し直し、E015 で独立に再現、最終testで `eligible=true`）。実行commit `dded860a3caec44aceab5609a3c1347e408f3de3`。
   - 合意した指標の値は E008（E005＋E007、E011 で再現、実行commit `849cdea7e6d973dab28ce6278d59cf8aaeead43b`）と同じ: mesh可用率 99.912%（+0.247 pp）、消失区間 13（−33）、向きと副指標は差0（固定点の再投影 P95 だけ −0.008 px）。
