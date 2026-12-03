@@ -19,9 +19,7 @@ pytest的stdout/stderr实时转发到job日志，并保存到`pytest.log`，保�
 未注册文件始终执行；已注册文件的普通收集用例，包括新增用例，都属于该例外。`system_deps`仅对标记case覆盖推迟策略（见下文）。
 `paths` 非空时，修改suite自身的测试文件也会要求执行。
 空的 `paths` 数组明确表示在普通按路径选择的PR中延后执行，包括修改自身测试文件的PR。
-`architecture-boundaries` 依赖源代码、外部调用方、测试和子模块布局。
-匹配这些依赖项的改动会使PR的CI计划要求执行该文件的所有用例，即使push前只选取部分用例。
-下述完整执行要求包含所有suite。
+这用于用户批准的全仓库architecture巡查。下述完整执行要求仍包含所有suite。
 注册时须包括局部helper、配置与依赖路径；suite清单、理由与负责人以注册表为准。
 
 PR比较event中的 `base.sha..head.sha`，即使之前的PR run被取消，也包含所有commit的改动。

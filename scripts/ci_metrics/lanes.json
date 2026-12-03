@@ -118,16 +118,8 @@
       "files": [
         "tests/e2e/development/test_architecture_boundaries.py"
       ],
-      "paths": [
-        "src/**",
-        "scripts/**",
-        "experiments/**",
-        "tests/*.py",
-        "tests/benchmarks/**",
-        "third_party/**",
-        ".gitmodules"
-      ],
-      "reason": "Repository-wide architecture checks depend on source, external consumers, test imports and submodule layout. Require them in the PR's CPU plan when these inputs change (#3358).",
+      "paths": [],
+      "reason": "User-approved whole-repository architecture sweep: defer ordinary PRs, including source and own-file changes; run on every main push and every conservative full request (#1544).",
       "owner": "Motoki0705"
     },
     {

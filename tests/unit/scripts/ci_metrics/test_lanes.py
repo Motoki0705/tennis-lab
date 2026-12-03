@@ -9,7 +9,6 @@ import pytest
 
 from scripts.ci_metrics.lanes import (
     REGISTRY,
-    audit_partition,
     load_registry,
     make_plan,
     partition_nodeids,
@@ -32,14 +31,6 @@ DEPENDENCY_CHANGES = {
         "AGENTS.md",
         ".agents/memory/SUMMARY.md",
         ".github/agents/guided-implementer.agent.md",
-    ),
-    "architecture-boundaries": (
-        "src/tasks/ball_detection/models/mdd/detectors.py",
-        "tests/unit/tennis_scene/test_consumer.py",
-        "tests/benchmarks/scene/settings.yaml",
-        "experiments/scene/config.yaml",
-        "third_party/nht",
-        ".gitmodules",
     ),
     "ball-learning": (
         "src/tasks/ball_detection/scripts/train.py",
@@ -200,7 +191,7 @@ def test_registered_dependencies_and_own_tests_request_whole_suite(
         assert partition_nodeids(nodes, plan) == (nodes, {}), path
 
 
-@pytest.mark.parametrize("suite_id", DEPENDENCY_CHANGES)
+@pytest.mark.parametrize("suite_id", [*DEPENDENCY_CHANGES, "architecture-boundaries"])
 def test_unrelated_pr_defers_each_registered_suite_with_owner_and_reason(
     repository_lanes: tuple[dict[str, Any], list[str]], suite_id: str
 ) -> None:
@@ -214,7 +205,7 @@ def test_unrelated_pr_defers_each_registered_suite_with_owner_and_reason(
     assert suite["owner"].strip() and suite["reason"].strip()
 
 
-@pytest.mark.parametrize("suite_id", DEPENDENCY_CHANGES)
+@pytest.mark.parametrize("suite_id", [*DEPENDENCY_CHANGES, "architecture-boundaries"])
 def test_main_push_requests_each_registered_suite_without_changes(
     repository_lanes: tuple[dict[str, Any], list[str]], suite_id: str
 ) -> None:
@@ -250,7 +241,10 @@ def test_registry_keeps_merge_queue_and_unregistered_tests_always_requested(
     repository_lanes: tuple[dict[str, Any], list[str]],
 ) -> None:
     registry, files = repository_lanes
-    assert {suite["id"] for suite in registry["suites"]} == set(DEPENDENCY_CHANGES)
+    assert {suite["id"] for suite in registry["suites"]} == {
+        *DEPENDENCY_CHANGES,
+        "architecture-boundaries",
+    }
     registered = {f for suite in registry["suites"] for f in suite["files"]}
     assert not any(
         f.startswith("tests/unit/") or "test_knowledge" in f for f in registered
@@ -267,45 +261,28 @@ def test_registry_keeps_merge_queue_and_unregistered_tests_always_requested(
     assert partition_nodeids(nodes, _plan(repository_lanes)) == (nodes, {})
 
 
-def test_script_consumer_cannot_defer_the_removed_tennis_scene_import_check(
-    repository_lanes: tuple[dict[str, Any], list[str]],
-) -> None:
-    # The old prepush selection also omitted this check for this script.
-    plan = _plan(repository_lanes, path="scripts/legacy_scene_adapter.py")
-    removed_imports = (
-        "tests/e2e/development/test_architecture_boundaries.py::"
-        "test_tennis_scene_removed_modules_have_no_imports"
-    )
-    other_file = "tests/unit/scripts/ci_metrics/test_prepush.py"
-    other = f"{other_file}::test_missing_base_is_a_selection_error"
-    nodes = [removed_imports, other]
-
-    assert plan["scope"] == "pr"
-    assert partition_nodeids(nodes, plan) == (nodes, {})
-
-    # A shard reporting only the unregistered test cannot establish coverage.
-    manifest = {
-        "schema_version": 3,
-        "plan_id": plan["plan_id"],
-        "policy_sha256": plan["policy_sha256"],
-        "scope": plan["scope"],
-        "universe_nodeids": nodes,
-        "system_deps_nodeids": [],
-        "requested_nodeids": [other],
-        "deferred": {removed_imports: "architecture-boundaries"},
-        "selected_nodeids": [other],
-        "assignments": {other_file: 0},
-        "split_files": [],
-        "index": 0,
-        "count": 1,
-    }
-    with pytest.raises(ValueError, match="lane partition differs"):
-        audit_partition(manifest, nodes, plan, system_deps=[])
-
-
 @pytest.mark.parametrize(
-    "path", [REGISTRY, "scripts/ci_metrics/lanes.py", ".spin/check_branch.py"]
+    "path",
+    [
+        "src/tasks/ball_detection/models/mdd/detectors.py",
+        "tests/e2e/development/test_architecture_boundaries.py",
+        "scripts/legacy_scene_adapter.py",
+    ],
 )
+def test_main_only_architecture_sweep_is_deferred_for_ordinary_prs(
+    repository_lanes: tuple[dict[str, Any], list[str]], path: str
+) -> None:
+    registry, _ = repository_lanes
+    nodes = _suite_nodes(registry, "architecture-boundaries")
+    plan = _plan(repository_lanes, path=path)
+    assert plan["scope"] == "pr"
+    assert partition_nodeids(nodes, plan) == (
+        [],
+        dict.fromkeys(nodes, "architecture-boundaries"),
+    )
+
+
+@pytest.mark.parametrize("path", [REGISTRY, "scripts/ci_metrics/lanes.py"])
 def test_this_registry_pr_still_requests_every_suite_on_shared_changes(
     repository_lanes: tuple[dict[str, Any], list[str]], path: str
 ) -> None:

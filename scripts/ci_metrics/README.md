@@ -23,10 +23,8 @@ pytest discovery patterns in `pyproject.toml`. Unregistered files always run;
 an exception covers ordinary cases in that file, including new cases. The `system_deps` runtime overrides deferral only for marked cases (see below).
 For a suite with nonempty `paths`, changing its own test file also requests it.
 An empty `paths` array explicitly defers the suite on ordinary path-selected PRs,
-including changes to its own test file. The `architecture-boundaries` suite has
-dependency paths for source, external consumers, tests and submodule layout. The
-PR plan requires its entire file on matching changes, including when pre-push
-selects a subset of its cases. Full requests described below include every suite.
+including changes to its own test file. This is used for the user-approved whole-repository
+architecture sweep. Full requests described below still include every suite.
 Include local helpers, configuration and dependency paths when registering a suite;
 the registry owns the suite list, rationale and owner.
 
