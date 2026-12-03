@@ -103,7 +103,9 @@ registry lock と読み書きは同じディレクトリに固定し、名前が
 
 手動親のワーカーが `done`、`needs_parent`、`runtime_failed`、`error` に達すると、終端の記録と同時に担当世代の通知を保存する。待機を宣言せず手動起動のターンで終了した場合も、自動再開系列の最後のターンで終了した場合も、委任・系列・最後のrunを結び付け、系列とrunから作ったIDで通知を一意にする。監視の起動拒否は呼出元が、受付後の異常終了は同じsystemd invocationの `ExecStopPost` が終端通知を記録する。
 
-呼び鈴とCLIで提示する通知は、親Issue・担当session・generationを照合する。呼び鈴の受理は `delivery.state: notified`、経路不明・受信拒否・結果不明はそれぞれ理由付きで残す。配信を確定できない通知も、受信先の次の親CLI応答に載る。agyでは受信hookにも載る。
+担当親の `status`・ワーカー照会や再開、受信経路の復帰時に、確定処理が中断したrunを照合する。終了・回収の両方を確認したrunは、終端と通知を同時に保存する。監視を失った待機宣言は `needs_parent`（`followup_controller_lost`）とし、job ID・観測・消費済みイベントを保ったまま担当親へ返す。
+
+呼び鈴とCLIで提示する通知は、親Issue・担当session・generationを照合する。呼び鈴は試行を保存してから送り、受理すると `delivery.state: notified` を記録する。再配送は、送信前の記録または経路不在などの未送信の証拠がある未対応通知を対象にする。送信結果が不明の場合はCodexの既存の受理記録を照合し、CLIや受信hookで対応を待つ。受理と対応済みは別々に記録する。
 
 担当sessionの `status` は `worker_results.count` と `worker_results.pending` を返す。各結果には `id`、`child`、`worker`、`result`、`reason`、`finished_at`（Unix時刻）、`age_seconds`、`delivery` がある。
 

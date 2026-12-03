@@ -578,7 +578,8 @@ LF区切りのauth行とuser行を送り、同期ACKは待たない。成功は`
 UserPromptSubmitとSessionStartは、宛先のセッション名と未読・配送失敗・保留の合計を `additionalContext` に添える。
 レビュー進行とワーカー結果は、現在の各担当を照合して親ごとに案内する。
 本文やsubject、socket、token、runtime identityを出力しない。
-未担当の会話には掲示板文脈を追加しない。hookはregistry/GitHubを書き換えない。
+掲示板文脈は担当中の会話に表示する。経路の復帰時は掲示板の保留配送と
+[ワーカーの終端通知](../parent/README.md#ワーカー終端通知)を照合する。
 
 Codexの宛先threadは、registryの`codex:<root ID>`のIDそのもの。
 受信親の`CODEX_SESSION_ID`と`CODEX_THREAD_ID`を共通identityで照合し、

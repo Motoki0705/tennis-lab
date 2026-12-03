@@ -174,14 +174,14 @@ if reason := os.environ.get("FAKE_WORKER_NOTIFIER_REASON"):
     notifiers.claude = refuse_worker_result
 if address := os.environ.get("FAKE_WORKER_BELL_PENDING"):
     from board import parent_bells
-    original_deliver = parent_bells.deliver
+    original_deliver = parent_bells.deliver_result
     def gated_delivery(*args, **kwargs):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
             channel.connect(address)
             channel.sendall(b"committed")
             assert channel.recv(1) == b"C"
         return original_deliver(*args, **kwargs)
-    parent_bells.deliver = gated_delivery
+    parent_bells.deliver_result = gated_delivery
 def download_log(self, url):
     assert url == "https://ci.invalid/fake-log"
     return HTTPResponse(200, {}, "compile start\nERROR: regression in fixture step")
@@ -1082,6 +1082,150 @@ def bind_receiver(p: ParentEnv, path: Path) -> None:
 def saved_worker_results(p: ParentEnv) -> list[dict[str, Any]]:
     row = store(p).read_record("o/r#1")
     return list(row.get("worker_result_notifications", {}).values())
+
+
+@pytest.mark.parametrize(
+    ("checkpoint", "delivery_state", "bell_count"),
+    [
+        ("runner-result", "notified", 1),
+        ("waiting", "notified", 1),
+        ("before-attempt", "notified", 1),
+        ("after-claim", "notification_uncertain", 0),
+        ("after-send", "notification_uncertain", 1),
+    ],
+)
+def test_interrupted_manual_turn_recovers_once(
+    service: ParentEnv, checkpoint: str, delivery_state: str, bell_count: int
+) -> None:
+    p = service
+    queue_id = "100_1_live_job.job"
+    declaration = None
+    if checkpoint == "waiting":
+        set_job(p, queue_id, "running")
+        declaration = waiting("queue", job_ids=[queue_id])
+    with inbox_socket() as (path, messages, condition):
+        bind_receiver(p, path)
+        interrupted = run(
+            p,
+            ok=False,
+            MANUAL_TEST_INTERRUPT=checkpoint,
+            MANUAL_FINAL_SEQUENCE=json.dumps([declaration or DONE]),
+        )
+        assert interrupted.returncode == 89, interrupted.stderr
+        before = saved_worker_results(p)
+        if checkpoint == "runner-result":
+            assert task(p)["manual_followup"]["state"] == "running"
+            assert before == []
+            # A terminal JSON record is insufficient while a descendant lives.
+            value = json.loads(manual(p, "status", MANUAL_AGENT_ALIVE="1").stdout)
+            assert value["worker_results"]["count"] == 0
+            assert "worker_ended" not in task(p)
+        elif checkpoint == "waiting":
+            assert before == []
+            registry = store(p)
+            with registry.locked():
+                followup = registry.parents["o/r#1"]["tasks"]["10"]["manual_followup"]
+                assert followup["state"] == "waiting"
+                event_key = importlib.import_module("parent.worker_followup").event_key
+                consumed = event_key(followup["wait"])
+                followup["resumptions"].append(consumed)
+                registry.save()
+        else:
+            (notice,) = before
+            assert notice["delivery"]["state"] == (
+                "pending"
+                if checkpoint == "before-attempt"
+                else "notification_uncertain"
+            )
+        ids = []
+        for _ in range(2):
+            status = json.loads(manual(p, "status").stdout)["worker_results"]
+            (result,) = status["pending"]
+            ids.append(result["id"])
+            assert result["delivery"]["state"] == delivery_state
+        (saved,) = saved_worker_results(p)
+        assert ids == [saved["id"]] * 2 and not saved["acknowledged"]
+        assert not before or before[0]["id"] == saved["id"]
+        if declaration is not None:
+            followup = task(p)["manual_followup"]
+            assert followup["state"] == "needs_parent"
+            assert followup["reason"] == "followup_controller_lost"
+            assert followup["wait"] == json.loads(declaration.split(" ", 1)[1])["wait"]
+            assert followup["resumptions"] == [consumed]
+            assert (Path(p.env["TRAINING_QUEUE_DIR"]) / "running" / queue_id).is_file()
+        else:
+            assert task(p)["manual_followup"]["state"] == "done"
+        assert task(p)["worker_ended"]["delegation_id"] == task(p)["delegation_id"]
+        assert len(runner_calls(p)) == 1
+        assert not (p.root / "service-starts.jsonl").exists()
+        if bell_count:
+            wait_received(messages, condition)
+    assert [message[1]["msg_id"] for message in messages] == [saved["id"]] * bell_count
+
+
+@pytest.mark.parametrize("handoff", [False, True], ids=["same-owner", "successor"])
+def test_receiver_restoration_replays_the_unsent_result_once(
+    service: ParentEnv, handoff: bool
+) -> None:
+    p = service
+    run(p, MANUAL_FINAL_SEQUENCE=json.dumps([DONE]))
+    (saved,) = saved_worker_results(p)
+    assert saved["delivery"]["state"] == "route_unavailable"
+    assert saved["delivery"]["retryable"] is True
+    identifier = saved["id"]
+    receiver: dict[str, str] = {}
+    if handoff:
+        receiver["CLAUDE_CODE_SESSION_ID"] = "fixture-successor"
+        note = p.note("終了結果を次の担当へ引き継ぐ。")
+        p.cli("handoff", "--note-file", note)
+        assert "worker_results" not in json.loads(p.cli("status").stdout)
+        p.cli("handoff", "--accept", "--note-file", note, extra=receiver)
+        assert p.cli("ack-worker-result", "--id", identifier, ok=False).returncode == 2
+    lifecycle = importlib.import_module("board.lifecycle")
+    with inbox_socket() as (path, messages, condition):
+        # Establish a new connection epoch before invoking the shared callback
+        # used by Claude startup/resume and Codex terminal resume.
+        p.env.update(receiver)
+        bind_receiver(p, path)
+        for _ in range(2):
+            lifecycle.deliver_held(p.env)
+        wait_received(messages, condition)
+        status = json.loads(p.cli("status").stdout)["worker_results"]
+        assert [notice["id"] for notice in status["pending"]] == [identifier]
+        assert status["pending"][0]["delivery"]["state"] == "notified"
+    assert [message[1]["msg_id"] for message in messages] == [identifier]
+
+
+def test_successor_recovers_the_predecessors_abandoned_turn(service: ParentEnv) -> None:
+    p = service
+    abandoned = run(
+        p,
+        ok=False,
+        MANUAL_TEST_INTERRUPT="runner-result",
+        MANUAL_FINAL_SEQUENCE=json.dumps([DONE]),
+    )
+    assert abandoned.returncode == 89
+    predecessor = task(p)["manual_followup"]
+    assert predecessor["state"] == "running" and saved_worker_results(p) == []
+    note = p.note("確定処理が残ったターンを次の担当へ引き継ぐ。")
+    p.cli("handoff", "--note-file", note)
+    receiver = {"CLAUDE_CODE_SESSION_ID": "fixture-successor"}
+    p.cli("handoff", "--accept", "--note-file", note, extra=receiver)
+    assert "worker_results" not in json.loads(p.cli("status").stdout)
+    (saved,) = saved_worker_results(p)
+    assert saved["generation"] == predecessor["generation"]
+    lifecycle = importlib.import_module("board.lifecycle")
+    with inbox_socket() as (path, messages, condition):
+        p.env.update(receiver)
+        bind_receiver(p, path)
+        for _ in range(2):
+            lifecycle.deliver_held(p.env)
+        wait_received(messages, condition)
+    assert [message[1]["msg_id"] for message in messages] == [saved["id"]]
+    assert task(p)["manual_followup"]["state"] == "done"
+    assert len(runner_calls(p)) == 1
+    result = json.loads(p.cli("inspect-worker", "--child", "10").stdout)
+    assert result["worker_result_id"] == saved["id"]
 
 
 def add_unrelated_series_result(p: ParentEnv) -> str:

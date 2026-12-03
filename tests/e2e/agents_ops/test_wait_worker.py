@@ -37,6 +37,7 @@ from tests.e2e.agents_ops.test_parent_session import ParentEnv
 from tests.e2e.agents_ops.test_parent_session import parent_env as parent_env
 from tests.support.agents_ops.capacity_admission import REAL_RUNNER
 from tests.support.d_capacity import GIB, set_available
+from tests.support.time_limit import time_limit
 from tests.unit.agents_ops.test_repair_turn import report as repair_report
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -389,6 +390,51 @@ def test_already_ended_returns_without_wait_or_state_writes(
     assert p.calls() == gh_calls
 
 
+def test_wait_reports_when_the_current_run_finishes_without_a_successor(
+    reserved: ParentEnv,
+) -> None:
+    with running(reserved) as worker:
+        anchor = latest(reserved)
+        waiter = subprocess.Popen(
+            command(
+                worker.runner,
+                "wait-worker",
+                "--child",
+                "10",
+                "--after-run",
+                str(anchor),
+                "--timeout",
+                "120",
+            ),
+            cwd=reserved.repo,
+            env=worker.env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        try:
+            assert waiter.stderr is not None
+            with time_limit(5):
+                before = json.loads(waiter.stderr.readline())["wait_target"]
+            assert before["anchor_state"] == "running_recorded"
+            assert before["state"] == "successor_unregistered"
+            worker.connection.sendall(b"F")
+            _, stderr = worker.process.communicate(timeout=10)
+            assert worker.process.returncode == 0, stderr
+            with time_limit(5):
+                after = json.loads(waiter.stderr.readline())["wait_target"]
+            assert after["anchor_state"] == "termination_recorded"
+            assert after["state"] == "successor_unregistered"
+            assert after["after_run"] == str(anchor)
+            assert "Omit --after-run" in after["hint"]
+            current = worker.wait("--timeout", "2")
+            assert current.returncode == 0, current.stderr
+            assert json.loads(current.stdout)["run_dir"] == str(anchor)
+        finally:
+            waiter.terminate()
+            waiter.communicate(timeout=5)
+
+
 def test_no_current_run_requires_explicit_wait_for_first_run(
     reserved: ParentEnv,
 ) -> None:
@@ -469,6 +515,13 @@ def test_wait_after_run_starts_before_new_run_is_recorded(
             pending = stack.enter_context(connected(pending_server))
             assert message(pending) == b"pending\n"
             assert waiter.poll() is None
+            assert waiter.stderr is not None
+            with time_limit(5):
+                initial = json.loads(waiter.stderr.readline())["wait_target"]
+            assert initial["state"] == "successor_unregistered"
+            assert initial["after_run"] == after_run
+            if mode == "resume":
+                assert initial["anchor_state"] == "termination_recorded"
 
         with running(p, mode, before_record=start_waiter) as worker:
             directory = latest(p)

@@ -80,6 +80,17 @@ def read(path: Path) -> dict[str, Any] | None:
     return record
 
 
+def has_bound_route(env: Mapping[str, str], identity: str) -> bool:
+    """Check for retry opportunities. The send adapter still validates the route."""
+    record = read(directory(env) / "receivers" / f"{owner_token(identity)}.json")
+    return bool(
+        record
+        and record.get("identity") == identity
+        and record.get("binding")
+        and not record.get("paused")
+    )
+
+
 def process(pid: int) -> dict[str, Any]:
     fields = (Path("/proc") / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()
     return {

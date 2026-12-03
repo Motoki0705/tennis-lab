@@ -766,6 +766,15 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 recipient = session_identity(os.environ)
         if recipient is not None and args.command != "wait-worker":
             worker_recipient = (store, parent_key, recipient)
+            if args.command in {
+                "status",
+                "inspect-worker",
+                "run-worker",
+                "review-request",
+            }:
+                worker_notifications.reconcile(
+                    os.environ, store, gh.repo, parent, recipient
+                )
 
         def accept_worker_result(value: dict[str, Any]) -> None:
             identifier = value.get("worker_result_id")
@@ -807,6 +816,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 worker=args.worker,
                 after_run=args.after_run,
                 recipient=recipient,
+                progress=lambda detail: print(
+                    json.dumps({"wait_target": detail}, ensure_ascii=False),
+                    file=sys.stderr,
+                    flush=True,
+                ),
             )
             emit(value, indent=2)
             if value["wait_state"] in {"ended", "followup_error"}:
@@ -1687,6 +1701,10 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 if delivery["status"] == "error":
                     integration_failed = True
                 result = {**result, "board_delivery": delivery}
+            elif command == "handoff" and args.accept and recipient is not None:
+                worker_notifications.reconcile(
+                    os.environ, store, gh.repo, parent, recipient
+                )
         result = continuation.complete(
             args, result, exit_code=1 if integration_failed else 0
         )

@@ -9,6 +9,10 @@ from typing import Any
 FIELD = "notification_owners"
 
 
+def assignment(row: Mapping[str, Any]) -> tuple[Any, ...]:
+    return tuple(row.get(key) for key in ("session", "generation", "status"))
+
+
 def sources(row: Mapping[str, Any]) -> dict[str, str]:
     from herdr_labels.coordination import owner_token
 

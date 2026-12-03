@@ -7,8 +7,9 @@ from pathlib import Path
 from typing import Any, cast
 
 from dispatcher.runtime import alive, process_identity
+from herdr_labels.coordination import owner_token
 
-from . import worker_notifications, worker_result
+from . import notification_owners, worker_notifications, worker_result
 from .policy import digest
 
 ACTIVE = ("running", "waiting", "resuming")
@@ -83,6 +84,13 @@ def same_owner(row: dict[str, Any], record: dict[str, Any]) -> bool:
         row.get("status") == "active"
         and row.get("session") == record["owner"]
         and row.get("generation") == record["generation"]
+    )
+
+
+def inherited_owner(row: dict[str, Any], record: dict[str, Any]) -> bool:
+    return row.get("status") == "active" and notification_owners.matches(
+        notification_owners.sources(row),
+        {"owner": owner_token(record["owner"]), "generation": record["generation"]},
     )
 
 
@@ -162,17 +170,30 @@ def finish(record: dict[str, Any], directory: Path, exit_code: int) -> int:
 
 
 def terminal_notice(
-    row: dict[str, Any], record: dict[str, Any] | None, child: int, worker: str
+    row: dict[str, Any],
+    record: dict[str, Any] | None,
+    child: int,
+    worker: str,
+    *,
+    recovered: bool = False,
 ) -> dict[str, Any] | None:
     if (
         record is not None
         and record["run_dir"] is not None
         and record["state"] in worker_result.TERMINAL_STATES
-        and same_owner(row, record)
+        and (inherited_owner(row, record) if recovered else same_owner(row, record))
         and not row.get("dispatch")
     ):
         return worker_notifications.record(row, record, child, worker)
     return None
+
+
+def finish_orphan(record: dict[str, Any], directory: Path, exit_code: int) -> None:
+    if record["state"] == "running":
+        finish(record, directory, exit_code)
+    if record["state"] in ACTIVE:
+        # Retain the job request, any observation, and the spent resume events.
+        record.update(state="needs_parent", reason="followup_controller_lost")
 
 
 def reject_reserved_launch(
