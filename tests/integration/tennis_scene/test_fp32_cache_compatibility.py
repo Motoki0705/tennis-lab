@@ -460,26 +460,72 @@ def test_exact_tensorrt_patch_preserves_the_previous_fp32_source_identity() -> N
     assert source_identity.compatible_source_digests(changed) == changed
 
 
+def _before_cpu_workers(live: dict[str, str]) -> dict[str, str]:
+    from src.tennis_scene.pipeline.provenance import source_identity
+
+    manifest = Path(source_identity.__file__).with_name("cpu_worker_cache_compatibility.json")
+    files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
+    return {path: digest for path, digest in live.items() if path not in files} | {
+        path: pair["before"] for path, pair in files.items() if pair["before"] is not None
+    }
+
+
 def test_people_inference_overlap_preserves_source_identity_for_pytorch_and_trt() -> None:
     from src.tennis_scene.pipeline.provenance import source_identity
 
     manifest = Path(source_identity.__file__).with_name("people_inference_overlap_cache_compatibility.json")
     files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
     live = source_identity.source_digests(PROJECT_ROOT / "src")
-    # The reviewed patch can be checked after its guarded files evolve.
-    outside_patch = {path: digest for path, digest in live.items() if path not in files}
-    before = outside_patch | {path: versions["before"] for path, versions in files.items()}
-    reviewed = outside_patch | {path: versions["after"] for path, versions in files.items()}
+    before_workers = _before_cpu_workers(live)
+    assert all(before_workers[path] == versions["after"] for path, versions in files.items())
+    before = before_workers | {path: versions["before"] for path, versions in files.items()}
     changed_path = "submodules/models/vitpose/pose2d.py"
-    changed = reviewed | {changed_path: "0" * 64}
+    changed_worker = "tennis_scene/pipeline/runtime/cpu_workers.py"
     for trt in (False, True):
         flags = dict(standard_recipe=True, standard_people=True, tensorrt=trt)
         expected = source_identity.compatible_source_digests(before, **flags)
-        assert source_identity.compatible_source_digests(reviewed, **flags) == expected
-        resolved = source_identity.compatible_source_digests(changed, **flags)
-        assert resolved[changed_path] == changed[changed_path] and resolved != expected
-        if live != reviewed:
-            assert source_identity.compatible_source_digests(live, **flags) != expected
+        assert source_identity.compatible_source_digests(live, **flags) == expected
+        for path in (changed_path, changed_worker):
+            edited = live | {path: "0" * 64}
+            resolved = source_identity.compatible_source_digests(edited, **flags)
+            assert resolved[path] == edited[path] and resolved != expected
+
+
+def test_video_batch_reuses_pre_worker_completion_marker_and_components(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.tennis_scene.pipeline.orchestration import orchestrator
+    from src.tennis_scene.pipeline.orchestration.video_batch import run_video_batch
+    from src.tennis_scene.pipeline.provenance.source_identity import source_digests
+    from tests.support.tennis_scene.video_dataset import add_clip
+    from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
+        materialize_assets,
+        setup_pipeline,
+    )
+
+    paths = PROJECT_ROOT / "src"
+    baseline = _before_cpu_workers(source_digests(paths))
+    with monkeypatch.context() as patch:
+        patch.setattr(orchestrator, "source_digests", lambda _: baseline)
+        old, _, stages = setup_pipeline(tmp_path, monkeypatch)
+    materialize_assets(enabled_model_assets(old.config).values(), tmp_path, court=old.config.court_kp)
+    dataset = tmp_path / "dataset"
+    clip = add_clip(dataset, "video_000/clip_000")
+    generated = run_video_batch(dataset, "video_000", old, pipeline_config_yaml="fixture: true\n", overwrite=False)
+    assert [outcome.status for outcome in generated.outcomes] == ["generated"]
+    root = clip / "annotations/tennis_scene"
+    marker = root / "annotation.json"
+    before = marker.read_bytes()
+    references = json.loads((root / "scene.json").read_bytes())["artifacts"]
+
+    current = TennisSceneOrchestrator(old.config, components=stages)
+    reused = run_video_batch(dataset, "video_000", current, pipeline_config_yaml="fixture: true\n", overwrite=False)
+    assert [outcome.status for outcome in reused.outcomes] == ["skipped"]
+    assert marker.read_bytes() == before and not reused.plan.nodes
+
+    marker.rename(tmp_path / "old-annotation.json")
+    resumed = run_video_batch(dataset, "video_000", current, pipeline_config_yaml="fixture: true\n", overwrite=False)
+    assert [outcome.status for outcome in resumed.outcomes] == ["generated"]
+    assert set(resumed.plan.statuses.values()) == {"cached"}
+    assert json.loads((root / "scene.json").read_bytes())["artifacts"] == references
 
 
 def test_ball_side_preserves_the_exact_pre_player_source_identity() -> None:
