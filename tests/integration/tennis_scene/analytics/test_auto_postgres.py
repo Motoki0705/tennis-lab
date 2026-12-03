@@ -18,6 +18,13 @@ from sqlalchemy import Engine, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from src.tennis_scene.analytics.__main__ import main
+from src.tennis_scene.analytics.comparison.contact_alignment import (
+    align_contact_hypotheses,
+)
+from src.tennis_scene.analytics.comparison.contact_edits import (
+    check_edited_contacts,
+    delete_contacts,
+)
 from src.tennis_scene.analytics.comparison.report import compare_cells, index_cells
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.db.statistics import (
@@ -718,10 +725,20 @@ def test_projected_contact_and_ball_conditions_use_the_same_database_and_cell_ke
         trajectory=BallTrajectory(positions, valid, FPS),
         contacts=[(SERVE + 1, "shot"), (LANDING, "bounce"), (SECOND_BOUNCE, "bounce")],
     )
+    aligned = align_contact_hypotheses(
+        clip.observed,
+        [(SERVE, "shot"), (LANDING + 2, "bounce"), (65, "bounce"), (SECOND_BOUNCE, "bounce")],
+    )
+    assert [(row.original_frame, row.selected_frame) for row in aligned] == [
+        (SERVE, SERVE), (LANDING + 2, LANDING), (65, None), (SECOND_BOUNCE, SECOND_BOUNCE),
+    ]
+    selected, _ = check_edited_contacts(clip.observed, delete_contacts(aligned, {(SERVE, "shot")}))
+    deletion = project_auto_clip(clip, contacts=selected)
+
     assert clip.observed.arrays["ball_3d_valid"][SERVE + 1]
     sql_statements.clear()
     indexes = {}
-    for name, source in (("control", unedited), ("changed", projected)):
+    for name, source in (("control", unedited), ("changed", projected), ("deletion", deletion)):
         result = persist_auto_ingest(
             postgres_db,
             owner,
@@ -741,6 +758,12 @@ def test_projected_contact_and_ball_conditions_use_the_same_database_and_cell_ke
         [point] = tables["points"]
         if name == "control":
             assert point["winner_team"] == "A"
+        elif name == "deletion":
+            assert point["winner_team"] is None
+            assert not tables["serve_attempts"]
+            assert [(row["frame"], row["kind"]) for row in tables["ball_events"]] == [
+                (LANDING, "bounce"), (SECOND_BOUNCE, "bounce"),
+            ]
         else:
             assert point["winner_team"] is None
             assert not tables["serve_attempts"]
