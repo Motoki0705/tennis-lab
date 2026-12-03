@@ -30,3 +30,12 @@ generator=(.venv/bin/python -m src.tennis_scene.analytics.player_observations
   --visual-labels "$labels" --visual-labels-sha256 036e3bd6b57b852a09d87a0631b7591d5978553d3cae9ee1f5de558df5e4af1f \
   --match-settings "$settings" --match-settings-sha256 278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79 \
   > "$output/metrics.json"
+
+(
+  cd "$output"
+  sha256sum --check <<'SUMS'
+f624c730f559099b712fc5a06e25df08b5bf3834f4a2ba44a57d927b771f102c  gt-id.json
+1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4  match-default.json
+a1be905397ae5a2ab7ca3cf372130dfc3fee0933f190db26e3f73bc7ff0f4018  metrics.json
+SUMS
+)

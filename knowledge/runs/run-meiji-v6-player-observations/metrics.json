@@ -529,6 +529,15 @@
             "decided_against_reference": 19,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 2,
+              "net_fault": 6,
+              "outcome_gap_or_uncertain": 5,
+              "outcome_not_annotated": 14,
+              "serve_not_certain": 1,
+              "service_let": 3,
+              "unverified_observed_frames": 1
+            },
             "opportunities": 94,
             "reference_count": 20,
             "resolution_rate": 0.6595744680851063,
@@ -546,6 +555,10 @@
             "decided_against_reference": 92,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
             "opportunities": 94,
             "reference_count": 93,
             "resolution_rate": 0.9787234042553191,
@@ -564,6 +577,11 @@
             "decided_against_reference": 34,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "unverified_observed_frames": 1
+            },
             "opportunities": 94,
             "reference_count": 34,
             "resolution_rate": 0.9680851063829787,
@@ -582,6 +600,11 @@
             "decided_against_reference": 91,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "unverified_observed_frames": 1
+            },
             "opportunities": 94,
             "reference_count": 94,
             "resolution_rate": 0.9680851063829787,
@@ -599,6 +622,10 @@
             "decided_against_reference": 92,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
             "opportunities": 94,
             "reference_count": 94,
             "resolution_rate": 0.9787234042553191,
@@ -616,6 +643,10 @@
             "decided_against_reference": 89,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 4,
+              "roster_changes_within_event_window": 1
+            },
             "opportunities": 94,
             "reference_count": 94,
             "resolution_rate": 0.9468085106382979,
@@ -633,6 +664,10 @@
             "decided_against_reference": 89,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 4,
+              "roster_changes_within_event_window": 1
+            },
             "opportunities": 94,
             "reference_count": 94,
             "resolution_rate": 0.9468085106382979,
@@ -652,6 +687,11 @@
             "decided_against_reference": 10,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "net_fault": 2,
+              "outcome_not_annotated": 3,
+              "unverified_observed_frames": 1
+            },
             "opportunities": 16,
             "reference_count": 11,
             "resolution_rate": 0.625,
@@ -668,6 +708,7 @@
             "decided_against_reference": 16,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 16,
             "reference_count": 16,
             "resolution_rate": 1.0,
@@ -684,6 +725,7 @@
             "decided_against_reference": 16,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 16,
             "reference_count": 16,
             "resolution_rate": 1.0,
@@ -700,6 +742,7 @@
             "decided_against_reference": 16,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 16,
             "reference_count": 16,
             "resolution_rate": 1.0,
@@ -716,6 +759,7 @@
             "decided_against_reference": 16,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 16,
             "reference_count": 16,
             "resolution_rate": 1.0,
@@ -733,6 +777,9 @@
             "decided_against_reference": 14,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 2
+            },
             "opportunities": 16,
             "reference_count": 16,
             "resolution_rate": 0.875,
@@ -750,6 +797,9 @@
             "decided_against_reference": 14,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 2
+            },
             "opportunities": 16,
             "reference_count": 16,
             "resolution_rate": 0.875,
@@ -769,6 +819,14 @@
             "decided_against_reference": 0,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "net_fault": 2,
+              "outcome_gap_or_uncertain": 5,
+              "outcome_not_annotated": 7,
+              "serve_not_certain": 1,
+              "service_let": 1
+            },
             "opportunities": 60,
             "reference_count": 0,
             "resolution_rate": 0.7166666666666667,
@@ -786,6 +844,10 @@
             "decided_against_reference": 58,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
             "opportunities": 60,
             "reference_count": 59,
             "resolution_rate": 0.9666666666666667,
@@ -804,6 +866,11 @@
             "decided_against_reference": 0,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "unverified_observed_frames": 1
+            },
             "opportunities": 60,
             "reference_count": 0,
             "resolution_rate": 0.95,
@@ -822,6 +889,11 @@
             "decided_against_reference": 57,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "unverified_observed_frames": 1
+            },
             "opportunities": 60,
             "reference_count": 60,
             "resolution_rate": 0.95,
@@ -839,6 +911,10 @@
             "decided_against_reference": 58,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
             "opportunities": 60,
             "reference_count": 60,
             "resolution_rate": 0.9666666666666667,
@@ -856,6 +932,10 @@
             "decided_against_reference": 57,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 2,
+              "roster_changes_within_event_window": 1
+            },
             "opportunities": 60,
             "reference_count": 60,
             "resolution_rate": 0.95,
@@ -873,6 +953,10 @@
             "decided_against_reference": 57,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 2,
+              "roster_changes_within_event_window": 1
+            },
             "opportunities": 60,
             "reference_count": 60,
             "resolution_rate": 0.95,
@@ -892,6 +976,12 @@
             "decided_against_reference": 9,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "net_fault": 2,
+              "outcome_not_annotated": 4,
+              "service_let": 2
+            },
             "opportunities": 18,
             "reference_count": 9,
             "resolution_rate": 0.5,
@@ -908,6 +998,7 @@
             "decided_against_reference": 18,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 18,
             "reference_count": 18,
             "resolution_rate": 1.0,
@@ -924,6 +1015,7 @@
             "decided_against_reference": 18,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 18,
             "reference_count": 18,
             "resolution_rate": 1.0,
@@ -940,6 +1032,7 @@
             "decided_against_reference": 18,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 18,
             "reference_count": 18,
             "resolution_rate": 1.0,
@@ -956,6 +1049,7 @@
             "decided_against_reference": 18,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 18,
             "reference_count": 18,
             "resolution_rate": 1.0,
@@ -972,6 +1066,7 @@
             "decided_against_reference": 18,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 18,
             "reference_count": 18,
             "resolution_rate": 1.0,
@@ -988,6 +1083,7 @@
             "decided_against_reference": 18,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 18,
             "reference_count": 18,
             "resolution_rate": 1.0,
@@ -1008,6 +1104,15 @@
             "decided_against_reference": 19,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 2,
+              "net_fault": 1,
+              "outcome_gap_or_uncertain": 4,
+              "outcome_not_annotated": 4,
+              "serve_after_observed_return": 1,
+              "serve_not_certain": 1,
+              "unverified_observed_frames": 1
+            },
             "opportunities": 69,
             "reference_count": 20,
             "resolution_rate": 0.8695652173913043,
@@ -1025,6 +1130,11 @@
             "decided_against_reference": 66,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 69,
             "reference_count": 69,
             "resolution_rate": 0.9565217391304348,
@@ -1043,6 +1153,12 @@
             "decided_against_reference": 22,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1,
+              "unverified_observed_frames": 1
+            },
             "opportunities": 69,
             "reference_count": 22,
             "resolution_rate": 0.9420289855072463,
@@ -1061,6 +1177,12 @@
             "decided_against_reference": 65,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1,
+              "unverified_observed_frames": 1
+            },
             "opportunities": 69,
             "reference_count": 69,
             "resolution_rate": 0.9420289855072463,
@@ -1078,6 +1200,11 @@
             "decided_against_reference": 66,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 69,
             "reference_count": 69,
             "resolution_rate": 0.9565217391304348,
@@ -1096,6 +1223,10 @@
             "decided_against_reference": 65,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 3,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 69,
             "reference_count": 69,
             "resolution_rate": 0.9420289855072463,
@@ -1114,6 +1245,10 @@
             "decided_against_reference": 65,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 3,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 69,
             "reference_count": 69,
             "resolution_rate": 0.9420289855072463,
@@ -1133,6 +1268,10 @@
             "decided_against_reference": 10,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "outcome_not_annotated": 1,
+              "unverified_observed_frames": 1
+            },
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 0.9090909090909091,
@@ -1149,6 +1288,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -1165,6 +1305,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -1181,6 +1322,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -1197,6 +1339,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -1214,6 +1357,9 @@
             "decided_against_reference": 10,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 1
+            },
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 0.9090909090909091,
@@ -1231,6 +1377,9 @@
             "decided_against_reference": 10,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 1
+            },
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 0.9090909090909091,
@@ -1251,6 +1400,14 @@
             "decided_against_reference": 0,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "net_fault": 1,
+              "outcome_gap_or_uncertain": 4,
+              "outcome_not_annotated": 1,
+              "serve_after_observed_return": 1,
+              "serve_not_certain": 1
+            },
             "opportunities": 47,
             "reference_count": 0,
             "resolution_rate": 0.8723404255319149,
@@ -1268,6 +1425,11 @@
             "decided_against_reference": 44,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 47,
             "reference_count": 47,
             "resolution_rate": 0.9361702127659575,
@@ -1286,6 +1448,12 @@
             "decided_against_reference": 0,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1,
+              "unverified_observed_frames": 1
+            },
             "opportunities": 47,
             "reference_count": 0,
             "resolution_rate": 0.9148936170212766,
@@ -1304,6 +1472,12 @@
             "decided_against_reference": 43,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1,
+              "unverified_observed_frames": 1
+            },
             "opportunities": 47,
             "reference_count": 47,
             "resolution_rate": 0.9148936170212766,
@@ -1321,6 +1495,11 @@
             "decided_against_reference": 44,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 47,
             "reference_count": 47,
             "resolution_rate": 0.9361702127659575,
@@ -1339,6 +1518,10 @@
             "decided_against_reference": 44,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 2,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 47,
             "reference_count": 47,
             "resolution_rate": 0.9361702127659575,
@@ -1357,6 +1540,10 @@
             "decided_against_reference": 44,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "global_identity_unresolved": 2,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 47,
             "reference_count": 47,
             "resolution_rate": 0.9361702127659575,
@@ -1376,6 +1563,10 @@
             "decided_against_reference": 9,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "outcome_not_annotated": 2
+            },
             "opportunities": 11,
             "reference_count": 9,
             "resolution_rate": 0.8181818181818182,
@@ -1392,6 +1583,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -1408,6 +1600,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -1424,6 +1617,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -1440,6 +1634,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -1456,6 +1651,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -1472,6 +1668,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -2033,6 +2230,14 @@
             "decided_against_reference": 20,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 2,
+              "net_fault": 6,
+              "outcome_gap_or_uncertain": 5,
+              "outcome_not_annotated": 14,
+              "serve_not_certain": 1,
+              "service_let": 3
+            },
             "opportunities": 94,
             "reference_count": 20,
             "resolution_rate": 0.6702127659574468,
@@ -2050,6 +2255,10 @@
             "decided_against_reference": 92,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
             "opportunities": 94,
             "reference_count": 93,
             "resolution_rate": 0.9787234042553191,
@@ -2067,6 +2276,10 @@
             "decided_against_reference": 34,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
             "opportunities": 94,
             "reference_count": 34,
             "resolution_rate": 0.9787234042553191,
@@ -2084,6 +2297,10 @@
             "decided_against_reference": 92,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
             "opportunities": 94,
             "reference_count": 94,
             "resolution_rate": 0.9787234042553191,
@@ -2101,6 +2318,10 @@
             "decided_against_reference": 92,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
             "opportunities": 94,
             "reference_count": 94,
             "resolution_rate": 0.9787234042553191,
@@ -2118,6 +2339,9 @@
             "decided_against_reference": 93,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "roster_changes_within_event_window": 1
+            },
             "opportunities": 94,
             "reference_count": 94,
             "resolution_rate": 0.9893617021276596,
@@ -2135,6 +2359,9 @@
             "decided_against_reference": 93,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "roster_changes_within_event_window": 1
+            },
             "opportunities": 94,
             "reference_count": 94,
             "resolution_rate": 0.9893617021276596,
@@ -2154,6 +2381,10 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "net_fault": 2,
+              "outcome_not_annotated": 3
+            },
             "opportunities": 16,
             "reference_count": 11,
             "resolution_rate": 0.6875,
@@ -2170,6 +2401,7 @@
             "decided_against_reference": 16,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 16,
             "reference_count": 16,
             "resolution_rate": 1.0,
@@ -2186,6 +2418,7 @@
             "decided_against_reference": 16,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 16,
             "reference_count": 16,
             "resolution_rate": 1.0,
@@ -2202,6 +2435,7 @@
             "decided_against_reference": 16,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 16,
             "reference_count": 16,
             "resolution_rate": 1.0,
@@ -2218,6 +2452,7 @@
             "decided_against_reference": 16,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 16,
             "reference_count": 16,
             "resolution_rate": 1.0,
@@ -2234,6 +2469,7 @@
             "decided_against_reference": 16,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 16,
             "reference_count": 16,
             "resolution_rate": 1.0,
@@ -2250,6 +2486,7 @@
             "decided_against_reference": 16,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 16,
             "reference_count": 16,
             "resolution_rate": 1.0,
@@ -2269,6 +2506,14 @@
             "decided_against_reference": 0,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "net_fault": 2,
+              "outcome_gap_or_uncertain": 5,
+              "outcome_not_annotated": 7,
+              "serve_not_certain": 1,
+              "service_let": 1
+            },
             "opportunities": 60,
             "reference_count": 0,
             "resolution_rate": 0.7166666666666667,
@@ -2286,6 +2531,10 @@
             "decided_against_reference": 58,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
             "opportunities": 60,
             "reference_count": 59,
             "resolution_rate": 0.9666666666666667,
@@ -2303,6 +2552,10 @@
             "decided_against_reference": 0,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
             "opportunities": 60,
             "reference_count": 0,
             "resolution_rate": 0.9666666666666667,
@@ -2320,6 +2573,10 @@
             "decided_against_reference": 58,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
             "opportunities": 60,
             "reference_count": 60,
             "resolution_rate": 0.9666666666666667,
@@ -2337,6 +2594,10 @@
             "decided_against_reference": 58,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1
+            },
             "opportunities": 60,
             "reference_count": 60,
             "resolution_rate": 0.9666666666666667,
@@ -2354,6 +2615,9 @@
             "decided_against_reference": 59,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "roster_changes_within_event_window": 1
+            },
             "opportunities": 60,
             "reference_count": 60,
             "resolution_rate": 0.9833333333333333,
@@ -2371,6 +2635,9 @@
             "decided_against_reference": 59,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "roster_changes_within_event_window": 1
+            },
             "opportunities": 60,
             "reference_count": 60,
             "resolution_rate": 0.9833333333333333,
@@ -2390,6 +2657,12 @@
             "decided_against_reference": 9,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "net_fault": 2,
+              "outcome_not_annotated": 4,
+              "service_let": 2
+            },
             "opportunities": 18,
             "reference_count": 9,
             "resolution_rate": 0.5,
@@ -2406,6 +2679,7 @@
             "decided_against_reference": 18,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 18,
             "reference_count": 18,
             "resolution_rate": 1.0,
@@ -2422,6 +2696,7 @@
             "decided_against_reference": 18,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 18,
             "reference_count": 18,
             "resolution_rate": 1.0,
@@ -2438,6 +2713,7 @@
             "decided_against_reference": 18,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 18,
             "reference_count": 18,
             "resolution_rate": 1.0,
@@ -2454,6 +2730,7 @@
             "decided_against_reference": 18,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 18,
             "reference_count": 18,
             "resolution_rate": 1.0,
@@ -2470,6 +2747,7 @@
             "decided_against_reference": 18,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 18,
             "reference_count": 18,
             "resolution_rate": 1.0,
@@ -2486,6 +2764,7 @@
             "decided_against_reference": 18,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 18,
             "reference_count": 18,
             "resolution_rate": 1.0,
@@ -2506,6 +2785,14 @@
             "decided_against_reference": 20,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 2,
+              "net_fault": 1,
+              "outcome_gap_or_uncertain": 4,
+              "outcome_not_annotated": 3,
+              "serve_after_observed_return": 1,
+              "serve_not_certain": 1
+            },
             "opportunities": 69,
             "reference_count": 20,
             "resolution_rate": 0.8840579710144928,
@@ -2523,6 +2810,11 @@
             "decided_against_reference": 66,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 69,
             "reference_count": 69,
             "resolution_rate": 0.9565217391304348,
@@ -2540,6 +2832,11 @@
             "decided_against_reference": 22,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 69,
             "reference_count": 22,
             "resolution_rate": 0.9565217391304348,
@@ -2557,6 +2854,11 @@
             "decided_against_reference": 66,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 69,
             "reference_count": 69,
             "resolution_rate": 0.9565217391304348,
@@ -2574,6 +2876,11 @@
             "decided_against_reference": 66,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 69,
             "reference_count": 69,
             "resolution_rate": 0.9565217391304348,
@@ -2591,6 +2898,9 @@
             "decided_against_reference": 68,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "serve_after_observed_return": 1
+            },
             "opportunities": 69,
             "reference_count": 69,
             "resolution_rate": 0.9855072463768116,
@@ -2608,6 +2918,9 @@
             "decided_against_reference": 68,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "serve_after_observed_return": 1
+            },
             "opportunities": 69,
             "reference_count": 69,
             "resolution_rate": 0.9855072463768116,
@@ -2626,6 +2939,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -2642,6 +2956,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -2658,6 +2973,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -2674,6 +2990,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -2690,6 +3007,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -2706,6 +3024,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -2722,6 +3041,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -2742,6 +3062,14 @@
             "decided_against_reference": 0,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "net_fault": 1,
+              "outcome_gap_or_uncertain": 4,
+              "outcome_not_annotated": 1,
+              "serve_after_observed_return": 1,
+              "serve_not_certain": 1
+            },
             "opportunities": 47,
             "reference_count": 0,
             "resolution_rate": 0.8723404255319149,
@@ -2759,6 +3087,11 @@
             "decided_against_reference": 44,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 47,
             "reference_count": 47,
             "resolution_rate": 0.9361702127659575,
@@ -2776,6 +3109,11 @@
             "decided_against_reference": 0,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 47,
             "reference_count": 0,
             "resolution_rate": 0.9361702127659575,
@@ -2793,6 +3131,11 @@
             "decided_against_reference": 44,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 47,
             "reference_count": 47,
             "resolution_rate": 0.9361702127659575,
@@ -2810,6 +3153,11 @@
             "decided_against_reference": 44,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "event_not_certain": 1,
+              "root_only_low_confidence": 1,
+              "serve_after_observed_return": 1
+            },
             "opportunities": 47,
             "reference_count": 47,
             "resolution_rate": 0.9361702127659575,
@@ -2827,6 +3175,9 @@
             "decided_against_reference": 46,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "serve_after_observed_return": 1
+            },
             "opportunities": 47,
             "reference_count": 47,
             "resolution_rate": 0.9787234042553191,
@@ -2844,6 +3195,9 @@
             "decided_against_reference": 46,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "serve_after_observed_return": 1
+            },
             "opportunities": 47,
             "reference_count": 47,
             "resolution_rate": 0.9787234042553191,
@@ -2863,6 +3217,10 @@
             "decided_against_reference": 9,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {
+              "legal_serve_not_established": 1,
+              "outcome_not_annotated": 2
+            },
             "opportunities": 11,
             "reference_count": 9,
             "resolution_rate": 0.8181818181818182,
@@ -2879,6 +3237,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -2895,6 +3254,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -2911,6 +3271,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -2927,6 +3288,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -2943,6 +3305,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
@@ -2959,6 +3322,7 @@
             "decided_against_reference": 11,
             "errors": [],
             "errors_by_type": {},
+            "hold_reasons": {},
             "opportunities": 11,
             "reference_count": 11,
             "resolution_rate": 1.0,
