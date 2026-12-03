@@ -152,6 +152,16 @@ class VlmInputs:
         self._reject_control_tokens(ids, field)
         return ids
 
+    def render_generation_prompt(self, messages: Sequence[dict[str, Any]]) -> str:
+        """Render the same non-thinking prefix used for training and inference."""
+        rendered: str = self.processor.apply_chat_template(
+            list(messages),
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=False,
+        )
+        return rendered
+
     def encode_chat(
         self,
         messages: Sequence[dict[str, Any]],
@@ -171,12 +181,7 @@ class VlmInputs:
         if images and videos and self.spec.onevision_video:
             raise ValueError("OneVision aliases videos to images; use one media type")
 
-        prefix = self.processor.apply_chat_template(
-            list(messages),
-            tokenize=False,
-            add_generation_prompt=True,
-            enable_thinking=False,
-        )
+        prefix = self.render_generation_prompt(messages)
         rendered = prefix
         if assistant_text is not None:
             self._encode_plain_text(assistant_text, "Assistant answer")

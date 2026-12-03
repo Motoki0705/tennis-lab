@@ -3,6 +3,7 @@
   "manifests": {
     "ckpt/tennis_scene/standard-v1": "8ccd5f548cf5aa871d3c8290e8361316588b90d553d51e40e69ae8954c099e36",
     "data/court_detection/tennis_court_detector-v1": "f495e17d432fad5feefed535c7b27b85d0564cd4554ba3f5137e04a15322e2de",
+    "data/event_vlm/event-vlm-sft-v1-val-v1": "3c7af5c604eb9827798f6f02a93f9fe1dfff11ddc39a7215621bb435540ad5dc",
     "data/synthetic_data_generation/scenes/B00/datasets/court": "0bfa663b298e13d70d1f3144a7b6bddf04d881d56604a01abbd27188bd29ec08",
     "data/tennis_multiview/processed/meiji_4cam/synchronized-clips-v1/videos/video_000/clips/clip_037": "da67069eefca20f81316986ac021aab4a4b69bbff0c1d7a13f06963f48047c5f",
     "data/tennis_multiview/processed/meiji_4cam/video_000-shared-court-v1": "678c271622311a1d3c5249c09ff15304caef7bba17e5c478b65483b69087f401"

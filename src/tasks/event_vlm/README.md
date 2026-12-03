@@ -12,6 +12,7 @@
 | `manifest.json` と `SHA256SUMS` | 入力・コード・エンコーダ設定・出力一覧の固定と、全保存ファイルの照合 |
 | [教師層](teacher/README.md) | train候補の盲検生成、裁定、独立監査、採否台帳と学習用教師 |
 | [SFTデータセット](sft/README.md) | 明治V4とWebの統合、A1/A2形式、4モデルのtokenとloss検証 |
+| [VLM評価](evaluation/README.md) | val 推論、生出力の保存・再採点、バッチ速度と照合 |
 
 ## 最大窓の前後長
 
