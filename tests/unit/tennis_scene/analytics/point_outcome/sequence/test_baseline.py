@@ -271,7 +271,10 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    runner = PROJECT_ROOT / "knowledge/runs/run-i3353-match-sequence/compare.py"
+    source = PROJECT_ROOT / "knowledge/runs/run-i3353-match-sequence/compare.py"
+    # A file import can cache bytecode next to the script.
+    runner = tmp_path / source.name
+    runner.write_bytes(source.read_bytes())
     spec = spec_from_file_location("meiji_match_comparison", runner)
     assert spec is not None and spec.loader is not None
     comparison = module_from_spec(spec)
