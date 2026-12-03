@@ -53,6 +53,8 @@ reference bundle records canonical SHA-256 hashes of `reference_heading_rad`
 and `heading_score_mask` in the raw player and native frame order. Scoring
 checks the raw player ID, frame, time and frozen body segment keys. Turn
 windows also require the frozen identity and track continuity.
+Validation generation and scoring check the heading arrays and turn continuity
+against the [published validation hashes](validation_reference_sha256.json).
 
 The JSON report includes per-clip values, both replay commits, baseline mask
 and root position differences against the released SceneResult, and the

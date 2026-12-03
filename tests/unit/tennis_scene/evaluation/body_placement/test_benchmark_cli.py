@@ -1,4 +1,6 @@
 import json
+from dataclasses import replace
+from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
@@ -15,6 +17,33 @@ from src.tennis_scene.evaluation.body_placement.scoring import (
 from src.tennis_scene.evaluation.body_placement.v6 import BenchmarkClip
 
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
+
+
+def test_fixed_validation_reference_rejects_changed_turn_continuity() -> None:
+    keys = player_frame_keys(
+        {
+            "player_ids": np.array([5]),
+            "frame": np.array([0, 1]),
+            "time_s": np.array([0.0, 0.05]),
+            "body_segment_id": np.zeros((1, 2), np.int32),
+        }
+    )
+    reference = HeadingReference(
+        keys, np.array([[0.0, 1.0]]), np.ones((1, 2), bool), np.array([[True]])
+    )
+    hashes = cli.reference_hashes(reference)
+    pinned = {
+        **hashes,
+        "continuous_pairs": {
+            "shape": [1, 1],
+            "dtype": "|b1",
+            "sha256": sha256(b"\x01").hexdigest(),
+        },
+    }
+    assert cli._reference_evidence(reference, "synthetic", pinned) == hashes
+    changed = replace(reference, continuous_pairs=np.array([[False]]))
+    with pytest.raises(ValueError, match="differs from the fixed arrays: synthetic"):
+        cli._reference_evidence(changed, "synthetic", pinned)
 
 
 @pytest.mark.parametrize("operation", ["reference", "replay", "score"])

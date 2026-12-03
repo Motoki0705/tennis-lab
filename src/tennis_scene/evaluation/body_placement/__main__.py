@@ -47,6 +47,7 @@ RECEIPT = "receipt.json"
 EVALUATION_MANIFEST = (
     PROJECT_ROOT / "knowledge/runs/run-i2743-player-motion-d0/evaluation-manifest.json"
 )
+VALIDATION_REFERENCE = Path(__file__).with_name("validation_reference_sha256.json")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -159,6 +160,36 @@ def reference_hashes(reference: HeadingReference) -> dict[str, Any]:
     }
 
 
+def _validation_pins(clips: list[BenchmarkClip]) -> dict[str, dict[str, Any]]:
+    document = json.loads(VALIDATION_REFERENCE.read_bytes())
+    pins: dict[str, dict[str, Any]] = document["clips"]
+    if (
+        document["split"] != "val"
+        or any(document[key] != digest for key, digest in PINNED_MANIFESTS.items())
+        or pins.keys() != {clip.clip_id for clip in clips}
+    ):
+        raise ValueError("Fixed validation reference disagrees with the pinned inputs")
+    return pins
+
+
+def _reference_evidence(
+    reference: HeadingReference, clip_id: str, expected: dict[str, Any] | None
+) -> dict[str, Any]:
+    evidence = reference_hashes(reference)
+    if (
+        expected is not None
+        and {
+            **evidence,
+            "continuous_pairs": array_hash(reference.continuous_pairs, "|b1"),
+        }
+        != expected
+    ):
+        raise ValueError(
+            f"Validation reference differs from the fixed arrays: {clip_id}"
+        )
+    return evidence
+
+
 def _scope(split: str, registration: Preregistration | None) -> dict[str, Any]:
     return {
         "schema": SCHEMA,
@@ -194,6 +225,7 @@ def _write_bundle(
     output = _output(args)
     commit = source_commit()
     replay = args.command == "replay"
+    pins = _validation_pins(clips) if args.split == "val" and not replay else {}
     overrides: dict[str, object] = {}
     assets: dict[str, Path] = {}
     if replay:
@@ -219,8 +251,10 @@ def _write_bundle(
             evidence["published_mask_and_reason_differences"] = counts
         else:
             reference = make_reference(args.benchmark, clip, checks)
+            evidence.update(
+                _reference_evidence(reference, row.clip_id, pins.get(row.clip_id))
+            )
             np.savez_compressed(file, **vars(reference))
-            evidence.update(reference_hashes(reference))
         rows.append({**evidence, "sha256": sha256_file(file)})
     write_json_atomic(
         output / RECEIPT,
@@ -314,10 +348,11 @@ def _score(
     distances = []
     combined_counts: dict[str, int] = {}
     details = []
+    pins = _validation_pins(clips) if args.split == "val" else {}
     for i, clip in enumerate(clips):
         print(f"score {clip.clip_id}", flush=True)
         ref = HeadingReference(**reference.arrays(i))
-        evidence = reference_hashes(ref)
+        evidence = _reference_evidence(ref, clip.clip_id, pins.get(clip.clip_id))
         if any(
             reference.receipt["clips"][i][key] != value
             for key, value in evidence.items()
