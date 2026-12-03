@@ -61,6 +61,60 @@ def assert_rejected(result: TriangulatedPoints, reason: PointRejection) -> None:
     assert not result.inliers.any()
 
 
+def assert_reprojection_jacobian_matches_central_difference(
+    point: NDArray[np.float64],
+    projections: NDArray[np.float64],
+    target: NDArray[np.float64],
+    scale: NDArray[np.float64],
+    *,
+    step: float,
+) -> None:
+    args = (projections, target, scale)
+    expected = np.column_stack(
+        [
+            (
+                triangulation._reprojection_residual(point + offset, *args)
+                - triangulation._reprojection_residual(point - offset, *args)
+            ) / (2 * step)
+            for offset in step * np.eye(3)
+        ]
+    )
+    actual = triangulation._reprojection_jacobian(point, *args)
+    np.testing.assert_allclose(actual, expected, rtol=2e-7, atol=1e-7)
+
+
+@pytest.mark.parametrize("near_parallel", [False, True], ids=["separated", "nearly-parallel"])
+def test_reprojection_jacobian_matches_finite_differences(near_parallel: bool) -> None:
+    rng = np.random.default_rng(573)
+    for _ in range(8):
+        point = rng.uniform([-3, -8, 0.4], [3, 8, 2.5])
+        centers = rng.uniform([-12, -18, 5], [12, 18, 10], size=(4, 3))
+        if near_parallel:
+            centers[1:] = centers[0] + rng.uniform(-1e-4, 1e-4, size=(3, 3))
+        projections = np.stack(
+            [camera(str(i), center.tolist()).matrix for i, center in enumerate(centers)]
+        )
+        target = rng.uniform([0, 0], [1280, 720], size=(4, 2))
+        scale = np.sqrt(rng.uniform(0.1, 1.0, size=(4, 1)))
+        assert_reprojection_jacobian_matches_central_difference(
+            point, projections, target, scale, step=1e-5
+        )
+
+
+def test_reprojection_jacobian_matches_finite_differences_near_zero_depth() -> None:
+    projection = np.array(
+        [[2.0, 0.4, -0.8, 0.7e-9], [0.3, 3.0, 0.7, -0.4e-9], [0.2, -0.1, 1.0, 0.0]]
+    )
+    projections = np.repeat(projection[None], 4, axis=0)
+    # Both signs appear in each branch. The perturbation stays within each branch.
+    projections[:, 2, 3] = [0.4e-9, -0.4e-9, 2e-9, -2e-9]
+    target = np.full((4, 2), 0.2)
+    scale = np.array([[0.3], [0.8], [0.9], [0.5]])
+    assert_reprojection_jacobian_matches_central_difference(
+        np.zeros(3), projections, target, scale, step=1e-13
+    )
+
+
 def test_recovers_known_points_and_rejects_missing_support() -> None:
     cameras = scene_cameras()
     xyz = np.array([[1.0, -3.0, 1.2], [1.2, -2.8, 1.1], [0.0, -2.0, 1.0]])
@@ -143,6 +197,7 @@ def test_solver_failure_is_rejected(monkeypatch: pytest.MonkeyPatch, success: bo
     monkeypatch.setattr(triangulation, "least_squares", solver)
     result = triangulate_points(project(cameras, xyz), np.ones((3, 1), bool), cameras, config=_CONFIG)
     solver.assert_called_once()
+    assert solver.call_args.kwargs["jac"] is triangulation._reprojection_jacobian
     assert_rejected(result, PointRejection.OPTIMIZATION_FAILED)
 
 
