@@ -2,7 +2,7 @@
 id: run-i3276-meiji-v6-analytics
 type: run
 task: tennis_scene
-sequence: 179
+sequence: 180
 recorded_at: '2026-12-03'
 title: 明治 multiview-v6 の3モード統計・配布用 GT DB と V5 比較
 issue: 3276
