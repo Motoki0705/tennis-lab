@@ -32,22 +32,6 @@ class VertexReconstructor(Protocol):
     def reconstruct(self, smpl_params: dict[str, torch.Tensor]) -> torch.Tensor: ...
 
 
-def regress_court_joints(
-    local: NDArray[np.float32],
-    rotation: NDArray[np.float64],
-    root_m: NDArray[np.float32],
-    regressor: NDArray[np.float32],
-    indices: NDArray[np.int64],
-) -> NDArray[np.float32]:
-    """Regress joints from the placed vertices using the saved mesh topology."""
-    # Transform before regression to include the exact translation even when
-    # the stored regressor's rows sum to ~1.
-    world = local[:, indices] @ rotation.swapaxes(-2, -1) + root_m[:, None]
-    return np.asarray(
-        np.einsum("jv,bvc->bjc", regressor[:, indices], world), np.float32
-    )
-
-
 @dataclass(frozen=True)
 class MeshGeometry:
     identity: BodyModelIdentity
@@ -95,8 +79,12 @@ class MeshGeometry:
         rotation: NDArray[np.float64],
         root_m: NDArray[np.float32],
     ) -> NDArray[np.float32]:
-        return regress_court_joints(
-            local, rotation, root_m, self.coco_regressor, self.joint_vertices
+        indices = self.joint_vertices
+        # Regress from the transformed mesh vertices. This includes the exact
+        # translation even when the stored regressor's rows sum to ~1.
+        world = local[:, indices] @ rotation.swapaxes(-2, -1) + root_m[:, None]
+        return np.asarray(
+            np.einsum("jv,bvc->bjc", self.coco_regressor[:, indices], world), np.float32
         )
 
 

@@ -50,8 +50,6 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import InferenceRuntime
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef
 from src.tennis_scene.player_identity_schema import PLAYER_IDENTITY_STATUSES
 from src.tennis_scene.player_motion_refinement.contracts import Timeline, TrackSupport
-from src.tennis_scene.player_motion_refinement.geometry import regress_court_joints
-from src.tennis_scene.player_motion_refinement.metrics import fixed_point_residuals
 from src.tennis_scene.player_motion_refinement.v5_replay import EVALUATION_SHA256
 from src.utils.inference_benchmark_inputs import read_pinned_json
 
@@ -368,6 +366,51 @@ def make_reference(
     )
 
 
+def _placed_reprojection(
+    placement: PlacementClip,
+    mesh: NDArray[np.bool_],
+    rotation: NDArray[np.float64],
+    vertices: NDArray[np.float32],
+    root_m: NDArray[np.float32],
+    regressor_path: Path,
+) -> NDArray[np.float64]:
+    """Reproject mesh-regressed COCO17 onto the fixed visible input inliers."""
+    regressor = (
+        torch.load(regressor_path, map_location="cpu", weights_only=True)
+        .float()
+        .numpy()
+    )
+    if regressor.shape != (17, vertices.shape[-2]) or not np.allclose(
+        regressor.sum(-1), 1, atol=1e-4
+    ):
+        raise ValueError("COCO17 regressor does not match the assembled SMPL topology")
+    selected = np.flatnonzero(regressor.any(0))
+    joints = np.zeros((*mesh.shape, 17, 3), np.float32)
+    players, frames = np.nonzero(mesh)
+    for start in range(0, len(players), 32):
+        sel = (players[start : start + 32], frames[start : start + 32])
+        # Match the v5 comparison's transform-before-regression convention.
+        world = (
+            vertices[sel][:, selected] @ rotation[sel].swapaxes(-2, -1)
+            + root_m[sel][:, None]
+        )
+        joints[sel] = np.asarray(
+            np.einsum("jv,bvc->bjc", regressor[:, selected], world), np.float32
+        )
+
+    people = placement.people
+    pixels = people.grouped.uv_px.swapaxes(1, 2)
+    fixed = (people.skeleton.inliers & people.grouped.visibility).swapaxes(1, 2)
+    residual = np.full(fixed.shape, np.nan)
+    for view, camera in enumerate(placement.cameras):
+        projected, front = camera.project(joints)
+        use = fixed[:, :, view] & mesh[..., None] & front
+        residual[:, :, view][use] = np.linalg.norm(
+            (projected - pixels[:, :, view])[use], axis=-1
+        )
+    return residual
+
+
 def replay_clip(
     root: Path,
     clip: ReleasedClip,
@@ -430,32 +473,13 @@ def replay_clip(
             f"CPU assembly changed the required body axes or fields: {source.clip_id}"
         )
     rotation = renderer_rotation(yaw, orient, mesh)
-    regressor = (
-        torch.load(
-            assets["smpl_smpl_coco17_regressor"], map_location="cpu", weights_only=True
-        )
-        .float()
-        .numpy()
-    )
-    if regressor.shape != (17, vertices.shape[-2]) or not np.allclose(
-        regressor.sum(-1), 1, atol=1e-4
-    ):
-        raise ValueError("COCO17 regressor does not match the assembled SMPL topology")
-    selected = np.flatnonzero(regressor.any(0))
-    joints = np.zeros((*mesh.shape, 17, 3), np.float32)
-    players, frames = np.nonzero(mesh)
-    for start in range(0, len(players), 32):
-        sel = (players[start : start + 32], frames[start : start + 32])
-        joints[sel] = regress_court_joints(
-            vertices[sel], rotation[sel], root_m[sel], regressor, selected
-        )
-    people = clip.inputs.people
-    residuals = fixed_point_residuals(
-        placement.cameras,
-        joints,
+    residuals = _placed_reprojection(
+        placement,
         mesh,
-        people.grouped.uv_px.swapaxes(1, 2),
-        (people.skeleton.inliers & people.grouped.visibility).swapaxes(1, 2),
+        rotation,
+        vertices,
+        root_m,
+        assets["smpl_smpl_coco17_regressor"],
     )
     keys = _body_axes(clip)[0]
     prediction = ClipPrediction(

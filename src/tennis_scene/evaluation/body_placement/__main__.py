@@ -38,6 +38,15 @@ from src.tennis_scene.evaluation.body_placement.v6 import (
 )
 from src.tennis_scene.meiji_v6.inputs import FileChecks, regular_file, sha256_file
 from src.tennis_scene.pipeline.provenance.source_identity import source_commit
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
@@ -48,6 +57,82 @@ EVALUATION_MANIFEST = (
     PROJECT_ROOT / "knowledge/runs/run-i2743-player-motion-d0/evaluation-manifest.json"
 )
 VALIDATION_REFERENCE = Path(__file__).with_name("validation_reference_sha256.json")
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="tennis_scene.body_placement_evaluation",
+    fields=(
+        BoundaryPathField(
+            "benchmark",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "evaluation_manifest",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "preregistration",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "body_models",
+            PathRole.CHECKPOINT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "placement_overrides",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "reference",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "baseline",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField(
+            "candidate",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+            allow_role_root=True,
+            required=False,
+        ),
+        BoundaryPathField("output", PathRole.OUTPUT, PathDirection.OUTPUT, PathKind.ANY),
+    ),
+)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -84,13 +169,9 @@ class Preregistration:
 def _preregistration(
     args: argparse.Namespace, argv: list[str], parser: argparse.ArgumentParser
 ) -> Preregistration | None:
-    if args.split == "val":
-        if args.preregistration is not None:
-            raise ValueError("--preregistration is reserved for the test split")
-        return None
     path = args.preregistration
     if path is None:
-        raise ValueError("The test split requires an explicit --preregistration file")
+        return None
     content = path.read_bytes()
     item = json.loads(content)
     if not isinstance(item, dict):
@@ -415,14 +496,39 @@ def main(argv: list[str] | None = None) -> None:
     arguments = sys.argv[1:] if argv is None else argv
     parser = _parser()
     args = parser.parse_args(arguments)
+    if args.split == "test" and args.preregistration is None:
+        parser.error("The test split requires an explicit --preregistration file")
+    if args.split == "val" and args.preregistration is not None:
+        parser.error("--preregistration is reserved for the test split")
     try:
+        path_args = {
+            name: value.expanduser().resolve()
+            for name, value in vars(args).items()
+            if isinstance(value, Path)
+        }
+        roots = RuntimePathRoots(
+            project_root=PROJECT_ROOT,
+            data_root=path_args["benchmark"],
+            checkpoint_root=path_args["body_models"]
+            if args.command == "replay"
+            else PROJECT_ROOT,
+            artifact_root=PROJECT_ROOT,
+            output_root=path_args["output"].parent,
+            cache_root=PROJECT_ROOT,
+            external_asset_root=PROJECT_ROOT,
+        )
+        validated = PATH_BOUNDARY.validate(
+            path_args,
+            resolver=PathResolver(roots),
+            independent_artifact_inputs=True,
+        )
+        vars(args).update(validated)
         registration = _preregistration(args, arguments, parser)
         dirty = _source_dirty()
         if args.split == "test" and dirty:
             raise ValueError("Test evaluation requires a clean source checkout")
     except (OSError, ValueError) as error:
         parser.error(str(error))
-    args.benchmark = args.benchmark.resolve()
     clips = read_benchmark(args.benchmark, args.evaluation_manifest, args.split)
     scope = _scope(args.split, registration)
     if args.command == "score":

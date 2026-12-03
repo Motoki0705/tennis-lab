@@ -86,12 +86,39 @@ def test_test_split_refuses_unregistered_operations_before_reading_inputs(
     assert "requires an explicit --preregistration" in capsys.readouterr().err
 
 
+def test_evaluation_requires_a_release_directory_before_loading_manifests(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    release = tmp_path / "release"
+    release.touch()
+
+    def no_inputs(*args: object) -> None:
+        pytest.fail("a release file escaped the directory contract")
+
+    monkeypatch.setattr(cli, "read_benchmark", no_inputs)
+    with pytest.raises(SystemExit) as raised:
+        cli.main(
+            [
+                "reference",
+                "--benchmark",
+                str(release),
+                "--output",
+                str(tmp_path / "reference"),
+            ]
+        )
+    assert raised.value.code == 2
+    assert "benchmark must be an existing directory" in capsys.readouterr().err
+
+
 def test_preregistered_test_reference_replay_and_score_use_only_matching_inputs(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     release = tmp_path / "release"
+    release.mkdir()
+    body_models = tmp_path / "smpl"
+    body_models.mkdir()
     prereg = tmp_path / "preregistration.json"
     ref, baseline, candidate, report = (
         tmp_path / name for name in ("ref", "baseline", "candidate", "report.json")
@@ -172,7 +199,7 @@ def test_preregistered_test_reference_replay_and_score_use_only_matching_inputs(
                 "replay",
                 *common,
                 "--body-models",
-                str(tmp_path / "smpl"),
+                str(body_models),
                 "--output",
                 str(output),
             ]
