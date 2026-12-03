@@ -12,18 +12,20 @@ import json
 import math
 import resource
 import shutil
+import sqlite3
 import tempfile
 import threading
 import time
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, ParamSpec, TextIO, TypeVar
 
-from src.utils.inference_timing import TimingSummary
+from src.utils.inference_timing import TimingClock, TimingSummary
 
 if TYPE_CHECKING:
     from src.utils.inference_resources import NvmlSampler
@@ -36,6 +38,8 @@ STAGES = (
 )
 _GPU_STAGES = {"transfer", "inference", "model_load", "model_unload"}
 DEFAULT_SAMPLE_INTERVAL = 0.5
+WORKER_EVENTS_FILE = ".worker-events.jsonl"
+_SUMMARY_EVENTS = 100_000
 _ACTIVE: ContextVar[InferenceRecorder | None] = ContextVar("inference_recorder", default=None)
 _ATTRIBUTES: ContextVar[dict[str, Any] | None] = ContextVar("inference_recording_attributes", default=None)
 _STACK: ContextVar[tuple[int, ...]] = ContextVar("inference_recording_stack", default=())
@@ -48,40 +52,42 @@ def _encode_event(event: Mapping[str, Any]) -> str:
     return json.dumps(event, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
-def _chunk_lines(path: Path) -> Iterator[tuple[int, str]]:
-    with path.open("r", encoding="utf-8") as stream:
-        for row in stream:
-            event_id, data = row.rstrip("\n").split("\t", 1)
-            yield int(event_id), data
-
-
 def wall_breakdown(events: Sequence[Mapping[str, Any]], total_ns: int, *, start_ns: int = 0) -> dict[str, float]:
     """Partition wall time: deepest active span wins; GPU wins equal depths.
 
     Coarse clip/node spans are excluded. Equal-depth CPU ties use the latest
     started span. This attribution convention is not a measure of GPU occupancy.
     """
-    edges: list[tuple[int, bool, int]] = []
-    for index, event in enumerate(events):
-        if event["stage"] not in {"node", "clip", "video_pass"} and int(event["end_ns"]) > int(event["start_ns"]):
-            edges.extend(((int(event["start_ns"]), True, index), (int(event["end_ns"]), False, index)))
-    active: set[int] = set()
-    heap: list[tuple[int, int, int, int, str]] = []
+    return _wall_by_start(sorted(events, key=lambda event: event["start_ns"]), total_ns, start_ns=start_ns)
+
+
+def _wall_by_start(events: Iterable[Mapping[str, Any]], total_ns: int, *, start_ns: int = 0) -> dict[str, float]:
+    active: dict[int, tuple[int, int, int, int, str]] = {}
+    ends: list[tuple[int, int]] = []
     duration: dict[str, int] = defaultdict(int)
     previous = start_ns
-    for position, starting, index in sorted(edges):
-        while heap and heap[0][3] not in active:
-            heapq.heappop(heap)
-        duration[heap[0][4] if heap else "unattributed"] += position - previous
+
+    def charge(position: int) -> None:
+        nonlocal previous
+        stage = min(active.values())[4] if active else "unattributed"
+        duration[stage] += position - previous
         previous = position
-        if starting:
-            event = events[index]
-            stage = str(event["stage"])
-            active.add(index)
-            heapq.heappush(heap, (-int(event["depth"]), -int(stage in _GPU_STAGES or stage == "cuda_sync"), -position, index, stage))
-        else:
-            active.discard(index)
-    duration["unattributed"] += total_ns - previous
+
+    def advance(position: int) -> None:
+        while ends and ends[0][0] <= position:
+            end, index = heapq.heappop(ends)
+            charge(end)
+            del active[index]
+        charge(position)
+
+    for index, event in enumerate(events):
+        stage, start, end = str(event["stage"]), int(event["start_ns"]), int(event["end_ns"])
+        if stage in {"node", "clip", "video_pass"} or end <= start:
+            continue
+        advance(start)
+        active[index] = (-int(event["depth"]), -int(stage in _GPU_STAGES or stage == "cuda_sync"), -start, index, stage)
+        heapq.heappush(ends, (end, index))
+    advance(total_ns)
     return {stage: ns / 1e9 for stage, ns in sorted(duration.items())}
 
 
@@ -90,7 +96,8 @@ class InferenceRecorder:
 
     def __init__(self, destination: Path | None, *, metadata: Mapping[str, Any] | None = None,
                  devices: Sequence[str] = (), sample_interval: float = DEFAULT_SAMPLE_INTERVAL,
-                 synchronize_cuda: bool = True, model_aliases: Mapping[str, str] | None = None) -> None:
+                 synchronize_cuda: bool = True, model_aliases: Mapping[str, str] | None = None,
+                 on_worker_event: Callable[[dict[str, Any]], None] | None = None) -> None:
         if not math.isfinite(sample_interval) or sample_interval <= 0:
             raise ValueError("sample_interval must be finite and positive")
         self.destination = destination
@@ -99,6 +106,7 @@ class InferenceRecorder:
         self.sample_interval = sample_interval
         self.synchronize_cuda = synchronize_cuda
         self.model_aliases = dict(model_aliases or {})
+        self._on_worker_event = on_worker_event
         self.events: list[dict[str, Any]] = []
         self.resources: dict[str, Any] = {"ram_rss_sampled_peak_bytes": 0, "temporary_disk_peak_bytes": 0}
         self.samples: list[dict[str, Any]] = []
@@ -116,8 +124,13 @@ class InferenceRecorder:
         self._open_spans: dict[int, str] = {}
         self._events_sealed = False
         self._event_directory: Path | None = None
-        self._event_chunks: list[tuple[int, Path]] = []
-        self._video_pass_spans: list[dict[str, Any]] = []
+        self._event_db: sqlite3.Connection | None = None
+        self._event_checkpoints = 0
+        self._worker_stream: TextIO | None = None
+
+    @property
+    def event_count(self) -> int:
+        return self._next_id
 
     def __enter__(self) -> InferenceRecorder:
         if _ACTIVE.get() is not None or self._started_ns is not None:
@@ -159,8 +172,15 @@ class InferenceRecorder:
         try:
             self._finish(kind, error)
         finally:
-            _STACK.reset(self._stack_token)
-            _ACTIVE.reset(self._token)
+            try:
+                if self._event_db is not None:
+                    self._event_db.close()
+                    self._event_db = None
+                if self._event_directory is not None:
+                    shutil.rmtree(self._event_directory)
+            finally:
+                _STACK.reset(self._stack_token)
+                _ACTIVE.reset(self._token)
 
     def _finish(self, kind: Any, error: Any) -> None:
         self._stop.set()
@@ -197,7 +217,7 @@ class InferenceRecorder:
             except Exception as exc:
                 self._sample_errors.append(f"{type(exc).__name__}: {exc}")
 
-    def checkpoint_events(self, *, minimum_events: int = 100_000,
+    def checkpoint_events(self, *, minimum_events: int = _SUMMARY_EVENTS,
                           consume_pending: Callable[[], None] | None = None) -> bool:
         """Spill completed spans between video-batch nodes or dispatch groups."""
         with self._lock:
@@ -206,103 +226,116 @@ class InferenceRecorder:
                 return False
             if consume_pending is not None:
                 consume_pending()
-            assert self._started_ns is not None
-            cutoff_ns = time.perf_counter_ns() - self._started_ns
             events, self.events = self.events, []
         try:
             with span("measurement", operation="checkpoint_events"):
-                if self._event_directory is None:
-                    self._event_directory = Path(tempfile.mkdtemp(prefix=".recording-", dir=self.destination.parent))
-                chunk = self._event_directory / f"{len(self._event_chunks):06}.tsv"
-                coarse = []
-                with chunk.open("w", encoding="utf-8") as output:
-                    for event in sorted(events, key=lambda item: item["id"]):
-                        if event["stage"] == "video_pass":
-                            coarse.append(event)
-                        else:
-                            output.write(f"{event['id']}\t{_encode_event(event)}\n")
+                self._spill_events(events)
         except BaseException:
             with self._lock:
                 self.events[:0] = events
             raise
-        # A video_pass is a coarse envelope that can span multiple windows.
-        self._video_pass_spans.extend(coarse)
-        self._event_chunks.append((cutoff_ns, chunk))
+        self._event_checkpoints += 1
         return True
 
-    def _event_windows(self, final_events: list[dict[str, Any]], total_ns: int
-                       ) -> Iterator[tuple[int | None, list[dict[str, Any]]]]:
-        if not self._event_chunks:
-            yield total_ns, final_events
-            return
-        for cutoff_ns, path in self._event_chunks:
-            yield cutoff_ns, [json.loads(data) for _, data in _chunk_lines(path)]
-        yield total_ns, [event for event in final_events if event["stage"] != "video_pass"]
-        yield None, self._video_pass_spans + [event for event in final_events if event["stage"] == "video_pass"]
+    def _spill_events(self, events: Iterable[dict[str, Any]]) -> None:
+        if self._event_db is None:
+            assert self.destination is not None
+            self.destination.parent.mkdir(parents=True, exist_ok=True)
+            self._event_directory = Path(tempfile.mkdtemp(prefix=".recording-", dir=self.destination.parent))
+            self._event_db = sqlite3.connect(self._event_directory / "events.db")
+            self._event_db.execute("PRAGMA temp_store=FILE")
+            self._event_db.execute("""
+                CREATE TABLE events(id INTEGER PRIMARY KEY, start_ns INTEGER, thread_cpu_start_ns INTEGER,
+                                    process_cpu_start_ns INTEGER, parent_id INTEGER, data TEXT)
+            """)
+            for column in ("start_ns", "thread_cpu_start_ns", "process_cpu_start_ns", "parent_id"):
+                self._event_db.execute(f"CREATE INDEX event_{column} ON events({column}, id)")
+        with self._event_db:
+            self._event_db.executemany("INSERT INTO events VALUES(?, ?, ?, ?, ?, ?)", (
+                (event["id"], event["start_ns"], event["thread_cpu_start_ns"],
+                 event["process_cpu_start_ns"], event["parent_id"], _encode_event(event)) for event in events
+            ))
 
-    def _raw_events(self, final_events: Sequence[dict[str, Any]]) -> Iterator[str]:
-        saved = (item for _, path in self._event_chunks for item in _chunk_lines(path))
-        remaining = ((event["id"], _encode_event(event))
-                     for event in sorted([*self._video_pass_spans, *final_events], key=lambda item: item["id"]))
-        for _, data in heapq.merge(saved, remaining):
-            yield data
+    def _events_in_order(self, clock: TimingClock | Literal["id"] = "id") -> Iterator[dict[str, Any]]:
+        column = {"id": "id", "wall": "start_ns", "thread_cpu": "thread_cpu_start_ns",
+                  "process_cpu": "process_cpu_start_ns"}[clock]
+
+        def order(event: dict[str, Any]) -> tuple[int, int]:
+            return event[column], event["id"]
+
+        remaining = sorted(self.events, key=order)
+        if self._event_db is None:
+            yield from remaining
+        else:
+            query = f"SELECT data FROM events ORDER BY {column}, id"
+            saved = (json.loads(data) for (data,) in self._event_db.execute(query))
+            yield from heapq.merge(saved, remaining, key=order)
 
     def _write_record(self, kind: Any, error: Any) -> None:
         if self.destination is None:
             return
         assert self._started_ns is not None
         total_ns = time.perf_counter_ns() - self._started_ns
-        final_events = sorted(self.events, key=lambda event: event["id"])
         inclusive: dict[str, float] = defaultdict(float)
         models: dict[str, dict[str, Any]] = {}
         batches: dict[str, Counter[str]] = defaultdict(Counter)
         dispatches: dict[str, dict[str, Any]] = {}
         video_reads: dict[str, Counter[str]] = defaultdict(Counter)
         pass_loads: dict[str, Counter[str]] = defaultdict(Counter)
-        attributed: dict[str, float] = defaultdict(float)
+        # Worker spans can arrive after the parent has spilled later spans.
+        attributed = _wall_by_start(self._events_in_order("wall"), total_ns)
         timeline = TimingSummary(self.samples, self.model_aliases)
-        start_ns = 0
-        for cutoff_ns, events in self._event_windows(final_events, total_ns):
-            if cutoff_ns is not None:
-                for stage, seconds in wall_breakdown(events, cutoff_ns, start_ns=start_ns).items():
-                    attributed[stage] += seconds
-                start_ns = cutoff_ns
-            timeline.add(events)
-            for event in events:
-                seconds = (event["end_ns"] - event["start_ns"]) / 1e9
-                inclusive[event["stage"]] += seconds
-                attrs = event["attributes"]
-                if event["stage"] in {"model_load", "model_unload"}:
-                    key = json.dumps({k: attrs[k] for k in ("model", "weights", "device", "dtype")}, sort_keys=True)
-                    model = models.setdefault(key, {**{k: attrs[k] for k in ("model", "weights", "device", "dtype")},
-                                                   "load_count": 0, "unload_count": 0, "failed_count": 0,
-                                                   "load_seconds": 0.0, "unload_seconds": 0.0})
-                    action = event["stage"].removeprefix("model_")
-                    model[f"{action}_count"] += 1
-                    model[f"{action}_seconds"] += seconds
-                    model["failed_count"] += event["status"] != "ok"
-                    if action == "load" and "video_pass" in attrs:
-                        pass_loads[str(attrs["video_pass"])][attrs["model"]] += 1
-                if "batch_shape" in attrs:
-                    batches[str(attrs.get("model", attrs.get("node", "unknown")))][json.dumps(attrs["batch_shape"])] += 1
-                if event["stage"] == "batch_dispatch":
-                    stats = dispatches.setdefault(attrs["model"], {"batches": 0, "failed": 0, "items": 0,
-                                                 "total_capacity": 0, "sizes": Counter(), "cross_source_batches": 0,
-                                                 "cross_clip_batches": 0, "fill_fraction": 0.0,
-                                                 "peak_queued_items": 0, "peak_active_sources": 0})
-                    stats["batches"] += 1
-                    stats["failed"] += event["status"] != "ok"
-                    stats["items"] += attrs["batch_items"]
-                    stats["total_capacity"] += attrs["batch_capacity"]
-                    stats["sizes"][str(attrs["batch_items"])] += 1
-                    stats["cross_source_batches"] += attrs["source_count"] > 1
-                    stats["cross_clip_batches"] += attrs["clip_count"] > 1
-                    stats["fill_fraction"] = stats["items"] / stats["total_capacity"]
-                    stats["peak_queued_items"] = max(stats["peak_queued_items"], attrs["queued_items"])
-                    stats["peak_active_sources"] = max(stats["peak_active_sources"], attrs["active_sources"])
-                if event["stage"] == "video_read":
-                    component = str(attrs.get("node", "unknown")).split("/")[0]
-                    video_reads[str(attrs.get("video_pass", "outside_plan"))][component] += 1
+        database = self._event_db
+        if database is None:
+            timeline.add(self.events)
+        else:
+            children_by_id: dict[int, list[dict[str, Any]]] = defaultdict(list)
+            for event in self.events:
+                if event["parent_id"] is not None:
+                    children_by_id[event["parent_id"]].append(event)
+
+            def children(identifier: int) -> Iterator[dict[str, Any]]:
+                assert database is not None
+                for (data,) in database.execute("SELECT data FROM events WHERE parent_id=? ORDER BY id", (identifier,)):
+                    yield json.loads(data)
+                yield from children_by_id.get(identifier, ())
+
+            timeline.add_ordered(self._events_in_order, children)
+        for event in self._events_in_order():
+            seconds = (event["end_ns"] - event["start_ns"]) / 1e9
+            inclusive[event["stage"]] += seconds
+            attrs = event["attributes"]
+            if event["stage"] in {"model_load", "model_unload"}:
+                key = json.dumps({k: attrs[k] for k in ("model", "weights", "device", "dtype")}, sort_keys=True)
+                model = models.setdefault(key, {**{k: attrs[k] for k in ("model", "weights", "device", "dtype")},
+                                               "load_count": 0, "unload_count": 0, "failed_count": 0,
+                                               "load_seconds": 0.0, "unload_seconds": 0.0})
+                action = event["stage"].removeprefix("model_")
+                model[f"{action}_count"] += 1
+                model[f"{action}_seconds"] += seconds
+                model["failed_count"] += event["status"] != "ok"
+                if action == "load" and "video_pass" in attrs:
+                    pass_loads[str(attrs["video_pass"])][attrs["model"]] += 1
+            if "batch_shape" in attrs:
+                batches[str(attrs.get("model", attrs.get("node", "unknown")))][json.dumps(attrs["batch_shape"])] += 1
+            if event["stage"] == "batch_dispatch":
+                stats = dispatches.setdefault(attrs["model"], {"batches": 0, "failed": 0, "items": 0,
+                                             "total_capacity": 0, "sizes": Counter(), "cross_source_batches": 0,
+                                             "cross_clip_batches": 0, "fill_fraction": 0.0,
+                                             "peak_queued_items": 0, "peak_active_sources": 0})
+                stats["batches"] += 1
+                stats["failed"] += event["status"] != "ok"
+                stats["items"] += attrs["batch_items"]
+                stats["total_capacity"] += attrs["batch_capacity"]
+                stats["sizes"][str(attrs["batch_items"])] += 1
+                stats["cross_source_batches"] += attrs["source_count"] > 1
+                stats["cross_clip_batches"] += attrs["clip_count"] > 1
+                stats["fill_fraction"] = stats["items"] / stats["total_capacity"]
+                stats["peak_queued_items"] = max(stats["peak_queued_items"], attrs["queued_items"])
+                stats["peak_active_sources"] = max(stats["peak_active_sources"], attrs["active_sources"])
+            if event["stage"] == "video_read":
+                component = str(attrs.get("node", "unknown")).split("/")[0]
+                video_reads[str(attrs.get("video_pass", "outside_plan"))][component] += 1
         self.resources["ram_process_lifetime_peak_bytes"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024
         measurement_errors = [*self._sample_errors, *self._span_errors]
         document = {
@@ -311,7 +344,7 @@ class InferenceRecorder:
             "error_type": None if kind is None else kind.__name__, "metadata": self.metadata,
             "timing": {"clock": "perf_counter_ns", "gpu": self._gpu_timing(),
                        "wall_attribution": "deepest_span_then_gpu_then_latest", "sample_interval_seconds": self.sample_interval,
-                       "event_checkpoints": len(self._event_chunks)},
+                       "event_checkpoints": self._event_checkpoints},
             "total_wall_seconds": total_ns / 1e9,
             "stage_wall_seconds": dict(sorted(attributed.items())),
             "stage_inclusive_seconds": dict(inclusive), "models": list(models.values()),
@@ -330,17 +363,15 @@ class InferenceRecorder:
                     json.dump(value, stream, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
                     stream.write(",")
                 stream.write('"events":[')
-                for index, data in enumerate(self._raw_events(final_events)):
+                for index, event in enumerate(self._events_in_order()):
                     if index:
                         stream.write(",")
-                    stream.write(data)
+                    stream.write(_encode_event(event))
                 stream.write("]}\n")
                 stream.close()
                 temporary.replace(self.destination)
             finally:
                 temporary.unlink(missing_ok=True)
-        if self._event_directory is not None:
-            shutil.rmtree(self._event_directory)
 
     def _gpu_timing(self) -> str:
         if not self.devices:
@@ -364,6 +395,8 @@ class InferenceRecorder:
         self.samples.append(sample)
         self.resources["ram_rss_sampled_peak_bytes"] = max(
             self.resources["ram_rss_sampled_peak_bytes"], sample["rss_bytes"])
+        self.resources["ram_process_tree_rss_sampled_peak_bytes"] = max(
+            self.resources.get("ram_process_tree_rss_sampled_peak_bytes", 0), sample["process_tree_rss_bytes"])
         minimum = self.resources.get("system_memory_available_min_bytes", sample["system_memory_available_bytes"])
         self.resources["system_memory_available_min_bytes"] = min(minimum, sample["system_memory_available_bytes"])
         self.resources["system_memory_total_bytes"] = sample["system_memory_total_bytes"]
@@ -421,6 +454,75 @@ def recording_context(**attributes: Any) -> Iterator[None]:
         yield
     finally:
         _ATTRIBUTES.reset(token)
+
+
+@dataclass(frozen=True)
+class WorkerRecording:
+    started_ns: int
+    attributes: dict[str, Any]
+    parent_id: int | None
+    depth: int
+
+
+def worker_recording_context() -> WorkerRecording | None:
+    recorder = _ACTIVE.get()
+    if recorder is None or recorder.destination is None:
+        return None
+    assert recorder._started_ns is not None
+    stack = _STACK.get()
+    return WorkerRecording(recorder._started_ns, dict(_ATTRIBUTES.get() or {}), stack[-1] if stack else None, len(stack))
+
+
+@contextmanager
+def collect_worker_events(context: WorkerRecording | None, path: Path) -> Iterator[InferenceRecorder | None]:
+    """Stream CPU spans to the task's staging directory on the parent's clock."""
+    if context is None:
+        yield None
+        return
+    recorder = InferenceRecorder(None)
+    recorder._started_ns = context.started_ns
+    recorder._roles[threading.get_native_id()] = "cpu_worker"
+    active = _ACTIVE.set(recorder)
+    stack = _STACK.set(())
+    try:
+        with path.open("x", encoding="utf-8") as stream, recording_context(**context.attributes):
+            recorder._worker_stream = stream
+            yield recorder
+    finally:
+        _STACK.reset(stack)
+        _ACTIVE.reset(active)
+
+
+def merge_worker_events(context: WorkerRecording | None, path: Path, count: int) -> None:
+    if context is None:
+        if count:
+            raise RuntimeError("Unexpected CPU events without an inference recorder")
+        return
+    recorder = _ACTIVE.get()
+    if recorder is None or recorder._started_ns != context.started_ns:
+        raise RuntimeError("Worker events belong to a different inference recording")
+    with recorder._lock, path.open(encoding="utf-8") as stream:
+        offset = recorder._next_id
+
+        def translated() -> Iterator[dict[str, Any]]:
+            found = 0
+            for line in stream:
+                event = json.loads(line)
+                identifier, parent = event["id"], event["parent_id"]
+                if not 0 <= identifier < count:
+                    raise ValueError(f"Invalid CPU recording span ID: {identifier}")
+                event.update(id=identifier + offset, parent_id=context.parent_id if parent is None else parent + offset,
+                             depth=event["depth"] + context.depth)
+                if recorder._on_worker_event is not None:
+                    recorder._on_worker_event(event)
+                found += 1
+                yield event
+            if found != count:
+                raise ValueError(f"CPU recording span count differs from the worker result: {found} != {count}")
+
+        recorder._spill_events(translated())
+        recorder._next_id += count
+    path.unlink()
 
 
 @contextmanager
@@ -502,7 +604,10 @@ def span(stage: str, **attributes: Any) -> Iterator[dict[str, Any]]:
         with recorder._lock:
             del recorder._open_spans[identifier]
             if not recorder._events_sealed:
-                recorder.events.append(event)
+                if recorder._worker_stream is None:
+                    recorder.events.append(event)
+                else:
+                    recorder._worker_stream.write(_encode_event(event) + "\n")
 
 
 def measured(stage: str) -> Callable[[Callable[P, R]], Callable[P, R]]:

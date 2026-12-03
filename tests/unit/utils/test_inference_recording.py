@@ -16,12 +16,15 @@ import torch
 
 from src.utils.inference_recording import (
     InferenceRecorder,
+    collect_worker_events,
+    merge_worker_events,
     model_action,
     model_event,
     recording_context,
     span,
     temporary_directory,
     wall_breakdown,
+    worker_recording_context,
 )
 from src.utils.inference_timing import timing_summary
 from src.utils.video.prefetch import PrefetchIterator
@@ -101,6 +104,27 @@ def test_checkpoints_preserve_parent_order_and_complete_recording(tmp_path: Path
     assert record["stage_wall_seconds"] == pytest.approx(
         wall_breakdown(events, round(record["total_wall_seconds"] * 1e9)))
     assert record["timings"] == timing_summary(events, record["resource_samples"], {})
+
+
+def test_late_worker_spans_share_the_parent_timeline_after_checkpoint(tmp_path: Path) -> None:
+    destination, worker_path = tmp_path / "recording.json", tmp_path / "worker.jsonl"
+    with InferenceRecorder(destination, sample_interval=60) as recorder, span("video_pass"):
+        context = worker_recording_context()
+        assert context is not None
+        with (
+            span("preprocess"),
+            collect_worker_events(context, worker_path) as worker,
+            recording_context(worker_pid=101),span("preprocess"), span("decode")
+        ):
+            pass
+        assert worker is not None
+        assert recorder.checkpoint_events(minimum_events=1)
+        merge_worker_events(context, worker_path, worker.event_count)
+    record = json.loads(destination.read_text())
+    events = record["events"]
+    assert record["timings"] == timing_summary(events, record["resource_samples"], {})
+    assert record["stage_wall_seconds"] == wall_breakdown(events, round(record["total_wall_seconds"] * 1e9))
+    assert not worker_path.exists()
     assert not list(tmp_path.glob(".recording-*"))
 
 

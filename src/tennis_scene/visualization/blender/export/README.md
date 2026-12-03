@@ -101,7 +101,9 @@ GVHMRパラメータからCPUでSMPL meshを復元し、本番と同じ`trace_pl
 camera順と時間軸を本番の`input_assembly`に合わせるため、
 `player_triangulation`の依存である`court_calibration`も読み取り専用で参照します。SMPL資産は`body_placement`の`identity.settings.assets`のpathと
 SHA-256を検証して束縛し、自動探索しません。配置configも保存済みの
-`identity.settings.config`を使い、source pixel scaleを本番と同じく適用します。
+`body_placement` の`identity.settings.config`を使います。標準レシピで身体配置と三角測量が
+共有する再投影閾値は、採用済みの`player_triangulation`の`identity.settings.reprojection_px`
+から読みます。設定と閾値に本番と同じsource pixel scaleを適用し、局所再配置の採否も再現します。
 
 ```text
 bundle/

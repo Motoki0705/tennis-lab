@@ -451,4 +451,4 @@ def body_placement_settings(cfg: PipelineRuntimeConfig) -> dict[str, Any]:
         if cfg.fasthmr is None
         else {"recipe": cfg.recipe}
     )
-    return {"config": cfg.player_placement, **body}
+    return {"config": cfg.player_placement.recorded_settings(), **body}

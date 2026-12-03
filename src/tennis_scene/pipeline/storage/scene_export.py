@@ -19,6 +19,7 @@ from src.tennis_scene.archive import load_scene_result, save_scene_result
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.scene_index import indexed_scene_path
 from src.tennis_scene.schema import SceneResult
+from src.utils.checksum import dual_sha256
 from src.utils.inference_recording import measured, temporary_directory
 from src.utils.io import json_value
 
@@ -118,20 +119,18 @@ def write_scene_export(
             shutil.rmtree(temporary)
 
 
-@measured("save")
-def export_scene(
-    store: ClipStore, scene: SceneResult, reference: ArtifactRef, *, node: str,
-    save: Callable[[SceneResult, Path], None] | None = None,
-) -> Path:
-    """Write ``exports/<artifact ID>/scene.npz`` once and adopt it in ``scene.json``.
+def stage_scene_export(store: ClipStore) -> tempfile.TemporaryDirectory[str]:
+    parent = store.root / "exports"
+    parent.mkdir(exist_ok=True)
+    return tempfile.TemporaryDirectory(prefix=".writing-", dir=parent)
 
-    ``node`` and ``reference`` identify the producer and the artifact for ``scene``.
-    An existing export directory for the same artifact is immutable
-    and validated before adoption. Creation and adoption share the clip lock.
-    """
-    validate_scene_reference(scene, reference)
+
+def _record_scene_export(
+    store: ClipStore, reference: ArtifactRef, *, node: str,
+    create: Callable[[Path], None], validate: Callable[[Path], None],
+) -> Path:
     destination = store.root / "exports" / reference.artifact_id
-    scene_path: Path = destination / "scene.npz"
+    scene_path = destination / "scene.npz"
     inputs = {node: reference}
 
     def prepare() -> None:
@@ -140,9 +139,46 @@ def export_scene(
             if current is not None and current.get("inputs") == json_value(inputs):
                 # Never bless changed bytes by replacing the previously recorded checksum.
                 indexed_scene_path(store.index_path)
-            validate_scene_export(scene, scene_path)
-            return
-        write_scene_export(scene, destination, save=save)
+            validate(scene_path)
+        else:
+            create(destination)
+
     store.record_export("scene", {"scene": scene_path, "metadata": destination / "scene.metadata.json"},
         inputs, prepare=prepare)
     return scene_path
+
+
+@measured("save")
+def export_scene(
+    store: ClipStore, scene: SceneResult, reference: ArtifactRef, *, node: str,
+    save: Callable[[SceneResult, Path], None] | None = None,
+) -> Path:
+    """Write an immutable archive and publish it under the clip lock."""
+    validate_scene_reference(scene, reference)
+    return _record_scene_export(store, reference, node=node,
+        create=lambda destination: write_scene_export(scene, destination, save=save),
+        validate=lambda path: validate_scene_export(scene, path))
+
+
+@measured("save")
+def adopt_scene_export(
+    store: ClipStore, reference: ArtifactRef, staging: Path, *, node: str, checksums: Mapping[str, str],
+) -> Path:
+    """Install files written by a worker, after checking their bytes and lineage."""
+    if staging.parent != store.root / "exports" or not staging.name.startswith(".writing-"):
+        raise ValueError("Invalid scene export staging directory")
+
+    def check_worker_files() -> None:
+        names = ("scene.npz", "scene.metadata.json")
+        if set(checksums) != set(names) or any(dual_sha256(staging / name) != checksums[name] for name in names):
+            raise ValueError(f"Worker scene export changed during publication: {node}")
+
+    def create(destination: Path) -> None:
+        check_worker_files()
+        os.replace(staging, destination)
+
+    def validate(path: Path) -> None:
+        check_worker_files()
+        validate_scene_export(load_scene_result(staging / "scene.npz"), path)
+
+    return _record_scene_export(store, reference, node=node, create=create, validate=validate)
