@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, TypedDict, cast
 
 NS_PER_SECOND = 10**9
+TIMING_RECORD_VERSION = 1
 CEILING = 10**19 - 1
 RETENTION_NS = 7 * 24 * 60 * 60 * NS_PER_SECOND
 TERMINAL = ("done", "failed", "cancelled")
@@ -91,14 +92,10 @@ def regular(path: Path) -> bool:
     return True
 
 
-def published_job_stem(job: str) -> str:
+def completion_path(queue: Path, job: str) -> Path:
     if Path(job).name != job or not job.endswith(".job") or job.startswith("."):
         raise ValueError(f"invalid published job filename: {job}")
-    return job.removesuffix(".job")
-
-
-def completion_path(queue: Path, job: str) -> Path:
-    return queue / "control/completions" / f"{published_job_stem(job)}.json"
+    return queue / "control/completions" / f"{job.removesuffix('.job')}.json"
 
 
 def read_completion(queue: Path, job: str) -> dict[str, Any] | None:

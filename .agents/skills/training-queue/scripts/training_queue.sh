@@ -98,9 +98,12 @@ _validate_term_grace() {
 
 _set_gpu_lock_namespace() {
   GPU_LOCK_FILE="$1"
-  GPU_GATE_FILE="${GPU_LOCK_FILE}.gate"
-  GPU_SLOT_0_FILE="${GPU_LOCK_FILE}.slot-0"
-  GPU_SLOT_1_FILE="${GPU_LOCK_FILE}.slot-1"
+  if [[ "$GPU_LOCK_FILE" != /* ]]; then
+    GPU_LOCK_FILE="$PWD/$GPU_LOCK_FILE"
+  fi
+  GPU_GATE_FILE="$GPU_LOCK_FILE.gate"
+  GPU_SLOT_0_FILE="$GPU_LOCK_FILE.slot-0"
+  GPU_SLOT_1_FILE="$GPU_LOCK_FILE.slot-1"
   GPU_LOCK_NAMESPACE_KIND="$2"
 }
 
@@ -620,6 +623,9 @@ cmd_add() {
   esac
   _ensure_dirs || return 1
   _require_compatible_worker || return 1
+  if [ -n "$estimate_seconds" ]; then
+    _history require-estimates "$QUEUE_DIR" || return 1
+  fi
   name="${name:-job}"
   # Sanitize name for use in a filename.
   name="$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')"
@@ -806,6 +812,9 @@ cmd_run_job() {
   local launch_gate="" transition_rc=0 group_probe_failed_logged=0
   if [ -z "$job" ] || [ ! -f "$jobfile" ]; then
     return 0
+  fi
+  if [ -n "${2:-}" ]; then
+    _set_gpu_lock_namespace "$2" "$3"
   fi
   _validate_term_grace || return 2
   log="$LOGS_DIR/${job%.job}.log"
@@ -1351,8 +1360,7 @@ _wait_worker_children() {
 # Internal: supervise wrappers. Only the current FIFO head may wait for
 # admission; the next local job is considered only after that head starts.
 _write_worker_admission() {
-  local temporary="$CONTROL_DIR/.worker.admission.$$"
-  printf '%s %s\n' "$$" "$1" > "$temporary" && mv -f "$temporary" "$WORKER_ADMISSION_FILE"
+  _history worker-admission "$QUEUE_DIR" "$$" "$1" "$GPU_LOCK_FILE"
 }
 
 cmd_worker() {
@@ -1444,7 +1452,7 @@ cmd_worker() {
 
     # worker.lock belongs only to serve; wrappers must not keep it alive after
     # a supervised worker termination.
-    bash "$SCRIPT_PATH" __run-job "$job" 9>&- &
+    bash "$SCRIPT_PATH" __run-job "$job" "$GPU_LOCK_FILE" "$GPU_LOCK_NAMESPACE_KIND" 9>&- &
     local admission_pid=$!
     # Preserve strict FIFO: do not inspect the next job until this head has
     # actually moved to running (or failed/cancelled before execution).
@@ -1492,6 +1500,10 @@ cmd_serve() {
       return 1
     fi
   done
+  # Pin the successful resolution for every wrapper, even if the preferred
+  # system namespace is provisioned later. An unset path is unverifiable.
+  _resolve_gpu_lock_namespace || echo "[worker] GPU lock namespace could not be resolved" >&2
+  _write_worker_admission starting || return 1
   printf '%s reverse-name-v1\n' "$$" > "$CONTROL_DIR/.worker.protocol.$$" || return 1
   mv -f "$CONTROL_DIR/.worker.protocol.$$" "$WORKER_PROTOCOL_FILE" || return 1
   echo "$$" > "$WORKER_PID_FILE"
@@ -1546,14 +1558,11 @@ cmd_start() {
 }
 
 _print_schedule() {
-  local lock_file="" pid=""
+  local lock_file=""
   if _resolve_gpu_lock_namespace; then
     lock_file="$GPU_LOCK_FILE"
   fi
-  if _worker_running; then
-    pid="$(cat "$WORKER_PID_FILE" 2>/dev/null)"
-  fi
-  _history schedule "$QUEUE_DIR" "$lock_file" "$pid"
+  _history schedule "$QUEUE_DIR" "$lock_file"
 }
 
 cmd_status() {

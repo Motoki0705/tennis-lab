@@ -713,6 +713,16 @@ def test_serve_reports_running_and_honours_shared_gpu_lock(tmp_path: Path) -> No
             )
             assert schedule[job]["start"] == "unknown"
             assert schedule[job]["start_reason"] == "shared-gpu-lock"
+            other_namespace = tmp_path / "other/gpu.lock"
+            _provision_lock_namespace(other_namespace)
+            mismatched = _schedule_rows(
+                _queue(
+                    queue_dir, other_namespace, "list", "--schedule", cwd=tmp_path
+                ).stdout
+            )
+            assert mismatched[job]["start"] == "unknown"
+            assert mismatched[job]["end"] == "unknown"
+            assert mismatched[job]["start_reason"] == "worker-lock-mismatch"
         finally:
             fcntl.flock(lock, fcntl.LOCK_UN)
 
@@ -1381,8 +1391,9 @@ def test_git_common_root_default_is_shared_by_linked_worktrees(tmp_path: Path) -
 def test_non_git_default_uses_queue_local_namespace(tmp_path: Path) -> None:
     queue_dir = tmp_path / "queue"
     system_lock = tmp_path / "unprovisioned-system/gpu.lock"
+    local_lock = queue_dir / "gpu.lock"
     marker = tmp_path / "started"
-    _add(
+    first = _add(
         queue_dir,
         None,
         f"touch {shlex.quote(str(marker))}",
@@ -1391,18 +1402,42 @@ def test_non_git_default_uses_queue_local_namespace(tmp_path: Path) -> None:
         resource="half",
         system_lock_file=system_lock,
     )
-
-    worker = _serve(
+    successor = _add(
         queue_dir,
         None,
+        "true",
         cwd=tmp_path,
+        name="successor",
+        resource="all",
         system_lock_file=system_lock,
     )
-    stdout, stderr = worker.communicate(timeout=5)
+
+    _provision_lock_namespace(local_lock)
+    state = queue_dir / "state" / f"{first[:-4]}.state"
+    with local_lock.open("a") as local:
+        fcntl.flock(local, fcntl.LOCK_EX)
+        worker = _serve(queue_dir, None, cwd=tmp_path, system_lock_file=system_lock)
+        try:
+            _wait_for(
+                lambda: state.exists() and "wait=main-shared-lock" in state.read_text()
+            )
+            assert not marker.exists()
+            _provision_lock_namespace(system_lock)
+            with system_lock.open("a") as system:
+                fcntl.flock(system, fcntl.LOCK_EX)
+                fcntl.flock(local, fcntl.LOCK_UN)
+                # Later wrappers must use the originally announced namespace
+                # even after the preferred system namespace is provisioned.
+                stdout, stderr = worker.communicate(timeout=5)
+        finally:
+            fcntl.flock(local, fcntl.LOCK_UN)
+            if worker.poll() is None:
+                worker.communicate(timeout=5)
 
     assert worker.returncode == 0, f"stdout={stdout}\nstderr={stderr}"
     assert marker.is_file()
-    assert all(member.is_file() for member in _lock_namespace(queue_dir / "gpu.lock"))
+    assert (queue_dir / "done" / first).is_file()
+    assert (queue_dir / "done" / successor).is_file()
 
 
 def test_legacy_failure_and_worker_term_release_capacity(tmp_path: Path) -> None:
@@ -2894,6 +2929,125 @@ def _completion(queue: Path, job: str) -> Path:
     return queue / "control/completions" / f"{job[:-4]}.json"
 
 
+def test_terminal_publication_survives_mixed_queue_bundle_versions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queue, lock = tmp_path / "queue", tmp_path / "gpu.lock"
+    bundle = tmp_path / "bin"
+    subprocess.run(
+        [
+            "bash",
+            str(ROOT / "scripts/github_actions/install_queue_bundle.sh"),
+            str(bundle),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.setattr(
+        sys.modules[__name__], "QUEUE_SCRIPT", bundle / "training_queue.sh"
+    )
+    reader = bundle / "src/utils/training_queue.py"
+    original = reader.read_bytes()
+    reader.with_name("reader_implementation.py").write_bytes(original)
+    replacement = reader.with_suffix(".next")
+    # Model the reader API deployed before estimates. The old public names
+    # resolve to the real implementation and the newly added names are absent.
+    replacement.write_text(
+        "from .reader_implementation import (CEILING, RETENTION_NS, TERMINAL, "
+        "InvalidQueueRecord, completion_path, parse_completion, read_completion, "
+        "registration_order, regular)\n"
+    )
+    started, release = tmp_path / "started", tmp_path / "release"
+    os.mkfifo(release)
+    command = (
+        f"touch {shlex.quote(str(started))}; read -r _ < {shlex.quote(str(release))}"
+    )
+    job = _add(
+        queue, lock, command, cwd=tmp_path, name="version-switch", estimate_seconds=63
+    )
+    _queue(queue, lock, "set-estimate", job, "70", cwd=tmp_path)
+    gate = os.open(release, os.O_RDWR | os.O_NONBLOCK)
+    worker = _serve(
+        queue, lock, cwd=tmp_path, extra_env={"TRAINING_QUEUE_TEST_NOW_NS": str(END_NS)}
+    )
+    try:
+        _wait_for(started.exists)
+        os.replace(replacement, reader)
+        os.write(gate, b"complete\n")
+        out, err = worker.communicate(timeout=5)
+        assert worker.returncode == 0, (out, err)
+        assert "timing runtime version mismatch" in err
+        assert (queue / "done" / job).is_file(), (out, err)
+        recorded = read_completion(queue, job)
+        assert recorded is not None, (out, err)
+        assert recorded["state"] == "done"
+        assert recorded["finished_at_ns"] == END_NS
+        assert recorded["time_source"] == "recorded"
+    finally:
+        replacement.write_bytes(original)
+        os.replace(replacement, reader)
+        try:
+            if worker.poll() is None:
+                os.write(gate, b"complete\n")
+                worker.communicate(timeout=5)
+        finally:
+            os.close(gate)
+    _queue(queue, lock, "status", cwd=tmp_path, now_ns=END_NS)
+    history = read_completion(queue, job)
+    assert history is not None and history["finished_at_ns"] == END_NS
+    assert history["timing"]["started_at_ns"] == END_NS
+    assert history["timing"]["initial_estimate_seconds"] == 63
+    assert history["timing"]["estimate_at_start_seconds"] == 70
+
+
+@pytest.mark.parametrize("already_expired", [False, True])
+def test_retention_transfers_timing_from_legacy_completion(
+    tmp_path: Path, already_expired: bool
+) -> None:
+    queue, lock = tmp_path / "queue", tmp_path / "gpu.lock"
+    added = END_NS - NS_PER_SECOND
+    job = _add(
+        queue,
+        lock,
+        "true",
+        cwd=tmp_path,
+        name="legacy-cancel",
+        estimate_seconds=60,
+        now_ns=added,
+    )
+    _queue(queue, lock, "set-estimate", job, "75", cwd=tmp_path, now_ns=added)
+    # An older cancel wrote a receipt without timing. An older sweep could
+    # additionally remove the job header while leaving the newer sidecar.
+    terminal = queue / "cancelled" / job
+    (queue / "jobs" / job).rename(terminal)
+    receipt = dict(
+        version=1,
+        job=job,
+        state="cancelled",
+        time_source="recorded",
+        finished_at_ns=END_NS,
+        retention_started_at_ns=END_NS,
+    )
+    expiry = END_NS + RETENTION_NS + 1
+    if already_expired:
+        terminal.unlink()
+        receipt["expired_at_ns"] = expiry
+    _completion(queue, job).write_text(json.dumps(receipt))
+    _queue(queue, lock, "list", "--include-expired", cwd=tmp_path, now_ns=expiry)
+    history = read_completion(queue, job)
+    assert history is not None
+    assert history["finished_at_ns"] == END_NS and history["expired_at_ns"] == expiry
+    assert history["timing"]["initial_estimate_seconds"] == (
+        None if already_expired else 60
+    )
+    assert history["timing"]["started_at_ns"] is None
+    assert history["timing"]["updates"] == [
+        dict(estimate_seconds=75, updated_at_ns=added)
+    ]
+    assert not terminal.exists()
+    assert not (queue / "state" / f"{job[:-4]}.timing").exists()
+
+
 def test_estimate_updates_survive_launch_terminal_publication_and_expiry(
     tmp_path: Path,
 ) -> None:
@@ -3793,3 +3947,34 @@ def test_new_names_cannot_be_added_to_legacy_or_unknown_workers(
     assert worker.returncode == 0, (stdout, stderr)
     assert len(list((queue_dir / "done").glob("*.job"))) == 1
     assert not (queue_dir / "control/worker.protocol").exists()
+
+
+def test_reverse_name_worker_without_timing_support_refuses_estimates(
+    tmp_path: Path,
+) -> None:
+    queue, lock = tmp_path / "queue", tmp_path / "gpu.lock"
+    _queue(queue, lock, "status", cwd=tmp_path)
+    pid = os.getpid()
+    (queue / "worker.pid").write_text(str(pid))
+    (queue / "control/worker.protocol").write_text(f"{pid} reverse-name-v1\n")
+    job = _add(queue, lock, "true", cwd=tmp_path, name="ordinary")
+    refused = [
+        _queue(
+            queue,
+            lock,
+            "add",
+            "true",
+            "--estimate-seconds",
+            "10",
+            cwd=tmp_path,
+            check=False,
+        ),
+        _queue(queue, lock, "set-estimate", job, "10", cwd=tmp_path, check=False),
+    ]
+    assert all(
+        result.returncode != 0
+        and "worker does not support timing records" in result.stderr
+        for result in refused
+    )
+    assert [path.name for path in (queue / "jobs").glob("*.job")] == [job]
+    assert not (queue / "state" / f"{job[:-4]}.timing").exists()

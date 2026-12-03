@@ -103,9 +103,12 @@ at launch. Future starts and releases are estimates for the current local FIFO.
 Pending jobs retain their place while waiting. The output gives `unknown` and a
 reason when a time depends on missing estimates or start times, a duration
 overrun, teardown, D: capacity, a stopped or delayed worker, or shared GPU locks
-unaccounted for by the local queue. Other queues and CUDA CI can change the
-schedule between observations. Observe the queue with its worker's GPU lock
-namespace. The schedule checks existing locks one at a time without waiting.
+unaccounted for by the local queue. The worker publishes its resolved GPU lock
+path in `control/worker.admission` and passes it to every wrapper it starts.
+The observer verifies the live worker's declaration and checks that its own
+namespace resolves to the same path. Missing or different paths give an
+`unknown` start. The schedule checks existing locks one at a time without
+waiting. Other queues and CUDA CI can change the schedule between observations.
 
 ## Resumable registration
 
@@ -145,13 +148,22 @@ by the recovered registration timestamp, including legacy numeric prefixes;
 they do not use the display order. Equal timestamps use the filename as a
 stable tie break.
 
-Upgrade the checkout only after an existing worker has exited; do not overwrite
-a running bash script. An old worker still orders names lexically. `add` fails
-explicitly if a live worker lacks the matching `control/worker.protocol`
-(`PID reverse-name-v1`), so new names cannot enter its FIFO. Let its active work
-finish, then start the new worker. Legacy pending jobs retain their identities
-and are admitted chronologically by the new worker. New workers publish this
-private marker before their PID and remove it on exit.
+Deploy the standalone runtime with the bundle installer, which replaces files
+atomically and publishes the shared reader before the helper and the bash
+entry point. Let an existing worker finish before starting the updated worker.
+A live worker needs `PID reverse-name-v1` in `control/worker.protocol` for
+`add`. For `add --estimate-seconds` and `set-estimate`, it also needs a
+`control/worker.admission` record that identifies the current process and
+advertises timing record version 1. A caller can add ordinary jobs while an
+older worker that supports `reverse-name-v1` drains.
+
+During a mixed helper and shared-reader upgrade, the helper can publish the
+verified terminal state and time using the original completion format. It
+defers collection until the timing reader is available. Collection then copies
+any timing data from the terminal job header and sidecar into the completion
+record before deleting them. This also covers completion records written by
+older callers. An initial estimate whose original job header has already
+expired stays unknown.
 
 On entry to `add`, `set-estimate`, `start`, `serve`, `status`, `list`, `cancel`, `stop` and `clear`,
 the queue automatically collects history **strictly more than 7 × 24 hours after

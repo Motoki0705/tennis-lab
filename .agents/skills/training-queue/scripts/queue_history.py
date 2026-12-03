@@ -21,7 +21,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 # Checkouts and installed bundles use the same shared source module. Resolve
 # only these explicit layouts, never an unrelated parent checkout or the CWD.
@@ -34,24 +34,37 @@ module_root = (
 if not (module_root / "src/utils/training_queue.py").is_file():
     raise ImportError(f"training queue shared module is missing under {module_root}")
 sys.path.insert(0, str(module_root))
+from src.utils import training_queue as queue_records  # noqa: E402
 from src.utils.training_queue import (  # noqa: E402
     CEILING,
-    NS_PER_SECOND,
     RETENTION_NS,
     TERMINAL,
     InvalidQueueRecord,
-    JobTiming,
-    ScheduleJob,
     completion_path,
-    forecast_schedule,
     parse_completion,
-    published_job_stem,
     read_completion,
-    registered_at_ns,
     registration_order,
     regular,
-    validate_timing,
 )
+
+if TYPE_CHECKING:
+    from src.utils.training_queue import JobTiming, ScheduleJob
+
+NS_PER_SECOND = 10**9
+TIMING_VERSION = 1
+
+
+def timing_supported() -> bool:
+    # The legacy operations above can run while git-sync or the installer has
+    # placed this helper but the shared module still exposes the old API.
+    return getattr(queue_records, "TIMING_RECORD_VERSION", None) == TIMING_VERSION
+
+
+def require_timing_runtime() -> None:
+    if not timing_supported():
+        raise ValueError(
+            "queue timing runtime version mismatch; deploy the complete runtime"
+        )
 
 
 def now_ns() -> int:
@@ -204,7 +217,7 @@ def initial_estimate(headers: dict[str, str], job: str) -> int | None:
 
 
 def timing_path(queue: Path, job: str) -> Path:
-    return queue / "state" / f"{published_job_stem(job)}.timing"
+    return queue / "state" / completion_path(queue, job).with_suffix(".timing").name
 
 
 def read_timing(queue: Path, job: str) -> JobTiming:
@@ -215,7 +228,7 @@ def read_timing(queue: Path, job: str) -> JobTiming:
         record = json.loads(path.read_bytes())
     except (ValueError, UnicodeError) as exc:
         raise InvalidQueueRecord(f"invalid queue timing record: {job}") from exc
-    return validate_timing(record, job)
+    return queue_records.validate_timing(record, job)
 
 
 def latest_estimate(initial: int | None, timing: JobTiming) -> int | None:
@@ -224,7 +237,7 @@ def latest_estimate(initial: int | None, timing: JobTiming) -> int | None:
 
 
 def state_values(queue: Path, job: str, kind: str = "state") -> dict[str, str]:
-    path = queue / "state" / f"{published_job_stem(job)}.{kind}"
+    path = queue / "state" / completion_path(queue, job).with_suffix(f".{kind}").name
     try:
         return values(path) if regular(path) else {}
     except FileNotFoundError:
@@ -233,6 +246,7 @@ def state_values(queue: Path, job: str, kind: str = "state") -> dict[str, str]:
 
 def set_estimate(queue: Path, job: str, seconds: int) -> None:
     with history_lock(queue):
+        require_estimates(queue)
         if (
             read_completion(queue, job) is not None
             or not any(
@@ -248,6 +262,12 @@ def set_estimate(queue: Path, job: str, seconds: int) -> None:
 
 def record_start(queue: Path, job: str) -> None:
     with history_lock(queue):
+        if not timing_supported():
+            print(
+                f"[history] timing runtime version mismatch at launch: {job}",
+                file=sys.stderr,
+            )
+            return
         jobfile = queue / "running" / job
         timing = read_timing(queue, job)
         if timing["started_at_ns"] is not None:
@@ -262,13 +282,21 @@ def record_start(queue: Path, job: str) -> None:
         write_record(timing_path(queue, job), timing)
 
 
-def write_terminal(
-    queue: Path, job: str, state: str, timestamp: int, *, observed: bool = False
-) -> None:
-    headers = read_headers(queue / state / job, {"estimate_seconds"})
+def terminal_timing(
+    queue: Path, job: str, jobfile: Path | None
+) -> dict[str, Any] | None:
+    headers = {} if jobfile is None else read_headers(jobfile, {"estimate_seconds"})
     initial = initial_estimate(headers, job)
     timing = read_timing(queue, job)
-    record = dict(
+    if initial is not None or timing["started_at_ns"] is not None or timing["updates"]:
+        return dict(timing, initial_estimate_seconds=initial)
+    return None
+
+
+def terminal_record(
+    job: str, state: str, timestamp: int, *, observed: bool = False
+) -> dict[str, Any]:
+    return dict(
         version=1,
         job=job,
         state=state,
@@ -276,8 +304,23 @@ def write_terminal(
         retention_started_at_ns=timestamp,
         time_source="legacy-observed" if observed else "recorded",
     )
-    if initial is not None or timing["started_at_ns"] is not None or timing["updates"]:
-        record["timing"] = dict(timing, initial_estimate_seconds=initial)
+
+
+def write_terminal(queue: Path, job: str, state: str, timestamp: int) -> None:
+    record = terminal_record(job, state, timestamp)
+    if timing_supported():
+        try:
+            timing = terminal_timing(queue, job, queue / state / job)
+        except InvalidQueueRecord as exc:
+            print(f"[history] retaining unreadable timing data: {exc}", file=sys.stderr)
+        else:
+            if timing is not None:
+                record["timing"] = timing
+    else:
+        print(
+            f"[history] timing runtime version mismatch; recording terminal state for {job} and retaining timing files",
+            file=sys.stderr,
+        )
     write_record(completion_path(queue, job), record)
 
 
@@ -331,6 +374,95 @@ def process_stat(pid: str) -> list[str]:
         return []
 
 
+WORKER_PHASES = ("starting", "ready", "after-pid")
+
+
+def worker_identity(queue: Path) -> tuple[str, list[str]]:
+    path = queue / "worker.pid"
+    try:
+        pid = path.read_text().strip() if regular(path) else ""
+    except FileNotFoundError:
+        pid = ""
+    process = process_stat(pid) if valid_pid(pid) else []
+    if not process or process[0] in ("Z", "X"):
+        return "", []
+    return pid, process
+
+
+@dataclass(frozen=True)
+class WorkerAdmission:
+    phase: str
+    gpu_lock_file: str
+
+
+def read_worker_admission(
+    queue: Path, pid: str, process: list[str]
+) -> WorkerAdmission | None:
+    path = queue / "control/worker.admission"
+    if not regular(path):
+        return None
+    try:
+        record = json.loads(path.read_bytes())
+    except (FileNotFoundError, ValueError, UnicodeError):
+        return None
+    if (
+        isinstance(record, dict)
+        and record.get("pid") == pid
+        and record.get("start_time") == process[19]
+        and type(record.get("timing_version")) is int
+        and record["timing_version"] == TIMING_VERSION
+        and record.get("phase") in WORKER_PHASES
+        and isinstance(record.get("gpu_lock_file"), str)
+        and (not record["gpu_lock_file"] or Path(record["gpu_lock_file"]).is_absolute())
+    ):
+        return WorkerAdmission(record["phase"], record["gpu_lock_file"])
+    return None
+
+
+def publish_worker_admission(queue: Path, pid: str, phase: str, lock_file: str) -> None:
+    if phase == "starting":
+        require_timing_runtime()
+    process = process_stat(pid) if valid_pid(pid) else []
+    if (
+        not process
+        or phase not in WORKER_PHASES
+        or (lock_file and not Path(lock_file).is_absolute())
+    ):
+        raise ValueError("invalid worker admission declaration")
+    path = queue / "control/worker.admission"
+    regular(path)
+    write_record(
+        path,
+        dict(
+            pid=pid,
+            start_time=process[19],
+            timing_version=TIMING_VERSION,
+            phase=phase,
+            gpu_lock_file=lock_file,
+        ),
+    )
+
+
+def require_estimates(queue: Path) -> None:
+    require_timing_runtime()
+    pid, process = worker_identity(queue)
+    if process:
+        if read_worker_admission(queue, pid, process) is None:
+            raise ValueError(
+                "running queue worker does not support timing records; let it finish and start the updated worker"
+            )
+        return
+    # The worker holds its singleton lock before publishing its identity and
+    # after removing it. Avoid treating that transition as a stopped worker.
+    try:
+        if not lock_available(queue / "worker.lock", fcntl.LOCK_SH):
+            raise ValueError(
+                "queue worker identity is unavailable; retry after its transition"
+            )
+    except FileNotFoundError:
+        pass
+
+
 def owner_running(job: str, owner: dict[str, str]) -> bool:
     if not owner:
         return False
@@ -367,6 +499,7 @@ class HistoryEntry:
     protected: bool = False
     problem: str | None = None
     orphaned: bool = False
+    timing: dict[str, Any] | None = None
 
 
 @dataclass
@@ -420,6 +553,11 @@ def history_entries(
     jobs = set(snapshot.terminal)
     jobs.update(name[:-5] + ".job" for name in files["control/completions"])
     jobs.update(name[:-4] + ".job" for name in files["logs"])
+    jobs.update(
+        name.removesuffix(".timing") + ".job"
+        for name in files["state"]
+        if name.endswith(".timing")
+    )
     for job in sorted(jobs):
         entry = HistoryEntry(job, snapshot.terminal.get(job, []))
         try:
@@ -474,7 +612,21 @@ def history_entries(
                 ):
                     raise InvalidQueueRecord("terminal history missing before expiry")
             elif terminal_directory is None and not entry.protected:
+                if f"{job[:-4]}.timing" in files["state"]:
+                    raise InvalidQueueRecord("timing record without terminal evidence")
                 entry.orphaned = True
+            if (
+                timing_supported()
+                and expected is not None
+                and not entry.protected
+                and (entry.record is None or "timing" not in entry.record)
+            ):
+                jobfile = (
+                    None
+                    if terminal_directory is None
+                    else files[terminal_directory][job]
+                )
+                entry.timing = terminal_timing(queue, job, jobfile)
         except InvalidQueueRecord as exc:
             entry.problem = str(exc)
         yield entry
@@ -484,6 +636,12 @@ def maintain(queue: Path) -> None:
     migrated = orphaned = inconsistent = 0
     timestamp = now_ns()
     with history_lock(queue):
+        if not timing_supported():
+            print(
+                "[history] timing runtime version mismatch; postponing history collection",
+                file=sys.stderr,
+            )
+            return
         for entry in history_entries(queue, include_expired=False):
             if entry.problem:
                 inconsistent += 1
@@ -497,22 +655,27 @@ def maintain(queue: Path) -> None:
             if record is None:
                 # No reliable end timestamp exists for old data. Start a full
                 # grace period on first observation, never use registration/mtime.
-                try:
-                    write_terminal(
-                        queue, job, entry.directories[0], timestamp, observed=True
-                    )
-                except InvalidQueueRecord:
-                    inconsistent += 1
-                    continue
+                record = terminal_record(
+                    job, entry.directories[0], timestamp, observed=True
+                )
                 migrated += 1
-                continue
+                changed = True
+            else:
+                changed = False
+            if entry.timing is not None:
+                record["timing"] = entry.timing
+                changed = True
             if timestamp - record["retention_started_at_ns"] <= RETENTION_NS:
+                if changed:
+                    write_record(completion_path(queue, job), record)
                 continue
             paths = collection_paths(queue, job, record["state"])
             for path in paths:
                 regular(path)  # Validate the complete deletion set before acting.
             if "expired_at_ns" not in record:
                 record["expired_at_ns"] = timestamp
+                changed = True
+            if changed:
                 write_record(completion_path(queue, job), record)
             # Publish the small tombstone first. Retrying after interruption is
             # safe both for collection and for idempotent registration.
@@ -583,13 +746,15 @@ def schedule_row(
         )
     except FileNotFoundError:
         return ScheduleRow(
-            ScheduleJob(job, "-", "-", None, None, "admission-transition"),
+            queue_records.ScheduleJob(
+                job, "-", "-", None, None, "admission-transition"
+            ),
             fallback_state,
             fallback_wait,
         )
     except InvalidQueueRecord:
         return ScheduleRow(
-            ScheduleJob(job, "-", "-", None, None, "invalid-job-record"),
+            queue_records.ScheduleJob(job, "-", "-", None, None, "invalid-job-record"),
             fallback_state,
             fallback_wait,
         )
@@ -611,7 +776,9 @@ def schedule_row(
     elif lifecycle not in (("queued", "waiting") if pending else ("running",)):
         block = "admission-transition"
     return ScheduleRow(
-        ScheduleJob(job, resource, slot, estimate, timing["started_at_ns"], block),
+        queue_records.ScheduleJob(
+            job, resource, slot, estimate, timing["started_at_ns"], block
+        ),
         lifecycle,
         wait,
         headers.get("issue") or "-",
@@ -620,16 +787,13 @@ def schedule_row(
     )
 
 
-def gpu_lock_available(path: str, mode: int) -> bool:
+def lock_available(path: Path, mode: int) -> bool:
     # An inherited flock can outlive its acquiring process and disappear from
     # /proc/locks. Probe one existing file at a time and release immediately.
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except FileNotFoundError:
-        return True
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise ValueError(f"GPU lock path is unsafe: {path}")
+            raise ValueError(f"queue lock path is unsafe: {path}")
         fcntl.flock(fd, mode | fcntl.LOCK_NB)
         return True
     except BlockingIOError:
@@ -668,7 +832,7 @@ def gpu_wait_reason(
         probes[".gate"] = fcntl.LOCK_SH
     try:
         if any(
-            not gpu_lock_available(lock_file + suffix, mode)
+            not lock_available(Path(lock_file + suffix), mode)
             for suffix, mode in probes.items()
         ):
             return "shared-gpu-lock"
@@ -677,24 +841,24 @@ def gpu_wait_reason(
     return None
 
 
-def worker_wait_reason(queue: Path, pid: str) -> str | None:
-    process = process_stat(pid) if valid_pid(pid) else []
-    if not process or process[0] in ("Z", "X"):
+def worker_wait_reason(queue: Path, observer_lock: str) -> str | None:
+    pid, process = worker_identity(queue)
+    if not process:
         return "worker-stopped"
     if process[0] in ("T", "t"):
         return "worker-paused"
     if (queue / "stop").exists():
         return "worker-stopping"
-    path = queue / "control/worker.admission"
-    try:
-        state = path.read_text().split() if regular(path) else []
-    except FileNotFoundError:
-        state = []
-    if state == [pid, "ready"]:
-        return None
-    if state == [pid, "after-pid"]:
+    worker = read_worker_admission(queue, pid, process)
+    if worker is None or worker.phase == "starting":
+        return "worker-admission-unknown"
+    if worker.phase == "after-pid":
         return "worker-after-pid"
-    return "worker-admission-unknown"
+    if not worker.gpu_lock_file or not observer_lock:
+        return "worker-lock-unverified"
+    if Path(worker.gpu_lock_file) != Path(observer_lock):
+        return "worker-lock-mismatch"
+    return None
 
 
 def time_label(at_ns: int | None) -> str:
@@ -711,7 +875,8 @@ def time_label(at_ns: int | None) -> str:
         return f"epoch-seconds:{seconds}"
 
 
-def schedule(queue: Path, lock_file: str, pid: str) -> None:
+def schedule(queue: Path, lock_file: str) -> None:
+    require_timing_runtime()
     with history_lock(queue):
         timestamp = now_ns()
         queued = ordered_jobs(queue / "jobs")
@@ -725,7 +890,7 @@ def schedule(queue: Path, lock_file: str, pid: str) -> None:
         ]
         block = None
         if pending:
-            block = worker_wait_reason(queue, pid)
+            block = worker_wait_reason(queue, lock_file)
             if block is None and running_ids.intersection(queued):
                 block = "admission-transition"
             if block is None:
@@ -735,7 +900,7 @@ def schedule(queue: Path, lock_file: str, pid: str) -> None:
                     if head.wait == "d-capacity"
                     else gpu_wait_reason(lock_file, running, head)
                 )
-        forecast = forecast_schedule(
+        forecast = queue_records.forecast_schedule(
             timestamp, [row.job for row in running], [row.job for row in pending], block
         )
     print(f"schedule: as_of={time_label(timestamp)} scope=local-fifo times=estimates")
@@ -743,7 +908,7 @@ def schedule(queue: Path, lock_file: str, pid: str) -> None:
     for order, row in rows:
         job = row.job
         start, end = forecast[job.job]
-        registered = registered_at_ns(job.job)
+        registered = queue_records.registered_at_ns(job.job)
         admission = timestamp if order != "-" else start.at_ns
         if registered is None or admission is None or registered > admission:
             elapsed, elapsed_reason = "unknown", "missing-registration-or-start-time"
@@ -779,6 +944,8 @@ def main() -> int:
             "record-start",
             "schedule",
             "clear",
+            "require-estimates",
+            "worker-admission",
         ),
     )
     parser.add_argument("path")
@@ -807,7 +974,13 @@ def main() -> int:
         elif args.action == "record-start":
             record_start(queue, args.arguments[0])
         elif args.action == "schedule":
-            schedule(queue, args.arguments[0], args.arguments[1])
+            schedule(queue, args.arguments[0])
+        elif args.action == "require-estimates":
+            require_estimates(queue)
+        elif args.action == "worker-admission":
+            publish_worker_admission(
+                queue, args.arguments[0], args.arguments[1], args.arguments[2]
+            )
         elif args.action == "clear":
             clear(queue)
         elif args.action == "expired":
