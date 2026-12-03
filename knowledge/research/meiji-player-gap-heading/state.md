@@ -4,7 +4,9 @@
 - 取り込み中の成果: なし。
 - 記録branch: `codex/research-meiji-player-gap-heading`。draft PR #3309。
   - 記録branchは worktree `parent-3277-issue-3308-primary` に置き、#3308 の `primary` に予約した（予約の起点 `ad25b7ea`）。補助ワーカーは予約の起点を含むcommitからしか始められないため、実験は、記録branchに最新の main をmergeしたcommitから始める。
-- 現在のbest: E008（E005＋E007、validation、E011 で独立に再現済み、test は未実施）。向き側の候補として E014（G90F45、E008 の上に局所的な配置し直し）を E015 で再現中。mesh可用率 99.912%（+0.247 pp）、消失区間 13（−33）、向きと副指標は差0。実行commit `849cdea7e6d973dab28ce6278d59cf8aaeead43b`。
+- 現在のbest: E014（G90F45、E008 の上に局所的な配置し直し、validation、E015 で独立に再現済み、test は未実施）。実行commit `dded860a3caec44aceab5609a3c1347e408f3de3`。
+  - 合意した指標の値は E008（E005＋E007、E011 で再現、実行commit `849cdea7e6d973dab28ce6278d59cf8aaeead43b`）と同じ: mesh可用率 99.912%（+0.247 pp）、消失区間 13（−33）、向きと副指標は差0（固定点の再投影 P95 だけ −0.008 px）。
+  - E008 への上積みは主指標の外にある: 弱い参照の135°以上 24→13、置き換えた5区間の前後の反転を映像で確認。
 - v6 validation の baseline（評価commit `9bdf7f649946b5942475cb6eb52db7cb39ac7c28`、#3317）は次のとおり。
   - mesh可用率 99.665%（36,258 / 36,380 player-frame）、消失46区間、幾何参照と135°以上 22 frame、heading P95（clip平均）17.004°。
   - 副指標: heading中央値 4.632°、固定点の再投影P95 11.769 px、ターンのピーク差P95 7.928 frame、振幅比P10 0.584。
@@ -58,18 +60,21 @@
   - 強い参照の135°以上は22のまま。R02 はゲートで戻り、R22 は旋回の規則で除外された。E008 への上積みは、合意した主指標の外（弱い参照と映像）でしか示せていない。
   - 旋回の規則（GVHMR 自体が前後8 frame で90°以上回る区間を除外）は validation の映像に合わせて作った。
   - 親の採用条件を満たしたので、G90F45 を最終候補の予定にした（事前登録の同点規則）。
-- 実行中（1件）:
-  - E015（worker `e015`、開始commit `dded860a`＝E014 の実装commit）: E014 の G90F45 の独立した再現。reference・基準・候補・無効対照の作り直し、E008 との全行比較、映像の独立判定、コードの確認。
+- 完了: E015（E014 の G90F45 の独立した再現、[記録](experiments/E015.md)）。
+  - 全指標・判定・clip 別の値が E014 と一致した。候補 NPZ は E014 と、無効対照は E008 と、基準と reference は E002 と、各11本で SHA-256 が一致した。
+  - E008 から変わった65行の集合も一致し、残りはバイト一致した。映像の独立判定でも、置き換えた5区間の悪化は0だった。
+  - コードの確認で、評価の段階の記録（`StageRecorder`）が置き換え前の回転を使う不一致が見つかった。採点と本番の出力には影響しないので、取り込みで直す。
 - 次の一手:
   - E011 の再現を人間に知らせた（2026-12-03、#3277 の通知コメント 7368956315、掲示板の info 000661b42cc202c65129d2997a6a6a69）。
   - test に事前登録できる候補は1つだけ（評価の入口 `preregistration.py` は `## 最終testの事前登録` の JSON ブロックを1つしか受け付けない。合意どおり test は1回）。E008 と E014 を並べて登録する当初の予定は取りやめた。
-  - **親の判断: E015 で E014 が再現したら、E014（G90F45）を登録する。** 再現しなければ E008 を登録する。理由:
+  - **親の判断: E015 で E014 が再現したので、E014（G90F45）を登録した**（下の「最終testの事前登録」）。理由:
     - E014 は、置き換えた65行のほかは E008 とバイト一致する。validation では合意した全指標が E008 と同値で、E008 の消失側の改善をそのまま含む。
     - 加えて、研究対象の半分である向きの飛びのうち、mesh の前後の反転を映像で確かめて直している（5区間、悪化0）。
     - test で E014 だけが落ちる経路は、置き換えた行が強い参照の135°以上を新たに作る場合（許容損失0）に限られる。validation では、置き換えた行で強い参照の誤差が10°以上動いた行は0。補正 yaw 90°以上の強い参照の行は、15行すべてで GVHMR の方が参照に近かった。
     - 危険: E014 が test で不適格になると、E008 の消失側の改善も test では確かめられない。旋回の規則は validation の映像に合わせて作った。どちらも報告で伝える。
   - test の採否は、登録した1候補を基準に対して採否規則（`meiji_player_gap_heading_v1`）で判定する。
-  - E015 の終了で予算（実験15件）に達する。test のあとは、最終報告（report.md）、取り込みの子と PR、人間への連絡に進む。
+  - E015 の終了で予算（実験15件）に達した。test のあとは、最終報告（report.md）、取り込みの子と PR、人間への連絡に進む。
+  - 取り込むときに直すこと: 評価の段階の記録（`StageRecorder`）を、局所的な配置し直しの後の回転と一致させる（E015 の指摘）。
   - 外部知識は入れない（E013 の時点の判断）。
   - 報告で伝えること:
     - E014 の E008 への上積みは、合意した主指標の外（弱い参照と映像）でしか示せていない。
@@ -77,10 +82,55 @@
     - H008（弱い参照の frame の向きの誤り）の改善は、E014 の弱い参照の集計で示した。
 - 評価の入口の制約: 再実行するのは身体配置とSceneResultの組立だけで、T2追跡・代表視点・GVHMR は公開物で固定される。カメラ間のID対応を変える実験はこのままでは評価できず、必要になったら固定条件の変更として人間と再合意する。
 - 開始時の外部知識調査: 完了（2026-12-03、Opus 読み取り専用、論文8本）。候補は `hypotheses.md` に出典付きで入れた。
-- 予算: 実験15件・3週間（2026-12-23 まで）・並列3、GPU 0。消費は実験15件（E001〜E014 完了、E015 実行中）。E015 で予算に達する。評価の準備は予算に数えない（固定条件の準備のため）。
+- 予算: 実験15件・3週間（2026-12-23 まで）・並列3、GPU 0。消費は実験15件（E001〜E015 完了）。予算に達した。評価の準備は予算に数えない（固定条件の準備のため）。
 - 昇格時の注意（掲示板 000661b1bfb75545a4d47e8fabc2397b、Maxwell、2026-12-03）: knowledge ノードを追加する記録PRは、merge直前に最新の main を取り込み、`kg_validate.py --check-summary --base-ref origin/main` で番号の重複が無いことを確かめる。重複したら未mergeの側を次の番号へ振り直す。
-- 停止判定: E015 で予算に達するため、E015 の後は新しい実験を投入しない。最終testと最終報告へ進む。
+- 停止判定: 予算（実験15件）に達したので、新しい実験は投入しない（2026-12-03）。最終testと最終報告へ進む。
 
 ## 最終testの事前登録
 
-- 未登録。探索の最後に、候補の実験ID・実行commit・採否規則・評価コマンドを書いてcommitする。
+- 登録日: 2026-12-03。登録者: 親（Damian）。test はまだ開いていない。
+- 候補: E014 の G90F45（[E014](experiments/E014.md)、[E015](experiments/E015.md) で独立に再現）。1候補だけを登録する（理由は上の「次の一手」）。
+  - checkpoint: なし。学習したモデルは変えない。T2追跡・代表視点・GVHMR は公開 v6 で固定。
+  - config: 下の JSON の `placement_overrides`（E008 の4項目＋局所的な配置し直しの4項目）。
+- 合意の版: #3277 本文の固定条件（合意 2026-12-03）。採否規則 `meiji_player_gap_heading_v1`。基準は公開 v6 の設定（override なし）の再生。
+- 実行条件:
+  - 評価commit `9bdf7f649946b5942475cb6eb52db7cb39ac7c28` の clean な checkout（`parent-3277-final-test-evaluation`）で、reference・基準の再生・採点をする。
+  - 候補commit `dded860a3caec44aceab5609a3c1347e408f3de3` の clean な checkout（`parent-3277-final-test-candidate`）で、候補を再生する。
+  - 各呼び出しに `--preregistration-commit <この state.md を含む commit>` と `--preregistration-path knowledge/research/meiji-player-gap-heading/state.md` を付ける。採点は下の `evaluation_command` にこの2つを足したものだけを実行する。
+  - CPU のみ（`CUDA_VISIBLE_DEVICES=`、スレッド2）。データは multiview-v6、D0 評価manifest の test 11 clip。
+- 回数: 1回。採点の結果を見る前に処理が失敗した場合は、原因と再実行を記録する。採点の結果を見た後は、登録も候補も変えずに、その判定を最終とする。
+
+```json
+{
+  "experiment_id": "E014-G90F45",
+  "commit": "dded860a3caec44aceab5609a3c1347e408f3de3",
+  "placement_overrides": {
+    "exclude_single_outlier_view": true,
+    "outlier_view_heading_window_frames": 8,
+    "outlier_view_heading_max_deg": 45,
+    "gvhmr_boundary_hold": "fixed_endpoint",
+    "gvhmr_flip_refit_seed_deg": 90,
+    "gvhmr_flip_refit_grow_deg": 90,
+    "gvhmr_flip_refit_max_deg": 45,
+    "gvhmr_flip_refit_sigma_deg": 10
+  },
+  "decision_rule": "meiji_player_gap_heading_v1",
+  "evaluation_command": [
+    "-m",
+    "src.tennis_scene.evaluation.body_placement",
+    "score",
+    "--split",
+    "test",
+    "--benchmark",
+    "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/data/tennis_multiview/processed/meiji_4cam/benchmarks/multiview-v6",
+    "--reference",
+    "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-final-test-evaluation/final-test/reference",
+    "--baseline",
+    "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-final-test-evaluation/final-test/baseline",
+    "--candidate",
+    "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-final-test-evaluation/final-test/candidate",
+    "--output",
+    "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-final-test-evaluation/final-test/report.json"
+  ]
+}
+```
