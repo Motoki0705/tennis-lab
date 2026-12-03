@@ -6,7 +6,7 @@
       "upstream_commit": "dd02634adf2f6d6a847c1861729f6f221876ec34",
       "fork_url": "https://github.com/Motoki0705/let-it-snow",
       "branch": "tennis-lab-i2710",
-      "commit": "b9482f2d5421ea025a13cb14b1e432b681381ffc",
+      "commit": "121dd332e68f4f4a9e4506edcc2a42bcf09df194",
       "license": "MIT at root, Inria noncommercial research and evaluation terms for 3DGS extensions, original Taichi Elements MIT",
       "changed_paths": [
         "configs/rain.json",
@@ -37,6 +37,7 @@
         "weather_io.py",
         "weather_optimize.py",
         "weather_render.py",
+        "weather_repeatability.py",
         "weather_simulate.py",
         "weather_state.py",
         "weather_vae.py"

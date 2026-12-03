@@ -46,20 +46,26 @@ case "$stage" in
              --device-memory-GB "${W2_MPM_DEVICE_MEMORY_GB:-4.0}")
     if [[ ${W2_MPM_RESUME:-0} == 1 ]]; then command+=(--resume); fi
     ;;
-  sds-small-rain|sds-small-fog|sds-stripe-parity-rain|sds-stripe-parity-fog|sds-layout-parity-rain|sds-layout-parity-fog)
+  sds-small-rain|sds-small-fog|sds-stripe-parity-rain|sds-stripe-parity-fog|sds-layout-parity-rain|sds-layout-parity-fog|sds-repeatability-rain|sds-repeatability-fog)
     rss_limit=18
     memory_max=18
     effect=${stage##*-}
+    updates=3
+    if [[ "$stage" == sds-repeatability-* ]]; then updates=1; fi
     command=("$letitsnow/venv/bin/python" "$run_dir/torch_entry.py" "$letitsnow/source/optimize.py"
              --fixed-weather --config "$fixture/$effect.json" --bg_path ""
              --tracks "$results/mpm-$effect" --views "$fixture/views-352x240.json"
              --checkpoint "$results/$stage.pth" --embedding-cache "$results/$effect-t5.pth"
-             --small-fixture --clip-start 10 --stop-after 3 --checkpoint-interval 1
+             --small-fixture --clip-start 10 --stop-after "$updates" --checkpoint-interval 1
              --offload model --cfg-execution batch --vae-checkpoint --vae-slicing)
     if [[ "$stage" == sds-stripe-parity-* ]]; then
       command+=(--compare-vae-stripes --vae-stripe-rows "$stripe_rows" --host-activations)
     elif [[ "$stage" == sds-layout-parity-* ]]; then
       command+=(--compare-vae-memory --vae-cudnn-layout --host-activations)
+    elif [[ "$stage" == sds-repeatability-* ]]; then
+      output="$results/$stage.${TENNIS_RUN_ID:-preflight}"
+      command=(bash "$run_dir/repeat_sds.sh" "$output" "${command[@]}" --host-activations)
+      if [[ ${W2_PREFLIGHT:-0} == 1 ]]; then exec "${command[@]}"; fi
     fi
     ;;
   sds-full-rain|sds-full-fog)
