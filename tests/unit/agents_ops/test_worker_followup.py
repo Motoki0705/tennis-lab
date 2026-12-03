@@ -33,8 +33,11 @@ def test_capacity_refusal_returns_only_the_reserved_resume(
     followup.reserve(row, task, refused, record["id"], "implementing")
     assert followup.public_view(record)["auto_resumes"] == 1
 
-    followup.defer_capacity(record, refused, current, automatic=True)
+    followup.reject_reserved_launch(
+        record, refused, current, automatic=True, reason="capacity_blocked"
+    )
     assert record["run_dir"] == str(current)
+    assert record["run_dirs"] == [str(current)]
     assert record["wait"] == new_wait
     assert record["resumptions"] == legacy["resumptions"] == [consumed]
     view = followup.public_view(record)

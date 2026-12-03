@@ -107,11 +107,11 @@ registry lock と読み書きは同じディレクトリに固定し、名前が
 
 担当sessionの `status` は `worker_results.count` と `worker_results.pending` を返す。各結果には `id`、`child`、`worker`、`result`、`reason`、`finished_at`（Unix時刻）、`age_seconds`、`delivery` がある。
 
-`inspect-worker` と終端まで待った `wait-worker` は、取得したrunの `worker_result_id` を返してから対応済みを保存する。`run-worker --resume`・`--replace-session` は再開・置換したターンの完了時、`stop-worker` は終了確認時、`review-request` はレビュー対象登録時に、操作の根拠にしたrunの通知を対応済みにする。`ack-worker-result --id` でも個別に対応済みにできる。確認手順は [ワーカーの受入](../../skills/parent-session/references/workers.md#待つ追加する受け入れる) を参照する。
+`inspect-worker`、終端まで待った `wait-worker`、終了と回収を確認した `stop-worker` は、取得したrunの `worker_result_id` を返してから対応済みを保存する。停止で `needs_parent` に達したrunの通知も保存・配送する。`run-worker --resume`・`--replace-session` は再開・置換したターンの完了時、`review-request` はレビュー対象登録時に、操作の根拠にしたrunの通知を対応済みにする。`ack-worker-result --id` でも個別に対応済みにできる。確認手順は [ワーカーの受入](../../skills/parent-session/references/workers.md#待つ追加する受け入れる) を参照する。
 
 ## 自動再開の上限
 
-初回起動、`--resume`、`--replace-session` から始まる各系列で、自動再開は10回まで。`followup.auto_resumes` はその系列の自動再開回数を返す。消費済みの CI・queue・local イベントは委任の間保存し、手動起動で上限が回復しても再消費しない。旧形式の記録では、次の手動起動までは保存済みの累積回数を判定と表示に使う。
+初回起動、`--resume`、`--replace-session` から始まる各系列で、自動再開は10回まで。`followup.auto_resumes` はその系列の自動再開回数を返す。消費済みの CI・queue・local イベントは委任の間保存し、手動起動で上限が回復しても再消費しない。起動前の拒否や取消が確定した自動再開では、その予約で追加したイベントを差し戻す。旧形式の記録では、次の手動起動までは保存済みの累積回数を判定と表示に使う。
 
 ## 引継ぎ時の運用通知
 

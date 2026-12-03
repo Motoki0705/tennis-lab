@@ -130,8 +130,8 @@ def reserve(
         task["manual_followup"] = record
     assert record is not None
     if automatic is not None:
-        # Consume the observed event only when this transaction claims a slot
-        # and saves the new turn. A full parent can leave it pending.
+        # Reserve the event together with the slot and turn. A confirmed
+        # pre-start rejection releases it with the rest of the reservation.
         record["resumptions"].append(event_key(record["wait"]))
     if "run_dirs" in record:
         record["run_dirs"].append(str(directory))
@@ -175,28 +175,38 @@ def terminal_notice(
     return None
 
 
-def defer_capacity(
+def reject_reserved_launch(
     record: dict[str, Any],
     directory: Path,
     previous: Path | None,
     *,
     automatic: bool,
+    reason: str,
 ) -> None:
     if record["run_dir"] != str(directory):
-        raise ValueError("worker follow-up changed before recording capacity refusal")
+        raise ValueError("worker follow-up changed before rejecting its launch")
     if automatic:
         if record["resumptions"][-1:] != [event_key(record["wait"])]:
-            raise ValueError("automatic resume event does not match the deferred turn")
+            raise ValueError("automatic resume event does not match the rejected turn")
         record["resumptions"].pop()
-    if record["reason"] != "worker_stopped":
-        record.update(state="needs_parent", reason="capacity_blocked")
+    if "run_dirs" in record:
+        record["run_dirs"].remove(str(directory))
     record["run_dir"] = str(previous) if previous is not None else None
+    if record["reason"] != "worker_stopped":
+        state = "needs_parent" if automatic or reason == "capacity_blocked" else "error"
+        record.update(state=state, reason=reason)
 
 
-def stop(task: dict[str, Any]) -> None:
+def stop(task: dict[str, Any], directory: Path) -> dict[str, Any] | None:
     record = current(task)
-    if record and record["state"] in ACTIVE:
+    if (
+        record is not None
+        and record["run_dir"] == str(directory)
+        and record["state"] in ACTIVE
+    ):
         record.update(state="needs_parent", reason="worker_stopped")
+        return record
+    return None
 
 
 def automatic_resume_count(record: dict[str, Any]) -> int:
