@@ -1,0 +1,78 @@
+{
+  "auto-observed": {
+    "auto_event_source": "rule",
+    "event_sources": [
+      "rule"
+    ],
+    "identity_hashes": [
+      "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10"
+    ],
+    "identity_sources": [
+      "auto_link"
+    ],
+    "intervals": 276,
+    "manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+    "match_settings_sha256": "278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79",
+    "projects_sha256": null,
+    "recorded_auto_oracle": "false",
+    "streams": 69,
+    "unresolved_intervals": 0
+  },
+  "auto-oracle": {
+    "auto_event_source": "rule",
+    "event_sources": [
+      "rule"
+    ],
+    "identity_hashes": [
+      "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10"
+    ],
+    "identity_sources": [
+      "auto_link"
+    ],
+    "intervals": 276,
+    "manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+    "match_settings_sha256": "278a0d9b7af3de4c5ea09272decfa12239a34cd4d4419390e2e3e951a1e56f79",
+    "projects_sha256": null,
+    "recorded_auto_oracle": "true",
+    "streams": 69,
+    "unresolved_intervals": 0
+  },
+  "gt": {
+    "auto_event_source": null,
+    "event_sources": [
+      "annotation"
+    ],
+    "identity_hashes": [
+      "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5"
+    ],
+    "identity_sources": [
+      "annotation"
+    ],
+    "intervals": 283,
+    "manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+    "match_settings_sha256": null,
+    "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+    "recorded_auto_oracle": null,
+    "streams": 69,
+    "unresolved_intervals": 6
+  },
+  "hybrid": {
+    "auto_event_source": null,
+    "event_sources": [
+      "annotation"
+    ],
+    "identity_hashes": [
+      "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10"
+    ],
+    "identity_sources": [
+      "auto_link"
+    ],
+    "intervals": 276,
+    "manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+    "match_settings_sha256": null,
+    "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+    "recorded_auto_oracle": null,
+    "streams": 69,
+    "unresolved_intervals": 0
+  }
+}

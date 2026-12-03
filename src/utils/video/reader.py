@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import Generator
+from contextlib import closing
 from dataclasses import dataclass
 from hashlib import sha256
 from math import isfinite
@@ -173,7 +174,7 @@ class OpenCVVideoFrameReader:
         self.max_frames = max_frames
         self.expected_decoder = expected_decoder
 
-    def __iter__(self) -> Iterator[FramePacket[NDArray[np.uint8]]]:
+    def __iter__(self) -> Generator[FramePacket[NDArray[np.uint8]], None, None]:
         cap = _open_frame_capture(self.video_path)
         try:
             if self.expected_decoder is not None and _decode_identity(cap) != self.expected_decoder:
@@ -267,38 +268,41 @@ class RandomAccessVideoReader:
         self.close()
 
 
+def iter_video_rgb(
+    video_path: str | Path,
+    *,
+    max_frames: int | None = None,
+    scale: float = 1.0,
+) -> Generator[NDArray[np.uint8], None, None]:
+    """Yield RGB uint8 frames, using INTER_AREA when rescaling."""
+    if scale <= 0:
+        raise ValueError(f"scale must be positive, got {scale}")
+
+    with closing(OpenCVVideoFrameReader(video_path, max_frames=max_frames).__iter__()) as packets:
+        for packet in packets:
+            frame_bgr = packet.frame
+            if scale != 1.0:
+                frame_bgr = np.asarray(
+                    cv2.resize(
+                        frame_bgr,
+                        None,
+                        fx=scale,
+                        fy=scale,
+                        interpolation=cv2.INTER_AREA,
+                    ),
+                    dtype=np.uint8,
+                )
+            yield frame_bgr[..., ::-1]
+
+
 def read_video_rgb(
     video_path: str | Path,
     *,
     max_frames: int | None = None,
     scale: float = 1.0,
 ) -> NDArray[np.uint8]:
-    """Decode a whole video into an RGB uint8 array of shape (N, H, W, 3).
-
-    Args:
-        video_path: Source video file.
-        max_frames: Optional cap on the number of decoded frames.
-        scale: Uniform spatial scale factor applied to every frame
-            (``INTER_AREA`` for downscaling-friendly resampling).
-    """
-    if scale <= 0:
-        raise ValueError(f"scale must be positive, got {scale}")
-
-    frames: list[NDArray[np.uint8]] = []
-    for packet in OpenCVVideoFrameReader(video_path, max_frames=max_frames):
-        frame_bgr = packet.frame
-        if scale != 1.0:
-            frame_bgr = np.asarray(
-                cv2.resize(
-                    frame_bgr,
-                    None,
-                    fx=scale,
-                    fy=scale,
-                    interpolation=cv2.INTER_AREA,
-                ),
-                dtype=np.uint8,
-            )
-        frames.append(frame_bgr[..., ::-1])
+    """Decode up to max_frames into a contiguous RGB uint8 (N, H, W, 3) array."""
+    frames = list(iter_video_rgb(video_path, max_frames=max_frames, scale=scale))
     if not frames:
         raise VideoReadError(f"No frames decoded from {video_path}")
     return np.ascontiguousarray(np.stack(frames, axis=0))

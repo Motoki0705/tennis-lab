@@ -155,9 +155,10 @@ def read_unlabeled_observations(
 
 
 def read_observations(
-    root: Path, row: dict[str, Any], *, with_players: bool
+    root: Path, row: dict[str, Any], *, with_players: bool,
+    extra_columns: tuple[str, ...] = (),
 ) -> ObservationClip:
-    """Verify that the V4 evaluation uses the same scene assembly observations."""
+    """Verify that an annotated release uses the same scene assembly observations."""
     directory, index, base = _read_assembly(root, row)
     event_ref = row["ball_events"]["component"]
     base_ref = index["artifacts"]["scene_assembly"]
@@ -167,7 +168,7 @@ def read_observations(
     v4 = read_component_descriptor(
         directory, event_ref, node="event_detection", source_sha256=source
     )
-    names = (*_BALL_COLUMNS, *_PLAYER_COLUMNS) if with_players else _BALL_COLUMNS
+    names = (*_BALL_COLUMNS, *(_PLAYER_COLUMNS if with_players else ()), *extra_columns)
     payload = base["payload"]
     if v4["dependencies"].get("scene") != base_ref or any(
         base["arrays"][payload[name]["array"]]["sha256"]
