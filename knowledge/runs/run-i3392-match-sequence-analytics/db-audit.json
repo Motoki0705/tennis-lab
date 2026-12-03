@@ -1,0 +1,32 @@
+{
+  "build_head": "07653c74aac41478d8bafe8ea5e5e0cb1e5055a9",
+  "checked": {
+    "attempt_fact": 96,
+    "attempt_inventory": 142,
+    "common_attempt": 95,
+    "common_point": 139,
+    "option": 522,
+    "option_inventory": 2,
+    "point_fact": 994,
+    "point_inventory": 2,
+    "point_projection": 213,
+    "run": 13,
+    "transition": 364,
+    "transition_inventory": 2
+  },
+  "clip_count": 69,
+  "common_attempts": 93,
+  "common_points": 69,
+  "generated_edges": 4634520,
+  "mismatch_examples": [],
+  "mismatches": {},
+  "options_by_status": {
+    "no_complete_minimum_path": 436,
+    "supported": 86
+  },
+  "projection_rows": 71,
+  "reference_head": "78d885b9c7b4e7dddd285b1484d1919fca21004d",
+  "reference_sha256": "dc9f208f32cd7bcb4b8b098db875ac0a125bd44d662866eb71de9e2309d9a03d",
+  "result_sha256": "2520920926696f7b229b5a9edb055e731b11bcf1e65d77002610679d2a44d3c5",
+  "supported_edges": 364
+}

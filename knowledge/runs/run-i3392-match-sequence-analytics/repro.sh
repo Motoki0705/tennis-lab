@@ -8,8 +8,7 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_TH
 : "${DATA_ROOT:?}" "${OWNER:?}" "${OUT:?}" "${DATABASE_URL:?}"
 action=${1:?Choose build, statistics or legacy}
 c14=knowledge/runs/run-i3276-meiji-v6-analytics
-c5=knowledge/runs/run-i2939-meiji-analytics-comparison
-source "$c5/v5-pins.sh"
+source knowledge/runs/run-i2939-meiji-analytics-comparison/v5-pins.sh
 export RELEASE_ROOT="$MEIJI_ROOT/benchmarks/multiview-v6"
 export MANIFEST_SHA256=24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955
 export LINKS_SHA256=1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10
@@ -58,7 +57,8 @@ case "$action" in
     export HITTER_REFERENCE_SHA256=6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2
     run upgrade db upgrade 0009
     run schema db check
-    /usr/bin/time -f '%e' -o "$OUT/comparison.seconds" bash "$c5/compare.sh" > "$OUT/comparison.json"
+    /usr/bin/time -f '%e' -o "$OUT/comparison.seconds" \
+      bash knowledge/runs/run-i2939-meiji-analytics-comparison/compare.sh > "$OUT/comparison.json"
     printf '%s  %s\n' 20c7045f719b19f195a9dff9be16b7c6b9868f6c6f0f6b325ff8e31f353404e1 \
       "$OUT/comparison.json" | sha256sum --check
     ;;
