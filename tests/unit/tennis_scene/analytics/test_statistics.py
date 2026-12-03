@@ -7,7 +7,11 @@ from typing import Any
 import pytest
 
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
-from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
+from src.tennis_scene.analytics.metrics import (
+    ANNOTATED_SEQUENCE,
+    METRIC_DEFINITIONS,
+    MetricRecord,
+)
 from src.tennis_scene.analytics.point_outcome.auto_score import (
     AUTO_SCORE_VERSION,
     SCORE_EVIDENCE,
@@ -964,6 +968,43 @@ def test_confirmed_v4_terminal_event_can_close_the_rally_before_the_clip_tail() 
     assert facts.rally_completed_ids == (serve["id"],)
 
 
+@pytest.mark.parametrize("missing_terminal_window", [False, True])
+def test_annotated_sequence_rally_covers_the_terminal_observation_window(
+    missing_terminal_window: bool,
+) -> None:
+    fixture = MatchFixture()
+    clip = fixture.clip(gaps=((36, 36),) if missing_terminal_window else ())
+    point = fixture.point(
+        clip, start_frame=8, end_frame=35, score_status="auto",
+        score_source="match_sequence", cause="net_error", cause_source="match_sequence",
+    )
+    serve = fixture.event(point, 8, "serve_overhead", -1)
+    fixture.attempt(point, serve, 1, "in")["source_kind"] = "match_sequence"
+    returned = fixture.event(point, 22, "groundstroke_backhand", 1)
+    net = fixture.event(point, 35, "net_fault", kind="net", frame_uncertainty=1)
+    point["evidence_json"] = {
+        "deciding_contact_ball_event_id": returned["id"],
+        "terminal_ball_event_id": net["id"],
+    }
+    fixture.tables["match_sequence_points"] = [{
+        "id": 1, "point_id": point["id"],
+        "facts": {
+            name: {"confirmed": value} for name, value in {
+                "winner_side": -1, "server_side": -1, "server_player": None,
+                "receiver_player": None, "terminal_cause": "net_error",
+            }.items()
+        },
+    }]
+    facts = statistics_input(fixture.tables).local_points[point["id"]]
+    assert facts.row["end_frame"] == 35
+    if missing_terminal_window:
+        assert facts.rally_contact_ids is None
+        assert facts.contact_coverage_reason == "point_contact_coverage_gap"
+    else:
+        assert facts.rally_contact_ids == (serve["id"], returned["id"])
+        assert facts.rally_completed_ids == (serve["id"],)
+
+
 def _score_ledger(
     fixture: MatchFixture, score: ScoreCount, winners: list[Side]
 ) -> None:
@@ -1135,6 +1176,19 @@ def test_split_statistics_keep_point_opportunities_and_require_complete_games() 
     )
 
 
+def test_annotated_sequence_statistics_reject_a_clip_subset() -> None:
+    fixture = MatchFixture()
+    fixture.point(fixture.clip())
+    with pytest.raises(ValueError, match="require the whole match"):
+        aggregate_cells(
+            fixture.tables,
+            statistics_input(fixture.tables),
+            scope={"generation": "fixture", "mode": ANNOTATED_SEQUENCE},
+            reference=True,
+            clip_subset=frozenset({1}),
+        )
+
+
 def _inferred_point(
     fixture: MatchFixture,
     *,
@@ -1147,7 +1201,7 @@ def _inferred_point(
     """Store one state-machine point with probable detected contacts."""
     clip = fixture.clip()
     fixture.mappings(clip)
-    point = fixture.point(
+    point: Row = fixture.point(
         clip,
         server="A",
         winner=winner,  # type: ignore[arg-type]

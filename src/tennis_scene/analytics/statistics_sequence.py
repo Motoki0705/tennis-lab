@@ -1,0 +1,295 @@
+"""Statistics populations over the supported annotated sequence transitions."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterator
+from dataclasses import replace
+
+from src.tennis_scene.analytics.metrics import ScoreRateOutcome
+from src.tennis_scene.analytics.statistics_attribution import Row, Tables, group_rows
+from src.tennis_scene.analytics.statistics_inputs import CanonicalPoint
+from src.tennis_scene.analytics.statistics_score_candidates import (
+    RateUnit,
+    opportunity_outcome,
+)
+from src.tennis_scene.analytics.statistics_scoring import opportunities_at
+from src.tennis_scene.clip_studio.project import count_from_dict
+from src.utils.tennis_rules import ScoringRules
+from src.utils.tennis_scoring import ZERO, Side, other_side, require_side
+
+
+def _service_membership(
+    point: CanonicalPoint,
+    facts: Row,
+    subject_type: str,
+    subject: str,
+    *,
+    returning: bool,
+) -> bool | None:
+    server: Side = require_side(facts["server_team"], "sequence server")
+    if subject_type == "team":
+        role: str = other_side(server) if returning else server
+        return subject == role
+    if subject_type == "pair":
+        pair: str | None = facts.get("server_pair")
+        if (
+            len(point.pairs) != 2
+            or subject not in point.pairs
+            or pair not in point.pairs
+        ):
+            return None
+        return (subject != pair) if returning else (subject == pair)
+    player: str | None = facts.get("receiver_player" if returning else "server_player")
+    return None if player is None else subject == player
+
+
+def _service_outcomes(
+    metric: str,
+    outcome: ScoreRateOutcome,
+    serves: list[Row],
+) -> set[ScoreRateOutcome]:
+    if metric in ("serve.point_win_rate", "return.point_win_rate"):
+        return {outcome}
+    attempts = [row["attempt"] for row in serves]
+    second_observed = any(attempt["serve_number"] == 2 for attempt in attempts)
+    if second_observed:
+        if metric == "serve.second_point_win_rate":
+            return {outcome}
+        if metric == "serve.first_point_win_rate":
+            return {"outside"}
+    results = {
+        attempt["result"]
+        for attempt in attempts
+        if attempt["serve_number"] == 1 and attempt["result"] in ("in", "fault")
+    }
+    outcomes: set[ScoreRateOutcome] = set()
+    for result in results:
+        if metric == "serve.first_in_rate":
+            outcomes.add("won" if result == "in" else "lost")
+        else:
+            eligible = "fault" if metric == "serve.second_point_win_rate" else "in"
+            outcomes.add(outcome if result == eligible else "outside")
+    return outcomes
+
+
+def pair_point(point: CanonicalPoint) -> CanonicalPoint:
+    """Use two local labels for resolved pairs without assigning absolute teams."""
+    if point.sequence is None or not point.local or len(point.pairs) != 2:
+        return point
+    left, right = sorted(point.pairs)
+    labels: dict[str, Side] = {left: "A", right: "B"}
+    facts = point.sequence["facts"]
+    return replace(
+        point,
+        local=tuple(
+            replace(
+                view,
+                pairs=labels,
+                winner=labels.get(facts["winner_pair"]["confirmed"]),
+                server=labels.get(facts["server_pair"]["confirmed"]),
+            )
+            for view in point.local
+        ),
+    )
+
+
+class SequenceRatePopulation:
+    def __init__(
+        self, tables: Tables, points: tuple[CanonicalPoint, ...], rules: ScoringRules
+    ):
+        self.points = points
+        self.rules = rules
+        transitions = tables["match_sequence_transitions"]
+        self.options = {row["id"]: row for row in tables["match_sequence_options"]}
+        self.by_choice = {
+            option["option_index"]: rows
+            for option_id, rows in group_rows(transitions, "option_id").items()
+            if (option := self.options[option_id]) is not None
+        }
+        self.incoming: dict[tuple[int, int], list[Row]] = defaultdict(list)
+        for row in transitions:
+            self.incoming[row["stop_layer"], row["after_state"]].append(row)
+        self.by_opening = {
+            (point.clip_id, point.sequence["projection_key"]): point
+            for point in points
+            if point.sequence is not None and point.id is not None
+        }
+
+    def _path_game_points(self, closing: Row) -> tuple[CanonicalPoint, ...]:
+        """Collect the preceding point rows on every prefix of this closing edge."""
+        pending = [closing]
+        seen: set[int] = set()
+        points: dict[int, CanonicalPoint] = {}
+        while pending:
+            edge = pending.pop()
+            if edge["id"] in seen:
+                continue
+            seen.add(edge["id"])
+            option = self.options[edge["option_id"]]
+            if option["evidence"]["point"]:
+                serves = option["evidence"]["serves"]
+                if not serves:
+                    return ()
+                source = serves[0]["attempt"]["source_event_id"]
+                point = self.by_opening.get((edge["clip_id"], f"event/{source}"))
+                if point is None or point.id is None:
+                    return ()
+                points[point.id] = point
+                if count_from_dict(edge["facts"]["score_before"]).points == ZERO:
+                    continue
+            pending.extend(
+                self.incoming.get((edge["start_layer"], edge["before_state"]), ())
+            )
+        return tuple(points[key] for key in sorted(points))
+
+    def units(
+        self,
+        metric: str,
+        subject_type: str,
+        subject_id: str,
+    ) -> Iterator[tuple[CanonicalPoint, RateUnit]]:
+        game = metric.startswith("game.")
+        for point in self.points:
+            assert point.sequence is not None
+            edges = self._point_edges(point.sequence)
+            if point.id is None:
+                yield point, RateUnit(None, hold_reason=point.reason)
+            elif not game or any(edge["facts"].get("game_boundary") for edge in edges):
+                yield (
+                    point,
+                    self._unit(point, edges, metric, subject_type, subject_id, game),
+                )
+
+    def _point_edges(self, projection: Row) -> list[Row]:
+        return [
+            edge
+            for choice in projection["evidence"]["option_indices"]
+            for edge in self.by_choice.get(choice, ())
+        ]
+
+    def service_units(
+        self,
+        metric: str,
+        subject_type: str,
+        subject: str,
+    ) -> Iterator[tuple[CanonicalPoint, RateUnit]]:
+        """Keep the role, attempt and winner from the same supported edge."""
+        for point in self.points:
+            assert point.sequence is not None
+            if point.id is None:
+                yield point, RateUnit(None, hold_reason=point.reason)
+            else:
+                yield (
+                    point,
+                    self._service_unit(
+                        point,
+                        self._point_edges(point.sequence),
+                        metric,
+                        subject_type,
+                        subject,
+                    ),
+                )
+
+    def _service_unit(
+        self,
+        point: CanonicalPoint,
+        edges: list[Row],
+        metric: str,
+        subject_type: str,
+        subject: str,
+    ) -> RateUnit:
+        if not edges:
+            return RateUnit(point.id, hold_reason="sequence_transitions_unavailable")
+        returning = metric == "return.point_win_rate"
+        outcomes: set[ScoreRateOutcome] = set()
+        incomplete: set[ScoreRateOutcome] = set()
+        role_observed = False
+        for edge in edges:
+            facts = edge["facts"]
+            member = _service_membership(
+                point, facts, subject_type, subject, returning=returning
+            )
+            if member is not None:
+                role_observed = True
+            if member is False:
+                outcomes.add("outside")
+                continue
+            outcome: ScoreRateOutcome = (
+                "won"
+                if (facts["winner_team"] == facts["server_team"]) != returning
+                else "lost"
+            )
+            candidate = _service_outcomes(
+                metric,
+                outcome,
+                self.options[edge["option_id"]]["evidence"]["serves"],
+            )
+            if not candidate:
+                incomplete.update(("outside", outcome))
+                if metric == "serve.first_in_rate":
+                    incomplete.update(("lost", "won"))
+            elif member is None:
+                incomplete.update(candidate | {"outside"})
+            else:
+                outcomes.update(candidate)
+        if not role_observed:
+            return RateUnit(
+                point.id, hold_reason="sequence_service_attribution_unknown"
+            )
+        if not outcomes:
+            return RateUnit(point.id, hold_reason="serve_number_or_result_unknown")
+        return RateUnit(point.id, frozenset(outcomes | incomplete))
+
+    def _unit(
+        self,
+        point: CanonicalPoint,
+        edges: list[Row],
+        metric: str,
+        subject_type: str,
+        subject: str,
+        game: bool,
+    ) -> RateUnit:
+        if not edges:
+            return RateUnit(point.id, hold_reason="sequence_transitions_unavailable")
+        outcomes: set[ScoreRateOutcome] = set()
+        support: set[int] = set()
+        for edge in edges:
+            facts = edge["facts"]
+            server = require_side(facts["server_team"], "sequence server")
+            winner = require_side(facts["winner_team"], "sequence winner")
+            opportunity = opportunities_at(
+                self.rules, count_from_dict(facts["score_before"]), server
+            )
+            if game and (not facts["game_boundary"] or not opportunity.regular_game):
+                outcomes.add("outside")
+                continue
+            if subject_type == "team":
+                side = require_side(subject, "statistics team")
+            elif (
+                len(point.pairs) == 2
+                and subject in point.pairs
+                and facts.get("server_pair") in point.pairs
+            ):
+                side = server if facts["server_pair"] == subject else other_side(server)
+            else:
+                return RateUnit(point.id, hold_reason="pair_participation_unknown")
+            if game:
+                game_points = self._path_game_points(edge)
+                if not game_points or (
+                    subject_type == "pair"
+                    and any(subject not in item.pairs for item in game_points)
+                ):
+                    return RateUnit(point.id, hold_reason="game_boundaries_unresolved")
+                support.update(item.id for item in game_points if item.id is not None)
+                role = (
+                    server if metric == "game.service_win_rate" else other_side(server)
+                )
+                outcomes.add(
+                    "outside" if side != role else "won" if side == winner else "lost"
+                )
+            else:
+                outcomes.add(
+                    opportunity_outcome(metric, side, server, winner, opportunity)
+                )
+        return RateUnit(point.id, frozenset(outcomes), point_ids=tuple(sorted(support)))

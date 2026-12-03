@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from functools import cache
 from itertools import pairwise
 from time import perf_counter
+from typing import Any
 
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import opening_roster
 from src.tennis_scene.analytics.point_outcome.sequence.connections import (
@@ -64,6 +65,8 @@ class JointGraph:
     local_seconds: float
     graph_seconds: float
     relaxed_constraint: RelaxedConstraint | None = None
+    roster_history: tuple[RosterVotes, ...] = ()
+    window_choices: tuple[tuple[int, int], ...] = ()
 
     def point_context(self, arc: Arc) -> PointContext | None:
         return self.contexts[
@@ -120,6 +123,8 @@ def _cost(
     context: PointContext,
     state: SequenceState,
     winner: Side,
+    *,
+    reasons: list[dict[str, Any]] | None = None,
 ) -> tuple[EvidenceCost, RosterVotes]:
     point = option.point
     assert point is not None
@@ -129,6 +134,11 @@ def _cost(
     if point.outcome.winner_side not in (None, state.match.end_for(winner)):
         rejected += 1
         local += 0.5 if point.outcome.confidence == "low" else 1.0
+        if reasons is not None:
+            reasons.append({
+                "kind": "terminal_end_conflict",
+                "source_event_ids": list(point.outcome.evidence_event_ids),
+            })
     server, receiver = context.server.team, other_side(context.server.team)
     expected = {
         "server_pair": _pair(state, server),
@@ -153,6 +163,7 @@ def _cost(
             )
         )
         player_vote = None
+        player_conflicts: list[str] | None = [] if reasons is not None else None
         if contact is not None:
             for key, item in contact.fields.items():
                 if key == "server_player":
@@ -172,8 +183,22 @@ def _cost(
                         roster_votes[span] = max(
                             roster_votes.get(span, 0.0), item.confidence
                         )
+                        if reasons is not None:
+                            reasons.append({
+                                "kind": "roster_end_conflict", "roster_span": list(span),
+                                "field": key, "source_event_id": serve.attempt.source_event_id,
+                            })
                     else:
                         player_vote = max(player_vote or 0.0, item.confidence)
+                        if player_conflicts is not None:
+                            player_conflicts.append(key)
+        if reasons is not None and (rejected_contact or player_conflicts):
+            reasons.append({
+                "kind": "service_contact_conflict",
+                "source_event_id": serve.attempt.source_event_id,
+                "local_conflict": bool(rejected_contact),
+                "player_fields": sorted(player_conflicts or ()),
+            })
         rejected += int(rejected_contact or player_vote is not None)
         if rejected_contact and player_vote is not None:
             shared.append((1.0, player_vote))
@@ -183,6 +208,28 @@ def _cost(
     return EvidenceCost(rejected, local, players, option.repairs, tuple(shared)), tuple(
         sorted(roster_votes.items())
     )
+
+
+def arc_rejection_evidence(
+    graph: JointGraph, arc: Arc, evidence: PlayerEvidence
+) -> list[dict[str, Any]]:
+    """Explain the same per-contact and per-roster charges used by reachability."""
+    option = graph.choices[arc.choice]
+    if option.point is None:
+        return []
+    state = arc.score_before if isinstance(arc, DiagnosticArc) else arc.before
+    context = graph.point_context(arc)
+    assert context is not None
+    details: list[dict[str, Any]] = []
+    _cost(
+        option, evidence, context, graph.states[state],
+        graph.score_edge(arc).winner, reasons=details,
+    )
+    paid = {span for span, _ in graph.roster_history[state]}
+    for item in details:
+        if item["kind"] == "roster_end_conflict":
+            item["charged_on_earlier_edge"] = tuple(item["roster_span"]) in paid
+    return details
 
 
 def _charge_rosters(
@@ -213,6 +260,7 @@ def build_graph(
     *,
     check_budget: Callable[[int, int], None] | None = None,
     relaxed_constraint: RelaxedConstraint | None = None,
+    retain_roster_history: bool = False,
 ) -> JointGraph:
     """Use C12 for the canonical states and every scoring move."""
     setup = observed.setup
@@ -232,11 +280,13 @@ def build_graph(
         clip_options(clip, observed, opening, evidence) for clip in observed.clips
     )
     ranges = []
+    choice_ranges = []
     choices: list[PointOption] = []
     indexed: list[tuple[tuple[int, int], ...]] = []
     future_rosters: list[frozenset[RosterSpan]] = []
     for window in windows:
         offset = len(indexed)
+        first_choice = len(choices)
         ranges.append((offset, offset + len(window)))
         spans: set[RosterSpan] = set()
         remaining = []
@@ -259,6 +309,7 @@ def build_graph(
                 )
             )
             choices.extend(options)
+        choice_ranges.append((first_choice, len(choices)))
     future_rosters.append(frozenset())
     local_seconds = perf_counter() - started
 
@@ -416,5 +467,7 @@ def build_graph(
         tuple(ranges),
         local_seconds,
         perf_counter() - started,
-        relaxed_constraint,
+        relaxed_constraint=relaxed_constraint,
+        roster_history=tuple(paid_rosters) if retain_roster_history else (),
+        window_choices=tuple(choice_ranges) if retain_roster_history else (),
     )

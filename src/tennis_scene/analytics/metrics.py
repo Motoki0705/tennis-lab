@@ -13,6 +13,7 @@ from typing import Any, Literal, Self, TypeAlias, get_args
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
     SCORE_CANDIDATE_OUTCOMES,
+    SEQUENCE_SERVICE_RATE_ROUTES,
     ConfirmationRoute,
 )
 
@@ -35,10 +36,12 @@ TerminalCause = Literal[
     "unknown",
 ]
 TerminalCauseSource = Literal[
-    "manual_confirmed", "derived_v4_score", "point_rule", "unknown"
+    "manual_confirmed", "derived_v4_score", "point_rule", "match_sequence", "unknown"
 ]
 # Source of facts decided by the automatic point state machine.
 POINT_RULE_SOURCE = "point_rule"
+ANNOTATED_SEQUENCE = "annotated_sequence"
+MATCH_SEQUENCE_SOURCE: Literal["match_sequence"] = "match_sequence"
 ErrorAssessment = Literal["forced", "unforced", "undetermined"]
 SourceId: TypeAlias = int | str
 
@@ -51,6 +54,9 @@ TERMINAL_CAUSES_BY_SOURCE: Mapping[TerminalCauseSource, tuple[TerminalCause, ...
             "derived_v4_score": ("net_error", "double_fault"),
             # The automatic point state machine can decide every terminal category.
             "point_rule": tuple(
+                cause for cause in get_args(TerminalCause) if cause != "unknown"
+            ),
+            MATCH_SEQUENCE_SOURCE: tuple(
                 cause for cause in get_args(TerminalCause) if cause != "unknown"
             ),
             "unknown": ("unknown",),
@@ -786,19 +792,25 @@ class MetricRecord:
         self, definition: MetricDefinition, unit: Mapping[str, Any],
     ) -> None:
         options = unit[SCORE_CANDIDATE_OUTCOMES]
-        route = (
+        score_route = (
             ConfirmationRoute.AUTO_GAME_LEDGER if definition.unit == "game"
             else ConfirmationRoute.AUTO_SCORE_OPPORTUNITY
         )
+        route = (
+            score_route if self.metric_id in SCORE_METRICS
+            else SEQUENCE_SERVICE_RATE_ROUTES.get(self.metric_id)
+            if self.filters.get("mode") == ANNOTATED_SEQUENCE
+            else None
+        )
         if (
-            self.metric_id not in SCORE_METRICS
+            route is None
             or unit.get("route") != route.value
             or not isinstance(options, list)
             or any(option not in get_args(ScoreRateOutcome) for option in options)
             or options != sorted(set(options))
             or not {"won", "lost"}.intersection(options)
         ):
-            raise ValueError("Score bound evidence requires a feasible outcome on the score route")
+            raise ValueError("Candidate bound evidence requires a feasible outcome on its confirmation route")
 
     def _validate_value(self, definition: MetricDefinition) -> None:
         expected = (

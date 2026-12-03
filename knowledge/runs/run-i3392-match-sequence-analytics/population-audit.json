@@ -1,0 +1,54 @@
+{
+  "checked_cells_by_population_and_metric": {
+    "contacts": {
+      "conditional.landing_geometry_out_rate": 288,
+      "conditional.landing_out_rate": 288,
+      "conditional.shot_error_rate": 480,
+      "shot.count": 8,
+      "shot.terminal_error_rate": 8,
+      "shot.type_share": 64
+    },
+    "points_games_and_returns": {
+      "conditional.landing_point_win_rate": 72,
+      "conditional.point_win_rate": 144,
+      "game.return_win_rate": 4,
+      "game.service_win_rate": 4,
+      "point.forced_error_count": 4,
+      "point.played_count": 4,
+      "point.terminal_cause_count": 28,
+      "point.unforced_error_count": 4,
+      "point.win_rate": 4,
+      "return.in_play_rate": 8,
+      "return.point_win_rate": 8,
+      "score.break_point_conversion_rate": 4,
+      "score.break_point_saved_rate": 4,
+      "score.game_point_conversion_rate": 4,
+      "score.match_point_conversion_rate": 4,
+      "serve.ace_count": 8,
+      "serve.ace_rate": 8,
+      "serve.double_fault_count": 8,
+      "serve.double_fault_rate": 8,
+      "serve.first_in_rate": 8,
+      "serve.first_point_win_rate": 8,
+      "serve.point_win_rate": 8,
+      "serve.second_point_win_rate": 8,
+      "shot.unreturned_point_count": 8
+    },
+    "rally_points": {
+      "rally.completed_shot_count": 69,
+      "rally.contact_count": 69
+    }
+  },
+  "contact_units": 421,
+  "generation": "b839a37a77bd74db265e72ed153c3a6a35cd08e759c34e0cddc41286639beb27",
+  "held_projection_reasons": {
+    "41": "point_correspondence_unresolved",
+    "42": "point_opening_unobserved"
+  },
+  "unlinked_contact_candidate_ids_in_held_clip": [
+    569,
+    571,
+    572,
+    574
+  ]
+}
