@@ -61,3 +61,5 @@ timeout "$((21600 - SPENT_WALL_SECONDS))" \
 ```
 
 `SAVED_CONTROLS` は承認済みの `outputs/c23/control-parity/`。既消費枠は581秒。起動失敗と統計生成での停止を含む先行ジョブの資源枠取得後の時間および読み取り専用監査を合算し、秒単位で切り上げた。新しい出力先は `outputs/c23/control-parity-rebuilt/`、専用DBは `tennis-c23-3449-rebuilt`。PostgreSQLを使った回帰と起動・照合器の計16件が通過した（pytest 9.02秒）。
+
+候補窓の接触参照が欠けた停止に対する作り直しを、`20261203T182708Z_04db103ed2ca_c23-rebuild-control-parity` として投入した。投入時のコードHEADは `06cf6afc4aa018f0d5ea90584bb928667d7cbb56`。照合結果と実行時のHEADは新しい出力先の `parity.json` に記録する。
