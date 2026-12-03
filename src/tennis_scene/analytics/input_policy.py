@@ -168,7 +168,8 @@ class InputPolicy:
             raise ValueError("The auto_score source requires an explicit P0 policy")
         if self.outcome_gt is not None:
             if self.mode in ("auto", ANNOTATED_SEQUENCE):
-                raise ValueError(f"{self.mode} input policy rejects outcome GT")
+                mode_name = "Auto" if self.mode == "auto" else self.mode
+                raise ValueError(f"{mode_name} input policy rejects outcome GT")
             for source in self.outcome_gt.sources:
                 if not any(source in sources[fact] for fact in _OUTCOME_GT_FACTS):
                     raise ValueError(

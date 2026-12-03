@@ -16,6 +16,10 @@ REFERENCES = {
     "point_score_predictions": {"point_outcome_predictions"},
     "event_streams": {"clips"},
     "ball_events": {"clips", "points", "event_streams"},
+    "match_sequence_runs": {"match_contexts"},
+    "match_sequence_points": {"match_sequence_runs", "clips", "points", "ball_events"},
+    "match_sequence_options": {"match_sequence_runs", "clips"},
+    "match_sequence_transitions": {"match_sequence_runs", "clips", "match_sequence_options"},
     "shot_hitter_estimates": {"ball_events"},
     "flight_arcs": {"clips", "points", "ball_events"},
     "shot_geometry_features": {"ball_events", "flight_arcs", "court_net_profiles"},
@@ -81,9 +85,13 @@ def test_domain_tables_enforce_ownership_and_index_the_team_prefix(
         == "visibility IN ('private', 'team', 'org', 'public')"
         for constraint in table.constraints
     )
+    # PostgreSQL also creates an index for each unique constraint.
+    unique_keys = (
+        constraint for constraint in table.constraints if isinstance(constraint, UniqueConstraint)
+    )
     assert any(
         len(index.columns) > 1 and list(index.columns)[0] is table.c.owner_team_id
-        for index in table.indexes
+        for index in (*table.indexes, *unique_keys)
     )
     direct_fk = [
         constraint
