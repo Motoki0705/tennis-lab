@@ -536,6 +536,7 @@ def point_candidates(
     *,
     automatic: bool,
     anchor_reason: str | None = None,
+    roster_only: bool = False,
 ) -> Record:
     events, uncertainties = _serve_events(window)
     rosters = _rosters(window)
@@ -554,17 +555,23 @@ def point_candidates(
     for i, (start, stop) in enumerate(pairwise([*indexes, len(events)])):
         serve = events[start]
         evidence: dict[str, Record] = {}
-        observations, _ = _contact_options(
-            window,
-            serve,
-            uncertainties[serve.id],
-            risks,
-            teams,
-            f"{serve.source_event_id}:server",
-            CONTACT_FIELDS,
-            evidence,
-            anchor_reason=anchor_reason,
-        )
+        if roster_only:
+            observations = {
+                field: _observation([], ["root_only_low_confidence"])
+                for field in CONTACT_FIELDS
+            }
+        else:
+            observations, _ = _contact_options(
+                window,
+                serve,
+                uncertainties[serve.id],
+                risks,
+                teams,
+                f"{serve.source_event_id}:server",
+                CONTACT_FIELDS,
+                evidence,
+                anchor_reason=anchor_reason,
+            )
         roster_start, roster_stop = _attempt_window(
             serve, uncertainties[serve.id], len(window.scene.ball)
         )
@@ -588,7 +595,7 @@ def point_candidates(
             if observations["serve_end"]["status"] == "resolved"
             else None
         )
-        following = events[start + 1 : stop]
+        following = [] if roster_only else events[start + 1 : stop]
         receiver = next(
             (
                 event
@@ -674,8 +681,14 @@ def point_candidates(
                 "player_track_id": row.track_id,
                 "frames": [row.start, row.end],
                 "global_player_id": row.global_id,
-                "placed_rows": int(
-                    window.placed[row.local_index, row.start : row.end].sum()
+                **(
+                    {
+                        "placed_rows": int(
+                            window.placed[row.local_index, row.start : row.end].sum()
+                        )
+                    }
+                    if window.placed is not None
+                    else {}
                 ),
                 **row.evidence,
             }
@@ -686,15 +699,23 @@ def point_candidates(
 
 
 def build_observations(
-    inputs: FrozenInputs, identity: IdentityInput, *, opening_a_end: CourtEnd
+    inputs: FrozenInputs,
+    identity: IdentityInput,
+    *,
+    opening_a_end: CourtEnd,
+    roster_only: bool = False,
 ) -> Record:
-    windows = inputs.windows(identity)
+    windows = inputs.windows(identity, with_wrists=not roster_only)
     first = next(windows)
     automatic = identity.condition == "match_default"
     teams, anchor = _opening_anchor(first, opening_a_end, automatic=automatic)
     points = [
         point_candidates(
-            window, teams, automatic=automatic, anchor_reason=anchor.get("reason")
+            window,
+            teams,
+            automatic=automatic,
+            anchor_reason=anchor.get("reason"),
+            roster_only=roster_only,
         )
         for window in chain((first,), windows)
     ]

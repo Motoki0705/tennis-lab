@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import replace
+from importlib import import_module
 from pathlib import Path
 
 import numpy as np
@@ -35,6 +37,9 @@ from src.tennis_scene.analytics.player_observations.reference import (
     ScoreReference,
     Values,
     replay_scores,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.observations import (
+    annotation_events,
 )
 from src.tennis_scene.ball_events.observations import PlayerEvidence
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
@@ -202,6 +207,59 @@ def test_score_and_visual_side_hints_cannot_change_candidates() -> None:
     assert point_candidates(original, TEAMS, automatic=False) == point_candidates(
         poisoned, TEAMS, automatic=False
     )
+
+
+def test_roster_only_keeps_pair_ends_without_contact_votes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "src.tennis_scene.analytics.player_observations.candidates.estimate_hitter",
+        lambda *args, **kwargs: pytest.fail(
+            "root-only condition scored individual contacts"
+        ),
+    )
+    point = point_candidates(_window(), TEAMS, automatic=False, roster_only=True)
+    first, second = point["attempts"]
+    for attempt in (first, second):
+        fields = attempt["observations"]
+        assert (
+            fields["server_player"]["status"]
+            == fields["receiver"]["status"]
+            == "missing"
+        )
+        assert fields["team_a_end"]["candidates"][0]["value"] == 1
+        assert fields["team_b_end"]["candidates"][0]["value"] == -1
+        assert attempt["return_event_id"] is None
+
+
+def test_coarse_annotations_drop_let_roles_before_point_and_player_projection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    conditions = import_module(
+        "knowledge.runs.run-i3390-match-sequence-ablation.conditions"
+    )
+    original = _window()
+    events = [
+        event if event.kind == "shot" else replace(event, court_side=None)
+        for event in original.timeline.events
+    ]
+    events[4] = replace(events[4], subtype="net_fault", kind="net")
+    events[3] = replace(events[3], subtype="serve_underhand")
+    source = replace(original.timeline, events=tuple(events))
+    coarse = conditions.coarse_clip(source)
+    first, let, bounce, second, net_fault, hit = annotation_events(coarse.events)
+    assert (let.kind, let.subtype, let.frame) == ("unknown", None, 9)
+    assert (net_fault.kind, net_fault.subtype, net_fault.frame) == ("unknown", None, 19)
+    assert first.subtype == second.subtype
+    assert hit.kind == "shot" and hit.subtype is None
+    assert bounce.in_point and not annotation_events(source.events)[2].in_point
+    assert coarse.coverage is original.timeline.coverage
+    player = point_candidates(
+        replace(original, timeline=coarse), TEAMS, automatic=False
+    )
+    assert player["attempts"][0]["link_reason"] != "service_let"
+    assert player["attempts"][1]["return_event_id"] is None
 
 
 def test_generate_rejects_evaluation_arguments(
