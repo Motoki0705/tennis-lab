@@ -10,7 +10,7 @@ import subprocess
 import sys
 from itertools import product
 from pathlib import Path
-from time import perf_counter
+from time import perf_counter, process_time
 
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import infer_baseline
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
@@ -49,11 +49,13 @@ GRID = tuple(product((0.5, 1.0, 2.0), (1.0, 2.0)))
 class ConditionBudget:
     def __init__(self) -> None:
         self.started = perf_counter()
+        self.cpu_started = process_time()
         self.arcs = self.states = 0
 
     def receipt(self) -> dict:
         return {
             "wall_seconds": perf_counter() - self.started,
+            "cpu_seconds": process_time() - self.cpu_started,
             "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
             "arcs": self.arcs,
             "states": self.states,
@@ -143,7 +145,9 @@ def _criteria(baseline: dict, forward: dict, connected: dict, split: str) -> dic
 
 
 def _selection() -> dict:
-    relative = Path(__file__).relative_to(PROJECT_ROOT).parent / "selection.json"
+    relative = (
+        Path(__file__).resolve().relative_to(PROJECT_ROOT).parent / "selection.json"
+    )
     try:
         frozen = subprocess.check_output(
             ["git", "show", f"HEAD:{relative.as_posix()}"],
@@ -154,8 +158,14 @@ def _selection() -> dict:
             "Commit selection.json before scoring the test split"
         ) from error
     selected = json.loads(frozen)
+    inference_tree = subprocess.check_output(
+        ["git", "rev-parse", "HEAD:src/tennis_scene/analytics/point_outcome/sequence"],
+        cwd=PROJECT_ROOT,
+        text=True,
+    ).strip()
     if (
         selected["plan_commit"] != PLAN_COMMIT
+        or selected["inference_tree"] != inference_tree
         or (selected["player_weight"], selected["repair_weight"]) not in GRID
     ):
         raise ValueError("The frozen selection disagrees with the preregistration")
