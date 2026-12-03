@@ -81,7 +81,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         meiji_root, boundaries=args.boundaries, opening=args.opening
     )
     report = {
-        "schema": "annotated_sequence_evaluation.v1",
+        "schema": "annotated_sequence_evaluation.v2",
         "source_head": source_commit(),
         "estimator": BASELINE_VERSION,
         "point_rules": RULE_VERSION,

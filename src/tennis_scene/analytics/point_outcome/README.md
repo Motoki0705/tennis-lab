@@ -13,7 +13,7 @@ Run from the repository root. `--opening unknown` starts the match at 0–0 with
   --boundaries observed --opening unknown
 ```
 
-To evaluate another estimator, pass a callable taking `MatchInput` and returning `MatchPrediction` to `evaluate_sequence`. Return one clip prediction per input clip, including empty clips, and retain candidate edges with their before and after states. The evaluator reads the reference callback after inference. It joins predictions on the original timeline, counts connected score paths, and computes the same metrics for the full match and the original splits. The [V6 run record](../../../../knowledge/runs/run-meiji-v6-annotated-sequence/README.md) documents reference provenance, the performance of each condition and the follow-up observation diagnostics.
+To evaluate another estimator, pass a callable taking `MatchInput` and returning `MatchPrediction` to `evaluate_sequence`. Return one clip prediction per input clip, including empty clips, and retain candidate edges with their before and after states. The evaluator reads the reference callback after inference. A point matches the segment containing its reference opening frame, or its reference terminal frame when the opening is missing. Serve attempts are paired one to one across all segments in the clip, nearest first within 0.425 s, as in C3. The evaluator counts connected score paths and computes the same metrics for the full match and the original splits. The [V6 run record](../../../../knowledge/runs/run-meiji-v6-annotated-sequence/README.md) documents reference provenance and the results.
 
 ## Inputs and rule evidence
 

@@ -230,10 +230,9 @@ class _AttemptMatch:
 def _attempt_matches(
     ref: ReferencePoint,
     prediction: ClipPrediction,
-    point: LocalPoint | None,
     window: int,
 ) -> tuple[tuple[_AttemptMatch, ...], int, int]:
-    serves = point.serves if point is not None else ()
+    serves = tuple(serve for point in prediction.points for serve in point.serves)
     matches = match_serves(
         [attempt.frame for attempt in ref.attempts],
         [serve.frame for serve in serves],
@@ -268,11 +267,7 @@ def _attempt_matches(
                 },
             )
         )
-    return (
-        tuple(rows),
-        len(matches),
-        sum(len(item.serves) for item in prediction.points),
-    )
+    return tuple(rows), len(matches), len(serves)
 
 
 @dataclass(frozen=True, slots=True)
@@ -313,25 +308,13 @@ def _evaluate_rows(
             ref.start_frame,
             ref.terminal_frame,
         )
-        if index is None and ref.start_frame is not None:
-            # A reported start can be late by a few frames and still match.
-            distances = [
-                (abs(point.serves[0].frame - ref.start_frame), i)
-                for i, point in enumerate(pred.points)
-                if point.serves
-            ]
-            distance, nearest = min(distances, default=(window + 1, -1))
-            if distance <= window:
-                index = nearest
         point = pred.points[index] if index is not None else None
         step = (
             pred.steps[index]
             if index is not None
             else (pred.steps[0] if not pred.points else CandidateStep())
         )
-        attempts, matches, predicted_attempts = _attempt_matches(
-            ref, pred, point, window
-        )
+        attempts, matches, predicted_attempts = _attempt_matches(ref, pred, window)
         start = point.serves[0].frame if point is not None and point.serves else None
         end = point.outcome.terminal_frame if point is not None else None
         rows.append(

@@ -121,7 +121,7 @@ def test_estimator_runs_before_reference_read_and_can_be_swapped() -> None:
                 ReferencePoint(
                     "a",
                     "train",
-                    start_frame=19,
+                    start_frame=20,
                     winner_side=1 if expected_side == 1 else -1,
                     attempts=(ReferenceAttempt(19, 1, 0, "in", None, 1, "visual"),),
                 ),
@@ -194,6 +194,56 @@ def test_matching_pointwise_scores_does_not_imply_a_connected_true_path() -> Non
     assert group["facts"]["scored_transition"]["candidate_inclusion_rate"] == 1.0
     assert group["true_prefix"] == {"included": 1, "reference": 2, "rate": 0.5}
     assert report["whole_score_path_included"] is False
+
+
+def test_serve_attempts_match_across_both_segments_of_an_oversplit_point() -> None:
+    observed = _observed(_setup(), "a")
+    first = _point()
+    second = replace(_point(frame=70), start=65, end=90)
+    prediction = MatchPrediction(
+        (ClipPrediction("a", (first, second), (CandidateStep(), CandidateStep())),)
+    )
+    reference = ReferencePoint(
+        "a",
+        "train",
+        start_frame=20,
+        attempts=(
+            ReferenceAttempt(20, 1, 0, "in", None, 1, "visual"),
+            ReferenceAttempt(70, 2, 0, "in", None, 1, "visual"),
+        ),
+    )
+
+    report = evaluate_sequence(
+        lambda _: prediction, observed, lambda: References((reference,), {})
+    )
+    group = report["groups"]["overall"]
+    assert group["point_detection"]["precision"] == 0.5
+    assert group["serve_detections"]["matched"] == 2
+    assert group["serve_detections"]["predicted"] == 2
+    assert group["serve_attempts"]["number"]["wrong"] == 1
+
+
+def test_nearby_serve_does_not_match_a_point_outside_its_segment() -> None:
+    observed = _observed(_setup(), "a")
+    prediction = MatchPrediction(
+        (ClipPrediction("a", (_point(),), (CandidateStep(),)),)
+    )
+    reference = ReferencePoint(
+        "a",
+        "train",
+        start_frame=19,
+        terminal_frame=48,
+        winner_side=1,
+        attempts=(ReferenceAttempt(19, 1, 0, "in", None, 1, "visual"),),
+    )
+
+    report = evaluate_sequence(
+        lambda _: prediction, observed, lambda: References((reference,), {})
+    )
+    group = report["groups"]["overall"]
+    assert group["point_detection"]["matched"] == 0
+    assert group["facts"]["winner_side"]["coverage"] == 0
+    assert group["serve_detections"]["matched"] == 1
 
 
 def test_extra_segments_hurt_precision_and_restart_is_attributed_to_the_stop_split() -> (
