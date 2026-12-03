@@ -55,7 +55,7 @@ from src.utils.tennis_match import (
 from src.utils.tennis_scoring import Side, match_over
 from src.utils.tennis_service import ServiceState
 
-BASELINE_VERSION = "annotation_point_rules_score_prefix.v1"
+BASELINE_VERSION = "annotation_point_rules_score_prefix.v2"
 
 
 def _infer(

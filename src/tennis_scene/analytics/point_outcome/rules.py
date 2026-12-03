@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
+from math import ceil, floor
 from typing import Literal, cast
 
 from src.tennis_scene.analytics.geometry import (
@@ -188,7 +189,7 @@ def _serve_result(
     return "unknown", None, bounce, reason
 
 
-def _legal_return(
+def _returned_after_bounce(
     evidence: FlightEvidence, shot: GeometryEvent, flight: _Flight
 ) -> bool:
     reply = flight.next_shot
@@ -282,9 +283,7 @@ def predict_point(
     if mode not in ("oracle_v4", "auto_events", DETAILED_ANNOTATIONS):
         raise ValueError(f"Unknown point evidence mode: {mode!r}")
     annotated = mode != "auto_events"
-    evidence = FlightEvidence(
-        trajectory, events, profile, corroborate=annotated
-    )
+    evidence = FlightEvidence(trajectory, events, profile, corroborate=annotated)
     geometry = extract_geometry(
         trajectory, events, profile=profile, match_format=match_format
     )
@@ -389,8 +388,13 @@ def predict_point(
                     service = None
 
             result, fault, outcome, reason = _serve_result(evidence, geo, flight)
+            uncovered_serve = mode == DETAILED_ANNOTATIONS and not evidence.covers(
+                ceil(shot.lower), floor(shot.upper)
+            )
             corroborating_bounce = None
-            if (
+            if uncovered_serve:
+                result, fault, reason = "unknown", None, "tracking_gap"
+            elif (
                 reason == "uncertain_contact"
                 and outcome is not None
                 and outcome.subtype == "service_let"
@@ -405,6 +409,7 @@ def predict_point(
             volley = volley_net = None
             if (
                 result == "unknown"
+                and not uncovered_serve
                 and reply is not None
                 and reply.subtype is not None
                 and reply.subtype.startswith("volley_")
@@ -541,11 +546,16 @@ def predict_point(
                     shot,
                 )
             if result == "unknown":
-                if _legal_return(evidence, shot, flight):
+                if _returned_after_bounce(evidence, shot, flight):
                     if mode == DETAILED_ANNOTATIONS:
-                        attempts[-1] = replace(
-                            attempts[-1], result="in", hold_reason=None,
-                            outcome_event_id=flight.bounces[0].source_event_id,
+                        assert reply is not None
+                        # The bounce and reply document continued play. The result
+                        # of the scored point still depends on the service call.
+                        return hold(
+                            reason or "serve_result_unknown",
+                            shot,
+                            flight.bounces[0],
+                            reply,
                         )
                     rally, last_shot = True, shot
                     continue

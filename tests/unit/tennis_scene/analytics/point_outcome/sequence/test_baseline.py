@@ -107,26 +107,48 @@ def test_observed_point_merges_fault_and_let_restarts_before_double_fault() -> N
     assert {edge.after.match.count.points for edge in step.transitions} == {(0, 1)}
 
 
-def test_opposite_side_return_can_establish_valid_service_when_line_is_ambiguous() -> (
-    None
-):
+@pytest.mark.parametrize(
+    ("origin", "landing", "missing", "reason", "court"),
+    [
+        (ORIGIN, (0, -4, 0.04), False, "near_line", "left"),
+        ((0, 11, 2), LEGAL, False, "service_box_side_unknown", None),
+        (ORIGIN, LEGAL, True, "tracking_gap", None),
+    ],
+    ids=("line", "service-box", "clip-028-window"),
+)
+def test_return_keeps_the_unresolved_service_and_point_on_hold(
+    origin: XYZ,
+    landing: XYZ,
+    missing: bool,
+    reason: str,
+    court: str | None,
+) -> None:
     reply = GeometryEvent(
         "reply", 44, "shot", "groundstroke_backhand", court_side=-1, status="certain"
     )
     net = GeometryEvent("net", 50, "net", "net_fault", status="certain")
     clip = _clip(
         0,
-        (OPENING, BOUNCE, reply, net),
-        {20: ORIGIN, 32: (0, -4, 0.04), 44: (-2, -5, 1.0), 50: (0, 0, 0.5)},
+        (replace(OPENING, frame_uncertainty=5), BOUNCE, reply, net),
+        {20: origin, 32: landing, 44: (-2, -5, 1.0), 50: (0, 0, 0.5)},
     )
+    coverage = clip.track.valid.copy()
+    if missing:
+        # As in clip_028, all event centres are covered and the start of the
+        # service contact window remains outside annotation coverage.
+        coverage[15:20] = False
+    clip = replace(clip, track=replace(clip.track, event_coverage=coverage))
     [prediction] = infer_baseline(_match(clip)).clips
     [point] = prediction.points
     [serve] = point.serves
-    assert (serve.attempt.result, serve.attempt.outcome_event_id) == (
-        "in",
-        "first_bounce",
+    assert serve.court == court
+    assert (serve.attempt.result, serve.attempt.hold_reason) == ("unknown", reason)
+    assert (point.outcome.terminal_cause, point.outcome.winner_side) == (
+        "unknown",
+        None,
     )
-    assert (point.outcome.terminal_cause, point.outcome.winner_side) == ("net_error", 1)
+    assert point.outcome.hold_reason == reason
+    assert point.outcome.evidence_event_ids == ("serve", "first_bounce", "reply")
 
 
 def test_next_serving_pair_reduces_the_accepted_c4_prefix_under_c12_rules() -> None:
