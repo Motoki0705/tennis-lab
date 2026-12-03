@@ -134,3 +134,5 @@ timeout "$((21600 - SPENT_WALL_SECONDS))" \
   --stopped-output "$STOPPED_DEVELOPMENT" --output "$OUT" \
   --prior-wall-seconds "$SPENT_WALL_SECONDS" --retained-db-bytes "$RETAINED_DB_BYTES"
 ```
+
+再実行は `20261203T202217Z_5234c66bcc46_c23-recover-e4-5-s44` として投入した。投入時のコードHEADは `d28d422497f51b1c0289500759b0a1826465d392`、専用DBは `tennis-c23-3449-development-e4`、出力先は `outputs/c23/development-e4-recovery/`。元の開発DBと出力は保全した。
