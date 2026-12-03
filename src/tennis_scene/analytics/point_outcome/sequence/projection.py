@@ -333,7 +333,7 @@ def project_sequence(
         }
         for arc, facts in projections.items():
             point = graph.choices[arc.choice].point
-            if point is not None and facts.get("terminal_cause") is not None:
+            if point is not None and facts.get("point_end") is not None:
                 facts["deciding_contact_event_id"] = (
                     point.outcome.deciding_contact_event_id
                 )

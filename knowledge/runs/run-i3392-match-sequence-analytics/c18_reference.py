@@ -20,7 +20,6 @@ from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
     _counts_bounds,
     _covering,
     _fact,
-    _point_facts,
     _point_opening,
     _projection,
     _same_point,
@@ -29,7 +28,12 @@ from src.tennis_scene.analytics.point_outcome.sequence.lattice import Arc, reach
 from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
     read_meiji_observations,
 )
+from src.tennis_scene.analytics.point_outcome.sequence.observations import (
+    ClipObservation,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
+    PlayerEvidence,
+    RosterSpan,
     load_player_evidence,
 )
 from src.tennis_scene.clip_studio.project import count_to_dict
@@ -53,6 +57,12 @@ POINT_FIELDS = (
     "games_after",
     "game_boundary",
     "scored_transition",
+    "server_pair",
+    "winner_pair",
+    "server_player",
+    "receiver_player",
+    "deciding_contact_event_id",
+    "terminal_event_id",
 )
 ATTEMPT_FIELDS = ("number", "replay_index", "result", "fault_cause", "server_side")
 
@@ -65,7 +75,7 @@ def _value(value: Hashable) -> Any:
     return value
 
 
-def _evidence(fact: Fact, same_point: bool) -> dict[str, Any]:
+def _evidence(fact: Fact, same_point: bool, *, missing: bool) -> dict[str, Any]:
     candidates = sorted((_value(value) for value in fact.candidates), key=json.dumps)
     if fact.confirmed:
         hold = None
@@ -79,8 +89,154 @@ def _evidence(fact: Fact, same_point: bool) -> dict[str, Any]:
         "confirmed": candidates[0] if fact.confirmed else None,
         "candidates": candidates,
         "bounds": _counts_bounds(fact.candidates),
+        "missing_value": missing,
         "hold_reason": hold,
     }
+
+
+def _summarize(values: tuple[Hashable | None, ...], same: bool) -> dict[str, Any]:
+    return _evidence(
+        _fact(None, values, same_point=same), same, missing=not values or None in values
+    )
+
+
+def _path_facts(
+    graph: JointGraph,
+    arc: Arc,
+    clip: ClipObservation,
+    players: PlayerEvidence,
+) -> dict[str, Hashable | None]:
+    fields = _projection(graph, arc)
+    option = graph.choices[arc.choice]
+    point = option.point
+    if point is None:
+        return fields
+    if fields["point_end"] is not None:
+        for name in ("terminal_event_id", "deciding_contact_event_id"):
+            fields[name] = getattr(point.outcome, name)
+    if not point.serves:
+        return fields
+    first = point.serves[0]
+    roster = clip.roster(first.frame)
+    observation = players.attempts.get((clip.clip_id, first.attempt.source_event_id))
+    if roster is None or (
+        observation is not None and "possible_track_relink" in observation.holds
+    ):
+        return fields
+    edge = graph.score_edge(arc)
+    context = graph.contexts[arc.before]
+    assert context is not None
+    for team, prefix in ((edge.server, "server"), (edge.winner, "winner")):
+        if prefix == "winner" and option.latent:
+            continue
+        physical_end = edge.before.match.end_for(team)
+        opening_end = (
+            edge.before.opening_a_end if team == "A" else -edge.before.opening_a_end
+        )
+        on_end = roster.members[0 if physical_end == -1 else 1]
+        named = [
+            name
+            for name in on_end
+            if players.slots.get(name, (None, None))[0] == opening_end
+        ]
+        expected_size = sum(end == opening_end for end, _ in players.slots.values())
+        if not named or len(named) != len(on_end) or len(named) != expected_size:
+            continue
+        fields[f"{prefix}_pair"] = json.dumps(sorted(named), separators=(",", ":"))
+        if prefix == "server" and observation is not None:
+            server = observation.fields.get("server_player")
+            receiver = observation.fields.get("receiver")
+            if server is not None and players.slots.get(str(server.value)) == (
+                opening_end,
+                context.server.slot,
+            ):
+                fields["server_player"] = str(server.value)
+            if (
+                receiver is not None
+                and str(receiver.value) in roster.members[0 if physical_end == 1 else 1]
+            ):
+                fields["receiver_player"] = str(receiver.value)
+    return fields
+
+
+def _rejections(
+    graph: JointGraph,
+    arc: Arc,
+    players: PlayerEvidence,
+    earlier: frozenset[RosterSpan],
+) -> tuple[list[dict[str, Any]], frozenset[RosterSpan]]:
+    option = graph.choices[arc.choice]
+    point = option.point
+    violations: list[dict[str, Any]] = []
+    paid = set(earlier)
+    if point is None:
+        return violations, earlier
+    edge = graph.score_edge(arc)
+    context = graph.contexts[arc.before]
+    assert context is not None
+    if point.outcome.winner_side not in (None, edge.before.match.end_for(edge.winner)):
+        violations.append(
+            {
+                "kind": "terminal_end_conflict",
+                "source_event_ids": list(point.outcome.evidence_event_ids),
+            }
+        )
+    opening_end = edge.before.opening_a_end
+    serving_end = opening_end if edge.server == "A" else -opening_end
+    role_fields = {
+        "serve_end": context.court_end,
+        "service_court": context.service_court,
+        "server_pair": serving_end,
+        f"pair_end_{serving_end}": edge.before.match.end_for(edge.server),
+        f"pair_end_{-serving_end}": -edge.before.match.end_for(edge.server),
+    }
+    for serve, player in zip(point.serves, option.contacts, strict=True):
+        source = serve.attempt.source_event_id
+        local_conflict = (
+            source in option.rejected_contacts
+            or serve.end not in (None, context.court_end)
+            or serve.court not in (None, context.service_court)
+            or (
+                serve.opening_pair_end not in (None, serving_end)
+                and not (player is not None and "possible_track_relink" in player.holds)
+            )
+        )
+        fields = []
+        if player is not None:
+            for name, candidate in player.fields.items():
+                slot = players.slots.get(str(candidate.value))
+                if name == "server_player":
+                    agrees = slot is None or slot == (serving_end, context.server.slot)
+                elif name == "receiver":
+                    agrees = slot is None or slot[0] == -serving_end
+                else:
+                    agrees = candidate.value == role_fields[name]
+                if agrees:
+                    continue
+                span = candidate.roster_span
+                if span is None:
+                    fields.append(name)
+                else:
+                    paid.add(span)
+                    violations.append(
+                        {
+                            "kind": "roster_end_conflict",
+                            "roster_span": list(span),
+                            "field": name,
+                            "source_event_id": source,
+                            "charged_on_earlier_edge": span in earlier,
+                        }
+                    )
+        if local_conflict or fields:
+            violations.append(
+                {
+                    "kind": "service_contact_conflict",
+                    "source_event_id": source,
+                    "local_conflict": local_conflict,
+                    "player_fields": sorted(fields),
+                }
+            )
+    return violations, frozenset(paid)
 
 
 def _attempts(
@@ -130,7 +286,7 @@ def _attempts(
             "frame": frame,
             "same_point": same,
             "facts": {
-                field: _evidence(_fact(None, observed, same_point=same), same)
+                field: _summarize(observed, same)
                 for field, observed in zip(
                     ATTEMPT_FIELDS, zip(*values, strict=True), strict=True
                 )
@@ -178,13 +334,29 @@ def extract(root: Path, players: Path) -> dict[str, Any]:
     support = reachability(graph.lattice)
     option_index = 0
     points, options, transitions = [], [], []
+    charged: dict[tuple[int, int], frozenset[RosterSpan]] = {
+        (0, state): frozenset() for state in graph.lattice.initial
+    }
     for clip, (first, stop) in zip(match.clips, graph.window_layers, strict=True):
         arcs = [arc for layer in support.connected[first:stop] for arc in layer]
+        arc_facts = {arc: _path_facts(graph, arc, clip, evidence) for arc in arcs}
+        event_frames = {event.source_event_id: event.frame for event in clip.events}
         retained = {arc.choice for arc in arcs}
         feasible = {
             arc.choice for layer in graph.lattice.layers[first:stop] for arc in layer
         }
-        for group in clip_options(clip, match, opening_roster(match), evidence):
+        window = clip_options(clip, match, opening_roster(match), evidence)
+        remaining: dict[int, set[RosterSpan]] = {stop: set()}
+        for layer, group in reversed(list(enumerate(window, first))):
+            remaining[layer] = remaining[layer + 1] | {
+                item.roster_span
+                for option in group
+                for contact in option.contacts
+                if contact is not None
+                for item in contact.fields.values()
+                if item.roster_span is not None
+            }
+        for group in window:
             for choice in group:
                 if choice != graph.choices[option_index]:
                     raise ValueError(f"Option inventory changed in {clip.clip_id}")
@@ -226,6 +398,17 @@ def extract(root: Path, players: Path) -> dict[str, Any]:
                 option_index += 1
         for layer in range(first, stop):
             for arc in support.connected[layer]:
+                reasons, paid = _rejections(
+                    graph, arc, evidence, charged[layer, arc.before]
+                )
+                retained_spans = paid & remaining[arc.stop]
+                if (
+                    charged.setdefault((arc.stop, arc.after), retained_spans)
+                    != retained_spans
+                ):
+                    raise ValueError(
+                        "Frozen paths disagree over the same state's roster charges"
+                    )
                 transitions.append(
                     {
                         "clip_id": clip.clip_id,
@@ -238,9 +421,10 @@ def extract(root: Path, players: Path) -> dict[str, Any]:
                         "after": asdict(graph.states[arc.after]),
                         "facts": {
                             name: _value(value)
-                            for name, value in _projection(graph, arc).items()
+                            for name, value in arc_facts[arc].items()
                         },
                         "cost": asdict(arc.cost),
+                        "rejections": reasons,
                     }
                 )
 
@@ -257,10 +441,14 @@ def extract(root: Path, players: Path) -> dict[str, Any]:
             same = _same_point(graph, covering) and opening == _point_opening(
                 graph, covering[0]
             )
-            facts = _point_facts(graph, covering, dict.fromkeys(POINT_FIELDS))
+            facts = {
+                name: _summarize(
+                    tuple(arc_facts[arc].get(name) for arc in covering), same
+                )
+                for name in POINT_FIELDS
+            }
             member_ids = []
-            end = facts["point_end"]
-            last = next(iter(end.candidates)) if end.confirmed else None
+            last = facts["point_end"]["confirmed"]
             if same:
                 for event in clip.events:
                     if (
@@ -282,8 +470,12 @@ def extract(root: Path, players: Path) -> dict[str, Any]:
                     "projected": same,
                     "option_indices": sorted({arc.choice for arc in covering}),
                     "member_source_event_ids": member_ids,
-                    "facts": {
-                        name: _evidence(fact, same) for name, fact in facts.items()
+                    "facts": facts,
+                    "common_events": {
+                        name: [event, event_frames[event]]
+                        if (event := facts[name]["confirmed"]) is not None
+                        else None
+                        for name in ("terminal_event_id", "deciding_contact_event_id")
                     },
                     "attempts": _attempts(graph, arcs, covering, opening)
                     if opening is not None

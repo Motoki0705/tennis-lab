@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from runpy import run_path
 
 import numpy as np
 import pytest
@@ -9,7 +10,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.util import CommandError
 from numpy.typing import NDArray
-from sqlalchemy import Engine, select
+from sqlalchemy import Connection, Engine, select
 from sqlalchemy.exc import IntegrityError
 
 from src.tennis_scene.analytics.__main__ import main
@@ -27,7 +28,14 @@ from src.tennis_scene.analytics.identity.pairs import (
 from src.tennis_scene.analytics.ingest.sequence_store import persist_annotated_sequence
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event, V4Release
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
-from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
+from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
+from src.tennis_scene.analytics.point_outcome.sequence import joint
+from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    LocalPoint,
+    MatchInput,
+    ObservedServe,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.hypotheses import PointOption
 from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
     V6_MANIFEST,
     MeijiObservations,
@@ -130,6 +138,36 @@ def _observations(tmp_path: Path) -> MeijiObservations:
     )
 
 
+def _scoped_identity(connection: Connection, team: int, clip_id: int) -> None:
+    lineage = {
+        "source": "auto_link",
+        "links_sha256": "e" * 64,
+        "benchmark_manifest_sha256": V6_MANIFEST,
+        "identity_scope": "fixture/video_000",
+    }
+    shared = dict(
+        owner_team_id=team,
+        clip_id=clip_id,
+        start_frame=0,
+        end_frame=60,
+        resolution_status="unresolved",
+        evidence_json=lineage,
+    )
+    _insert(
+        connection,
+        "player_identity_maps",
+        **shared,
+        local_player_id=1,
+        mapping_version=MAPPING_VERSION,
+    )
+    _insert(
+        connection,
+        "team_pair_assignments",
+        **shared,
+        assignment_version=ASSIGNMENT_VERSION,
+    )
+
+
 def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
     postgres_db: Engine,
     tmp_path: Path,
@@ -178,6 +216,7 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         assert set(by_anchor) == {20, 40}
         assert by_anchor[20]["facts"]["score_after"]["bounds"]["points"] == [0, 1, 0, 1]
         assert set(by_anchor[20]["facts"]["winner_team"]["candidates"]) == {"A", "B"}
+        assert set(by_anchor[20]["facts"]["server_team"]["candidates"]) == {"A", "B"}
         assert by_anchor[20]["facts"]["winner_team"]["confirmed"] is None
         assert by_anchor[40]["point_id"] is None
         assert by_anchor[40]["facts"]["game_boundary"]["candidates"] == [False]
@@ -207,35 +246,7 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
                     .values(owner_team_id=999999)
                 )
         [clip] = db["clips"]
-        lineage = {
-            "source": "auto_link",
-            "links_sha256": "e" * 64,
-            "benchmark_manifest_sha256": V6_MANIFEST,
-            "identity_scope": "fixture/video_000",
-        }
-        _insert(
-            connection,
-            "player_identity_maps",
-            owner_team_id=team,
-            clip_id=clip["id"],
-            start_frame=0,
-            end_frame=60,
-            local_player_id=1,
-            mapping_version=MAPPING_VERSION,
-            resolution_status="unresolved",
-            evidence_json=lineage,
-        )
-        _insert(
-            connection,
-            "team_pair_assignments",
-            owner_team_id=team,
-            clip_id=clip["id"],
-            start_frame=0,
-            end_frame=60,
-            assignment_version=ASSIGNMENT_VERSION,
-            resolution_status="unresolved",
-            evidence_json=lineage,
-        )
+        _scoped_identity(connection, team, clip["id"])
     metrics = generate_statistics(
         postgres_db,
         match_context_id=match_id,
@@ -266,9 +277,35 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         won["value"],
         won["denominator"],
     ) == (0.0, 1.0, None, 0)
+    for row in metrics["metric_snapshots"]:
+        if row["subject_type"] == "team" and row["metric_id"] in (
+            "serve.point_win_rate",
+            "return.point_win_rate",
+        ):
+            assert (
+                row["lower_bound"],
+                row["upper_bound"],
+                row["value"],
+                row["denominator"],
+            ) == (0.0, 1.0, None, 0)
+            units = row["filters"]["confirmation_evidence"]["excluded_units"]
+            assert units[str(point["id"])]["score_candidate_outcomes"] == [
+                "lost",
+                "outside",
+                "won",
+            ]
+    unreturned = team_a["shot.unreturned_point_count"]
+    holds = unreturned["filters"]["confirmation_evidence"]["by_route"]["unconfirmed"][
+        "unknown_by_reason"
+    ]
+    assert holds["point_correspondence_unresolved"] == 1
+    assert (
+        by_anchor[40]["id"]
+        in unreturned["source_ids"]["support_match_sequence_point_ids"]
+    )
     with postgres_db.connect() as connection:
         trace = statistics_evidence(
-            connection, owner_team_id=team, snapshot_id=played["id"]
+            connection, owner_team_id=team, snapshot_id=unreturned["id"]
         )
     [held] = [
         item["record"]
@@ -296,6 +333,164 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
             ).scalar_one()
             == result["sequence_run_id"]
         )
+
+
+def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
+    postgres_db: Engine,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    observed = _observations(tmp_path)
+    [clip] = observed.release.clips
+    terminal = V4Event(
+        "terminal", 54, "bounce", "bounce", "certain", 1, 0, True, True, None, {}
+    )
+    events = (*clip.events, terminal)
+    setup = replace(
+        observed.match.setup, initial=(InitialCondition(ScoreCount(), "A", 1),)
+    )
+    match = replace(
+        observed.match,
+        setup=setup,
+        clips=(replace(observed.match.clips[0], events=annotation_events(events)),),
+    )
+    observed = replace(
+        observed,
+        match=match,
+        release=replace(observed.release, clips=(replace(clip, events=events),)),
+    )
+    outcome = PointOutcome(
+        winner_side=1,
+        terminal_frame=54,
+        terminal_event_id="terminal",
+        deciding_contact_event_id="second",
+    )
+    replay = (
+        ObservedServe(20, 1, None, ServeAttempt(1, 0, "let", None, "opening", None)),
+        ObservedServe(
+            40, 1, None, ServeAttempt(1, 1, "in", None, "second", "terminal")
+        ),
+    )
+    second_serve = (
+        ObservedServe(20, 1, None, ServeAttempt(1, 0, "fault", "net", "opening", None)),
+        ObservedServe(
+            40, 1, None, ServeAttempt(2, 0, "in", None, "second", "terminal")
+        ),
+    )
+    options = tuple(
+        PointOption(
+            1,
+            LocalPoint(20, 59, outcome, serves),
+            (None, None),
+            start_frame=20,
+            stop_frame=60,
+        )
+        for serves in (replay, second_serve)
+    )
+    monkeypatch.setattr(joint, "clip_options", lambda *_: (options,))
+    projected = project_sequence(match, PlayerEvidence({}, {}, {}))
+    [point] = projected.points
+    assert point["facts"]["terminal_cause"]["confirmed"] is None
+    assert point["facts"]["terminal_event_id"]["confirmed"] == "terminal"
+    with postgres_db.begin() as connection:
+        team = _access_rows(connection)["teams"]
+    result = persist_annotated_sequence(
+        postgres_db,
+        team,
+        observed,
+        projected,
+        identity_condition="match_default",
+        source_head="f" * 40,
+    )
+    with postgres_db.begin() as connection:
+        stored = export_records(
+            connection, owner_team_id=team, match_context_id=result["match_context_id"]
+        )
+        [stored_clip] = stored["clips"]
+        _scoped_identity(connection, team, stored_clip["id"])
+        [stored_point] = stored["points"]
+        assert stored_point["terminal_cause"] == "unknown"
+        event_sources = {
+            row["source_event_id"]: row["id"] for row in stored["ball_events"]
+        }
+        assert (
+            stored_point["evidence_json"]["terminal_ball_event_id"]
+            == event_sources["terminal"]
+        )
+        [stored_attempt] = [
+            row
+            for row in stored["serve_attempts"]
+            if row["ball_event_id"] == event_sources["second"]
+        ]
+        assert (
+            stored_attempt["serve_number"] is None and stored_attempt["result"] == "in"
+        )
+    metrics = generate_statistics(
+        postgres_db,
+        match_context_id=result["match_context_id"],
+        owner_team_id=team,
+        manifest_sha256=V6_MANIFEST,
+        identity_manifest_sha256=V6_MANIFEST,
+        mode=ANNOTATED_SEQUENCE,
+    )
+    for metric, alternatives in {
+        "serve.first_in_rate": ["lost", "won"],
+        "serve.first_point_win_rate": ["outside", "won"],
+        "serve.second_point_win_rate": ["outside", "won"],
+    }.items():
+        [row] = [
+            row
+            for row in metrics["metric_snapshots"]
+            if (row["metric_id"], row["subject_type"], row["subject_id"])
+            == (metric, "team", "A")
+        ]
+        assert (
+            row["lower_bound"],
+            row["upper_bound"],
+            row["value"],
+            row["denominator"],
+        ) == (0.0, 1.0, None, 0)
+        units = row["filters"]["confirmation_evidence"]["excluded_units"]
+        assert (
+            units[str(stored_point["id"])]["score_candidate_outcomes"] == alternatives
+        )
+
+    audit = run_path(
+        str(
+            PROJECT_ROOT
+            / "knowledge/runs/run-i3392-match-sequence-analytics/audit_db.py"
+        )
+    )
+    expected = {
+        "terminal_event_id": ["terminal", 54],
+        "deciding_contact_event_id": ["second", 40],
+    }
+    comparison = audit["Comparison"]()
+    _, _, _, _, [common], _ = audit["_read"](team, result["sequence_run_id"])
+    audit["compare_common_events"](
+        comparison, (clip.clip_id, 20, "opening"), expected, common
+    )
+    assert not comparison.mismatches
+    point_table = Base.metadata.tables["points"]
+    with postgres_db.begin() as connection:
+        connection.execute(
+            point_table.update()
+            .where(point_table.c.id == stored_point["id"])
+            .values(
+                evidence_json={
+                    key: value
+                    for key, value in stored_point["evidence_json"].items()
+                    if key != "terminal_ball_event_id"
+                },
+            )
+        )
+    _, _, _, _, [common], _ = audit["_read"](team, result["sequence_run_id"])
+    audit["compare_common_events"](
+        comparison, (clip.clip_id, 20, "opening"), expected, common
+    )
+    assert comparison.mismatches == {"common_point_event": 1}
+    assert comparison.examples[0]["key"][-1] == "terminal_event_id"
 
 
 @pytest.mark.parametrize(

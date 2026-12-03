@@ -38,6 +38,7 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
     PREDICTED_CONTACT_POLICIES,
     SCORE_CANDIDATE_OUTCOMES,
+    SEQUENCE_SERVICE_RATE_ROUTES,
     ConfirmationPolicy,
     ConfirmationRoute,
 )
@@ -182,13 +183,21 @@ def _geometry_unresolved(event_id: int, reason: str) -> Sample:
     return _unknown(event_id, reason)
 
 
-def _candidate_sample(unit: RateUnit, *, game: bool) -> Sample:
+def _candidate_sample(
+    unit: RateUnit, *, game: bool, route: ConfirmationRoute | None = None,
+) -> Sample:
     if unit.hold_reason is not None:
         return _unknown(unit.point_id, unit.hold_reason)
     assert unit.point_id is not None
     if unit.outcomes == {"outside"}:
-        return _excluded(unit.point_id, "outside_played_games" if game else "not_a_played_opportunity")
-    route = ConfirmationRoute.AUTO_GAME_LEDGER if game else ConfirmationRoute.AUTO_SCORE_OPPORTUNITY
+        return _excluded(
+            unit.point_id,
+            "outside_service_population" if route is not None
+            else "outside_played_games" if game else "not_a_played_opportunity",
+        )
+    route = route or (
+        ConfirmationRoute.AUTO_GAME_LEDGER if game else ConfirmationRoute.AUTO_SCORE_OPPORTUNITY
+    )
     return Sample(
         unit.point_id, route=route, points=unit.point_ids,
         candidate_outcomes=tuple(sorted(unit.outcomes)),
@@ -1232,6 +1241,9 @@ def _shot_result(
 def _shot_point_sample(
     metric_id: str, subject: Subject, point: CanonicalPoint, filters: dict[str, Any]
 ) -> Sample | None:
+    if point.sequence is not None and point.id is None:
+        assert point.reason is not None
+        return _unknown(None, point.reason)
     conditional = metric_id.startswith("conditional.")
     if not point.shots:
         if not conditional or point.reason == "score_not_point":
@@ -1468,6 +1480,11 @@ def aggregate_cells(
                     samples = (
                         _trace_sequence(_candidate_sample(unit, game=definition.unit == "game"), point)
                         for point, unit in sequence_population.units(metric_id, subject.kind, subject.id)
+                    )
+                elif sequence_population is not None and (route := SEQUENCE_SERVICE_RATE_ROUTES.get(metric_id)) is not None:
+                    samples = (
+                        _trace_sequence(_candidate_sample(unit, game=False, route=route), point)
+                        for point, unit in sequence_population.service_units(metric_id, subject.kind, subject.id)
                     )
                 elif candidate_population is not None and metric_id in SCORE_METRICS:
                     samples = (

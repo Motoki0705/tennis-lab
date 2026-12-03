@@ -14,6 +14,10 @@ import psycopg
 from psycopg.rows import dict_row
 
 Row = dict[str, Any]
+COMMON_EVENT_REFS = {
+    "terminal_event_id": "terminal_ball_event_id",
+    "deciding_contact_event_id": "deciding_contact_ball_event_id",
+}
 
 
 def canonical(value: Any) -> str:
@@ -29,6 +33,7 @@ def _fact(value: Row) -> Row:
         "confirmed": value["confirmed"],
         "candidates": sorted(value["candidates"], key=json.dumps),
         "bounds": value["bounds"],
+        "missing_value": value["missing_value"],
         "hold_reason": value["hold_reason"],
     }
 
@@ -124,11 +129,18 @@ def _read(
                    p.winner_team, p.server_team, p.terminal_cause, p.terminal_cause_source,
                    p.score_source, p.score_status, p.score_before_json, p.score_after_json,
                    p.outcome_prediction_id, p.error_assessment, p.error_assessment_source,
+                   p.evidence_json,
+                   CASE WHEN t.id IS NOT NULL THEN jsonb_build_array(t.source_event_id, t.frame) END AS terminal_event_id,
+                   CASE WHEN d.id IS NOT NULL THEN jsonb_build_array(d.source_event_id, d.frame) END AS deciding_contact_event_id,
                    ARRAY(SELECT e.source_event_id FROM ball_events e WHERE e.point_id = p.id
                          AND e.owner_team_id = p.owner_team_id AND e.in_point
                          ORDER BY e.frame, e.source_event_id) AS members
             FROM points p
             JOIN clips c ON c.id = p.clip_id AND c.owner_team_id = p.owner_team_id
+            LEFT JOIN ball_events t ON to_jsonb(t.id) = p.evidence_json->'terminal_ball_event_id'
+                 AND t.clip_id = p.clip_id AND t.owner_team_id = p.owner_team_id
+            LEFT JOIN ball_events d ON to_jsonb(d.id) = p.evidence_json->'deciding_contact_ball_event_id'
+                 AND d.clip_id = p.clip_id AND d.owner_team_id = p.owner_team_id
             WHERE p.match_context_id = %s AND p.owner_team_id = %s
             """,
             (run["match_context_id"], owner),
@@ -193,6 +205,17 @@ def _point_columns(reference: Row) -> Row:
         "error_assessment": "undetermined",
         "error_assessment_source": None,
     }
+
+
+def compare_common_events(
+    comparison: Comparison, key: tuple, expected: Row, row: Row
+) -> None:
+    evidence = row.get("evidence_json") or {}
+    for event, column in COMMON_EVENT_REFS.items():
+        actual = row.get(event)
+        if actual is None and evidence.get(column) is not None:
+            actual = {"unresolved_ball_event_id": evidence[column]}
+        comparison.check("common_point_event", (*key, event), expected[event], actual)
 
 
 def audit(reference: Row, owner: int, sequence_run: int, head: str) -> Row:
@@ -275,9 +298,13 @@ def audit(reference: Row, owner: int, sequence_run: int, head: str) -> Row:
                 expected[field],
                 stored["evidence"][field],
             )
-        for field, fact in expected["facts"].items():
+        comparison.inventory("point_fact_inventory", expected["facts"], stored["facts"])
+        for field in sorted(expected["facts"].keys() & stored["facts"].keys()):
             comparison.check(
-                "point_fact", (*key, field), fact, _fact(stored["facts"][field])
+                "point_fact",
+                (*key, field),
+                expected["facts"][field],
+                _fact(stored["facts"][field]),
             )
         comparison.inventory(
             "attempt_inventory", expected["attempts"], stored["attempts"]
@@ -331,6 +358,9 @@ def audit(reference: Row, owner: int, sequence_run: int, head: str) -> Row:
                 sorted(expected["member_source_event_ids"]),
                 sorted(common_row.get("members", [])),
             )
+            compare_common_events(
+                comparison, key, expected["common_events"], common_row
+            )
             allowed_points.add(stored["point_id"])
     comparison.check(
         "common_point", "untraced", [], sorted(all_common.keys() - allowed_points)
@@ -372,14 +402,19 @@ def audit(reference: Row, owner: int, sequence_run: int, head: str) -> Row:
         comparison.check(
             "transition",
             key,
-            expected,
+            {name: value for name, value in expected.items() if name != "rejections"},
             {
                 **{name: value for name, value in stored.items() if name != "evidence"},
-                "facts": {
-                    name: stored["facts"].get(name) for name in expected["facts"]
-                },
                 "cost": stored["evidence"]["cost"],
             },
+        )
+        comparison.check(
+            "transition_rejections",
+            key,
+            sorted(expected["rejections"], key=canonical),
+            sorted(stored["evidence"]["rejections"], key=canonical)
+            if "rejections" in stored["evidence"]
+            else None,
         )
     return {
         "reference_head": reference["reference_head"],
