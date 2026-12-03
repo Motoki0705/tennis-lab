@@ -48,9 +48,8 @@ from src.tennis_scene.analytics.point_outcome.sequence.observations import (
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.schema import SceneResult
-from src.utils.configuration import PathResolver, RuntimePathRoots
+from src.utils.configuration import PathResolver
 from src.utils.inference_benchmark_inputs import read_pinned_json
-from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_match import (
     InitialCondition,
     MatchSetup,
@@ -303,21 +302,10 @@ def _reference_points(
 
 
 def read_meiji_references(
-    root: Path, data_root: Path, loaded: MeijiObservations
+    root: Path, loaded: MeijiObservations, *, resolver: PathResolver
 ) -> References:
     v4 = read_v4(root / "benchmarks" / "multiview-v4", verify_scene_exports=False)
     _check_reference_timeline(v4, loaded.release)
-    resolver = PathResolver(
-        RuntimePathRoots(
-            project_root=PROJECT_ROOT,
-            data_root=data_root,
-            checkpoint_root=PROJECT_ROOT,
-            artifact_root=PROJECT_ROOT,
-            output_root=PROJECT_ROOT,
-            cache_root=PROJECT_ROOT,
-            external_asset_root=PROJECT_ROOT,
-        )
-    )
     video = read_scores(
         v4, root / "projects.json", resolver, projects_sha256=MEIJI_PROJECTS_SHA256
     )

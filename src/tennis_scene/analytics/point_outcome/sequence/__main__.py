@@ -25,7 +25,29 @@ from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
     read_meiji_references,
 )
 from src.tennis_scene.pipeline.provenance.source_identity import source_commit
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
 from src.utils.paths import PROJECT_ROOT
+
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="tennis_scene.analytics.point_outcome.sequence",
+    fields=(
+        BoundaryPathField(
+            "dataset",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            must_exist=True,
+        ),
+    ),
+)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -39,7 +61,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     data_root = (PROJECT_ROOT / "data").resolve()
-    meiji_root = data_root / "tennis_multiview" / "processed" / "meiji_4cam"
+    resolver = PathResolver(
+        RuntimePathRoots(
+            project_root=PROJECT_ROOT,
+            data_root=data_root,
+            checkpoint_root=PROJECT_ROOT,
+            artifact_root=PROJECT_ROOT,
+            output_root=PROJECT_ROOT,
+            cache_root=PROJECT_ROOT,
+            external_asset_root=PROJECT_ROOT,
+        )
+    )
+    paths = PATH_BOUNDARY.validate(
+        {"dataset": data_root / "tennis_multiview" / "processed" / "meiji_4cam"},
+        resolver=resolver,
+    )
+    meiji_root = paths.declared("dataset").path
     observed = read_meiji_observations(
         meiji_root, boundaries=args.boundaries, opening=args.opening
     )
@@ -59,7 +96,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         **evaluate_sequence(
             infer_baseline,
             observed.match,
-            partial(read_meiji_references, meiji_root, data_root, observed),
+            partial(read_meiji_references, meiji_root, observed, resolver=resolver),
         ),
     }
     print(json.dumps(report, sort_keys=True, indent=2, allow_nan=False))

@@ -609,6 +609,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.analytics.point_outcome",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.analytics.point_outcome.sequence.__main__": (
+        "tennis_scene.analytics.point_outcome.sequence",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.analytics.hitter_eval.__main__": (
         "tennis_scene.hitter_evaluation",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -996,6 +1000,13 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
             "evaluation requires projects, full evaluation also requires terminal "
             "ground truth, and CSV output is optional"
         ),
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.analytics.point_outcome.sequence.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy="the point boundary and opening condition choices are required",
     ),
     _non_hydra_boundary(
         "src.tennis_scene.analytics.hitter_eval.__main__",
