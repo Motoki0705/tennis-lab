@@ -1,0 +1,1280 @@
+{
+  "b_reference": {
+    "archive": {
+      "b_invariance_sha256": "76143a40fda9eb37f0ba80a350d523245864efb0d1669b00b0cdadadf7823af0",
+      "misconfirmation_sha256": "1adcf78b8d187f8ea3ceed026de116a7cf464f03b0779a1f739d5aafd59aa25a",
+      "raw_results_sha256": {
+        "B-control-0-s42.json": "0978b6409af818d2a694f09a5b9afe0ae23e8e5a159caa40298932202c5dc5c3",
+        "B-control-0-s43.json": "0284ea40cc1b0572af21f30245b5c5384fc9d85add0d21cc93dde1f9b611f758",
+        "B-control-0-s44.json": "d0d9793eb524c97d9fdddeb5d35df762ba84c1659c1cab8adaf927d0dc947206",
+        "B1-20-s42.json": "88dba9b931cd3bbdfc78f4515505b2cc44273d279ccdb7ff612b28adb1758c5f",
+        "B1-20-s43.json": "f7ff9b44776768ce55155d56bde8b814250e4e013b6a68aa66c1cdf76ff1bea0",
+        "B1-5-s42.json": "4fe1bd624ef401bffa2caeac17d597eb3d1f90c942063a707cdfcd3877f54af0",
+        "B1-5-s43.json": "2cf2c7c25768bd5166f13c1f7e8fcb52901351beed2b031dca4f0469e6fddebf",
+        "B2-0.01-s42.json": "fc5639217d2a303b20c7fc46df6725d35fb151c6f7e98b0e73ead0a5ff0ce791",
+        "B2-0.01-s43.json": "4c2858d40ca09c3f530487cead94442251b19a0357600992a06573c7eee881e4",
+        "B2-0.1-s42.json": "6c091c8ddbe7904086cd91fd830b12124402132916b3662b32506d06c62d1101",
+        "B2-0.1-s43.json": "72d41f903cf45e4bcf5776e660a8b0249630cbdfb319c114c13c95f0aaca0a48",
+        "B4-0.05-s42.json": "e50e99c27c3df002712bf6b73ed2815168bc0381ab7932a1595f810431e6482c",
+        "B4-0.05-s43.json": "15c9e8383dc46f3d81cb76013cc897ca1d8f4f9271c93f854c5242eae8e836b6",
+        "B4-0.25-s42.json": "af613a5e0693e3862a01864b4cfbdb2516d7a4b7ad3c2cdafc225b4ad0d51f81",
+        "B4-0.25-s43.json": "6fe5755814b230cea974ce2be224efabe788a7e21bfdec3969bd74ef18cd5f31",
+        "B5-0.01-s42.json": "2975d3d18dfa28365eb3f93633d307a59d90a7187d86ce1fdd5d7887bafe9721",
+        "B5-0.01-s43.json": "22c3eed263ab034d69c42d504b9ef6c230ab3e2e55aa1f40ee8aed96b536932e",
+        "B5-0.1-s42.json": "6fead49302a508fc095cebbfb0b443aff3e3d5d389221f8aa97d9de6674f0c6a",
+        "B5-0.1-s43.json": "46c46b6d6f6dd0da5341179e934795a0026799b4f83eefde2916d783cfcaf352"
+      }
+    },
+    "prereg_commit": "c154bac33f7fe6c041ff51eae94d94016b792bc2",
+    "prereg_sha256": "22bd09e66420cc0b0d2fe45fe69fe3b6258e4f04039e7cc2ca952bcf27bd23c5",
+    "source": {
+      "execution_head": "efe8096dcbee01b67d170c03a6b2fa733ff278f2",
+      "reference_head": "2f4ebc7ba6f829b06392058b065868f6069b0443",
+      "reviewed_changed_paths": [
+        "knowledge/runs/run-meiji-v6-error-propagation-pilot/README.md",
+        "knowledge/runs/run-meiji-v6-error-propagation-pilot/b-invariance.json",
+        "knowledge/runs/run-meiji-v6-error-propagation-pilot/condition-results.csv",
+        "knowledge/runs/run-meiji-v6-error-propagation-pilot/control-point-audit.csv",
+        "knowledge/runs/run-meiji-v6-error-propagation-pilot/decision-material.csv",
+        "knowledge/runs/run-meiji-v6-error-propagation-pilot/decision-material.md",
+        "knowledge/runs/run-meiji-v6-error-propagation-pilot/misconfirmation.csv",
+        "knowledge/runs/run-meiji-v6-error-propagation-pilot/summarize.py",
+        "knowledge/runs/run-meiji-v6-error-propagation-pilot/verify_b_results.py",
+        "src/tennis_scene/analytics/comparison/contact_alignment.py",
+        "src/tennis_scene/analytics/comparison/contact_edits.py",
+        "src/tennis_scene/analytics/point_outcome/README.md",
+        "src/tennis_scene/analytics/point_outcome/sequence/baseline.py",
+        "src/tennis_scene/analytics/point_outcome/sequence/evaluation.py",
+        "src/tennis_scene/analytics/point_outcome/sequence/hypotheses.py",
+        "src/tennis_scene/analytics/point_outcome/sequence/joint.py",
+        "src/tennis_scene/analytics/point_outcome/sequence/joint_evaluation.py",
+        "src/tennis_scene/analytics/point_outcome/sequence/lattice.py",
+        "src/tennis_scene/analytics/point_outcome/sequence/meiji.py",
+        "src/tennis_scene/analytics/point_outcome/sequence/observations.py",
+        "src/tennis_scene/analytics/point_outcome/sequence/player_evidence.py"
+      ],
+      "unchanged_imported_symbols": {
+        "knowledge/runs/run-meiji-v6-error-propagation-pilot/summarize.py": [
+          "_read_case"
+        ],
+        "src/tennis_scene/analytics/point_outcome/sequence/meiji.py": [
+          "V6_IDENTITY_LINKS",
+          "V6_MANIFEST",
+          "V6_SUMS"
+        ],
+        "src/tennis_scene/analytics/point_outcome/sequence/observations.py": [
+          "annotation_events"
+        ]
+      },
+      "uv_lock_sha256": "e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958"
+    }
+  },
+  "b_reference_receipt_sha256": "27188289a2c2eb41f759458bbb9415de82c26aabb325e3c068183c82b20210f8",
+  "c14_acceptance": {
+    "b_archive_wall_seconds": 24.581556197,
+    "b_reference_sha256": "27188289a2c2eb41f759458bbb9415de82c26aabb325e3c068183c82b20210f8",
+    "ball_npy_matches": 345,
+    "c14_wall_seconds": 475.228043831,
+    "cumulative_wall_seconds": 499.809600028,
+    "database_bytes": 35337907,
+    "database_capacity_left_bytes": 4259629389,
+    "database_initial_bytes": 7763635,
+    "dependency_versions": {
+      "alembic": "1.20.1",
+      "numpy": "2.3.5",
+      "psycopg": "3.3.9",
+      "scipy": "1.17.1",
+      "sqlalchemy": "2.1.9"
+    },
+    "execution_head": "efe8096dcbee01b67d170c03a6b2fa733ff278f2",
+    "migration": "0008",
+    "postgres_cpu_seconds": 21.908431,
+    "postgres_version": "17.12 (Debian 17.12-1.pgdg13+1)",
+    "prereg_commit": "c154bac33f7fe6c041ff51eae94d94016b792bc2",
+    "prereg_sha256": "22bd09e66420cc0b0d2fe45fe69fe3b6258e4f04039e7cc2ca952bcf27bd23c5",
+    "reference_sha256": {
+      "comparison.json": "20c7045f719b19f195a9dff9be16b7c6b9868f6c6f0f6b325ff8e31f353404e1",
+      "hitter-reference-v6.csv": "6d43d84a77379d11b8d890b3ea310c12a0163dd0c035fc6e931a56345891acd2",
+      "v6-input-audit.json": "13fc724477bdc0313a30daee763fb0bd5dbf0d6db9b2136b4f51b7b167fbfff4"
+    },
+    "replay_time": {
+      "process_system_seconds": 96.88,
+      "process_user_seconds": 201.69,
+      "wall_seconds": 469.1
+    },
+    "rule_stream_matches": 69,
+    "scopes": 4,
+    "wal_kib": 49164,
+    "wall_seconds_left": 10300.190399972
+  },
+  "c17_overlap": {
+    "conditions": {
+      "B-control-0-s42": {
+        "archived_sha256": "0978b6409af818d2a694f09a5b9afe0ae23e8e5a159caa40298932202c5dc5c3",
+        "canonical_sha256": {
+          "comparison": "7eaa9646a79d8a43fce66bd0d23a893bd2f380e0dedb754bcab76890189b10ab",
+          "condition": "b492a37ae6b3c095dacc4ac57487714fae09df526233b5a3987728ce3dafa287",
+          "diagnostic_by_clip": "42aa061a1bde78064c8fca4f4134fbfe24b2bdef1a7c5ba464240009dfdec6fa",
+          "fixed_inputs": "78f40a48624d2cf5a165613cb1a231956ea24f275c6ca5ff3f865e118509e43a",
+          "indexes": "2d3341874926f286a53f732049839d23dfe4d82ccc4208c0d4fd7dd7dfea5329",
+          "reports": "543310dd01709beccc7a8877fca50aedaccf233d79942f7c0f1722bd4c2b829c",
+          "score_gap_before_clip": "13c9ec59c430484e667e01d9fbf5afbf4b1f8dc6cbd2fc26791c8a7ef3e4909d"
+        },
+        "rechecked_from_saved": true,
+        "result_sha256": "fc649220cfe34d9b7aeed2feffac29dc4dc93b791140eed903ffd59ab3667378",
+        "scores": {
+          "observed": {
+            "aligned_points": 58,
+            "cause_confirmed": 31,
+            "cause_reference": 48,
+            "cause_scored": 28,
+            "cause_unscorable": 3,
+            "cause_wrong": 2,
+            "cause_wrong_pct": 7.1429,
+            "clips": 58,
+            "winner_confirmed": 31,
+            "winner_reference": 58,
+            "winner_scored": 31,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          },
+          "oracle_clip": {
+            "aligned_points": 58,
+            "cause_confirmed": 30,
+            "cause_reference": 48,
+            "cause_scored": 27,
+            "cause_unscorable": 3,
+            "cause_wrong": 1,
+            "cause_wrong_pct": 3.7037,
+            "clips": 58,
+            "winner_confirmed": 30,
+            "winner_reference": 58,
+            "winner_scored": 30,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          }
+        },
+        "stream_evidence_sha256": "656a2226fd259fb521167baae674193f22391c0735875cb2cbe9c02316d915a6"
+      },
+      "B-control-0-s43": {
+        "archived_sha256": "0284ea40cc1b0572af21f30245b5c5384fc9d85add0d21cc93dde1f9b611f758",
+        "canonical_sha256": {
+          "comparison": "cd1787e860a4448fedaa8e0f983bcdd9b34d2d2eab6008863641d7c7d70b7adf",
+          "condition": "f09e189d999f1b241f932a289f07ba0285eebc9b269835a6c9b7a82c4180b7c7",
+          "diagnostic_by_clip": "42aa061a1bde78064c8fca4f4134fbfe24b2bdef1a7c5ba464240009dfdec6fa",
+          "fixed_inputs": "78f40a48624d2cf5a165613cb1a231956ea24f275c6ca5ff3f865e118509e43a",
+          "indexes": "58f54161c4e4d4574bfecc9070e8ea185c4fa1ac92f2fa6cbea4c71c8322281c",
+          "reports": "543310dd01709beccc7a8877fca50aedaccf233d79942f7c0f1722bd4c2b829c",
+          "score_gap_before_clip": "13c9ec59c430484e667e01d9fbf5afbf4b1f8dc6cbd2fc26791c8a7ef3e4909d"
+        },
+        "rechecked_from_saved": true,
+        "result_sha256": "854ae552e890e3f5000c60443d62a193334f704bbb55f0c9b237d9ec6439613c",
+        "scores": {
+          "observed": {
+            "aligned_points": 58,
+            "cause_confirmed": 31,
+            "cause_reference": 48,
+            "cause_scored": 28,
+            "cause_unscorable": 3,
+            "cause_wrong": 2,
+            "cause_wrong_pct": 7.1429,
+            "clips": 58,
+            "winner_confirmed": 31,
+            "winner_reference": 58,
+            "winner_scored": 31,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          },
+          "oracle_clip": {
+            "aligned_points": 58,
+            "cause_confirmed": 30,
+            "cause_reference": 48,
+            "cause_scored": 27,
+            "cause_unscorable": 3,
+            "cause_wrong": 1,
+            "cause_wrong_pct": 3.7037,
+            "clips": 58,
+            "winner_confirmed": 30,
+            "winner_reference": 58,
+            "winner_scored": 30,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          }
+        },
+        "stream_evidence_sha256": "81481e44f255f07aa619f43cf7754432e83398d522a09dba7da69f9b0330231a"
+      },
+      "B-control-0-s44": {
+        "archived_sha256": "d0d9793eb524c97d9fdddeb5d35df762ba84c1659c1cab8adaf927d0dc947206",
+        "canonical_sha256": {
+          "comparison": "b49845b8382ffd295fb763b1dcb02a1a4ac1d27b8c18e5db15d02463f90cca92",
+          "condition": "d5b094a0e72cb282f2b270c5acc7507ac3d5c6425ab64b34839c0b9286e95013",
+          "diagnostic_by_clip": "42aa061a1bde78064c8fca4f4134fbfe24b2bdef1a7c5ba464240009dfdec6fa",
+          "fixed_inputs": "78f40a48624d2cf5a165613cb1a231956ea24f275c6ca5ff3f865e118509e43a",
+          "indexes": "37af94861716401fd37c25c5e7ed66d2a76f5524b55478018da515bb94092546",
+          "reports": "543310dd01709beccc7a8877fca50aedaccf233d79942f7c0f1722bd4c2b829c",
+          "score_gap_before_clip": "13c9ec59c430484e667e01d9fbf5afbf4b1f8dc6cbd2fc26791c8a7ef3e4909d"
+        },
+        "rechecked_from_saved": true,
+        "result_sha256": "5b5059a3a263354e8ebd1782a92e32ffadecf59e76b33104ce824eef6ea88a99",
+        "scores": {
+          "observed": {
+            "aligned_points": 58,
+            "cause_confirmed": 31,
+            "cause_reference": 48,
+            "cause_scored": 28,
+            "cause_unscorable": 3,
+            "cause_wrong": 2,
+            "cause_wrong_pct": 7.1429,
+            "clips": 58,
+            "winner_confirmed": 31,
+            "winner_reference": 58,
+            "winner_scored": 31,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          },
+          "oracle_clip": {
+            "aligned_points": 58,
+            "cause_confirmed": 30,
+            "cause_reference": 48,
+            "cause_scored": 27,
+            "cause_unscorable": 3,
+            "cause_wrong": 1,
+            "cause_wrong_pct": 3.7037,
+            "clips": 58,
+            "winner_confirmed": 30,
+            "winner_reference": 58,
+            "winner_scored": 30,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          }
+        },
+        "stream_evidence_sha256": "05706b84e5a915bb0fe88bc8ffc674d2d1ca4f1cdac651872b6de500cc18478e"
+      },
+      "B1-5-s42": {
+        "archived_sha256": "4fe1bd624ef401bffa2caeac17d597eb3d1f90c942063a707cdfcd3877f54af0",
+        "canonical_sha256": {
+          "comparison": "5a5107caf434c302c7db8f76e835465abe79c0815e12feecd21ecc246c665deb",
+          "condition": "47c24c23706935101426f0b02d8d92de08ddd8d7029dffd6b38b6379a28a61b4",
+          "diagnostic_by_clip": "e4b084d07c09ca61d00ccfb9ebe4fc3e1a87fdaf24b994fc05c5d6820abe0e13",
+          "fixed_inputs": "78f40a48624d2cf5a165613cb1a231956ea24f275c6ca5ff3f865e118509e43a",
+          "indexes": "1435d04ba9c10374a5aa335aee2937e8d92a313feef782f97efc2ff99f703ee3",
+          "reports": "82edae1a7077c80c7a59453fb9484058b8c3794397d6a264ca6963dcc24d2b69",
+          "score_gap_before_clip": "13c9ec59c430484e667e01d9fbf5afbf4b1f8dc6cbd2fc26791c8a7ef3e4909d"
+        },
+        "rechecked_from_saved": true,
+        "result_sha256": "092444bcd24c77efb8943f0f49f3e8295cfb2b5361d8277e924ee3c26b2f22f8",
+        "scores": {
+          "observed": {
+            "aligned_points": 58,
+            "cause_confirmed": 18,
+            "cause_reference": 48,
+            "cause_scored": 16,
+            "cause_unscorable": 2,
+            "cause_wrong": 2,
+            "cause_wrong_pct": 12.5,
+            "clips": 58,
+            "winner_confirmed": 18,
+            "winner_reference": 58,
+            "winner_scored": 18,
+            "winner_unscorable": 0,
+            "winner_wrong": 1,
+            "winner_wrong_pct": 5.5556
+          },
+          "oracle_clip": {
+            "aligned_points": 58,
+            "cause_confirmed": 16,
+            "cause_reference": 48,
+            "cause_scored": 14,
+            "cause_unscorable": 2,
+            "cause_wrong": 0,
+            "cause_wrong_pct": 0.0,
+            "clips": 58,
+            "winner_confirmed": 16,
+            "winner_reference": 58,
+            "winner_scored": 16,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          }
+        },
+        "stream_evidence_sha256": "244587c763f5ae4b17f3eb153bf96a32e2972ab35c68146dc21f274e788b83ae"
+      },
+      "B1-5-s43": {
+        "archived_sha256": "2cf2c7c25768bd5166f13c1f7e8fcb52901351beed2b031dca4f0469e6fddebf",
+        "canonical_sha256": {
+          "comparison": "b6fe8ba63fdab051b9cdbfa213bc7133c7c73fedaba681ffadaf2cc42c218f4d",
+          "condition": "1e6ba4c387599cd03eda1a488380a7c15de5f39f97f8af4043b9ba53f50a04ef",
+          "diagnostic_by_clip": "e22e32eee04710ef0b47d72401c799daee39569b3af0a9e1d3bf340ec54ab70a",
+          "fixed_inputs": "78f40a48624d2cf5a165613cb1a231956ea24f275c6ca5ff3f865e118509e43a",
+          "indexes": "d7fd6ed099a5eb427951d7660885493bb0c1b3e787dbeb82b68d970e3c290183",
+          "reports": "ca19693971241a7a72903433f93fab1e9385a589b9e9ca8268344737fd3548d4",
+          "score_gap_before_clip": "13c9ec59c430484e667e01d9fbf5afbf4b1f8dc6cbd2fc26791c8a7ef3e4909d"
+        },
+        "result_sha256": "97bc003cb9a503dc760ca2a31d9cdd954bbfea93f8e555473dbed455f50c3e46",
+        "scores": {
+          "observed": {
+            "aligned_points": 58,
+            "cause_confirmed": 21,
+            "cause_reference": 48,
+            "cause_scored": 17,
+            "cause_unscorable": 4,
+            "cause_wrong": 4,
+            "cause_wrong_pct": 23.5294,
+            "clips": 58,
+            "winner_confirmed": 21,
+            "winner_reference": 58,
+            "winner_scored": 20,
+            "winner_unscorable": 1,
+            "winner_wrong": 2,
+            "winner_wrong_pct": 10.0
+          },
+          "oracle_clip": {
+            "aligned_points": 58,
+            "cause_confirmed": 19,
+            "cause_reference": 48,
+            "cause_scored": 16,
+            "cause_unscorable": 3,
+            "cause_wrong": 3,
+            "cause_wrong_pct": 18.75,
+            "clips": 58,
+            "winner_confirmed": 19,
+            "winner_reference": 58,
+            "winner_scored": 19,
+            "winner_unscorable": 0,
+            "winner_wrong": 2,
+            "winner_wrong_pct": 10.5263
+          }
+        },
+        "stream_evidence_sha256": "7db6233ff5c72d0a18784e7eca7164ee7f1f12cab5cb6ff04d63187728a8bac5"
+      },
+      "B2-0.01-s42": {
+        "archived_sha256": "fc5639217d2a303b20c7fc46df6725d35fb151c6f7e98b0e73ead0a5ff0ce791",
+        "canonical_sha256": {
+          "comparison": "cb740cbddb6e45891b58a991e86382a13d9ccea15988d4704e282cb51884bbaa",
+          "condition": "b3a31bcba6a2e0b25e5ffa9c6dd9f013ba3b6e83c35479e4122bfa6ebc9c0ccf",
+          "diagnostic_by_clip": "1fe5e5e0cf7c3aee4ddfaf4c04ec4aa52e3b7a6327903651652443caf51b2cb2",
+          "fixed_inputs": "78f40a48624d2cf5a165613cb1a231956ea24f275c6ca5ff3f865e118509e43a",
+          "indexes": "edb98d34c12b4187b393c7ee97f433ebbc7d11a1af858db3776fc69dbd0685c2",
+          "reports": "35d1eb946388e80ce6902415f824574f57e45fd47ccfe969020161442bcac3a2",
+          "score_gap_before_clip": "13c9ec59c430484e667e01d9fbf5afbf4b1f8dc6cbd2fc26791c8a7ef3e4909d"
+        },
+        "result_sha256": "23ccab01ac004f41d0d480358ce273c3140eb945e06ce31ab5e6fe4f6711a0e5",
+        "scores": {
+          "observed": {
+            "aligned_points": 58,
+            "cause_confirmed": 6,
+            "cause_reference": 48,
+            "cause_scored": 6,
+            "cause_unscorable": 0,
+            "cause_wrong": 0,
+            "cause_wrong_pct": 0.0,
+            "clips": 58,
+            "winner_confirmed": 6,
+            "winner_reference": 58,
+            "winner_scored": 6,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          },
+          "oracle_clip": {
+            "aligned_points": 58,
+            "cause_confirmed": 6,
+            "cause_reference": 48,
+            "cause_scored": 6,
+            "cause_unscorable": 0,
+            "cause_wrong": 0,
+            "cause_wrong_pct": 0.0,
+            "clips": 58,
+            "winner_confirmed": 6,
+            "winner_reference": 58,
+            "winner_scored": 6,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          }
+        },
+        "stream_evidence_sha256": "5dd00760e0a4da5f1a7f55699c1f8682e5c684c9a4af3379949d9bf51fde9cce"
+      },
+      "B2-0.01-s43": {
+        "archived_sha256": "4c2858d40ca09c3f530487cead94442251b19a0357600992a06573c7eee881e4",
+        "canonical_sha256": {
+          "comparison": "060e687c820ea7c645c12968ec69816b33a68cd90e1f1d068d9d4d7a3a057e1b",
+          "condition": "d9e44bb9e79651bb4c2e32f135b1c9b55ace9abfea4b2f41e2e2a7bd0638d1df",
+          "diagnostic_by_clip": "da2737ef588dc4874758072c4097e4e4d3dc1c1c11bd57872a2d5037f4721a46",
+          "fixed_inputs": "78f40a48624d2cf5a165613cb1a231956ea24f275c6ca5ff3f865e118509e43a",
+          "indexes": "0af7a57c5373b35962a7c6e652b46301106a7ef7e682ea78f122bf6919c63901",
+          "reports": "21385ea3568e709456adfca0ff97cf5edd360ccc7c2153ddfed751cb0311e150",
+          "score_gap_before_clip": "13c9ec59c430484e667e01d9fbf5afbf4b1f8dc6cbd2fc26791c8a7ef3e4909d"
+        },
+        "result_sha256": "14aacad1666dde18fb809cab8959dc8ffa6dc124ac39ec4f8aa4eae54cec950b",
+        "scores": {
+          "observed": {
+            "aligned_points": 58,
+            "cause_confirmed": 9,
+            "cause_reference": 48,
+            "cause_scored": 8,
+            "cause_unscorable": 1,
+            "cause_wrong": 1,
+            "cause_wrong_pct": 12.5,
+            "clips": 58,
+            "winner_confirmed": 9,
+            "winner_reference": 58,
+            "winner_scored": 9,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          },
+          "oracle_clip": {
+            "aligned_points": 58,
+            "cause_confirmed": 9,
+            "cause_reference": 48,
+            "cause_scored": 8,
+            "cause_unscorable": 1,
+            "cause_wrong": 1,
+            "cause_wrong_pct": 12.5,
+            "clips": 58,
+            "winner_confirmed": 9,
+            "winner_reference": 58,
+            "winner_scored": 9,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          }
+        },
+        "stream_evidence_sha256": "8a38de35a4da70944e9f1a213abea9c41e9e85feede661e8899941f80d06dab7"
+      },
+      "B4-0.05-s42": {
+        "archived_sha256": "e50e99c27c3df002712bf6b73ed2815168bc0381ab7932a1595f810431e6482c",
+        "canonical_sha256": {
+          "comparison": "7df018e2a806a5b9292afd67dda5538a63932030efb1ab3f7eb30e20cde0123a",
+          "condition": "dfa3fedc13e0b7727cec2f96ee160e3a602b60df9ccfcb397e890182faa975b5",
+          "diagnostic_by_clip": "209b6fb24a44fe7cb2e319b649a46f1266e5ea2c69c3285ffe3583ffd860328d",
+          "fixed_inputs": "78f40a48624d2cf5a165613cb1a231956ea24f275c6ca5ff3f865e118509e43a",
+          "indexes": "7122795d1357cacbefd5dee26c4e137934bde6c1c054228b7448fc3443e177a7",
+          "reports": "5f458f02ffb485d0b9867aefe9af38df017384277e3524f6750e63c857f96bf7",
+          "score_gap_before_clip": "13c9ec59c430484e667e01d9fbf5afbf4b1f8dc6cbd2fc26791c8a7ef3e4909d"
+        },
+        "result_sha256": "17557acfa18fb55fddd0a1523195582fa3b648f1330f1763365c54c5e0bffeb9",
+        "scores": {
+          "observed": {
+            "aligned_points": 58,
+            "cause_confirmed": 26,
+            "cause_reference": 48,
+            "cause_scored": 23,
+            "cause_unscorable": 3,
+            "cause_wrong": 1,
+            "cause_wrong_pct": 4.3478,
+            "clips": 58,
+            "winner_confirmed": 26,
+            "winner_reference": 58,
+            "winner_scored": 26,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          },
+          "oracle_clip": {
+            "aligned_points": 58,
+            "cause_confirmed": 25,
+            "cause_reference": 48,
+            "cause_scored": 22,
+            "cause_unscorable": 3,
+            "cause_wrong": 0,
+            "cause_wrong_pct": 0.0,
+            "clips": 58,
+            "winner_confirmed": 25,
+            "winner_reference": 58,
+            "winner_scored": 25,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          }
+        },
+        "stream_evidence_sha256": "8860bdd4d91a7740c6b2576b10a64e3d5dfcb3c134bd94d6e9c0a34ac8dfa99b"
+      },
+      "B4-0.05-s43": {
+        "archived_sha256": "15c9e8383dc46f3d81cb76013cc897ca1d8f4f9271c93f854c5242eae8e836b6",
+        "canonical_sha256": {
+          "comparison": "ff0b9dc71a535ebca58263f4f8de6853299e34a754f2e0636665304d0407162e",
+          "condition": "4deba323fd78066107e8b18802faf14613a90063efcc9e1b44c0151a35a329af",
+          "diagnostic_by_clip": "8ef37f9335319effd3d75a54638b0fb039938368d186c753c7092582b89ecde2",
+          "fixed_inputs": "78f40a48624d2cf5a165613cb1a231956ea24f275c6ca5ff3f865e118509e43a",
+          "indexes": "3a3ae03f9e3f0edecebaa87b65d0a3f8a032fcab25a182d834a4d1d9be9cbd84",
+          "reports": "f74c1f68ae77b216c7e515f9d33100956c21ad9d7fb35782cfd45055f5d2a066",
+          "score_gap_before_clip": "13c9ec59c430484e667e01d9fbf5afbf4b1f8dc6cbd2fc26791c8a7ef3e4909d"
+        },
+        "result_sha256": "678876dd58b4ab804bd18342e481f50b27c849db5efcadb62bdc7a3e5b9d9d0c",
+        "scores": {
+          "observed": {
+            "aligned_points": 58,
+            "cause_confirmed": 28,
+            "cause_reference": 48,
+            "cause_scored": 25,
+            "cause_unscorable": 3,
+            "cause_wrong": 1,
+            "cause_wrong_pct": 4.0,
+            "clips": 58,
+            "winner_confirmed": 28,
+            "winner_reference": 58,
+            "winner_scored": 28,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          },
+          "oracle_clip": {
+            "aligned_points": 58,
+            "cause_confirmed": 28,
+            "cause_reference": 48,
+            "cause_scored": 25,
+            "cause_unscorable": 3,
+            "cause_wrong": 1,
+            "cause_wrong_pct": 4.0,
+            "clips": 58,
+            "winner_confirmed": 28,
+            "winner_reference": 58,
+            "winner_scored": 28,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          }
+        },
+        "stream_evidence_sha256": "fcee984129be7128412cb3d4f9181fd146f48b62aded3bf89c4741ad777d109c"
+      },
+      "B5-0.01-s42": {
+        "archived_sha256": "2975d3d18dfa28365eb3f93633d307a59d90a7187d86ce1fdd5d7887bafe9721",
+        "canonical_sha256": {
+          "comparison": "65a3fced183d0a99b31a786c68c6bdf509bc932c32be6298f857520cd87bd6a0",
+          "condition": "cc060469bbcc474d7f43bc4ac6439be033e4b6b35dc807a4ac7be0d199e50f65",
+          "diagnostic_by_clip": "f03515ce16aa0d8cdb4d535c122d7ff7eea842cdeed59a3df203305b32e76323",
+          "fixed_inputs": "78f40a48624d2cf5a165613cb1a231956ea24f275c6ca5ff3f865e118509e43a",
+          "indexes": "8b34137f031203dc90135517faede146a2091081e704c005cfd118cbb35c1540",
+          "reports": "20e99393e95e5b23ec70c04708fff4f75a8ba13460d1d0392e56359835a5fbec",
+          "score_gap_before_clip": "13c9ec59c430484e667e01d9fbf5afbf4b1f8dc6cbd2fc26791c8a7ef3e4909d"
+        },
+        "result_sha256": "c9df463d1bb4c795f736e2789771746b6cb1cadc647804f35e1afb365d436235",
+        "scores": {
+          "observed": {
+            "aligned_points": 58,
+            "cause_confirmed": 1,
+            "cause_reference": 48,
+            "cause_scored": 1,
+            "cause_unscorable": 0,
+            "cause_wrong": 0,
+            "cause_wrong_pct": 0.0,
+            "clips": 58,
+            "winner_confirmed": 1,
+            "winner_reference": 58,
+            "winner_scored": 1,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          },
+          "oracle_clip": {
+            "aligned_points": 58,
+            "cause_confirmed": 1,
+            "cause_reference": 48,
+            "cause_scored": 1,
+            "cause_unscorable": 0,
+            "cause_wrong": 0,
+            "cause_wrong_pct": 0.0,
+            "clips": 58,
+            "winner_confirmed": 1,
+            "winner_reference": 58,
+            "winner_scored": 1,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          }
+        },
+        "stream_evidence_sha256": "ed061675785c06175cc5b24e13a5ca16ac04e00f34cf20c8d49ce575da53b883"
+      },
+      "B5-0.01-s43": {
+        "archived_sha256": "22c3eed263ab034d69c42d504b9ef6c230ab3e2e55aa1f40ee8aed96b536932e",
+        "canonical_sha256": {
+          "comparison": "472c4248125f89c6c67f89440d883418b6dfdf138c5560fbf90fe3b0af2e4aee",
+          "condition": "d451e4af94d571da9baf7da442a5bf9d4d2b0c5f407e97a7e899b6701e742df6",
+          "diagnostic_by_clip": "823b956ab60b19ff2a433acdb30d80e3d5429e57bd6a13b31c3c8d1bc71cf28f",
+          "fixed_inputs": "78f40a48624d2cf5a165613cb1a231956ea24f275c6ca5ff3f865e118509e43a",
+          "indexes": "342272ae472588e261c04d496a237355ad5369e8a01ad8c54dc1793a95d7c050",
+          "reports": "6bd2abbf7ad2f1d94b27355f993d550b7ee342a56eb870f0295faa05300cc510",
+          "score_gap_before_clip": "13c9ec59c430484e667e01d9fbf5afbf4b1f8dc6cbd2fc26791c8a7ef3e4909d"
+        },
+        "result_sha256": "df11d6502f2232bdf9e9a335aeedec13e127ac9a65ed70eec6f77a517864309e",
+        "scores": {
+          "observed": {
+            "aligned_points": 58,
+            "cause_confirmed": 3,
+            "cause_reference": 48,
+            "cause_scored": 2,
+            "cause_unscorable": 1,
+            "cause_wrong": 0,
+            "cause_wrong_pct": 0.0,
+            "clips": 58,
+            "winner_confirmed": 3,
+            "winner_reference": 58,
+            "winner_scored": 3,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          },
+          "oracle_clip": {
+            "aligned_points": 58,
+            "cause_confirmed": 3,
+            "cause_reference": 48,
+            "cause_scored": 2,
+            "cause_unscorable": 1,
+            "cause_wrong": 0,
+            "cause_wrong_pct": 0.0,
+            "clips": 58,
+            "winner_confirmed": 3,
+            "winner_reference": 58,
+            "winner_scored": 3,
+            "winner_unscorable": 0,
+            "winner_wrong": 0,
+            "winner_wrong_pct": 0.0
+          }
+        },
+        "stream_evidence_sha256": "5c7c0b0ad3f30a140a71cbd5ac8d405424704d085f8e7a607d4d04966fbfad9c"
+      }
+    },
+    "execution": {
+      "c14_execution_head": "efe8096dcbee01b67d170c03a6b2fa733ff278f2",
+      "c14_receipt_sha256": "555cfcbaf848508267038b801f91f47592a8fb4bab77b489b053ff205a47b3b4",
+      "conditions_sha256": "d37d84a2c5e4022e7d8dc47ec47359daf7dc816c48f6861b5d4b23e884390237",
+      "execution_head": "870a5870ccc92d5c9e90fbbe6faaf59b14be9c15",
+      "prereg_commit": "c154bac33f7fe6c041ff51eae94d94016b792bc2",
+      "prereg_sha256": "22bd09e66420cc0b0d2fe45fe69fe3b6258e4f04039e7cc2ca952bcf27bd23c5",
+      "repro_commit": "f783b98b6edb008f27ddef6ac17978e1ab6e86ae"
+    }
+  },
+  "c17_overlap_receipt_sha256": "b7a919dd846a1472be2491328c611d0063082257618560c40f0b836b5610cabc",
+  "confirmation_replay": {
+    "budget_sha256": "1d6fec8cb7ffc46391b0ce05bfb8c069583552bfa92ac62d15e1a002e175b370",
+    "conditions": {
+      "B-control-0-s42": "4488dcc665b32a6cf66dbe4229146643c717d822aecba3e8580327cb4db1e49e",
+      "B-control-0-s43": "96f57bb37f205066c51dfaebd4d2f0580f8e9cb83fa0f7a5e6eacf6918c9f7a1",
+      "B-control-0-s44": "78aa9131a621c8984410d0478e5ee43a039ec9fe2c0628d5b8769f520f8c3797",
+      "B1-1-s42": "63b6dbf0fc6c8c3e1af91ff866384885070c97936cbef74707d7372d632e8ae1",
+      "B1-1-s43": "bc0e26777351e38dddc100a634a27356b00ac868f114d0455ee9dff2be52e007",
+      "B1-1-s44": "21a70e0896e63ec0be2b2afac8836a0433f2f13673bf43b012bb63d1e07b107c",
+      "B1-2-s42": "ab301e937b4ede074857dd165eb473ed80cef2183387aaea91b96e38f8e12ecb",
+      "B1-2-s43": "88446942825543ed98257923de3bc6ad91c5d134a6f29f0f285467f9bb4436b2",
+      "B1-2-s44": "7bc99769a315c4c24d815f7bf23b6db0140e6282a1e774488a3c38bf8ce634a8",
+      "B2-0.001-s42": "82cf6509cf6fc5e0823041029c34bbdc1051c398af1995006e8455b904e5ab06",
+      "B2-0.001-s43": "7cf624d6ad8fca90292ace957d788afbf853537d5ef8464f326c1e7d236eb3bd",
+      "B2-0.001-s44": "40d37b1b29f64a7cff7000e63e72dbdeefbe16286409691266af09af1396a2c7",
+      "B2-0.0025-s42": "3febd53413031fb479faf32156bcc82db08a63070e026d724516515b27deca17",
+      "B2-0.0025-s43": "6b3ba0232abac9bc96a8b2ba9c77634efbdcfe76712cd92a8fa21732733df3c6",
+      "B2-0.0025-s44": "771437da64ff9326679923486beda084e7638a629f09d902b234f99a285745bb",
+      "B4-0.01-s42": "ab27b15704d33b3bfc696188cbaf505b7a716b971578eee0e6aab0d2ac44b384",
+      "B4-0.01-s43": "904abc0abb1753a79604810dc37b9f06c582bec87a74e0105161d81907d754b6",
+      "B4-0.01-s44": "63698caf4571fd3af1069ce321836a5afc3a2642f338117b6aec1bcae4846aa0",
+      "B4-0.025-s42": "e9d50cc70683638d0021a19ff3b45b6526b621203cfa7d205c1ce9beb6f80184",
+      "B4-0.025-s43": "84a5a5a5bb97cdd0bf7867581964417cc7f0612355b456d515b0fe6acc0a3415",
+      "B4-0.025-s44": "1dad32f6862e06ab91b9d1f4fa3744d2f312816bea861021641c2a78680abeab",
+      "B5-0.001-s42": "b08aa73b064cc32ca788f750d4ff56ed7121ec0899322d8abfc21833542fbbde",
+      "B5-0.001-s43": "530f2be033c59d05b696fa930edd6678aa9511d452a36cf6c47cb98470ebb5da",
+      "B5-0.001-s44": "0ad224f31633fa8f1c50d3dc3c5a81a873acc6f76d7115656864114998a5a082",
+      "B5-0.0025-s42": "283b95fb2844a41bd49e343be0c59611322ced9ca1ee25caa2ceebde04b2b949",
+      "B5-0.0025-s43": "ffff39a7b618757b4307ec99f64fe0e8f1ef403bc074da5b88db0ec1719fbfe6",
+      "B5-0.0025-s44": "46360884612080e342881055887edaab1aac4a4bcaf8aba3ac1014c5cb32ec93",
+      "E-control-0-s42": "39d9e469921e8caaf6c1ac2fef1399e30bb98b997a7f32eed74695d2a1d04cff",
+      "E-control-0-s43": "013c8134fedcc79c3f87c5034f2453478ac7a45a6f1a30da4f506656ad903ac2",
+      "E-control-0-s44": "78a4249e918312cefaaf4fb8c2276b57839206f40f86903e34d831e16f9af915",
+      "E1-0.01-s42": "82a3fa0b37843212c211b9730442c97b4dfa6f8fe9a9d8c6046ac8b83df29ebb",
+      "E1-0.01-s43": "13830536a4c1a0f936e98e847462d53f1eb43cf122a406eefc02bf77c2365219",
+      "E1-0.01-s44": "ac7262388d6327f10bc2431aaea1adf9c1930bb8b2cfb593af3ee7e25a947954",
+      "E1-0.02-s42": "0f8629b01e2338bdf3ee6d22a132850765ce194615c1512beb7958fb8d8eba34",
+      "E1-0.02-s43": "65ed7a8ea26cb9a4097a52f9c6206319c86d3da920c7cbf1a3215f5ad6072cb2",
+      "E1-0.02-s44": "ca3328a846665668a800678379f98329adcec65005bc2a7e8887013a87c0b2fe",
+      "E2-0.2-s42": "ce06c554e5b4b1d8858fb01fe3314f95d926ca5d40fa0f6c70b16501aed73e31",
+      "E2-0.2-s43": "2c449e11d758adebb7a42d2467cd6a1cfd084b8e1ba3682c2c4de639f76743ca",
+      "E2-0.2-s44": "2483bdcdfffbf2db7bca8d9098df3b8264cc319f8b2a7302bb154884f02dffb5",
+      "E2-0.3-s42": "88e31d3b4d348b28dfa0aac707a5063cc764c24aa7a3e1dab4b46097fbeb500f",
+      "E2-0.3-s43": "b6c4763e3c80aa81f7aff9d12aba7426f7ee71c0dd2c0a49f99e1d26963efa1b",
+      "E2-0.3-s44": "66223e7d49e4d6c4498b9501ed94e133fe0a6d5f09e23de9b41fb15a4f4cb189",
+      "E4-1-s42": "d65f07fab34129caa41b6d14815a29ef4646681e655765ff0c42ac041cca6628",
+      "E4-1-s43": "b449882657e059103622a8746e2ae12eecb79b97cc69ad454614e1899f5e1e12",
+      "E4-1-s44": "80064cd6dc90b792d9b3cefd0241a4db70bd7a206c47355d78fe3a2597f285f0",
+      "E4-2-s42": "d5ccd99b32e6780e6e7000cc063f01bc5e4f8c1ce04520793416e71056907762",
+      "E4-2-s43": "614cc13a81a96fcce844e4af1c30552471040a899e7676f4493e7bcc8c76019c",
+      "E4-2-s44": "0f67b3c5718ae11fc65bf8c708d554675d50ff7b0900cf1679e15defc89aaf19"
+    },
+    "e_alignment_sha256": "02fd34fc6f341a27bdaac6caf5cbed62a215cd3e484d172d2cba59a5acbd664f",
+    "execution": {
+      "c14_execution_head": "efe8096dcbee01b67d170c03a6b2fa733ff278f2",
+      "c14_receipt_sha256": "555cfcbaf848508267038b801f91f47592a8fb4bab77b489b053ff205a47b3b4",
+      "conditions_sha256": "d37d84a2c5e4022e7d8dc47ec47359daf7dc816c48f6861b5d4b23e884390237",
+      "execution_head": "da937cc20b75e78908aa860cb223ce66c49b1230",
+      "freeze_sha256": "1ce0057a00b34e6512d144d06dec2f8051c874feb0c86b32a9c9ced1b1a5255f",
+      "prereg_commit": "c154bac33f7fe6c041ff51eae94d94016b792bc2",
+      "prereg_sha256": "22bd09e66420cc0b0d2fe45fe69fe3b6258e4f04039e7cc2ca952bcf27bd23c5",
+      "repro_commit": "8fb982627032dc1f5856938b9ca01eed2e1a3df2"
+    },
+    "freeze_sha256": "1ce0057a00b34e6512d144d06dec2f8051c874feb0c86b32a9c9ced1b1a5255f",
+    "resources": {
+      "cumulative_wall_seconds": 5458.499765958003,
+      "database_by_name": {
+        "c22_confirmation": 781858483,
+        "c22_control": 35337907,
+        "c22_development": 1342305971
+      },
+      "database_bytes": 2159502361,
+      "database_free_bytes": 266379079680,
+      "output_free_bytes": 2208705732608,
+      "postgres_cpu_seconds": 1365.673492,
+      "process_cpu_seconds": 1033.750944,
+      "scopes_in_scope_database": 96,
+      "wal_bytes": 385888256
+    },
+    "scopes": 96,
+    "test_scoring": "deferred"
+  },
+  "development_assessment": {
+    "assessment_data_sha256": "2683cb1d45d08c6a73ec902b16abef46ab95608362863cfc85e5cc38d258741a",
+    "assessment_postgres_cpu_seconds": 50.057758000000035,
+    "assessment_precheck_wall_seconds": 29.675274959,
+    "assessment_process_cpu_seconds": 663.1970119999999,
+    "conditions_completed": 90,
+    "cumulative_wall_seconds": 3924.5072329980003,
+    "database_by_name": {
+      "c22_control": 35337907,
+      "c22_development": 1342305971
+    },
+    "database_bytes": 1377643878,
+    "database_free_bytes": 267424677888,
+    "development_budget_sha256": "b74465c8331028b3c82465e2f29f9067cb611f510e64e3e4d7853b6b253fc98b",
+    "output_free_bytes": 2208955342848,
+    "postgres_cpu_seconds": 942.903131,
+    "process_cpu_seconds": 668.9866629999999,
+    "scopes_in_scope_database": 180,
+    "split_scoring_scopes": 540,
+    "wal_bytes": 369111040
+  },
+  "development_controls": {
+    "B-control": {
+      "all_equal": true,
+      "observation_stream_hashes": [
+        "a247e431b6e8f321b2f3c37e85c1ff07d1d95456ae4b44b39acf440b750ada41",
+        "a247e431b6e8f321b2f3c37e85c1ff07d1d95456ae4b44b39acf440b750ada41",
+        "a247e431b6e8f321b2f3c37e85c1ff07d1d95456ae4b44b39acf440b750ada41"
+      ],
+      "scopes": {
+        "observed/development": {
+          "comparable_cells": {
+            "denominator": 1586,
+            "lower_bound": 54,
+            "upper_bound": 54,
+            "value": 56
+          },
+          "estimate_kind_changed": 0,
+          "landing_coverage_equal": true,
+          "max_cell_spread": {
+            "denominator": 0.0,
+            "lower_bound": 0.0,
+            "upper_bound": 0.0,
+            "value": 0.0
+          },
+          "max_grading_spread": {
+            "cause": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "score_after": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "winner": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            }
+          },
+          "not_present_all_seeds": 0,
+          "point_grade_equal": true
+        },
+        "observed/train": {
+          "comparable_cells": {
+            "denominator": 1562,
+            "lower_bound": 53,
+            "upper_bound": 53,
+            "value": 56
+          },
+          "estimate_kind_changed": 0,
+          "landing_coverage_equal": true,
+          "max_cell_spread": {
+            "denominator": 0.0,
+            "lower_bound": 0.0,
+            "upper_bound": 0.0,
+            "value": 0.0
+          },
+          "max_grading_spread": {
+            "cause": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "score_after": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "winner": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            }
+          },
+          "not_present_all_seeds": 0,
+          "point_grade_equal": true
+        },
+        "observed/val": {
+          "comparable_cells": {
+            "denominator": 1492,
+            "lower_bound": 47,
+            "upper_bound": 47,
+            "value": 56
+          },
+          "estimate_kind_changed": 0,
+          "landing_coverage_equal": true,
+          "max_cell_spread": {
+            "denominator": 0.0,
+            "lower_bound": 0.0,
+            "upper_bound": 0.0,
+            "value": 0.0
+          },
+          "max_grading_spread": {
+            "cause": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "score_after": {
+              "denominator": 0,
+              "numerator": 0
+            },
+            "winner": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            }
+          },
+          "not_present_all_seeds": 0,
+          "point_grade_equal": true
+        },
+        "oracle_clip/development": {
+          "comparable_cells": {
+            "denominator": 1584,
+            "lower_bound": 54,
+            "upper_bound": 54,
+            "value": 56
+          },
+          "estimate_kind_changed": 0,
+          "landing_coverage_equal": true,
+          "max_cell_spread": {
+            "denominator": 0.0,
+            "lower_bound": 0.0,
+            "upper_bound": 0.0,
+            "value": 0.0
+          },
+          "max_grading_spread": {
+            "cause": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "score_after": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "winner": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            }
+          },
+          "not_present_all_seeds": 0,
+          "point_grade_equal": true
+        },
+        "oracle_clip/train": {
+          "comparable_cells": {
+            "denominator": 1562,
+            "lower_bound": 53,
+            "upper_bound": 53,
+            "value": 56
+          },
+          "estimate_kind_changed": 0,
+          "landing_coverage_equal": true,
+          "max_cell_spread": {
+            "denominator": 0.0,
+            "lower_bound": 0.0,
+            "upper_bound": 0.0,
+            "value": 0.0
+          },
+          "max_grading_spread": {
+            "cause": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "score_after": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "winner": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            }
+          },
+          "not_present_all_seeds": 0,
+          "point_grade_equal": true
+        },
+        "oracle_clip/val": {
+          "comparable_cells": {
+            "denominator": 1490,
+            "lower_bound": 47,
+            "upper_bound": 47,
+            "value": 56
+          },
+          "estimate_kind_changed": 0,
+          "landing_coverage_equal": true,
+          "max_cell_spread": {
+            "denominator": 0.0,
+            "lower_bound": 0.0,
+            "upper_bound": 0.0,
+            "value": 0.0
+          },
+          "max_grading_spread": {
+            "cause": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "score_after": {
+              "denominator": 0,
+              "numerator": 0
+            },
+            "winner": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            }
+          },
+          "not_present_all_seeds": 0,
+          "point_grade_equal": true
+        }
+      }
+    },
+    "E-control": {
+      "all_equal": true,
+      "observation_stream_hashes": [
+        "dbc1dbc68043ffa26a993c9a8da83d82449a1fb68ed2778860020bfd6a7ee6fc",
+        "dbc1dbc68043ffa26a993c9a8da83d82449a1fb68ed2778860020bfd6a7ee6fc",
+        "dbc1dbc68043ffa26a993c9a8da83d82449a1fb68ed2778860020bfd6a7ee6fc"
+      ],
+      "scopes": {
+        "observed/development": {
+          "comparable_cells": {
+            "denominator": 1586,
+            "lower_bound": 50,
+            "upper_bound": 50,
+            "value": 56
+          },
+          "estimate_kind_changed": 0,
+          "landing_coverage_equal": true,
+          "max_cell_spread": {
+            "denominator": 0.0,
+            "lower_bound": 0.0,
+            "upper_bound": 0.0,
+            "value": 0.0
+          },
+          "max_grading_spread": {
+            "cause": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "score_after": {
+              "denominator": 0,
+              "numerator": 0
+            },
+            "winner": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            }
+          },
+          "not_present_all_seeds": 0,
+          "point_grade_equal": true
+        },
+        "observed/train": {
+          "comparable_cells": {
+            "denominator": 1564,
+            "lower_bound": 45,
+            "upper_bound": 45,
+            "value": 55
+          },
+          "estimate_kind_changed": 0,
+          "landing_coverage_equal": true,
+          "max_cell_spread": {
+            "denominator": 0.0,
+            "lower_bound": 0.0,
+            "upper_bound": 0.0,
+            "value": 0.0
+          },
+          "max_grading_spread": {
+            "cause": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "score_after": {
+              "denominator": 0,
+              "numerator": 0
+            },
+            "winner": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            }
+          },
+          "not_present_all_seeds": 0,
+          "point_grade_equal": true
+        },
+        "observed/val": {
+          "comparable_cells": {
+            "denominator": 1490,
+            "lower_bound": 43,
+            "upper_bound": 43,
+            "value": 41
+          },
+          "estimate_kind_changed": 0,
+          "landing_coverage_equal": true,
+          "max_cell_spread": {
+            "denominator": 0.0,
+            "lower_bound": 0.0,
+            "upper_bound": 0.0,
+            "value": 0.0
+          },
+          "max_grading_spread": {
+            "cause": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "score_after": {
+              "denominator": 0,
+              "numerator": 0
+            },
+            "winner": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            }
+          },
+          "not_present_all_seeds": 0,
+          "point_grade_equal": true
+        },
+        "oracle_clip/development": {
+          "comparable_cells": {
+            "denominator": 1584,
+            "lower_bound": 60,
+            "upper_bound": 60,
+            "value": 56
+          },
+          "estimate_kind_changed": 0,
+          "landing_coverage_equal": true,
+          "max_cell_spread": {
+            "denominator": 0.0,
+            "lower_bound": 0.0,
+            "upper_bound": 0.0,
+            "value": 0.0
+          },
+          "max_grading_spread": {
+            "cause": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "score_after": {
+              "denominator": 0,
+              "numerator": 0
+            },
+            "winner": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            }
+          },
+          "not_present_all_seeds": 0,
+          "point_grade_equal": true
+        },
+        "oracle_clip/train": {
+          "comparable_cells": {
+            "denominator": 1562,
+            "lower_bound": 53,
+            "upper_bound": 53,
+            "value": 55
+          },
+          "estimate_kind_changed": 0,
+          "landing_coverage_equal": true,
+          "max_cell_spread": {
+            "denominator": 0.0,
+            "lower_bound": 0.0,
+            "upper_bound": 0.0,
+            "value": 0.0
+          },
+          "max_grading_spread": {
+            "cause": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "score_after": {
+              "denominator": 0,
+              "numerator": 0
+            },
+            "winner": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            }
+          },
+          "not_present_all_seeds": 0,
+          "point_grade_equal": true
+        },
+        "oracle_clip/val": {
+          "comparable_cells": {
+            "denominator": 1490,
+            "lower_bound": 43,
+            "upper_bound": 43,
+            "value": 41
+          },
+          "estimate_kind_changed": 0,
+          "landing_coverage_equal": true,
+          "max_cell_spread": {
+            "denominator": 0.0,
+            "lower_bound": 0.0,
+            "upper_bound": 0.0,
+            "value": 0.0
+          },
+          "max_grading_spread": {
+            "cause": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            },
+            "score_after": {
+              "denominator": 0,
+              "numerator": 0
+            },
+            "winner": {
+              "denominator": 0,
+              "numerator": 0,
+              "pct": 0.0
+            }
+          },
+          "not_present_all_seeds": 0,
+          "point_grade_equal": true
+        }
+      }
+    }
+  },
+  "publication_outputs_sha256": {
+    "condition-results.csv": "1f3a48555f58b396e8226074c35f5cdfcff8fb4c831c5c822cc5a95fb62ea8c4",
+    "development-criteria-observed.csv": "91daf535c158002815ce111ab81fcdfd713cdac77b08a5e4d579a5486f1ae5f1",
+    "development-criteria-oracle_clip.csv": "89b14c1f43c840050c9032a2f0c7557762b79a59239eb922e717575f486e2be5",
+    "e-alignment.csv": "b1f5ccd257a2d250de3e902ebaa6912d5942079ee258a6c7ffd3bcfbf7ffcca0",
+    "e-edits-confirmation.csv": "439c04a2ae435c6173d4b65e685f82f17efda922d708269d5fb35a127ea07192",
+    "e-edits-deletion-and-addition.csv": "3963d720c75385420b925722984fc8561f492c1ac02a57c2f17663dbe33901dc",
+    "e-edits-development.csv": "267bac766a8fc0c06a1509779fb585c9bcbdcf930aa677c6d7a7bf709b2f97ea",
+    "held-contact-points.csv": "f042d40c76adc9b67dc95ce0c8732031ba2aa6c176073ee6982a426ffc0c703e",
+    "level-results.csv": "1a8c9229ea1728ded96316221ceb82d3a9709e871036dffaaba51e3a2d3c484b",
+    "point-scores.csv": "e7a9772a316f89087a8e8693f0cea5612b32840a1579f3ca2dbe41abf235391d",
+    "precision-ranges.csv": "210401b64f48d8a9e51331e28c37e642b756a17121dfb1d93a37d691f93b252a",
+    "replay-ledger.csv": "cc6d47b5f89fc8ce869487af87d9a554508ad8acb28b4e0b9036a6be92ec014d",
+    "rng-clips.csv": "e10174e51e46875ed0b82f7ff3e636ed8a6f1bffb2f2e8810a13d2d9ceff493f",
+    "sensitivity-B1.png": "159d92b34ccc3ca296f02eafb2d9ed604ecb06f06cd8ff9731fb4401a49e36e6",
+    "sensitivity-B2.png": "a4317815818b4282a0eb8aef4f059840e0eee29380c06589315539f5909771e6",
+    "sensitivity-B4.png": "706738c6abfb3cb63d5cf1a58777ae270c7bc0b1d68b8016e06e9e682f44dbd5",
+    "sensitivity-B5.png": "a6c68adbb1e2cb07561a1957ebc59edfc3d8aa5b15f8a56a41648a9fd25f0a9f",
+    "sensitivity-E1.png": "9c6beda06958f99291fd88b5782d96ced8e44b6ae94f27d2926d0db6be306e00",
+    "sensitivity-E2.png": "907adcd53fc73008237d23d531c02d8b0d0c619df42aa6ce809ac5b172713563",
+    "sensitivity-E4.png": "39e7d3ad0e32fc38cb2e244219de3aa0ecc721dc987281f861a97d7b67f8cdec",
+    "test-criteria.csv": "a1d7fcecf77397080efa77e32e3c72785b9d723cc1d91e6f7cc13e7695e34489",
+    "whole-match-results.csv": "305428c6a86e53c1df4fddd2eac9fdf41741e01ed0771fcdc6df5b10ef9e4276"
+  },
+  "test_scoring": {
+    "confirmed_conditions": 48,
+    "contact_reference_component_hashes": {
+      "video_000/clip_004": "45d631b4b135808a6c88dbaa4cda79f63c23ccfb51dfa55495ccf6afac876f55",
+      "video_000/clip_019": "24af05a9c0b9e515a10771203a927c070ea425f70b63b46327bab0b9dd486d5b",
+      "video_000/clip_027": "6ae3c1d48107c7ba010b1879b2d70c0fbafb9ee2113ad373f27be3ac0aa3ecaa",
+      "video_000/clip_028": "2204cc00440133a6f906dcfb97976b0fb78e096900ff83802d7539a956c556dc",
+      "video_000/clip_037": "6eb9eed1069a62117d241b9fba3d9065f23a6c7eac31a9ab4df81522b2def8ad",
+      "video_000/clip_040": "91af7c7d7564ec9446271d9208848b6e276c281942cb1a79a6ba13c4e3e12760",
+      "video_000/clip_043": "9fc914694ce2c819a8b21ce4ab380ac59fe9cb73d44c4e34b81a8d41f9911cc1",
+      "video_000/clip_048": "1c9fd5fdefe74d71ba86e0801934b107eeb94352e6127d54baee096dff1c5ebd",
+      "video_000/clip_053": "d917bdba2baaba2b17ebda2fbea7e76ac5dabc2b557fd24459aa5ca3d7997665",
+      "video_000/clip_056": "a10dbbb74cc5fa699c0134e8cfb549c5f7e4bfb9af62ca52ae51544624abf117",
+      "video_000/clip_064": "9b896e0b8374de5ce5c1299f6c7e9ed7602aaeef3682e67d33eb0a79179a4229"
+    },
+    "cumulative_wall_seconds": 5589.839936057003,
+    "database_by_name": {
+      "c22_confirmation": 781858483,
+      "c22_control": 35337907,
+      "c22_development": 1342305971
+    },
+    "database_bytes": 2159502361,
+    "database_free_bytes": 266310479872,
+    "execution": {
+      "execution_head": "da937cc20b75e78908aa860cb223ce66c49b1230",
+      "repro_commit": "8fb982627032dc1f5856938b9ca01eed2e1a3df2"
+    },
+    "freeze_sha256": "1ce0057a00b34e6512d144d06dec2f8051c874feb0c86b32a9c9ced1b1a5255f",
+    "output_free_bytes": 2208668884992,
+    "point_reference_sha256": "b22c21433d40a6cb5b5a90f1784a4398bbeba99560cdada0742d5b0a4c453e49",
+    "postgres_cpu_seconds": 1392.630831,
+    "process_cpu_seconds": 114.603224,
+    "scopes_in_scope_database": 96,
+    "scoring_postgres_cpu_seconds": 19.00604599999997,
+    "scoring_process_cpu_seconds": 107.803206,
+    "test_clips": [
+      "video_000/clip_004",
+      "video_000/clip_019",
+      "video_000/clip_027",
+      "video_000/clip_028",
+      "video_000/clip_037",
+      "video_000/clip_040",
+      "video_000/clip_043",
+      "video_000/clip_048",
+      "video_000/clip_053",
+      "video_000/clip_056",
+      "video_000/clip_064"
+    ],
+    "test_score_runs": 1,
+    "test_scores_sha256": "77d5ace4942df64ddcfb5641fda5d3f7255a5cde4bb65b55d954c60c946ba9d0",
+    "total_conditions": 138,
+    "wal_bytes": 385888256,
+    "whole_match_statistics_sha256": "401dc8340fcf8b9b6e70dd829c1c8f8f753a874977b4d994840550fea18fe7e0"
+  },
+  "test_scoring_receipt_sha256": "51362440ecb46f26c04c06f41d1bc2324693ea3565228c84aefb7034809d9e34",
+  "test_scoring_start": {
+    "execution": {
+      "execution_head": "da937cc20b75e78908aa860cb223ce66c49b1230",
+      "repro_commit": "8fb982627032dc1f5856938b9ca01eed2e1a3df2"
+    },
+    "freeze_sha256": "1ce0057a00b34e6512d144d06dec2f8051c874feb0c86b32a9c9ced1b1a5255f",
+    "replay_receipt_sha256": "32fe112b0d67edb818d885effd384c038813df50b292d0013c55c3809d26d7b7"
+  }
+}
