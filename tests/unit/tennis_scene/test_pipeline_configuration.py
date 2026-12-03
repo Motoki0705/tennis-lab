@@ -1,6 +1,5 @@
 """Strict, headless automatic pipeline configuration and independent data inputs."""
 
-from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
@@ -191,7 +190,7 @@ def test_missing_model_selection_fails_instead_of_guessing_checkpoint() -> None:
 
 def test_default_pipeline_placement_uses_s1() -> None:
     placement = _runtime([]).player_placement
-    assert asdict(placement) == {
+    assert placement.recorded_settings() == {
         "data_sigma_m": 0.1,
         "root_acceleration_sigma": 10.0,
         "yaw_acceleration_sigma": 20.0,
@@ -215,6 +214,20 @@ def test_default_pipeline_placement_uses_s1() -> None:
         "gvhmr_boundary_hold": False,
     }
     assert placement == TemporalPlacementConfig()
+
+
+def test_flip_refit_comparison_settings_reach_the_placement_recipe() -> None:
+    angles = {
+        "gvhmr_flip_refit_seed_deg": 90,
+        "gvhmr_flip_refit_grow_deg": 60,
+        "gvhmr_flip_refit_max_deg": 45,
+        "gvhmr_flip_refit_sigma_deg": 10,
+    }
+    runtime = _runtime(
+        [f"+player_reconstruction.placement.{name}={value}" for name, value in angles.items()]
+    )
+    placement = runtime.processing_settings["player_reconstruction"]["placement"]
+    assert {name: placement[name] for name in angles} == angles
 
 
 def test_placement_override_is_typed_and_part_of_cache_settings() -> None:

@@ -58,6 +58,7 @@ class WindowObjective:
             if full.source_rotations is None
             else full.source_rotations[halo],
             normalization=full.normalization,
+            yaw_excess=full.yaw_excess,
         )
         self.state = state.reshape(-1, 4)[halo].ravel().copy()
         self.variables = slice(4 * left, 4 * right)
@@ -321,9 +322,23 @@ def solve_fixed_endpoint(
     endpoint: FloatArray,
 ) -> tuple[FloatArray | None, dict[str, Any]]:
     """Fit the last frame of a triplet whose first two states are the endpoint."""
-    state = np.tile(endpoint, 3)
-    block = WindowObjective(objective, source, target, weights, state, 2, 3)
-    result = _solve(block, endpoint, objective.config.max_nfev)
+    state = np.tile(endpoint, (3, 1))
+    return solve_fixed_window(objective, source, target, weights, state, 2, 3)
+
+
+def solve_fixed_window(
+    objective: PlacementObjective,
+    source: FloatArray,
+    target: FloatArray,
+    weights: FloatArray,
+    state: FloatArray,
+    start: int,
+    stop: int,
+) -> tuple[FloatArray | None, dict[str, Any]]:
+    """Vary only the given window and use the neighboring states as fixed halo."""
+    block = WindowObjective(objective, source, target, weights, state, start, stop)
+    initial = state.reshape(-1, 4)[start:stop].ravel()
+    result = _solve(block, initial, objective.config.max_nfev)
     return result.parameters if result.success else None, result.diagnostics
 
 

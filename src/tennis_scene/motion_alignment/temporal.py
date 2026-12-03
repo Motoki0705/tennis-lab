@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from enum import IntEnum
 from typing import Any, Literal
 
@@ -11,6 +11,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from src.tennis_scene.motion_alignment.configuration import (
+    GVHMR_FLIP_REFIT_FIELDS,
     PLACEMENT_FLOAT_FIELDS,
     PLACEMENT_INT_FIELDS,
 )
@@ -65,8 +66,13 @@ class TemporalPlacementConfig:
     outlier_view_heading_window_frames: int | None = None
     outlier_view_heading_max_deg: float | None = None
     gvhmr_boundary_hold: Literal[False, "fixed_endpoint"] = False
+    gvhmr_flip_refit_seed_deg: float | None = None
+    gvhmr_flip_refit_grow_deg: float | None = None
+    gvhmr_flip_refit_max_deg: float | None = None
+    gvhmr_flip_refit_sigma_deg: float | None = None
 
     def __post_init__(self) -> None:
+        self._validate_flip_refit()
         if not isinstance(self.exclude_single_outlier_view, bool):
             raise ValueError("placement.exclude_single_outlier_view must be a boolean")
         heading_window = self.outlier_view_heading_window_frames
@@ -141,6 +147,31 @@ class TemporalPlacementConfig:
             raise ValueError(
                 "placement.window_overlap_seconds must be finite and smaller than the window"
             )
+
+    def _validate_flip_refit(self) -> None:
+        settings = tuple(getattr(self, name) for name in GVHMR_FLIP_REFIT_FIELDS)
+        if all(value is None for value in settings):
+            return
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            for value in settings
+        ):
+            raise ValueError("placement GVHMR flip refit requires four finite angles")
+        seed, grow, maximum, sigma = settings
+        if not (0 < seed <= 180 and 0 <= grow <= seed and 0 <= maximum <= 180):
+            raise ValueError("placement GVHMR flip refit requires valid angle limits")
+        sigma_rad = math.radians(sigma)
+        if sigma_rad <= 0 or not math.isfinite(1 / sigma_rad):
+            raise ValueError("placement GVHMR flip refit sigma must be positive")
+
+    def recorded_settings(self) -> dict[str, Any]:
+        settings = asdict(self)
+        if self.gvhmr_flip_refit_seed_deg is None:
+            for name in GVHMR_FLIP_REFIT_FIELDS:
+                del settings[name]
+        return settings
 
     @property
     def resolved_orientation_weight(self) -> float:

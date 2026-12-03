@@ -332,7 +332,7 @@ def make_clip_execution(
             PlacementInputs(),
             body_bindings[placement.io.name],
             {
-                "placement": cfg.player_placement,
+                "placement": cfg.player_placement.recorded_settings(),
                 "reprojection_px": cfg.player_reprojection_px,
             },
             after=("gvhmr",),

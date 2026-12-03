@@ -21,6 +21,12 @@ PLACEMENT_FLOAT_FIELDS = tuple(
 PLACEMENT_INT_FIELDS = tuple(
     name for name, field_type in _PLACEMENT_FIELD_TYPES.items() if field_type is int
 ) + ("window_max_nfev",)
+GVHMR_FLIP_REFIT_FIELDS = (
+    "gvhmr_flip_refit_seed_deg",
+    "gvhmr_flip_refit_grow_deg",
+    "gvhmr_flip_refit_max_deg",
+    "gvhmr_flip_refit_sigma_deg",
+)
 
 # Saved batches predating the comparisons contain only the original fields.
 _PLACEMENT_OPTIONAL_FIELDS = {
@@ -38,6 +44,10 @@ _PLACEMENT_OPTIONAL_FIELDS = {
         float, int, type(None), required=False
     ),
     "gvhmr_boundary_hold": ConfigField.of(bool, str, required=False),
+    **{
+        name: ConfigField.of(float, int, type(None), required=False)
+        for name in GVHMR_FLIP_REFIT_FIELDS
+    },
 }
 
 PLACEMENT_SCHEMA = StrictConfigSchema(

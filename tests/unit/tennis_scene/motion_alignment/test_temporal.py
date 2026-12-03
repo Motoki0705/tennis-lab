@@ -7,6 +7,7 @@ from typing import Any, Literal, get_args, get_origin, get_type_hints
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 from scipy.optimize import least_squares
 from scipy.optimize._numdiff import approx_derivative
 from scipy.spatial.transform import Rotation
@@ -45,6 +46,28 @@ def test_placement_schema_matches_the_runtime_config_fields_and_types() -> None:
         else:
             allowed_types = schema_types[field_type]
         assert PLACEMENT_SCHEMA.fields[name].expected_types == allowed_types
+
+
+def test_local_window_penalty_uses_principal_yaw_and_active_rows() -> None:
+    source: NDArray[np.float64] = np.zeros((6, 3, 3), np.float64)
+    target = source.copy()
+    weights = np.ones((6, 3))
+    weights[[0, 1, 4, 5]] = 0
+    state: NDArray[np.float64] = np.zeros((6, 4), np.float64)
+    state[:, 0] = np.deg2rad([-120, -100, 290, 25, 60, 120])
+    full = PlacementObjective(
+        source, target, weights, 30, TemporalPlacementConfig(),
+        yaw_excess=(np.deg2rad(45), np.deg2rad(10)),
+    )
+    block = WindowObjective(full, source, target, weights, state, 2, 4)
+    initial = state[2:4].ravel().copy()
+    values = block.residual(initial)
+    np.testing.assert_allclose(values[-2:], [25 / (10 * np.sqrt(2)), 0])
+    analytic = block.jacobian(initial).toarray()
+    numeric = approx_derivative(block.residual, initial)
+    np.testing.assert_allclose(analytic, numeric, atol=2e-7)
+    np.testing.assert_allclose(analytic[-2, 0], -1 / (np.deg2rad(10) * np.sqrt(2)))
+    assert not analytic[-1].any()
 
 
 @pytest.mark.parametrize(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from copy import deepcopy
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -468,6 +469,84 @@ def test_mesh_gate_can_exclude_one_outlier_with_two_supporting_views() -> None:
         "0": "cam3",
         "4": "cam0",
     }
+
+
+@pytest.mark.parametrize("status", ["replaced", "gate_rejected", "nonconverged"])
+def test_post_gate_flip_refit_commits_only_complete_intervals(
+    status: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case = _build_case(four_views=True)
+    baseline = _reconstruct(case, reprojection_px=10)
+    config = replace(
+        case.config, gvhmr_flip_refit_seed_deg=90, gvhmr_flip_refit_grow_deg=60,
+        gvhmr_flip_refit_max_deg=45, gvhmr_flip_refit_sigma_deg=10,
+    )
+    trace = _trace(replace(case, config=config))
+    assert isinstance(trace, reconstruction._PlayerPlacement)
+    assert trace.canonical is not None
+    assert trace.canonical.rotation.shape == (FRAMES, 3, 3)
+    assert baseline.smpl_valid[0, 1:3].all()
+    flat_source_heading = Rotation.from_euler("x", np.pi / 2).as_matrix()
+    synthetic_yaw = np.zeros_like(trace.yaw_correction)
+    synthetic_yaw[1:3] = np.deg2rad([110, 95])
+
+    def primary_placement(*_args: Any, **_kwargs: Any) -> PlacementTrace:
+        assert trace.canonical is not None
+        return replace(
+            trace, yaw_correction=synthetic_yaw,
+            player_diagnostics=deepcopy(trace.player_diagnostics),
+            canonical=replace(
+                trace.canonical,
+                rotation=np.broadcast_to(flat_source_heading, trace.canonical.rotation.shape),
+            ),
+        )
+
+    calls = []
+
+    def local_parameters(start: int, stop: int, *_args: Any, **_kwargs: Any):
+        calls.append((start, stop))
+        diagnostics = {"success": status != "nonconverged"}
+        if status == "nonconverged":
+            return None, diagnostics
+        yaw = np.deg2rad([95, 130 if status == "gate_rejected" else 95])
+        return np.column_stack((yaw, trace.hip_position[1:3])).ravel(), diagnostics
+
+    monkeypatch.setattr(reconstruction, "trace_player_placement", primary_placement)
+    monkeypatch.setattr(reconstruction, "fit_flip_window", local_parameters)
+    disabled = _reconstruct(case, reprojection_px=10)
+    assert calls == []
+    candidate = _reconstruct(replace(case, config=config), reprojection_px=10)
+    assert calls == [(1, 3)]
+    for field in fields(ReconstructedPlayers):
+        name = field.name
+        if name == "diagnostics":
+            continue
+        before, off, after = (getattr(r, name) for r in (baseline, disabled, candidate))
+        assert before.tobytes() == off.tobytes(), name
+        if status != "replaced" or name == "betas":
+            assert before.tobytes() == after.tobytes(), name
+        else:
+            untouched = [0, *range(3, FRAMES)]
+            assert before[:, untouched].tobytes() == after[:, untouched].tobytes(), name
+
+    assert "gvhmr_flip_refits" not in disabled.diagnostics["players"][str(IDENTITY)]
+    report, = candidate.diagnostics["players"][str(IDENTITY)]["gvhmr_flip_refits"]
+    assert report["status"] == status
+    rows = report["frames"]
+    assert [r["frame"] for r in rows] == [1, 2]
+    assert [r["psi_before_deg"] for r in rows] == pytest.approx([110, 95])
+    if status == "nonconverged":
+        assert all(r["trial_torso_reprojection_px"] is None for r in rows)
+    else:
+        assert all(set(r["trial_torso_reprojection_px"]) == {"cam0", "cam1", "cam2", "cam3"} for r in rows)
+        assert all(r["trial_root_speed_valid"] for r in rows)
+        assert rows[0]["trial_effective_px"] < 10
+        assert [r["trial_passed"] for r in rows] == [True, status == "replaced"]
+    if status == "replaced":
+        np.testing.assert_allclose(candidate.yaw[0, 1:3], np.deg2rad([95, 95]), atol=1e-6)
+        assert [r["psi_after_deg"] for r in rows] == pytest.approx([95, 95])
+    else:
+        assert [r["psi_after_deg"] for r in rows] == pytest.approx([110, 95])
 
 
 def test_mesh_gate_checks_physical_heading_against_original_mesh_only(
