@@ -230,6 +230,20 @@ def test_candidate_ledger_does_not_filter_using_an_ambiguous_s3_assignment() -> 
     assert sorted(edge["winner"] for edge in evidence["transitions"]) == ["A", "B"]
 
 
+def test_development_ledger_cannot_advance_across_the_first_excluded_clip() -> None:
+    settings = {**_settings(legacy=False), "score_gap_before_clip": "clip_3"}
+    clips = [_clip(1, 0), _clip(3, 20), _clip(4, 30)]
+    points = [_point(1, 1), _point(3, 3), _point(4, 4)]
+    ledger = reconstruct_auto_ledger(settings, clips, points)
+    first, gap, after = (score_evidence(ledger.points[n]) for n in (1, 3, 4))
+    assert first["transitions"]
+    assert (gap["hold_reason"], after["hold_reason"]) == (
+        "excluded_split_gap",
+        "score_chain_interrupted",
+    )
+    assert not gap["transitions"] and not after["transitions"]
+
+
 @pytest.mark.parametrize(
     ("reason", "expected"),
     [

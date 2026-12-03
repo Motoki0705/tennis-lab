@@ -18,13 +18,17 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.stats import chi2
 
-from src.tennis_scene.analytics.comparison.inputs import FrozenRelease
+from src.tennis_scene.analytics.comparison.inputs import (
+    CONTACT_TOLERANCE_FRAMES,
+    FrozenRelease,
+)
 from src.tennis_scene.analytics.comparison.report import compare_cells, index_cells
 from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.db.statistics import (
     generate_statistics,
     read_statistics_tables,
 )
+from src.tennis_scene.analytics.events import stream_coverage
 from src.tennis_scene.analytics.geometry import BallTrajectory
 from src.tennis_scene.analytics.ingest.auto import (
     AutoClip,
@@ -58,6 +62,7 @@ from src.tennis_scene.evaluation.ball3d.retriangulation import (
     read_ball_fit_input,
 )
 from src.utils.io import write_json_atomic
+from src.utils.physics.ball.events import match_event_pairs
 
 RUN = Path(__file__).resolve().parent
 REFERENCE = RUN.parent / "run-i3276-meiji-v6-analytics"
@@ -146,6 +151,13 @@ def _registered_conditions() -> tuple[list[Condition], dict[str, str]]:
 
 
 def _control_gate(directory: Path) -> dict[str, str]:
+    receipt = json.loads((directory / "adapter-control.json").read_bytes())
+    if (
+        receipt["identical_rule_streams"] != 69
+        or len(receipt["ball_npy_sha256"]) != 69
+        or any(len(hashes) != 5 for hashes in receipt["ball_npy_sha256"].values())
+    ):
+        raise ValueError("The full observation replay receipt must cover 69 clips")
     expected = {}
     for line in (REFERENCE / "v6-reference-sha256.txt").read_text().splitlines():
         pin, name = line.split("  ", 1)
@@ -305,6 +317,34 @@ def _case_clips(
         yield projected, {**receipt, "ball_3d": _ball_change(original, track)}
 
 
+def _event_accuracy(clip: AutoClip, reference: AnnotatedContacts) -> dict[str, Any]:
+    detected = stream_coverage(clip.stream)
+    report = {}
+    for kind in EVENT_KINDS:
+        truth = np.array([frame for frame, typ in reference.contacts if typ == kind], dtype=np.int64)
+        predicted = []
+        outside = 0
+        for row in clip.stream.events:
+            event = row.contact
+            if event.kind != kind or not row.statistical_eligible:
+                continue
+            if reference.coverage[event.frame]:
+                predicted.append(event.frame)
+            else:
+                outside += 1
+        pairs = match_event_pairs(np.array(predicted, dtype=np.int64), truth, CONTACT_TOLERANCE_FRAMES)
+        matched = set(pairs[:, 1].tolist())
+        report[kind] = {
+            "tp": len(pairs),
+            "fp": len(predicted) - len(pairs),
+            "fn": len(truth) - len(pairs),
+            "fn_outside_detector_coverage": sum(frame not in matched and not detected[frame] for frame in truth.tolist()),
+            "prediction_outside_reference_coverage": outside,
+            "offset_frames": (pairs[:, 0] - pairs[:, 1]).tolist(),
+        }
+    return report
+
+
 def main() -> None:
     cases, execution = _registered_conditions()
     execution.update(_control_gate(Path(os.environ["CONTROL"])))
@@ -386,7 +426,7 @@ def main() -> None:
                     "statistic_rows": len(records),
                     "points": len(tables["points"]),
                     "resolved_winners": sum(row["winner_team"] is not None for row in tables["points"]),
-                    "score_cells": stats["estimate_kind_counts"],
+                    "metric_estimate_kinds": stats["estimate_kind_counts"],
                     "score_holds": dict(Counter(
                         row["evidence_json"]["score_reconstruction"].get("hold_reason")
                         for row in tables["points"]
@@ -408,6 +448,7 @@ def main() -> None:
                     "stream_sha256": digest_json(asdict(clip.stream)),
                     "selected_contacts": len(clip.stream.events),
                     "eligible_contacts": sum(row.statistical_eligible for row in clip.stream.events),
+                    "contact_evaluation": _event_accuracy(clip, annotations[clip.clip.clip_id]),
                 }
             elapsed = perf_counter() - started
             write_json_atomic(path, {
