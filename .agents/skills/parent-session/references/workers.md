@@ -98,6 +98,8 @@ tl parent --parent 1216 run-worker --child 1217 --worker primary --from "$base" 
 
 共有queueの `worker: RUNNING` は親側が委任前に確認する。停止中なら親側の独立したサービスで `training_queue.sh serve` を起動する。委任した子はworktreeから `add` を行い、queue workerを起動しない。子の共通ランナーは終了時に子孫を回収するため、子から起動したqueue workerと実行中jobも停止する。終了値143では、子の終了とqueue workerの停止が同時刻か確認する。専用のqueueを使うなら、親CLIの `TRAINING_QUEUE_DIR` を起動前に指定して子と共有する。
 
+実行内容と予算が合意済みなら、GPUが混雑していても子はその場でFIFOの末尾に登録し、返った `.job` IDを `wait.kind: "queue"` で宣言する。委任する本番学習と全件計測には `--estimate-seconds` を付ける。短いsmoke、既存の自動呼出し、人の手動投入では任意。前段の結果に依存する計測の投入条件は具体指示に記す。開始・終了の見込みは [training-queue の予定表示](../../training-queue/SKILL.md#estimating-and-observing-the-schedule) で確認する。
+
 自律親にも同じ宣言が届く。子の終了イベントで `inspect-worker` と `final_file` を照合し、外部の結果を得た後に `continue-worker` で継続する。[自律親](dispatch.md) の待機手順を使う。自動CI・gate修正は専用JSONを受ける [レビュー進行](review.md) がCIを監視する。
 
 ## Colabの長時間ジョブ
