@@ -134,11 +134,15 @@ vertical +Z. Rotations multiply column vectors on the left.
 | `initial_yaw_correction_rad`, `initial_hip_position_court_m` | Framewise scaled Procrustes initialization on supported rows. Initial yaw uses principal angles. |
 | `yaw_correction_rad`, `hip_position_court_m`, `fitted_joints_court_m`, `final_root_body_to_court`, `fit_valid_before_gates` | Fitted yaw (possibly unwrapped), hip centre, placed mesh-regressed COCO17 and physical body-to-court rotation. The v1 trace composes the yaw-only correction with the source rotation. A speed-rejected fit remains available here for diagnosis. |
 | `root_position_court_m`, `published_yaw_rad`, `root_valid`, `heading_valid`, `mesh_valid`, `root_reason`, `mesh_reprojection_px`, `mesh_rejected_by_reprojection` | Gated SMPL joint0 position, yaw and three validity masks. Root code 1 means no body, 6 is the 12 m/s gate, and 101–105 follow `PlacementRejection`. Mesh residual is the gate's maximum torso pixel residual. |
-| `renderer_root_body_to_court`, `renderer_contract_delta_rad` | Rotation decoded on mesh-valid rows using the renderer composition. The delta compares this to the fitted physical rotation in radians. |
-| `{source,fit,final}_step_rad`, `{source,fit,final}_angular_velocity_court_rad_s`, `{source,fit,final}_angular_acceleration_court_rad_s2` | SO(3) principal angle and spatial rotvec derivatives. Velocity at `t` uses `(t-1,t)`. Acceleration at `t` uses `(t-1,t,t+1)`. The suffixes `_z_rad_s[2]` and `_horizontal_rad_s[2]` give the signed court Z component and the XY norm. Source derivatives use body support, fit derivatives use pre-gate fit support, and final derivatives use the post-speed root mask. |
+| `boundary_hold_root_valid`, `final_rotation_valid` | The first mask identifies roots made valid by holds outside the saved segments. The second identifies valid final rotations after the root gate, using the fitted rotation inside saved segments and the rendered rotation on held frames with a valid mesh. |
+| `renderer_root_body_to_court`, `renderer_contract_delta_rad` | Rotation decoded on mesh-valid rows using the renderer composition. The delta compares this to the independent fitted rotation on saved fit rows, in radians. |
+| `{source,fit,final}_step_rad`, `{source,fit,final}_angular_velocity_court_rad_s`, `{source,fit,final}_angular_acceleration_court_rad_s2` | SO(3) principal angle and spatial rotvec derivatives. Velocity at `t` uses `(t-1,t)`. Acceleration at `t` uses `(t-1,t,t+1)`. The suffixes `_z_rad_s[2]` and `_horizontal_rad_s[2]` give the signed court Z component and the XY norm. Source derivatives use body support, fit derivatives use pre-gate fit support, and final derivatives use `final_rotation_valid`. |
 
-Unavailable float diagnostics use NaN. Rotation derivatives require adjacent
-valid samples in one segment. The renderer uses `Rz(published_yaw) @ A @
+Unavailable float diagnostics use NaN. A held frame with a valid root and a
+rejected mesh has `boundary_hold_root_valid` set and no encoded rotation, so
+its final rotation and heading are unavailable. Held frames keep segment ID −1
+and have no source or fit stage record. Rotation derivatives require adjacent
+valid samples in one saved segment. The renderer uses `Rz(published_yaw) @ A @
 R(encoded).T`, with `A` the SMPL Y-up to court Z-up conversion. For saved v5
 E0 outputs, the study adds `saved_*_valid`, `saved_root_reason`,
 `saved_root_position_court_m`, `export_mesh_valid`, `exported_root_body_to_court`,
@@ -159,7 +163,7 @@ from court +X toward +Y about +Z, in radians in `[−π, π)`. Neutral SMPL fron
 [+Z](../../visualization/player_view/README.md#configuration-and-orientation). For a body-to-court
 rotation, `physical_heading_rad` takes the azimuth of `R @ [0, 0, 1]` and requires
 a horizontal norm of at least 0.10. `final_heading_rad` uses
-`final_root_body_to_court` with `root_valid`. For the published v5 mesh baseline,
+`final_root_body_to_court` with `final_rotation_valid`. For the published v5 mesh baseline,
 use the decoded renderer rotation on mesh-valid rows. `published_yaw_rad`
 is the azimuth of the SMPL left axis.
 

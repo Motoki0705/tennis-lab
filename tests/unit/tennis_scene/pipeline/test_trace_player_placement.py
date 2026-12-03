@@ -782,7 +782,8 @@ def test_gvhmr_boundary_hold_uses_existing_gates(gate: str) -> None:
         for view, camera in enumerate(case.cameras):
             case.grouped.uv_px[0, view, frame] = camera.project(target)[0]
         case = replace(case, config=replace(case.config, temporal_weight=1e-8))
-    placed = _reconstruct(case)
+    recorder = _stage_recorder(case)
+    placed = _reconstruct(case, trace_sink=recorder)
     hold = placed.diagnostics["players"][str(IDENTITY)]["gvhmr_boundary_holds"][-1]
     assert hold["frame"] == frame
     assert not hold["mesh_valid"] and not placed.smpl_valid[0, frame]
@@ -800,6 +801,27 @@ def test_gvhmr_boundary_hold_uses_existing_gates(gate: str) -> None:
         )
         assert placed.root_reasons[0, frame - 1] == baseline.root_reasons[0, frame - 1] == 0
         assert max(hold["torso_reprojection_px"].values()) < REPROJECTION_PX
+
+    stages = recorder.finish(placed)
+    held = (0, [1, frame])
+    np.testing.assert_array_equal(stages["body_segment_id"][held], [-1, -1])
+    np.testing.assert_array_equal(
+        stages["boundary_hold_root_valid"][held], [True, gate == "reprojection"]
+    )
+    np.testing.assert_array_equal(stages["final_rotation_valid"][held], [True, False])
+    assert not stages["fit_valid_before_gates"][held].any()
+    assert np.isnan(stages["source_root_body_to_court"][held]).all()
+    assert np.isnan(stages["renderer_contract_delta_rad"][held]).all()
+    np.testing.assert_allclose(
+        stages["final_root_body_to_court"][0, 1],
+        Rotation.from_euler("z", np.pi / 2).as_matrix(),
+        atol=1e-6,
+    )
+    assert np.isnan(stages["final_root_body_to_court"][0, frame]).all()
+    assert np.isnan(stages["final_heading_rad"][0, frame])
+    assert np.isnan(stages["final_step_rad"][0, [1, 2]]).all()
+    assert np.isnan(stages["final_angular_acceleration_court_rad_s2"][0, 2]).all()
+    assert np.isfinite(stages["final_step_rad"][0, 3])
 
 
 def test_gvhmr_boundary_hold_requires_a_placed_endpoint() -> None:
