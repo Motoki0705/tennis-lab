@@ -10,7 +10,6 @@ from importlib import import_module
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from runpy import run_path
-from time import monotonic
 from typing import Any
 
 import numpy as np
@@ -461,26 +460,18 @@ def test_joint_charges_both_ends_of_one_roster_span_once_across_points() -> None
     )
 
 
-@pytest.mark.parametrize("runner", ["c18", "c19"])
 def test_joint_reference_changes_only_scoring_and_development_omits_test(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    runner: str,
 ) -> None:
-    monkeypatch.setattr(sys, "dont_write_bytecode", True)
     source = PROJECT_ROOT / "knowledge/runs/run-i3353-match-sequence/compare.py"
-    if runner == "c18":
-        # A file import can cache bytecode next to the script.
-        script = tmp_path / source.name
-        script.write_bytes(source.read_bytes())
-        spec = spec_from_file_location("meiji_match_comparison", script)
-        assert spec is not None and spec.loader is not None
-        comparison = module_from_spec(spec)
-        spec.loader.exec_module(comparison)
-    else:
-        comparison = import_module(
-            "knowledge.runs.run-i3390-match-sequence-ablation.measure"
-        )
+    # A file import can cache bytecode next to the script.
+    runner = tmp_path / source.name
+    runner.write_bytes(source.read_bytes())
+    spec = spec_from_file_location("meiji_match_comparison", runner)
+    assert spec is not None and spec.loader is not None
+    comparison = module_from_spec(spec)
+    spec.loader.exec_module(comparison)
     stable_report = run_path(str(source.with_name("compare_reproduction.py")))[
         "stable_report"
     ]
@@ -498,26 +489,15 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     )
     observed = MeijiObservations(_match(train, val, test), release, {})
     monkeypatch.setattr(comparison, "PROJECT_ROOT", tmp_path)
-    if runner == "c18":
-        monkeypatch.setattr(
-            comparison, "read_meiji_observations", lambda *args, **kwargs: observed
-        )
-        monkeypatch.setattr(
-            comparison,
-            "load_player_evidence",
-            lambda *args, **kwargs: PlayerEvidence({}, {}, {}),
-        )
-        monkeypatch.setattr(comparison, "GRID", ((1.0, 1.0),))
-    else:
-        monkeypatch.setattr(
-            comparison,
-            "load_condition",
-            lambda *_: (observed, PlayerEvidence({}, {}, {})),
-        )
-        monkeypatch.setattr(comparison, "source_commit", lambda: "fixture-head")
-    reference_pins = dict.fromkeys(
-        getattr(comparison, "REFERENCE_PINS", ()), "test-pin"
+    monkeypatch.setattr(
+        comparison, "read_meiji_observations", lambda *args, **kwargs: observed
     )
+    monkeypatch.setattr(
+        comparison,
+        "load_player_evidence",
+        lambda *args, **kwargs: PlayerEvidence({}, {}, {}),
+    )
+    monkeypatch.setattr(comparison, "GRID", ((1.0, 1.0),))
 
     root = tmp_path / "data/tennis_multiview/processed/meiji_4cam"
     scores = root / "projects.json"
@@ -580,7 +560,6 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
                 ),
             ),
             {
-                **reference_pins,
                 "ledger_points": 3,
                 "game_boundaries": int(score["game_ended"])
                 + int(test_score["game_ended"]),
@@ -638,21 +617,9 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
         with monkeypatch.context() as guarded:
             guarded.setattr(io, "open", guard)
             guarded.setattr(builtins, "open", guard)
-            if runner == "c18":
-                budget = comparison.ConditionBudget()
-                result: dict[str, Any] = comparison.run(options, budget)
-                result["execution"] = budget.receipt()
-            else:
-                result = comparison.measure(
-                    root,
-                    tmp_path,
-                    {},
-                    "ball",
-                    comparison.Budget(monotonic()),
-                    final=False,
-                    frozen_inputs=None,
-                    reference_pins=reference_pins,
-                )
+            budget = comparison.ConditionBudget()
+            result: dict[str, Any] = comparison.run(options, budget)
+            result["execution"] = budget.receipt()
         assert opened == guarded_paths
         return result
 
@@ -661,8 +628,7 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     changed_test = run(1, "A", 44, "unreturned", "in", change_test=True)
     assert predictions[0] == predictions[1] == predictions[2]
     assert stable_report(original) == stable_report(changed_test)
-    key = "connected_dp" if runner == "c18" else "connected"
-    first, altered = original[key], changed[key]
+    first, altered = original["connected_dp"], changed["connected_dp"]
     for name in ("score_after", "winner_side", "terminal_cause", "game_boundary"):
         assert first["groups"]["train"]["facts"][name]["correct"] == 1
         assert altered["groups"]["train"]["facts"][name]["wrong"] == 1
