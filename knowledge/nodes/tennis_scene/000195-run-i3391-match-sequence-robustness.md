@@ -43,6 +43,7 @@ artifacts:
   final_facts: knowledge/runs/run-i3391-match-sequence-robustness/facts/final/overall.csv
   final_merge_deltas: knowledge/runs/run-i3391-match-sequence-robustness/facts/final/boundary-merge-vs-gap.csv
   final_receipt: knowledge/runs/run-i3391-match-sequence-robustness/receipts/final.json
+  prediction_comparison: knowledge/runs/run-i3391-match-sequence-robustness/receipts/c20-review-predictions.json
 repro:
   commit: 1c02e98b15bf02ebdb4d49bc37b54430264aaa74
   command: .venv/bin/python -B knowledge/runs/run-i3391-match-sequence-robustness/run.py batch --scope final --players outputs/i3391-input/match-default.json --output outputs/i3391-final

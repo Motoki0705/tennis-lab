@@ -59,6 +59,12 @@
 
 正式レビューで、終了原因だけを欠測にした合成ダブルフォルトでも、観測済みの勝者エンドと90フレームの終端を保持するよう修正した。明治 V6 の終了原因欠測は各バッチで45件を編集し、ダブルフォルトの編集は0件だった。修正後の C18 主条件は全69本で照合し、C15 と全試合 DP がともに計時を除いてバイト一致した。 [無劣化対照の照合記録](receipts/c18-review-control.json)
 
+固定後の85条件を採点用の参照を開かずに推定し、凍結版と修正版の出力を照合した。凍結版の入力ハッシュ・元クリップ対応・棄却数・進行情報を、保存済みの採点 JSON にも照合した。C15 の候補、全試合 DP の接続経路、規則だけを適用した得点後の候補のハッシュは、計時を除いて全85条件で一致した。状態数と辺数も全条件で一致した。元の test 採点の項目別集計は上の公開表を参照。 [全85条件の出力ハッシュと両版の計測値](receipts/c20-review-predictions.json)
+
+初回は強い連続クリップ欠測の seed 42 で修正版が120秒に達した。共有 CPU 枠を確保して再開し、照合済み16条件と停止条件の凍結版を再利用した。停止条件の修正版は再開時に壁時計24.06秒・CPU 18.80秒・ピーク RSS 1,388,168 KiB で完了した。凍結版と修正版はともに39,352状態・3,719,552辺だった。 [初回の部分照合](receipts/c20-review-partial.json)
+
+C21 と C22 を取り込んだ後、無劣化の69本を参照なしで再推定し、統合前の C15 と全試合 DP の推定出力との一致を確認した。 [main 取り込み後の無劣化対照](receipts/c18-post-merge-inference.json)
+
 ## 入力と実行
 
 固定 V6 と C16 の `match-default.json` を使う。C16 は [候補の生成手順](../run-meiji-v6-player-observations/README.md#再現) にある `generate --identity match_default` で取得できる。バッチは入力ピン、事前登録コミット、実行コードを照合する。各条件の編集、元クリップの対応、推論後の採点、CPU 秒とピーク RSS を条件別の JSON へ保存する。
@@ -96,3 +102,5 @@ tl parent-local-jobs start --name i3391-final --cpu-slots 1 --memory-mib 2048 --
 .venv/bin/python -B "$run/report.py" "$development" outputs/i3391-development-facts --facts
 .venv/bin/python -B "$run/report.py" outputs/i3391-final outputs/i3391-final-facts --facts
 ```
+
+推定出力の照合は [verify_predictions.py](verify_predictions.py) の `c20-compare` を使う。`--frozen` に保存済みの固定後バッチ、`--frozen-checkout` に固定コミットの checkout を指定する。再開時は `--resume-from` に部分照合の記録、`--resume-sha256` にその SHA-256 を渡す。照合に使う条件別の推定出力は、対応する実行の出力ディレクトリに保存する。
