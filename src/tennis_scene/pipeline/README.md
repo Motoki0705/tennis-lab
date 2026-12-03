@@ -153,6 +153,7 @@ adapterはモデルalias、推論単位の列挙、互換キー、forward、書�
 | `batching.store_cache_bytes` | 0 | 全clipのClipStoreが共有するLRUのバイト上限。0でディスクから読む |
 | `batching.clips_per_pass` | null | 既定では選択した全clipを1回のruntimeで実行。整数で1passあたりのclip数を指定 |
 | `batching.cpu_workers` | 4 | CPU nodeとscene export用のプロセス数。横断バッチの有効・無効にかかわらず適用 |
+| `batching.triangulation_workers` | 8 | 人物の三角測量1件あたりの分割数の上限。1〜8を指定 |
 
 CPUは1 clipあたり1件、全体でワーカー数まで投入する。GPUはCPU処理中のclipを除いた
 ready nodeから最大 `max_sources` を開くので、既定では最大8 clipの処理が同時に進む。
@@ -163,6 +164,20 @@ CUDAはワーカーから隠し、初期化された場合は実行を止める�
 親のGPU作業枠とCPU各処理にそれぞれ `max_working_bytes` を適用する。既定の予約上限は計15 GiBで、
 ライブラリやネイティブの内部領域を含むRSSは計測の `ram_process_tree_rss_sampled_peak_bytes` で確認する。
 これは親と子孫のRSSを同時刻に合算した値で、共有ページを含む。
+
+人物の三角測量の分割数は、設定上限、`(実行可能な論理コア数 - 2) // cpu_workers`、
+`(max_working_bytes - 256 MiB) // 1 GiB` の最小値を1以上にした値。12論理コアと既定設定では2分割。
+分割数1はCPUワーカー内で同じ点処理を行う。2以上では最大その数の子をspawnし、CUDAを隠して
+OMP・MKL・OpenBLASを各1スレッドに制限する。同時に三角測量が走る場合も、計算中の子は全体で
+`cpu_workers × 分割数` 以下。CPUワーカーは子に区間を渡して回収する。
+子ごとの1 GiBと転送・計算用の配列をそのCPUワーカーの `max_working_bytes` に計上する。
+
+各子には全選手・全視点の連続したフレーム区間を1件ずつ渡す。区間は最大256フレームで、
+UV・confidence・visibilityが4 MiBに収まるよう短くする（最小1フレーム）。4選手・4視点の
+256フレームなら入力905,216バイト、出力591,872バイトにシリアライズ用のヘッダーが加わる。
+カメラ行列とsolver設定は起動時に渡す。完了した区間を元のフレーム位置に書き戻す。
+計測時は子の区間を一時ファイルに逐次書き、CPUワーカーを経由して親の記録へ取り込む。
+CPUワーカーを中断すると区間の子を停止して回収する。LinuxではCPUワーカーが強制終了された場合も子は停止する。
 
 ワーカーは採用済みのimmutableな依存参照を読み、componentとexportをstore内の専用一時ディレクトリに生成する。
 主プロセスがclip lock内で配列またはarchiveのチェックサムと参照を確認し、同じ内容の既存成果物は

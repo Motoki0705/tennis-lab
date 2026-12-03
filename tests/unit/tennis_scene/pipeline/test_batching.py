@@ -1,3 +1,4 @@
+import os
 from collections.abc import Generator, Sequence
 from dataclasses import replace
 from types import SimpleNamespace
@@ -22,6 +23,15 @@ from src.tennis_scene.pipeline.runtime.inference_runtime import (
     InferenceRuntime,
     ModelSpec,
 )
+
+
+def test_triangulation_workers_share_cpu_and_memory_with_clip_workers(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: set(range(12)))
+    assert BatchConfig(cpu_workers=4, max_working_bytes=9 * 1024**3).triangulation_parallelism() == 2
+    assert BatchConfig(cpu_workers=1).triangulation_parallelism() == 2
+    assert BatchConfig(cpu_workers=1, max_working_bytes=9 * 1024**3).triangulation_parallelism() == 8
+    assert BatchConfig(cpu_workers=8).triangulation_parallelism() == 1
+    assert BatchConfig(cpu_workers=1, triangulation_workers=1).triangulation_parallelism() == 1
 
 
 @pytest.mark.parametrize("fault", [None, "decode", "write"])

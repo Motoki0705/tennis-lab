@@ -460,14 +460,41 @@ def test_exact_tensorrt_patch_preserves_the_previous_fp32_source_identity() -> N
     assert source_identity.compatible_source_digests(changed) == changed
 
 
-def _before_cpu_workers(live: dict[str, str]) -> dict[str, str]:
+def _before_source_patch(live: dict[str, str], name: str) -> dict[str, str]:
     from src.tennis_scene.pipeline.provenance import source_identity
 
-    manifest = Path(source_identity.__file__).with_name("cpu_worker_cache_compatibility.json")
+    manifest = Path(source_identity.__file__).with_name(name)
     files = json.loads(manifest.read_text(encoding="utf-8"))["files"]
     return {path: digest for path, digest in live.items() if path not in files} | {
         path: pair["before"] for path, pair in files.items() if pair["before"] is not None
     }
+
+
+_TRIANGULATION_MANIFEST = "player_triangulation_cache_compatibility.json"
+
+
+def _before_cpu_workers(live: dict[str, str]) -> dict[str, str]:
+    before_triangulation = _before_source_patch(live, _TRIANGULATION_MANIFEST)
+    return _before_source_patch(before_triangulation, "cpu_worker_cache_compatibility.json")
+
+
+def test_triangulation_split_keeps_the_complete_pre_split_source_identity(live_sources: dict[str, str]) -> None:
+    from src.tennis_scene.pipeline.provenance import source_identity
+
+    before = _before_source_patch(live_sources, _TRIANGULATION_MANIFEST)
+    assert before != live_sources
+    changed = "tennis_scene/pipeline/components/people/triangulation_worker.py"
+    outside = "utils/geometry/triangulation.py"
+    for trt in (False, True):
+        flags = dict(standard_recipe=True, standard_people=True, tensorrt=trt)
+        expected = source_identity.compatible_source_digests(before, **flags)
+        assert source_identity.compatible_source_digests(live_sources, **flags) == expected
+        edited = live_sources | {changed: "0" * 64}
+        assert source_identity.compatible_source_digests(edited, **flags)[changed] == "0" * 64
+        assert source_identity.compatible_source_digests(edited, **flags) != expected
+        assert source_identity.compatible_source_digests(live_sources | {outside: "0" * 64}, **flags) == (
+            expected | {outside: "0" * 64}
+        )
 
 
 def test_people_inference_overlap_preserves_source_identity_for_pytorch_and_trt() -> None:

@@ -23,6 +23,7 @@ batching:
   store_cache_bytes: 0
   clips_per_pass: null
   cpu_workers: 4
+  triangulation_workers: 8
 record_cuda: false
 record_cuda_synchronize: true
 record_sample_interval: 0.5

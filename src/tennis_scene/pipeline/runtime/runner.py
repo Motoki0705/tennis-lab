@@ -100,6 +100,7 @@ class PlanExecutor:
         self.model_event = model_event
         self.node_event = node_event
         self.batching = BatchConfig() if batching is None else batching
+        self.triangulation_workers = self.batching.triangulation_parallelism()
         self.code_commit = code_commit
         self.working_memory = WorkingMemory(self.batching.max_working_bytes)
         self.clip_errors: dict[str, ClipCompletionResult] = {}
@@ -319,7 +320,8 @@ class PlanExecutor:
                 return None
             staging = store.stage_artifact(key[1])
             task = NodeWork(key, store.root, store.source_key, Path(staging.name), self.batching.max_working_bytes,
-                node, decision, self._input_types(key), self._provenance(node))
+                node, decision, self._input_types(key), self._provenance(node),
+                triangulation_workers=self.triangulation_workers)
             return self._submit_work(pool, task, staging, started)
         except BaseException:
             plan.statuses[key] = "failed"

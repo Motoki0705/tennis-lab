@@ -6,17 +6,28 @@ import multiprocessing
 import os
 import pickle
 import signal
+import time
 import traceback
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from concurrent.futures import Future, ProcessPoolExecutor
-from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from multiprocessing.connection import wait
 from pathlib import Path
-from threading import Lock, current_thread, main_thread
 from typing import Any, cast
 
 from src.tennis_scene.archive import save_scene_result
+from src.tennis_scene.pipeline.components.people.triangulation import (
+    PlayerTriangulationModule,
+)
 from src.tennis_scene.pipeline.runtime.batching import SourceMemory, WorkingMemory
+from src.tennis_scene.pipeline.runtime.cpu_processes import (
+    CPU_WORKER_THREADS,
+    STARTUP_SIGNALS,
+    cpu_spawn_environment,
+)
+from src.tennis_scene.pipeline.runtime.cpu_processes import (
+    finish_interrupt_cleanup as finish_interrupt_cleanup,
+)
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.execution_plan import (
     ComponentNode,
@@ -45,11 +56,20 @@ from src.utils.video.reader import VideoReadError
 
 # Bound both directions of the multiprocessing pipe. Arrays live in the store.
 _MAX_MESSAGE_BYTES = 8 * 1024**2
-_SPAWN_LOCK = Lock()
+_CANCEL_GRACE_SECONDS = 2
 
 
 class CpuWorkerError(RuntimeError):
     """A task could not be executed safely by the CPU process pool."""
+
+
+class _CpuWorkerCancelled(BaseException):
+    """Unwind an active node before the worker exits on SIGTERM."""
+
+
+def _cancel_worker(signum: int, _frame: Any) -> None:
+    signal.signal(signum, signal.SIG_IGN)
+    raise _CpuWorkerCancelled
 
 
 def load_artifact(reader: ClipArtifactReader, reference: ArtifactRef, output_type: type[Any],
@@ -78,6 +98,7 @@ class NodeWork:
     decision: NodeDecision
     input_types: Mapping[str, type[Any]]
     provenance: Mapping[str, Any]
+    triangulation_workers: int = 1
 
     def execute(self, memory: SourceMemory) -> ArtifactRef:
         reader = ClipArtifactReader(self.root, self.source_key)
@@ -88,7 +109,11 @@ class NodeWork:
         if callable(estimate):
             memory.reserve(estimate(inputs))
         with span("postprocess", operation=self.key[1].partition("/")[0]):
-            output = self.node.component.process(inputs)
+            if isinstance(self.node.component, PlayerTriangulationModule):
+                output = self.node.component.process(inputs, workers=self.triangulation_workers,
+                                                     memory=memory, staging=self.staging)
+            else:
+                output = self.node.component.process(inputs)
         memory.reserve(artifact_memory_bytes(output))
         self.node.validate_output(output)
         return prepare_artifact(self.staging, self.key[1], output, ArtifactCodec(self.node.io.output_type),
@@ -185,6 +210,8 @@ def _require_no_cuda() -> None:
 
 
 def _initialize_worker(threads: int) -> None:
+    signal.signal(signal.SIGTERM, _cancel_worker)
+    signal.pthread_sigmask(signal.SIG_UNBLOCK, STARTUP_SIGNALS)
     import cv2
     import torch
 
@@ -192,19 +219,6 @@ def _initialize_worker(threads: int) -> None:
     torch.set_num_threads(threads)
     torch.set_num_interop_threads(1)
     cv2.setNumThreads(1)
-
-
-@contextmanager
-def finish_interrupt_cleanup() -> Iterator[None]:
-    """Suppress repeated SIGINT during cleanup in the main thread."""
-    if current_thread() is not main_thread():
-        yield
-        return
-    previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
-    try:
-        yield
-    finally:
-        signal.signal(signal.SIGINT, previous)
 
 
 def _run_work(payload: bytes) -> bytes:
@@ -224,6 +238,9 @@ def _run_work(payload: bytes) -> bytes:
                 finally:
                     _require_no_cuda()
                 record["outcome"] = "prepared"
+        except _CpuWorkerCancelled:
+            # Node cleanup has completed, including any children it owned.
+            os._exit(128 + signal.SIGTERM)
         except BaseException as error:
             value = TaskFailure.from_error(error)
         finally:
@@ -235,39 +252,31 @@ class CpuPool:
     """A bounded submission queue is owned by PlanExecutor; workers have no CUDA devices."""
 
     def __init__(self, workers: int) -> None:
-        threads = 2
-        self._env = {name: str(threads) for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")}
-        self._env["CUDA_VISIBLE_DEVICES"] = ""
         self._pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
-                                         initializer=_initialize_worker, initargs=(threads,))
+                                         initializer=_initialize_worker, initargs=(CPU_WORKER_THREADS,))
 
     def submit(self, task: NodeWork | ExportWork, recording: WorkerRecording | None) -> Future[bytes]:
         if isinstance(task, NodeWork):
             task = replace(task, node=replace(task.node, require_component=None))
         try:
             payload = _pack((task, recording))
-            # spawn may import Torch and NumPy before the initializer runs.
-            # Apply resource limits to the child's startup environment.
-            with _SPAWN_LOCK:
-                original = {name: os.environ.get(name) for name in self._env}
-                os.environ.update(self._env)
-                try:
-                    return self._pool.submit(_run_work, payload)
-                finally:
-                    for name, value in original.items():
-                        if value is None:
-                            os.environ.pop(name, None)
-                        else:
-                            os.environ[name] = value
+            with cpu_spawn_environment(CPU_WORKER_THREADS):
+                return self._pool.submit(_run_work, payload)
         except Exception as error:
             raise CpuWorkerError(f"Could not dispatch CPU work at {task.key[0]}/{task.key[1]}: {error}") from error
 
     def close(self, *, abort: bool = False) -> None:
         if abort:
-            # Python 3.11's shutdown cancels queued work and waits for running work.
-            # Kill the processes owned by this executor before joining its manager.
-            processes = self._pool._processes or {}
-            for worker in tuple(processes.values()):
+            # Give a coordinator time to reap its own children, then stop any
+            # worker still running native code before joining the manager.
+            workers = tuple((self._pool._processes or {}).values())
+            for worker in workers:
+                worker.terminate()
+            pending = {worker.sentinel for worker in workers}
+            deadline = time.monotonic() + _CANCEL_GRACE_SECONDS
+            while pending and (timeout := deadline - time.monotonic()) > 0:
+                pending.difference_update(wait(pending, timeout=timeout))
+            for worker in workers:
                 if worker.is_alive():
                     worker.kill()
         self._pool.shutdown(wait=True, cancel_futures=True)

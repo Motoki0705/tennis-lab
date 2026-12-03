@@ -466,7 +466,7 @@ class WorkerRecording:
 
 def worker_recording_context() -> WorkerRecording | None:
     recorder = _ACTIVE.get()
-    if recorder is None or recorder.destination is None:
+    if recorder is None or (recorder.destination is None and recorder._worker_stream is None):
         return None
     assert recorder._started_ns is not None
     stack = _STACK.get()
@@ -520,7 +520,11 @@ def merge_worker_events(context: WorkerRecording | None, path: Path, count: int)
             if found != count:
                 raise ValueError(f"CPU recording span count differs from the worker result: {found} != {count}")
 
-        recorder._spill_events(translated())
+        if recorder._worker_stream is None:
+            recorder._spill_events(translated())
+        else:
+            for event in translated():
+                recorder._worker_stream.write(_encode_event(event) + "\n")
         recorder._next_id += count
     path.unlink()
 

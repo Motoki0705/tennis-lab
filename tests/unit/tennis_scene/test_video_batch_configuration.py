@@ -19,7 +19,7 @@ def test_explicit_pipeline_preset_and_subset(tmp_path: Path, name: str, expected
         cfg = compose(config_name="run_video_batch", overrides=[f"paths.data_root={tmp_path}",
             "dataset_directory=dataset", "video_id=video_000", f"pipeline_config={name}",
             "clip_ids=[video_000/clip_037]", "batching.enabled=true", "batching.sizes.dino=1",
-            "batching.clips_per_pass=3", "record_cuda=true", "record_cuda_synchronize=false",
+            "batching.clips_per_pass=3", "batching.triangulation_workers=2", "record_cuda=true", "record_cuda_synchronize=false",
             "record_sample_interval=0.25", 'pipeline_overrides=["event_detection.method=rule"]'])
         parsed = parse_video_batch_config(cfg)
         _, pipeline = _compose_pipeline_config(parsed.generation, config_name=parsed.pipeline_config)
@@ -28,6 +28,7 @@ def test_explicit_pipeline_preset_and_subset(tmp_path: Path, name: str, expected
     assert parsed.batching.enabled and parsed.batching.sizes.dino == 1
     assert parsed.batching.max_working_bytes == BatchConfig().max_working_bytes
     assert parsed.batching.clips_per_pass == 3 and parsed.record_cuda
+    assert parsed.batching.triangulation_workers == 2
     assert not parsed.record_cuda_synchronize and parsed.record_sample_interval == .25
     assert pipeline.ball_detection is not None and pipeline.ball_detection.model_type == expected
 
@@ -40,6 +41,7 @@ def test_explicit_pipeline_preset_and_subset(tmp_path: Path, name: str, expected
     ("+batching.sizes.typo=2", "typo"), ("batching.sizes.hmr2=0", "sizes.hmr2"),
     ("batching.max_pending_items=1", "cover every configured batch"),
     ("batching.clips_per_pass=-1", "clips_per_pass"),
+    ("batching.triangulation_workers=0", "triangulation_workers"),
     ("record_sample_interval=0", "finite and positive"),
 ])
 def test_batch_config_rejects_unknown_fields_and_invalid_authority(override: str, message: str) -> None:

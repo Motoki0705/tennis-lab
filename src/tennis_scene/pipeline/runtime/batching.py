@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections import deque
 from collections.abc import Callable, Generator, Hashable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -9,6 +10,7 @@ from contextlib import ExitStack, closing, contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
+from src.tennis_scene.pipeline.runtime.cpu_processes import CPU_WORKER_THREADS
 from src.utils.inference_recording import recording_context, span
 from src.utils.video.prefetch import LookaheadIterator
 
@@ -17,6 +19,11 @@ if TYPE_CHECKING:
         ModelBorrower,
         NodeKey,
     )
+
+MAX_TRIANGULATION_WORKERS = 8
+# Leave space for the interpreter and numerical libraries in each spawned shard.
+TRIANGULATION_WORKER_RESERVE_BYTES = 1024**3
+_TRIANGULATION_OWNER_RESERVE_BYTES = 256 * 1024**2
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +57,7 @@ class BatchConfig:
     store_cache_bytes: int = 0
     clips_per_pass: int | None = None
     cpu_workers: int = 4
+    triangulation_workers: int = MAX_TRIANGULATION_WORKERS
 
     def __post_init__(self) -> None:
         if type(self.enabled) is not bool:
@@ -62,6 +70,15 @@ class BatchConfig:
                 raise ValueError(f"Invalid batching.{name}: {value}")
         if self.max_pending_items < max(self.sizes.for_model(name) for name in self.sizes.__slots__):
             raise ValueError("batching.max_pending_items must cover every configured batch size")
+        if type(self.triangulation_workers) is not int or not 1 <= self.triangulation_workers <= MAX_TRIANGULATION_WORKERS:
+            raise ValueError(f"batching.triangulation_workers must be an integer in [1, {MAX_TRIANGULATION_WORKERS}]")
+
+    def triangulation_parallelism(self) -> int:
+        """Bound each CPU slot's nested processes under simultaneous triangulations."""
+        cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+        cpu_limit = (cores - CPU_WORKER_THREADS) // self.cpu_workers
+        memory_limit = (self.max_working_bytes - _TRIANGULATION_OWNER_RESERVE_BYTES) // TRIANGULATION_WORKER_RESERVE_BYTES
+        return max(1, min(self.triangulation_workers, cpu_limit, memory_limit))
 
 
 class BatchMemoryLimit(RuntimeError):
