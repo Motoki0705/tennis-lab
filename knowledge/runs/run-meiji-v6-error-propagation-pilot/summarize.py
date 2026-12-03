@@ -27,6 +27,75 @@ GEOMETRY_FIELDS = (
     "geometry.landing_depth_m", "geometry.landing_course", "geometry.landing_lane",
     "shots.player", "shots.pair",
 )
+DECISION_GROUPS = (
+    (
+        "ポイントの結果",
+        "試合経過の表示では、点数の許容誤差を1点、勝者の必要 coverage を95%、採点できた勝者の誤確定率上限を1%とする案。"
+        "V5→V6 の Auto 点数は最大3点動き、予備の観測境界でも B1 の5 px と E4 の±1フレームで2点動いた。"
+        "勝者1件の誤りが後続のスコアを変えるため、算出可能なセルの割合に加え点単位の採点を使う。"
+        "58本の予備測定から1%を保証するには確定・採点できた点が足りない。",
+        {
+            "point.played_count": "ポイント数",
+            "point.win_rate": "ポイント勝率",
+            "point.terminal_cause_count": "終了原因別ポイント数",
+            "point.forced_error_count": "フォーストエラー数",
+            "point.unforced_error_count": "アンフォーストエラー数",
+            "shot.unreturned_point_count": "返球されなかったポイント数",
+        },
+    ),
+    (
+        "ショット・打点",
+        "練習中の打球量の傾向を見る用途では、打球数の差を5打/セルまでとする案。"
+        "C14 の GT の版間差は最大3打、Auto は13打。予備の B1 5 px では8打、E4 ±1フレームでは1打動いた。"
+        "打種構成とラリー打数は Auto の参照値が得られる母集団を確かめ、打点の連続量は別途採点する。",
+        {
+            "shot.count": "打球数",
+            "shot.type_share": "打種構成比",
+            "shot.terminal_error_rate": "終端ショットのエラー率",
+            "rally.completed_shot_count": "ラリーの完了打数",
+            "rally.contact_count": "ラリーの接触数",
+        },
+    ),
+    (
+        "着地・コース",
+        "コース別傾向を表示する用途では、着地幾何のアウト率について分母20以上のセルで5 pp を比べる案。"
+        "1件が5 pp に相当し、GT の V5→V6 差は1.28 pp。着地条件別の勝率では最大11.90 pp だった。"
+        "Auto のコース別指標には比較できる値がなく、B5 の欠測1%でも着地深さの得られた打球が192/363から114/361へ減った。"
+        "まず着地の観測支持と独立のイン・アウト採点をそろえ、表示可能なセルに必要な coverage を検討する。",
+        {
+            "conditional.landing_geometry_out_rate": "着地別の幾何アウト率",
+            "conditional.landing_out_rate": "着地別のアウト率",
+            "conditional.landing_point_win_rate": "着地別のポイント勝率",
+            "conditional.point_win_rate": "条件別のポイント勝率",
+            "conditional.shot_error_rate": "条件別のショットエラー率",
+        },
+    ),
+    (
+        "サービス・リターン・スコアの比率",
+        "コーチングで傾向を比較する比率では、確定した分母が20以上のセルで10 pp を比べる案。"
+        "GT の版間差はサービス時勝率で最大6.67 pp、ゲームポイント獲得率で最大8.33 pp。"
+        "B5 の欠測1%や E4 の±1フレームで算出可能なセルが変わり、点単位で得点後のスコアを確定したのは各条件0〜1点だった。"
+        "スコアの掲示に使う場合はスコアと勝者を独立に照合してから数値の許容範囲を検討する。",
+        {
+            "serve.ace_count": "サービスエース数",
+            "serve.ace_rate": "サービスエース率",
+            "serve.double_fault_count": "ダブルフォールト数",
+            "serve.double_fault_rate": "ダブルフォールト率",
+            "serve.first_in_rate": "第1サービス成功率",
+            "serve.first_point_win_rate": "第1サービス時のポイント勝率",
+            "serve.point_win_rate": "サービス時のポイント勝率",
+            "serve.second_point_win_rate": "第2サービス時のポイント勝率",
+            "return.in_play_rate": "リターン成功率",
+            "return.point_win_rate": "リターン時のポイント勝率",
+            "game.service_win_rate": "サービスゲーム勝率",
+            "game.return_win_rate": "リターンゲーム勝率",
+            "score.break_point_conversion_rate": "ブレークポイント獲得率",
+            "score.break_point_saved_rate": "ブレークポイントセーブ率",
+            "score.game_point_conversion_rate": "ゲームポイント獲得率",
+            "score.match_point_conversion_rate": "マッチポイント獲得率",
+        },
+    ),
+)
 
 
 def compact(value: Any) -> str:
@@ -70,6 +139,10 @@ def v6_reference(path: Path) -> tuple[dict[str, Any], dict[str, Any]]:
                 "cells": len(values),
                 "available_pct": round(100 * (1 - kinds["unavailable"] / len(values)), 3),
                 "estimate_kinds": dict(kinds),
+                "bound_range": value_range([
+                    cell[field] for cell in values if cell["value"] is None
+                    for field in ("lower_bound", "upper_bound") if cell[field] is not None
+                ]),
             }
     return metrics, result
 
@@ -274,12 +347,115 @@ def pilot_changes(
     return noise, effects
 
 
+def display_number(value: float | None, *, signed: bool = False) -> str:
+    if value is None:
+        return "—"
+    value = round(value, 2) or 0.0
+    return f"{value:+.2f}".rstrip("0").rstrip(".") if signed and value else f"{value:g}"
+
+
+def display_range(values: list[float] | None, scale: int = 1, *, signed: bool = False) -> str:
+    if not values:
+        return "—"
+    return "〜".join(dict.fromkeys(display_number(value * scale, signed=signed) for value in values))
+
+
+def reference_text(record: dict[str, Any], scale: int) -> str:
+    if not record:
+        return "—"
+    suffix = "%" if scale == 100 else ""
+    values = record["value_range"]
+    bounds = record["bound_range"]
+    detail = []
+    if values:
+        detail.append(display_range(values, scale) + suffix)
+    for label, team in sorted(record["team_values"].items()):
+        if team["value"] is not None:
+            detail.append(f"{label} {display_number(team['value'] * scale)}{suffix}")
+        elif team["lower_bound"] is not None and team["upper_bound"] is not None:
+            detail.append(f"{label} 区間 {display_range([team['lower_bound'], team['upper_bound']], scale)}{suffix}")
+    if bounds and not any("区間" in item for item in detail):
+        detail.append("区間の範囲 " + display_range(bounds, scale) + suffix)
+    return (
+        " · ".join(detail or ["—"]) + f"<br>分母 {display_range(record['denominator_range'])}"
+        f"<br>{display_number(record['available_pct'])}% ({record['available_cells']}/{record['cells']})"
+    )
+
+
+def range_across(rows: list[dict[str, Any]], field: str) -> list[float] | None:
+    return value_range([value for row in rows for value in row[field] or ()])
+
+
+def write_decision_markdown(
+    path: Path, metrics: dict[str, Any], reference: dict[str, Any], changes: dict[str, Any],
+    noise: dict[str, Any], effects: dict[str, Any], kinds: dict[str, int],
+) -> None:
+    plan = json.loads((RUN / "conditions.json").read_bytes())
+    names = [name for _, _, labels in DECISION_GROUPS for name in labels]
+    if len(names) != len(metrics) or set(names) != metrics.keys():
+        raise ValueError("The decision groups must include each C14 metric once")
+    limits = ("許容誤差", "必要 coverage", "誤確定率の上限")
+    headers = ("統計（Δ値の単位）", "V6 GT", "V6 Auto", "V5→V6 最大Δ値 / Δ可用率 pp",
+               "seed 間の最大Δ値", "軸ごとの低 → 高（Δ可用率 pp / 最大Δ値）", *limits)
+    lines = [
+        "# 統計品質の確認材料", "", "<!-- summarize.py が生成 -->", "",
+        "- V6 と V5→V6 は C14 の69本。Auto のチーム別ポイント勝率は分母0で、上下限は0〜100%。",
+        "- 分母と値はセルの範囲、A/B は非層別チームの値。可用率は区間だけが得られたセルも含む。率の値は %、率の差は pp。",
+        "- 予備測定は開発58本で B/E 各対照との差。両境界・両 seed を合わせた可用率差の範囲と、同じセルの値の最大絶対差を示す。",
+        "- `—` は比較できる値なし。無介入の比較可能な値は seed 間の差0。右の3欄は合意時に記入する。",
+        "", "低 → 高の水準は B1 5→20 px、B2 1→10%、B4 0.05→0.25 m、B5 1→10%、"
+        "E1 10→30%、E2 10→30%、E4 ±1→±5フレーム。", "",
+        "境界・seed 別の値、上下限や分母の変化は[機械用 CSV](decision-material.csv)、"
+        "勝者・終了原因の追加採点は[条件別 CSV](misconfirmation.csv)を参照。", "",
+    ]
+    for heading, proposal, labels in DECISION_GROUPS:
+        lines.extend([f"## {heading}", "", f"**合意前の案**　{proposal}", "",
+                      "| " + " | ".join(headers) + " |", "| " + " | ".join(["---"] * len(headers)) + " |"])
+        for name, label in labels.items():
+            scale = kinds[name]
+            unit = "pp" if scale == 100 else "打/点" if name.startswith("rally.") else metrics[name]["unit"]
+            unit = {"point": "点", "shot_attempt": "打"}.get(unit, unit)
+            current, past = reference.get(name, {}), changes.get(name, {})
+            release = []
+            for mode in MODES:
+                row = past.get(mode, {})
+                values = row.get("value_delta_range")
+                shift = display_number(max(map(abs, values)) * scale if values else None)
+                available = display_number(row.get("available_delta_pp"), signed=True)
+                release.append(f"{'GT' if mode == 'gt' else mode.title()} {shift} / {available}")
+            baseline = range_across(list(noise[name].values()), "max_abs_value")
+            spread = range_across(list(effects[name].values()), "seed_spread_value")
+            dose_cells = {}
+            for axis, strengths in plan["levels"].items():
+                doses = []
+                for strength in strengths:
+                    rows = [effects[name][f"{axis} {strength:g}/{boundary}"] for boundary in BOUNDARIES]
+                    availability = display_range(range_across(rows, "available_delta_pp"), signed=True)
+                    difference = range_across(rows, "max_abs_value")
+                    doses.append(f"{availability} / {display_number(difference[-1] if difference else None)}")
+                dose_cells[axis] = " → ".join(doses)
+            dose_text = (
+                f"全7軸 {next(iter(dose_cells.values()))}" if len(set(dose_cells.values())) == 1 else
+                "<br>".join(f"{axis} {text}" for axis, text in dose_cells.items())
+            )
+            values = [
+                f"{label}<br>`{name}`（{unit}）", reference_text(current.get("gt", {}), scale),
+                reference_text(current.get("auto", {}), scale), "<br>".join(release),
+                f"無介入 {display_number(baseline[-1] if baseline else None)}"
+                f"<br>介入 {display_number(spread[-1] if spread else None)}", dose_text, "", "", "",
+            ]
+            lines.append("| " + " | ".join(values) + " |")
+        lines.append("")
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--control", type=Path, required=True)
     parser.add_argument("--pilot", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--cases-out", type=Path)
+    parser.add_argument("--markdown-out", type=Path)
     args = parser.parse_args()
     _control_gate(args.control)
     metrics, reference = v6_reference(args.control / "comparison.json")
@@ -295,7 +471,11 @@ def main() -> None:
             "無介入seedの揺らぎ", "予備測定の変化", "許容誤差", "必要coverage", "誤確定率の上限",
         ))
         for name, spec in sorted(metrics.items()):
-            current, previous = reference.get(name, {}), changes.get(name, {})
+            current = {
+                mode: {field: value for field, value in row.items() if field != "bound_range"}
+                for mode, row in reference.get(name, {}).items()
+            }
+            previous = changes.get(name, {})
             unit = "pp" if kinds[name] == 100 else "打/point" if name.startswith("rally.") else spec["unit"]
             writer.writerow((
                 name, unit,
@@ -307,6 +487,8 @@ def main() -> None:
                 }),
                 "", "", "",
             ))
+    if args.markdown_out is not None:
+        write_decision_markdown(args.markdown_out, metrics, reference, changes, noise, effects, kinds)
     if args.cases_out is not None:
         condition_receipts(args.pilot, args.cases_out)
 
