@@ -14,6 +14,7 @@ CI_ERRORS = {
     "failure": ("ci_python_failure",),
     "pending": ("ci_python_pending",),
     "cancelled": ("ci_python_cancelled",),
+    "skipped": ("ci_python_skipped",),
     "missing": ("ci_python_missing",),
     "head_mismatch": ("ci_python_head_mismatch",),
 }
@@ -35,6 +36,7 @@ def ci_runs(state: str, head: str = HEAD) -> list[dict[str, Any]]:
         "failure": ("completed", "failure"),
         "pending": ("queued", None),
         "cancelled": ("completed", "cancelled"),
+        "skipped": ("completed", "skipped"),
         "head_mismatch": ("completed", "success"),
     }[state]
     return [

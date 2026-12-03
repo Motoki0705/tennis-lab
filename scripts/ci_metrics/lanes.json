@@ -105,6 +105,7 @@
         ".agents/**",
         ".claude/skills",
         ".github/copilot-instructions.md",
+        ".github/agents/*.md",
         "tests/e2e/agents_ops/**",
         "tests/support/agents_ops/**",
         "**/README*.md"
@@ -218,7 +219,11 @@
         "tests/conftest.py",
         "tests/README.md",
         "scripts/sync_github_labels.py",
-        ".github/labels.yml"
+        ".github/labels.yml",
+        ".github/labeler.yml",
+        ".github/issue-labeler.yml",
+        ".github/ISSUE_TEMPLATE/*.md",
+        ".github/dependabot.yml"
       ],
       "reason": "Label manifest synchronization and safe dry-run/apply CLI are development tooling (#1544).",
       "owner": "Motoki0705"
@@ -233,8 +238,7 @@
         "tests/e2e/development/test_readme_layout.py",
         "tests/e2e/development/test_license_documents.py",
         "tests/conftest.py",
-        "tests/README.md",
-        "README*.md",
+        "*.md",
         "LICENSE*",
         "docs/installation/**",
         "assets/**",
@@ -246,7 +250,7 @@
         "src/__init__.py",
         "src/tennis_scene/__init__.py"
       ],
-      "reason": "Public README/license language inventories, local links and installation asset authorities are independent of model computation (#1544).",
+      "reason": "Check public README/license language inventories, installation asset authorities and links to license anchors in repository Markdown (#1544, #3358).",
       "owner": "Motoki0705"
     },
     {

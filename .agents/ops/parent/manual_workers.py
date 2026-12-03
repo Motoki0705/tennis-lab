@@ -1148,10 +1148,6 @@ def rollback_launch(
     followup = worker_followup.current(task)
     if followup and followup["run_dir"] == str(directory):
         automatic = followup["id"] != directory.name
-        if "run_dirs" in followup:
-            followup["run_dirs"] = [
-                path for path in followup["run_dirs"] if path != str(directory)
-            ]
         previous = (
             run_directory(store, runs[-2])
             if automatic
@@ -1160,16 +1156,12 @@ def rollback_launch(
             else None
         )
         if capacity_reason:
-            worker_followup.defer_capacity(
-                followup, directory, previous, automatic=automatic
-            )
-        else:
-            followup.update(
-                state="needs_parent" if automatic else "error",
-                reason=reason
-                + (": " + stderr.decode(errors="replace") if automatic else ""),
-                run_dir=str(previous) if previous is not None else None,
-            )
+            reason = "capacity_blocked"
+        elif automatic:
+            reason += ": " + stderr.decode(errors="replace")
+        worker_followup.reject_reserved_launch(
+            followup, directory, previous, automatic=automatic, reason=reason
+        )
 
 
 def directory_absent(directory: Path) -> bool:
@@ -1823,6 +1815,7 @@ def inspect_manual(
         validate_run(task, directory)
     runtime = Runtime(RUNNER)
     proof = runtime.inspect(directory, stop=stop)
+    notice = None
     with session.store.locked() if stop else session.store.snapshot():
         task = current_task(session, child)
         observed_directory, result_fields = locate(task)
@@ -1835,14 +1828,17 @@ def inspect_manual(
         matching_contract(task, proof["record"])
         terminated = runtime.ended(proof)
         if stop and terminated:
-            worker_followup.stop(task)
+            stopped = worker_followup.stop(task, directory)
+            notice = worker_followup.terminal_notice(
+                session.row, stopped, child, session.worker
+            )
             task["worker_ended"] = {
                 "delegation_id": delegation,
                 "evidence": "Runner confirmed termination and cleanup.",
             }
             session.store.save()
             _, result_fields = locate(task)
-        return {
+        response = {
             "child": child,
             "worker": session.worker,
             "delegation_id": delegation,
@@ -1854,6 +1850,18 @@ def inspect_manual(
             if (directory / "final.md").is_file()
             else None,
         }
+    if notice is not None:
+        # Keep the caller's operation lock through the delivery receipt update.
+        # The original run-worker may still be recording the same termination.
+        worker_notifications.publish(
+            os.environ,
+            session.store,
+            session.gh.repo,
+            session.parent,
+            nonempty(session.session, "parent identity"),
+            notice,
+        )
+    return response
 
 
 def repair_receipt(

@@ -8,7 +8,7 @@
 #
 # Subcommands:
 #   add "<command>" [--name NAME] [--resource half|all] [--prune-ckpt]
-#                  [--idempotency-key KEY]
+#                  [--idempotency-key KEY] [--estimate-seconds N]
 #                                   Enqueue a command (runs in the current CWD).
 #                                   --prune-ckpt: after the run succeeds, delete
 #                                   its checkpoints iff the test-split
@@ -17,8 +17,10 @@
 #                                   Launch the background worker (nohup-style).
 #   serve [--after-pid PID] [--idle-timeout S]
 #                                   Run the worker in the foreground (systemd).
-#   status                          Show worker state + queued/running/done jobs.
-#   list [--include-expired]        List jobs with resource/allocation state.
+#   status [--schedule]             Show worker state + queued/running/done jobs.
+#   list [--include-expired] [--schedule]
+#                                   List jobs with optional FIFO timing estimates.
+#   set-estimate <job-file> N       Update the total estimated run time in seconds.
 #   cancel <job-file>               Cancel one queued/waiting job idempotently.
 #   stop                            Stop after currently active jobs finish.
 #   clear                           Remove all pending (not-yet-started) jobs.
@@ -52,6 +54,7 @@ COMPLETION_DIR="$CONTROL_DIR/completions"
 WORKER_PID_FILE="$QUEUE_DIR/worker.pid"
 WORKER_LOCK_FILE="$QUEUE_DIR/worker.lock"
 WORKER_PROTOCOL_FILE="$CONTROL_DIR/worker.protocol"
+WORKER_ADMISSION_FILE="$CONTROL_DIR/worker.admission"
 WORKER_LOG="$QUEUE_DIR/worker.log"
 STOP_FILE="$QUEUE_DIR/stop"
 
@@ -65,6 +68,7 @@ GPU_SLOT_1_FILE=""
 GPU_LOCK_NAMESPACE_KIND=""
 
 SCRIPT_PATH="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+HISTORY_HELPER="${SCRIPT_PATH%/*}/queue_history.py"
 TERM_GRACE_SECONDS=15
 CAPACITY_WAIT_STATUS=75
 
@@ -94,9 +98,12 @@ _validate_term_grace() {
 
 _set_gpu_lock_namespace() {
   GPU_LOCK_FILE="$1"
-  GPU_GATE_FILE="${GPU_LOCK_FILE}.gate"
-  GPU_SLOT_0_FILE="${GPU_LOCK_FILE}.slot-0"
-  GPU_SLOT_1_FILE="${GPU_LOCK_FILE}.slot-1"
+  if [[ "$GPU_LOCK_FILE" != /* ]]; then
+    GPU_LOCK_FILE="$PWD/$GPU_LOCK_FILE"
+  fi
+  GPU_GATE_FILE="$GPU_LOCK_FILE.gate"
+  GPU_SLOT_0_FILE="$GPU_LOCK_FILE.slot-0"
+  GPU_SLOT_1_FILE="$GPU_LOCK_FILE.slot-1"
   GPU_LOCK_NAMESPACE_KIND="$2"
 }
 
@@ -463,12 +470,11 @@ _queue_python() {
 }
 
 _history() {
-  local helper="$(dirname "$SCRIPT_PATH")/queue_history.py"
-  if [ ! -f "$helper" ]; then
-    echo "error: required training queue helper is missing: $helper; deploy the complete runtime with scripts/github_actions/install_queue_bundle.sh" >&2
+  if [ ! -f "$HISTORY_HELPER" ]; then
+    echo "error: required training queue helper is missing: $HISTORY_HELPER; deploy the complete runtime with scripts/github_actions/install_queue_bundle.sh" >&2
     return 1
   fi
-  python3 -B "$helper" "$@"
+  python3 -B "$HISTORY_HELPER" "$@"
 }
 
 _check_d_capacity() {
@@ -566,10 +572,10 @@ _recover_registration() {
 
 cmd_add() {
   local name="" command="" provider="" session="" issue="" resource="all"
-  local prune_ckpt=0 external_teardown_ack=0 idempotency_key=""
+  local prune_ckpt=0 external_teardown_ack=0 idempotency_key="" estimate_seconds=""
   while [ $# -gt 0 ]; do
     case "$1" in
-      --name|--provider|--session|--issue|--resource|--idempotency-key)
+      --name|--provider|--session|--issue|--resource|--idempotency-key|--estimate-seconds)
         if [ $# -lt 2 ] || [[ "$2" == --* ]]; then
           echo "error: $1 requires a value" >&2
           exit 2
@@ -580,6 +586,7 @@ cmd_add() {
           --session) session="$2" ;;
           --issue) issue="$2" ;;
           --resource) resource="$2" ;;
+          --estimate-seconds) estimate_seconds="$(_history estimate "$2")" || return 2 ;;
           --idempotency-key)
             if ! [[ "$2" =~ ^[A-Za-z0-9][A-Za-z0-9._:/+-]{0,255}$ ]]; then
               echo "error: --idempotency-key requires 1-256 identifier characters" >&2
@@ -616,15 +623,23 @@ cmd_add() {
   esac
   _ensure_dirs || return 1
   _require_compatible_worker || return 1
+  if [ -n "$estimate_seconds" ]; then
+    _history require-estimates "$QUEUE_DIR" || return 1
+  fi
   name="${name:-job}"
   # Sanitize name for use in a filename.
   name="$(printf '%s' "$name" | tr -c 'A-Za-z0-9._-' '_')"
   local key_digest="" request_digest="" registration="" registration_lock_fd
   if [ -n "$idempotency_key" ]; then
     key_digest="$(printf '%s' "$idempotency_key" | sha256sum | cut -d ' ' -f 1)" || return 1
+    # Keep the original hash byte for byte when no initial estimate is supplied.
+    local -a estimate_fields=()
+    if [ -n "$estimate_seconds" ]; then
+      estimate_fields=(estimate_seconds "$estimate_seconds")
+    fi
     request_digest="$(printf '%s\0' queue.add.v1 "$command" "$PWD" "$name" \
       "$provider" "$session" "$issue" "$resource" "$prune_ckpt" \
-      "$external_teardown_ack" | sha256sum | cut -d ' ' -f 1)" || return 1
+      "$external_teardown_ack" "${estimate_fields[@]}" | sha256sum | cut -d ' ' -f 1)" || return 1
     registration="$REGISTRATION_DIR/$key_digest.receipt"
     if [ -L "$REGISTRATION_DIR/$key_digest.lock" ]; then
       echo "error: registration lock must not be a symlink" >&2
@@ -657,6 +672,9 @@ cmd_add() {
     echo "# session: ${session}"
     echo "# issue: ${issue}"
     echo "# resource: ${resource}"
+    if [ -n "$estimate_seconds" ]; then
+      echo "# estimate_seconds: $estimate_seconds"
+    fi
     echo "# external_teardown_ack: ${external_teardown_ack}"
     echo "# prune_ckpt: ${prune_ckpt}"
     if [ -n "$key_digest" ]; then
@@ -686,6 +704,15 @@ cmd_add() {
   _test_transition_barrier "${TRAINING_QUEUE_TEST_POST_PUBLISH_READY_FILE:-}" \
     "${TRAINING_QUEUE_TEST_POST_PUBLISH_BARRIER_FIFO:-}" "$jobid.job" || return 1
   echo "queued: ${jobid}.job"
+}
+
+cmd_set_estimate() {
+  if [ "$#" -ne 2 ]; then
+    echo "error: usage: set-estimate <job-file> <estimate-seconds>" >&2
+    return 2
+  fi
+  _history set-estimate "$QUEUE_DIR" "$1" "$2" || return 1
+  printf 'estimate updated: %s\n' "$1"
 }
 
 # Internal: capture git/reproducibility state for a job into its repro dir.
@@ -785,6 +812,9 @@ cmd_run_job() {
   local launch_gate="" transition_rc=0 group_probe_failed_logged=0
   if [ -z "$job" ] || [ ! -f "$jobfile" ]; then
     return 0
+  fi
+  if [ -n "${2:-}" ]; then
+    _set_gpu_lock_namespace "$2" "$3"
   fi
   _validate_term_grace || return 2
   log="$LOGS_DIR/${job%.job}.log"
@@ -1219,10 +1249,11 @@ cmd_run_job() {
     release=""
     IFS= read -r release < "$launch_gate" || exit 143
     [ "$release" = "launch" ] || exit 143
+    python3 -B "$7" record-start "$8" "$9" || exit 1
     TENNIS_GPU_RESOURCE="$resource" TENNIS_GPU_SLOT="$slot" exec bash "$jobfile"
   ' queue-job-launcher \
     "$main_fd" "$slot_fd" "$launch_gate" "$RUNNING_DIR/$job" \
-    "$resource" "$slot" > "$log" 2>&1 &
+    "$resource" "$slot" "$HISTORY_HELPER" "$QUEUE_DIR" "$job" > "$log" 2>&1 &
   job_pid=$!
   last_pid="$job_pid"
   _test_transition_barrier \
@@ -1328,6 +1359,10 @@ _wait_worker_children() {
 
 # Internal: supervise wrappers. Only the current FIFO head may wait for
 # admission; the next local job is considered only after that head starts.
+_write_worker_admission() {
+  _history worker-admission "$QUEUE_DIR" "$$" "$1" "$GPU_LOCK_FILE"
+}
+
 cmd_worker() {
   local after_pid="" idle_timeout=30 worker_signal=0
   while [ $# -gt 0 ]; do
@@ -1356,10 +1391,12 @@ cmd_worker() {
   trap _worker_signal_handler TERM INT HUP
 
   if [ -n "$after_pid" ]; then
+    _write_worker_admission after-pid || return 1
     echo "[worker] waiting for PID $after_pid to finish..."
     tail --pid="$after_pid" -f /dev/null 2>/dev/null || true
     echo "[worker] PID $after_pid finished; starting queue."
   fi
+  _write_worker_admission ready || return 1
 
   local idle_elapsed=0 history_checked_at=$SECONDS blocked_job=""
   while [ "$worker_signal" -eq 0 ]; do
@@ -1415,7 +1452,7 @@ cmd_worker() {
 
     # worker.lock belongs only to serve; wrappers must not keep it alive after
     # a supervised worker termination.
-    bash "$SCRIPT_PATH" __run-job "$job" 9>&- &
+    bash "$SCRIPT_PATH" __run-job "$job" "$GPU_LOCK_FILE" "$GPU_LOCK_NAMESPACE_KIND" 9>&- &
     local admission_pid=$!
     # Preserve strict FIFO: do not inspect the next job until this head has
     # actually moved to running (or failed/cancelled before execution).
@@ -1456,10 +1493,17 @@ cmd_serve() {
     exit 1
   fi
 
-  if [ -L "$WORKER_PROTOCOL_FILE" ] || { [ -e "$WORKER_PROTOCOL_FILE" ] && [ ! -f "$WORKER_PROTOCOL_FILE" ]; }; then
-    echo "error: worker protocol path must be a regular file" >&2
-    return 1
-  fi
+  local marker
+  for marker in "$WORKER_PROTOCOL_FILE" "$WORKER_ADMISSION_FILE"; do
+    if [ -L "$marker" ] || { [ -e "$marker" ] && [ ! -f "$marker" ]; }; then
+      echo "error: worker marker path must be a regular file: $marker" >&2
+      return 1
+    fi
+  done
+  # Pin the successful resolution for every wrapper, even if the preferred
+  # system namespace is provisioned later. An unset path is unverifiable.
+  _resolve_gpu_lock_namespace || echo "[worker] GPU lock namespace could not be resolved" >&2
+  _write_worker_admission starting || return 1
   printf '%s reverse-name-v1\n' "$$" > "$CONTROL_DIR/.worker.protocol.$$" || return 1
   mv -f "$CONTROL_DIR/.worker.protocol.$$" "$WORKER_PROTOCOL_FILE" || return 1
   echo "$$" > "$WORKER_PID_FILE"
@@ -1468,7 +1512,7 @@ cmd_serve() {
   fi
   _cleanup_serve() {
     if [ "$(cat "$WORKER_PID_FILE" 2>/dev/null)" = "$$" ]; then
-      rm -f "$WORKER_PID_FILE" "$WORKER_PROTOCOL_FILE"
+      rm -f "$WORKER_PID_FILE" "$WORKER_PROTOCOL_FILE" "$WORKER_ADMISSION_FILE"
     fi
   }
   trap _cleanup_serve EXIT
@@ -1513,7 +1557,22 @@ cmd_start() {
   echo "worker started (PID $pid). log: $WORKER_LOG"
 }
 
+_print_schedule() {
+  local lock_file=""
+  if _resolve_gpu_lock_namespace; then
+    lock_file="$GPU_LOCK_FILE"
+  fi
+  _history schedule "$QUEUE_DIR" "$lock_file"
+}
+
 cmd_status() {
+  local schedule=0
+  if [ "$#" -eq 1 ] && [ "$1" = "--schedule" ]; then
+    schedule=1
+  elif [ "$#" -ne 0 ]; then
+    echo "error: status accepts only --schedule" >&2
+    return 2
+  fi
   _ensure_dirs || return 1
   if _worker_running; then
     echo "worker: RUNNING (PID $(cat "$WORKER_PID_FILE"))"
@@ -1537,13 +1596,15 @@ cmd_status() {
   echo "gpu-capacity: slots=2 mode=logical-only mig=unchanged vram-hard-cap=none"
   echo "queued=$q running=$r done=$d failed=$f cancelled=$c"
   echo "executing=$r_executing waiting=$waiting"
-  if [ "$r_executing" -gt 0 ]; then
+  if [ "$schedule" -eq 1 ]; then
+    _print_schedule || return 1
+  elif [ "$r_executing" -gt 0 ]; then
     echo "running:"
     while read -r job; do
       [ -n "$job" ] && _print_job_record "$RUNNING_DIR" "$job" running none | sed 's/^/  /'
     done < <(find "$RUNNING_DIR" -maxdepth 1 -name '*.job' -printf '%f\n' | sort)
   fi
-  if [ "$q_total" -gt 0 ]; then
+  if [ "$schedule" -eq 0 ] && [ "$q_total" -gt 0 ]; then
     echo "pending (run order):"
     local index=0 job wait_reason
     while read -r job; do
@@ -1575,25 +1636,32 @@ cmd_status() {
 }
 
 cmd_list() {
-  local include_expired=0
-  if [ "$#" -eq 1 ] && [ "$1" = "--include-expired" ]; then
-    include_expired=1
-  elif [ "$#" -ne 0 ]; then
-    echo "error: list accepts only --include-expired" >&2
-    return 2
-  fi
+  local include_expired=0 schedule=0 option
+  for option in "$@"; do
+    case "$option" in
+      --include-expired) include_expired=1 ;;
+      --schedule) schedule=1 ;;
+      *) echo "error: list accepts only --include-expired and --schedule" >&2; return 2 ;;
+    esac
+  done
   _ensure_dirs || return 1
   local directory state job index=0 wait_reason
-  while read -r job; do
-    [ -n "$job" ] || continue
-    wait_reason="fifo"
-    [ "$index" -eq 0 ] && wait_reason="next"
-    _print_job_record "$JOBS_DIR" "$job" queued "$wait_reason"
-    index=$((index + 1))
-  done < <(_fifo_jobs)
+  if [ "$schedule" -eq 1 ]; then
+    _print_schedule || return 1
+  else
+    while read -r job; do
+      [ -n "$job" ] || continue
+      wait_reason="fifo"
+      [ "$index" -eq 0 ] && wait_reason="next"
+      _print_job_record "$JOBS_DIR" "$job" queued "$wait_reason"
+      index=$((index + 1))
+    done < <(_fifo_jobs)
+  fi
   for directory in "$RUNNING_DIR" "$DONE_DIR" "$FAILED_DIR" "$CANCELLED_DIR"; do
     case "$directory" in
-      "$RUNNING_DIR") state=running ;;
+      "$RUNNING_DIR")
+        [ "$schedule" -eq 1 ] && continue
+        state=running ;;
       "$DONE_DIR") state=done ;;
       "$FAILED_DIR") state=failed ;;
       *) state=cancelled ;;
@@ -1723,20 +1791,7 @@ cmd_stop() {
 }
 
 cmd_clear() {
-  _ensure_dirs || return 1
-  local job
-  while read -r job; do
-    [ -n "$job" ] || continue
-    # Preserve keyed job history so a later retry returns the cancelled job.
-    # If the worker won the move, leave the already-running job alone.
-    if sed -n '/^# idempotency_key_sha256: /p' "$JOBS_DIR/$job" 2>/dev/null | read -r _; then
-      mv "$JOBS_DIR/$job" "$CANCELLED_DIR/$job" 2>/dev/null || continue
-      _complete_job "$job" cancelled || return 1
-    fi
-    rm -f "$JOBS_DIR/$job" "$(_state_file "$job")" \
-      "$(_cancel_request_file "$job")" "$(_owner_file "$job")" \
-      "$(_external_ack_file "$job")"
-  done < <(find "$JOBS_DIR" -maxdepth 1 -name '*.job' ! -name '.tmp.*' -printf '%f\n' 2>/dev/null)
+  _history clear "$QUEUE_DIR" || return 1
   echo "pending queue cleared."
 }
 
@@ -1744,11 +1799,12 @@ main() {
   local sub="${1:-}"
   [ $# -gt 0 ] && shift || true
   case "$sub" in
-    add|start|serve|__worker|status|list|cancel|stop|clear)
+    add|set-estimate|start|serve|__worker|status|list|cancel|stop|clear)
       _maintain_history || return 1 ;;
   esac
   case "$sub" in
     add)              cmd_add "$@" ;;
+    set-estimate)     cmd_set_estimate "$@" ;;
     start)            cmd_start "$@" ;;
     serve)            cmd_serve "$@" ;;
     __worker)         cmd_worker "$@" ;;
@@ -1760,7 +1816,7 @@ main() {
     stop)     cmd_stop "$@" ;;
     clear)    cmd_clear "$@" ;;
     -h|--help|help|"")
-      sed -n '2,40p' "$SCRIPT_PATH" | sed 's/^# \{0,1\}//' ;;
+      sed '1d; /^$/q; s/^# \{0,1\}//' "$SCRIPT_PATH" ;;
     *)
       echo "unknown subcommand: $sub (try --help)" >&2; exit 2 ;;
   esac

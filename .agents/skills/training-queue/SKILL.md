@@ -41,7 +41,7 @@ Q=.agents/skills/training-queue/scripts/training_queue.sh
 #    launching by hand may omit them.
 bash "$Q" add "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True python -m src.tasks.plcs.scripts.train data=... model=... loss=..." \
     --name exp_a --provider claude --session "$CLAUDE_CODE_SESSION_ID" --issue 525 \
-    --resource half --prune-ckpt
+    --resource half --estimate-seconds 3600 --prune-ckpt
 bash "$Q" add "python -m src.tasks.plcs.scripts.train ..." --name exp_b
 
 # 2. Start the worker. --after-pid makes it wait for a native first run to
@@ -56,6 +56,9 @@ bash "$Q" serve --idle-timeout 2147483647
 # 3. Observe / control.
 bash "$Q" status      # worker state + queued/running/done/failed counts
 bash "$Q" list        # all jobs with resource/slot/PID/state/wait fields
+bash "$Q" status --schedule  # counts and estimated start/end times
+bash "$Q" list --schedule    # estimated start/end times for active jobs
+bash "$Q" set-estimate <job-file> 5400  # revised total run time in seconds
 bash "$Q" list --include-expired  # also show expired/retained diagnostic records
 bash "$Q" cancel <job-file>  # cancel queued/waiting or request running teardown
 bash "$Q" stop        # exit after currently active jobs finish
@@ -72,25 +75,40 @@ before starting the command. A refusal leaves the FIFO head in `jobs/`, shows
 rechecks capacity without holding the GPU locks for that job. The CI queue uses
 the watchdog's published verdict.
 
-## Typical flow (first run native, rest queued)
+## Reserving a place in the queue
 
-1. Launch the first training natively (e.g. `nohup python -m ... &`) and note its PID.
-2. `add` the remaining runs to the queue.
-3. `start --after-pid <PID>` — the worker waits for the native run, then admits
-   strict-FIFO jobs as capacity allows, logging each under `.training_queue/logs/`.
-
-## Spawning a sub-agent to enqueue
-
-A sub-agent can be told to read this SKILL.md and append jobs:
-
-> Read `.agents/skills/training-queue/SKILL.md`, then enqueue these commands with
-> `training_queue.sh add "<cmd>" --name <name>` (one per run). Do not start the
-> worker.
+Once the command and budget are agreed, append the job to the shared FIFO even
+when the GPU is busy. The parent checks worker availability before delegation.
+Give delegated production training and full measurement jobs an
+`--estimate-seconds` value. Short smoke runs, existing automated callers, and
+manual submissions may omit it. For a delegated job, use a stable idempotency
+key and return the `.job` ID from `queued:` in the [queue wait declaration](../parent-session/references/workers.md#ciローカルqueueの待機).
 
 Publication is atomic with unique nanosecond+PID job ids, so multiple agents can
 add concurrently; a single worker consumes them in registration order. History
 maintenance uses a short queue-wide lock. Keyed registration also uses a per-key
 lock; unrelated keys remain independent after maintenance.
+
+## Estimating and observing the schedule
+
+`--estimate-seconds N` takes a positive integer for the total time from launch
+through execution and teardown. Queue wait is measured separately. To revise
+that total while the job is queued or running, use `set-estimate <job-file> N`.
+The job keeps its FIFO position. Every update records its value and timestamp.
+
+`list --schedule` and `status --schedule` show an observation time (`as_of`),
+the Issue, FIFO position, resource, elapsed wait and the current estimate for
+queued and running jobs. Times use UTC. The start of a running job is measured
+at launch. Future starts and releases are estimates for the current local FIFO.
+Pending jobs retain their place while waiting. The output gives `unknown` and a
+reason when a time depends on missing estimates or start times, a duration
+overrun, teardown, D: capacity, a stopped or delayed worker, or shared GPU locks
+unaccounted for by the local queue. The worker publishes its resolved GPU lock
+path in `control/worker.admission` and passes it to every wrapper it starts.
+The observer verifies the live worker's declaration and checks that its own
+namespace resolves to the same path. Missing or different paths give an
+`unknown` start. The schedule checks existing locks one at a time without
+waiting. Other queues and CUDA CI can change the schedule between observations.
 
 ## Resumable registration
 
@@ -101,10 +119,10 @@ for one logical attempt, for example `campaign/task/clip/attempt-1`. A key is
 
 The same key and request return the original `queued: <job>.job` response,
 including when that job is running, done, failed, or cancelled. Command, CWD,
-name, provider, session, issue, resource and execution flags must all match;
-changing any of them is an error. Inspect `list` for the current status: a
-repeated registration does not imply the job is pending. To deliberately retry
-a failed job, use a new attempt key. Omitting the option retains independent
+name, provider, session, issue, resource, initial estimate and execution flags
+must all match. Use the initial request for a retry after `set-estimate`.
+Inspect `list` for the current status of a repeated registration. To deliberately
+retry a failed job, use a new attempt key. Omitting the option retains independent
 registration on every call.
 
 A private registration record is written before publishing the complete job.
@@ -112,10 +130,9 @@ After an interrupted `add`, retry the same request: it either publishes the
 original staged job or returns its existing identity. Missing or corrupt
 history fails explicitly instead of re-enqueuing. Keep `control/registrations`
 and `control/completions` for as long as campaign retries are possible; terminal
-job files can expire under the policy below. `clear`
-moves pending keyed jobs to `cancelled/`, preserving this history; keyless jobs
-are removed as before. These guarantees cover process interruption, not
-filesystem loss or power failure.
+job files can expire under the policy below. `clear` moves pending keyed or
+estimated jobs to `cancelled/`, preserving this history. Keyless jobs without an
+estimate are removed. These recovery guarantees apply to process interruption.
 
 ## Filenames and automatic history retention
 
@@ -131,15 +148,24 @@ by the recovered registration timestamp, including legacy numeric prefixes;
 they do not use the display order. Equal timestamps use the filename as a
 stable tie break.
 
-Upgrade the checkout only after an existing worker has exited; do not overwrite
-a running bash script. An old worker still orders names lexically. `add` fails
-explicitly if a live worker lacks the matching `control/worker.protocol`
-(`PID reverse-name-v1`), so new names cannot enter its FIFO. Let its active work
-finish, then start the new worker. Legacy pending jobs retain their identities
-and are admitted chronologically by the new worker. New workers publish this
-private marker before their PID and remove it on exit.
+Deploy the standalone runtime with the bundle installer, which replaces files
+atomically and publishes the shared reader before the helper and the bash
+entry point. Let an existing worker finish before starting the updated worker.
+A live worker needs `PID reverse-name-v1` in `control/worker.protocol` for
+`add`. For `add --estimate-seconds` and `set-estimate`, it also needs a
+`control/worker.admission` record that identifies the current process and
+advertises timing record version 1. A caller can add ordinary jobs while an
+older worker that supports `reverse-name-v1` drains.
 
-On entry to `add`, `start`, `serve`, `status`, `list`, `cancel`, `stop` and `clear`,
+During a mixed helper and shared-reader upgrade, the helper can publish the
+verified terminal state and time using the original completion format. It
+defers collection until the timing reader is available. Collection then copies
+any timing data from the terminal job header and sidecar into the completion
+record before deleting them. This also covers completion records written by
+older callers. An initial estimate whose original job header has already
+expired stays unknown.
+
+On entry to `add`, `set-estimate`, `start`, `serve`, `status`, `list`, `cancel`, `stop` and `clear`,
 the queue automatically collects history **strictly more than 7 × 24 hours after
 completion**. A worker also checks once per minute while it is in use (a blocked
 admission is checked on the next loop). There is no timer while the queue is
@@ -154,7 +180,7 @@ file that reappears is inspected again under the same retention and protection
 rules.
 
 Collection removes the matching `logs/<stem>.log`, terminal `.job` in `done/`,
-`failed/` or `cancelled/`, `state/<stem>.state` / `.owner`, cancellation request
+`failed/` or `cancelled/`, `state/<stem>.state` / `.owner` / `.timing`, cancellation request
 and external acknowledgement. Queued, waiting, running, terminating, ambiguous
 or still-owned jobs are protected, including their logs. Per-job inconsistencies
 retain that job's files and records unchanged: conflicting terminal state,
@@ -184,7 +210,16 @@ migration. Unknown end times are never backdated from file metadata.
 
 The small completion record keeps `job`, original terminal `state`,
 `finished_at_ns`, `retention_started_at_ns`, `time_source` and, once collection
-is authorized, `expired_at_ns` (`version=1`). The expiry marker is atomically
+is authorized, `expired_at_ns` (`version=1`). When timing data exists, its
+`timing` object keeps `started_at_ns`, `initial_estimate_seconds`,
+`estimate_at_start_seconds`, and an ordered list of `updates` containing
+`updated_at_ns` and `estimate_seconds`. For a successful run with both
+timestamps, divide `finished_at_ns - started_at_ns` by 10⁹ to get elapsed
+seconds and compare it with either estimate. Count cancellations, prelaunch
+failures, and failed executions separately. Missing timing and estimate fields
+represent unknown values in older records.
+
+The expiry marker is atomically
 published before deleting large history files; interrupted deletion resumes
 on the next use. These records and registration receipts/locks are retained.
 The same key/request still returns the original `queued:` reply after expiry;

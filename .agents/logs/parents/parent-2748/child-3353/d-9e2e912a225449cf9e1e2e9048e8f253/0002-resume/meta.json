@@ -1,0 +1,75 @@
+{
+  "artifacts": {
+    "commits": [
+      "53ebee109967aca971e0b2e60c2c83560527f465",
+      "c0ed7c3049e688300ff1d36e724f886623dfed63"
+    ],
+    "prs": []
+  },
+  "captured_at": "2026-12-03T04:17:13.703140+00:00",
+  "decision": {
+    "action": "approve",
+    "source_sequence": 1
+  },
+  "delegation_key": "d-9e2e912a225449cf9e1e2e9048e8f253",
+  "files": {
+    "final.md": "8b1dfbd3577cc39256236a4b8368b81d30f9ed920a1eb55a06c3cd73ad2fdd21",
+    "instruction.md": "daa19ea301210f692fd259b51a3dd7aedfc79a9893aee3c6b35d4dcdcea86e9f"
+  },
+  "finished_at": "2026-12-03T04:38:41.053727+00:00",
+  "instruction": {
+    "additional_instructions": [
+      "計画への親の回答（approve、条件4点）を受け取り、実装に進んでください。\n\n1. まず、回答の4点を反映した計画（入力の前提、採用基準、予算）を knowledge に commit してください。採用基準には、規則だけの候補集合との比較を加えます。\n2. その commit より後で、実装・検証・評価を行ってください。\n3. 長い実行は、ローカルジョブにして `kind: \"local\"` で返してください。\n4. 完了したら PR を作成し、次を報告してください：\n   - 事前記録の commit\n   - 採用基準に照らした判断\n   - 完全な HEAD\n"
+    ],
+    "kind": "answer"
+  },
+  "issue": 3353,
+  "parent": 2748,
+  "repo": "Motoki0705/tennis-lab",
+  "runtime": {
+    "result": "completed",
+    "turn_end_reason": "completed"
+  },
+  "sanitization": {
+    "additional": 0,
+    "final": 0,
+    "instruction": 0,
+    "version": 1
+  },
+  "schema_version": 1,
+  "sources": {
+    "issue": {
+      "body_sha256": "4e09f6e5905b73a04bc8441dd8ec080efbe000d6db0b90d917c15da9261ff994",
+      "url": "https://github.com/Motoki0705/tennis-lab/issues/3353"
+    },
+    "standard_instruction": {
+      "blob": "fef21ee7be1b388a79e142715797b2cbb9235a66",
+      "commit": "53ebee109967aca971e0b2e60c2c83560527f465",
+      "path": ".agents/ops/parent/worker_prompt.md"
+    }
+  },
+  "started_at": "2026-12-03T04:17:14.567278+00:00",
+  "turn": {
+    "kind": "resume",
+    "phase": "implementing",
+    "previous_sequence": 1,
+    "sequence": 2
+  },
+  "worker": {
+    "agent": "codex",
+    "effective": {
+      "effort": {
+        "status": "observed",
+        "value": "max"
+      },
+      "model": {
+        "status": "observed",
+        "value": "gpt-6.2-sol"
+      }
+    },
+    "selected": {
+      "effort": "max",
+      "model": "gpt-6.2-sol"
+    }
+  }
+}
