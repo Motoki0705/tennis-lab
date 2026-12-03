@@ -433,7 +433,7 @@
   },
   "code_head": "da937cc20b75e78908aa860cb223ce66c49b1230",
   "uv_lock_sha256": "e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958",
-  "scripts_commit": "9860933772c3e73a2a0f49ca2e74747c0a0a040f",
+  "scripts_commit": "75c798c97e8bb9038d35b5f6e2f7a811f0ccc188",
   "script_sha256": {
     "assess.py": "a7d4877d158f16796ade6f4f9f028fd6577974a98fdb4d1e7d844c08b063f41a",
     "assessment_inputs.py": "710ee3601100e072c46682da676618228b901952104e79c71527372064dc79a0",
@@ -443,7 +443,7 @@
     "freeze.py": "0326068fd2e0dd858bdfec8632bc750fcc51cac23c3433e1be153ea7a1e28267",
     "plan.py": "0c4192bd6b016fc3bd27fc5614515a084022cd04b03894693e7dbe0313341a19",
     "replay.py": "e515e380428cffd54104e87d230719e6b87ef81a91abff72e1e27c7ca936b7df",
-    "repro.sh": "5d938650e1fac07783be9e4044a372ee74caacbdc29fd9df99219f169ef1d8b7",
+    "repro.sh": "770d31a6edbcebb5ab7bbdfb1a1a43feb5b80252954e3f4994101ab2ab8d655a",
     "score_confirmation.py": "eda1bbd80aaa688a6d9eae3a24e0d7d5b8fac7f3b1e13ccea5d466db1b883f1e",
     "test_assessment_rules.py": "33c19a99f644dec99c1ede45ef8f1fb8f7422eec660fb9b1e188d8d0bef310d7",
     "test_confirmation.py": "b6a2187daa7fe3b8cfea09402c050e958157a2293c6cca807bc70e37716fdb62",
