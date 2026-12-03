@@ -30,6 +30,14 @@ _PLACEMENT_OPTIONAL_FIELDS = {
     "window_seconds": ConfigField.of(float, int, required=False),
     "window_overlap_seconds": ConfigField.of(float, int, required=False),
     "window_max_nfev": ConfigField.of(int, required=False),
+    "exclude_single_outlier_view": ConfigField.of(bool, required=False),
+    "outlier_view_heading_window_frames": ConfigField.of(
+        int, type(None), required=False
+    ),
+    "outlier_view_heading_max_deg": ConfigField.of(
+        float, int, type(None), required=False
+    ),
+    "gvhmr_boundary_hold": ConfigField.of(bool, str, required=False),
 }
 
 PLACEMENT_SCHEMA = StrictConfigSchema(

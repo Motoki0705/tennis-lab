@@ -16,7 +16,7 @@ from src.tennis_scene.motion_alignment.configuration import (
 )
 
 from .temporal_objective import FloatArray, PlacementObjective
-from .temporal_solver import solve_placement
+from .temporal_solver import solve_fixed_endpoint, solve_placement
 
 BODY_EDGES = (
     (5, 6),
@@ -61,8 +61,43 @@ class TemporalPlacementConfig:
     window_seconds: float = 2.0
     window_overlap_seconds: float = 0.5
     window_max_nfev: int = 200
+    exclude_single_outlier_view: bool = False
+    outlier_view_heading_window_frames: int | None = None
+    outlier_view_heading_max_deg: float | None = None
+    gvhmr_boundary_hold: Literal[False, "fixed_endpoint"] = False
 
     def __post_init__(self) -> None:
+        if not isinstance(self.exclude_single_outlier_view, bool):
+            raise ValueError("placement.exclude_single_outlier_view must be a boolean")
+        heading_window = self.outlier_view_heading_window_frames
+        heading_max_deg = self.outlier_view_heading_max_deg
+        if (heading_window is None) != (heading_max_deg is None):
+            raise ValueError(
+                "placement outlier-view heading settings must be set together"
+            )
+        if heading_window is not None and (
+            isinstance(heading_window, bool)
+            or not isinstance(heading_window, int)
+            or heading_window < 1
+        ):
+            raise ValueError(
+                "placement.outlier_view_heading_window_frames must be a positive integer"
+            )
+        if heading_max_deg is not None and (
+            isinstance(heading_max_deg, bool)
+            or not isinstance(heading_max_deg, (int, float))
+            or not 0 <= heading_max_deg <= 180
+        ):
+            raise ValueError(
+                "placement.outlier_view_heading_max_deg must be between 0 and 180"
+            )
+        if (
+            self.gvhmr_boundary_hold is not False
+            and self.gvhmr_boundary_hold != "fixed_endpoint"
+        ):
+            raise ValueError(
+                "placement.gvhmr_boundary_hold must be false or fixed_endpoint"
+            )
         if self.orientation_mode not in ("correction_yaw", "off", "final_rotation"):
             raise ValueError("Invalid placement.orientation_mode")
         if self.solver_method not in (
@@ -342,6 +377,59 @@ def fit_temporal_placement(
         final["nfev"],
         diagnostics,
     )
+
+
+def fit_held_boundary(
+    source: FloatArray,
+    target: FloatArray,
+    weights: FloatArray,
+    *,
+    scale: float,
+    fps: float,
+    config: TemporalPlacementConfig,
+    source_rotation: FloatArray,
+    endpoint_hip: FloatArray,
+    endpoint_yaw: float,
+) -> tuple[FloatArray, FloatArray]:
+    """Place one observed frame with fixed scale and a stationary endpoint prior.
+
+    Only the held row contributes data. Repeating the fixed endpoint in the
+    second difference penalizes a one-frame change using the native-fps
+    acceleration factors and the same pseudo-Huber data term as the track fit.
+    """
+    if len(source) != 1:
+        raise ValueError("A boundary hold places one frame at a time")
+    scaled = source * scale
+    _, _, reasons = initial_placement(scaled, target, weights, config)
+    if reasons[0]:
+        raise PlacementUnavailable(
+            PlacementRejection(int(reasons[0])),
+            "Boundary frame cannot determine a placement",
+        )
+
+    source_triplet = np.repeat(scaled, 3, axis=0)
+    target_triplet = np.repeat(target, 3, axis=0)
+    triplet_weights = np.pad(weights, ((2, 0), (0, 0)))
+    rotations = (
+        _project_source_rotations(np.repeat(source_rotation, 3, axis=0), required=True)
+        if config.orientation_mode == "final_rotation"
+        else None
+    )
+    objective = PlacementObjective(
+        source_triplet, target_triplet, triplet_weights, fps, config,
+        source_rotations=rotations,
+    )
+    parameters, diagnostics = solve_fixed_endpoint(
+        objective, source_triplet, target_triplet, triplet_weights,
+        np.r_[endpoint_yaw, endpoint_hip],
+    )
+    if parameters is None:
+        raise PlacementUnavailable(
+            PlacementRejection.SOLVER_FAILED,
+            f"Boundary placement failed: {diagnostics['message']}",
+            diagnostics=diagnostics,
+        )
+    return parameters[None, 1:], parameters[:1]
 
 
 @dataclass(frozen=True)

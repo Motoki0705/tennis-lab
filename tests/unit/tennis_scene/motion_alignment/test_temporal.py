@@ -3,7 +3,7 @@
 import json
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Literal, get_origin, get_type_hints
+from typing import Any, Literal, get_args, get_origin, get_type_hints
 
 import numpy as np
 import pytest
@@ -30,16 +30,43 @@ from src.tennis_scene.motion_alignment.temporal_solver import WindowObjective
 def test_placement_schema_matches_the_runtime_config_fields_and_types() -> None:
     field_types = get_type_hints(TemporalPlacementConfig)
     assert tuple(PLACEMENT_SCHEMA.fields) == tuple(field_types)
+    schema_types: dict[object, tuple[type, ...]] = {
+        bool: (bool,),
+        int: (int,),
+        float: (float, int),
+        int | None: (int, type(None)),
+        float | None: (float, int, type(None)),
+    }
     for name, field_type in field_types.items():
         if get_origin(field_type) is Literal:
-            allowed_types: tuple[type, ...] = (str,)
-        elif field_type == float | None:
-            allowed_types = (float, int, type(None))
-        elif field_type is float:
-            allowed_types = (float, int)
+            allowed_types: tuple[type, ...] = tuple(
+                dict.fromkeys(type(value) for value in get_args(field_type))
+            )
         else:
-            allowed_types = (int,)
+            allowed_types = schema_types[field_type]
         assert PLACEMENT_SCHEMA.fields[name].expected_types == allowed_types
+
+
+@pytest.mark.parametrize(
+    ("window", "max_deg", "message"),
+    [
+        (8, None, "must be set together"),
+        (None, 45, "must be set together"),
+        (0, 45, "window_frames must be a positive integer"),
+        (True, 45, "window_frames must be a positive integer"),
+        (8, 181, "max_deg must be between"),
+        (8, float("nan"), "max_deg must be between"),
+    ],
+)
+def test_outlier_view_heading_gate_rejects_invalid_settings(
+    window: Any, max_deg: Any, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        TemporalPlacementConfig(
+            exclude_single_outlier_view=True,
+            outlier_view_heading_window_frames=window,
+            outlier_view_heading_max_deg=max_deg,
+        )
 
 
 def source_points(count: int) -> np.ndarray:

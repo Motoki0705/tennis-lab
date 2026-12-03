@@ -209,6 +209,10 @@ def test_default_pipeline_placement_uses_s1() -> None:
         "window_seconds": 2.0,
         "window_overlap_seconds": 0.5,
         "window_max_nfev": 200,
+        "exclude_single_outlier_view": False,
+        "outlier_view_heading_window_frames": None,
+        "outlier_view_heading_max_deg": None,
+        "gvhmr_boundary_hold": False,
     }
     assert placement == TemporalPlacementConfig()
 
@@ -233,6 +237,7 @@ def test_placement_comparison_overrides_reach_component_settings() -> None:
         f"{prefix}.solver_method=window_then_whole",
         f"{prefix}.max_nfev=200",
         f"{prefix}.window_overlap_seconds=0.25",
+        f"+{prefix}.gvhmr_boundary_hold=fixed_endpoint",
     ])
     assert runtime.player_placement.resolved_orientation_weight == 0
     assert runtime.player_placement.temporal_weight == 0.05
@@ -242,6 +247,7 @@ def test_placement_comparison_overrides_reach_component_settings() -> None:
     assert settings["max_nfev"] == 200
     assert settings["window_overlap_seconds"] == 0.25
     assert settings["window_max_nfev"] == 200
+    assert settings["gvhmr_boundary_hold"] == "fixed_endpoint"
 
 
 @pytest.mark.parametrize(("overrides", "field"), [

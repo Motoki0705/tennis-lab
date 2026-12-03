@@ -27,6 +27,7 @@ from src.tennis_scene.motion_alignment.temporal import (
     fit_supported_track,
 )
 from src.tennis_scene.multiview_scene.inputs import PlayerInputs
+from src.tennis_scene.pipeline.components.body import reconstruction
 from src.tennis_scene.pipeline.components.body.body_placement import BodyPlacementOutput
 from src.tennis_scene.pipeline.components.body.gvhmr import (
     GVHMROutput,
@@ -123,14 +124,14 @@ class _Case:
     config: TemporalPlacementConfig
 
 
-def _build_case(*, camera_quarter_turn: bool = False) -> _Case:
+def _build_case(*, camera_quarter_turn: bool = False, four_views: bool = False) -> _Case:
     intrinsic = np.array([[800.0, 0, 640.0], [0, 800.0, 360.0], [0, 0, 1.0]])
     first_rotation = (
         np.array([[0.0, -1, 0], [1.0, 0, 0], [0, 0, 1]])
         if camera_quarter_turn
         else np.eye(3)
     )
-    cameras = (
+    cameras: tuple[PinholeCamera, ...] = (
         PinholeCamera("cam0", intrinsic, first_rotation, np.array([0.0, 0, 8])),
         PinholeCamera(
             "cam1",
@@ -139,6 +140,12 @@ def _build_case(*, camera_quarter_turn: bool = False) -> _Case:
             np.array([0.5, 0, 8.0]),
         ),
     )
+    if four_views:
+        cameras += (
+            PinholeCamera("cam2", intrinsic, np.eye(3), np.array([-0.75, 0.5, 7.0])),
+            PinholeCamera("cam3", intrinsic, np.eye(3), np.array([0.25, -1.0, 9.0])),
+        )
+    views = len(cameras)
     segments = []
     for source, beta in (
         (np.array([0, 5], np.int64), 0.25),
@@ -172,15 +179,15 @@ def _build_case(*, camera_quarter_turn: bool = False) -> _Case:
     target[:6, :, 2] = 1.25 + 1.25 * (JOINTS[:, 2] - 1)
     target[8:14] = [2, -0.5, 1]  # Collapsed bones cannot determine yaw.
     target[~valid] = 0
-    uv: NDArray[np.float32] = np.zeros((1, 2, FRAMES, 17, 2), np.float32)
+    uv: NDArray[np.float32] = np.zeros((1, views, FRAMES, 17, 2), np.float32)
     for view, camera in enumerate(cameras):
         projected, front = camera.project(target.astype(np.float64))
         assert front[valid].all()
         uv[0, view, valid] = projected[valid]
-    inliers = np.broadcast_to(valid[None, None], (1, 2, FRAMES, 17)).copy()
-    confidence = np.where(inliers, np.array([0.8, 1.0])[None, :, None, None], 0).astype(
-        np.float32
-    )
+    inliers = np.broadcast_to(valid[None, None], (1, views, FRAMES, 17)).copy()
+    confidence = np.where(
+        inliers, np.array([0.8] + [1.0] * (views - 1))[None, :, None, None], 0
+    ).astype(np.float32)
     skeleton = PlayerSkeleton(
         target[None].copy(),
         valid[None].copy(),
@@ -193,17 +200,17 @@ def _build_case(*, camera_quarter_turn: bool = False) -> _Case:
         uv,
         confidence,
         inliers.copy(),
-        np.zeros((1, 2, FRAMES), np.int64),
+        np.zeros((1, views, FRAMES), np.int64),
     )
     raw = ObjectObservations(
-        ("cam0", "cam1"),
+        tuple(camera.camera_id for camera in cameras),
         (1280, 720),
         30.0,
-        np.zeros((2, FRAMES, 1, 17, 2), np.float32),
-        np.zeros((2, FRAMES, 1, 17), np.float32),
-        np.ones((2, FRAMES, 1), bool),
-        np.zeros((2, 1), np.int64),
-        np.zeros((2, FRAMES, 1, 3), np.float32),
+        np.zeros((views, FRAMES, 1, 17, 2), np.float32),
+        np.zeros((views, FRAMES, 1, 17), np.float32),
+        np.ones((views, FRAMES, 1), bool),
+        np.zeros((views, 1), np.int64),
+        np.zeros((views, FRAMES, 1, 3), np.float32),
     )
     return _Case(
         skeleton,
@@ -219,6 +226,8 @@ def _build_case(*, camera_quarter_turn: bool = False) -> _Case:
 def _reconstruct(
     case: _Case,
     trace_sink: Callable[[int, PlacementTrace], None] | None = None,
+    *,
+    reprojection_px: float = REPROJECTION_PX,
 ) -> ReconstructedPlayers:
     return reconstruct_player_bodies(
         case.grouped,
@@ -227,7 +236,7 @@ def _reconstruct(
         case.cameras,
         case.recovered,
         body=case.geometry,
-        reprojection_px=REPROJECTION_PX,
+        reprojection_px=reprojection_px,
         placement_config=case.config,
         trace_sink=trace_sink,
     )
@@ -426,6 +435,138 @@ def test_reprojection_gate_preserves_roots_and_ignores_non_torso_outliers() -> N
         np.testing.assert_array_equal(value, 0)
 
 
+def test_mesh_gate_can_exclude_one_outlier_with_two_supporting_views() -> None:
+    case = _build_case(four_views=True)
+    pixels = case.grouped.uv_px
+    pixels[0, :, 0, 6, 0] += [9, 17, 31, 63]
+    pixels[0, :, 1, 6, 0] += [41, 61, 15, 20]
+    pixels[0, :, 2, 6, 0] += [55, 16, 0, 0]
+    case.skeleton.inliers[0, 2:, 2, [5, 6, 11, 12]] = False
+    pixels[0, :, 4, 6, 0] += [47, 23, 12, 99]
+    case.skeleton.inliers[0, 3, 4, [5, 6, 11, 12]] = False
+    pixels[0, 2, 5, 6, 0] += 39.5
+    pixels[0, 2, 5, 0, 0] += 90  # A face outlier cannot change the gate.
+    base = _reconstruct(case, reprojection_px=40)
+    candidate = _reconstruct(
+        replace(case, config=replace(case.config, exclude_single_outlier_view=True)),
+        reprojection_px=40,
+    )
+    np.testing.assert_array_equal(np.flatnonzero(base.smpl_valid[0]), [5])
+    np.testing.assert_array_equal(np.flatnonzero(candidate.smpl_valid[0]), [0, 4, 5])
+    np.testing.assert_allclose(
+        base.mesh_reprojection_px[0, :6], [63, 61, 55, 0, 47, 39.5], atol=1e-3
+    )
+    np.testing.assert_allclose(
+        candidate.mesh_reprojection_px[0, :6], [31, 61, 55, 0, 23, 39.5], atol=1e-3
+    )
+    for field in ("position", "yaw", "root_valid", "heading_valid", "root_reasons"):
+        np.testing.assert_array_equal(getattr(candidate, field), getattr(base, field))
+    key = "mesh_reprojection_excluded_camera"
+    assert key not in base.diagnostics["players"][str(IDENTITY)]
+    assert "exclude_single_outlier_view" not in base.diagnostics["config"]
+    assert candidate.diagnostics["players"][str(IDENTITY)][key] == {
+        "0": "cam3",
+        "4": "cam0",
+    }
+
+
+def test_mesh_gate_checks_physical_heading_against_original_mesh_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    case = _build_case(four_views=True)
+    trace = _trace(case)
+    assert isinstance(trace, reconstruction._PlayerPlacement)
+
+    # Inject a fitted trajectory to control the gate inputs independently of
+    # the solver. A zero compensation makes SMPL front point 90° below yaw.
+    yaw: NDArray[np.float32] = np.zeros(FRAMES, np.float32)
+    yaw[:11] = np.deg2rad([264, 260, 267, 275, -80, -38, -80, -40, -40, -80, -40])
+    yaw[12:14] = yaw[10]
+    compensation: NDArray[np.float32] = np.zeros((FRAMES, 3), np.float32)
+    compensation[3, 0] = np.pi  # Reverse the front without changing the left axis.
+    compensation[[6, 9], 0] = np.pi / 2  # Physical front is vertical.
+    has_fit: NDArray[np.bool_] = np.zeros(FRAMES, bool)
+    has_fit[:11] = has_fit[12:14] = True
+    camera_errors = np.full((FRAMES, 4), -np.inf)
+    camera_errors[has_fit] = [10, 8, 9, 60]
+    camera_errors[[1, 4, 9, 12, 13], 3] = 7
+    original_error = np.maximum(camera_errors.max(-1), 0)
+    after_speed = has_fit.copy()
+    after_speed[12:14] = False  # Both ends of an excessive-speed edge.
+
+    def synthetic_trace(
+        *_args: Any, placement_config: TemporalPlacementConfig, **_kwargs: Any
+    ) -> PlacementTrace:
+        return replace(
+            trace,
+            frames=np.arange(FRAMES, dtype=np.int64),
+            valid=after_speed,
+            root_valid=after_speed,
+            heading_valid=has_fit,
+            yaw=yaw,
+            global_orient=compensation,
+            error=original_error,
+            camera_errors=(
+                camera_errors if placement_config.exclude_single_outlier_view else None
+            ),
+            player_diagnostics={"intervals": []},
+        )
+
+    monkeypatch.setattr(reconstruction, "trace_player_placement", synthetic_trace)
+    base = _reconstruct(case, reprojection_px=40)
+    heading_config = replace(
+        case.config,
+        outlier_view_heading_window_frames=3,
+        outlier_view_heading_max_deg=45,
+    )
+    disabled = _reconstruct(replace(case, config=heading_config), reprojection_px=40)
+    candidate = _reconstruct(
+        replace(
+            case, config=replace(heading_config, exclude_single_outlier_view=True)
+        ),
+        reprojection_px=40,
+    )
+    np.testing.assert_array_equal(np.flatnonzero(base.smpl_valid[0]), [1, 4, 9])
+    np.testing.assert_array_equal(
+        np.flatnonzero(candidate.smpl_valid[0]), [0, 1, 2, 4, 5, 7, 9]
+    )
+    for field in fields(ReconstructedPlayers):
+        if field.name == "diagnostics":
+            assert disabled.diagnostics == base.diagnostics
+        else:
+            np.testing.assert_array_equal(
+                getattr(disabled, field.name), getattr(base, field.name)
+            )
+    for name in ("position", "yaw", "root_valid", "heading_valid", "root_reasons"):
+        np.testing.assert_array_equal(getattr(candidate, name), getattr(base, name))
+    np.testing.assert_array_equal(
+        candidate.mesh_reprojection_px[0, :11],
+        [10, 10, 10, 60, 10, 10, 60, 10, 60, 10, 60],
+    )
+    diagnostics = candidate.diagnostics["players"][str(IDENTITY)]
+    assert diagnostics["mesh_reprojection_excluded_camera"] == {
+        frame: "cam3" for frame in ("0", "2", "5", "7")
+    }
+    rejected = diagnostics["mesh_reprojection_heading_rejections"]
+    assert set(rejected) == {"3", "6", "8", "10"}
+    assert rejected["3"] == {
+        "reason": "heading_difference_exceeded",
+        # The shortest arc from 170° to -170° is +20°. At two thirds
+        # of the way the front is 183 1/3°, versus 5° after flipping.
+        "difference_deg": pytest.approx(178 + 1 / 3, abs=1e-4),
+        "previous_frame": 1,
+        "next_frame": 4,
+    }
+    assert rejected["6"]["reason"] == "heading_unavailable"
+    for frame in ("8", "10"):
+        assert rejected[frame] == {
+            "reason": "no_original_mesh_heading_in_window",
+            "difference_deg": None,
+            "previous_frame": None,
+            "next_frame": None,
+        }
+
+
 def test_trace_reports_missing_and_rejected_frames() -> None:
     case = _build_case()
     trace = _trace(case)
@@ -450,6 +591,261 @@ def test_trace_reports_missing_and_rejected_frames() -> None:
     players = _reconstruct(case)
     np.testing.assert_array_equal(players.root_reasons[0, trace.frames], expected)
     np.testing.assert_array_equal(players.root_reasons[0, [6, 7, 14, 15]], 1)
+
+
+def _build_boundary_case(*, four_views: bool = False) -> _Case:
+    case = _build_case(four_views=four_views)
+    segments = []
+    for start, last, shape in ((2, 4, 0.2), (6, 8, 0.55), (12, 13, 0.8)):
+        source = np.array([start, last], np.int64)
+        pose: NDArray[np.float32] = np.zeros((2, 63), np.float32)
+        pose[:, 0] = [start * 0.02, last * 0.02]
+        betas: NDArray[np.float32] = np.zeros((2, 10), np.float32)
+        betas[:, 0] = [shape, shape + 0.01]
+        segments.append(RecoveredBodySegment(
+            source,
+            BodyParameters(pose, np.zeros((2, 3), np.float32), betas,
+                           np.array([[3, 1, 2], [4, 2, 3]], np.float32)),
+            2,
+        ))
+    target = case.skeleton.positions[0]
+    target[:] = target[0].copy()
+    target[:, :, 0] += np.arange(FRAMES, dtype=np.float32)[:, None] * 0.0125
+    case.skeleton.valid[:] = True
+    case.skeleton.inliers[:] = True
+    case.grouped.visibility[:] = True
+    case.grouped.confidence[:] = 1.0
+    for view, camera in enumerate(case.cameras):
+        case.grouped.uv_px[0, view] = camera.project(target)[0]
+    case.skeleton.inliers[0, 1:, 9, 4:] = False  # Four joints have multiview weights.
+    case.grouped.raw_indices[0, :, 11] = -1  # Stale skeleton cannot authorize a hold.
+    return replace(
+        case,
+        recovered=GVHMROutput((RecoveredBody(IDENTITY, "cam0", tuple(segments)),)),
+        config=replace(case.config, gvhmr_boundary_hold="fixed_endpoint"),
+    )
+
+
+def _without_boundary_hold(case: _Case) -> _Case:
+    return replace(
+        case, geometry=_FakeGeometry(),
+        config=replace(case.config, gvhmr_boundary_hold=False),
+    )
+
+
+def test_gvhmr_boundary_hold_requires_unique_edge_and_supported_observations() -> None:
+    case = _build_boundary_case()
+    baseline_case = _without_boundary_hold(case)
+    baseline_trace: list[PlacementTrace] = []
+    baseline = _reconstruct(baseline_case, lambda _, trace: baseline_trace.append(trace))
+    trace_calls: list[PlacementTrace] = []
+    placed = _reconstruct(case, lambda _, trace: trace_calls.append(trace))
+    assert "gvhmr_boundary_hold" not in baseline.diagnostics["config"]
+    np.testing.assert_array_equal(
+        np.flatnonzero(placed.smpl_valid[0] & ~baseline.smpl_valid[0]), [1, 14]
+    )
+    # Farther, tied, joint-insufficient, and observation-free rows stay outside.
+    np.testing.assert_array_equal(placed.root_reasons[0, [0, 5, 9, 10, 11, 15]], 1)
+    np.testing.assert_array_equal(trace_calls[0].frames, [2, 3, 4, 6, 7, 8, 12, 13])
+    for field in fields(PlacementTrace):
+        np.testing.assert_array_equal(
+            getattr(trace_calls[0], field.name), getattr(baseline_trace[0], field.name)
+        )
+    untouched: NDArray[np.bool_] = np.ones(FRAMES, bool)
+    untouched[[1, 14]] = False
+    for field in fields(ReconstructedPlayers):
+        left, right = getattr(baseline, field.name), getattr(placed, field.name)
+        if isinstance(left, np.ndarray):
+            np.testing.assert_array_equal(
+                left if field.name == "betas" else left[:, untouched],
+                right if field.name == "betas" else right[:, untouched],
+                err_msg=field.name,
+            )
+    baseline_player = baseline.diagnostics["players"][str(IDENTITY)]
+    placed_player = placed.diagnostics["players"][str(IDENTITY)]
+    assert placed_player["scale_pairs"] == baseline_player["scale_pairs"]
+
+    # The first reconstruction calls contain the same saved rows; each hold is
+    # reconstructed in its own batch using the recorded endpoint shape and pose.
+    calls = case.geometry.calls
+    assert [len(call.body_pose) for call in calls] == [3, 3, 2, 1, 1]
+    np.testing.assert_allclose(placed.body_pose[0, [1, 14], 0], [0.04, 0.26])
+    np.testing.assert_allclose(
+        [calls[-2].betas[0, 0], calls[-1].betas[0, 0]], [0.2, 0.81],
+    )
+    np.testing.assert_allclose(placed.yaw[0, [1, 14]], np.pi / 2, atol=1e-5)
+    jumps = placed.position[0, [1, 14]] - baseline.position[0, [2, 13]]
+    assert -0.0125 < jumps[0, 0] < 0 < jumps[1, 0] < 0.0125
+    np.testing.assert_allclose(jumps[:, 1:], 0, atol=1e-5)
+    rows = placed_player["gvhmr_boundary_holds"]
+    assert [(row["frame"], row["segment_id"], row["source_frame"]) for row in rows] == [
+        (1, 0, 2), (14, 2, 13),
+    ]
+    assert all(row["mesh_valid"] for row in rows)
+    assert all(set(row["torso_reprojection_px"]) == {"cam0", "cam1"} for row in rows)
+
+
+@pytest.mark.parametrize("gate", ("reprojection", "speed"))
+def test_gvhmr_boundary_hold_uses_existing_gates(gate: str) -> None:
+    case = _build_boundary_case()
+    frame = 14
+    if gate == "reprojection":
+        # The observation coincides with the fitted endpoint before the pixel
+        # outlier, so the data and temporal prior favor the same placement.
+        target = case.skeleton.positions[0]
+        target[frame] = target[frame - 1]
+        for view, camera in enumerate(case.cameras):
+            case.grouped.uv_px[0, view, frame] = camera.project(target[frame])[0]
+        case.grouped.uv_px[0, 1, frame, 6, 0] += REPROJECTION_PX + 1
+    else:
+        target = case.skeleton.positions[0, frame]
+        target[:, 0] += 0.8
+        for view, camera in enumerate(case.cameras):
+            case.grouped.uv_px[0, view, frame] = camera.project(target)[0]
+        case = replace(case, config=replace(case.config, temporal_weight=1e-8))
+    placed = _reconstruct(case)
+    hold = placed.diagnostics["players"][str(IDENTITY)]["gvhmr_boundary_holds"][-1]
+    assert hold["frame"] == frame
+    assert not hold["mesh_valid"] and not placed.smpl_valid[0, frame]
+    if gate == "reprojection":
+        assert placed.root_valid[0, frame]
+        assert hold["torso_reprojection_px"]["cam1"] == pytest.approx(21.0, abs=1e-3)
+        assert placed.smpl_valid[0, frame - 1]
+    else:
+        baseline = _reconstruct(_without_boundary_hold(case))
+        assert hold["root_reason"] == placed.root_reasons[0, frame] == 6
+        assert not placed.root_valid[0, frame]
+        assert placed.smpl_valid[0, frame - 1]
+        np.testing.assert_array_equal(
+            placed.position[0, frame - 1], baseline.position[0, frame - 1]
+        )
+        assert placed.root_reasons[0, frame - 1] == baseline.root_reasons[0, frame - 1] == 0
+        assert max(hold["torso_reprojection_px"].values()) < REPROJECTION_PX
+
+
+def test_gvhmr_boundary_hold_requires_a_placed_endpoint() -> None:
+    case = _build_boundary_case()
+    case.skeleton.valid[0, 13, 4:] = False
+    placed = _reconstruct(case)
+    hold = placed.diagnostics["players"][str(IDENTITY)]["gvhmr_boundary_holds"][-1]
+    assert placed.root_reasons[0, 13] == PlacementRejection.INSUFFICIENT_JOINTS
+    assert not placed.root_valid[0, 14] and placed.root_reasons[0, 14] == 1
+    assert hold["frame"] == 14 and hold["fit_status"] == "anchor_unavailable"
+
+
+def test_gvhmr_boundary_hold_regularizes_yaw_against_the_fit() -> None:
+    case = _build_boundary_case()
+    frame = 14
+    endpoint = case.skeleton.positions[0, frame - 1]
+    hip = endpoint[11:13].mean(0)
+    turn = Rotation.from_euler("z", 30, degrees=True)
+    observed = case.skeleton.positions[0, frame]
+    observed[:] = turn.apply(endpoint - hip) + hip
+    for view, camera in enumerate(case.cameras):
+        case.grouped.uv_px[0, view, frame] = camera.project(observed)[0]
+
+    placed = _reconstruct(case)
+    assert placed.smpl_valid[0, frame]
+    # The baseline fits +90 degrees while the new observations favor +120.
+    yaw_step = np.rad2deg(placed.yaw[0, frame] - placed.yaw[0, frame - 1])
+    assert 0 < yaw_step < 5
+
+
+def _build_boundary_outlier_case() -> _Case:
+    case = _build_boundary_case(four_views=True)
+    case.grouped.raw_indices[0, :, 1] = -1  # Focus on the last saved endpoint.
+    # Tilt the source by 30° so its +Z front has a measurable XY projection.
+    for segment in case.recovered.bodies[0].segments:
+        segment.parameters.global_orient[:, 0] = np.deg2rad(30)
+    # The known +90° yaw takes the source tilt axis from X to Y.
+    target = case.skeleton.positions[0]
+    hips = target[:, 11:13].mean(1, keepdims=True)
+    tilt = Rotation.from_euler("y", 30, degrees=True).as_matrix()
+    target[:] = (target - hips) @ tilt.T + hips
+    hip = hips[13, 0]
+    target[14] = Rotation.from_euler("z", 100, degrees=True).apply(target[13] - hip) + hip
+    for view, camera in enumerate(case.cameras):
+        case.grouped.uv_px[0, view] = camera.project(target)[0]
+    case.grouped.uv_px[0, :, 13, 6, 0] += [3, 7, 12, 29]
+    return replace(
+        case,
+        raw=replace(case.raw, fps=15.0),
+        config=replace(
+            case.config,
+            temporal_weight=1e-8,
+            exclude_single_outlier_view=True,
+            outlier_view_heading_window_frames=8,
+            outlier_view_heading_max_deg=45,
+        ),
+    )
+
+
+def test_boundary_hold_and_outlier_gate_keep_their_independent_outputs() -> None:
+    case = _build_boundary_outlier_case()
+    without_hold = _without_boundary_hold(case)
+    neither = _reconstruct(
+        replace(
+            without_hold,
+            config=replace(without_hold.config, exclude_single_outlier_view=False),
+        )
+    )
+    outlier_only = _reconstruct(without_hold)
+    hold_only = _reconstruct(
+        replace(
+            case,
+            geometry=_FakeGeometry(),
+            config=replace(case.config, exclude_single_outlier_view=False),
+        )
+    )
+    both = _reconstruct(case)
+
+    assert not neither.smpl_valid[0, [13, 14]].any()
+    assert neither.root_valid[0, 13] and not neither.root_valid[0, 14]
+    np.testing.assert_array_equal(
+        np.flatnonzero(outlier_only.smpl_valid[0] & ~neither.smpl_valid[0]), [13]
+    )
+    np.testing.assert_array_equal(
+        np.flatnonzero(hold_only.smpl_valid[0] & ~neither.smpl_valid[0]), [14]
+    )
+    np.testing.assert_allclose(
+        both.mesh_reprojection_px[0, [13, 14]], [12, 0], atol=1e-3
+    )
+    # A +100° hold would move the two-sided reference beyond the 45° gate.
+    yaw_step = np.rad2deg(both.yaw[0, 14] - both.yaw[0, 13]) % 360
+    assert yaw_step == pytest.approx(100, abs=1e-2)
+
+    unchanged: NDArray[np.bool_] = np.ones(FRAMES, bool)
+    unchanged[[13, 14]] = False
+    expected_outputs = ((unchanged, neither), ([13], outlier_only), ([14], hold_only))
+    for field in fields(ReconstructedPlayers):
+        actual = getattr(both, field.name)
+        if not isinstance(actual, np.ndarray):
+            continue
+        if field.name == "betas":
+            assert actual.tobytes() == neither.betas.tobytes()
+            continue
+        for frames, expected in expected_outputs:
+            expected_array = getattr(expected, field.name)
+            assert actual[:, frames].tobytes() == expected_array[:, frames].tobytes(), (
+                field.name, frames
+            )
+
+
+def test_outlier_gate_checks_the_heading_of_a_hold_before_accepting_it() -> None:
+    case = _build_boundary_outlier_case()
+    case.grouped.uv_px[0, 3, 14, 6, 0] += 32
+    both = _reconstruct(case)
+    assert both.root_valid[0, 14] and both.heading_valid[0, 14]
+    assert not both.smpl_valid[0, 14]
+    assert both.mesh_reprojection_px[0, 14] == pytest.approx(32, abs=1e-3)
+    diagnostics = both.diagnostics["players"][str(IDENTITY)]
+    assert diagnostics["mesh_reprojection_excluded_camera"] == {"13": "cam3"}
+    assert diagnostics["mesh_reprojection_heading_rejections"]["14"] == {
+        "reason": "heading_difference_exceeded",
+        "difference_deg": pytest.approx(100, abs=1e-2),
+        "previous_frame": 12,
+        "next_frame": None,
+    }
 
 
 def test_trace_target_joints_use_nan_for_invalid_joints() -> None:

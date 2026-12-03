@@ -8,19 +8,23 @@ from typing import Any, Protocol
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.spatial.transform import Rotation
 
 from src.tennis_scene.motion_alignment.mesh_placement import (
     CanonicalBody,
+    PlacedBody,
     canonicalize_incam_body,
     interpolate_rotations,
     place_canonical_body,
 )
 from src.tennis_scene.motion_alignment.temporal import (
     PlacementRejection,
+    PlacementUnavailable,
     TemporalPlacementConfig,
+    fit_held_boundary,
     fit_supported_track,
 )
-from src.tennis_scene.pipeline.components.body.fasthmr import FastHMROutput
+from src.tennis_scene.pipeline.components.body.fasthmr import FastHMRBody, FastHMROutput
 from src.tennis_scene.pipeline.components.body.gvhmr import GVHMROutput, RecoveredBody
 from src.tennis_scene.pipeline.components.body.types import (
     BodyGeometry,
@@ -31,6 +35,7 @@ from src.tennis_scene.pipeline.observation_types import (
     GroupedObservations,
     ObjectObservations,
 )
+from src.utils.geometry.matrices import SMPL_Y_UP_TO_COURT_Z_UP
 from src.utils.geometry.triangulation import (
     PinholeCamera,
     PointRejection,
@@ -96,14 +101,14 @@ class _PlayerPlacement(PlacementTrace):
     player_diagnostics: dict[str, Any] | None
     betas: NDArray[np.float32]
     poses: NDArray[np.float32]
-    position: NDArray[np.float32]  # fitted placement, before the speed gate
-    yaw: NDArray[np.float32]  # placed body yaw, before the speed gate
-    root_valid: NDArray[np.bool_]  # fitted validity, before the speed gate
-    root_reasons: NDArray[np.uint8]  # fitted reasons, before the speed gate
+    position: NDArray[np.float32]  # fitted placement after the speed gate
+    yaw: NDArray[np.float32]  # placed body yaw
+    root_valid: NDArray[np.bool_]
+    root_reasons: NDArray[np.uint8]
     heading_valid: NDArray[np.bool_]
     global_orient: NDArray[np.float32]
-    mesh_error: NDArray[np.float32]
     error: NDArray[np.float64]  # reprojection residual, inf behind a camera
+    camera_errors: NDArray[np.float64] | None  # (T,C), -inf without torso inliers
     vertices: NDArray[np.float32] | None  # (T,V,3) placed local vertices
 
 
@@ -201,10 +206,31 @@ def _empty_player_placement(
         np.ones(frames, np.uint8),
         np.zeros(frames, bool),
         np.zeros((frames, 3), np.float32),
-        np.zeros(frames, np.float32),
         np.zeros(frames, np.float64),
         None,
+        None,
     )
+
+
+def _gvhmr_boundary_sources(
+    recovered_person: RecoveredBody,
+    saved_segments: NDArray[np.int64],
+    eligible: NDArray[np.bool_],
+) -> dict[int, tuple[int, int]]:
+    """Map an eligible frame to its unique adjacent saved segment and sample."""
+    candidates: dict[int, list[tuple[int, int]]] = {}
+    for segment_id, segment in enumerate(recovered_person.segments):
+        start, last = int(segment.source_frames[0]), int(segment.source_frames[-1])
+        for frame, source in ((start - 1, start), (last + 1, last)):
+            if (
+                0 <= frame < len(saved_segments)
+                and saved_segments[frame] < 0
+                and eligible[frame]
+            ):
+                candidates.setdefault(frame, []).append((segment_id, source))
+    return {
+        frame: edges[0] for frame, edges in sorted(candidates.items()) if len(edges) == 1
+    }
 
 
 def _place_player(
@@ -224,10 +250,7 @@ def _place_player(
         raise ValueError("Recovered body does not match grouped identity")
     frames = int(grouped.raw_indices.shape[2])
     view = tuple(c.camera_id for c in cameras).index(recovered_person.camera_id)
-    predicted = [
-        (segment.source_frames, segment.parameters, segment.observed_samples)
-        for segment in recovered_person.segments
-    ]
+    segments = recovered_person.segments
     segment_diagnostics = tuple(
         {
             "identity": identity,
@@ -236,12 +259,12 @@ def _place_player(
             "end_frame": int(segment.source_frames[-1]) + 1,
             "observed_samples": segment.observed_samples,
         }
-        for segment in recovered_person.segments
+        for segment in segments
     )
-    segment_camera_ids = tuple(recovered_person.camera_id for _ in predicted)
+    segment_camera_ids = tuple(recovered_person.camera_id for _ in segments)
     betas: NDArray[np.float32] = np.zeros(10, np.float32)
     poses: NDArray[np.float32] = np.zeros((frames, 63), np.float32)
-    if not predicted:
+    if not segments:
         return _empty_player_placement(
             identity,
             frames,
@@ -251,24 +274,38 @@ def _place_player(
             poses,
         )
     betas[:] = np.average(
-        np.stack([p.betas.mean(0) for _, p, _ in predicted]),
+        np.stack([segment.parameters.betas.mean(0) for segment in segments]),
         axis=0,
-        weights=[n for _, _, n in predicted],
+        weights=[segment.observed_samples for segment in segments],
     )
     local_joints: NDArray[np.float64] = np.zeros((frames, 17, 3), np.float64)
     offsets: NDArray[np.float64] = np.zeros((frames, 3), np.float64)
     rotations: NDArray[np.float64] = np.zeros((frames, 3, 3), np.float64)
-    segment_ids: NDArray[np.int64] = np.full(frames, -1, np.int64)
+    saved_segments: NDArray[np.int64] = np.full(frames, -1, np.int64)
+    for segment_id, segment in enumerate(segments):
+        start, last = segment.source_frames[[0, -1]]
+        saved_segments[start : last + 1] = segment_id
+    boundary_hold = placement_config.gvhmr_boundary_hold == "fixed_endpoint"
+    if boundary_hold and isinstance(recovered_person, FastHMRBody):
+        raise ValueError("GVHMR boundary holds require GVHMR parameters")
+    weights = placement_weights(skeleton, grouped, player, placement_config)
+    target = np.asarray(skeleton.positions[player], np.float64)
+
+    def canonicalize(parameters: BodyParameters) -> CanonicalBody:
+        geometry = body.reconstruct(parameters)
+        return canonicalize_incam_body(
+            geometry.vertices,
+            geometry.coco17,
+            parameters.global_orient,
+            cameras[view],
+            body.root_regressor,
+        )
+
     canonical_vertices: NDArray[np.float32] | None = None
-    for segment_id, (source, params, _) in enumerate(predicted):
-        dense_frames: NDArray[np.int64] = np.arange(
-            int(source[0]), int(source[-1]) + 1, dtype=np.int64
-        )
-        segment_ids[dense_frames] = segment_id
-        eligible = (
-            skeleton.valid[player, dense_frames].sum(-1) >= placement_config.min_joints
-        )
-        dense_frames = dense_frames[eligible]
+    enough_joints = skeleton.valid[player].sum(-1) >= placement_config.min_joints
+    for segment_id, segment in enumerate(segments):
+        source, params = segment.source_frames, segment.parameters
+        dense_frames = np.flatnonzero((saved_segments == segment_id) & enough_joints)
         for offset in range(0, len(dense_frames), 32):
             selected = dense_frames[offset : offset + 32]
             dense_params = type(params)(
@@ -283,17 +320,10 @@ def _place_player(
                     -1,
                 ).astype(np.float32),
             )
-            geometry = body.reconstruct(dense_params)
-            canonical = canonicalize_incam_body(
-                geometry.vertices,
-                geometry.coco17,
-                dense_params.global_orient,
-                cameras[view],
-                body.root_regressor,
-            )
+            canonical = canonicalize(dense_params)
             if canonical_vertices is None:
                 canonical_vertices = np.zeros(
-                    (frames, geometry.vertices.shape[1], 3), np.float32
+                    (frames, canonical.vertices.shape[1], 3), np.float32
                 )
             canonical_vertices[selected] = canonical.vertices
             (
@@ -305,16 +335,14 @@ def _place_player(
                 canonical.root_from_hip,
                 canonical.rotation,
             )
-            segment_ids[selected] = segment_id
             # SceneResult stores the 21 joints shared by SMPL and SMPL-X.
             # Geometry above consumes the full native pose, including SMPL's hands.
             poses[selected] = dense_params.body_pose[:, : poses.shape[1]]
-    weights = placement_weights(skeleton, grouped, player, placement_config)
     fitted = fit_supported_track(
         local_joints,
-        np.asarray(skeleton.positions[player], np.float64),
+        target,
         weights,
-        segment_ids,
+        saved_segments,
         fps=fps,
         config=placement_config,
         source_rotations=rotations,
@@ -334,14 +362,69 @@ def _place_player(
     root_valid: NDArray[np.bool_] = np.zeros(frames, bool)
     heading_valid: NDArray[np.bool_] = np.zeros(frames, bool)
     orient: NDArray[np.float32] = np.zeros((frames, 3), np.float32)
-    mesh_error: NDArray[np.float32] = np.zeros(frames, np.float32)
     error: NDArray[np.float64] = np.zeros(frames, np.float64)
+    camera_errors = (
+        np.full((frames, len(cameras)), -np.inf)
+        if placement_config.exclude_single_outlier_view and len(cameras) >= 3
+        else None
+    )
     roots_reason = fitted.reasons.copy()
     placed_vertices = (
         None if canonical_vertices is None else np.zeros_like(canonical_vertices)
     )
+
+    def store_placement(
+        selected: NDArray[np.int64],
+        placed: PlacedBody,
+        hold_residuals: dict[str, float | None] | None = None,
+    ) -> None:
+        errors: NDArray[np.float64] = np.zeros(len(selected), np.float64)
+        for camera_index, camera in enumerate(cameras):
+            projected, front = camera.project(placed.joints_court)
+            visible = skeleton.inliers[player, camera_index, selected].copy()
+            torso = np.zeros_like(visible)
+            torso[:, [5, 6, 11, 12]] = True
+            visible &= torso
+            residual = np.linalg.norm(
+                projected - grouped.uv_px[player, camera_index, selected], axis=-1
+            )
+            camera_error = np.where(
+                visible, np.where(front, residual, np.inf), 0
+            ).max(-1)
+            errors = np.maximum(errors, camera_error)
+            if camera_errors is not None:
+                camera_errors[selected, camera_index] = np.where(
+                    visible.any(-1), camera_error, -np.inf
+                )
+            if hold_residuals is not None and visible[0].any():
+                px = camera_error[0]
+                hold_residuals[camera.camera_id] = float(px) if np.isfinite(px) else None
+        root_valid[selected] = True
+        roots_reason[selected] = 0
+        heading_valid[selected] = placed.heading_valid
+        position[selected] = placed.position
+        yaw[selected] = placed.yaw
+        error[selected] = errors
+        orient[selected] = placed.global_orient
+        assert placed_vertices is not None
+        placed_vertices[selected] = placed.vertices_local
+
+    def speed_gate() -> TriangulatedPoints:
+        return reject_excessive_speed(
+            TriangulatedPoints(
+                position,
+                root_valid,
+                roots_reason,
+                np.zeros((len(cameras), frames), bool),
+                np.zeros((len(cameras), frames), np.float32),
+            ),
+            fps=fps,
+            max_speed_mps=12.0,
+        )
+
     accepted_frames = np.flatnonzero(fitted.valid)
-    if fitted.scale is not None and canonical_vertices is not None:
+    scale = fitted.scale
+    if scale is not None and canonical_vertices is not None:
         for offset in range(0, len(accepted_frames), 32):
             selected = accepted_frames[offset : offset + 32]
             canonical = CanonicalBody(
@@ -350,53 +433,75 @@ def _place_player(
                 offsets[selected],
                 rotations[selected],
             )
-            placed = place_canonical_body(
-                canonical,
-                fitted.hip_position[selected],
-                fitted.yaw_correction[selected],
-                fitted.scale,
+            store_placement(
+                selected,
+                place_canonical_body(
+                    canonical, fitted.hip_position[selected],
+                    fitted.yaw_correction[selected], scale,
+                ),
             )
-            errors: NDArray[np.float64] = np.zeros(len(selected), np.float64)
-            for camera_index, camera in enumerate(cameras):
-                projected, front = camera.project(placed.joints_court)
-                visible = skeleton.inliers[player, camera_index, selected].copy()
-                torso = np.zeros_like(visible)
-                torso[:, [5, 6, 11, 12]] = True
-                visible &= torso
-                residual = np.linalg.norm(
-                    projected - grouped.uv_px[player, camera_index, selected],
-                    axis=-1,
+    traced = speed_gate()
+    position, root_valid, roots_reason = traced.positions, traced.valid, traced.reasons
+
+    if boundary_hold:
+        eligible = (grouped.raw_indices[player] >= 0).any(axis=0) & (
+            (weights > 0).sum(-1) >= placement_config.min_joints
+        )
+        holds = _gvhmr_boundary_sources(recovered_person, saved_segments, eligible)
+        hold_diagnostics: list[dict[str, Any]] = []
+        for frame, (segment_id, source_frame) in holds.items():
+            segment = segments[segment_id]
+            source_row = int(np.searchsorted(segment.source_frames, source_frame))
+            params = segment.parameters
+            hold: dict[str, Any] = {
+                "frame": frame,
+                "segment_id": segment_id,
+                "source_frame": source_frame,
+                "source_betas": params.betas[source_row].tolist(),
+                "torso_reprojection_px": {},
+            }
+            hold_diagnostics.append(hold)
+            if scale is None or not root_valid[source_frame]:
+                hold["fit_status"] = "anchor_unavailable"
+                continue
+            source_slice = slice(source_row, source_row + 1)
+            held_params = BodyParameters(
+                params.body_pose[source_slice],
+                params.global_orient[source_slice],
+                params.betas[source_slice],
+                params.transl[source_slice],
+            )
+            canonical = canonicalize(held_params)
+            selected = np.array([frame], np.int64)
+            try:
+                hip, correction = fit_held_boundary(
+                    canonical.joints, target[selected], weights[selected],
+                    scale=scale, fps=fps, config=placement_config,
+                    source_rotation=canonical.rotation,
+                    endpoint_hip=fitted.hip_position[source_frame],
+                    endpoint_yaw=float(fitted.yaw_correction[source_frame]),
                 )
-                camera_error = np.where(
-                    visible, np.where(front, residual, np.inf), 0
-                ).max(-1)
-                errors = np.maximum(errors, camera_error)
-            root_valid[selected] = True
-            roots_reason[selected] = 0
-            heading_valid[selected] = placed.heading_valid
-            position[selected] = placed.position
-            yaw[selected] = placed.yaw
-            error[selected] = errors
-            mesh_error[selected] = np.where(
-                np.isfinite(errors), errors, np.finfo(np.float32).max
+            except PlacementUnavailable as exc:
+                roots_reason[frame] = int(exc.reason)
+                hold.update(fit_status="rejected", fit_reason=exc.reason.name)
+                continue
+            hold["fit_status"] = "ok"
+            store_placement(
+                selected, place_canonical_body(canonical, hip, correction, scale),
+                hold["torso_reprojection_px"],
             )
-            orient[selected] = placed.global_orient
-            assert placed_vertices is not None
-            placed_vertices[selected] = placed.vertices_local
-    # Expose final root validity, including the excessive-speed gate that
-    # reconstruct_player_bodies applies after placing every player.
-    traced = reject_excessive_speed(
-        TriangulatedPoints(
-            position,
-            root_valid,
-            roots_reason,
-            np.zeros((len(cameras), frames), bool),
-            np.zeros((len(cameras), frames), np.float32),
-        ),
-        fps=fps,
-        max_speed_mps=12.0,
-    )
-    trace_frames = np.flatnonzero(segment_ids >= 0).astype(np.int64, copy=False)
+            poses[frame] = held_params.body_pose[0, : poses.shape[1]]
+        if holds:
+            player_diagnostics["gvhmr_boundary_holds"] = hold_diagnostics
+            # A fast edge can reject a hold, but the saved track was already
+            # gated. Write back speed decisions only for the new frame slots.
+            gated = speed_gate()
+            held_frames = np.fromiter(holds, dtype=np.int64)
+            position[held_frames] = gated.positions[held_frames]
+            root_valid[held_frames] = gated.valid[held_frames]
+            roots_reason[held_frames] = gated.reasons[held_frames]
+    # The public trace uses the frozen segment axis. Holds are placement diagnostics.
+    trace_frames = np.flatnonzero(saved_segments >= 0).astype(np.int64, copy=False)
     target_joints = np.where(
         skeleton.valid[player, trace_frames, :, None],
         skeleton.positions[player, trace_frames],
@@ -418,7 +523,7 @@ def _place_player(
     return _PlayerPlacement(
         identity,
         trace_frames,
-        segment_ids[trace_frames].copy(),
+        saved_segments[trace_frames].copy(),
         segment_camera_ids,
         vertices_local,
         local_joints[trace_frames].copy(),
@@ -427,8 +532,8 @@ def _place_player(
         fitted.scale,
         fitted.hip_position[trace_frames].copy(),
         fitted.yaw_correction[trace_frames].copy(),
-        traced.valid[trace_frames].copy(),
-        traced.reasons[trace_frames].copy(),
+        root_valid[trace_frames].copy(),
+        roots_reason[trace_frames].copy(),
         recovered_person.camera_id,
         segment_diagnostics,
         player_diagnostics,
@@ -440,10 +545,128 @@ def _place_player(
         roots_reason,
         heading_valid,
         orient,
-        mesh_error,
         error,
+        camera_errors,
         placed_vertices,
     )
+
+
+def _outlier_view_heading_rejections(
+    placement: _PlayerPlacement,
+    original_mesh: NDArray[np.bool_],
+    candidates: NDArray[np.intp],
+    window_frames: int,
+    max_deg: float,
+) -> dict[int, dict[str, Any]]:
+    if not candidates.size:
+        return {}
+    measured = original_mesh.copy()
+    measured[candidates] = True
+    # Decode SceneResult's compensation, then project the neutral SMPL +Z
+    # axis onto court XY with the same heading support as the scorer.
+    compensation = Rotation.from_rotvec(placement.global_orient[measured]).as_matrix()
+    rotation = (
+        Rotation.from_euler("z", placement.yaw[measured, None]).as_matrix()
+        @ SMPL_Y_UP_TO_COURT_Z_UP
+        @ compensation.swapaxes(-1, -2)
+    )
+    front_xy = rotation[:, :2, 2]
+    heading = np.full(original_mesh.shape, np.nan)
+    heading[measured] = np.where(
+        np.linalg.norm(front_xy, axis=-1) >= 0.10,
+        np.rad2deg(np.arctan2(front_xy[:, 1], front_xy[:, 0])),
+        np.nan,
+    )
+    anchors = np.flatnonzero(original_mesh & np.isfinite(heading))
+    rejected: dict[int, dict[str, Any]] = {}
+    for frame_index in candidates:
+        frame = int(frame_index)
+        right = int(np.searchsorted(anchors, frame))
+        previous = int(anchors[right - 1]) if right > 0 else None
+        following = int(anchors[right]) if right < len(anchors) else None
+        if previous is not None and frame - previous > window_frames:
+            previous = None
+        if following is not None and following - frame > window_frames:
+            following = None
+
+        difference = None
+        if not np.isfinite(heading[frame]):
+            reason = "heading_unavailable"
+        elif previous is None and following is None:
+            reason = "no_original_mesh_heading_in_window"
+        else:
+            if previous is not None and following is not None:
+                arc = (heading[following] - heading[previous] + 180) % 360 - 180
+                expected = heading[previous] + arc * (frame - previous) / (
+                    following - previous
+                )
+            elif previous is not None:
+                expected = heading[previous]
+            else:
+                assert following is not None
+                expected = heading[following]
+            difference = float(abs((heading[frame] - expected + 180) % 360 - 180))
+            if difference <= max_deg:
+                continue
+            reason = "heading_difference_exceeded"
+        rejected[frame] = {
+            "reason": reason,
+            "difference_deg": difference,
+            "previous_frame": previous,
+            "next_frame": following,
+        }
+    return rejected
+
+
+def _mesh_reprojection_errors(
+    placement: _PlayerPlacement,
+    cameras: tuple[PinholeCamera, ...],
+    reprojection_px: float,
+    config: TemporalPlacementConfig,
+) -> NDArray[np.float64]:
+    camera_errors = placement.camera_errors
+    if camera_errors is None:
+        return placement.error
+    diagnostics = placement.player_diagnostics
+    assert diagnostics is not None
+    over = camera_errors > reprojection_px
+    # A nonfinite observation error (NaN) still fails the original gate.
+    excluded_frames = np.flatnonzero(
+        (placement.error > reprojection_px)
+        & ((camera_errors != -np.inf).sum(-1) >= 3)
+        & (over.sum(-1) == 1)
+    )
+    excluded_views = over[excluded_frames].argmax(-1)
+    error = placement.error.copy()
+    error[excluded_frames] = np.where(
+        over[excluded_frames], -np.inf, camera_errors[excluded_frames]
+    ).max(-1)
+    rejected: dict[int, dict[str, Any]] = {}
+    window = config.outlier_view_heading_window_frames
+    max_deg = config.outlier_view_heading_max_deg
+    if window is not None and max_deg is not None and excluded_frames.size:
+        has_heading = placement.root_valid & placement.heading_valid
+        normal_mesh = has_heading & (placement.error <= reprojection_px)
+        # A hold can require the outlier check. Anchor headings still come
+        # from the normally accepted rows on the saved segment axis.
+        original_mesh = np.zeros_like(normal_mesh)
+        original_mesh[placement.frames] = normal_mesh[placement.frames]
+        candidates = has_heading & (error <= reprojection_px) & ~normal_mesh
+        rejected = _outlier_view_heading_rejections(
+            placement, original_mesh, np.flatnonzero(candidates), window, max_deg
+        )
+        if rejected:
+            frames = list(rejected)
+            error[frames] = placement.error[frames]
+            diagnostics["mesh_reprojection_heading_rejections"] = {
+                str(frame): detail for frame, detail in rejected.items()
+            }
+    diagnostics["mesh_reprojection_excluded_camera"] = {
+        str(frame): cameras[view].camera_id
+        for frame, view in zip(excluded_frames, excluded_views, strict=True)
+        if int(frame) not in rejected
+    }
+    return error
 
 
 def reconstruct_player_bodies(
@@ -459,7 +682,7 @@ def reconstruct_player_bodies(
     trace_sink: Callable[[int, PlacementTrace], None] | None = None,
 ) -> ReconstructedPlayers:
     """Place all bodies, optionally sending read-only snapshots in player-axis order."""
-    players, views, frames = grouped.raw_indices.shape
+    players, _, frames = grouped.raw_indices.shape
     position = np.zeros((players, frames, 3), np.float32)
     yaw = np.zeros((players, frames), np.float32)
     root_valid = np.zeros((players, frames), bool)
@@ -471,12 +694,23 @@ def reconstruct_player_bodies(
     roots_reason = np.ones((players, frames), np.uint8)
     mesh_error = np.zeros((players, frames), np.float32)
     vertices: NDArray[np.float32] | None = None
+    settings = asdict(placement_config)
+    if not placement_config.exclude_single_outlier_view:
+        settings.pop("exclude_single_outlier_view")
+    if (
+        not placement_config.exclude_single_outlier_view
+        or placement_config.outlier_view_heading_window_frames is None
+    ):
+        settings.pop("outlier_view_heading_window_frames")
+        settings.pop("outlier_view_heading_max_deg")
+    if not placement_config.gvhmr_boundary_hold:
+        settings.pop("gvhmr_boundary_hold")
     diagnostics: dict[str, Any] = {
         "source_cameras": {},
         "segments": [],
         "players": {},
         "placement": "coco17_temporal_position_yaw_v1",
-        "config": asdict(placement_config),
+        "config": settings,
         "rejection_codes": {reason.name: int(reason) for reason in PlacementRejection},
         "raw_parameters": [],
     }
@@ -519,8 +753,13 @@ def reconstruct_player_bodies(
             root_valid[player] = placement.root_valid
             roots_reason[player] = placement.root_reasons
             heading_valid[player] = placement.heading_valid
-            mesh_error[player] = placement.mesh_error
-            accepted = placement.heading_valid & (placement.error <= reprojection_px)
+            error = _mesh_reprojection_errors(
+                placement, cameras, reprojection_px, placement_config
+            )
+            mesh_error[player] = np.where(
+                np.isfinite(error), error, np.finfo(np.float32).max
+            )
+            accepted = placement.heading_valid & (error <= reprojection_px)
             mesh_valid[player] = accepted
             orient[player, accepted] = placement.global_orient[accepted]
             if placement.vertices is not None:
@@ -536,24 +775,8 @@ def reconstruct_player_bodies(
                     )
                 vertices[player, accepted] = placement.vertices[accepted]
     for player in range(players):
-        result = reject_excessive_speed(
-            TriangulatedPoints(
-                position[player],
-                root_valid[player],
-                roots_reason[player],
-                np.zeros((views, frames), bool),
-                np.zeros((views, frames), np.float32),
-            ),
-            fps=raw.fps,
-            max_speed_mps=12.0,
-        )
-        position[player], root_valid[player], roots_reason[player] = (
-            result.positions,
-            result.valid,
-            result.reasons,
-        )
-        heading_valid[player] &= result.valid
-        mesh_valid[player] &= result.valid
+        heading_valid[player] &= root_valid[player]
+        mesh_valid[player] &= root_valid[player]
         yaw[player, ~heading_valid[player]] = 0
         poses[player, ~mesh_valid[player]] = 0
         orient[player, ~mesh_valid[player]] = 0
@@ -561,13 +784,21 @@ def reconstruct_player_bodies(
             vertices[player, ~mesh_valid[player]] = 0
         identity = str(int(grouped.identities[player]))
         if identity in diagnostics["players"]:
-            for interval in diagnostics["players"][identity]["intervals"]:
+            player_diagnostics = diagnostics["players"][identity]
+            for held in player_diagnostics.get("gvhmr_boundary_holds", ()):
+                frame = held["frame"]
+                held.update(
+                    root_reason=int(roots_reason[player, frame]),
+                    heading_valid=bool(heading_valid[player, frame]),
+                    mesh_valid=bool(mesh_valid[player, frame]),
+                )
+            for interval in player_diagnostics["intervals"]:
                 if "start_frame" not in interval:
                     continue
                 frames_slice = slice(interval["start_frame"], interval["end_frame"])
                 roots = int(root_valid[player, frames_slice].sum())
                 speed_rejected = int(np.count_nonzero(
-                    result.reasons[frames_slice] == PointRejection.EXCESSIVE_SPEED
+                    roots_reason[player, frames_slice] == PointRejection.EXCESSIVE_SPEED
                 ))
                 interval["validity"] = {
                     "solver_valid_frames": roots + speed_rejected,

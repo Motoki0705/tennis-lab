@@ -313,6 +313,20 @@ def _window_attempt(
     }
 
 
+def solve_fixed_endpoint(
+    objective: PlacementObjective,
+    source: FloatArray,
+    target: FloatArray,
+    weights: FloatArray,
+    endpoint: FloatArray,
+) -> tuple[FloatArray | None, dict[str, Any]]:
+    """Fit the last frame of a triplet whose first two states are the endpoint."""
+    state = np.tile(endpoint, 3)
+    block = WindowObjective(objective, source, target, weights, state, 2, 3)
+    result = _solve(block, endpoint, objective.config.max_nfev)
+    return result.parameters if result.success else None, result.diagnostics
+
+
 def solve_placement(
     objective: PlacementObjective,
     source: FloatArray,
