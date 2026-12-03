@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 from runpy import run_path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -39,10 +40,14 @@ from src.tennis_scene.analytics.ingest.sequence_store import (
 )
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event, V4Release
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
+from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
 from src.tennis_scene.analytics.point_outcome.score_candidates import CandidateStep
 from src.tennis_scene.analytics.point_outcome.sequence import joint
-from src.tennis_scene.analytics.point_outcome.sequence.baseline import BASELINE_VERSION
+from src.tennis_scene.analytics.point_outcome.sequence.baseline import (
+    BASELINE_VERSION,
+    infer_baseline,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
     ClipPrediction,
     LocalPoint,
@@ -63,6 +68,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     PlayerEvidence,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.projection import (
+    ESTIMATOR,
     PLAYER_PINS,
     project_sequence,
 )
@@ -257,6 +263,85 @@ def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(
         indexes.append(resolve_stream_evidence(index_cells(cells, tables, oracle=False), streams, units))
     assert len(set(match_ids)) == len(set(generations)) == 2
     assert indexes[0] == indexes[1]
+
+
+def test_comparison_replay_and_statistics_ignore_replaced_scoring_references(
+    postgres_db: Engine, sql_statements: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    original = _observations(tmp_path)
+    [clip] = original.match.clips
+    clip = replace(clip, track=replace(clip.track, positions=clip.track.positions.astype(np.float32)))
+    original = replace(original, match=replace(original.match, clips=(clip,)))
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    tables = Base.metadata.tables
+    with postgres_db.begin() as connection:
+        team = _access_rows(connection)["teams"]
+        gt = _graph(connection, team)
+        clips = tables["clips"]
+        connection.execute(clips.update().where(clips.c.id == gt["clips"]).values(clip_id=clip.clip_id))
+
+    runs = PROJECT_ROOT / "knowledge/runs"
+    monkeypatch.syspath_prepend(str(runs / "run-meiji-v6-error-propagation-pilot"))
+    monkeypatch.syspath_prepend(str(runs / "run-meiji-v6-error-propagation"))
+    script = runs / "run-i3449-sequence-error-propagation/degraded.py"
+    replay_inputs = run_path(str(script))
+    inputs = replay_inputs["ObservationInputs"](
+        original,
+        {clip.clip_id: SimpleNamespace(observed=SimpleNamespace(assembly_sha256="a" * 64))},
+        {clip.clip_id: None},
+        {clip.clip_id: 0},
+        {},
+    )
+    case = replay_inputs["Condition"]("B4", 0.05, 42)
+    reference_path = tmp_path / "projects.json"
+    monkeypatch.chdir(tmp_path)
+    scopes: set[int] = set()
+
+    def record() -> tuple[str, list[tuple[str, str, str]]]:
+        sql_statements.clear()
+        degraded = replay_inputs["prepare_condition"](inputs, case)
+        obs = degraded.observed
+        assert not np.array_equal(obs.match.clips[0].track.positions, clip.track.positions)
+        results = []
+        for estimator, projection in (
+            (ESTIMATOR, project_sequence(obs.match, PlayerEvidence({}, {}, {}))),
+            (BASELINE_VERSION, project_score_prefix(obs.match, infer_baseline(obs.match))),
+        ):
+            receipt = persist_annotated_sequence(
+                postgres_db, team, obs, projection,
+                identity_condition="match_default", source_head="f" * 40,
+                comparison=SequenceComparison(estimator, degraded.sha256, "2" * 64),
+            )
+            match = receipt["match_context_id"]
+            if match not in scopes:
+                with postgres_db.begin() as connection:
+                    data = export_records(connection, owner_team_id=team, match_context_id=match)
+                    [stored_clip] = data["clips"]
+                    _scoped_identity(connection, team, stored_clip["id"])
+                scopes.add(match)
+            stats = generate_statistics(
+                postgres_db, match_context_id=match, owner_team_id=team,
+                manifest_sha256=V6_MANIFEST, identity_manifest_sha256=V6_MANIFEST,
+                mode=ANNOTATED_SEQUENCE, comparison_estimator=estimator,
+            )
+            results.append((
+                receipt["result_sha256"], stats["generation"],
+                digest_json(stats["metric_snapshots"]),
+            ))
+        assert not any("point_outcome_gt_" in statement for statement in sql_statements)
+        return degraded.sha256, results
+
+    reference_path.write_text('{"winner_side": 1, "terminal_cause": "double_fault"}')
+    before = record()
+    reference_path.write_text('{"winner_side": -1, "terminal_cause": "net_error"}')
+    with postgres_db.begin() as connection:
+        labels = tables["point_outcome_gt_labels"]
+        connection.execute(
+            labels.update().where(labels.c.id == gt["point_outcome_gt_labels"])
+            .values(winner_side=-1, winner_team="A", terminal_cause="net_error")
+        )
+    assert record() == before
+    assert len(scopes) == 2
 
 
 def test_c15_held_window_contacts_survive_statistics_and_evidence(
