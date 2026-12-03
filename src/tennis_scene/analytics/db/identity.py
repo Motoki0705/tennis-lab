@@ -81,6 +81,41 @@ class _Clip:
     outside_events: tuple[RowMapping, ...] = ()
 
 
+def _native_identity_source(
+    row: Mapping[str, Any], clip: IdentityClip, benchmark: IdentityBenchmark
+) -> dict[str, Any]:
+    links = benchmark.sidecars.links
+    hitter_sources = [
+        {
+            "scene_npz_sha256": clip.scene.sha256,
+            "event_component_sha256": clip.component.sha256,
+        }
+    ]
+    # The identity-only promotion shares the adopted V4 event component.
+    if row["scene_schema_version"] == 4:
+        hitter_sources.append(
+            {
+                "scene_npz_sha256": row["scene_npz_sha256"],
+                "event_component_sha256": clip.component.sha256,
+            }
+        )
+    return {
+        "benchmark_manifest_sha256": benchmark.manifest_sha256,
+        "base_manifest_sha256": links["base_manifest_sha256"],
+        "identity_scope": links["identity_scope"],
+        "registry_version": links["registry_version"],
+        "source": links["source"],
+        "method": links["method"],
+        "margin_kind": links["margin_kind"],
+        "links_sha256": benchmark.sidecars.links_sha256,
+        "registry_sha256": links["identity_registry_sha256"],
+        "scene_index_sha256": clip.scene_index.sha256,
+        "scene_npz_sha256": clip.scene.sha256,
+        "scene_metadata_sha256": clip.metadata.sha256,
+        "compatible_hitter_sources": hitter_sources,
+    }
+
+
 def _load_clip(
     row: RowMapping,
     clip: IdentityClip,
@@ -123,38 +158,7 @@ def _load_clip(
             f"{clip.clip_id}: adopted event IDs or labels differ from the V4 ingest"
         )
 
-    links = benchmark.sidecars.links
-    hitter_sources = [
-        {
-            "scene_npz_sha256": clip.scene.sha256,
-            "event_component_sha256": clip.component.sha256,
-        }
-    ]
-    # The identity-only promotion shares the adopted V4 event component
-    # (including its player, ball and pose inputs). Rebuilt components require
-    # hitter estimates produced from the new export.
-    if row["scene_schema_version"] == 4:
-        hitter_sources.append(
-            {
-                "scene_npz_sha256": row["scene_npz_sha256"],
-                "event_component_sha256": clip.component.sha256,
-            }
-        )
-    source = {
-        "benchmark_manifest_sha256": benchmark.manifest_sha256,
-        "base_manifest_sha256": links["base_manifest_sha256"],
-        "identity_scope": links["identity_scope"],
-        "registry_version": links["registry_version"],
-        "source": links["source"],
-        "method": links["method"],
-        "margin_kind": links["margin_kind"],
-        "links_sha256": benchmark.sidecars.links_sha256,
-        "registry_sha256": links["identity_registry_sha256"],
-        "scene_index_sha256": clip.scene_index.sha256,
-        "scene_npz_sha256": clip.scene.sha256,
-        "scene_metadata_sha256": clip.metadata.sha256,
-        "compatible_hitter_sources": hitter_sources,
-    }
+    source = _native_identity_source(row, clip, benchmark)
     by_point = defaultdict(list)
     for event in events:
         if (

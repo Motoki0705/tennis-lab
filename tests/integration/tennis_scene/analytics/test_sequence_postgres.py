@@ -254,9 +254,17 @@ def test_c15_held_window_contacts_survive_statistics_and_evidence(
     command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
-    observed = _observations(tmp_path)
+    original = _observations(tmp_path)
+    [label_clip] = original.release.clips
+    moved, unchanged = label_clip.events
+    edited_clip = replace(label_clip, events=(replace(moved, frame=23), unchanged))
+    observed = replace(
+        original,
+        release=replace(original.release, clips=(edited_clip,)),
+        match=replace(original.match, clips=(replace(original.match.clips[0], events=annotation_events(edited_clip.events)),)),
+    )
     [clip] = observed.match.clips
-    # The candidate covers frame 20 without a confirmed serve. Frame 40 is outside.
+    # The candidate covers the moved frame 23 without a confirmed serve. Frame 40 is outside.
     prediction = MatchPrediction((
         ClipPrediction(
             clip.clip_id,
@@ -283,9 +291,20 @@ def test_c15_held_window_contacts_survive_statistics_and_evidence(
         identity_condition="match_default", source_head="f" * 40, comparison=comparison,
     )
     match_id = receipt["match_context_id"]
+    root = PROJECT_ROOT / "knowledge/runs"
+    for bundle in ("run-meiji-v6-error-propagation-pilot", "run-meiji-v6-error-propagation", "run-i3449-sequence-error-propagation"):
+        monkeypatch.syspath_prepend(str(root / bundle))
+    run = root / "run-i3449-sequence-error-propagation"
+    read_contacts = run_path(str(run / "scope_writer.py"))["_db_contacts"]
     with postgres_db.begin() as connection:
         database = export_records(connection, owner_team_id=team, match_context_id=match_id)
         [stored_clip] = database["clips"]
+        stored = read_contacts(connection, team, [stored_clip], {edited_clip.clip_id: edited_clip})
+        assert {row["source_event_id"]: row["frame"] for row in stored[stored_clip["id"]]} == {
+            "opening": 23, "second": 40,
+        }
+        with pytest.raises(ValueError, match="stored contacts or their coverage differ"):
+            read_contacts(connection, team, [stored_clip], {label_clip.clip_id: label_clip})
         _scoped_identity(connection, team, stored_clip["id"])
 
     report = generate_statistics(
@@ -296,7 +315,7 @@ def test_c15_held_window_contacts_survive_statistics_and_evidence(
     assert {
         view["frame"]: view["serve_context_hold"]
         for shot in report["shot_results"] for view in shot["views"]
-    } == {20: "point_correspondence_unresolved", 40: None}
+    } == {23: "point_correspondence_unresolved", 40: None}
     [cell] = [
         row for row in report["metric_snapshots"]
         if row["metric_id"] == "point.played_count" and row["subject_type"] == "team"
@@ -309,9 +328,7 @@ def test_c15_held_window_contacts_survive_statistics_and_evidence(
     ]
     assert held["projection"]["point_id"] is None
     assert [item["event"]["source_event_id"] for item in held["events"]] == ["opening"]
-    script = PROJECT_ROOT / "knowledge/runs/run-i3449-sequence-error-propagation/resume_c15.py"
-    monkeypatch.syspath_prepend(str(script.parent))
-    audit = run_path(str(script))["read_back_c15"]
+    audit = run_path(str(run / "resume_c15.py"))["read_back_c15"]
     assert audit(postgres_db, receipt, report) == (
         receipt["result_sha256"], report["generation"], [],
     )

@@ -69,3 +69,16 @@ timeout "$((21600 - SPENT_WALL_SECONDS))" \
 ## 劣化入力と再生の検証
 
 入力編集のテストは、小さな観測でC22と同じseedが同じ編集を生むことと、統計まで渡す観測の内容ハッシュを検査する。E軸では同じ粗分類の異なるsubtypeを使い、移動・削除・保留を元イベントのIDで区別する。C21のDB回帰では複数のイベントを持つ既存のfixtureを使い、保存した接触の論理キー、所属、劣化のpinを確認する。回帰は合成入力で行い、実データの照合と資源計測は親CLIのローカルジョブに分ける。測定では、固定の入力を一度検証して読み込み、各条件で新しい球・接触の観測を作り、共通の入力をC15とDPに渡す。
+
+専用DBの再構築で使ったコマンドはS2、S3、S4ごとに固定ファイルを読み込む。同じ所要時間で78条件を繰り返すと約7.7時間になる。測定用の経路は、固定ファイルを初回に読み込み、C21の同じ統計生成器と各段階の書込み処理に編集済みの球・接触を渡す。未編集の両方式のセルと根拠が固定出力と一致することを、この経路で照合する。あわせて評価参照の読込みを拒否した状態でE対照の詳細ラベルとC16候補を構成し、測定前の時間と容量を記録する。
+
+合成入力とPostgreSQLの回帰34件が通過した（pytest 9.50秒）。追加4件はE4の元ラベルと保留、B5のクリップ別乱数、78条件の構成、test参照のオープン時の拒否を検査した。既存のPostgreSQL回帰に、移動済み接触と元の時刻の照合を追加した。
+
+```bash
+timeout "$((21600 - SPENT_WALL_SECONDS))" \
+  bash knowledge/runs/run-i3449-sequence-error-propagation/replay.sh preflight \
+  "$C23_OVERLAY" "$POSTGRES_PROJECT" --meiji "$MEIJI_ROOT" --players "$C16_PLAYER" \
+  --fixed-statistics "$C21_REVIEW/meiji/statistics.json" \
+  --fixed-c15-statistics "$C15_CONTROL/c15-statistics.json" --output "$OUT" \
+  --prior-wall-seconds "$SPENT_WALL_SECONDS" --retained-db-bytes "$RETAINED_DB_BYTES"
+```

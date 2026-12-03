@@ -25,7 +25,7 @@ from src.tennis_scene.analytics.identity.pairs import (
 )
 from src.tennis_scene.analytics.identity.serves import ServeEvent, observe_serve
 from src.tennis_scene.analytics.ingest.score_adapter import POINT_KEY
-from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES
+from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Release
 from src.tennis_scene.analytics.player_observations.inputs import (
     FrozenInputs,
     FrozenWindow,
@@ -705,8 +705,26 @@ def build_observations(
     opening_a_end: CourtEnd,
     roster_only: bool = False,
 ) -> Record:
-    windows = inputs.windows(identity, with_wrists=not roster_only)
-    first = next(windows)
+    return build_observations_from_windows(
+        inputs.release,
+        identity,
+        inputs.windows(identity, with_wrists=not roster_only),
+        opening_a_end=opening_a_end,
+        roster_only=roster_only,
+    )
+
+
+def build_observations_from_windows(
+    release: V4Release,
+    identity: IdentityInput,
+    windows: Iterable[FrozenWindow],
+    *,
+    opening_a_end: CourtEnd,
+    roster_only: bool = False,
+) -> Record:
+    """Build the C16 candidate document from preloaded chronological observations."""
+    remaining = iter(windows)
+    first = next(remaining)
     automatic = identity.condition == "match_default"
     teams, anchor = _opening_anchor(first, opening_a_end, automatic=automatic)
     points = [
@@ -717,12 +735,12 @@ def build_observations(
             anchor_reason=anchor.get("reason"),
             roster_only=roster_only,
         )
-        for window in chain((first,), windows)
+        for window in chain((first,), remaining)
     ]
     return {
         "schema": SCHEMA,
-        "dataset_id": inputs.release.dataset_id,
-        "video_id": inputs.release.video_id,
+        "dataset_id": release.dataset_id,
+        "video_id": release.video_id,
         "identity": {
             "condition": identity.condition,
             "source": identity.sidecars.links["source"],
@@ -732,8 +750,8 @@ def build_observations(
             "registry_ids": identity.sidecars.registry["registry_ids"],
         },
         "input_sha256": {
-            "benchmark_manifest": inputs.release.manifest_sha256,
-            "benchmark_sha256sums": inputs.release.sha256sums_sha256,
+            "benchmark_manifest": release.manifest_sha256,
+            "benchmark_sha256sums": release.sha256sums_sha256,
             **identity.pins,
         },
         "settings": {
