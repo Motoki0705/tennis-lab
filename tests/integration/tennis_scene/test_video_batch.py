@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 from src.tennis_scene.archive import load_scene_result
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionInput
 from src.tennis_scene.pipeline.components.court.court_side import (
     CourtSideInput,
     CourtSideModule,
@@ -422,38 +423,74 @@ def test_shared_model_load_failure_is_fatal_even_when_it_is_a_value_error(
 
 @pytest.mark.parametrize("export_damage", ["archive", "coordinates"])
 def test_corrupt_cache_and_completed_export_cannot_be_reported_as_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, export_damage: str) -> None:
-    pipeline, dataset, clips, stages, events = harness(tmp_path, monkeypatch)
-    stages["ball_detection/cam1"].failure = KeyboardInterrupt("stop")
-    with pytest.raises(KeyboardInterrupt):
-        execute(pipeline, dataset)
-    stage_dir = clips[0] / "annotations/tennis_scene"
+    pipeline, dataset, clips, stages, _ = harness(tmp_path, monkeypatch)
+    started_clips: set[Path] = set()
+
+    def interrupt_after_first_detection(inputs: BallDetectionInput) -> None:
+        clip = inputs.video.path.parent
+        # The first detection for this clip publishes before its next camera runs.
+        if clip in started_clips:
+            raise KeyboardInterrupt("stop")
+        started_clips.add(clip)
+
+    with monkeypatch.context() as patch:
+        for name, stage in stages.items():
+            if name.startswith("ball_detection/"):
+                patch.setattr(stage, "before", interrupt_after_first_detection)
+        with pytest.raises(KeyboardInterrupt, match="stop"):
+            execute(pipeline, dataset)
+
+    receipt_path, = dataset.rglob("progress.json")
+    receipt = json.loads(receipt_path.read_text())
+    interrupted_id, = (
+        clip_id for clip_id, nodes in receipt["nodes"].items()
+        if any(name.startswith("ball_detection/") and node["status"] == "failed" for name, node in nodes.items())
+    )
+    interrupted_clip, = (clip for clip in clips if clip.name == Path(interrupted_id).name)
+    stage_dir = interrupted_clip / "annotations/tennis_scene"
     index = json.loads((stage_dir / "scene.json").read_text())
-    reference = index["artifacts"]["ball_detection/cam0"]
-    (stage_dir / reference["path"]).parent.joinpath("array_0000.npy").write_bytes(b"broken")
-    stages["ball_detection/cam1"].failure = None
-    events.clear()
+    references = [reference for name, reference in index["artifacts"].items() if name.startswith("ball_detection/")]
+    assert references, "The interrupted clip must have a published ball detection artifact"
+    descriptor = stage_dir / references[0]["path"]
+    arrays = json.loads(descriptor.read_text())["arrays"]
+    assert arrays, "The published ball detection artifact must contain arrays"
+    cached_array = descriptor.with_name(next(iter(arrays)))
+    assert cached_array.is_file()
+    cached_array.write_bytes(b"broken")
+
     result = execute(pipeline, dataset)
-    assert [o.status for o in result.outcomes] == ["failed", "generated"]
-    assert "checksum" in result.outcomes[0].error
+    assert result.exit_code == 1
+    assert sorted(outcome.status for outcome in result.outcomes) == ["failed", "generated"]
+    by_status = {outcome.status: outcome for outcome in result.outcomes}
+    failure = by_status["failed"]
+    assert failure.clip_id == interrupted_id
+    assert failure.error is not None and "checksum" in failure.error and str(cached_array) in failure.error
     assert not (stage_dir / "annotation.json").exists()
-    good = clips[1] / "annotations/tennis_scene"
-    marker = json.loads((good / "annotation.json").read_text())
-    archive = good / marker["scene_result"]
+
+    completed = by_status["generated"]
+    marker = completed.annotation_path
+    assert marker is not None and completed.clip_id != interrupted_id
+    index_path = marker.with_name("scene.json")
+    before_index = index_path.read_bytes()
+    before_marker = marker.read_bytes()
+    archive = annotation_scene_path(marker.parent, json.loads(before_marker))
     if export_damage == "archive":
         archive.write_bytes(b"broken export")
     else:
         with np.load(archive) as saved:
-            arrays = {name: saved[name] for name in saved.files}
-        arrays["player_kp_3d"][0, 0, 0, 0] += 1
-        np.savez_compressed(archive, **arrays)
-    before_index = (good / "scene.json").read_bytes()
-    before_marker = (good / "annotation.json").read_bytes()
-    forced = execute(pipeline, dataset, clip_ids=("video_000/clip_001",), overwrite=True)
-    assert forced.exit_code == 1 and forced.outcomes[0].status == "failed"
-    assert (good / "scene.json").read_bytes() == before_index
-    assert (good / "annotation.json").read_bytes() == before_marker
-    again = execute(pipeline, dataset, clip_ids=("video_000/clip_001",))
-    assert again.exit_code == 1 and again.outcomes[0].status == "failed"
+            exported = {name: saved[name] for name in saved.files}
+        keypoints = exported["player_kp_3d"]
+        finite = np.flatnonzero(np.isfinite(keypoints))
+        assert finite.size, "The published scene must have a coordinate to corrupt"
+        keypoints.flat[finite[0]] += 1
+        np.savez_compressed(archive, **exported)
+
+    for overwrite in (True, False):
+        retried = execute(pipeline, dataset, clip_ids=(completed.clip_id,), overwrite=overwrite)
+        outcome, = retried.outcomes
+        assert retried.exit_code == 1 and outcome.status == "failed" and outcome.clip_id == completed.clip_id
+        assert index_path.read_bytes() == before_index
+        assert marker.read_bytes() == before_marker
 
 
 @pytest.mark.parametrize("entry", ["batch", "single"])
