@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from fractions import Fraction
 from pathlib import Path
 from time import perf_counter
@@ -11,11 +12,129 @@ from typing import get_args
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.sft.release import Release
 from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathContractError,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
 from src.utils.io import write_json_atomic
+from src.utils.paths import PROJECT_ROOT
 
 from .inference import Backend, TransformersBackend, VllmBackend
 from .runner import EvaluationInputs, GpuMemory, evaluate, validation_rows
 from .scoring import Engine, GenerationSettings, compare, read_raw, score
+from .val_bundle import pack_val, unpack_val
+
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="event_vlm.evaluation",
+    fields=(
+        BoundaryPathField(
+            "dataset",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "inputs",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "cache",
+            PathRole.CACHE,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "checkpoint",
+            PathRole.CHECKPOINT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "config",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "raw",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "reference",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "optimized",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "archive",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "output",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.FILE,
+            required=False,
+        ),
+        BoundaryPathField(
+            "output_dir",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.DIRECTORY,
+            required=False,
+        ),
+    ),
+)
+
+
+def _project_path(value: str) -> Path:
+    root: Path = PROJECT_ROOT
+    return (root / Path(value).expanduser()).resolve()
 
 
 def _size(value: str) -> tuple[int, int]:
@@ -67,7 +186,8 @@ def _run(args: argparse.Namespace) -> None:
         args.dataset, args.inputs or args.dataset.parent, args.sha256
     )
     rows = validation_rows(release, args.split, args.limit)
-    args.output.mkdir(parents=True, exist_ok=False)
+    output: Path = args.output_dir
+    output.mkdir(parents=True, exist_ok=False)
     start = perf_counter()
     backend: Backend
     with GpuMemory() as memory:
@@ -87,7 +207,7 @@ def _run(args: argparse.Namespace) -> None:
                 ),
             )
         loaded = perf_counter()
-        with (args.output / "raw.jsonl").open("x", encoding="utf-8") as handle:
+        with (output / "raw.jsonl").open("x", encoding="utf-8") as handle:
             raw = evaluate(
                 release,
                 rows,
@@ -102,9 +222,9 @@ def _run(args: argparse.Namespace) -> None:
                 batch_size=args.batch_size,
                 peak_memory=memory.batch_peak,
             )
-    write_json_atomic(args.output / "metrics.json", score(raw))
+    write_json_atomic(output / "metrics.json", score(raw))
     write_json_atomic(
-        args.output / "run.json",
+        output / "run.json",
         {
             "schema_version": "event_vlm.eval_run.v1",
             "dataset_sha256": args.sha256,
@@ -124,8 +244,8 @@ def _run(args: argparse.Namespace) -> None:
         },
     )
     names = ("raw.jsonl", "metrics.json", "run.json")
-    (args.output / "SHA256SUMS").write_text(
-        "".join(f"{sha256_file(args.output / name)}  {name}\n" for name in names),
+    (output / "SHA256SUMS").write_text(
+        "".join(f"{sha256_file(output / name)}  {name}\n" for name in names),
         encoding="utf-8",
     )
 
@@ -135,14 +255,14 @@ def main(argv: list[str] | None = None) -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run")
     run.add_argument("--split", default="val", choices=("val",))
-    run.add_argument("--dataset", type=Path, required=True)
-    run.add_argument("--inputs", type=Path)
+    run.add_argument("--dataset", type=_project_path, required=True)
+    run.add_argument("--inputs", type=_project_path)
     run.add_argument("--sha256", required=True)
     run.add_argument("--model", choices=tuple(MODEL_SPECS), required=True)
-    run.add_argument("--cache", type=Path, required=True)
-    run.add_argument("--checkpoint", type=Path)
+    run.add_argument("--cache", type=_project_path, required=True)
+    run.add_argument("--checkpoint", type=_project_path)
     run.add_argument("--engine", default="transformers", choices=get_args(Engine))
-    run.add_argument("--config", type=Path)
+    run.add_argument("--config", type=_project_path)
     run.add_argument("--fps")
     run.add_argument("--before-s", type=float)
     run.add_argument("--after-s", type=float)
@@ -157,29 +277,67 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--max-length", type=int, default=8192)
     run.add_argument("--max-new-tokens", type=int, default=128)
     run.add_argument("--limit", type=int)
-    run.add_argument("--output", type=Path, required=True)
+    run.add_argument("--output", dest="output_dir", type=_project_path, required=True)
     rescore = commands.add_parser("rescore")
-    rescore.add_argument("--raw", type=Path, required=True)
-    rescore.add_argument("--output", type=Path, required=True)
+    rescore.add_argument("--raw", type=_project_path, required=True)
+    rescore.add_argument("--output", type=_project_path, required=True)
     parity = commands.add_parser("compare")
-    parity.add_argument("--reference", type=Path, required=True)
-    parity.add_argument("--optimized", type=Path, required=True)
-    parity.add_argument("--output", type=Path, required=True)
+    parity.add_argument("--reference", type=_project_path, required=True)
+    parity.add_argument("--optimized", type=_project_path, required=True)
+    pack = commands.add_parser("pack-val")
+    pack.add_argument("--data-root", dest="inputs", type=_project_path, required=True)
+    pack.add_argument("--release-sha256", required=True)
+    pack.add_argument("--archive", dest="output", type=_project_path, required=True)
+    unpack = commands.add_parser("unpack-val")
+    unpack.add_argument("--archive", type=_project_path, required=True)
+    unpack.add_argument(
+        "--destination", dest="output_dir", type=_project_path, required=True
+    )
+    unpack.add_argument("--archive-sha256", required=True)
+    unpack.add_argument("--manifest-sha256", required=True)
     args = parser.parse_args(argv)
+    values = {
+        name: value for name, value in vars(args).items() if isinstance(value, Path)
+    }
+    output = values.get("output") or values["output_dir"]
+    roots = RuntimePathRoots(
+        project_root=PROJECT_ROOT,
+        data_root=values.get("inputs", PROJECT_ROOT),
+        checkpoint_root=values.get("checkpoint", PROJECT_ROOT),
+        artifact_root=PROJECT_ROOT,
+        output_root=output.parent,
+        cache_root=values.get("cache", PROJECT_ROOT),
+        external_asset_root=PROJECT_ROOT,
+    )
+    try:
+        paths = PATH_BOUNDARY.validate(
+            values, resolver=PathResolver(roots), independent_artifact_inputs=True
+        )
+    except PathContractError as exc:
+        parser.error(str(exc))
+    vars(args).update({name: paths.declared(name).path for name in paths})
+
     if args.command == "run":
         _run(args)
     elif args.command == "rescore":
-        if args.raw.resolve() == args.output.resolve():
+        if args.raw == args.output:
             parser.error("The rescore output must differ from the raw input")
         write_json_atomic(args.output, score(read_raw(args.raw)))
-    else:
-        if args.output.resolve() in {
-            args.reference.resolve(),
-            args.optimized.resolve(),
-        }:
+    elif args.command == "compare":
+        if args.output in {args.reference, args.optimized}:
             parser.error("The comparison output must differ from both raw inputs")
         write_json_atomic(
             args.output, compare(read_raw(args.reference), read_raw(args.optimized))
+        )
+    elif args.command == "pack-val":
+        print(
+            json.dumps(
+                pack_val(args.inputs, args.release_sha256, args.output), sort_keys=True
+            )
+        )
+    else:
+        unpack_val(
+            args.archive, args.output_dir, args.archive_sha256, args.manifest_sha256
         )
 
 

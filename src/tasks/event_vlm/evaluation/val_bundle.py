@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import io
 import json
@@ -14,7 +13,6 @@ from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file, verify_
 from src.tasks.event_vlm.sft import VERSION
 from src.tasks.event_vlm.sft.release import Release
 from src.tasks.event_vlm.sources import within
-from src.utils.io import write_json_atomic
 
 MANIFEST_PATH = f"{VERSION}/manifest.json"
 
@@ -90,39 +88,3 @@ def unpack_val(
         for path, digest in files.items():
             verify_file(within(root, path), digest)
         root.rename(destination)
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    pack = commands.add_parser("pack")
-    pack.add_argument("--data-root", type=Path, required=True)
-    pack.add_argument("--release-sha256", required=True)
-    pack.add_argument("--archive", type=Path, required=True)
-    pack.add_argument("--receipt", type=Path, required=True)
-    unpack = commands.add_parser("unpack")
-    unpack.add_argument("--archive", type=Path, required=True)
-    unpack.add_argument("--destination", type=Path, required=True)
-    unpack.add_argument("--archive-sha256", required=True)
-    unpack.add_argument("--manifest-sha256", required=True)
-    args = parser.parse_args()
-    if args.command == "pack":
-        receipt = pack_val(args.data_root, args.release_sha256, args.archive)
-        write_json_atomic(args.receipt, receipt)
-        print(json.dumps(receipt, sort_keys=True))
-    else:
-        unpack_val(
-            args.archive, args.destination, args.archive_sha256, args.manifest_sha256
-        )
-        print(
-            json.dumps(
-                {
-                    "archive_sha256": args.archive_sha256,
-                    "val_manifest_sha256": args.manifest_sha256,
-                }
-            )
-        )
-
-
-if __name__ == "__main__":
-    main()

@@ -82,10 +82,10 @@ manifest SHA-256 and validates the extracted file set and hashes before
 exposing the dataset directory.
 
 ```bash
-python -m src.tasks.event_vlm.evaluation.val_bundle pack \
+python -m src.tasks.event_vlm.evaluation pack-val \
   --data-root "$source_data_root" --release-sha256 "$release_sha256" \
-  --archive "$archive" --receipt "$receipt"
-python -m src.tasks.event_vlm.evaluation.val_bundle unpack \
+  --archive "$archive" > "$receipt"
+python -m src.tasks.event_vlm.evaluation unpack-val \
   --archive "$archive" --destination "$val_root" \
   --archive-sha256 "$archive_sha256" --manifest-sha256 "$val_manifest_sha256"
 ```

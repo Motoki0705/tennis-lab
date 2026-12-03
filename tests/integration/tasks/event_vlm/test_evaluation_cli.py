@@ -10,7 +10,6 @@ from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.evaluation import __main__ as cli
 from src.tasks.event_vlm.evaluation.inference import BatchResult, Completion, Prompt
 from src.tasks.event_vlm.evaluation.scoring import read_raw
-from src.tasks.event_vlm.evaluation.val_bundle import pack_val, unpack_val
 from src.tasks.event_vlm.schema import (
     Asset,
     Candidate,
@@ -88,6 +87,7 @@ def _example(root: Path, source: Source) -> Example:
 @pytest.fixture
 def release(tmp_path: Path) -> tuple[Path, str]:
     root = tmp_path / VERSION
+    (tmp_path / "hf").mkdir()
     rows = [
         _example(tmp_path / V4_VERSION, "upstream_pred"),
         _example(root / "val/web", "web_annotation"),
@@ -132,7 +132,7 @@ def _args(dataset: Path, sha: str, output: Path) -> list[str]:
         "--model",
         "M2",
         "--cache",
-        "unused",
+        str(output.parent / "hf"),
         "--output",
         str(output),
     ]
@@ -150,16 +150,36 @@ def test_cli_rejects_test_before_opening_the_release(
 
 
 def test_val_export_preserves_pins_and_copies_only_referenced_val_assets(
-    tmp_path: Path, release: tuple[Path, str]
+    tmp_path: Path, release: tuple[Path, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
     dataset, sha = release
     archive = tmp_path / "val.tar"
-    pins = pack_val(dataset.parent, sha, archive)
+    cli.main(
+        [
+            "pack-val",
+            "--data-root",
+            str(dataset.parent),
+            "--release-sha256",
+            sha,
+            "--archive",
+            str(archive),
+        ]
+    )
+    pins = json.loads(capsys.readouterr().out)
     unpacked = tmp_path / "unpacked"
+    unpack = [
+        "unpack-val",
+        "--archive",
+        str(archive),
+        "--destination",
+        str(unpacked),
+        "--manifest-sha256",
+        pins["val_manifest_sha256"],
+    ]
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
-        unpack_val(archive, unpacked, "0" * 64, pins["val_manifest_sha256"])
+        cli.main([*unpack, "--archive-sha256", "0" * 64])
     assert not unpacked.exists()
-    unpack_val(archive, unpacked, pins["archive_sha256"], pins["val_manifest_sha256"])
+    cli.main([*unpack, "--archive-sha256", pins["archive_sha256"]])
     val = Release.load(unpacked / VERSION, unpacked, pins["val_manifest_sha256"])
     assert val.manifest["partitions"].keys() == {"val"}
     assert val.manifest["source_manifest_sha256"] == sha
@@ -218,6 +238,8 @@ def test_cli_preserves_raw_text_and_rescores_with_the_same_metrics(
 
     monkeypatch.setattr(cli, "TransformersBackend", FakeBackend)
     monkeypatch.setattr(cli, "GpuMemory", FakeMemory)
+    monkeypatch.setattr(cli, "PROJECT_ROOT", tmp_path)
+    monkeypatch.chdir(tmp_path.parent)
     config = tmp_path / "input.json"
     config.write_text('{"fps":[10,1],"after_s":0.25,"size":[90,60]}', encoding="utf-8")
     output = tmp_path / "predictions"
@@ -225,7 +247,7 @@ def test_cli_preserves_raw_text_and_rescores_with_the_same_metrics(
         [
             *_args(dataset, sha, output),
             "--config",
-            str(config),
+            config.name,
             "--before-s",
             "0.5",
             "--size",
