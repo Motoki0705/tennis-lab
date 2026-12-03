@@ -1,4 +1,5 @@
 import json
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -16,10 +17,11 @@ from src.tasks.event_vlm.schema import (
     Window,
     WindowView,
 )
-from src.tasks.event_vlm.sft import INPUT_PINS, VERSION
+from src.tasks.event_vlm.sft import INPUT_PINS, V4_VERSION, VERSION
 from src.tasks.event_vlm.sft.chat import Example, make_example, prepare_chat
 from src.tasks.event_vlm.sft.isolation import ClipOrigin, check_isolation
 from src.tasks.event_vlm.sft.release import SCHEMA, Release
+from src.tasks.event_vlm.sft.training import bundle
 from src.tasks.event_vlm.sources import SourceSpan
 from src.tasks.event_vlm.web_events import SPLIT_USES
 from src.utils.io import write_json_atomic, write_jsonl
@@ -144,6 +146,79 @@ def test_training_loader_opens_only_train_and_rejects_a_mispartitioned_row(
     assert load(train).training("a2") == []
     with pytest.raises(ValueError, match="outside its declared train partition"):
         load(held_out).training("a1")
+
+
+def test_bundle_transports_only_the_verified_train_partition(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = tmp_path / "data"
+    train = _example()
+    view = train.window.camera_views[0]
+    video = source / V4_VERSION / view.video.path
+    video.parent.mkdir(parents=True)
+    video.write_bytes(b"the verified train media")
+    updated_view = view.model_copy(
+        update={"video": view.video.model_copy(update={"sha256": sha256_file(video)})}
+    )
+    train = train.model_copy(
+        update={
+            "window": train.window.model_copy(update={"camera_views": (updated_view,)})
+        }
+    )
+    examples = source / VERSION / "train/examples.jsonl"
+    write_jsonl(examples, [train.model_dump(mode="json")])
+    manifest = source / VERSION / "manifest.json"
+    write_json_atomic(
+        manifest,
+        {
+            "schema_version": SCHEMA,
+            "version": VERSION,
+            "inputs": INPUT_PINS,
+            "partitions": {
+                "train": {
+                    "use": SPLIT_USES["train"],
+                    "examples": {
+                        "path": "train/examples.jsonl",
+                        "sha256": sha256_file(examples),
+                    },
+                },
+                "val": {},
+                "test": {},
+            },
+        },
+    )
+    write_json_atomic(source / VERSION / "test/sentinel.json", {"never": "transport"})
+    monkeypatch.setattr(bundle, "SOURCE_SHA256", sha256_file(manifest))
+    monkeypatch.setattr(bundle, "TRAIN_COUNT", 1)
+    output = tmp_path / "upload"
+    receipt = bundle.pack_train(source, output)
+    archive = output / "bundle/train.tar"
+    with tarfile.open(archive) as handle:
+        assert set(handle.getnames()) == {
+            f"{VERSION}/manifest.json",
+            f"{VERSION}/train/examples.jsonl",
+            video.relative_to(source).as_posix(),
+        }
+    extracted = tmp_path / "extracted"
+    bundle.unpack_train(
+        archive,
+        extracted,
+        str(receipt["archive_sha256"]),
+        str(receipt["train_manifest_sha256"]),
+    )
+    assert (
+        extracted / video.relative_to(source)
+    ).read_bytes() == b"the verified train media"
+    assert bundle.load_train_release(
+        extracted, str(receipt["train_manifest_sha256"])
+    ).training("a1") == [train]
+
+    video.write_bytes(b"replaced")
+    failed = tmp_path / "failed"
+    with pytest.raises(ValueError, match="SHA-256"):
+        bundle.pack_train(source, failed)
+    assert not failed.exists()
 
 
 def test_isolation_rejects_original_recording_aliases_and_web_split_overlap() -> None:

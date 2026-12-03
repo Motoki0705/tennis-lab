@@ -40,6 +40,8 @@ M1〜M4は [固定revisionのprocessorとtokenizer](../vlm_inputs/README.md) を
 
 `pack_chats` は同じrevisionの学習例を順番に区切り、連結されたtokenとloss label、境界、対応する視覚batchを保持します。`causal_mask()` は同じ例の現在以前の位置だけを許可します。各モデルの位置IDと視覚入力を学習側へ接続する際は、この例ごとの境界を使います。
 
+M4 の A1 学習と再開手順は [学習モジュールの README](training/README.md) を参照してください。
+
 ## 再生成と照合
 
 リポジトリルートから実行します。`EVENT_VLM_WEB_CAMPAIGN` はWeb部分版の固定inventoryと各クリップの結果を保存したキャンペーン出力です。`EVENT_VLM_WEB_PREPARED` は準備台帳のある `outputs/chat_annotation`、`EVENT_VLM_WEB_EVIDENCE` は注釈時の720p JPEGと照合receiptを置いた `web-events-v1-evidence` のルートです。新しい出力先を与え、長時間処理は親ローカルjobで実行します。

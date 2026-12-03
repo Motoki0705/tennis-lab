@@ -1,0 +1,92 @@
+# M4 label-only supervised fine-tuning
+
+The trainer uses all 3,349 train rows of `event-vlm-sft-v1`. It encodes the
+standard A1 question and video views with `prepare_chat` and `ModelAdapter`.
+The answer JSON and its turn-end token supply the causal loss. Selecting the
+corresponding hidden positions before the vocabulary projection reduces memory
+use with M4's 248,320-token vocabulary. Each forward takes one unpacked example.
+
+[m4-a1.json](m4-a1.json) sets rank 16, alpha 32, dropout 0.05, AdamW at
+`1e-4`, 3% warmup, cosine decay, three epochs, and seed 0. Each optimizer
+update averages the supervised tokens of up to 16 examples and clips the
+gradient norm to 1.0. The trainer uses SDPA and non-reentrant gradient
+checkpointing. LoRA covers linears in the language model's full attention,
+linear attention, and MLPs. The vision encoder, its merger, and the language
+output head are frozen. Begin with BF16. The `--precision nf4` option uses a
+4-bit NF4 language backbone with BF16 computation and keeps the visual module
+and output head out of quantization.
+
+## Train inputs
+
+Create the archive on the source host. It contains a train-only manifest
+projection, the pinned examples, and the referenced Web and Meiji windows.
+The packer checks each file against the release SHA-256 before adding it.
+
+```bash
+module=src.tasks.event_vlm.sft.training
+bundle=outputs/event_vlm/sft/m4-a1/train-input
+.venv/bin/python -m "$module.bundle" pack --data-root data/event_vlm --output "$bundle"
+```
+
+The Drive input is `data/event_vlm/event-vlm-sft-v1-train-v1`.
+`bundle/receipt.json` records the tar and projected manifest digests.
+`files.json` is the Drive sidecar for `bundle/`. On meiji-ia, verify the sidecar
+against the placement receipt in #3445. Use it with `download-tree
+--expected-manifest` to stage the input in
+`$TENNIS_MEIJI_IA_ROOT/inputs/train-bundle`. Follow the [Drive verification
+procedure](../../../../../.agents/skills/tennis-drive/references/commands.md#閉じたdirectoryの一括取得照合)
+and unpack the archive under the same private root.
+
+```bash
+python -m "$module.bundle" unpack \
+    --archive "$TENNIS_MEIJI_IA_ROOT/inputs/train-bundle/train.tar" \
+    --archive-sha256 "$archive_sha256" --manifest-sha256 "$train_manifest_sha256" \
+    --destination "$TENNIS_MEIJI_IA_ROOT/inputs/train"
+```
+
+## LSF job and checkpoint resume
+
+Use the private `/hpc_share/$USER/train-3445` root and the [locked meiji-ia
+environment](../../../../../.agents/skills/tennis-meiji-ia/references/environment.md).
+Use a hard link copy of the existing M4 Hub model directory from
+`/hpc_share/$USER/eval-3388/cache/hf` to this root's `cache/hf`. The runner
+requests the fixed revision and loads the model and processor in offline mode.
+Install the pinned processor packages and PEFT into this root's `overlay`.
+PyTorch, accelerate and bitsandbytes come from the base lock.
+
+```bash
+training=src/tasks/event_vlm/sft/training
+uv pip install --python "$TENNIS_MEIJI_IA_ROOT/venv/bin/python" --no-deps \
+    --target "$TENNIS_MEIJI_IA_ROOT/overlay" -r src/tasks/event_vlm/vlm_inputs/requirements.txt
+uv pip install --python "$TENNIS_MEIJI_IA_ROOT/venv/bin/python" --no-deps --require-hashes \
+    --target "$TENNIS_MEIJI_IA_ROOT/overlay" -r "$training/peft-requirements.txt"
+```
+
+Once #3388 has closed and its GPU jobs have ended, submit from the checkout at
+the chosen training commit. The script uses one exclusive GPU and one LSF slot,
+with `-W 720`. The trainer stops at an optimizer boundary with time reserved
+for checkpoint publication, aiming for segments of at most ten hours before
+LSF finalization. It targets a checkpoint every 20 minutes or sooner and
+measures the save interval at optimizer boundaries. It also saves at every
+epoch end and at the end of each segment.
+
+```bash
+commit=$(git rev-parse HEAD)
+bash "$training/meiji.sh" submit "$commit" --smoke-examples 16
+SFT_RESUME_OF="$previous_run_id" bash "$training/meiji.sh" submit "$commit" \
+    --smoke-examples 16 --resume "$verified_checkpoint"
+```
+
+For the smoke resume comparison, use the uninterrupted run's epoch-two
+checkpoint and compare the next update's loss, optimizer, scheduler, RNG and
+adapter with epoch three from the uninterrupted run. For full training, omit
+`--smoke-examples`. Each resumed segment uses the same settings and pinned
+training input. `checkpoint.json` records the optimizer boundary, cumulative
+token counts, and SHA-256 for the PEFT adapter and optimizer, scheduler and
+RNG state. The manifest is uploaded after those files. The wrapper records
+LSF timing and device telemetry. `updates.jsonl` and `summary.json` record loss,
+tokens, update time, and PyTorch's peak allocated and reserved device memory.
+
+The epoch adapters are intended for the shared #3388 val runner. For the
+agreed comparison, keep the A0 generation settings and select by overall
+detailed macro-F1, using coarse accuracy to break ties.

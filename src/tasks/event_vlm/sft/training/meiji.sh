@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Submit or run one M4 A1 training segment through the meiji-ia LSF wrapper.
+set -euo pipefail
+umask 077
+export TENNIS_MEIJI_IA_ROOT="${TENNIS_MEIJI_IA_ROOT:-/hpc_share/$USER/train-3445}"
+root="$TENNIS_MEIJI_IA_ROOT"
+training=src/tasks/event_vlm/sft/training
+
+case "${1:-}" in
+    submit)
+        commit="${2:?usage: bash meiji.sh submit <full commit> [training options]}"
+        shift 2
+        checkout=$(git -C "$(dirname -- "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)
+        if [[ $(git -C "$checkout" rev-parse HEAD) != "$commit" ]]; then
+            echo 'Run meiji.sh from the checkout at the requested commit' >&2
+            exit 2
+        fi
+        if [[ ! -s "$root/inputs/train-bundle/receipt.json" || ! -s "$root/inputs/train/event-vlm-sft-v1/manifest.json" ]]; then
+            echo 'Stage and verify the train bundle before submission' >&2
+            exit 2
+        fi
+        nvidia-smi
+        queue=$(LC_ALL=C bjobs -u all -q gpu -noheader -o 'user stat' 2>&1) || {
+            if [[ "$queue" != 'No unfinished job found'* ]]; then
+                printf '%s\n' "$queue" >&2
+                exit 1
+            fi
+        }
+        printf '%s\n' "$queue"
+        running=$(nvidia-smi --query-compute-apps=pid --format=csv,noheader,nounits)
+        if [[ -n "$running" ]]; then
+            echo 'CUDA device has an active compute process' >&2
+            exit 75
+        fi
+        resume=()
+        if [[ -n ${SFT_RESUME_OF:-} ]]; then
+            if awk -v owner="$USER" '$1 != owner && $2 == "PEND" {pending=1} END {exit !pending}' <<<"$queue"; then
+                echo 'A GPU job from another user is pending' >&2
+                exit 75
+            fi
+            resume=(--resume-of "$SFT_RESUME_OF")
+        fi
+        exec bash "$checkout/.agents/skills/tennis-meiji-ia/scripts/remote/submit.sh" \
+            --session event-vlm-sft --commit "$commit" --provider codex --issue 3445 \
+            --cpus 1 --wall-minutes 720 --gpu-wait 0s \
+            --outputs outputs/event_vlm/sft/m4-a1 "${resume[@]}" \
+            -- bash "$training/meiji.sh" run "$@"
+        ;;
+    run)
+        shift
+        : "${LSB_JOBID:?Run inside the submitted LSF job}"
+        export HF_HUB_OFFLINE=1 CUBLAS_WORKSPACE_CONFIG=:4096:8
+        export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+        export PYTHONPATH="$root/overlay${PYTHONPATH:+:$PYTHONPATH}"
+        receipt="$root/inputs/train-bundle/receipt.json"
+        sha256=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["train_manifest_sha256"])' "$receipt")
+        commit=$(git rev-parse HEAD)
+        exec python -u -m src.tasks.event_vlm.sft.training --config "$training/m4-a1.json" "$@" \
+            --commit "$commit" \
+            --cache "$root/cache/hf" --data-root "$root/inputs/train" --manifest-sha256 "$sha256" \
+            --output "${TENNIS_MEIJI_IA_OUTPUT_DIR:?}/training" \
+            --drive-output "${TENNIS_MEIJI_IA_DRIVE_OUTPUTS:?}/training"
+        ;;
+    *)
+        echo 'usage: bash meiji.sh submit <full commit> [training options]' >&2
+        exit 2
+        ;;
+esac

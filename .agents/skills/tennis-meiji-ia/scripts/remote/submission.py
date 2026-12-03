@@ -126,6 +126,10 @@ def submit(root, args):
         "gpu": {"preflight": None, "device": None, "foreign_process_detections": 0, "peak_memory_mib": 0},
         "warnings": [], "history": [],
     }
+    wall = []
+    if args.wall_minutes is not None:
+        wall = ["-W", str(args.wall_minutes)]
+        status["resources"]["wall_minutes"] = args.wall_minutes
     with lease(run / ".lock"):
         transition(status, "submitted", utc_now())
         write_json(status_path, status)
@@ -142,7 +146,7 @@ def submit(root, args):
                 "bsub", "-q", "gpu", "-gpu", "num=1:mode=exclusive_process:j_exclusive=yes",
                 "-n", str(args.cpus), "-R", f"span[hosts=1] rusage[mem={args.mem}]",
                 "-J", "tl-" + run.name, "-o", str(record / "lsf.%J.out"), "-e", str(record / "lsf.%J.err"),
-                job,
+                *wall, job,
             ], timeout=30, env=dict(os.environ, LC_ALL="C"))
             match = re.search(r"\bJob <([0-9]+)>", bsub.stdout)
             if bsub.returncode or not match:
@@ -222,6 +226,7 @@ def _parser():
     add.add_argument("--issue", type=int)
     add.add_argument("--resume-of", type=_matching(RUN_ID))
     add.add_argument("--cpus", type=int, choices=range(1, 17), default=8)
+    add.add_argument("--wall-minutes", type=int, help="LSF -W runtime limit in minutes")
     add.add_argument("--mem", type=_quantity(r"([1-9][0-9]*)([MG])", {"M": 1, "G": 1024}), default=65536)
     add.add_argument("--gpu-wait", type=_quantity(r"([0-9]+)([smh])", {"s": 1, "m": 60, "h": 3600}), default=900)
     add.add_argument("--input", action="append", type=lambda p: _drive_path(p, {"data", "ckpt"}, 2), default=[])
@@ -240,6 +245,8 @@ def main():
         args.command = args.command[1:]
         if args.issue is not None and args.issue <= 0:
             parser.error("--issue must be positive")
+        if args.wall_minutes is not None and args.wall_minutes <= 0:
+            parser.error("--wall-minutes must be positive")
         inputs = sorted(args.input)
         for i, path in enumerate(inputs[1:], 1):
             if any(path == previous or path.startswith(previous + "/") for previous in inputs[:i]):
