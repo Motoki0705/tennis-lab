@@ -35,3 +35,5 @@ bash knowledge/runs/run-i3449-sequence-error-propagation/parity.sh \
 ```
 
 `POSTGRES_PROJECT` は既存のC21照合DBを指し、`OUT` は再開結果の新規ディレクトリ。今回の既消費枠は416秒。先行ジョブ2件の資源枠取得後の経過396.578秒と、読み取り専用の世代監査2回の実時間を合算して切り上げた。
+
+継続ジョブ `20261203T180235Z_ceee91b2dbed_c23-c15-database-parity` を登録した。保存済み照合記録のSHA-256は `88f4d7e4dc3bc749604d191dc820ccd06ed64bb661a022ab22d36dc75adb59c99`。ジョブの出力先は `outputs/c23/control-parity-c15`。
