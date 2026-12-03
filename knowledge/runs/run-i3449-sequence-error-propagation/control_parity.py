@@ -66,7 +66,7 @@ def _baseline_bytes(prediction) -> bytes:
 
 
 def _c21_content(value: Any) -> Any:
-    # Both runs start with the same database inventory. Only runtime fields vary.
+    # C21 fingerprints the execution HEAD as part of the stored sequence input.
     if isinstance(value, dict):
         return {
             key: _c21_content(item)
@@ -76,6 +76,16 @@ def _c21_content(value: Any) -> Any:
     if isinstance(value, list):
         return [_c21_content(item) for item in value]
     return value
+
+
+def c21_different_sections(fixed: dict[str, Any], current: dict[str, Any]) -> list[str]:
+    before = _c21_content(fixed)
+    after = _c21_content(current)
+    return sorted(
+        key
+        for key in before.keys() | after.keys()
+        if key not in before or key not in after or before[key] != after[key]
+    )
 
 
 def compare_controls(args: argparse.Namespace) -> None:
@@ -267,14 +277,12 @@ def compare_controls(args: argparse.Namespace) -> None:
         new_bytes = (output / "c21-statistics.json").read_bytes()
         fixed = json.loads(c21_bytes)
         updated = json.loads(new_bytes)
-        mismatch = sorted(
-            key
-            for key in set(fixed) | set(updated)
-            if _c21_content(fixed.get(key)) != _c21_content(updated.get(key))
-        )
+        mismatch = c21_different_sections(fixed, updated)
         report["c21"] = {
             "fixed_statistics_sha256": pins["c21_meiji_statistics_json"],
             "statistics_sha256": sha256(new_bytes).hexdigest(),
+            "fixed_generation": fixed["generation"],
+            "statistics_generation": updated["generation"],
             "projection_sha256": receipt["result_sha256"],
             "different_sections": mismatch,
             "cells": len(fresh["metric_snapshots"]),
