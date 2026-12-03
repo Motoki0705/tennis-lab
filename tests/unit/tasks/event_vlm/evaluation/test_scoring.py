@@ -3,6 +3,7 @@ import pytest
 from src.tasks.event_vlm.evaluation.scoring import (
     GenerationSettings,
     RawPrediction,
+    SamplingSettings,
     Status,
     compare,
     parse_prediction,
@@ -29,6 +30,7 @@ SHOT = '{"status":"resolved","kind":"shot","subtype":"volley_center"}'
             "parse_error",
         ),
         (f"```json\n{BOUNCE}\n```", "parse_error"),
+        (f"[{BOUNCE}]", "parse_error"),
     ],
 )
 def test_distinguishes_format_errors_from_illegal_labels(
@@ -99,14 +101,72 @@ def test_classification_keeps_failed_predictions_and_separates_unresolved_refere
     assert metrics["by_source"]["web_annotation"]["parse_error_rate"] == 1
 
 
-def test_parity_compares_the_same_input_and_applies_both_thresholds() -> None:
+def test_parity_compares_parsed_outcomes_and_original_text_on_the_same_input() -> None:
     base = [_row(i, "oracle_gt", BOUNCE, BOUNCE) for i in range(64)]
+    base[0] = base[0].model_copy(update={"text": "not JSON"})
+    illegal = '{"status":"resolved","kind":"shot","subtype":"bounce"}'
+    base[1] = base[1].model_copy(update={"text": illegal})
     other = [row.model_copy(update={"engine": "vllm"}) for row in base]
-    other[:3] = [row.model_copy(update={"text": SHOT}) for row in other[:3]]
-    other[0] = other[0].model_copy(update={"text": "not JSON"})
-    assert compare(base, list(reversed(other)))["passed"]
-    other[1] = other[1].model_copy(update={"text": "not JSON"})
+    other[0] = other[0].model_copy(update={"text": f"[{BOUNCE}]"})
+    other[1] = other[1].model_copy(update={"text": illegal.replace("shot", "unknown")})
+    other[2:5] = [row.model_copy(update={"text": "not JSON"}) for row in other[2:5]]
+    metrics = compare(base, list(reversed(other)))
+    assert metrics["outcome_matches"] == 61
+    assert metrics["text_matches"] == 59
+    assert metrics["parse_error_rate_difference"] == 3 / 64
+    assert metrics["passed"]
+    other[5] = other[5].model_copy(update={"text": SHOT})
     assert not compare(base, other)["passed"]
     other[0] = other[0].model_copy(update={"input_sha256": "e" * 64})
     with pytest.raises(ValueError, match="Parity input differs"):
         compare(base, other)
+
+
+def test_thinking_scores_only_the_answer_and_counts_unfinished_thought_separately() -> (
+    None
+):
+    settings = GenerationSettings(
+        do_sample=True,
+        enable_thinking=True,
+        seed=0,
+        max_length=32768,
+        max_new_tokens=16384,
+        sampling=SamplingSettings(temperature=1.0, top_p=0.95, top_k=20),
+    )
+    rows = [
+        RawPrediction.model_validate(
+            {
+                **_row(i, "oracle_gt", BOUNCE, "reasoning: " + BOUNCE).model_dump(),
+                "model": "M4",
+                "generation": settings,
+                "thinking_text": "reasoning",
+                "thinking_tokens": thinking_tokens,
+                "generated_tokens": generated_tokens,
+                "final_answer": answer,
+                "finish_reason": reason,
+            }
+        )
+        for i, (answer, reason, thinking_tokens, generated_tokens) in enumerate(
+            [
+                (BOUNCE, "stop", 3, 20),
+                (None, "length", 16384, 16384),
+                (None, "stop", 6, 7),
+                (f"[{BOUNCE}]", "length", 10, 16384),
+            ]
+        )
+    ]
+    overall = score(rows)["overall"]
+    assert overall["status_counts"]["resolved"] == 1
+    assert overall["status_counts"]["parse_error"] == 2
+    assert overall["kind"]["confusion"]["bounce"]["truncated"] == 1
+    assert overall["finish_reason_counts"] == {"stop": 2, "length": 2}
+    assert overall["thinking"] == {
+        "mean_tokens": 4100.75,
+        "median_tokens": 8,
+        "p95_tokens": 16384,
+        "max_tokens": 16384,
+        "truncated_rate": 0.25,
+        "token_limit_count": 2,
+        "token_limit_rate": 0.5,
+        "seconds_per_sample": 1.0,
+    }

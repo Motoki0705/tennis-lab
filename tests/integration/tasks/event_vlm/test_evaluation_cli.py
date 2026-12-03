@@ -205,8 +205,8 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     class FakeBackend:
         runtime = {"test": True}
 
-        def __init__(self, *_: object):
-            pass
+        def __init__(self, *_: object, concurrency: int, views: int):
+            assert (concurrency, views) == (2, 1)
 
         def generate(self, prompts: Sequence[Prompt]) -> BatchResult:
             meiji, web = prompts
@@ -219,7 +219,10 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
             assert web.chat.plan.settings.size == (120, 80)
             assert all(p.chat.assistant_text is None for p in prompts)
             return BatchResult(
-                [Completion(malformed, 40, 22, 10), Completion(correct, 42, 25, 20)],
+                [
+                    Completion(malformed, 40, 22, 10, "length"),
+                    Completion(correct, 42, 25, 20, "stop", stop_token_id=248046),
+                ],
                 1.0,
                 3.0,
             )
@@ -236,7 +239,7 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
         def batch_peak(self) -> int:
             return self.peak
 
-    monkeypatch.setattr(cli, "TransformersBackend", FakeBackend)
+    monkeypatch.setattr(cli, "VllmBackend", FakeBackend)
     monkeypatch.setattr(cli, "GpuMemory", FakeMemory)
     monkeypatch.setattr(cli, "PROJECT_ROOT", tmp_path)
     monkeypatch.chdir(tmp_path.parent)
@@ -262,6 +265,9 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     raw = output / "raw.jsonl"
     rows = read_raw(raw)
     assert [row.text for row in rows] == [malformed, correct]
+    assert [row.engine for row in rows] == ["vllm", "vllm"]
+    assert [row.finish_reason for row in rows] == ["length", "stop"]
+    assert [row.stop_token_id for row in rows] == [None, 248046]
     assert [row.reference.subtype for row in rows] == ["bounce", "bounce"]
     assert [row.visual_tokens for row in rows] == [22, 25]
     assert [row.inference_seconds for row in rows] == [1.5, 1.5]
@@ -280,7 +286,7 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     )
     optimized.write_text(
         "".join(
-            row.model_copy(update={"engine": "vllm"}).model_dump_json() + "\n"
+            row.model_copy(update={"engine": "transformers"}).model_dump_json() + "\n"
             for row in matching
         ),
         encoding="utf-8",
@@ -299,4 +305,4 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     )
     metrics = json.loads(report.read_text(encoding="utf-8"))
     assert metrics["passed"] is True
-    assert metrics["label_matches"] == 64
+    assert metrics["outcome_matches"] == metrics["text_matches"] == 64

@@ -2,15 +2,22 @@
 
 Run the A1 classification question on `event-vlm-sft-v1` with the four pinned
 model families. The evaluation entry point accepts `val` and reads the release
-through `Release.evaluation`. It uses the [SFT chat and model adapter](../sft/README.md)
-with the non-thinking generation prefix.
+through `Release.evaluation` and uses the [SFT A1 question](../sft/README.md).
 
 ## Inference
 
-Install the [pinned Transformers environment](../vlm_inputs/README.md#environment)
-on the GPU host and populate its local Hub cache with the checkpoint snapshots.
-The evaluator uses one CUDA device, BF16 weights and greedy decoding. On meiji-ia,
-run it under an [exclusive LSF GPU job](../../../../.agents/skills/tennis-meiji-ia/references/jobs.md).
+M1 uses the [pinned Transformers environment](../vlm_inputs/README.md#environment)
+with batched left padding, the model's processor, and its tokenizer and chat
+template to resolve end-of-turn tokens. M2, M3 and M4 use the model's chat
+template, stopping and decoding through `LLM.chat` in vLLM 0.34.0. Install
+vLLM in a separate environment. The video URL loader passes the evaluator's
+sampled RGB frames and source time indices to vLLM losslessly with frame
+sampling disabled.
+
+Populate the Hub cache on the GPU host with the pinned snapshots. The
+evaluator uses one CUDA device and BF16 weights. Default decoding is greedy
+and vLLM receives `temperature=0`. On meiji-ia, use an
+[exclusive LSF GPU job](../../../../.agents/skills/tennis-meiji-ia/references/jobs.md).
 
 ```bash
 python -m src.tasks.event_vlm.evaluation run \
@@ -19,11 +26,11 @@ python -m src.tasks.event_vlm.evaluation run \
   --batch-size 4 --output "$output"
 ```
 
-`--checkpoint` accepts a local Hugging Face model directory or a PEFT LoRA
-adapter directory. Install a Transformers-compatible `peft` in the
-Transformers environment to evaluate an adapter. For a model directory, supply
-the merged or full SFT/CPT weights. The selected model family determines the
-pinned tokenizer, processor and chat template in either case.
+`--checkpoint` accepts local, merged or full Hugging Face SFT/CPT weights.
+Use `--engine transformers` with a Transformers-compatible `peft` to load a
+local PEFT adapter for M1, M2 or M4. M3 requires vLLM after repetitive output
+was observed with Transformers. The model family selects the pinned tokenizer,
+processor and chat template.
 
 The defaults are 8 fps, 1 s on either side, 640×360, cam0 for tennis and
 cam0 then cam3 for soft tennis. Use `--fps`, `--before-s`, `--after-s`,
@@ -35,11 +42,15 @@ Explicit flags override the file. The default output and total token budgets
 are 128 and 8,192. `--limit` selects a fixed subset ranked by candidate ID hash,
 with the first example from each source placed at the front.
 
-The experimental `--engine vllm` path uses native video support for M2, M3
-and M4 in vLLM 0.34.0, with a compatible processor stack in a separate
-environment. Supply the same decode libraries and model snapshots as the
-Transformers run. Use a merged checkpoint for adapted weights on this path.
-Before using it for a full run, compare results on the same 64 val samples.
+M4 additionally accepts `--enable-thinking`, which selects the thinking chat
+template and sampling parameters from the pinned `generation_config.json`.
+This mode defaults to 16,384 generated tokens, a 32,768-token context, and
+`--seed 0`. It produces one sample per candidate.
+
+To compare two compatible runs on the same 64 candidates, use the saved
+outputs. The report includes throughput, exact text agreement and agreement
+on the strict scored outcome. The latter counts equal parse failures or
+equal invalid-label outcomes and uses a 95% threshold.
 
 ```bash
 python -m src.tasks.event_vlm.evaluation compare \
@@ -47,18 +58,18 @@ python -m src.tasks.event_vlm.evaluation compare \
   --output "$parity_report"
 ```
 
-Agreement counts exact parsed labels across all 64 cases. Failed parses or
-illegal labels contribute no matches. Eligibility requires at least 95% label
-agreement and at most 2 percentage points of parse-error-rate difference.
-
 ## Saved output and scoring
 
-`raw.jsonl` preserves generation text as decoded before the stop token, along
-with reference labels, input pins, generation settings and token counts.
+`raw.jsonl` preserves decoded generation text, finish reason, stop token ID,
+reference labels, input pins, generation settings and token counts.
+Thinking mode also stores the reasoning text, final answer and reasoning
+token count. The scorer reads the final answer and reports `truncated` when
+the token limit ends an unfinished thought.
 Visual tokens count the placeholders filled by the video encoder. Generation
 counts include a returned stop token. Times shared by a batch are apportioned
 equally to its rows. The measured device memory is the sampled peak in MiB.
-`run.json` includes load and wall time. `SHA256SUMS` records artifact hashes.
+`run.json` includes effective stop IDs, generation parameters, load and wall
+time. `SHA256SUMS` records artifact hashes.
 
 ```bash
 python -m src.tasks.event_vlm.evaluation rescore \

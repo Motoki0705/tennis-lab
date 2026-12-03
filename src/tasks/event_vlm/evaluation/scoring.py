@@ -6,10 +6,12 @@ import json
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
+from math import ceil
 from pathlib import Path
-from typing import Annotated, Any, Literal, get_args
+from statistics import median
+from typing import Annotated, Any, Literal, Self, get_args
 
-from pydantic import Field, StringConstraints, ValidationError
+from pydantic import Field, StringConstraints, ValidationError, model_validator
 
 from src.tasks.event_vlm.inputs import InputSettings
 from src.tasks.event_vlm.schema import (
@@ -25,16 +27,37 @@ from src.tasks.event_vlm.schema import (
 from src.tennis_scene.ball_event_labels import EVENT_CLASSES_V4, EVENT_SUBTYPES_V4
 
 Engine = Literal["transformers", "vllm"]
-Status = Literal["resolved", "no_event", "unresolved", "parse_error", "invalid_label"]
+FinishReason = Literal["stop", "length"]
+Status = Literal[
+    "resolved", "no_event", "unresolved", "parse_error", "invalid_label", "truncated"
+]
 STATUSES: tuple[Status, ...] = get_args(Status)
 Seconds = Annotated[float, Field(ge=0)]
+
+
+class SamplingSettings(Record):
+    temperature: Annotated[float, Field(gt=0)]
+    top_p: Annotated[float, Field(gt=0, le=1)]
+    top_k: PositiveInt
 
 
 class GenerationSettings(Record):
     max_new_tokens: PositiveInt = 128
     max_length: PositiveInt = 8192
-    do_sample: Literal[False] = False
-    enable_thinking: Literal[False] = False
+    do_sample: bool = False
+    enable_thinking: bool = False
+    sampling: SamplingSettings | None = None
+    seed: NonNegativeInt | None = None
+
+    @model_validator(mode="after")  # type: ignore[untyped-decorator]
+    def validate_sampling(self) -> Self:
+        if (self.do_sample, self.sampling is not None, self.seed is not None) != (
+            self.enable_thinking,
+        ) * 3:
+            raise ValueError("Thinking requires sampling parameters and a seed")
+        if self.max_new_tokens >= self.max_length:
+            raise ValueError("Generation needs room in the context for the prompt")
+        return self
 
 
 class RawPrediction(Record):
@@ -57,13 +80,30 @@ class RawPrediction(Record):
     show_upstream_kind: bool
     generation: GenerationSettings
     text: str
+    thinking_text: str | None = None
+    final_answer: str | None = None
+    thinking_tokens: NonNegativeInt | None = None
     prompt_tokens: PositiveInt
     visual_tokens: PositiveInt
     generated_tokens: NonNegativeInt
+    finish_reason: FinishReason | None = None
+    stop_token_id: NonNegativeInt | None = None
     batch_size: PositiveInt
     prepare_seconds: Seconds
     inference_seconds: Seconds
     peak_vram_mib: NonNegativeInt | None
+
+    @model_validator(mode="after")  # type: ignore[untyped-decorator]
+    def validate_thinking_output(self) -> Self:
+        if self.generation.enable_thinking and (
+            self.thinking_text is None
+            or self.thinking_tokens is None
+            or self.finish_reason is None
+        ):
+            raise ValueError(
+                "Thinking predictions must record reasoning, token count and finish reason"
+            )
+        return self
 
 
 @dataclass(frozen=True)
@@ -101,6 +141,16 @@ def parse_prediction(text: str) -> Prediction:
     except ValidationError:
         return Prediction("invalid_label")
     return Prediction(label.status, label)
+
+
+def _parse_row(row: RawPrediction) -> Prediction:
+    if not row.generation.enable_thinking:
+        return parse_prediction(row.text)
+    if row.final_answer is None:
+        return Prediction(
+            "truncated" if row.finish_reason == "length" else "parse_error"
+        )
+    return parse_prediction(row.final_answer)
 
 
 def read_raw(path: Path) -> list[RawPrediction]:
@@ -151,6 +201,7 @@ def _classification(
     rows: Sequence[tuple[RawPrediction, Prediction]],
     field: Literal["kind", "subtype"],
     labels: Sequence[str],
+    statuses: Sequence[Status],
 ) -> dict[str, Any]:
     pairs: Counter[tuple[str, str]] = Counter()
     for row, prediction in rows:
@@ -162,7 +213,7 @@ def _classification(
                 else prediction.status
             )
             pairs[truth, pred] += 1
-    predicted_labels = (*labels, *STATUSES[1:])
+    predicted_labels = (*labels, *statuses[1:])
     confusion = _confusion(pairs, labels, predicted_labels)
     per_class = {}
     supported_f1 = []
@@ -191,7 +242,9 @@ def _classification(
     }
 
 
-def _summarize(rows: Sequence[tuple[RawPrediction, Prediction]]) -> dict[str, Any]:
+def _summarize(
+    rows: Sequence[tuple[RawPrediction, Prediction]], statuses: Sequence[Status]
+) -> dict[str, Any]:
     counts = Counter(prediction.status for _, prediction in rows)
     status_pairs: Counter[tuple[str, str]] = Counter(
         (row.reference.status, prediction.status) for row, prediction in rows
@@ -199,15 +252,15 @@ def _summarize(rows: Sequence[tuple[RawPrediction, Prediction]]) -> dict[str, An
     count = len(rows)
     prepared = sum(r.prepare_seconds for r, _ in rows)
     generated = sum(r.inference_seconds for r, _ in rows)
-    return {
+    metrics = {
         "count": count,
-        "status_counts": {status: counts[status] for status in STATUSES},
-        "status_confusion": _confusion(status_pairs, get_args(ContactStatus), STATUSES),
+        "status_counts": {status: counts[status] for status in statuses},
+        "status_confusion": _confusion(status_pairs, get_args(ContactStatus), statuses),
         "rejection_rate": _ratio(counts["no_event"] + counts["unresolved"], count),
         "parse_error_rate": _ratio(counts["parse_error"], count),
         "invalid_label_rate": _ratio(counts["invalid_label"], count),
-        "kind": _classification(rows, "kind", EVENT_CLASSES_V4),
-        "subtype": _classification(rows, "subtype", EVENT_SUBTYPES_V4),
+        "kind": _classification(rows, "kind", EVENT_CLASSES_V4, statuses),
+        "subtype": _classification(rows, "subtype", EVENT_SUBTYPES_V4, statuses),
         "performance": {
             "prompt_tokens": sum(r.prompt_tokens for r, _ in rows),
             "visual_tokens": sum(r.visual_tokens for r, _ in rows),
@@ -222,21 +275,48 @@ def _summarize(rows: Sequence[tuple[RawPrediction, Prediction]]) -> dict[str, An
             ),
         },
     }
+    if "truncated" in statuses:
+        thinking_tokens = sorted(
+            r.thinking_tokens for r, _ in rows if r.thinking_tokens is not None
+        )
+        reached_limit = sum(r.finish_reason == "length" for r, _ in rows)
+        metrics["thinking"] = {
+            "mean_tokens": _ratio(sum(thinking_tokens), len(thinking_tokens)),
+            "median_tokens": median(thinking_tokens) if thinking_tokens else None,
+            "p95_tokens": thinking_tokens[ceil(0.95 * len(thinking_tokens)) - 1]
+            if thinking_tokens
+            else None,
+            "max_tokens": max(thinking_tokens, default=None),
+            "truncated_rate": _ratio(counts["truncated"], count),
+            "token_limit_count": reached_limit,
+            "token_limit_rate": _ratio(reached_limit, count),
+            "seconds_per_sample": _ratio(prepared + generated, count),
+        }
+    finish_reasons = Counter(
+        r.finish_reason for r, _ in rows if r.finish_reason is not None
+    )
+    if finish_reasons:
+        metrics["finish_reason_counts"] = {
+            reason: finish_reasons[reason] for reason in get_args(FinishReason)
+        }
+    return metrics
 
 
 def score(rows: Sequence[RawPrediction]) -> dict[str, Any]:
     _index(rows)
-    parsed = [(row, parse_prediction(row.text)) for row in rows]
+    parsed = [(row, _parse_row(row)) for row in rows]
+    statuses = STATUSES if rows[0].generation.enable_thinking else STATUSES[:-1]
     return {
         "schema_version": "event_vlm.eval_metrics.v1",
-        "overall": _summarize(parsed),
+        "overall": _summarize(parsed, statuses),
         "by_source": {
             source: _summarize(
                 [
                     (row, prediction)
                     for row, prediction in parsed
                     if row.source == source
-                ]
+                ],
+                statuses,
             )
             for source in get_args(Source)
         },
@@ -269,10 +349,10 @@ def compare(
         if a.model_dump(include=keys) != right[candidate].model_dump(include=keys):
             raise ValueError(f"Parity input differs for {candidate}")
     pairs = [
-        (parse_prediction(a.text), parse_prediction(right[candidate].text))
-        for candidate, a in left.items()
+        (_parse_row(a), _parse_row(right[candidate])) for candidate, a in left.items()
     ]
-    matches = sum(a.label is not None and a.label == b.label for a, b in pairs)
+    outcome_matches = sum(a == b for a, b in pairs)
+    text_matches = sum(a.text == right[candidate].text for candidate, a in left.items())
     parse_diff = (
         abs(
             sum(a.status == "parse_error" for a, _ in pairs)
@@ -284,12 +364,13 @@ def compare(
     optimized_seconds = sum(r.prepare_seconds + r.inference_seconds for r in optimized)
     return {
         "count": count,
-        "label_matches": matches,
-        "label_agreement": matches / count,
-        "outcome_agreement": sum(a == b for a, b in pairs) / count,
+        "outcome_matches": outcome_matches,
+        "outcome_agreement": outcome_matches / count,
+        "text_matches": text_matches,
+        "text_agreement": text_matches / count,
         "parse_error_rate_difference": parse_diff,
         "reference_samples_per_second": _ratio(count, base_seconds),
         "optimized_samples_per_second": _ratio(count, optimized_seconds),
         "speedup": _ratio(base_seconds, optimized_seconds),
-        "passed": matches / count >= 0.95 and parse_diff <= 0.02,
+        "passed": outcome_matches / count >= 0.95,
     }

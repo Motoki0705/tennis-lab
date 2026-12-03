@@ -25,9 +25,15 @@ from src.utils.configuration import (
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
-from .inference import Backend, TransformersBackend, VllmBackend
+from .inference import (
+    VLLM_MODELS,
+    Backend,
+    TransformersBackend,
+    VllmBackend,
+    generation_settings,
+)
 from .runner import EvaluationInputs, GpuMemory, evaluate, validation_rows
-from .scoring import Engine, GenerationSettings, compare, read_raw, score
+from .scoring import Engine, compare, read_raw, score
 from .val_bundle import pack_val, unpack_val
 
 PATH_BOUNDARY = NonHydraPathBoundary(
@@ -174,24 +180,30 @@ def _input_settings(args: argparse.Namespace) -> EvaluationInputs:
 
 
 def _run(args: argparse.Namespace) -> None:
-    if args.batch_size < 1 or args.max_length <= args.max_new_tokens:
-        raise ValueError(
-            "Require a positive batch size and room in the context for the prompt"
-        )
+    if args.batch_size < 1:
+        raise ValueError("Require a positive batch size")
     settings = _input_settings(args)
-    generation = GenerationSettings(
-        max_new_tokens=args.max_new_tokens, max_length=args.max_length
+    generation = generation_settings(
+        args.model,
+        args.cache,
+        max_new_tokens=args.max_new_tokens,
+        max_length=args.max_length,
+        enable_thinking=args.enable_thinking,
+        seed=args.seed,
     )
     release = Release.load(
         args.dataset, args.inputs or args.dataset.parent, args.sha256
     )
     rows = validation_rows(release, args.split, args.limit)
+    engine: Engine = args.engine or (
+        "vllm" if args.model in VLLM_MODELS else "transformers"
+    )
     output: Path = args.output_dir
     output.mkdir(parents=True, exist_ok=False)
     start = perf_counter()
     backend: Backend
     with GpuMemory() as memory:
-        if args.engine == "transformers":
+        if engine == "transformers":
             backend = TransformersBackend(
                 args.model, args.cache, args.checkpoint, generation
             )
@@ -215,7 +227,7 @@ def _run(args: argparse.Namespace) -> None:
                 handle,
                 dataset_sha256=args.sha256,
                 model=args.model,
-                engine=args.engine,
+                engine=engine,
                 checkpoint=args.checkpoint,
                 inputs=settings,
                 generation=generation,
@@ -233,7 +245,7 @@ def _run(args: argparse.Namespace) -> None:
             "model": MODEL_SPECS[args.model].repo_id,
             "revision": MODEL_SPECS[args.model].revision,
             "checkpoint": args.checkpoint.name if args.checkpoint is not None else None,
-            "engine": args.engine,
+            "engine": engine,
             "runtime": backend.runtime,
             "inputs": settings.model_dump(mode="json"),
             "generation": generation.model_dump(mode="json"),
@@ -261,7 +273,7 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--model", choices=tuple(MODEL_SPECS), required=True)
     run.add_argument("--cache", type=_project_path, required=True)
     run.add_argument("--checkpoint", type=_project_path)
-    run.add_argument("--engine", default="transformers", choices=get_args(Engine))
+    run.add_argument("--engine", choices=get_args(Engine))
     run.add_argument("--config", type=_project_path)
     run.add_argument("--fps")
     run.add_argument("--before-s", type=float)
@@ -274,8 +286,14 @@ def main(argv: list[str] | None = None) -> None:
         "--show-upstream-kind", action=argparse.BooleanOptionalAction, default=None
     )
     run.add_argument("--batch-size", type=int, default=1)
-    run.add_argument("--max-length", type=int, default=8192)
-    run.add_argument("--max-new-tokens", type=int, default=128)
+    run.add_argument("--max-length", type=int)
+    run.add_argument("--max-new-tokens", type=int)
+    run.add_argument(
+        "--enable-thinking",
+        action="store_true",
+        help="use M4's thinking generation prefix",
+    )
+    run.add_argument("--seed", type=int)
     run.add_argument("--limit", type=int)
     run.add_argument("--output", dest="output_dir", type=_project_path, required=True)
     rescore = commands.add_parser("rescore")
@@ -297,6 +315,11 @@ def main(argv: list[str] | None = None) -> None:
     unpack.add_argument("--archive-sha256", required=True)
     unpack.add_argument("--manifest-sha256", required=True)
     args = parser.parse_args(argv)
+    if args.command == "run":
+        if args.enable_thinking and args.model != "M4":
+            parser.error("Only M4 supports --enable-thinking in this evaluation")
+        if args.seed is not None and not args.enable_thinking:
+            parser.error("--seed requires --enable-thinking")
     values = {
         name: value for name, value in vars(args).items() if isinstance(value, Path)
     }

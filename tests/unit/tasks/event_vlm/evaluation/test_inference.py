@@ -1,7 +1,28 @@
+import json
+from base64 import b64decode
+from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
+
+import numpy as np
+import pytest
 import torch
 
-from src.tasks.event_vlm.evaluation.inference import collate_chats
-from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat
+from src.tasks.event_vlm.evaluation.inference import (
+    Completion,
+    _finish_completion,
+    _stop_index,
+    _stop_sources,
+    _video_chat,
+    collate_chats,
+    generation_settings,
+)
+from src.tasks.event_vlm.evaluation.scoring import GenerationSettings
+from src.tasks.event_vlm.evaluation.vllm_video import PresampledVideoLoader
+from src.tasks.event_vlm.inputs import InputPlan
+from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat, ModelAdapter
+from src.tasks.event_vlm.sft.chat import Chat
+from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VideoFrames, VlmInputs
 
 
 def test_batch_left_pads_tokens_and_keeps_each_views_patches_in_order() -> None:
@@ -42,3 +63,129 @@ def test_batch_left_pads_tokens_and_keeps_each_views_patches_in_order() -> None:
         [2.0, 3.0],
         [10.0, 11.0],
     ]
+
+
+def test_video_chat_preserves_pixels_presentation_ticks_and_view_order() -> None:
+    chat = Chat(
+        cast(InputPlan, SimpleNamespace(views=("cam3", "cam0"))), "A1 question", None
+    )
+    cam3 = np.array(
+        [[[[33, 1, 3], [67, 5, 7]]], [[[8, 13, 72], [7, 11, 55]]]], dtype=np.uint8
+    )
+    cam0 = cam3[:, :, ::-1].copy()
+    messages = _video_chat(
+        chat,
+        (VideoFrames(cam3, 90_000, (0, 11249)), VideoFrames(cam0, 90_000, (0, 11249))),
+    )
+    (message,) = messages
+    assert message["role"] == "user"
+    assert message["content"][-1] == {"type": "text", "text": "A1 question"}
+    for item, expected in zip(message["content"][:-1], (cam3, cam0), strict=True):
+        prefix, payload = item["video_url"]["url"].split(",", maxsplit=1)
+        assert item["type"] == "video_url"
+        assert prefix == "data:video/x-numpy;base64"
+        frames, metadata = PresampledVideoLoader.load_bytes(
+            b64decode(payload), num_frames=-1
+        )
+        np.testing.assert_array_equal(frames, expected)
+        assert metadata["frames_indices"] == [0, 11249]
+        assert metadata["fps"] == 90_000
+        assert metadata["do_sample_frames"] is False
+
+
+def test_only_m4_can_sample_and_requires_settings_from_the_pinned_snapshot(
+    tmp_path: Path,
+) -> None:
+    def thinking(model: str) -> GenerationSettings:
+        return generation_settings(
+            model,
+            tmp_path,
+            enable_thinking=True,
+            max_new_tokens=None,
+            max_length=None,
+            seed=None,
+        )
+
+    with pytest.raises(ValueError, match="only for M4"):
+        thinking("M2")
+    spec = MODEL_SPECS["M4"]
+    snapshot = (
+        tmp_path
+        / ("models--" + spec.repo_id.replace("/", "--"))
+        / "snapshots"
+        / spec.revision
+    )
+    snapshot.mkdir(parents=True)
+    (snapshot / "config.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="must declare sampling"):
+        thinking("M4")
+    sampling = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}
+    (snapshot / "generation_config.json").write_text(
+        json.dumps({"do_sample": True, **sampling}), encoding="utf-8"
+    )
+    settings = thinking("M4")
+    assert settings.max_new_tokens == 16384
+    assert settings.seed == 0
+    assert settings.sampling is not None
+    assert settings.sampling.model_dump() == sampling
+
+
+def test_thinking_split_uses_delimiter_id_when_standard_decode_hides_it() -> None:
+    class Tokenizer:
+        def batch_decode(
+            self,
+            ids: list[list[int]],
+            *,
+            skip_special_tokens: bool,
+            clean_up_tokenization_spaces: bool,
+        ) -> list[str]:
+            assert ids == [[13, 23], [47]]
+            assert skip_special_tokens and not clean_up_tokenization_spaces
+            return ["reason", "\nanswer"]
+
+    completion = Completion("reason\nanswer", 30, 20, 5, "stop", stop_token_id=10)
+    result = _finish_completion(completion, Tokenizer(), [13, 23, 42, 47], 42)
+    assert result.text == "reason\nanswer"
+    assert (result.thinking_text, result.final_answer, result.thinking_tokens) == (
+        "reason",
+        "\nanswer",
+        2,
+    )
+
+
+def test_transformers_stops_at_the_chat_delimiter_missing_from_model_eos(
+    tmp_path: Path,
+) -> None:
+    class Tokenizer:
+        eos_token_id = 248044
+
+        def encode(self, text: str, *, add_special_tokens: bool) -> list[int]:
+            assert text == "<|im_end|>"
+            assert not add_special_tokens
+            return [248046]
+
+        def convert_ids_to_tokens(self, token_id: int) -> str:
+            assert token_id == 248046
+            return "<|im_end|>"
+
+    class Processor:
+        def apply_chat_template(
+            self, messages: list[dict[str, str]], **kwargs: bool
+        ) -> str:
+            assert not kwargs["add_generation_prompt"]
+            return messages[-1]["content"] + "<|im_end|>\n"
+
+    inputs = VlmInputs.__new__(VlmInputs)
+    inputs.processor = Processor()
+    inputs.tokenizer = Tokenizer()
+    (tmp_path / "generation_config.json").write_text(
+        '{"eos_token_id":248044}', encoding="utf-8"
+    )
+    sources = _stop_sources(tmp_path, ModelAdapter(inputs))
+    assert sources == {
+        "generation_config": (248044,),
+        "tokenizer_eos": (248044,),
+        "chat_template_turn_end": (248046,),
+    }
+    eos_ids = tuple({token for ids in sources.values() for token in ids})
+    assert _stop_index([51, 52, 248046, 248046, 248044], eos_ids) == 2

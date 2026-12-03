@@ -152,15 +152,45 @@ class VlmInputs:
         self._reject_control_tokens(ids, field)
         return ids
 
-    def render_generation_prompt(self, messages: Sequence[dict[str, Any]]) -> str:
-        """Render the same non-thinking prefix used for training and inference."""
+    def render_generation_prompt(
+        self,
+        messages: Sequence[dict[str, Any]],
+        *,
+        enable_thinking: bool = False,
+    ) -> str:
+        """Render the checkpoint's generation prefix, including its reasoning mode."""
         rendered: str = self.processor.apply_chat_template(
             list(messages),
             tokenize=False,
             add_generation_prompt=True,
-            enable_thinking=False,
+            enable_thinking=enable_thinking,
         )
         return rendered
+
+    def turn_end_token_id(self) -> int:
+        """Read the assistant turn delimiter from the installed chat template."""
+        probe = "Assistant turn delimiter probe"
+        rendered: str = self.processor.apply_chat_template(
+            [
+                {"role": "user", "content": "User turn"},
+                {"role": "assistant", "content": probe},
+            ],
+            tokenize=False,
+            add_generation_prompt=False,
+            enable_thinking=False,
+        )
+        _, found, suffix = rendered.partition(probe)
+        marker = suffix.strip()
+        ids: list[int] = self.tokenizer.encode(marker, add_special_tokens=False)
+        if (
+            not found
+            or len(ids) != 1
+            or self.tokenizer.convert_ids_to_tokens(ids[0]) != marker
+        ):
+            raise ValueError(
+                "The chat template must define a single assistant turn-end token"
+            )
+        return ids[0]
 
     def encode_chat(
         self,
@@ -169,19 +199,25 @@ class VlmInputs:
         images: Sequence[Image.Image] = (),
         videos: Sequence[VideoFrames] = (),
         assistant_text: str | None = None,
+        enable_thinking: bool = False,
     ) -> dict[str, Tensor]:
         """Encode a prompt or supervise its final assistant text and turn EOS.
 
         Pass type-only media items in messages and their decoded payloads in
-        the same order. All earlier turns are part of the prompt. The selected
-        templates use their non-thinking generation prefix for this contract.
+        the same order. All earlier turns are part of the prompt. Supervised
+        encoding uses the non-thinking prefix.
         """
         if not messages or messages[-1]["role"] != "user":
             raise ValueError("A chat prompt must end with a user message")
         if images and videos and self.spec.onevision_video:
             raise ValueError("OneVision aliases videos to images; use one media type")
+        if enable_thinking and assistant_text is not None:
+            raise ValueError("Supervised chats require the non-thinking prefix")
 
-        prefix = self.render_generation_prompt(messages)
+        prefix = self.render_generation_prompt(
+            messages,
+            enable_thinking=enable_thinking,
+        )
         rendered = prefix
         if assistant_text is not None:
             self._encode_plain_text(assistant_text, "Assistant answer")
