@@ -91,7 +91,7 @@ tags:
 
 ## 採用と評価条件
 
-研究 #3277 は、明治 multiview-v6 の最終test 11 clip で `eligible=true` だった E014 の G90F45 を採用した。標準 pipeline への取り込みは #3403。v6 公開物から T2 追跡、代表視点、GVHMR の出力を固定し、身体配置と SceneResult 組立を CPU で再生した。基準は公開 SceneResult と有効 mask・棄却理由・位置・向きの同等性を照合した設定 override なしの replay。評価commit `9bdf7f649946b5942475cb6eb52db7cb39ac7c28`、候補commit `dded860a3caec44aceab5609a3c1347e408f3de3`。 [合意した評価条件](https://github.com/Motoki0705/tennis-lab/issues/3277) · [D0 評価manifest](../../runs/run-i2743-player-motion-d0/evaluation-manifest.json) · [取り込み #3403](https://github.com/Motoki0705/tennis-lab/issues/3403)
+研究 #3277 は、明治 multiview-v6 の最終test 11 clip で `eligible=true` だった E014 の G90F45 を採用した。標準 pipeline へは #3403 の PR #3404 で取り込んだ（merge commit `8c7697a6f3676145aa21de2f652750f376d2ce2d`）。v6 公開物から T2 追跡、代表視点、GVHMR の出力を固定し、身体配置と SceneResult 組立を CPU で再生した。基準は公開 SceneResult と有効 mask・棄却理由・位置・向きの同等性を照合した設定 override なしの replay。評価commit `9bdf7f649946b5942475cb6eb52db7cb39ac7c28`、候補commit `dded860a3caec44aceab5609a3c1347e408f3de3`。 [合意した評価条件](https://github.com/Motoki0705/tennis-lab/issues/3277) · [D0 評価manifest](../../runs/run-i2743-player-motion-d0/evaluation-manifest.json) · [取り込み #3403](https://github.com/Motoki0705/tennis-lab/issues/3403)
 
 採否規則 `meiji_player_gap_heading_v1` は短時間消失と強い幾何参照での向きを同格の主指標に置く。clip 単位のペア付き bootstrap（1万回、seed 2855）の95%区間で、一方の改善と他方・副指標の非劣性を求める。heading は両出力に共通する有効行で採点するため、回収した行の品質は別途確認した。 [評価と品質確認](../../research/meiji-player-gap-heading/state.md)
 
@@ -122,7 +122,7 @@ G90F45 は E008 の4設定を引き継ぐ。E005 は単独の外れ視点をゲ�
 
 採用を支えた主指標の改善は E008 が担う消失側にあった。向き側の上積みは合意した主指標の外（弱い参照と映像）でのみ観測された。validation では R02 が再投影ゲートで戻り、R22 は旋回条件で除外された。旋回条件は validation の映像に合わせて設計した。最終testでは E008 単独の対照や局所再配置を識別する診断がなく、変化した20行を処理ごとに帰属できない。強い参照にも符号の誤りを含むことは E012 で確認した。 [E014 の解釈](../../research/meiji-player-gap-heading/experiments/E014.md#解釈) · [参照の品質確認](000188-run-i3277-reference-signed-heading-flip.md)
 
-E015 は、trace に保存した最終回転と向きが局所再配置前の値を持つ不一致も指摘した。この run の採点は組立後の出力を用いた。trace の修正と main での出力照合は #3403 の受入条件。 [E015 の記録](../../research/meiji-player-gap-heading/experiments/E015.md) · [取り込み #3403](https://github.com/Motoki0705/tennis-lab/issues/3403)
+E015 は、trace に保存した最終回転と向きが局所再配置前の値を持つ不一致も指摘した。この run の採点は組立後の出力を用いた。PR #3404 で trace を直し、取り込んだ HEAD で validation の候補・基準の NPZ が E015 と各11/11で一致した。 [E015 の記録](../../research/meiji-player-gap-heading/experiments/E015.md) · [取り込み #3403](https://github.com/Motoki0705/tennis-lab/issues/3403)
 
 ## 保存した証拠
 
