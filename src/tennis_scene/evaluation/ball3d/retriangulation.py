@@ -19,7 +19,7 @@ from src.tennis_scene.pipeline.components.ball.annotation_triangulation import (
 from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
     BallReconstructionResult,
 )
-from src.tennis_scene.pipeline.storage.codec import restore_type, unpack_value
+from src.tennis_scene.pipeline.storage.codec import unpack_value
 from src.tennis_scene.pipeline.storage.scene_index import read_component_descriptor
 from src.utils.geometry.keypoints import normalize_keypoints
 from src.utils.geometry.triangulation import PinholeCamera
@@ -119,15 +119,26 @@ def read_ball_fit_input(root: Path, row: Mapping[str, Any]) -> BallFitInput:
         raise ValueError(f"{row['clip_id']}: ball input or aligned camera provenance differs")
     arrays = descriptor["arrays"]
     camera_rows = unpack_value(geometry["cameras"], stage, arrays)
+    # These arrays are small and can be kept for every clip in one condition.
+    # Copy them so the archive reader's memory maps can close after each load.
+    cameras = tuple(
+        PinholeCamera(
+            camera["camera_id"],
+            np.array(camera["intrinsic"], copy=True),
+            np.array(camera["rotation"], copy=True),
+            np.array(camera["translation"], copy=True),
+        )
+        for camera in camera_rows
+    )
     uv, usable = (
-        unpack_value(payload["ball"][key], stage, arrays)
+        np.array(unpack_value(payload["ball"][key], stage, arrays), copy=True)
         for key in ("uv_px", "visibility")
     )
     if usable.shape != (len(camera_rows), row["frames"]):
         raise ValueError(f"{row['clip_id']}: native ball observation length differs")
     return BallFitInput(
         tuple(clip["camera_ids"]),
-        tuple(restore_type(camera, PinholeCamera) for camera in camera_rows),
+        cameras,
         (clip["width"], clip["height"]),
         uv,
         usable,

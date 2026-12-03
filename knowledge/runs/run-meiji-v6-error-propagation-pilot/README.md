@@ -21,7 +21,7 @@ PostgreSQL は介入ごとに異なる ingest と metric snapshot を保存す�
 
 ```bash
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
-.venv/bin/python knowledge/runs/run-meiji-v6-error-propagation-pilot/summarize.py \
+.venv/bin/python -B knowledge/runs/run-meiji-v6-error-propagation-pilot/summarize.py \
   --control "$CONTROL" --pilot "$OUT" --out "$OUT/decision-material.csv"
 ```
 

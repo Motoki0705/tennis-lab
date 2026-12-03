@@ -23,7 +23,7 @@ B と E の無介入対照をそれぞれ seed 42・43・44 で再生成して�
 ```bash
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES=''
-.venv/bin/python knowledge/runs/run-meiji-v6-error-propagation-pilot/pilot.py
+.venv/bin/python -B knowledge/runs/run-meiji-v6-error-propagation-pilot/pilot.py
 ```
 
 各条件は元の出典、実現した画素/3D 誤差と欠測、編集件数、検出・状態機械・スコアの支持、C5 セルを記録する。セルの値と分母・上下限は別々に扱う。共通のセル集合と片側専用セルは C5 の定義に従う。同じ条件で値が無いセルは空のまま保持する。各統計の許容誤差・必要 coverage・誤確定率上限は合意用の空欄として残す。

@@ -320,7 +320,7 @@ def stored_rule_contact_sha256(
         stream["input_sha256"], frames,
         tuple((start, end) for start, end in stream["coverage"]),
         tuple(events),
-        provenance=stream["provenance_json"],
+        provenance=stream["provenance_json"] if stream["producer"] == CONTACT_REPLAY_SOURCE else {},
     )
     return _contact_sha256(rule_contacts(rebuilt, fps))
 
