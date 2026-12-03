@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, fields, replace
 from typing import Any, Protocol
@@ -232,7 +233,7 @@ def _gvhmr_boundary_sources(
     eligible: NDArray[np.bool_],
 ) -> dict[int, tuple[int, int]]:
     """Map an eligible frame to its unique adjacent saved segment and sample."""
-    candidates: dict[int, list[tuple[int, int]]] = {}
+    candidates: defaultdict[int, list[tuple[int, int]]] = defaultdict(list)
     for segment_id, segment in enumerate(recovered_person.segments):
         start, last = int(segment.source_frames[0]), int(segment.source_frames[-1])
         for frame, source in ((start - 1, start), (last + 1, last)):
@@ -241,7 +242,7 @@ def _gvhmr_boundary_sources(
                 and saved_segments[frame] < 0
                 and eligible[frame]
             ):
-                candidates.setdefault(frame, []).append((segment_id, source))
+                candidates[frame].append((segment_id, source))
     return {
         frame: edges[0] for frame, edges in sorted(candidates.items()) if len(edges) == 1
     }

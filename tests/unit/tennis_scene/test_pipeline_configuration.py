@@ -1,5 +1,6 @@
 """Strict, headless automatic pipeline configuration and independent data inputs."""
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -218,7 +219,8 @@ def test_default_pipeline_placement_records_gvhmr_recovery_settings() -> None:
         "gvhmr_flip_refit_max_deg": 45,
         "gvhmr_flip_refit_sigma_deg": 10,
     }
-    assert body_placement_settings(runtime)["config"] == settings
+    without_gvhmr = replace(runtime, enabled={**runtime.enabled, "gvhmr": False})
+    assert body_placement_settings(without_gvhmr)["config"] == settings
 
 
 def test_flip_refit_overrides_reach_the_placement_recipe() -> None:
@@ -228,9 +230,10 @@ def test_flip_refit_overrides_reach_the_placement_recipe() -> None:
         "gvhmr_flip_refit_max_deg": 45,
         "gvhmr_flip_refit_sigma_deg": 10,
     }
-    runtime = _runtime(
-        [f"player_reconstruction.placement.{name}={value}" for name, value in angles.items()]
-    )
+    overrides = [
+        f"player_reconstruction.placement.{name}={value}" for name, value in angles.items()
+    ]
+    runtime = _runtime(["gvhmr.enabled=false", *overrides])
     placement = body_placement_settings(runtime)["config"]
     assert {name: placement[name] for name in angles} == angles
 
