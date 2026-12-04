@@ -14,15 +14,15 @@ import torch
 from prepare_run import b00_request, shadow_comparison_ids
 from production_jobs import command, plan
 
+FORK_SOURCE = (
+    Path(__file__).resolve().parents[3]
+    / "outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/r3dg/source"
+)
+
 
 @cache
 def fork_court_module() -> ModuleType:
-    root = Path(__file__).resolve().parents[3]
-    source = (
-        root
-        / "outputs/court_detection/campaign/weather-sun-ablation-v1"
-        / "vendor/r3dg/source/tennis_s2/court.py"
-    )
+    source = FORK_SOURCE / "tennis_s2/court.py"
     if not source.is_file():
         pytest.skip("The pinned R3DG checkout is required for the fork's CPU math")
     spec = importlib.util.spec_from_file_location("r3dg_court_cpu", source)
@@ -30,6 +30,27 @@ def fork_court_module() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_real_scene_geometry_settings_preserve_the_b00_schedule(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not (FORK_SOURCE / "tennis_s2").is_dir():
+        pytest.skip("The pinned R3DG checkout supplies the training settings")
+    monkeypatch.syspath_prepend(str(FORK_SOURCE))
+    settings = importlib.import_module("tennis_s2.settings")
+    opt = settings.options("geometry")
+    assert opt.densify_grad_normal_threshold == 1e-8
+    assert opt.lambda_depth_var == 2e-2
+    assert opt.lambda_mask_entropy == 0
+    assert opt.iterations == opt.position_lr_max_steps == 30_000
+    assert opt.percent_dense == 0.001 and opt.densify_grad_threshold == 2e-4
+    assert (
+        opt.densify_from_iter,
+        opt.densification_interval,
+        opt.densify_until_iter,
+    ) == (500, 100, 10_000)
+    assert settings.options("material").iterations == 10_000
 
 
 def test_casters_use_inclusive_court_space_centres() -> None:

@@ -11,12 +11,13 @@ This run uses the frozen B00 inputs from the [scene and lighting run](../run-cou
 | Native CUDA and two real shadows | A small GPU fixture checks the real BVH with two directions, two occluders, analytic post shadow location, BRDF gradients, the actual rasterizer, and checkpoint reload. |
 | Frozen geometry and same-stage resume | Short GPU trials check geometry hashes across material steps and compare a resumed run against the uninterrupted step sequence. B00 then exercises four captured and four synthetic cameras. |
 | Production caster selection, direct-sun comparison and job order | CPU tests exercise all six faces of a rotated, scaled box, the sign and endpoint of an analytical shadow, the eight light assignments and the queue prerequisite check. The CUDA fixture compares the same panel and post before and after restricting casters. |
+| Effective real-scene training settings | The CPU test checks the public Tanks and Temples geometry overrides and the existing B00 schedule through the actual options used by the trainer. The short GPU run records the effective options and both sides of each densification. |
 
 ## Source and environment
 
 | Component | Upstream commit | Fork / branch / pinned commit | Licence and scope |
 |---|---|---|---|
-| R3DG | `a102f14c7e34b7bd5e421990e6f1593d39ebab83` | [Motoki0705/Relightable3DGaussian](https://github.com/Motoki0705/Relightable3DGaussian), `tennis-lab-i2710`, `07f4f816c8f3c3261c7d50de200c75002270771b` | [Inria/MPII Gaussian-Splatting License](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/LICENSE.md), non-commercial research. The changed files and exact pin are also in [vendor.json](vendor.json). |
+| R3DG | `a102f14c7e34b7bd5e421990e6f1593d39ebab83` | [Motoki0705/Relightable3DGaussian](https://github.com/Motoki0705/Relightable3DGaussian), `tennis-lab-i2710`, `482692609ab88843c725cdf2f5465ae249884be7` | [Inria/MPII Gaussian-Splatting License](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/LICENSE.md), non-commercial research. The changed files and exact pin are also in [vendor.json](vendor.json). |
 | BVH | In-tree at the same upstream commit | Synchronized wheel at the build pin in `vendor.json` | [MIT](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/bvh/LICENCE). An explicit wheel supplies the extension. The opacity trace accepts an origin offset and a minimum ray distance. The AABB reduction declares its return type for CUDA 13 CCCL. |
 | Rasterizer and KNN | In-tree at the same upstream commit | Wheels at the build pin in `vendor.json` | The root Gaussian-Splatting License and the original Inria notices apply. GLM is bundled with [its own notices](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/r3dg-rasterization/third_party/glm/copying.txt). The Python rasterizer binding requires its built wheel. Its CUDA header includes `<cstdint>` for the fixed-width integer types. |
 
@@ -28,7 +29,7 @@ The isolated [uv environment](vendor-environment.toml) and [lock](uv-lock.toml) 
 run=knowledge/runs/run-court-weather-sun-r3dg
 vendor=outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/r3dg
 head=f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f
-production_head=07f4f816c8f3c3261c7d50de200c75002270771b
+production_head=482692609ab88843c725cdf2f5465ae249884be7
 mkdir -p "$vendor"
 git clone https://github.com/Motoki0705/Relightable3DGaussian.git "$vendor/source"
 git -C "$vendor/source" switch --detach "$head"
@@ -130,6 +131,8 @@ The local CPU check passed eight tests in 4.35 s, including four new bridge test
 
 The production request uses the frozen S1 `receiver-plan-with-posts.json`. Its exact SHA-256 and the receiver, view and capture identities are checked in `prepare_run.py`. The plan was produced by `shadow_receivers.py` in the [S1 run](../run-court-weather-sun-gsir/README.md). The WeatherEdit `scene_geometry()` calculation produced exactly the same box and transform. Running the two fork predicates on the 217,407 B00 COLMAP seed centres yielded 81,557 casters and zero disagreements. The production request matched all eight B00 base IDs and light IDs from the S1 post probe in the same order. [CPU preflight evidence](caster-preflight.json)
 
+The launch below reproduces the December 4 attempt from tennis-lab `1bde5f43e31474221329076ddca6056b43b9e565` and fork `07f4f816c8f3c3261c7d50de200c75002270771b`. The subsequent qualification starts from the seed PLY with the corrected geometry recipe documented below.
+
 Set `RECEIVERS` to the pinned S1 receiver plan and `QUEUE` to the shared training queue directory. `SESSION` is the worker's queue session ID. Use the `SUN`, `INPUTS`, `run` and `vendor` paths above.
 
 ```bash
@@ -171,3 +174,61 @@ The two production checkpoints loaded in PyTorch 2.9.1+cu130 on CPU with `weight
 From steps 1,300 to 1,800, the pre-split count increased by about 355,437 Gaussians per 100 steps. A linear continuation of this rate and the measured memory increase from step 620 to the failure window puts the 13 GiB limit at about step 1,975–2,078, with 22.4–23.5 GiB at step 3,000. The two projections use nvidia-smi and CUDA device-memory readings. They describe early growth in the current implementation. The first opacity reset is at step 3,000, and the configured density changes stop before step 10,000. The resource requirement for 30,000 geometry updates and the remaining GPU hours are undetermined. The seed-density estimate above predates this growth.
 
 The geometry attempt occupied 156.91 s in the queue. All 31 dependent jobs, including the direct-sun job, exited at the missing-prerequisite check before starting the stage process. They held the queue for another 12.30 s. Cumulative S2 queue occupancy is **654.74 s (0.182 GPU hours)** including previous trials and these short exits. The B00 visibility bake, material fitting, direct-sun measurement, 32-view QA and training edits are pending. Resume requires a memory-compatible plan for the fixed experiment. [Terminal receipts, measurements and artifact SHA-256](production-evidence.json)
+
+## Why B00 density grew
+
+The three fits shared the exact 217,407-point PLY and 429 training rasters at **959 × 539**. The W2 input filters the common COLMAP camera table to the 429 training rows and uses `resolution=1`. S1 and S2 read the equivalent subset in the common 491-camera export. CPU verification matched all 429 world-to-camera transforms and image bytes. No additional scene transform enters the three fits. The checkpoint radii below agree to within 0.0000003 NHT scene units, about 24.16 m on all three paths. The seed PLY stores zero normal vectors. R3DG's stock `fetchPly` seeds random normals for this case and its loader uses RNG seed 42. W2's static fit uses RNG seed 0 with the same PLY. [Input and checkpoint hashes](densification-input-audit.json) · [R3DG seed-normal loader](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/scene/dataset_readers.py#L128-L143)
+
+| Effective training setting | S2 at the failed fit | S1 GS-IR | W2 static 3DGS |
+|---|---|---|---|
+| Seed points and training image size | 217,407 at 959 × 539 | Same | Same |
+| `cameras_extent` in scene units | 1.687435627 | 1.687435866 | 1.687435579 |
+| Extent calculation | 1.1 × maximum distance of the train-camera centres from their mean, using FP32 world-to-camera matrices in `getNerfppNorm` | Same formula from FP64 centres | Same formula through the COLMAP loader's `getNerfppNorm` |
+| `percent_dense` and split radius cutoff | 0.001 × extent, about 0.0242 m | 0.01 × extent, about 0.2416 m | 0.01 × extent, about 0.2416 m |
+| Image-plane gradient threshold | 0.0002 | 0.0002 | 0.0002 |
+| Densification start, interval, exclusive end | 500, 100, 10,000. First event at 600 | 500, 100, 15,000. First event at 600 | 2,000, 100, 15,000. First event at 2,100 |
+| Opacity reset | Every 3,000 updates while densification is active | Same | Same |
+| Prune at density events | Opacity <0.005 or accumulated weight <0.0001. After update 3,000 the size test also uses screen radius >20 or max scale >0.1 × extent | Opacity <0.005. Same size thresholds after 3,000 | Opacity <0.005. Same size thresholds after 3,000 |
+| Clone and split candidates | Averaged screen-space gradient ≥0.0002 **or** averaged normal-gradient norm ≥2e-9. At or below the cutoff a candidate is cloned, above it the parent is replaced with two samples. Normal selection is active at the first event | Screen-space gradient only, with the same two-way split above cutoff | Screen-space gradient only, with the same two-way split above cutoff |
+
+The S2 settings were read from `geometry-001500.pt`. The S1 checkpoint contract supplies the full-resolution geometry request, and the benchmark receipt identifies the fork that supplies its optimizer defaults. W2 stores its static fit arguments with the 5,000-step checkpoint. The S1 and W2 opacity reset and size-based pruning guards are in their fitting loops. [R3DG options](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/arguments/__init__.py#L98-L122) · [R3DG split, clone, prune and gradient accumulation](https://github.com/Motoki0705/Relightable3DGaussian/blob/07f4f816c8f3c3261c7d50de200c75002270771b/scene/gaussian_model.py#L789-L920) · [S1 fit settings](https://github.com/Motoki0705/GS-IR/blob/0a265ef341e47b842b63c5fb47c31d17729e2844/arguments/__init__.py#L80-L97) · [S1 pruning](https://github.com/Motoki0705/GS-IR/blob/0a265ef341e47b842b63c5fb47c31d17729e2844/scene/gaussian_model.py#L691-L723) · [W2 static settings](https://github.com/Motoki0705/let-it-snow/blob/ecc27a60cd724fd6f38284cbfd9483dcd72ab5c0/arguments/__init__.py#L72-L90) · [W2 static fit loop](https://github.com/Motoki0705/let-it-snow/blob/ecc27a60cd724fd6f38284cbfd9483dcd72ab5c0/train.py#L192-L202) · [W2 pruning](https://github.com/Motoki0705/let-it-snow/blob/ecc27a60cd724fd6f38284cbfd9483dcd72ab5c0/scene/gaussian_model.py#L711-L745)
+
+| Update | S2 count | S1 count after the event | W2 static count |
+|---:|---:|---:|---:|
+| 0 | 217,407 | 217,407 | 217,407 |
+| 500 | 217,407 | 217,407 | 217,407 |
+| 600 | 289,583 | 215,670 | 217,407 |
+| 700 | 290,879 before split | 214,289 | 217,407 |
+| 900 | 549,527 before split | 209,340 | 217,407 |
+| 1,000 | 979,105 | 207,073 | 217,407 |
+| 1,300 | 1,658,047 before split | 203,089 | 217,407 |
+| 1,500 | 2,607,482 | 202,283 | 217,407 |
+| 1,700 | 3,058,811 before split | 202,387 | 217,407 |
+| 1,800 | 3,435,231 before the split that ran out of memory | 204,512 | 217,407 |
+| 2,000 | Unreached | 206,501 | 217,407 |
+| 5,000 | Unreached | | 265,438 |
+| 30,000 | Unreached | 1,288,835 | |
+
+Unlabeled S2 counts from update 600 onward are saved after pruning. S2's intermediate values come from the CUDA log after cloning, before splitting and final pruning. W2's constant count through update 2,000 follows from the checkpoint settings and the static loop's first mutation at 2,100. R3DG's additional candidate path and smaller split cutoff explain how it can grow faster with the same positions and scale. The old run reported 381,364 above-threshold normal candidates at update 1,800 before checking split size. The count includes potential overlap with the screen-space criterion, so it does not measure the number of splits attributable solely to normals. [S2 log measurements](production-evidence.json) · [S1 early counts and W2 checkpoint](densification-input-audit.json) · [S1 30,000-update record](../run-court-weather-sun-gsir/production-evidence.json)
+
+### Public real-scene settings check
+
+The failed fit used the upstream global default `2e-9`, which also appears in paper §5.1, and left depth variance at 0. The official real-scene Tanks and Temples command sets normal-gradient threshold `1e-8` and depth variance `0.02`. It retains the same 0.001 density fraction, 0.0002 screen-gradient threshold and density schedule. The paper reports 30,000 geometry steps, 10,000 material steps and 64 incident directions. The Tanks and Temples script resumes its material stage from step 30,000 and targets step 50,000 with 32 directions. B00 uses the paper's material schedule. [Paper §§3.2 and 5.1](https://arxiv.org/html/2311.16043v2#S5.SS1) · [Public Tanks and Temples recipe](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/script/run_tnt.sh#L7-L39)
+
+The B00 adapter now applies both real-scene geometry overrides. Their combined effect on B00 density remains to be measured. Tanks and Temples also uses an object-mask entropy loss. B00 retains the approved mask-free objective and the frozen NHT-scale inputs. The original R3DG loader and split, clone and prune operations supply the same initialization and density rules.
+
+The qualification starts from step 0 with the 30,000-step learning-rate schedule and stops at 3,000. Adam and geometry checkpoints are saved every 500 updates. The 14-minute queue command records the effective settings, counts and CUDA device-memory samples before and after each density event, cumulative Torch allocated and reserved peaks, five-second nvidia-smi samples and the terminal checkpoint hash. Use the existing frozen production request and a fresh output directory. The short run determines whether the full schedule can be attempted within 13 GiB. The previous checkpoint and its forecast describe the older geometry objective.
+
+```bash
+vendor=$(realpath "$vendor")
+stage="$vendor/b00-tnt-geometry-3000-v1"
+args=(systemd-run --user --scope -p MemoryMax=10G -- bash "$run/gpu_stage.sh"
+  "$vendor" "$stage" --request "$vendor/requests/b00-production-v1.json"
+  --output "$stage" --cache "$stage/cache" fit geometry
+  --stop-after 3000 --save-every 500 --expected-start-step 0)
+printf -v queue_command '%q ' "${args[@]}"
+TRAINING_QUEUE_DIR="$QUEUE" bash .agents/skills/training-queue/scripts/training_queue.sh \
+  add "$queue_command" --name i2710-r3dg-b00-tnt-geometry-3000-v1 \
+  --provider codex --session "$SESSION" --issue 2710 --resource all \
+  --idempotency-key i2710/r3dg/b00-tnt-geometry-3000-v1
+```
