@@ -186,9 +186,49 @@
       "job": "0-8203611951094660812_2026-12-04T12-40-48-905339187Z_1001873_i2710-w2-b00-capture-429.job",
       "state": "done",
       "queue_ns": 237064624175
+    },
+    {
+      "job": "0-8203611460704822756_2026-12-04T12-48-59-295177243Z_1149895_i2710-w2-b00-static-5000.job",
+      "state": "done",
+      "queue_ns": 254031215571
+    },
+    {
+      "job": "0-8203611460359469318_2026-12-04T12-48-59-640530681Z_1150038_i2710-w2-b00-static-10000.job",
+      "state": "failed",
+      "queue_ns": 27154942898
+    },
+    {
+      "job": "0-8203611460037942335_2026-12-04T12-48-59-962057664Z_1150175_i2710-w2-b00-static-15000.job",
+      "state": "failed",
+      "queue_ns": 489860875
+    },
+    {
+      "job": "0-8203611459718415969_2026-12-04T12-49-00-281584030Z_1150248_i2710-w2-b00-static-20000.job",
+      "state": "failed",
+      "queue_ns": 495841309
+    },
+    {
+      "job": "0-8203611459362064627_2026-12-04T12-49-00-637935372Z_1150411_i2710-w2-b00-static-25000.job",
+      "state": "failed",
+      "queue_ns": 491682481
+    },
+    {
+      "job": "0-8203611459003127194_2026-12-04T12-49-00-996872805Z_1150591_i2710-w2-b00-static-30000.job",
+      "state": "failed",
+      "queue_ns": 507405231
+    },
+    {
+      "job": "0-8203611458703368690_2026-12-04T12-49-01-296631309Z_1150673_i2710-w2-b00-mpm-500-rain.job",
+      "state": "failed",
+      "queue_ns": 504596025
+    },
+    {
+      "job": "0-8203611458350058342_2026-12-04T12-49-01-649941657Z_1150743_i2710-w2-b00-mpm-500-fog.job",
+      "state": "failed",
+      "queue_ns": 513530579
     }
   ],
-  "queue_occupancy_seconds": 2302.511355838,
+  "queue_occupancy_seconds": 2586.700430807,
   "static": {
     "3dgs": {
       "job_name": "i2710-w2-b00-3dgs-100-v1",
@@ -1649,35 +1689,35 @@
       "queue_jobs": [
         {
           "job": "0-8203611460704822756_2026-12-04T12-48-59-295177243Z_1149895_i2710-w2-b00-static-5000.job",
-          "observed_state": "queued"
+          "observed_state": "done"
         },
         {
           "job": "0-8203611460359469318_2026-12-04T12-48-59-640530681Z_1150038_i2710-w2-b00-static-10000.job",
-          "observed_state": "queued"
+          "observed_state": "failed"
         },
         {
           "job": "0-8203611460037942335_2026-12-04T12-48-59-962057664Z_1150175_i2710-w2-b00-static-15000.job",
-          "observed_state": "queued"
+          "observed_state": "failed"
         },
         {
           "job": "0-8203611459718415969_2026-12-04T12-49-00-281584030Z_1150248_i2710-w2-b00-static-20000.job",
-          "observed_state": "queued"
+          "observed_state": "failed"
         },
         {
           "job": "0-8203611459362064627_2026-12-04T12-49-00-637935372Z_1150411_i2710-w2-b00-static-25000.job",
-          "observed_state": "queued"
+          "observed_state": "failed"
         },
         {
           "job": "0-8203611459003127194_2026-12-04T12-49-00-996872805Z_1150591_i2710-w2-b00-static-30000.job",
-          "observed_state": "queued"
+          "observed_state": "failed"
         },
         {
           "job": "0-8203611458703368690_2026-12-04T12-49-01-296631309Z_1150673_i2710-w2-b00-mpm-500-rain.job",
-          "observed_state": "queued"
+          "observed_state": "failed"
         },
         {
           "job": "0-8203611458350058342_2026-12-04T12-49-01-649941657Z_1150743_i2710-w2-b00-mpm-500-fog.job",
-          "observed_state": "queued"
+          "observed_state": "failed"
         }
       ]
     },
@@ -1740,5 +1780,129 @@
       }
     },
     "verified_at": "2026-12-04"
+  },
+  "turn7_static_continuation": {
+    "jobs": [
+      {
+        "job": "0-8203611460704822756_2026-12-04T12-48-59-295177243Z_1149895_i2710-w2-b00-static-5000.job",
+        "state": "done",
+        "queue_ns": 254031215571
+      },
+      {
+        "job": "0-8203611460359469318_2026-12-04T12-48-59-640530681Z_1150038_i2710-w2-b00-static-10000.job",
+        "state": "failed",
+        "queue_ns": 27154942898
+      },
+      {
+        "job": "0-8203611460037942335_2026-12-04T12-48-59-962057664Z_1150175_i2710-w2-b00-static-15000.job",
+        "state": "failed",
+        "queue_ns": 489860875
+      },
+      {
+        "job": "0-8203611459718415969_2026-12-04T12-49-00-281584030Z_1150248_i2710-w2-b00-static-20000.job",
+        "state": "failed",
+        "queue_ns": 495841309
+      },
+      {
+        "job": "0-8203611459362064627_2026-12-04T12-49-00-637935372Z_1150411_i2710-w2-b00-static-25000.job",
+        "state": "failed",
+        "queue_ns": 491682481
+      },
+      {
+        "job": "0-8203611459003127194_2026-12-04T12-49-00-996872805Z_1150591_i2710-w2-b00-static-30000.job",
+        "state": "failed",
+        "queue_ns": 507405231
+      },
+      {
+        "job": "0-8203611458703368690_2026-12-04T12-49-01-296631309Z_1150673_i2710-w2-b00-mpm-500-rain.job",
+        "state": "failed",
+        "queue_ns": 504596025
+      },
+      {
+        "job": "0-8203611458350058342_2026-12-04T12-49-01-649941657Z_1150743_i2710-w2-b00-mpm-500-fog.job",
+        "state": "failed",
+        "queue_ns": 513530579
+      }
+    ],
+    "attempted_tennis_lab_head": "741525e789529c08a328f7384ec90be233c45475",
+    "original_static_fit_fork_head": "924f6bc572766119c924e604c84a3b6300ad608b",
+    "corrected_static_fit_fork_head": "ecc27a60cd724fd6f38284cbfd9483dcd72ab5c0",
+    "completed_checkpoint": {
+      "iteration": 5000,
+      "gaussians": 265438,
+      "remaining_cameras": 148,
+      "sha256": "57bc3750a0465ca90e8dc029552bd89016021dbc512836996817086a40d6bbc0",
+      "bytes": 192333678,
+      "guard": {
+        "event": "gpu_end",
+        "exit_code": 0,
+        "stop_reason": null,
+        "seconds": 252.4742722469964,
+        "peak_gpu_used_bytes": 1963036672,
+        "peak_rss_bytes": 5420625920,
+        "peak_system_swap_bytes": 3120230400,
+        "min_host_available_bytes": 24914059264,
+        "cgroup_memory_peak_bytes": 6256726016,
+        "cgroup_memory_events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0
+        },
+        "nvidia_smi_end_bytes": 0
+      }
+    },
+    "failed_resume": {
+      "exit_code": 1,
+      "target_iteration": 10000,
+      "updates_in_segment": 0,
+      "failure": "weights-only checkpoint load rejected numpy.core.multiarray.scalar; the checkpoint contains NumPy float64 values for the xyz learning rate and spatial scale",
+      "guard": {
+        "event": "gpu_end",
+        "exit_code": 1,
+        "stop_reason": null,
+        "seconds": 26.010157810000237,
+        "peak_gpu_used_bytes": 581013504,
+        "peak_rss_bytes": 4889161728,
+        "peak_system_swap_bytes": 3120230400,
+        "min_host_available_bytes": 26377629696,
+        "cgroup_memory_peak_bytes": 5216530432,
+        "cgroup_memory_events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0
+        },
+        "nvidia_smi_end_bytes": 0
+      }
+    },
+    "dependent_stages": {
+      "static": [
+        15000,
+        20000,
+        25000,
+        30000
+      ],
+      "mpm": [
+        "rain",
+        "fog"
+      ],
+      "failure": "predecessor checksum absent before the GPU command"
+    },
+    "cpu_preflight": {
+      "event": "weather_static_resume_preflight",
+      "iteration": 5000,
+      "segment_end": 10000,
+      "schedule_end": 30000,
+      "gaussians": 265438,
+      "remaining_cameras": 148
+    },
+    "retry_status": "The GPU continuation is pending. The delegation did not specify a retry branch for this checkpoint loading failure.",
+    "additional_queue_occupancy_seconds": 284.189074969,
+    "meiji_gpu_occupancy_seconds": 0
   }
 }

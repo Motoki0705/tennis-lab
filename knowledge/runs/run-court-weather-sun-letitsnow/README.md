@@ -32,7 +32,7 @@ exclusive queue reservations with a 15-minute timeout per smoke job.
 | Source | Upstream revision | Fork branch and revision | License and changed files |
 | --- | --- | --- | --- |
 | Let it Snow! | `dd02634adf2f6d6a847c1861729f6f221876ec34` | [`tennis-lab-i2710`](https://github.com/Motoki0705/let-it-snow/tree/tennis-lab-i2710), [`121dd332e68f4f4a9e4506edcc2a42bcf09df194`](https://github.com/Motoki0705/let-it-snow/commit/121dd332e68f4f4a9e4506edcc2a42bcf09df194) | MIT at root. Inria noncommercial research and evaluation terms for the bundled rasterizer and `simple-knn`. Taichi Elements upstream MIT. The table below and [vendor.json](vendor.json) list the fork changes. |
-| Let it Snow! static fit and local MPM | Same upstream as the SDS fork | [`924f6bc572766119c924e604c84a3b6300ad608b`](https://github.com/Motoki0705/let-it-snow/commit/924f6bc572766119c924e604c84a3b6300ad608b) | `train.py` saves the original learning schedule, optimizer state, decoder, camera stack and RNG at segment boundaries. The rasterizer, MPM and SDS sources are unchanged from the earlier fork revision. |
+| Let it Snow! static fit and local MPM | Same upstream as the SDS fork | [`ecc27a60cd724fd6f38284cbfd9483dcd72ab5c0`](https://github.com/Motoki0705/let-it-snow/commit/ecc27a60cd724fd6f38284cbfd9483dcd72ab5c0) | `train.py` saves the original learning schedule, optimizer state, decoder, camera stack and RNG at segment boundaries. Its continuation uses the static checkpoint reader in `weather_state.py` for the fit's NumPy scalars. |
 | 2D Gaussian Splatting | `f3e3b9fa67bbd1c75e05167ff37391d8dab2a678` | [`tennis-lab-i2710`](https://github.com/Motoki0705/2d-gaussian-splatting/tree/tennis-lab-i2710), [`4fa2e12c1a3c8ea7443a4eb2478db2e495ac7438`](https://github.com/Motoki0705/2d-gaussian-splatting/commit/4fa2e12c1a3c8ea7443a4eb2478db2e495ac7438) | Inria noncommercial research and evaluation terms. `scene/cameras.py`, `scene/dataset_readers.py`, `utils/camera_utils.py` carry the COLMAP principal point into the renderer and TSDF camera projection. `render.py`, `utils/mesh_utils.py` and `utils/tsdf_region.py` stream RGB-D inside the registered court-space box and count the Open3D block indices before extracting the mesh. `.gitmodules` and the surfel gitlink pin the CUDA 13 build fix. `simple-knn` uses the upstream gitlink recorded in [vendor.json](vendor.json). |
 | 2DGS surfel rasterizer | `e0ed0207b3e0669960cfad70852200a4a5847f61` | [`tennis-lab-i2710`](https://github.com/Motoki0705/diff-surfel-rasterization/tree/tennis-lab-i2710), [`72b0edd385d823f99b1733ec56eeda5ed763320e`](https://github.com/Motoki0705/diff-surfel-rasterization/commit/72b0edd385d823f99b1733ec56eeda5ed763320e) | Inria noncommercial research and evaluation terms. `cuda_rasterizer/rasterizer_impl.h` includes `<cstdint>` for the fixed-width types used during CUDA 13 compilation. |
 | CogVideoX-2B | [`1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01`](https://huggingface.co/zai-org/CogVideoX-2b/tree/1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01) | Z.ai model in the standard Hugging Face cache | Apache-2.0. The model and T5 weights stay frozen. The pinned safetensors total 12.83 GiB. |
@@ -566,14 +566,33 @@ W2 2DGS fit or TSDF extraction. [CPU plan and queue IDs](cost-evidence.json)
 | --- | --- |
 | 429-view B00 capture cache | Reused 48 verified RGB arrays, rendered 381, and raycast 429-depth maps with the shared PLY. Queue occupancy 237.065 s, sampled GPU peak 2.324 GiB, sampled process RSS 1.642 GiB. |
 | Capture transfer | Verified 860 files totaling 2,372,838,926 B. The 964,566,814 B archive and its sidecar were verified on Drive. LSF CPU job `3548` downloaded it and verified all 860 extracted files on meiji-ia in 119 s. |
-| Local static fit | Six exclusive queue stages at 5k intervals through 30k. The fit starts from the frozen 429-camera B00 input and checkpoints every 500 iterations. A successful predecessor checksum gates each continuation. |
-| Local MPM | Rain and fog each use 500 ticks and validate the final static point cloud checksum, frozen domain and shared PLY before launch. Both jobs follow the static fit in the queue. |
+| Local static fit | The first stage reached 5,000 of 30,000 iterations. The 10,000-iteration stage stopped when loading the checkpoint. The four later stages stopped at the missing predecessor checksum. |
+| Local MPM | Rain and fog each require the SHA-verified 30,000-iteration point cloud, frozen domain and shared PLY. Both jobs stopped at the missing final point-cloud checksum before starting simulation. |
 
 The cache receipt SHA-256 is
 `2c91faaf5ae9cf094344775a031f082205af66f70bb9b9ac80d18eeff76ff021`.
-Local completed queue occupancy through the capture run is **0.63959 GPU
-hours**. The in-flight static and MPM jobs are outside that observed total.
-Completed meiji-ia GPU occupancy is **0**. [Production evidence and archive pins](cost-evidence.json)
+Local queue occupancy through this batch is **0.71853 GPU hours**, including
+the failed stages. Completed meiji-ia GPU occupancy is **0**.
+[Production evidence and archive pins](cost-evidence.json)
+
+### Static fit continuation
+
+The 5,000-iteration stage took 254.031 s of queue occupancy. The peak sampled
+GPU memory and process RSS were 1.828 GiB and 5.048 GiB. Its 192,333,678-byte
+checkpoint contains 265,438 Gaussians and a remaining camera stack of 148.
+The next stage stopped before an optimizer update when weights-only loading
+encountered the NumPy `float64` xyz learning rate and spatial scale.
+
+The static continuation reader scopes the two NumPy constructors and the
+float64 dtype to its weights-only load. A CPU test checks that the two
+scalars retain their values and type, the schedule must advance, and the
+allowlist applies only to the static reader. The existing SDS checkpoint
+test covers the shared state module. The actual launch arguments and saved
+checkpoint passed `W2_PREFLIGHT=1` on CPU for the 5,000-to-10,000 continuation
+of the original 30,000-iteration schedule. The completed checkpoint has
+SHA-256 `57bc3750a0465ca90e8dc029552bd89016021dbc512836996817086a40d6bbc0`.
+The first GPU continuation with the repaired reader is pending.
+[Actual checkpoint preflight and terminal job evidence](cost-evidence.json)
 
 The host reports A100 80 GB PCIe (81,920 MiB), driver 570.195.03. The isolated
 SDS runtime verified Python 3.11.15, torch 2.9.1+cu130, torchvision

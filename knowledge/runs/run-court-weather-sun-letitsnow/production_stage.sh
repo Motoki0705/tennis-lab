@@ -27,10 +27,14 @@ case "$stage" in
              --data_device cpu --resolution 1 --distill_feature_dim 0 --iterations 30000
              --test_iterations 0 --save_iterations 30000 --weather-segment-end "$end")
     if (( begin > 0 )); then
-      if [[ ${W2_PREFLIGHT:-0} != 1 ]]; then
+      if [[ ${W2_PREFLIGHT:-0} != 1 || -f "$fit/step-$begin.sha256" ]]; then
         (cd "$fit" && sha256sum --check --status "step-$begin.sha256")
       fi
       command+=(--start_checkpoint "$model")
+      if [[ ${W2_PREFLIGHT:-0} == 1 && -f "$fit/step-$begin.sha256" ]]; then
+        exec env CUDA_VISIBLE_DEVICES='' "${command[0]}" -B "${command[@]:2}" \
+          --validate-weather-resume
+      fi
     else
       [[ ! -e "$model" ]]
     fi

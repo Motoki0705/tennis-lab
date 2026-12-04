@@ -2,6 +2,7 @@
 
 import importlib
 import os
+import pickle
 import random
 from pathlib import Path
 
@@ -116,6 +117,43 @@ def test_vae_conv_layout_reorders_frozen_weights_and_restores_the_output_layout(
     wrapped.set_channels_last(False)
     assert layer.weight.is_contiguous()
     assert torch.equal(wrapped(inputs), expected)
+
+
+def test_static_resume_loads_numpy_scalars_with_a_scoped_allowlist(
+    vendor: Path, tmp_path: Path
+) -> None:
+    state = importlib.import_module("weather_state")
+    path = tmp_path / "static.pth"
+    plan = {
+        "schema": "fixed_weather_static_fit_v1",
+        "optimization": {"iterations": 30_000},
+    }
+    radius = np.float64(1.687435579299927)
+    rate = np.float64(0.00012531811427711148)
+    checkpoint = {
+        "plan": plan,
+        "iteration": 5000,
+        "model": (
+            torch.tensor([[1.0, 2.0, 3.0]]),
+            {"param_groups": [{"lr": rate}]},
+            radius,
+        ),
+    }
+    torch.save(checkpoint, path)
+
+    restored = state.read_static_checkpoint(path, plan, 10_000, map_location="cpu")
+    torch.testing.assert_close(restored["model"][0], checkpoint["model"][0])
+    assert type(restored["model"][1]["param_groups"][0]["lr"]) is np.float64
+    assert restored["model"][1]["param_groups"][0]["lr"] == rate
+    assert type(restored["model"][2]) is np.float64
+    assert restored["model"][2] == radius
+    with pytest.raises(ValueError, match="towards the original schedule"):
+        state.read_static_checkpoint(path, plan, 5000, map_location="cpu")
+    with pytest.raises(pickle.UnpicklingError):
+        torch.load(path, map_location="cpu", weights_only=True)
+    torch.save({**checkpoint, "unsupported": random.Random(1)}, path)
+    with pytest.raises(pickle.UnpicklingError):
+        state.read_static_checkpoint(path, plan, 10_000, map_location="cpu")
 
 
 def test_sds_checkpoint_restores_next_update_at_fixed_schedule(
