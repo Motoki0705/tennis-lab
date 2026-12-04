@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 import torch
 from analyze_first_hits import first_hit_geometry, inverse_axes
+from compare_sun_receivers import classify_pixels, offsets_allowed
 from prepare_run import b00_request, shadow_comparison_ids
 from production_jobs import command, plan
 from qualify_direct_sun import caster_groups, light_result
@@ -220,3 +221,20 @@ def test_first_hit_opacity_uses_rotated_anisotropic_axes() -> None:
     )
     np.testing.assert_allclose(distance, [2.0, 2.0])
     np.testing.assert_allclose(opacity, 0.8 * np.exp([-0.125, -3.125]), rtol=1e-6)
+
+
+def test_alpha_compositing_classifies_fake_loss_and_keeps_missing_floor() -> None:
+    samples = torch.tensor([
+        [0.10, 0.80, 0.22, 0.18, 0.29, 0.01],
+        [0.02, 0.07, 0.01, 0.00, 0.00, 0.04],
+        [0.30, 0.50, 0.00, 0.00, 0.20, 0.00],
+        [0.00, 0.00, 0.00, 0.00, 0.00, 0.00],
+    ])
+    stats, visibility, labels = classify_pixels(samples, torch.ones(4, dtype=torch.bool))
+    torch.testing.assert_close(visibility, torch.tensor([0.125, 2 / 7, 0.6, torch.nan]), equal_nan=True)
+    assert labels.tolist() == [2, 4, 0, -1]
+    assert stats["near_floor_false_points"] == 1 and stats["fake_blocked_fraction_of_roi"] == 0.25
+    assert stats["measured_points"] == 3 and not stats["floor_passed"]
+    assert offsets_allowed({"lights": [{"top_down_floor": stats}]})
+    stats["elevated_false_points"] = 2
+    assert not offsets_allowed({"lights": [{"top_down_floor": stats}]})

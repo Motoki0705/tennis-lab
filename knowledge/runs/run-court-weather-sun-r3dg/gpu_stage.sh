@@ -13,7 +13,7 @@ test -x "$python"
 pin_key=fork
 native=''
 wheel_dir=''
-if [[ "$1" == direct-sun-v2 ]]; then
+if [[ "$1" == direct-sun-v2 || "$1" == receiver-sun ]]; then
     diagnostic="$vendor/direct-sun-v2"
     source_dir="$diagnostic/source"
     pin_key=direct_sun_v2
@@ -62,7 +62,12 @@ cleanup() {
 }
 trap cleanup EXIT
 cd "$source_dir"
-if [[ "$1" == b00-smoke ]]; then
+if [[ "$1" == receiver-sun ]]; then
+    shift
+    export PYTHONPATH="$source_dir:$PYTHONPATH"
+    /usr/bin/timeout --foreground --signal=TERM --kill-after=5s 14m \
+        "$python" -B "$run_dir/compare_sun_receivers.py" "$@"
+elif [[ "$1" == b00-smoke ]]; then
     shift
     timeout --foreground --signal=TERM --kill-after=5s 14m bash "$run_dir/b00_smoke.sh" "$python" "$stage" "$@"
 elif [[ "$1" == production || "$1" == direct-sun-v2 ]]; then
