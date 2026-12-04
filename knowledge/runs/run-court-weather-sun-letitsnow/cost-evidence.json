@@ -261,9 +261,14 @@
       "job": "0-8203608286682468672_2026-12-04T13-41-53-317531327Z_3011721_i2710-w2-b00-mpm-500-fog-resume.job",
       "state": "done",
       "queue_ns": 267991279799
+    },
+    {
+      "job": "0-8203594787253670046_2026-12-04T17-26-52-746329953Z_2940850_i2710-w2-calibration-rain-weak-mpm.job",
+      "state": "done",
+      "queue_ns": 101459394790
     }
   ],
-  "queue_occupancy_seconds": 4049.833630949,
+  "queue_occupancy_seconds": 4151.293025739,
   "static": {
     "3dgs": {
       "job_name": "i2710-w2-b00-3dgs-100-v1",
@@ -2659,5 +2664,527 @@
         ]
       }
     }
+  },
+  "turn12_a100_pilot_and_production": {
+    "recorded_at_utc": "2026-12-04T17:31:56+00:00",
+    "pilot_runs": [
+      {
+        "run_id": "20261204T145217Z-5f35",
+        "lsf_job_id": "3552",
+        "state": "completed",
+        "reason": null,
+        "exit_code": 0,
+        "history": [
+          {
+            "state": "submitted",
+            "at": "2026-12-04T14:52:17Z"
+          },
+          {
+            "state": "preflight",
+            "at": "2026-12-04T17:13:29Z"
+          },
+          {
+            "state": "running",
+            "at": "2026-12-04T17:13:58Z"
+          },
+          {
+            "state": "finalizing",
+            "at": "2026-12-04T17:16:52Z"
+          },
+          {
+            "state": "completed",
+            "at": "2026-12-04T17:16:52Z"
+          }
+        ],
+        "ended_at": "2026-12-04T17:16:52Z",
+        "gpu": {
+          "preflight": {
+            "samples": [
+              {
+                "name": "NVIDIA A100 80GB PCIe",
+                "memory_mib": 10,
+                "utilization_pct": 0,
+                "power_w": 48.12,
+                "compute_pids": [],
+                "foreign_pids": []
+              },
+              {
+                "name": "NVIDIA A100 80GB PCIe",
+                "memory_mib": 10,
+                "utilization_pct": 0,
+                "power_w": 48.02,
+                "compute_pids": [],
+                "foreign_pids": []
+              },
+              {
+                "name": "NVIDIA A100 80GB PCIe",
+                "memory_mib": 10,
+                "utilization_pct": 0,
+                "power_w": 48.02,
+                "compute_pids": [],
+                "foreign_pids": []
+              }
+            ],
+            "blocked_by": []
+          },
+          "device": "NVIDIA A100 80GB PCIe",
+          "foreign_process_detections": 0,
+          "peak_memory_mib": 511
+        },
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261204T145217Z-5f35",
+        "record_synced_at": "2026-12-04T17:16:52Z",
+        "outputs": {
+          "drive_path": "outputs/court_detection/weather-sun-ablation-v1/w2-a100-production-pilot-rain/20261204T145217Z-5f35",
+          "last_saved_at": "2026-12-04T17:16:56Z"
+        },
+        "effect": "rain",
+        "sha256s": {
+          "rain.pth": "877e4e6994c84e6089de0ace4b9c151eb2f4695e42a2456db3c79c5bb4d7a3a6",
+          "sds-updates.jsonl": "d6cc20cd71368ddfb4267f4b6b56c855179f1a48c2088c88e2dff29f212bc9d3"
+        },
+        "disk_bytes": {
+          "rain.pth": 2338792,
+          "sds-updates.jsonl": 1845
+        },
+        "events": [
+          {
+            "event": "sds_load",
+            "seconds": 41.179771371069364,
+            "torch_allocated_bytes": 446486528,
+            "torch_reserved_bytes": 473956352,
+            "rss_peak_kib": 8115676
+          },
+          {
+            "event": "sds_update",
+            "step": 1,
+            "clip_start": 491,
+            "view": "frame_000374",
+            "effect": "rain",
+            "loss_sds": 2598.861083984375,
+            "weighted_physics_and_appearance": 9.166383814962863e-18,
+            "timestep_max": 980,
+            "lr": 0.0001,
+            "app_grad_norm": 838.318115234375,
+            "motion_grad_norm": 11095.2626953125,
+            "rgb_grad_norm": 1656.56201171875,
+            "scaler_before": 128.0,
+            "scaler_after": 128.0,
+            "optimizer_step": true,
+            "appearance_weights_changed": true,
+            "torch_allocated_bytes": 55180271104,
+            "torch_reserved_bytes": 73631006720,
+            "rss_peak_kib": 8115676,
+            "seconds": 9.786194044048898
+          },
+          {
+            "event": "sds_update",
+            "step": 2,
+            "clip_start": 491,
+            "view": "frame_000066",
+            "effect": "rain",
+            "loss_sds": 84118.046875,
+            "weighted_physics_and_appearance": 0.00013989809121994767,
+            "timestep_max": 980,
+            "lr": 9.999976559708828e-05,
+            "app_grad_norm": 17312.15625,
+            "motion_grad_norm": 58927.40234375,
+            "rgb_grad_norm": 10061.5439453125,
+            "scaler_before": 128.0,
+            "scaler_after": 128.0,
+            "optimizer_step": true,
+            "appearance_weights_changed": true,
+            "torch_allocated_bytes": 55217186304,
+            "torch_reserved_bytes": 73631006720,
+            "rss_peak_kib": 8115676,
+            "seconds": 4.771274444996379
+          },
+          {
+            "event": "sds_update",
+            "step": 3,
+            "clip_start": 491,
+            "view": "frame_000014",
+            "effect": "rain",
+            "loss_sds": 96004.953125,
+            "weighted_physics_and_appearance": 3.585189415389323e-05,
+            "timestep_max": 980,
+            "lr": 9.999906239066652e-05,
+            "app_grad_norm": 9348.5859375,
+            "motion_grad_norm": 17358.0390625,
+            "rgb_grad_norm": 14471.1875,
+            "scaler_before": 128.0,
+            "scaler_after": 128.0,
+            "optimizer_step": true,
+            "appearance_weights_changed": true,
+            "torch_allocated_bytes": 55218626048,
+            "torch_reserved_bytes": 73631006720,
+            "rss_peak_kib": 8115676,
+            "seconds": 4.719036252005026
+          }
+        ],
+        "gpu_csv_count": 6,
+        "gpu_csv_header": [
+          "at",
+          "name",
+          "memory_mib",
+          "utilization_pct",
+          "power_w",
+          "compute_pids",
+          "foreign_pids"
+        ],
+        "drive_result_manifest": {
+          "effect": "rain",
+          "step": 3,
+          "verified_drive_hash_manifest": true,
+          "result_sha256": "175a3af76b32b5aefaa935c9049504fef8843581d5d03fee05b41ff72f48627d"
+        },
+        "device_samples": {
+          "effect": "rain",
+          "samples": 6,
+          "peak_sampled_total_mib": 511
+        },
+        "lsf_occupancy_seconds": 225,
+        "warm_seconds_per_update": [
+          4.771274444996379,
+          4.719036252005026
+        ],
+        "torch_allocated_peak_bytes": 55218626048,
+        "torch_reserved_peak_bytes": 73631006720,
+        "observed_process_rss_peak_kib": 8115676,
+        "all_progress_seconds": 19.276504741050303
+      },
+      {
+        "run_id": "20261204T145446Z-551e",
+        "lsf_job_id": "3553",
+        "state": "completed",
+        "reason": null,
+        "exit_code": 0,
+        "history": [
+          {
+            "state": "submitted",
+            "at": "2026-12-04T14:54:46Z"
+          },
+          {
+            "state": "preflight",
+            "at": "2026-12-04T17:17:03Z"
+          },
+          {
+            "state": "running",
+            "at": "2026-12-04T17:17:28Z"
+          },
+          {
+            "state": "finalizing",
+            "at": "2026-12-04T17:19:55Z"
+          },
+          {
+            "state": "completed",
+            "at": "2026-12-04T17:19:55Z"
+          }
+        ],
+        "ended_at": "2026-12-04T17:19:55Z",
+        "gpu": {
+          "preflight": {
+            "samples": [
+              {
+                "name": "NVIDIA A100 80GB PCIe",
+                "memory_mib": 10,
+                "utilization_pct": 0,
+                "power_w": 48.5,
+                "compute_pids": [],
+                "foreign_pids": []
+              },
+              {
+                "name": "NVIDIA A100 80GB PCIe",
+                "memory_mib": 10,
+                "utilization_pct": 0,
+                "power_w": 48.41,
+                "compute_pids": [],
+                "foreign_pids": []
+              },
+              {
+                "name": "NVIDIA A100 80GB PCIe",
+                "memory_mib": 10,
+                "utilization_pct": 0,
+                "power_w": 48.41,
+                "compute_pids": [],
+                "foreign_pids": []
+              }
+            ],
+            "blocked_by": []
+          },
+          "device": "NVIDIA A100 80GB PCIe",
+          "foreign_process_detections": 0,
+          "peak_memory_mib": 76301
+        },
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261204T145446Z-551e",
+        "record_synced_at": "2026-12-04T17:19:55Z",
+        "outputs": {
+          "drive_path": "outputs/court_detection/weather-sun-ablation-v1/w2-a100-production-pilot-fog/20261204T145446Z-551e",
+          "last_saved_at": "2026-12-04T17:19:59Z"
+        },
+        "effect": "fog",
+        "sha256s": {
+          "fog.pth": "b73d1870a7c621cbaf40cc781b6067f2112bf3dca776826f32085a1a2b9d019c",
+          "sds-updates.jsonl": "9261ba6993fa5e50aefc6a91f30faf9c79e999852083d7c240e9f9508886ae3b"
+        },
+        "disk_bytes": {
+          "fog.pth": 51467816,
+          "sds-updates.jsonl": 1869
+        },
+        "events": [
+          {
+            "event": "sds_load",
+            "seconds": 30.28743048699107,
+            "torch_allocated_bytes": 498533376,
+            "torch_reserved_bytes": 513802240,
+            "rss_peak_kib": 8528712
+          },
+          {
+            "event": "sds_update",
+            "step": 1,
+            "clip_start": 491,
+            "view": "frame_000374",
+            "effect": "fog",
+            "loss_sds": 147.14479064941406,
+            "weighted_physics_and_appearance": 9.41380992469336e-18,
+            "timestep_max": 980,
+            "lr": 0.0001,
+            "app_grad_norm": 834.5757446289062,
+            "motion_grad_norm": 5.093199253082275,
+            "rgb_grad_norm": 457.1453552246094,
+            "scaler_before": 128.0,
+            "scaler_after": 128.0,
+            "optimizer_step": true,
+            "appearance_weights_changed": true,
+            "torch_allocated_bytes": 55231754752,
+            "torch_reserved_bytes": 79440117760,
+            "rss_peak_kib": 8528712,
+            "seconds": 9.527830410050228
+          },
+          {
+            "event": "sds_update",
+            "step": 2,
+            "clip_start": 491,
+            "view": "frame_000066",
+            "effect": "fog",
+            "loss_sds": 3555.129638671875,
+            "weighted_physics_and_appearance": 2.7692112780641764e-05,
+            "timestep_max": 980,
+            "lr": 9.999976559708828e-05,
+            "app_grad_norm": 4361.38134765625,
+            "motion_grad_norm": 28.82405662536621,
+            "rgb_grad_norm": 2319.384033203125,
+            "scaler_before": 128.0,
+            "scaler_after": 128.0,
+            "optimizer_step": true,
+            "appearance_weights_changed": true,
+            "torch_allocated_bytes": 55270830592,
+            "torch_reserved_bytes": 79442214912,
+            "rss_peak_kib": 8528712,
+            "seconds": 7.328916452010162
+          },
+          {
+            "event": "sds_update",
+            "step": 3,
+            "clip_start": 491,
+            "view": "frame_000014",
+            "effect": "fog",
+            "loss_sds": 1541.0751953125,
+            "weighted_physics_and_appearance": 2.3192288153950358e-05,
+            "timestep_max": 980,
+            "lr": 9.999906239066652e-05,
+            "app_grad_norm": 8273.0625,
+            "motion_grad_norm": 79.38323974609375,
+            "rgb_grad_norm": 1214.69580078125,
+            "scaler_before": 128.0,
+            "scaler_after": 128.0,
+            "optimizer_step": true,
+            "appearance_weights_changed": true,
+            "torch_allocated_bytes": 55270328832,
+            "torch_reserved_bytes": 79442214912,
+            "rss_peak_kib": 8528712,
+            "seconds": 7.269877434941009
+          }
+        ],
+        "gpu_csv_count": 6,
+        "gpu_csv_header": [
+          "at",
+          "name",
+          "memory_mib",
+          "utilization_pct",
+          "power_w",
+          "compute_pids",
+          "foreign_pids"
+        ],
+        "drive_result_manifest": {
+          "effect": "fog",
+          "step": 3,
+          "verified_drive_hash_manifest": true,
+          "result_sha256": "aeb3e3bba85b641c6d72bf406e6b6f0ed503b76c21942adfb3eeb5d8a707bf32"
+        },
+        "device_samples": {
+          "effect": "fog",
+          "samples": 6,
+          "peak_sampled_total_mib": 76301
+        },
+        "lsf_occupancy_seconds": 182,
+        "warm_seconds_per_update": [
+          7.328916452010162,
+          7.269877434941009
+        ],
+        "torch_allocated_peak_bytes": 55270830592,
+        "torch_reserved_peak_bytes": 79442214912,
+        "observed_process_rss_peak_kib": 8528712,
+        "all_progress_seconds": 24.1266242970014
+      }
+    ],
+    "pilot_gpu_peak_limit": "The 60-second device sampler missed rain denoising. The torch peak is valid. Production uses an additional 500 ms total-memory sampler.",
+    "production_launcher_inventory_sha256": "74ea5df4118dc7d3e8b8576514525ec9e6d45c377d2625e6f943741d74ecd11a",
+    "production_launcher_sha256": {
+      "meiji_sds_segment.sh": "9162950c8d7fdb1a9b445550691ca5ed42ab8d60e595f0eaa22e9e67485b3a52",
+      "meiji_sds_progress.py": "359d5f29195fa1ef2afbc8b76e71e57356f26c65cead504bc6533d8faf16261b"
+    },
+    "production_jobs": [
+      {
+        "run_id": "20261204T172433Z-f88d",
+        "lsf_job_id": "3556",
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261204T172433Z-f88d",
+        "record_synced_at": "2026-12-04T17:26:08Z",
+        "effect": "rain",
+        "begin": 0,
+        "end": 500,
+        "after_lsf_job_id": "3553"
+      },
+      {
+        "run_id": "20261204T172433Z-6814",
+        "lsf_job_id": "3557",
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261204T172433Z-6814",
+        "record_synced_at": "2026-12-04T17:26:10Z",
+        "effect": "fog",
+        "begin": 0,
+        "end": 333,
+        "after_lsf_job_id": "3553"
+      },
+      {
+        "run_id": "20261204T172617Z-98c9",
+        "lsf_job_id": "3559",
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261204T172617Z-98c9",
+        "record_synced_at": "2026-12-04T17:27:44Z",
+        "effect": "rain",
+        "begin": 500,
+        "end": 1000,
+        "after_lsf_job_id": "3556"
+      },
+      {
+        "run_id": "20261204T172618Z-0845",
+        "lsf_job_id": "3560",
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261204T172618Z-0845",
+        "record_synced_at": "2026-12-04T17:27:45Z",
+        "effect": "fog",
+        "begin": 333,
+        "end": 666,
+        "after_lsf_job_id": "3557"
+      },
+      {
+        "run_id": "20261204T172753Z-bc5f",
+        "lsf_job_id": "3561",
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261204T172753Z-bc5f",
+        "record_synced_at": "2026-12-04T17:29:12Z",
+        "effect": "fog",
+        "begin": 666,
+        "end": 1000,
+        "after_lsf_job_id": "3560"
+      }
+    ],
+    "production_plan": {
+      "updates_each": 1000,
+      "frames": 9,
+      "width": 720,
+      "height": 480,
+      "torch_allocator_cap_gib": null,
+      "cfg_execution": "batch",
+      "seed": 42,
+      "clip_start": null,
+      "checkpoint_interval": 25,
+      "wall_limit_seconds": 3600,
+      "gpu_memory_sample_interval_ms": 500,
+      "verify_predecessor_result_sha256_on_resume": true
+    },
+    "production_registrar_local_job_id": "20261204T172432Z_1d98fa0c5515_i2710-w2-register-production-sds",
+    "production_wait_local_job_id": "20261204T172955Z_985423261292_i2710-w2-lsf-production-sds",
+    "calibration_mpm_jobs": [
+      {
+        "clip_id": "calibration-rain-weak",
+        "seed": 3323919039,
+        "job": "0-8203594787253670046_2026-12-04T17-26-52-746329953Z_2940850_i2710-w2-calibration-rain-weak-mpm.job",
+        "scheduled_ticks": 500,
+        "observed_state": "done",
+        "queue_ns": 101459394790,
+        "track_manifest_sha256": "9d78de13ffa6082d4be8b1cfc64cffa82eb190ac18b868f7309b7bfd0e2cfedd",
+        "track_bytes": 406076862,
+        "peak_active": 45512,
+        "guard": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 100.15588368696626,
+          "peak_gpu_used_bytes": 4804677632,
+          "peak_rss_bytes": 450437120,
+          "peak_system_swap_bytes": 3979481088,
+          "min_host_available_bytes": 32722624512,
+          "cgroup_memory_peak_bytes": 1087135744,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 0
+        }
+      },
+      {
+        "clip_id": "calibration-rain-medium",
+        "seed": 3431513471,
+        "job": "0-8203594786923781821_2026-12-04T17-26-53-076218178Z_2940988_i2710-w2-calibration-rain-medium-mpm.job",
+        "scheduled_ticks": 500,
+        "observed_state": "nonterminal"
+      },
+      {
+        "clip_id": "calibration-fog-weak",
+        "seed": 3933532923,
+        "job": "0-8203594786620999371_2026-12-04T17-26-53-379000628Z_2941224_i2710-w2-calibration-fog-weak-mpm.job",
+        "scheduled_ticks": 500,
+        "observed_state": "nonterminal"
+      },
+      {
+        "clip_id": "calibration-fog-medium",
+        "seed": 3414266712,
+        "job": "0-8203594786311995754_2026-12-04T17-26-53-688004245Z_2941296_i2710-w2-calibration-fog-medium-mpm.job",
+        "scheduled_ticks": 500,
+        "observed_state": "nonterminal"
+      }
+    ],
+    "local_gpu_hours_completed_before_calibration": 1.1249537863747223,
+    "a100_gpu_occupancy_seconds_completed_before_production": 407,
+    "remaining_cost": {
+      "sds_warm_only_lower_upper_gpu_hours": [
+        3.330253801929454,
+        3.3611641380573727
+      ],
+      "sds_reference_with_pilot_overhead_lower_upper_gpu_hours": [
+        3.576105779048036,
+        3.6070161151759548
+      ],
+      "pilot_non_update_seconds_projected_to_five_segments": 885.0671176268952,
+      "calibration_mpm_reference_gpu_hours": 0.2584011111111111,
+      "unknown": [
+        "production checkpoint upload overhead",
+        "QA",
+        "remaining rollout",
+        "1,024-view render"
+      ]
+    },
+    "local_gpu_hours_completed_at_snapshot": 1.1531369515941667
   }
 }

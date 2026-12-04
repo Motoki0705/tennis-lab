@@ -645,14 +645,42 @@ reaches near the peak particle count.
 [Transfer job and Drive receipts](cost-evidence.json)
 [Package inputs](package_sds_production.py) · [Stage and verify on meiji-ia](stage_meiji_sds_production.sh)
 
-Exclusive LSF jobs `3552` (rain) and `3553` (fog) each run three updates.
+Exclusive LSF jobs `3552` (rain) and `3553` (fog) completed three updates each.
 Both have an LSF dependency on `3551` and check the matching CPU receipts
-before launching the unchanged encoder. Their warm update time and peak
-memory determine the segment length for the 1,000-update SDS runs.
-The completed motion checkpoints feed the 32-view QA before production
-rendering.
+before launching the unchanged encoder. The three-step checkpoints and
+Drive hash receipts matched.
 [A100 pilot entry point](meiji_sds_smoke.sh) ·
 [Check the LSF dependency outputs](meiji_sds_after_stage.sh) · [Input pins and run status](cost-evidence.json)
+
+| Effect | Warm seconds per update | Torch allocated / reserved peak | Device memory sampled peak | Process RSS peak | Pilot checkpoint |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Rain | 4.719–4.771 | 51.426 / 68.574 GiB | Sample missed update peak | 7.740 GiB | 2,338,792 B |
+| Fog | 7.270–7.329 | 51.475 / 73.986 GiB | 76,301 MiB | 8.134 GiB | 51,467,816 B |
+
+The two measured jobs used 407 s of exclusive LSF wall time, or
+0.11306 GPU hours. The minute-resolution sampler missed the rain peak.
+Production records device memory at 500 ms intervals.
+
+The production chain uses a fresh seed-42 run for each effect and samples
+9-frame clips at the native 720×480 SDS size. Rain has two 500-update
+intervals (LSF `3556 → 3559`). Fog has intervals of 333, 333 and 334 updates
+(LSF `3557 → 3560 → 3561`). Continuations verify the preceding stage's
+checkpoint SHA and restore its optimizer,
+scheduler, scaler and RNG. The runner transfers continuation checkpoints
+every 25 updates and at the end of each interval. Every allocation has a
+60-minute wall limit.
+[A100 continuation script](meiji_sds_segment.sh) · [Checkpoint publication](meiji_sds_progress.py)
+
+The measured warm update rates project 3.330–3.361 A100 GPU hours for
+2,000 updates. Repeating the pilot setup and finalization time per
+production allocation gives 3.576–3.607 A100 GPU hours before additional
+checkpoint upload time. Four local MPM episodes using the frozen
+calibration seeds are queued for the 32-view QA. The pinned renderer
+checks for complete trajectories with the same simulation config, so
+these jobs produce the full 500 ticks while the QA renders only its
+assigned ticks. The completed motion checkpoints feed the geometry and
+memory QA that gates training-edit rendering.
+[Pilot metrics, production job IDs, and cost formula](cost-evidence.json)
 
 ### Render placement and weather strength
 

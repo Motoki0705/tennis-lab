@@ -43,6 +43,7 @@ case "$stage" in
   rain|fog)
     mesh=${W2_B00_SHARED_PROXY:?Set the pinned shared PLY}
     effect=$stage
+    episode=${1:-}
     if [[ ${W2_PREFLIGHT:-0} != 1 ]]; then
       (cd "$fit" && sha256sum --check --status points.sha256)
     fi
@@ -67,10 +68,29 @@ if [digest(domain), digest(config), digest(mesh)] != [
 PY
     export LD_LIBRARY_PATH="/usr/lib/wsl/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     tracks="$prod/mpm-$effect"
+    seed=42
+    label="mpm-$effect"
+    if [[ -n "$episode" ]]; then
+      [[ "$episode" =~ ^(calibration|train|stress)-${effect}-(weak|medium)$ ]]
+      role=${episode%%-*}
+      views=${W2_B00_VIEW_MANIFEST:?Set the frozen view manifest}
+      views_sha=$(jq -er '.view_manifest_sha256' "$prod/plan.json")
+      printf '%s  %s\n' "$views_sha" "$views" | sha256sum --check --status
+      seed=$(jq -er --arg role "$role" --arg clip "$episode" --arg effect "$effect" '
+        [.samples[$role][] | .edit.weather? | select(.clip_id == $clip)] as $rows
+        | if any($rows[]; .kind != $effect) then error("W2 effect changed") else
+            ($rows | map(.particle_seed) | unique
+             | if length == 1 then .[0] else error("Expected a single frozen seed") end)
+          end
+      ' "$views")
+      [[ "$seed" =~ ^[0-9]{1,10}$ ]]
+      (( seed < 4294967296 ))
+      tracks="$prod/episodes/$episode"
+      label="mpm-$episode"
+    fi
     command=("$python" -u "$source_dir/simulate.py" --fixed-weather
              --config "$config" --domain "$prod/domain.json" --mesh-path "$mesh"
-             --points "$points" --output-dir "$tracks" --seed 42 --device-memory-GB 4.0)
-    label="mpm-$effect"
+             --points "$points" --output-dir "$tracks" --seed "$seed" --device-memory-GB 4.0)
     ;;
   *) printf 'Unknown production stage %s\n' "$stage" >&2; exit 2 ;;
 esac
