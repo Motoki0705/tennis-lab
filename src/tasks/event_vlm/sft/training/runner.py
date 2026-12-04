@@ -134,6 +134,9 @@ def train_m4(
         )
     if attention == "flash_attention_2":
         versions["flash-attn"] = version("flash-attn")
+        # Transformers controls the FlashAttention backward kernel separately
+        # from PyTorch's deterministic-algorithm setting.
+        os.environ["FLASH_ATTENTION_DETERMINISTIC"] = "1"
     kernels = linear_kernel_bindings(reference=reference_kernels)
     identity = {
         "git_commit": commit,
@@ -154,6 +157,8 @@ def train_m4(
         "linear_kernels": kernels,
         "versions": versions,
     }
+    if attention == "flash_attention_2":
+        identity["flash_attention_deterministic"] = True
     progress = Progress(**read_checkpoint(resume, identity)) if resume else Progress()
     if progress.step >= end_step:
         raise ValueError("No optimizer update remains in this segment")

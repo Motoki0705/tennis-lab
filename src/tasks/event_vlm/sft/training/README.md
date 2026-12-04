@@ -115,8 +115,10 @@ epoch end and at the end of each segment.
 
 ## Throughput and resume smoke tests
 
-The measured configuration uses BF16, micro-batch 1, FlashAttention 2 and full
-activation checkpointing with 16-example optimizer groups. The comparison
+The selected configuration uses BF16, micro-batch 1, FlashAttention 2 and full
+activation checkpointing with 16-example optimizer groups. The trainer enables
+the deterministic FlashAttention backward kernel and records it in the
+checkpoint identity. The throughput comparison
 uses JSON inputs and fixed sample order. The production smoke test uses the
 tool-call cache and saves a checkpoint before its final update.
 [A100 measurements](https://github.com/Motoki0705/tennis-lab/issues/3445#issuecomment-7409221512)
