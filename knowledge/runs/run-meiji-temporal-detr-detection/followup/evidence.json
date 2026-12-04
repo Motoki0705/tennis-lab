@@ -1,0 +1,772 @@
+{
+  "analysis": {
+    "execution_head": "086d35c62ae5e09fcd4a0bfdd0b758fb8c1e9ca6",
+    "execution_tracked_changes": false,
+    "fp32_precision": {
+      "cudnn": "none",
+      "cudnn_conv": "tf32",
+      "matmul": "none"
+    },
+    "opencv": "5.0.0",
+    "opencv_threads": 12,
+    "torch": "2.13.0+cu130",
+    "torch_threads": 1
+  },
+  "cases": {
+    "memotr-pt16-stride1": {
+      "artifacts": {
+        "host_usage": {
+          "bytes": 54,
+          "path": "host-usage.txt",
+          "sha256": "2e3936979970b549294857e09fd4d32f328cae837732ccaf3dd5ddda82aeb56d"
+        },
+        "raw": {
+          "bytes": 170589824,
+          "path": "sequence/raw-predictions.jsonl",
+          "sha256": "c4cb84833d5d359fd3a40470885473b5db2a590521db40071cb5c73363332da5"
+        },
+        "scores": {
+          "bytes": 1591866,
+          "path": "accuracy.json",
+          "sha256": "0ce1bdc7bc427a248de0a4a115d410ec74b46a4c86e79d1dae51c2fbb52b2c90"
+        },
+        "sequence": {
+          "bytes": 117273,
+          "path": "sequence/receipt.json",
+          "sha256": "a4d4e0c5316d96006ed6d75e728ee2e002b9547c8c306f1d9534c2b04c5a9db8"
+        },
+        "sidecar": {
+          "bytes": 352050353,
+          "path": "sequence/sequence-rows.jsonl",
+          "sha256": "9def331a0e4584e6c1b811b231a99dc1adaa2668cd3c3c0fac3e22edf117060b"
+        },
+        "tracks": {
+          "bytes": 1427625,
+          "path": "sequence/tracks-predictions.jsonl",
+          "sha256": "9b4bdbe5dd76be6ba4c140fd494a8be676e5b61b9806f827836bb8fb80b80f2a"
+        }
+      },
+      "detector": {
+        "backend": "pt16",
+        "boundary_padding_frames": 0,
+        "config_path": "outputs/memotr_sportsmot/train/config.yaml",
+        "config_sha256": "2fa6e21b40b4f96867d10f07a624a94af08ecc4ef0f72a676d5f9b885b8f347d",
+        "history": {
+          "long_memory_lambda": 0.01,
+          "use_motion": false
+        },
+        "input_fps": 59.94005994005994,
+        "input_resolution": {
+          "last_model_hw": [
+            800,
+            1422
+          ],
+          "max_long_side": 1536,
+          "short_side": 800
+        },
+        "lookahead_frames": 0,
+        "model_id": "memotr",
+        "precision": {
+          "amp": "float16",
+          "device": "cuda",
+          "extension_sha256": "e4effe790b4cd9b47d45cf68bbc26958d1be658574fc7a1dd84089b4dc647f3f",
+          "msda_sampling": "cuda_float32",
+          "query_update_and_lifecycle": "float32",
+          "torch_cuda_version": "13.0",
+          "torch_version": "2.13.0+cu130"
+        },
+        "preprocessing": "RGB OpenCV bilinear resize, float32 ImageNet mean and std",
+        "randomness": {
+          "cudnn_benchmark": false,
+          "cudnn_deterministic": false,
+          "deterministic_algorithms": false,
+          "eval_mode": true,
+          "float32_matmul_precision": "highest",
+          "model_construction_seed": 42
+        },
+        "source_commit": "eb7a177b9cbcb89742ec69b2545ab3af2ea31a80",
+        "state_scope": "clip_camera",
+        "thresholds": {
+          "birth": 0.5,
+          "memory_update": 0.5,
+          "result_area_strict_gt_px2": 100,
+          "result_score_strict_gt": 0.5,
+          "tracking": 0.5
+        },
+        "track_lifetime": {
+          "miss_tolerance_frames": 30,
+          "miss_tolerance_seconds": 0.5005000000000001
+        },
+        "warmup_frames": 0,
+        "weight_sha256": "d99e8ee56d8b34401eda7187a2abb5e54122a1d73136d7efa2a6d57d22f49df8"
+      },
+      "host_usage": {
+        "exit_code": 0,
+        "peak_rss_kib": 2347972,
+        "wall_seconds": 4066.5
+      },
+      "input_frames": 13656,
+      "input_stride": 1,
+      "job_id": "0-8203805331730106431_2026-12-02T06-57-48-269893568Z_85030_i2707-memotr-pt16-stride1-accuracy.job",
+      "log": {
+        "bytes": 1703,
+        "path": "logs/0-8203805331730106431_2026-12-02T06-57-48-269893568Z_85030_i2707-memotr-pt16-stride1-accuracy.log",
+        "sha256": "cc9a62e49a547063a79087ba6ec830f6edc1c91462bc169afdd9c29db5f7e68a"
+      },
+      "native_track_rows_by_origin": {
+        "current_decoder": 7538,
+        "held_or_predicted": 0,
+        "unknown": 0
+      },
+      "repro": {
+        "bytes": 1633,
+        "path": "repro/0-8203805331730106431_2026-12-02T06-57-48-269893568Z_85030_i2707-memotr-pt16-stride1-accuracy/run.json",
+        "sha256": "08f75fe95a94a63b70a4bd72a9cd0374e4e6312352115b86dce6a8a206db61e5"
+      },
+      "resource": "half",
+      "series": 24,
+      "started_at": "2026-12-02T16:12:04+09:00",
+      "state": "done"
+    },
+    "memotr-trt16-stride1": {
+      "artifacts": {
+        "host_usage": {
+          "bytes": 54,
+          "path": "host-usage.txt",
+          "sha256": "4ae6d009154089ee81f78122b04d6a192a1a59654dd6b49b8bafd4a8208013f8"
+        },
+        "raw": {
+          "bytes": 170251664,
+          "path": "sequence/raw-predictions.jsonl",
+          "sha256": "5801db556b5795778546db508e88311a1f4e3654a4d085e4fc366e5612da1419"
+        },
+        "scores": {
+          "bytes": 1591135,
+          "path": "accuracy.json",
+          "sha256": "2e24986a30ef244702b4eed47adb9029ebe1321146eb37cc98d85baf55ed67b2"
+        },
+        "sequence": {
+          "bytes": 128003,
+          "path": "sequence/receipt.json",
+          "sha256": "786bbe9a5d70771f8816e14e6dc601048c928f37c4d4ce4f15a522c3a58042ec"
+        },
+        "sidecar": {
+          "bytes": 351367858,
+          "path": "sequence/sequence-rows.jsonl",
+          "sha256": "2682706f8ff35772efca4d136967b3c59640218dc721930ebb8a146d17b45817"
+        },
+        "tracks": {
+          "bytes": 1427320,
+          "path": "sequence/tracks-predictions.jsonl",
+          "sha256": "8c917ae1a1d99520850bc8c81f1a37eee0b56bbb017de8b06a5b76efd69c35b4"
+        }
+      },
+      "backend_assets": {
+        "engine_plan_sha256": {
+          "frame": "41a8fe71cb0c7a1023e2c827e874d9a88b6385c57e2d14dc7e985f52e8a3825e",
+          "memory": "f2db79589902eca05296c22bf508cf37f8e33c79cb24e850066977fe1a537d02"
+        },
+        "export": {
+          "assets": {
+            "config_path": "outputs/memotr_sportsmot/train/config.yaml",
+            "config_sha256": "2fa6e21b40b4f96867d10f07a624a94af08ecc4ef0f72a676d5f9b885b8f347d",
+            "source_commit": "eb7a177b9cbcb89742ec69b2545ab3af2ea31a80",
+            "weight_sha256": "d99e8ee56d8b34401eda7187a2abb5e54122a1d73136d7efa2a6d57d22f49df8"
+          },
+          "capacity": 32,
+          "graphs": {
+            "frame": {
+              "bytes": 134539347,
+              "files": {
+                "model.onnx": "7eabfc98a6de9da5c0d9ab9488a27b5075cc39e1e2db429b9f587166e0c0ae23"
+              },
+              "fp32_trial": {
+                "compute_nodes": [
+                  "/model/transformer/decoder/bbox_embed.0/layers.0/MatMul",
+                  "/model/transformer/decoder/bbox_embed.0/layers.1/MatMul",
+                  "/model/transformer/decoder/bbox_embed.0/layers.2/MatMul",
+                  "/model/transformer/decoder/bbox_embed.1/layers.0/MatMul",
+                  "/model/transformer/decoder/bbox_embed.1/layers.1/MatMul",
+                  "/model/transformer/decoder/bbox_embed.1/layers.2/MatMul",
+                  "/model/transformer/decoder/bbox_embed.2/layers.0/MatMul",
+                  "/model/transformer/decoder/bbox_embed.2/layers.1/MatMul",
+                  "/model/transformer/decoder/bbox_embed.2/layers.2/MatMul",
+                  "/model/transformer/decoder/bbox_embed.3/layers.0/MatMul",
+                  "/model/transformer/decoder/bbox_embed.3/layers.1/MatMul",
+                  "/model/transformer/decoder/bbox_embed.3/layers.2/MatMul",
+                  "/model/transformer/decoder/bbox_embed.4/layers.0/MatMul",
+                  "/model/transformer/decoder/bbox_embed.4/layers.1/MatMul",
+                  "/model/transformer/decoder/bbox_embed.4/layers.2/MatMul",
+                  "/model/transformer/decoder/bbox_embed.5/layers.0/MatMul",
+                  "/model/transformer/decoder/bbox_embed.5/layers.1/MatMul",
+                  "/model/transformer/decoder/bbox_embed.5/layers.2/MatMul",
+                  "/model/transformer/decoder/layers.0/cross_attn/attention_weights/MatMul",
+                  "/model/transformer/decoder/layers.0/cross_attn/output_proj/MatMul",
+                  "/model/transformer/decoder/layers.0/cross_attn/sampling_offsets/MatMul",
+                  "/model/transformer/decoder/layers.0/cross_attn/value_proj/MatMul",
+                  "/model/transformer/decoder/layers.0/linear1/MatMul",
+                  "/model/transformer/decoder/layers.0/linear2/MatMul",
+                  "/model/transformer/decoder/layers.0/self_attn/Gemm",
+                  "/model/transformer/decoder/layers.0/self_attn/MatMul",
+                  "/model/transformer/decoder/layers.0/self_attn/MatMul_1",
+                  "/model/transformer/decoder/layers.0/self_attn/MatMul_2",
+                  "/model/transformer/decoder/layers.0/self_attn/MatMul_3",
+                  "/model/transformer/decoder/layers.0/self_attn/MatMul_4",
+                  "/model/transformer/decoder/layers.1/cross_attn/attention_weights/MatMul",
+                  "/model/transformer/decoder/layers.1/cross_attn/output_proj/MatMul",
+                  "/model/transformer/decoder/layers.1/cross_attn/sampling_offsets/MatMul",
+                  "/model/transformer/decoder/layers.1/cross_attn/value_proj/MatMul",
+                  "/model/transformer/decoder/layers.1/linear1/MatMul",
+                  "/model/transformer/decoder/layers.1/linear2/MatMul",
+                  "/model/transformer/decoder/layers.1/self_attn/Gemm",
+                  "/model/transformer/decoder/layers.1/self_attn/MatMul",
+                  "/model/transformer/decoder/layers.1/self_attn/MatMul_1",
+                  "/model/transformer/decoder/layers.1/self_attn/MatMul_2",
+                  "/model/transformer/decoder/layers.1/self_attn/MatMul_3",
+                  "/model/transformer/decoder/layers.1/self_attn/MatMul_4",
+                  "/model/transformer/decoder/layers.2/cross_attn/attention_weights/MatMul",
+                  "/model/transformer/decoder/layers.2/cross_attn/output_proj/MatMul",
+                  "/model/transformer/decoder/layers.2/cross_attn/sampling_offsets/MatMul",
+                  "/model/transformer/decoder/layers.2/cross_attn/value_proj/MatMul",
+                  "/model/transformer/decoder/layers.2/linear1/MatMul",
+                  "/model/transformer/decoder/layers.2/linear2/MatMul",
+                  "/model/transformer/decoder/layers.2/self_attn/Gemm",
+                  "/model/transformer/decoder/layers.2/self_attn/MatMul",
+                  "/model/transformer/decoder/layers.2/self_attn/MatMul_1",
+                  "/model/transformer/decoder/layers.2/self_attn/MatMul_2",
+                  "/model/transformer/decoder/layers.2/self_attn/MatMul_3",
+                  "/model/transformer/decoder/layers.2/self_attn/MatMul_4",
+                  "/model/transformer/decoder/layers.3/cross_attn/attention_weights/MatMul",
+                  "/model/transformer/decoder/layers.3/cross_attn/output_proj/MatMul",
+                  "/model/transformer/decoder/layers.3/cross_attn/sampling_offsets/MatMul",
+                  "/model/transformer/decoder/layers.3/cross_attn/value_proj/MatMul",
+                  "/model/transformer/decoder/layers.3/linear1/MatMul",
+                  "/model/transformer/decoder/layers.3/linear2/MatMul",
+                  "/model/transformer/decoder/layers.3/self_attn/Gemm",
+                  "/model/transformer/decoder/layers.3/self_attn/MatMul",
+                  "/model/transformer/decoder/layers.3/self_attn/MatMul_1",
+                  "/model/transformer/decoder/layers.3/self_attn/MatMul_2",
+                  "/model/transformer/decoder/layers.3/self_attn/MatMul_3",
+                  "/model/transformer/decoder/layers.3/self_attn/MatMul_4",
+                  "/model/transformer/decoder/layers.4/cross_attn/attention_weights/MatMul",
+                  "/model/transformer/decoder/layers.4/cross_attn/output_proj/MatMul",
+                  "/model/transformer/decoder/layers.4/cross_attn/sampling_offsets/MatMul",
+                  "/model/transformer/decoder/layers.4/cross_attn/value_proj/MatMul",
+                  "/model/transformer/decoder/layers.4/linear1/MatMul",
+                  "/model/transformer/decoder/layers.4/linear2/MatMul",
+                  "/model/transformer/decoder/layers.4/self_attn/Gemm",
+                  "/model/transformer/decoder/layers.4/self_attn/MatMul",
+                  "/model/transformer/decoder/layers.4/self_attn/MatMul_1",
+                  "/model/transformer/decoder/layers.4/self_attn/MatMul_2",
+                  "/model/transformer/decoder/layers.4/self_attn/MatMul_3",
+                  "/model/transformer/decoder/layers.4/self_attn/MatMul_4",
+                  "/model/transformer/decoder/layers.5/cross_attn/attention_weights/MatMul",
+                  "/model/transformer/decoder/layers.5/cross_attn/output_proj/MatMul",
+                  "/model/transformer/decoder/layers.5/cross_attn/sampling_offsets/MatMul",
+                  "/model/transformer/decoder/layers.5/cross_attn/value_proj/MatMul",
+                  "/model/transformer/decoder/layers.5/linear1/MatMul",
+                  "/model/transformer/decoder/layers.5/linear2/MatMul",
+                  "/model/transformer/decoder/layers.5/self_attn/Gemm",
+                  "/model/transformer/decoder/layers.5/self_attn/MatMul",
+                  "/model/transformer/decoder/layers.5/self_attn/MatMul_1",
+                  "/model/transformer/decoder/layers.5/self_attn/MatMul_2",
+                  "/model/transformer/decoder/layers.5/self_attn/MatMul_3",
+                  "/model/transformer/decoder/layers.5/self_attn/MatMul_4",
+                  "/model/transformer/decoder/query_scale/layers.0/MatMul",
+                  "/model/transformer/decoder/query_scale/layers.0_1/MatMul",
+                  "/model/transformer/decoder/query_scale/layers.0_2/MatMul",
+                  "/model/transformer/decoder/query_scale/layers.0_3/MatMul",
+                  "/model/transformer/decoder/query_scale/layers.0_4/MatMul",
+                  "/model/transformer/decoder/query_scale/layers.1/MatMul",
+                  "/model/transformer/decoder/query_scale/layers.1_1/MatMul",
+                  "/model/transformer/decoder/query_scale/layers.1_2/MatMul",
+                  "/model/transformer/decoder/query_scale/layers.1_3/MatMul",
+                  "/model/transformer/decoder/query_scale/layers.1_4/MatMul",
+                  "/model/transformer/decoder/ref_point_head/layers.0/MatMul",
+                  "/model/transformer/decoder/ref_point_head/layers.0_1/MatMul",
+                  "/model/transformer/decoder/ref_point_head/layers.0_2/MatMul",
+                  "/model/transformer/decoder/ref_point_head/layers.0_3/MatMul",
+                  "/model/transformer/decoder/ref_point_head/layers.0_4/MatMul",
+                  "/model/transformer/decoder/ref_point_head/layers.0_5/MatMul",
+                  "/model/transformer/decoder/ref_point_head/layers.1/MatMul",
+                  "/model/transformer/decoder/ref_point_head/layers.1_1/MatMul",
+                  "/model/transformer/decoder/ref_point_head/layers.1_2/MatMul",
+                  "/model/transformer/decoder/ref_point_head/layers.1_3/MatMul",
+                  "/model/transformer/decoder/ref_point_head/layers.1_4/MatMul",
+                  "/model/transformer/decoder/ref_point_head/layers.1_5/MatMul",
+                  "/model/transformer/encoder/layers.0/linear1/MatMul",
+                  "/model/transformer/encoder/layers.0/linear2/MatMul",
+                  "/model/transformer/encoder/layers.0/self_attn/attention_weights/MatMul",
+                  "/model/transformer/encoder/layers.0/self_attn/output_proj/MatMul",
+                  "/model/transformer/encoder/layers.0/self_attn/sampling_offsets/MatMul",
+                  "/model/transformer/encoder/layers.0/self_attn/value_proj/MatMul",
+                  "/model/transformer/encoder/layers.1/linear1/MatMul",
+                  "/model/transformer/encoder/layers.1/linear2/MatMul",
+                  "/model/transformer/encoder/layers.1/self_attn/attention_weights/MatMul",
+                  "/model/transformer/encoder/layers.1/self_attn/output_proj/MatMul",
+                  "/model/transformer/encoder/layers.1/self_attn/sampling_offsets/MatMul",
+                  "/model/transformer/encoder/layers.1/self_attn/value_proj/MatMul",
+                  "/model/transformer/encoder/layers.2/linear1/MatMul",
+                  "/model/transformer/encoder/layers.2/linear2/MatMul",
+                  "/model/transformer/encoder/layers.2/self_attn/attention_weights/MatMul",
+                  "/model/transformer/encoder/layers.2/self_attn/output_proj/MatMul",
+                  "/model/transformer/encoder/layers.2/self_attn/sampling_offsets/MatMul",
+                  "/model/transformer/encoder/layers.2/self_attn/value_proj/MatMul",
+                  "/model/transformer/encoder/layers.3/linear1/MatMul",
+                  "/model/transformer/encoder/layers.3/linear2/MatMul",
+                  "/model/transformer/encoder/layers.3/self_attn/attention_weights/MatMul",
+                  "/model/transformer/encoder/layers.3/self_attn/output_proj/MatMul",
+                  "/model/transformer/encoder/layers.3/self_attn/sampling_offsets/MatMul",
+                  "/model/transformer/encoder/layers.3/self_attn/value_proj/MatMul",
+                  "/model/transformer/encoder/layers.4/linear1/MatMul",
+                  "/model/transformer/encoder/layers.4/linear2/MatMul",
+                  "/model/transformer/encoder/layers.4/self_attn/attention_weights/MatMul",
+                  "/model/transformer/encoder/layers.4/self_attn/output_proj/MatMul",
+                  "/model/transformer/encoder/layers.4/self_attn/sampling_offsets/MatMul",
+                  "/model/transformer/encoder/layers.4/self_attn/value_proj/MatMul",
+                  "/model/transformer/encoder/layers.5/linear1/MatMul",
+                  "/model/transformer/encoder/layers.5/linear2/MatMul",
+                  "/model/transformer/encoder/layers.5/self_attn/attention_weights/MatMul",
+                  "/model/transformer/encoder/layers.5/self_attn/output_proj/MatMul",
+                  "/model/transformer/encoder/layers.5/self_attn/sampling_offsets/MatMul",
+                  "/model/transformer/encoder/layers.5/self_attn/value_proj/MatMul"
+                ],
+                "regions": [
+                  "/model/transformer/"
+                ],
+                "removed_roundtrips_by_region": {
+                  "/model/transformer/": 1462
+                }
+              },
+              "inputs": [
+                "image",
+                "query_embed",
+                "ref_pts",
+                "valid"
+              ],
+              "outputs": [
+                "logits",
+                "boxes_cxcywh",
+                "query_mask",
+                "queries",
+                "references",
+                "det_query_embed",
+                "output_embed"
+              ],
+              "sampling": "MultiscaleDeformableAttnPlugin_TRT",
+              "sampling_nodes": 12
+            },
+            "memory": {
+              "bytes": 12378701,
+              "files": {
+                "model.onnx": "0d1c0c0ab2952c7f552439993f4b18c7686a37395d42409d813541dc61431f2f"
+              },
+              "inputs": [
+                "query_embed",
+                "ref_pts",
+                "long_memory",
+                "last_output",
+                "output_embed",
+                "boxes",
+                "valid",
+                "refresh"
+              ],
+              "outputs": [
+                "next_query_embed",
+                "next_ref_pts",
+                "next_long_memory",
+                "next_last_output"
+              ],
+              "sampling": null,
+              "sampling_nodes": 0
+            }
+          },
+          "input_hw": [
+            800,
+            1422
+          ],
+          "model": "memotr",
+          "onnx_version": "1.21.0",
+          "torch_version": "2.13.0+cu130",
+          "variant": "plugin-fp16"
+        },
+        "parity_receipt_sha256": "84fcfd54a6a96907f0f296145c18471be5dfce9e621821c84d851601a44c39cd"
+      },
+      "detector": {
+        "backend": "trt16",
+        "boundary_padding_frames": 0,
+        "config_path": "outputs/memotr_sportsmot/train/config.yaml",
+        "config_sha256": "2fa6e21b40b4f96867d10f07a624a94af08ecc4ef0f72a676d5f9b885b8f347d",
+        "history": {
+          "long_memory_lambda": 0.01,
+          "use_motion": false
+        },
+        "input_fps": 59.94005994005994,
+        "input_resolution": {
+          "last_model_hw": [
+            800,
+            1422
+          ],
+          "max_long_side": 1536,
+          "short_side": 800
+        },
+        "lookahead_frames": 0,
+        "model_id": "memotr",
+        "precision": {
+          "amp": null,
+          "device": "cpu",
+          "extension_sha256": null,
+          "msda_sampling": "upstream_cpu_reference_float32",
+          "query_update_and_lifecycle": "float32",
+          "torch_cuda_version": "13.0",
+          "torch_version": "2.13.0+cu130"
+        },
+        "preprocessing": "RGB OpenCV bilinear resize, float32 ImageNet mean and std",
+        "randomness": {
+          "cudnn_benchmark": false,
+          "cudnn_deterministic": false,
+          "deterministic_algorithms": false,
+          "eval_mode": true,
+          "float32_matmul_precision": "highest",
+          "model_construction_seed": 42
+        },
+        "source_commit": "eb7a177b9cbcb89742ec69b2545ab3af2ea31a80",
+        "state_scope": "clip_camera",
+        "thresholds": {
+          "birth": 0.5,
+          "memory_update": 0.5,
+          "result_area_strict_gt_px2": 100,
+          "result_score_strict_gt": 0.5,
+          "tracking": 0.5
+        },
+        "track_lifetime": {
+          "miss_tolerance_frames": 30,
+          "miss_tolerance_seconds": 0.5005000000000001
+        },
+        "warmup_frames": 0,
+        "weight_sha256": "d99e8ee56d8b34401eda7187a2abb5e54122a1d73136d7efa2a6d57d22f49df8"
+      },
+      "host_usage": {
+        "exit_code": 0,
+        "peak_rss_kib": 1739928,
+        "wall_seconds": 1229.52
+      },
+      "input_frames": 13656,
+      "input_stride": 1,
+      "job_id": "0-8203781207152396667_2026-12-02T13-39-52-847603332Z_1562341_i2707-memotr-trt16-stride1-accuracy.job",
+      "log": {
+        "bytes": 2106,
+        "path": "logs/0-8203781207152396667_2026-12-02T13-39-52-847603332Z_1562341_i2707-memotr-trt16-stride1-accuracy.log",
+        "sha256": "467045be82c874223741756eb42edfd9187a7969863d5b823e3b332cc2da43c2"
+      },
+      "native_track_rows_by_origin": {
+        "current_decoder": 7540,
+        "held_or_predicted": 0,
+        "unknown": 0
+      },
+      "repro": {
+        "bytes": 1752,
+        "path": "repro/0-8203781207152396667_2026-12-02T13-39-52-847603332Z_1562341_i2707-memotr-trt16-stride1-accuracy/run.json",
+        "sha256": "aae0fd78d3eb20e1324e977bffb1c62ecea6e05c02758479507ba53682160cfb"
+      },
+      "resource": "half",
+      "series": 24,
+      "started_at": "2026-12-02T22:39:54+09:00",
+      "state": "done"
+    }
+  },
+  "controls": {
+    "codino-swin-l/pt16": {
+      "accuracy": {
+        "bytes": 232762,
+        "path": "codino-swin-l/pt16/accuracy.json",
+        "sha256": "3df5264af1b51e89a0ff791c5dc53c4fe36e44126aee0d6cccdb1c4b154470ef"
+      },
+      "predictions": {
+        "bytes": 43996286,
+        "path": "codino-swin-l/pt16/predictions.jsonl",
+        "sha256": "b4f3dce2b579b74cd2f51ead7ff3ea0253072dc080c12b516ca441059588d91f"
+      }
+    },
+    "codino-vit-l/pt16": {
+      "accuracy": {
+        "bytes": 232622,
+        "path": "codino-vit-l/pt16/accuracy.json",
+        "sha256": "9a7b5f82043aab767ec10b96554f2ecc1ae4cf67066fdc825e216faa8d803548"
+      },
+      "predictions": {
+        "bytes": 132209398,
+        "path": "codino-vit-l/pt16/predictions.jsonl",
+        "sha256": "9540299cdfea38490e5600d2ed2d08a6126f5ea25fb4d0756c172c4004a3098e"
+      }
+    },
+    "dino-swin-l/pt16": {
+      "accuracy": {
+        "batch_size": 1,
+        "path": "parent-2492-issue-2487-primary/player-model-comparison/dino-swin-l/pt16/accuracy.json",
+        "sha256": "e6abb41e9f78ac4fc22282d6c846822e2325287dbd6e08eee90b48dd90a980cb"
+      },
+      "predictions": {
+        "path": "parent-2492-issue-2487-primary/player-model-comparison/dino-swin-l/pt16/predictions.jsonl",
+        "sha256": "1c6134680738a81906ba425e082c415d2364e5969024068b3112a20026f3f22e"
+      }
+    },
+    "dino-swin-l/trt16": {
+      "accuracy": {
+        "batch_size": 1,
+        "path": "parent-2492-issue-2487-primary/player-model-comparison/rescored-0d4bf0990/dino-swin-l/trt16/accuracy.json",
+        "sha256": "618778689cd87d0b07b61fd57551ce93a7a4b73487dde4f987717785bef8333b"
+      },
+      "predictions": {
+        "path": "parent-2492-issue-2487-primary/player-model-comparison/dino-swin-l/trt16/predictions.jsonl",
+        "sha256": "71b43453c7c49d1372197369c7274aa94da13c82a8344e5e74fb0f387cff992d"
+      }
+    },
+    "ecdet-l-o365/pt16": {
+      "accuracy": {
+        "batch_size": 1,
+        "path": "parent-2492-issue-2487-edgecrafter/player-model-comparison/ecdet-l-o365/pt16/metrics.scorer-0d4bf0990.json",
+        "sha256": "a05e7b121de9dc8281f31ed1ba7786c1ab10b48ff6a26f77ecaf7a102b666fdc"
+      },
+      "predictions": {
+        "path": "parent-2492-issue-2487-edgecrafter/player-model-comparison/ecdet-l-o365/pt16/predictions.jsonl",
+        "sha256": "4d85d131068cef31073f52cc7af3828ce120de4734f26da95f99b409f8e97661"
+      }
+    },
+    "ecdet-x-o365/pt16": {
+      "accuracy": {
+        "batch_size": 1,
+        "path": "parent-2492-issue-2487-edgecrafter/player-model-comparison/ecdet-x-o365/pt16/metrics.scorer-0d4bf0990.json",
+        "sha256": "8f63c774eb8059e379276ec501785b86ad3543869f175697ee6a8b32e229a16a"
+      },
+      "predictions": {
+        "path": "parent-2492-issue-2487-edgecrafter/player-model-comparison/ecdet-x-o365/pt16/predictions.jsonl",
+        "sha256": "29783206ffaecdd12552bbfd7d86b0244bef11ce9c1be714637907cbb7cfde46"
+      }
+    },
+    "rfdetr-l/pt16": {
+      "accuracy": {
+        "batch_size": 1,
+        "path": "parent-2492-issue-2487-primary/player-model-comparison/rescored-0d4bf0990/rfdetr-l/pt16/accuracy.json",
+        "sha256": "26339a5488589d429e13afef6952d96b87b9b0a83d2bf10d5f828574f9b07f84"
+      },
+      "predictions": {
+        "path": "parent-2492-issue-2487-rfdetr/player-model-comparison/rfdetr-l/pt16/predictions.jsonl",
+        "sha256": "d9021ee4c51b4845d4c48701c791a93656fc8fa53e6f6ae90c02ecc2fe0dad43"
+      }
+    },
+    "rfdetr-l/trt16": {
+      "accuracy": {
+        "batch_size": 1,
+        "path": "parent-2492-issue-2487-primary/player-model-comparison/rescored-0d4bf0990/rfdetr-l/trt16/accuracy.json",
+        "sha256": "09323e538c5938994d3bac8fb4221d34e83914cf788e7b04e69a607608eee4aa"
+      },
+      "predictions": {
+        "path": "parent-2492-issue-2487-rfdetr/player-model-comparison/rfdetr-l/trt16/predictions.jsonl",
+        "sha256": "fc94b4ab47216d9799242bb3d82f44d97bf35bc248a89ea627bedad9dec1b11a"
+      }
+    },
+    "rtdetrv4-l/pt16": {
+      "accuracy": {
+        "batch_size": 1,
+        "path": "parent-2492-issue-2487-rtdetrv4/player-model-comparison/rtdetrv4-l/pt16/accuracy.json",
+        "scorer_commit": "0d4bf0990f82ae0b8ebf2afe08d3209e583d2364",
+        "sha256": "7c410eb3d5b49969bce2404f736eee69e35f8b2dcf5e71f1fba127693829db77"
+      },
+      "predictions": {
+        "path": "parent-2492-issue-2487-rtdetrv4/player-model-comparison/rtdetrv4-l/pt16/predictions.jsonl",
+        "sha256": "ba3400d7039167b58230578b523718b2ad098e88b455a21c5f900a10a9c139f9"
+      }
+    },
+    "rtdetrv4-x/pt16": {
+      "accuracy": {
+        "batch_size": 1,
+        "path": "parent-2492-issue-2487-rtdetrv4/player-model-comparison/rtdetrv4-x/pt16/accuracy.json",
+        "scorer_commit": "0d4bf0990f82ae0b8ebf2afe08d3209e583d2364",
+        "sha256": "7b665c4d0ec7bdd33bae803535e3291664d0f1ec8ce84b55fe9da5b6c1cb75a4"
+      },
+      "predictions": {
+        "path": "parent-2492-issue-2487-rtdetrv4/player-model-comparison/rtdetrv4-x/pt16/predictions.jsonl",
+        "sha256": "44668c7c09c0babed9f1e1eb9657fd742827af3568b6de53efb490cb9c4446d0"
+      }
+    }
+  },
+  "cpu_comparison_job": {
+    "duration_seconds": 68.522,
+    "exit_code": 0,
+    "finished_at": "2026-12-02T15:35:03.722005+00:00",
+    "job_id": "20261202T153355Z_d8e3ffbbaf29_temporal-trt16-full-comparison",
+    "log": {
+      "bytes": 896,
+      "sha256": "9eaca2e1dc3fa35e514ad865cecb7e96e23bbf140e8cdd16059b115e7b714b9f"
+    },
+    "started_at": "2026-12-02T15:33:55.043425+00:00",
+    "state": "done"
+  },
+  "eligible_reference_boxes": 26276,
+  "evaluation": {
+    "id": "meiji_4cam/multiview-player-evaluation-v1",
+    "manifest_sha256": "3dc496513380a39d4511ff7f8711f4192eababa5109f6a0506f88a60baa70580"
+  },
+  "excluded_temporal_conditions": {
+    "taq-trt16-stride1": {
+      "evidence": "TRT16.md#precision-only-trial-2",
+      "minimum_iou_p05": 0.98,
+      "status": "TRT16 parity 不合格（2回の修正後も IoU P05 0.975）",
+      "trial_2_raw_iou_p05": 0.975206,
+      "trial_2_track_iou_p05": 0.975198
+    }
+  },
+  "execution_head": "bc1ca04bbf7678d91fee76ef695f2eb3ed1d2da7",
+  "original_cpu_evidence": {
+    "bytes": 23856,
+    "sha256": "8bf40508aefd83bf9bcb2047b4db79f5ca6d2f1fb1781157f2f8ce445db79732"
+  },
+  "output_directories": {
+    "followup": "outputs/meiji-temporal-detr-detection/followup-bc1ca04bbf7678d91fee76ef695f2eb3ed1d2da7",
+    "postprocess": "outputs/meiji-temporal-detr-detection/followup-bc1ca04bbf7678d91fee76ef695f2eb3ed1d2da7/postprocess-v1",
+    "pt16": "outputs/meiji-temporal-detr-detection/production-pt16-6227a0b9a5e9028a3792fa9acfd458b8aa106893"
+  },
+  "outputs": {
+    "bootstrap.json": {
+      "bytes": 117159,
+      "path": "bootstrap.json",
+      "sha256": "0fe633a255349f085855a3f55d665c1798b36c55618c027ab6543874fd76b723"
+    },
+    "comparison.csv": {
+      "bytes": 4882,
+      "path": "comparison.csv",
+      "sha256": "b5c64a1deefcffef5aaa49eabe49d5b5d96201f5c445932c2d36d2ebe88015ab"
+    }
+  },
+  "overlays": {
+    "004/cam3": {
+      "artifact": {
+        "bytes": 790421,
+        "sha256": "0fe41ef1b5fb4070a8d121c23acfc42391490fdb920f2f849ed41a37ad2e5431"
+      },
+      "center": 282,
+      "frame_count": 25,
+      "playback_fps": [
+        15000,
+        1001
+      ],
+      "private_video": "outputs/meiji-temporal-detr-detection/followup-bc1ca04bbf7678d91fee76ef695f2eb3ed1d2da7/postprocess-v1/overlay/004-cam3.mp4",
+      "receipt": "overlay-004-cam3.json",
+      "resolution_wh": [
+        1920,
+        2160
+      ],
+      "source_frames": [
+        270,
+        294
+      ]
+    },
+    "028/cam3": {
+      "artifact": {
+        "bytes": 783783,
+        "sha256": "b7c63e7041e0542272414ad8dd1cdfcebcc2af1f76b5c63924a8edbc46e6fa0c"
+      },
+      "center": 641,
+      "frame_count": 25,
+      "playback_fps": [
+        15000,
+        1001
+      ],
+      "private_video": "outputs/meiji-temporal-detr-detection/followup-bc1ca04bbf7678d91fee76ef695f2eb3ed1d2da7/postprocess-v1/overlay/028-cam3.mp4",
+      "receipt": "overlay-028-cam3.json",
+      "resolution_wh": [
+        1920,
+        2160
+      ],
+      "source_frames": [
+        629,
+        653
+      ]
+    }
+  },
+  "paired": {
+    "job_id": "0-8203781206613398423_2026-12-02T13-39-53-386601576Z_1562419_i2707-paired-speed-repeat.job",
+    "log": {
+      "bytes": 6925,
+      "path": "logs/0-8203781206613398423_2026-12-02T13-39-53-386601576Z_1562419_i2707-paired-speed-repeat.log",
+      "sha256": "1d3688aaffab16b25254c25680dbef89e7f2c5277e4fc59168d10f6209fdb736"
+    },
+    "plan": {
+      "bytes": 3382,
+      "path": "plan.json",
+      "sha256": "12739fcd496f8cb7e2d025a33f574f9be653142cc7dfa91fe85499f635557676"
+    },
+    "prerequisite": {
+      "accuracy_sha256": "2e24986a30ef244702b4eed47adb9029ebe1321146eb37cc98d85baf55ed67b2",
+      "engine_plan_sha256": {
+        "frame": "41a8fe71cb0c7a1023e2c827e874d9a88b6385c57e2d14dc7e985f52e8a3825e",
+        "memory": "f2db79589902eca05296c22bf508cf37f8e33c79cb24e850066977fe1a537d02"
+      },
+      "job_id": "0-8203781207152396667_2026-12-02T13-39-52-847603332Z_1562341_i2707-memotr-trt16-stride1-accuracy.job",
+      "sequence_receipt_sha256": "786bbe9a5d70771f8816e14e6dc601048c928f37c4d4ce4f15a522c3a58042ec"
+    },
+    "repro": {
+      "bytes": 3298,
+      "path": "repro/0-8203781206613398423_2026-12-02T13-39-53-386601576Z_1562419_i2707-paired-speed-repeat/run.json",
+      "sha256": "6e4944e67574d8afead85d9963eb80dd7a8f8f006a202d15f75fd76365450bb6"
+    },
+    "resource": "all",
+    "started_at": "2026-12-02T23:00:24+09:00",
+    "state": "done",
+    "suite": {
+      "bytes": 39421,
+      "path": "suite.json",
+      "sha256": "578df475e3323150c2804b4128db44d90306be720c25a195d3946edd7e3c22d9"
+    }
+  },
+  "paired_speed_analysis_head": "bc1ca04bbf7678d91fee76ef695f2eb3ed1d2da7",
+  "pt16_execution_head": "6227a0b9a5e9028a3792fa9acfd458b8aa106893",
+  "published_files": {
+    "accuracy.csv": {
+      "bytes": 4882,
+      "original_output": "accuracy/comparison.csv",
+      "sha256": "b5c64a1deefcffef5aaa49eabe49d5b5d96201f5c445932c2d36d2ebe88015ab"
+    },
+    "bootstrap.json": {
+      "bytes": 117159,
+      "original_output": "accuracy/bootstrap.json",
+      "sha256": "0fe633a255349f085855a3f55d665c1798b36c55618c027ab6543874fd76b723"
+    },
+    "overlay-004-cam3.json": {
+      "bytes": 1796,
+      "original_output": "overlay/004-cam3.json",
+      "sha256": "25550af90992c0c36a9b986ad8b0d23ec8f1ac63d01665ce45302b6f92e0a299"
+    },
+    "overlay-028-cam3.json": {
+      "bytes": 1797,
+      "original_output": "overlay/028-cam3.json",
+      "sha256": "e4ecad656963b6be24c6bd3a371051f28c05764e3fa8eaecfcd88a6022f4276e"
+    },
+    "paired-repeat-frontiers.png": {
+      "bytes": 229098,
+      "original_output": "timing-with-deltas/paired-repeat-frontiers.png",
+      "sha256": "30e9cbac1640a4cca74b109d7f092c92dbc6ab259a9af3ce78d4b05ef825c761"
+    },
+    "pareto.json": {
+      "bytes": 94904,
+      "original_output": "pareto-repeat.json",
+      "sha256": "aabd09318088374f360f4b987553cc7452712be1518ef6359facd5e8ed3d23ea"
+    },
+    "timing-passes.csv": {
+      "bytes": 8406,
+      "original_output": "timing-with-deltas/timing-passes.csv",
+      "sha256": "b59668559a5b3be366ccc2326a5be4c4863c56a6d562777ed01e2fea3adcca90"
+    }
+  },
+  "recorded_pt16_evidence": {
+    "bytes": 30185,
+    "sha256": "dae26b5da41c91eff8aa8d2f6c1dcbc54c0c7b0e79baa1d23a943517f0e9f60b"
+  },
+  "schema": "meiji_temporal_detection_trt16_followup_v1",
+  "scoring_images": 6844,
+  "source_manifest_sha256": "b9a33f87ac980c55ebc285c9a5a6f5edd657687be920aea2e14857c1ee845a45",
+  "speed_figure_source_sha256": "66464a785ceed1206067b1a7c9099a1e4fbae6ef4ab3fb916b26d1a753ea0611",
+  "speed_report_source_sha256": "ae8a94296dada796a1bb8a723726c1df902de830c73906d205fd092dc27ace12",
+  "training_queue_relative_to_main_checkout": ".training_queue"
+}
