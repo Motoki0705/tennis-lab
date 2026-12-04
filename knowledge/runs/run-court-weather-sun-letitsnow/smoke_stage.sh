@@ -115,21 +115,30 @@ case "$stage" in
              --skip_train --skip_test --stream_tsdf --tsdf_plan "$plan"
              --mesh_output "$results/$stage")
     ;;
-  b00-nht-probe|b00-nht-cost)
-    inputs=${W2_B00_SMOKE_INPUT:?Set the pinned B00 diagnostic directory}
+  b00-nht-probe|b00-nht-cost|b00-nht-full)
+    if [[ "$stage" == b00-nht-full ]]; then
+      mesh=${W2_B00_SHARED_PROXY:?Set the approved W1/W2 proxy mesh}
+    else
+      inputs=${W2_B00_SMOKE_INPUT:?Set the pinned B00 diagnostic directory}
+      mesh="$inputs/mesh.ply"
+    fi
     export PYTHONPATH="$run_dir:$PWD/knowledge/runs/run-court-weather-sun-weatheredit:$PWD/knowledge/runs/run-court-weather-sun-generation:$PWD${PYTHONPATH:+:$PYTHONPATH}"
     command=("$adapter_python" -u "$run_dir/prepare_sds_views.py"
              --scene-export "${W2_B00_SCENE_EXPORT:?Set the pinned scene export}"
              --nht-scene "${W2_B00_NHT_SCENE:?Set the pinned NHT scene}"
              --nht-executable "${W2_NHT_RENDER:?Set the public NHT command}"
-             --mesh "$inputs/mesh.ply" --mesh-sha256 "${W2_B00_MESH_SHA:?Set the mesh SHA}"
+             --mesh "$mesh" --mesh-sha256 "${W2_B00_MESH_SHA:?Set the mesh SHA}"
              --vendor-python "$root/vendor/2dgs/venv/bin/python" --near 0.01 --far 10000000000)
     if [[ "$stage" == b00-nht-probe ]]; then
       command+=(--output "$inputs/sds-inputs" --smoke-views 4
                 --qa-views "${W2_B00_QA_VIEWS:?Set the frozen view manifest directory}"
                 --qa-anchors "${W2_B00_QA_ANCHORS:?Set the frozen QA anchors}")
-    else
+    elif [[ "$stage" == b00-nht-cost ]]; then
       command+=(--output "$results/b00-nht-cost" --smoke-views 48)
+    else
+      command+=(--output "$root/w2-production/sds-inputs"
+                --reuse-rgb-cache "$results/b00-nht-cost"
+                --reuse-rgb-receipt-sha256 c7dca97cf0212a7f7971880d5e97cb2c3a4a75d12746e91dcf5e19183b7e17dd)
     fi
     if [[ ${W2_PREFLIGHT:-0} == 1 ]]; then
       exec "${command[@]}" --validate-only

@@ -8,8 +8,13 @@ import numpy as np
 import pytest
 from mesh_qa import describe_floor_errors, floor_error_samples, measure, plane_z
 from prepare_b00_mpm import b00_domain
-from prepare_inputs import VIEW_SHA
-from prepare_sds_views import capture_view, render_executable, validate_render_ids
+from prepare_inputs import SCENE_SHA, VIEW_SHA
+from prepare_sds_views import (
+    capture_view,
+    render_executable,
+    reusable_rgb_files,
+    validate_render_ids,
+)
 from verify_sds_inputs import CACHE_SCHEMA, checked_views
 
 from src.synthetic_data_generation.dataset.court.assets import file_sha256
@@ -70,6 +75,54 @@ def test_floor_comparison_preserves_the_common_pixel_denominator() -> None:
 def test_public_nht_command_keeps_path_and_path_lookup_distinct() -> None:
     assert render_executable("nht-render") == "nht-render"
     assert render_executable("/local/bin/nht-render") == Path("/local/bin/nht-render")
+
+
+def test_capture_rgb_reuse_checks_the_original_camera_and_bytes(tmp_path: Path) -> None:
+    rgb = tmp_path / "frame.npy"
+    np.save(rgb, np.full((2, 3, 3), 0.25, dtype=np.float32))
+    digest = file_sha256(rgb)
+    target = {"id": "frame", "width": 3, "height": 2, "K": [4, 0, 1.25], "files": {}}
+    manifest = tmp_path / "views.json"
+    manifest.write_text(
+        json.dumps(
+            {
+                "schema": "fixed_weather_views_v1",
+                "scene_manifest_sha256": SCENE_SHA,
+                "mesh_sha256": "historical-proxy",
+                "views": [
+                    {
+                        **target,
+                        "files": {
+                            "rgb": {"path": rgb.name, "sha256": digest},
+                            "proxy_z": {
+                                "path": "discarded.npy",
+                                "sha256": "historical-depth",
+                            },
+                        },
+                    }
+                ],
+            }
+        )
+    )
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text(
+        json.dumps(
+            {
+                "schema": CACHE_SCHEMA,
+                "views_sha256": file_sha256(manifest),
+                "capture_view_count": 1,
+            }
+        )
+    )
+    receipt_sha = file_sha256(receipt)
+    assert reusable_rgb_files(tmp_path, receipt_sha, [target]) == {
+        "frame": (rgb, digest)
+    }
+    with pytest.raises(ValueError, match="Mismatched reuse camera"):
+        reusable_rgb_files(tmp_path, receipt_sha, [{**target, "K": [4, 0, 0.25]}])
+    np.save(rgb, np.zeros((2, 3, 3), dtype=np.float32))
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        reusable_rgb_files(tmp_path, receipt_sha, [target])
 
 
 def test_resized_capture_uses_disjoint_nht_request_id() -> None:

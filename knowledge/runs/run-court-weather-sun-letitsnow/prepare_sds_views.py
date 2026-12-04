@@ -90,6 +90,44 @@ def validate_render_ids(
         )
 
 
+def reusable_rgb_files(
+    cache: Path, receipt_sha: str, views: list[dict[str, Any]]
+) -> dict[str, tuple[Path, str]]:
+    receipt = json.loads(read_pin(cache / "receipt.json", receipt_sha).read_text())
+    manifest = json.loads(
+        read_pin(cache / "views.json", receipt["views_sha256"]).read_text()
+    )
+    if (
+        receipt["schema"] != CACHE_SCHEMA
+        or manifest["schema"] != "fixed_weather_views_v1"
+        or manifest["scene_manifest_sha256"] != SCENE_SHA
+        or len(manifest["views"]) != receipt["capture_view_count"]
+    ):
+        raise ValueError("Expected a pinned RGB cache for the frozen B00 captures")
+    current = {view["id"]: view for view in views}
+    reused: dict[str, tuple[Path, str]] = {}
+    for view in manifest["views"]:
+        view_id = view["id"]
+        target = current.get(view_id)
+        if (
+            target is None
+            or view_id in reused
+            or any(
+                view.get(key) != value
+                for key, value in target.items()
+                if key != "files"
+            )
+        ):
+            raise ValueError(f"Mismatched reuse camera {view_id}")
+        pin = view["files"]["rgb"]
+        path = read_pin(cache / pin["path"], pin["sha256"])
+        rgb = np.load(path, mmap_mode="r", allow_pickle=False)
+        if rgb.shape != (view["height"], view["width"], 3) or rgb.dtype != np.float32:
+            raise ValueError(f"Mismatched reuse RGB raster for {view_id}")
+        reused[view_id] = (path, pin["sha256"])
+    return reused
+
+
 def prepare(args: argparse.Namespace) -> None:
     scene_doc = json.loads(
         read_pin(args.scene_export / "scene-manifest.json", SCENE_SHA).read_text()
@@ -139,6 +177,16 @@ def prepare(args: argparse.Namespace) -> None:
         requests.append(request)
         views.append(view)
     sds_by_id = {view["nht_camera_id"]: view for view in views}
+    reused = (
+        reusable_rgb_files(args.reuse_rgb_cache, args.reuse_rgb_receipt_sha256, views)
+        if args.reuse_rgb_cache is not None
+        else {}
+    )
+    requests = [
+        request
+        for request in requests
+        if sds_by_id[request.camera_id]["id"] not in reused
+    ]
     if args.qa_views is not None:
         frozen = FrozenViews.read(args.qa_views, VIEW_SHA)
         calibration = frozen.calibration()
@@ -172,6 +220,9 @@ def prepare(args: argparse.Namespace) -> None:
         "mesh_sha256": args.mesh_sha256,
         "diagnostic_capture_count": args.smoke_views,
     }
+    if reused:
+        manifest["reused_rgb_receipt_sha256"] = args.reuse_rgb_receipt_sha256
+        manifest["reused_rgb_capture_ids"] = sorted(reused)
     root = args.output.resolve()
     root.parent.mkdir(parents=True, exist_ok=True)
     if root.exists():
@@ -198,7 +249,11 @@ def prepare(args: argparse.Namespace) -> None:
                         "event": "b00_nht_preflight",
                         "capture_ids": [view["id"] for view in views],
                         "capture_render_ids": list(sds_by_id),
-                        "calibration_view_count": len(requests) - len(views),
+                        "reused_rgb_capture_count": len(reused),
+                        "new_capture_count": len(views) - len(reused),
+                        "calibration_view_count": len(requests)
+                        - len(views)
+                        + len(reused),
                         "nht_argv": [command.argv() for command in batches],
                     }
                 )
@@ -231,6 +286,22 @@ def prepare(args: argparse.Namespace) -> None:
             ),
             flush=True,
         )
+        for view in views:
+            view_id = view["id"]
+            proxy_file = staging / "proxy" / f"{view_id}.npy"
+            view["files"]["proxy_z"] = {
+                "path": str(proxy_file.relative_to(staging)),
+                "sha256": file_sha256(proxy_file),
+            }
+            if view_id in reused:
+                source, digest = reused[view_id]
+                output = staging / "rgb" / f"{view_id}.npy"
+                shutil.copyfile(source, output)
+                read_pin(output, digest)
+                view["files"]["rgb"] = {
+                    "path": str(output.relative_to(staging)),
+                    "sha256": digest,
+                }
         qa_dir = staging / "qa-reference"
         qa_rows = []
         if args.qa_views is not None:
@@ -257,13 +328,11 @@ def prepare(args: argparse.Namespace) -> None:
                 rgb = np.zeros((height, width, 3), dtype=np.float32)
                 rgb[top:bottom, left:right] = np.clip(arrays.rgb, 0, 1)
                 rgb_file = staging / "rgb" / f"{view['id']}.npy"
-                proxy_file = staging / "proxy" / f"{view['id']}.npy"
                 np.save(rgb_file, rgb, allow_pickle=False)
-                for name, path in (("rgb", rgb_file), ("proxy_z", proxy_file)):
-                    view["files"][name] = {
-                        "path": str(path.relative_to(staging)),
-                        "sha256": file_sha256(path),
-                    }
+                view["files"]["rgb"] = {
+                    "path": str(rgb_file.relative_to(staging)),
+                    "sha256": file_sha256(rgb_file),
+                }
             shutil.rmtree(command.output_directory.parent)
             print(
                 json.dumps(
@@ -279,6 +348,8 @@ def prepare(args: argparse.Namespace) -> None:
                 flush=True,
             )
         qa_manifest = qa_dir / "manifest.json"
+        if any(view["files"].keys() != {"rgb", "proxy_z"} for view in views):
+            raise ValueError("The B00 cache is missing RGB or proxy data")
         if args.qa_views is not None:
             qa_manifest.write_text(
                 json.dumps(
@@ -356,10 +427,14 @@ def main() -> None:
     p.add_argument("--smoke-views", type=int)
     p.add_argument("--qa-views", type=Path)
     p.add_argument("--qa-anchors", type=Path)
+    p.add_argument("--reuse-rgb-cache", type=Path)
+    p.add_argument("--reuse-rgb-receipt-sha256")
     p.add_argument("--validate-only", action="store_true")
     args = p.parse_args()
     if args.qa_anchors is not None and args.qa_views is None:
         p.error("--qa-anchors needs --qa-views")
+    if (args.reuse_rgb_cache is None) != (args.reuse_rgb_receipt_sha256 is None):
+        p.error("RGB reuse needs both the cache directory and receipt SHA-256")
     prepare(args)
 
 
