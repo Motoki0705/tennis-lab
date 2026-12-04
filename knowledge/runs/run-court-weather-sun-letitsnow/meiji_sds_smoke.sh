@@ -6,7 +6,9 @@ inputs=$(realpath -e "$2")
 manifest_sha=$3
 effect=$4
 updates=${5:-3}
+clip_start=${6:-250}
 [[ "$manifest_sha" =~ ^[a-f0-9]{64}$ ]]
+[[ "$clip_start" =~ ^(0|[1-9][0-9]{0,2})$ ]]
 case "$effect" in rain|fog) ;; *) exit 2 ;; esac
 case "$updates" in 1|3) ;; *) exit 2 ;; esac
 run_dir=$(realpath "$(dirname "${BASH_SOURCE[0]}")")
@@ -26,7 +28,7 @@ fork=$("$python" -c 'import json, sys; print(json.load(open(sys.argv[1]))["repos
 
 arguments=(--fixed-weather --config "$inputs/$effect.json" --tracks "$inputs/mpm-$effect"
            --views "$inputs/sds-inputs/views.json" --embedding-cache "$inputs/$effect-t5.pth"
-           --bg_path '' --seed 42 --clip-start 250 --stop-after "$updates" --checkpoint-interval 1
+           --bg_path '' --seed 42 --clip-start "$clip_start" --stop-after "$updates" --checkpoint-interval 1
            --offload model --cfg-execution batch --vae-checkpoint --vae-slicing --host-activations)
 if [[ ${W2_PREFLIGHT:-0} == 1 ]]; then
   exec env CUDA_VISIBLE_DEVICES='' "$python" -u "$source_dir/optimize.py" "${arguments[@]}" \

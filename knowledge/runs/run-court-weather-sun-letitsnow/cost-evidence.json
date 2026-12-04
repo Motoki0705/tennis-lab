@@ -236,9 +236,34 @@
       "job": "0-8203608288442621105_2026-12-04T13-41-51-557378894Z_3010929_i2710-w2-b00-static-15000-resume.job",
       "state": "done",
       "queue_ns": 213743101408
+    },
+    {
+      "job": "0-8203608288136616900_2026-12-04T13-41-51-863383099Z_3010969_i2710-w2-b00-static-20000-resume.job",
+      "state": "done",
+      "queue_ns": 195498688183
+    },
+    {
+      "job": "0-8203608287757091576_2026-12-04T13-41-52-242908423Z_3011017_i2710-w2-b00-static-25000-resume.job",
+      "state": "done",
+      "queue_ns": 190699367552
+    },
+    {
+      "job": "0-8203608287402167701_2026-12-04T13-41-52-597832298Z_3011257_i2710-w2-b00-static-30000-resume.job",
+      "state": "done",
+      "queue_ns": 191486311516
+    },
+    {
+      "job": "0-8203608287002879411_2026-12-04T13-41-52-997120588Z_3011414_i2710-w2-b00-mpm-500-rain-resume.job",
+      "state": "done",
+      "queue_ns": 197130720765
+    },
+    {
+      "job": "0-8203608286682468672_2026-12-04T13-41-53-317531327Z_3011721_i2710-w2-b00-mpm-500-fog-resume.job",
+      "state": "done",
+      "queue_ns": 267991279799
     }
   ],
-  "queue_occupancy_seconds": 3007.027263134,
+  "queue_occupancy_seconds": 4049.833630949,
   "static": {
     "3dgs": {
       "job_name": "i2710-w2-b00-3dgs-100-v1",
@@ -2143,5 +2168,288 @@
       ],
       "note": "Early static timing predates densification. In-flight stages are counted in full. The partial range does not bound total GPU time."
     }
+  },
+  "turn9_local_completion": {
+    "recorded_at_utc": "2026-12-04T14:12:31+00:00",
+    "executed_tennis_lab_head": "31fab05f8fe7aa0373334b2de7c455b3112497c1",
+    "local_static_mpm_fork_head": "ecc27a60cd724fd6f38284cbfd9483dcd72ab5c0",
+    "jobs": [
+      {
+        "job": "0-8203608288741385551_2026-12-04T13-41-51-258614448Z_3010888_i2710-w2-b00-static-10000-resume.job",
+        "stage": "static-10000",
+        "state": "done",
+        "queue_ns": 206583730919,
+        "guard": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 205.32566475099884,
+          "peak_gpu_used_bytes": 3307311104,
+          "peak_rss_bytes": 5477429248,
+          "peak_system_swap_bytes": 3358908416,
+          "min_host_available_bytes": 23169118208,
+          "cgroup_memory_peak_bytes": 5817835520,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 0
+        },
+        "endpoint_checkpoint_sha256": "99118ed9a3285fc7e0b83213be7895f655dc441f1c859659f44681be8a52584c",
+        "gaussians": 353620,
+        "torch": {
+          "event": "torch_process",
+          "seconds": 200.63001785904635,
+          "torch_allocated_bytes": 2495653376,
+          "torch_reserved_bytes": 2791309312,
+          "rss_peak_kib": 5352532
+        }
+      },
+      {
+        "job": "0-8203608288442621105_2026-12-04T13-41-51-557378894Z_3010929_i2710-w2-b00-static-15000-resume.job",
+        "stage": "static-15000",
+        "state": "done",
+        "queue_ns": 213743101408,
+        "guard": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 212.46181212499505,
+          "peak_gpu_used_bytes": 3873542144,
+          "peak_rss_bytes": 5480161280,
+          "peak_system_swap_bytes": 3344416768,
+          "min_host_available_bytes": 26436558848,
+          "cgroup_memory_peak_bytes": 5879169024,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 0
+        },
+        "endpoint_checkpoint_sha256": "fd3a5e3cd61a39e7eb3215fb1e9e51b827d43ea49e5a2547d1a4a3d9758d1ac2",
+        "gaussians": 410638,
+        "torch": {
+          "event": "torch_process",
+          "seconds": 208.4154124840279,
+          "torch_allocated_bytes": 2918433280,
+          "torch_reserved_bytes": 3420454912,
+          "rss_peak_kib": 5392528
+        }
+      },
+      {
+        "job": "0-8203608288136616900_2026-12-04T13-41-51-863383099Z_3010969_i2710-w2-b00-static-20000-resume.job",
+        "stage": "static-20000",
+        "state": "done",
+        "queue_ns": 195498688183,
+        "guard": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 194.16063265601406,
+          "peak_gpu_used_bytes": 1912705024,
+          "peak_rss_bytes": 5377691648,
+          "peak_system_swap_bytes": 3406585856,
+          "min_host_available_bytes": 25219555328,
+          "cgroup_memory_peak_bytes": 5384634368,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 0
+        },
+        "endpoint_checkpoint_sha256": "7cbc9580215878b13a7e4037242a7e907f4158ef38c2ecdf58a2770d0e44ed71",
+        "gaussians": 410638,
+        "torch": {
+          "event": "torch_process",
+          "seconds": 190.61981152999215,
+          "torch_allocated_bytes": 894915584,
+          "torch_reserved_bytes": 1396703232,
+          "rss_peak_kib": 5260672
+        }
+      },
+      {
+        "job": "0-8203608287757091576_2026-12-04T13-41-52-242908423Z_3011017_i2710-w2-b00-static-25000-resume.job",
+        "stage": "static-25000",
+        "state": "done",
+        "queue_ns": 190699367552,
+        "guard": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 189.40646594401915,
+          "peak_gpu_used_bytes": 1908510720,
+          "peak_rss_bytes": 5387321344,
+          "peak_system_swap_bytes": 3422060544,
+          "min_host_available_bytes": 26023358464,
+          "cgroup_memory_peak_bytes": 5609279488,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 0
+        },
+        "endpoint_checkpoint_sha256": "32ef42adbf5bb0ecb9746fb0e25e487fb1dcf523524b189316fe3f88a71d0560",
+        "gaussians": 410638,
+        "torch": {
+          "event": "torch_process",
+          "seconds": 185.55352651100839,
+          "torch_allocated_bytes": 898254848,
+          "torch_reserved_bytes": 1392508928,
+          "rss_peak_kib": 5260608
+        }
+      },
+      {
+        "job": "0-8203608287402167701_2026-12-04T13-41-52-597832298Z_3011257_i2710-w2-b00-static-30000-resume.job",
+        "stage": "static-30000",
+        "state": "done",
+        "queue_ns": 191486311516,
+        "guard": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 190.13755597395357,
+          "peak_gpu_used_bytes": 2030145536,
+          "peak_rss_bytes": 6198861824,
+          "peak_system_swap_bytes": 3427094528,
+          "min_host_available_bytes": 27247296512,
+          "cgroup_memory_peak_bytes": 6538993664,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 0
+        },
+        "endpoint_checkpoint_sha256": "2c88fb4ea5d69a356ae539b8287e9bf919f9d26a9d6ee12c3baaea4828199e77",
+        "gaussians": 410638,
+        "torch": {
+          "event": "torch_process",
+          "seconds": 186.49897640402196,
+          "torch_allocated_bytes": 900531712,
+          "torch_reserved_bytes": 1514143744,
+          "rss_peak_kib": 6252288
+        }
+      },
+      {
+        "job": "0-8203608287002879411_2026-12-04T13-41-52-997120588Z_3011414_i2710-w2-b00-mpm-500-rain-resume.job",
+        "stage": "mpm-rain",
+        "state": "done",
+        "queue_ns": 197130720765,
+        "guard": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 195.88273264700547,
+          "peak_gpu_used_bytes": 4804677632,
+          "peak_rss_bytes": 424103936,
+          "peak_system_swap_bytes": 3199225856,
+          "min_host_available_bytes": 32511074304,
+          "cgroup_memory_peak_bytes": 868630528,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 0
+        },
+        "track_manifest_sha256": "5bf5ff9912287f2f96e2c71428264b0daeee4818fe4513c32c332e333b7a9134",
+        "track_ticks": 500,
+        "track_bytes": 405443439,
+        "max_active": 45909,
+        "stationary": 75165,
+        "point_cloud_sha256": "27ee8c2f5e0b5c4261b50bc3e04350cc5d9225eab86864472e8350a912bfa0fe",
+        "shared_proxy_sha256": "6bf532ad3c0050845be4896fe743c69b64e11cd336464ac333ab064de49aa448",
+        "effect_config_sha256": "9928a3b25a19e2c9d59e8166ae97573093b67d4b9153befbfc8d1129cbf6fa78"
+      },
+      {
+        "job": "0-8203608286682468672_2026-12-04T13-41-53-317531327Z_3011721_i2710-w2-b00-mpm-500-fog-resume.job",
+        "stage": "mpm-fog",
+        "state": "done",
+        "queue_ns": 267991279799,
+        "guard": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 266.7140052819741,
+          "peak_gpu_used_bytes": 4838232064,
+          "peak_rss_bytes": 684617728,
+          "peak_system_swap_bytes": 3256307712,
+          "min_host_available_bytes": 30222385152,
+          "cgroup_memory_peak_bytes": 6800150528,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 0
+        },
+        "track_manifest_sha256": "c9e9c55b4add77591aadde5c5cf245490777ab07093c2ef379812b921d4f20fe",
+        "track_ticks": 500,
+        "track_bytes": 6305503983,
+        "max_active": 1162477,
+        "stationary": 75165,
+        "point_cloud_sha256": "27ee8c2f5e0b5c4261b50bc3e04350cc5d9225eab86864472e8350a912bfa0fe",
+        "shared_proxy_sha256": "6bf532ad3c0050845be4896fe743c69b64e11cd336464ac333ab064de49aa448",
+        "effect_config_sha256": "11d412854f34d2243dc2e84709d183d25573880d592a1d04d6b1073306943966"
+      }
+    ],
+    "finished_static": {
+      "checkpoint_sha256": "2c88fb4ea5d69a356ae539b8287e9bf919f9d26a9d6ee12c3baaea4828199e77",
+      "checkpoint_bytes": 296877294,
+      "cloud_sha256": "27ee8c2f5e0b5c4261b50bc3e04350cc5d9225eab86864472e8350a912bfa0fe",
+      "cloud_bytes": 101839755,
+      "gaussians": 410638
+    },
+    "local_retry_batch_gpu_seconds": 1463.133200142,
+    "local_gpu_occupancy_seconds_cumulative": 4049.833630949,
+    "meiji_gpu_occupancy_seconds_cumulative": 0,
+    "production_transfer": {
+      "local_job_id": "20261204T141122Z_6e37fbedea60_i2710-w2-production-sds-transfer",
+      "state": "submitted",
+      "reused_views": 429,
+      "later_pilot": {
+        "effects": [
+          "rain",
+          "fog"
+        ],
+        "frames": 9,
+        "width": 720,
+        "height": 480,
+        "clip_start": 491,
+        "stop_after_updates": 3,
+        "torch_allocator_cap_gib": null
+      }
+    },
+    "remaining_total_gpu_hours": null,
+    "missing_rates": [
+      "A100 full-shape SDS",
+      "rollout",
+      "QA and production rendering"
+    ]
   }
 }
