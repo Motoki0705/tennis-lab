@@ -509,7 +509,50 @@ All 491 captured PNGs were verified as 959 × 539 8-bit RGB and had no orientati
 
 The first reference evaluation exited because the 6,000 checkpoint digest was mistyped in its command. The queue replay shows `…e36f5620230…` in the argument, while the archived receipt and the SHA-256 recomputed from the checkpoint both contain `…e36f5820230…`. Its log records the 3,000-update mean scores (7.7145 dB training and 7.6909 dB holdout) before the aggregate receipt was written. The retry takes the SHA-256 values directly from the archive for the same 3,000, 6,000 and 30,000 checkpoints and publishes each result before starting the next. The initial failed job spent 66.70 s in the shared queue. The six fits are capped at eight minutes each, the common arm evaluation at six minutes and the reference retry at 200 seconds. The total command limits with termination grace and the measured failure are 59 minutes 7 seconds. [Comparison figure and score verification](plot_b00_density_diagnostic.py)
 
-Material fitting, formal geometry QA and production rendering remain paused at the B00 failed direct-sun gate. The density choice for any new production geometry requires the pending human decision.
+### Density diagnostic results
+
+Turning off normal-gradient candidate selection reduced the airborne Gaussian count by **96.5–96.7%** at `percent_dense=0.001` and by **81.7–82.5%** at `0.01` relative to the corresponding run with normal gradients. Raising `percent_dense` alone also lowered the count by **80.0–81.0%**. At 6,000 updates the screen-only and combined arms had 11,431 and 12,047 airborne Gaussians, compared with 345,632 in the official reference. The test identifies normal-gradient candidate selection as the larger of the two contributors to early airborne density in this B00 fit.
+
+| Updates | Candidate rule change | Total Gaussians | Airborne Gaussians | Airborne opacity sum | Train PSNR (dB) | Holdout PSNR (dB) |
+|---:|---|---:|---:|---:|---:|---:|
+| 3,000 | Official reference | 1,048,354 | 317,577 | 3,165.25 | 7.7145 | 7.6909 |
+| 3,000 | Screen gradients only | 149,191 | 11,085 | 108.77 | 8.7102 | 8.7006 |
+| 3,000 | `percent_dense=0.01` | 193,913 | 63,493 | 634.68 | 7.9831 | 7.8576 |
+| 3,000 | Both changes | 153,086 | 11,140 | 109.51 | 8.8124 | 8.7953 |
+| 6,000 | Official reference | 1,048,445 | 345,632 | 3,437.80 | 7.5871 | 7.5483 |
+| 6,000 | Screen gradients only | 148,830 | 11,431 | 112.73 | 7.5523 | 7.5370 |
+| 6,000 | `percent_dense=0.01` | 180,386 | 65,841 | 658.33 | 7.6093 | 7.5016 |
+| 6,000 | Both changes | 165,867 | 12,047 | 119.14 | 7.7042 | 7.6823 |
+
+Holdout PSNR improved by 0.17–1.10 dB across the arms at 3,000 updates. At 6,000 the differences were −0.0113 dB for screen gradients, −0.0468 dB for `percent_dense`, and +0.1340 dB for both. All eight compared checkpoints follow an opacity reset and have maximum opacity 0.01. The current 30,000-update reference, after opacity recovered, scored **21.85 dB train and 15.16 dB holdout**, a gap of 6.69 dB. A sustained holdout gain and the cause of the 30,000-update gap remain unresolved. The direct-sun v2 result above applies to the 30,000-update reference.
+
+The recorded camera draws matched for all 6,000 updates of each arm. The CPU audit verified all nine checkpoint hashes and recomputed the airborne inventories with the same court transform. The reported train and holdout means were checked against the same ordered 429 and 62 capture IDs respectively. On the six probes per checkpoint, the native S2 and shared evaluation renderers matched exactly in raw RGB and PSNR (54 pairs). This makes a renderer mismatch unlikely on the verified capture path. [Results, resource measurements, and raw receipt hashes](density-diagnostic-evidence.json)
+
+![Gaussian counts, airborne opacity and capture PSNR for four B00 density settings at the two opacity resets](figures/density-diagnostic.png)
+
+| Completed stage | Queue occupancy (s) | Median update wall time (s) | Peak sampled device use (GiB) | Measured output (MB) |
+|---|---:|---:|---:|---:|
+| Screen gradients only, 0–3,000 | 291.15 | 0.0724 | 2.17 | 342.55 |
+| Screen gradients only, 3,000–6,000 | 189.89 | 0.0529 | 2.21 | 321.57 |
+| `percent_dense=0.01`, 0–3,000 | 212.78 | 0.0520 | 2.74 | 588.23 |
+| `percent_dense=0.01`, 3,000–6,000 | 161.81 | 0.0422 | 2.72 | 453.59 |
+| Both changes, 0–3,000 | 254.70 | 0.0728 | 2.17 | 347.79 |
+| Both changes, 3,000–6,000 | 183.83 | 0.0510 | 2.43 | 348.39 |
+| Reference capture evaluation, retry | 47.63 | — | 4.85 | 0.34 |
+| Three-arm capture evaluation | 45.00 | — | 2.46 | 0.36 |
+
+The diagnostic occupied **1,453.49 s (0.4037 local GPU hours)** including the failed reference attempt. The highest independent nvidia-smi sample was 3,964 MiB, and peak measured host RSS was 2.70 GiB. S2 cumulative occupancy is **1.2730 local GPU hours and 0 A100 GPU hours**. Each job stayed within 15 minutes.
+
+From the worktree root, regenerate the figure and verify the recorded comparisons.
+
+```bash
+study=outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/r3dg/b00-density-diagnostic-v1
+.venv/bin/python -B knowledge/runs/run-court-weather-sun-r3dg/plot_b00_density_diagnostic.py \
+  --reference "$study/reference-psnr-retry" --measured "$study/arm-psnr" \
+  --output "$study/figures/density-diagnostic.png"
+```
+
+The archived 2,000-update checkpoints allow a matched PSNR comparison before the first reset. If a further diagnostic is approved and the PSNR gap persists outside resets, a paired fit can hold density rules fixed and vary the depth-variance loss or the rendered-depth normal loss one at a time. The separate contribution of each loss remains unmeasured. Material fitting, formal geometry QA and production rendering remain paused at the failed B00 direct-sun gate. A new production geometry requires the human decision on density.
 
 ### meiji-ia material fitting and rendering
 
