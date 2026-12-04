@@ -48,7 +48,7 @@ def nvidia_smi_binary() -> str:
         raise FileNotFoundError(
             "nvidia-smi was not found in PATH or the WSL driver directory."
         )
-    return executable
+    return str(Path(executable).resolve(strict=True))
 
 
 def first_gpu_sample() -> tuple[str, int]:
@@ -65,25 +65,35 @@ def first_gpu_sample() -> tuple[str, int]:
     return uuid.strip(), int(used_mib) * 1024**2
 
 
-def memory_usage(scope: Path) -> tuple[int, int]:
-    # Cgroup charges shared pages once. Also check individual process high-water RSS.
+def host_snapshot(scope: Path) -> dict:
+    # Cgroup charges shared pages once. Individual RSS can include shared pages.
     counts = {
         name: int(value)
         for name, value in (
             row.split() for row in (scope / "memory.stat").read_text().splitlines()
         )
     }
-    highest_rss = 0
+    processes = []
     for pid in (scope / "cgroup.procs").read_text().split():
         try:
             status = Path("/proc") / pid / "status"
-            for row in status.read_text().splitlines():
-                if row.startswith("VmHWM:"):
-                    highest_rss = max(highest_rss, int(row.split()[1]) * 1024)
-                    break
+            fields = dict(row.split(":", 1) for row in status.read_text().splitlines())
         except (ProcessLookupError, FileNotFoundError):
             continue
-    return counts["anon"] + counts["file_mapped"], highest_rss
+        processes.append(
+            {
+                "pid": int(pid),
+                "parent_pid": int(fields["PPid"]),
+                "name": fields["Name"].strip(),
+                "rss_bytes": int(fields.get("VmRSS", "0 kB").split()[0]) * 1024,
+                "peak_rss_bytes": int(fields.get("VmHWM", "0 kB").split()[0]) * 1024,
+            }
+        )
+    return {
+        "anon_bytes": counts["anon"],
+        "file_mapped_bytes": counts["file_mapped"],
+        "processes": processes,
+    }
 
 
 def stop_child(child: subprocess.Popen) -> None:
@@ -114,7 +124,8 @@ def run(report: Path, command: list[str]) -> int:
         child = None
         error = None
         samples = 0
-        gpu_peak = anon_mapped_peak = process_rss_peak = 0
+        gpu_peak = anon_mapped_peak = process_rss_peak = anon_peak = mapped_peak = 0
+        scope_at_peak = None
         gpu_uuid = None
         gpu_start = None
         sampler = None
@@ -125,11 +136,19 @@ def run(report: Path, command: list[str]) -> int:
                 # Avoid launching GPU management subprocesses during training.
                 sampler = GpuMemory({"gpu": gpu_uuid})
             while True:
-                anon_mapped, process_rss = memory_usage(scope)
+                usage = host_snapshot(scope)
+                anon, mapped = usage["anon_bytes"], usage["file_mapped_bytes"]
+                process_rss = max(
+                    (p["peak_rss_bytes"] for p in usage["processes"]), default=0
+                )
+                anon_peak = max(anon_peak, anon)
+                mapped_peak = max(mapped_peak, mapped)
                 samples += 1
                 if sampler is not None:
                     gpu_peak = max(gpu_peak, sampler.used_bytes())
-                anon_mapped_peak = max(anon_mapped_peak, anon_mapped)
+                if anon + mapped > anon_mapped_peak:
+                    anon_mapped_peak = anon + mapped
+                    scope_at_peak = usage
                 process_rss_peak = max(process_rss_peak, process_rss)
                 if (
                     gpu_peak > 13 * GIB
@@ -164,6 +183,9 @@ def run(report: Path, command: list[str]) -> int:
                     "samples": samples,
                     "peak_sampled_gpu_used_bytes": gpu_peak,
                     "peak_sampled_scope_anon_plus_mapped_bytes": anon_mapped_peak,
+                    "peak_sampled_scope_anon_bytes": anon_peak,
+                    "peak_sampled_scope_file_mapped_bytes": mapped_peak,
+                    "scope_at_anon_plus_mapped_peak": scope_at_peak,
                     "peak_sampled_process_high_water_rss_bytes": process_rss_peak,
                     "scope_peak_bytes_including_cache": int(
                         (scope / "memory.peak").read_text()

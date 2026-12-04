@@ -243,7 +243,11 @@ def test_resource_guard_stops_before_starting_over_vram(tmp_path, monkeypatch):
     monkeypatch.setattr(
         resource_guard, "first_gpu_sample", lambda: ("gpu", 14 * resource_guard.GIB)
     )
-    monkeypatch.setattr(resource_guard, "memory_usage", lambda _: (1, 1))
+    monkeypatch.setattr(
+        resource_guard,
+        "host_snapshot",
+        lambda _: {"anon_bytes": 1, "file_mapped_bytes": 1, "processes": []},
+    )
     monkeypatch.setenv("TENNIS_RUN_ID", FIT_JOB)
     report = tmp_path / "resources.json"
     unexpected = tmp_path / "started"
