@@ -46,6 +46,9 @@ from tests.unit.tennis_scene.analytics.point_outcome.sequence.test_baseline impo
 )
 
 RUN = PROJECT_ROOT / "knowledge/runs/run-i3391-match-sequence-robustness"
+_OBSERVED_RETURN = GeometryEvent(
+    "return", 32, "shot", "groundstroke_forehand", court_side=-1, status="certain"
+)
 
 
 @pytest.fixture
@@ -291,9 +294,19 @@ def test_deleted_service_cannot_be_recreated_as_an_observed_contact(
     assert any(option.latent for option in graph.choices)
 
 
-def test_missing_first_serve_holds_the_point_start_with_a_later_serve() -> None:
+@pytest.mark.parametrize(
+    ("first_contact", "height", "hold_reason"),
+    [
+        (BOUNCE, 0.04, "point_start_unresolved"),
+        (_OBSERVED_RETURN, 1.0, "serve_not_observed"),
+        (replace(_OBSERVED_RETURN, court_side=0), 1.0, "contact_side_unknown"),
+    ],
+)
+def test_missing_first_serve_holds_the_point_start_with_a_later_serve(
+    first_contact: GeometryEvent, height: float, hold_reason: str
+) -> None:
     later = replace(OPENING, source_event_id="later", frame=40)
-    clip = _clip(0, (BOUNCE, later), {32: (2, -9, 0.04), 40: (-2, 11, 2)})
+    clip = _clip(0, (first_contact, later), {32: (2, -9, height), 40: (-2, 11, 2)})
     match = _match(clip)
     evidence = PlayerEvidence({}, {}, {})
     graph = build_graph(match, evidence)
@@ -303,16 +316,33 @@ def test_missing_first_serve_holds_the_point_start_with_a_later_serve() -> None:
 
     scored = evaluate_joint(graph, support, rules, match, References((reference,), {}))
     [row] = scored["rows"]
-    assert "point_start_unresolved" in row["holds"]
+    assert hold_reason in row["holds"]
     assert "point_start_within_window" not in row["wrong"]
     assert row["predicted_points"] == 0
 
     projected = project_sequence(match, evidence)
-    [point] = projected.points
+    [point] = [
+        row for row in projected.points if row["anchor_source_event_id"] == "later"
+    ]
+    assert point["anchor_frame"] == 40
     assert point["facts"]["point_start"]["confirmed"] is None
     assert point["facts"]["point_start"]["candidates"] == []
     assert point["attempts"]["later"]["frame"] == 40
     assert point["facts"]["score_after"]["candidates"]
+
+
+def test_observed_serve_keeps_its_start_when_the_side_is_unknown() -> None:
+    serve = replace(OPENING, court_side=0)
+    clip = _clip(0, (serve,), {20: (2, 11, 2)})
+    projected = project_sequence(_match(clip), PlayerEvidence({}, {}, {}))
+
+    [point] = projected.points
+    assert point["facts"]["point_start"]["confirmed"] == 20
+    assert any(
+        row["status"] == "supported"
+        and row["evidence"]["local_outcome"]["hold_reason"] == "contact_side_unknown"
+        for row in projected.options
+    )
 
 
 def test_eligibility_draw_and_both_methods_finish_before_reference_read(

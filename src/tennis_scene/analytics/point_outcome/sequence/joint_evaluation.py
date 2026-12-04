@@ -195,9 +195,22 @@ def count_bounds(values: Iterable[Hashable]) -> dict[str, list[int]] | None:
 
 def _start_frame(graph: JointGraph, arc: Arc) -> int | None:
     point = graph.choices[arc.choice].point
-    if point is None or point.outcome.hold_reason == "point_start_unresolved":
+    if point is None or not point.serves:
         return None
-    return point.serves[0].frame if point.serves else None
+    first = point.serves[0]
+    outcome = point.outcome
+    if outcome.hold_reason in ("point_start_unresolved", "serve_not_observed"):
+        return None
+    # The local rules check a contact's side before checking whether it is a serve.
+    if (
+        outcome.hold_reason == "contact_side_unknown"
+        and not outcome.serve_attempts
+        and outcome.evidence_event_ids
+        and outcome.evidence_event_ids[0] != first.attempt.source_event_id
+    ):
+        return None
+    frame: int = first.frame
+    return frame
 
 
 def _attempt_projections(

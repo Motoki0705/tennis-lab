@@ -728,26 +728,42 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         )
 
 
-def test_sequence_stores_a_held_start_with_its_later_serve_anchor(
-    postgres_db: Engine, tmp_path: Path
-) -> None:
-    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+_FIRST_OBSERVED_RETURN = V4Event(
+    "return", 32, "shot", "groundstroke_forehand", "certain", 0, -1, True, True, None, {}
+)
+
+
+def _missing_opening_observations(tmp_path: Path, first: V4Event) -> MeijiObservations:
     observed = _observations(tmp_path)
     [clip] = observed.release.clips
     [local] = observed.match.clips
-    events = (
-        V4Event("landing", 32, "bounce", "bounce", "certain", 0, 0, True, True, None, {}),
-        clip.events[1],
-    )
+    events = (first, clip.events[1])
     match = replace(
         observed.match, clips=(replace(local, events=annotation_events(events)),)
     )
-    observed = replace(
+    return replace(
         observed,
         match=match,
         release=replace(observed.release, clips=(replace(clip, events=events),)),
     )
-    projection = project_sequence(match, PlayerEvidence({}, {}, {}))
+
+
+@pytest.mark.parametrize(
+    ("first_contact", "hold_reason"),
+    [
+        (
+            V4Event("landing", 32, "bounce", "bounce", "certain", 0, 0, True, True, None, {}),
+            "point_start_unresolved",
+        ),
+        (_FIRST_OBSERVED_RETURN, "serve_not_observed"),
+    ],
+)
+def test_sequence_stores_a_held_start_with_its_later_serve_anchor(
+    postgres_db: Engine, tmp_path: Path, first_contact: V4Event, hold_reason: str
+) -> None:
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    observed = _missing_opening_observations(tmp_path, first_contact)
+    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}))
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
     scope = persist_annotated_sequence(
@@ -765,14 +781,20 @@ def test_sequence_stores_a_held_start_with_its_later_serve_anchor(
         [stored_clip] = stored["clips"]
         _scoped_identity(connection, team, stored_clip["id"])
         [point] = stored["points"]
-        [sequence] = stored["match_sequence_points"]
+        [anchor] = [
+            row for row in stored["ball_events"] if row["source_event_id"] == "second"
+        ]
+        [sequence] = [
+            row for row in stored["match_sequence_points"]
+            if row["anchor_event_id"] == anchor["id"]
+        ]
         assert point["start_frame"] is None
         assert sequence["point_id"] == point["id"]
         assert sequence["anchor_frame"] == 40
         assert sequence["facts"]["point_start"]["confirmed"] is None
         assert any(
             row["status"] == "supported"
-            and row["evidence"]["local_outcome"]["hold_reason"] == "point_start_unresolved"
+            and row["evidence"]["local_outcome"]["hold_reason"] == hold_reason
             for row in stored["match_sequence_options"]
         )
 
