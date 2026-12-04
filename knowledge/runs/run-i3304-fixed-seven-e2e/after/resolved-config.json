@@ -1,0 +1,502 @@
+{
+  "batching": {
+    "clips_per_pass": null,
+    "cpu_workers": 4,
+    "enabled": true,
+    "max_pending_items": 32,
+    "max_sources": 4,
+    "max_working_bytes": 3221225472,
+    "sizes": {
+      "ball": 1,
+      "clip": 16,
+      "court": 2,
+      "dino": 2,
+      "hmr2": 4,
+      "vitpose": 4
+    },
+    "store_cache_bytes": 0
+  },
+  "cuda_initialized": false,
+  "pipeline": {
+    "ball_detection": {
+      "batch_size": 4,
+      "candidates": {
+        "max_candidates": 8,
+        "nms_kernel": 5,
+        "patch_size": 5
+      },
+      "checkpoint": "ball_detection/i935-mixed-ft-s42-epoch09.ckpt",
+      "checkpoint_strict": true,
+      "checkpoint_weights_only": false,
+      "compile_mode": "off",
+      "enabled": false,
+      "image_size": [
+        288,
+        512
+      ],
+      "input_channels": 2,
+      "method": "model",
+      "model_type": "conv_next_unet",
+      "normalize_imagenet": true,
+      "num_frames": 8,
+      "overlap_aggregation": "nearest_window_centre_then_earlier_start",
+      "pin_memory": true,
+      "precision": "fp32",
+      "prefetch_batches": 2,
+      "score_threshold": 0.5,
+      "subpixel_refine": true,
+      "tail_policy": "backfill",
+      "trajectory_gate": {
+        "enabled": true,
+        "k_support": 2,
+        "max_passes": 2,
+        "max_residual_px": 60,
+        "max_support_gap": 5
+      },
+      "window_stride": 4
+    },
+    "ball_points": {
+      "max_candidates": 1,
+      "method": "current",
+      "tracklet_dp": {
+        "beam_width": 24,
+        "enable_turns": true,
+        "end_cost": 2.25,
+        "fit_cost_weight": 0.75,
+        "fit_tolerance_diagonal": 0.004,
+        "link_cost_weight": 0.75,
+        "link_tolerance_diagonal": 0.012,
+        "max_gap_frames": 6,
+        "max_gap_seconds": 0.2,
+        "max_speed_diagonal_per_second": 2.0,
+        "max_tracklet_points": 7,
+        "max_tracklet_seconds": 0.25,
+        "max_tracklets_per_span": 6,
+        "max_transitions_per_tracklet": 16,
+        "missing_cost": 0.1,
+        "start_cost": 2.25,
+        "turn_cost": 0.75,
+        "turn_min_degrees": 45.0,
+        "turn_tolerance_diagonal": 0.006,
+        "velocity_tolerance_diagonal_per_second": 0.45
+      },
+      "wasb": {
+        "max_gap_frames": 6,
+        "max_gap_seconds": 0.2,
+        "radius_diagonal": 0.027
+      }
+    },
+    "ball_reconstruction": {
+      "enabled": false,
+      "min_frames": 5,
+      "reprojection_px": 20.0
+    },
+    "ball_smoothing": {
+      "consensus_seconds": 0.7,
+      "enabled": true,
+      "loess_seconds": 0.35,
+      "max_gap_seconds": 0.2,
+      "minimum_residual_diagonal": 0.012,
+      "residual_mad_multiplier": 4.0,
+      "seed": 42,
+      "trials": 80
+    },
+    "cache": {
+      "directory": "tennis_scene/cache/pipeline",
+      "overwrite": false,
+      "source": "execute"
+    },
+    "camera_geometry": {
+      "calibration_error_ratio": 0.005,
+      "reference_camera": null,
+      "side_max_cost": 0.5,
+      "side_min_frames": 8,
+      "side_min_support": 0.5
+    },
+    "camera_ids": [
+      "cam0",
+      "cam1",
+      "cam2"
+    ],
+    "clip_id": null,
+    "court_kp": {
+      "checkpoint": "court_detection/multiscale_depth3/b863df1f01f0.ckpt",
+      "mode": "video_shared",
+      "postprocess": {
+        "ambiguity_displacement_ratio": 0.03,
+        "ambiguity_gap": 0.02,
+        "boundary_margin_cells": 1.0,
+        "duplicate_distance_cells": 1.0,
+        "kp_weight": 0.25,
+        "line_probability_threshold": 0.5,
+        "max_candidates": 1001,
+        "max_kp": 8,
+        "max_line_observations": 768,
+        "max_nfev": 70,
+        "max_selection_rounds": 4,
+        "max_support_candidates": 8,
+        "min_line_support": 0.55,
+        "min_score": 0.05,
+        "refine_candidates": 6,
+        "samples_per_line": 40,
+        "support_method": "legacy",
+        "threshold_diagonal_ratio": 0.005
+      },
+      "region_search": {
+        "acceptance_method": "legacy",
+        "enabled": true,
+        "inlier_distance_ratio": 0.005,
+        "line_tolerance_ratio": 0.005,
+        "max_leave_line_out_ratio": 0.01,
+        "max_normalized_condition": 10000.0,
+        "max_projection_std_ratio": 0.005,
+        "min_area_ratio": 0.01,
+        "min_inliers": 8,
+        "min_line_coverage": 0.5,
+        "min_line_support": 0.55,
+        "min_visible_segment_support": 0.25,
+        "paint": {
+          "ambiguity_separation_px": 3.0,
+          "ambiguity_support_ratio": 0.8,
+          "fine_radius_px": 6.0,
+          "line_angle_limit_degrees": 8.0,
+          "line_inlier_distance_px": 1.5,
+          "max_leave_line_out_px": 10.0,
+          "max_line_residual_px": 3.0,
+          "max_nfev": 200,
+          "max_normalized_condition": 10000.0,
+          "max_projection_std_px": 5.0,
+          "max_width_px": 18.0,
+          "min_contrast": 6.0,
+          "min_court_lines": 5,
+          "min_coverage": 0.35,
+          "min_gradient": 2.0,
+          "min_line_locations": 8,
+          "min_width_px": 1.0,
+          "profile_sigma_px": 0.6,
+          "profile_step_px": 0.5,
+          "radius_px": 48.0,
+          "ransac_trials": 500,
+          "sample_spacing_px": 8.0,
+          "version": "semantic_consensus_v2"
+        },
+        "refinement_method": "model"
+      },
+      "subpixel_refine": true,
+      "video_shared": {
+        "action": "load",
+        "artifact_digest": "4ac8e386763687fcb6c81f46abf0774e38fc118af4f79b31cdb6e3c2283e3f75",
+        "dataset_id": "meiji_4cam",
+        "directory": "i2363/court",
+        "drift_digest": "7a4be8bf20397552a7b287131c3cb0e5fa57ba0dedc16e4a05fa23287c81a7f6",
+        "drift_directory": "i2363/court-drift",
+        "rebuild": false,
+        "request": null,
+        "request_sha256": null,
+        "unobservable_policy": "warn",
+        "video_id": "video_000"
+      }
+    },
+    "court_side": {
+      "evidence": "player",
+      "max_cost": 0.8,
+      "min_frames": 8,
+      "min_margin": 0.15,
+      "min_motion_px": 5.0,
+      "min_support": 0.2,
+      "mode": "clip",
+      "player": {
+        "bottom_border_px": 4.0,
+        "match_distance_m": 3.0,
+        "max_cost": 0.7,
+        "min_frames": 8,
+        "min_margin": 0.05,
+        "min_motion_m": 0.15,
+        "min_support": 0.2,
+        "symmetry_distance_m": 0.5
+      },
+      "reprojection_px": 20.0,
+      "video_shared": {
+        "action": null,
+        "artifact_digest": null,
+        "directory": null,
+        "rebuild": false,
+        "request": null,
+        "request_sha256": null,
+        "unobservable_policy": "warn"
+      }
+    },
+    "device": "cuda:0",
+    "direct_annotation": {
+      "bundle": null,
+      "bundle_sha256": null,
+      "court_detection": "stored_artifact",
+      "publish_dataset": false,
+      "request": null,
+      "request_sha256": null,
+      "resume": "workflow"
+    },
+    "event_detection": {
+      "annotation_benchmark_manifest": null,
+      "annotation_directory": null,
+      "checkpoint": null,
+      "checkpoint_sha256": null,
+      "fps_tolerance": null,
+      "method": "rule"
+    },
+    "execution": {
+      "ball_detection": "execute",
+      "ball_points": "execute",
+      "ball_triangulation": "execute",
+      "body_placement": "execute",
+      "body_view_selection": "execute",
+      "camera_alignment": "execute",
+      "court_calibration": "execute",
+      "court_detection": "execute",
+      "court_side": "execute",
+      "event_detection": "execute",
+      "gvhmr": "execute",
+      "hmr2_features": "execute",
+      "person_appearance_features": "execute",
+      "person_detection": "execute",
+      "person_pose_features": "execute",
+      "person_tracking": "execute",
+      "player_association": "execute",
+      "player_selection": "execute",
+      "player_triangulation": "execute",
+      "pose_estimation": "execute",
+      "scene_assembly": "execute"
+    },
+    "frame_sampling": {
+      "max_frames": 2048
+    },
+    "gvhmr": {
+      "enabled": true
+    },
+    "max_frames": null,
+    "output_directory": "scene-output",
+    "output_name": "tennis_clip",
+    "paths": {
+      "artifact_root": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2278-issue-2363-primary",
+      "cache_root": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3226-issue-3304-primary/i3304-retry/after/cache",
+      "checkpoint_root": "/home/kamimura/projects/tennis-lab/ckpt",
+      "data_root": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab",
+      "external_asset_root": "/home/kamimura/projects/tennis-lab/third_party",
+      "output_root": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3226-issue-3304-primary/i3304-retry/after",
+      "project_root": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3226-issue-3304-primary"
+    },
+    "people_models": {
+      "body_models_dir": "body_models",
+      "detector": "dino",
+      "dino_checkpoint": "dino/checkpoint0029_4scale_swin.pth",
+      "dino_repository": "DINO",
+      "gvhmr_checkpoint": "gvhmr/gvhmr_siga24_release.ckpt",
+      "hmr2_checkpoint": "hmr2/epoch=10-step=25000.ckpt",
+      "merge_duplicate_person_boxes": false,
+      "pose": "vitpose-h",
+      "rfdetr_checkpoint": "rfdetr/rf-detr-large-2026.pth",
+      "rtmpose_checkpoint": "rtmpose/rtmpose-x_simcc-body7_pt-body7-halpe26_700e-384x288-7fb6e239_20230606.pth",
+      "runtime": {
+        "clip_reid": {
+          "backend": "tensorrt",
+          "batch_size": 16,
+          "engines": [
+            "tensorrt/clip/256x128/i2363-qualification-v1"
+          ],
+          "precision": "fp16"
+        },
+        "device": "cuda:0",
+        "dino_detector": {
+          "backend": "tensorrt",
+          "batch_size": 1,
+          "confidence": 0.3,
+          "engines": [
+            "tensorrt/dino/750x1333/i2363-qualification-v1"
+          ],
+          "max_long_side": 1333,
+          "precision": "fp16",
+          "short_side": 800
+        },
+        "gvhmr": {
+          "backend": "tensorrt",
+          "batch_size": 4,
+          "engines": [
+            "tensorrt/gvhmr/l2-177-1055/i2363-qualification-v1"
+          ],
+          "precision": "fp16"
+        },
+        "hmr2": {
+          "backend": "tensorrt",
+          "batch_size": 16,
+          "engines": [
+            "tensorrt/hmr2/256x256/i2363-qualification-v1"
+          ],
+          "precision": "fp16"
+        },
+        "rfdetr_l": {
+          "backend": "pytorch",
+          "batch_size": 1,
+          "confidence": 0.3,
+          "engines": [],
+          "precision": "fp32"
+        },
+        "rtmpose_x": {
+          "backend": "pytorch",
+          "batch_size": 8,
+          "engines": [],
+          "flip_test": true,
+          "precision": "fp32"
+        },
+        "static_cam": true,
+        "tracking": {
+          "bbox_enlarge": 1.2
+        },
+        "vitpose": {
+          "backend": "tensorrt",
+          "batch_size": 8,
+          "engines": [
+            "tensorrt/vitpose/256x192/i2363-qualification-v1"
+          ],
+          "flip_test": true,
+          "head": {
+            "final_conv_kernel": 1,
+            "in_channels": 1280,
+            "num_conv_kernels": [],
+            "num_conv_layers": 0,
+            "num_deconv_filters": [
+              256,
+              256
+            ],
+            "num_deconv_kernels": [
+              4,
+              4
+            ],
+            "num_deconv_layers": 2,
+            "out_channels": 17
+          },
+          "precision": "fp16"
+        }
+      },
+      "smpl_assets": {
+        "hmr2_mean_params": "body_models/gvhmr/smpl_mean_params.npz",
+        "smpl_coco17_regressor": "body_models/gvhmr/smpl_coco17_J_regressor.pt",
+        "smpl_neutral_joint_regressor": "body_models/gvhmr/smpl_neutral_J_regressor.pt",
+        "smplx_to_smpl": "body_models/gvhmr/smplx2smpl_sparse.pt",
+        "smplx_verts437": "body_models/gvhmr/smplx_verts437.pt"
+      },
+      "vitpose_checkpoint": "vitpose/vitpose-h-multi-coco.pth"
+    },
+    "person_observations": {
+      "baseline_margin_m": 10.0,
+      "enabled": true,
+      "max_tracks_per_camera": 6,
+      "sideline_margin_m": 1.0,
+      "visibility_threshold": 0.15
+    },
+    "person_tracking": {
+      "aflink_checkpoint": "person_tracking/AFLink_epoch20.pth",
+      "encoder": "clipreid_vitb16_market1501",
+      "method": "strongsort_pp_pose"
+    },
+    "player_association": {
+      "players_per_side": 2,
+      "reuse_clip_embeddings": false
+    },
+    "player_identity_linking": {
+      "appearance": {
+        "encoder": null
+      },
+      "enabled": false,
+      "gallery": {
+        "clip_id": null,
+        "external_registry": null,
+        "external_registry_sha256": null,
+        "init_mode": null,
+        "update_mode": null
+      },
+      "matching": {
+        "margin_mode": null,
+        "regime": null
+      },
+      "preset": "match_default",
+      "solver": {
+        "scope_mode": null
+      }
+    },
+    "player_reconstruction": {
+      "enabled": true,
+      "joint_confidence": 0.3,
+      "placement": {
+        "data_sigma_m": 0.1,
+        "exclude_single_outlier_view": false,
+        "gvhmr_boundary_hold": false,
+        "gvhmr_flip_refit_grow_deg": null,
+        "gvhmr_flip_refit_max_deg": null,
+        "gvhmr_flip_refit_seed_deg": null,
+        "gvhmr_flip_refit_sigma_deg": null,
+        "max_nfev": 800,
+        "max_reprojection_rms_px": 10.0,
+        "max_scale": 1.4,
+        "min_joints": 5,
+        "min_scale": 0.7,
+        "min_scale_pairs": 6,
+        "orientation_mode": "correction_yaw",
+        "orientation_weight": null,
+        "outlier_view_heading_max_deg": null,
+        "outlier_view_heading_window_frames": null,
+        "reprojection_weight_sigma_px": 5.0,
+        "root_acceleration_sigma": 10.0,
+        "solver_method": "whole",
+        "temporal_weight": 0.05,
+        "window_max_nfev": 200,
+        "window_overlap_seconds": 0.5,
+        "window_seconds": 2.0,
+        "yaw_acceleration_sigma": 20.0
+      },
+      "reprojection_px": 40.0
+    },
+    "recipe": "standard",
+    "video_paths": [
+      "samples/cam0.mp4",
+      "samples/cam1.mp4",
+      "samples/cam2.mp4"
+    ]
+  },
+  "placement": {
+    "data_sigma_m": 0.1,
+    "exclude_single_outlier_view": false,
+    "gvhmr_boundary_hold": false,
+    "gvhmr_flip_refit_grow_deg": null,
+    "gvhmr_flip_refit_max_deg": null,
+    "gvhmr_flip_refit_seed_deg": null,
+    "gvhmr_flip_refit_sigma_deg": null,
+    "max_nfev": 800,
+    "max_reprojection_rms_px": 10.0,
+    "max_scale": 1.4,
+    "min_joints": 5,
+    "min_scale": 0.7,
+    "min_scale_pairs": 6,
+    "orientation_mode": "correction_yaw",
+    "orientation_weight": null,
+    "outlier_view_heading_max_deg": null,
+    "outlier_view_heading_window_frames": null,
+    "reprojection_weight_sigma_px": 5.0,
+    "root_acceleration_sigma": 10.0,
+    "solver_method": "whole",
+    "temporal_weight": 0.05,
+    "window_max_nfev": 200,
+    "window_overlap_seconds": 0.5,
+    "window_seconds": 2.0,
+    "yaw_acceleration_sigma": 20.0
+  },
+  "recording": {
+    "cuda": true,
+    "interval_seconds": 0.5,
+    "synchronize": false
+  },
+  "verified_video_inputs": {
+    "clips": 7,
+    "dataset_id": "meiji_4cam",
+    "media": 28
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "run_id": "0-8203670573853308146_2026-12-03T20-23-46-146691853Z_1308369_i3304-fixed-seven-e2e",
+  "name": "i3304-fixed-seven-e2e",
+  "command": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3226-issue-3304-primary/.venv/bin/python -B /home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3226-issue-3304-primary/outputs/i3304-retry/e2e.py # GPU slot target: 12600 s; estimated before: 6786 s; after: 4799 s; paired CPU preflight: 90 s",
+  "provider": "codex",
+  "session": "01a23d6e-9fdd-7f63-95e9-cf42d0b1f7af",
+  "issue": "3304",
+  "resource": "all",
+  "logical_gpu_slot": "all",
+  "commit": "fa8baeb78aa6550ba4e279cf3d661f33d3961cbc",
+  "branch": "codex/parent-3226-issue-3304-primary",
+  "remote": "git@github.com:Motoki0705/tennis-lab.git",
+  "cwd": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3226-issue-3304-primary",
+  "repo_root": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3226-issue-3304-primary",
+  "captured_at": "2026-12-04T05:23:47+09:00"
+}
