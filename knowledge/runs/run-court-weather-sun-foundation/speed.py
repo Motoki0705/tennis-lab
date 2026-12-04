@@ -127,14 +127,15 @@ class Timings(pl.Callback):
 
 
 class SpeedRunner(CourtDetectionTrainingRunner):
-    def __init__(self, timings: Timings, val_batches: int) -> None:
+    def __init__(self, timings: Timings, val_batches: int | None) -> None:
         super().__init__()
         self.timings = timings
         self.val_batches = val_batches
 
     def build_trainer(self, *args: Any, **kwargs: Any) -> pl.Trainer:
         trainer = super().build_trainer(*args, **kwargs)
-        trainer.limit_val_batches = self.val_batches
+        if self.val_batches is not None:
+            trainer.limit_val_batches = self.val_batches
         trainer.callbacks.insert(0, self.timings)
         save = trainer.save_checkpoint
 
