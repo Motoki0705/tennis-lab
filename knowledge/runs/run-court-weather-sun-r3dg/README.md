@@ -151,4 +151,23 @@ Without the submit flag, the launcher checks the bootstrap SHA-256, loads the ch
 
 The probe uses the same 45° and 75° conditions at azimuths 0°, 90°, 180° and 270° as S1. It requires solar disk visibility p50 ≥ 0.9 independently in each condition, on the court plane with the outer metre and the projected net-shadow band omitted. Each disk ray uses the common solid-angle weight and R3DG's 5 mm trace offset and near distance. The net midpoint and both posts at azimuths 90° and 270° must cast a sub-0.5 segment toward the predicted side, with both endpoints within the measured alignment q95 (0.188 m) of the analytic segment. Both posts are tested at the nominal X and at the S1 offsets within that uncertainty. The probe records all nine profiles per light, including the two azimuths parallel to the net. On failure it records in-box caster height, position, opacity and scale distributions and re-traces a fixed subset of blocked floor probes against each height stratum. The height groups are used for diagnosis.
 
-The production renderer requires the passing direct-sun receipt for the exact material checkpoint and receiver plan. The next step after a pass is the formal 32-view QA against A0 on the shared frozen court anchors. The 1,024 edits require that QA to pass as well. The current timing forecast predates late densification, so the production schedule and its peak GPU and host memory will be assessed from the stage receipts.
+The production renderer requires the passing direct-sun receipt for the exact material checkpoint and receiver plan. The next step after a pass is the formal 32-view QA against A0 on the shared frozen court anchors. The 1,024 edits require that QA to pass as well.
+
+### December 4 production attempt
+
+The CUDA fixture passed with 950 receivers and 569 in-box casters. Both solar directions gave visibility 1 for both sun samples at the excluded panel and 0 for both samples in the in-box post shadow. Post endpoints were 1.065–1.075 m. The fixture took 19.46 s within its 31.78 s queue allocation. Its sampled CUDA device peak was 1.25 GiB and peak host RSS was 2.08 GiB.
+
+The first B00 geometry segment resumed at step 621 and completed update 1,799. At update 1,800, the normal-gradient condition selected 381,364 candidates among the 3,435,231 Gaussians present after cloning and before splitting. CUDA failed to allocate a 680.00 MiB buffer while appending rows to Adam's second moment. PyTorch reported 6.91 GiB allocated, 3.09 GiB reserved and unused, and a 10.65 GiB allocator limit. CUDA reported 4.70 GiB free out of 15.90 GiB, or about 11.20 GiB used at the failure. The five-second nvidia-smi sampler recorded a maximum of 10,412 MiB. The stage emitted no terminal timing or peak RSS receipt. The launcher already set `PYTORCH_ALLOC_CONF=expandable_segments:True`.
+
+| Geometry point | Gaussians | Evidence |
+|---|---:|---|
+| 620 | 289,583 | Full-capture benchmark checkpoint reused for production |
+| 1,000 | 979,105 | Saved after pruning, 748,075,063 bytes |
+| 1,500 | 2,607,482 | Latest saved checkpoint after pruning, 1,992,154,103 bytes |
+| 1,800 | 3,435,231 | After cloning and before the failed split |
+
+The two production checkpoints loaded in PyTorch 2.9.1+cu130 on CPU with `weights_only=True` and verified frozen geometry digests, the fixed 429-capture split, seed, optimizer tensor shapes and presence of the RNG state. The latest checkpoint SHA-256 is `74efabef7df8d6a59d7692c57948abbd9bfd22e7e523ced82e007e50bcb0690b`. It preserves the state for a restart at update 1,501.
+
+From steps 1,300 to 1,800, the pre-split count increased by about 355,437 Gaussians per 100 steps. A linear continuation of this rate and the measured memory increase from step 620 to the failure window puts the 13 GiB limit at about step 1,975–2,078, with 22.4–23.5 GiB at step 3,000. The two projections use nvidia-smi and CUDA device-memory readings. They describe early growth in the current implementation. The first opacity reset is at step 3,000, and the configured density changes stop before step 10,000. The resource requirement for 30,000 geometry updates and the remaining GPU hours are undetermined. The seed-density estimate above predates this growth.
+
+The geometry attempt occupied 156.91 s in the queue. All 31 dependent jobs, including the direct-sun job, exited at the missing-prerequisite check before starting the stage process. They held the queue for another 12.30 s. Cumulative S2 queue occupancy is **654.74 s (0.182 GPU hours)** including previous trials and these short exits. The B00 visibility bake, material fitting, direct-sun measurement, 32-view QA and training edits are pending. Resume requires a memory-compatible plan for the fixed experiment. [Terminal receipts, measurements and artifact SHA-256](production-evidence.json)
