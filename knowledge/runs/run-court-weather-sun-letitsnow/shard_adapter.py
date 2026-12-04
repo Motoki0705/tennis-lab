@@ -13,11 +13,12 @@ from typing import Any
 
 import numpy as np
 from composite import ColorSpace, composite_weather
-from frozen_views import FrozenViews, decode_jpeg
+from frozen_views import FrozenViews, decode_jpeg, sha256
 from PIL import Image
 from prepare_inputs import VIEW_SHA, read_pin
 
 from src.synthetic_data_generation.dataset.court.assets import file_sha256
+from src.utils.io import save_json_atomic
 
 
 def file_pin(path: Path) -> dict[str, str]:
@@ -117,6 +118,13 @@ def render_samples(
     mesh = resolve_pin(settings_path.parent, settings["proxy_mesh"])
     samples = [sample_spec(row) for row in rows]
     manifest_rows = [layer_view(sample, settings) for sample in samples]
+    strength_geometry = None
+    strength_rows = []
+    if args.strength_scene_root is not None:
+        from adapter import scene_geometry
+        from weather_strength import STRENGTH_SCHEMA, court_strength
+
+        strength_geometry = scene_geometry(frozen, args.strength_scene_root)
     episodes: dict[str, dict[str, Any]] = {}
     for sample in samples:
         item = sample["weather"]
@@ -197,7 +205,7 @@ def render_samples(
             receipt = result["images"][key]
             if receipt["episode"] != view["episode"] or receipt["tick"] != view["tick"]:
                 raise ValueError(f"Mismatched W2 layer epoch for {key}")
-            jpeg, _ = frozen.a0(row)
+            jpeg, record = frozen.a0(row)
             layer = read_pin(rendered / f"{key}.npz", receipt["sha256"])
             with np.load(layer, allow_pickle=False) as output:
                 image = compose_jpeg(
@@ -206,11 +214,39 @@ def render_samples(
                     output["rgb"],
                     output["transmittance"],
                 )
+                if strength_geometry is not None:
+                    strength_rows.append(
+                        {
+                            "base_sample_id": key,
+                            "weather": row["edit"]["weather"],
+                            "jpeg_sha256": sha256(image),
+                            "layer_sha256": receipt["sha256"],
+                            "attenuation": court_strength(
+                                output["transmittance"], view, record, strength_geometry
+                            ),
+                        }
+                    )
             (images / f"{key}.jpg").write_bytes(image)
         # The common shard runner pre-creates an empty destination directory.
         images.replace(destination)
         if args.retain_layers:
             rendered.rename(args.retain_layers)
+        if strength_geometry is not None:
+            strength_path = (
+                destination.parent / "w2-strength.json"
+                if args.request is not None
+                else destination.with_suffix(".strength.json")
+            )
+            save_json_atomic(
+                {
+                    "schema": STRENGTH_SCHEMA,
+                    "view_manifest_sha256": frozen.sha,
+                    "settings_sha256": file_sha256(settings_path),
+                    "checkpoint_sha256": file_sha256(checkpoint_path),
+                    "views": strength_rows,
+                },
+                strength_path,
+            )
     return {
         "schema": "court_weather_sun_shard_result_v1",
         "peak_vram_mib": result["torch_reserved_bytes"] / 2**20,
@@ -263,7 +299,14 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("inputs", "vendor-python", "vendor-source"):
         p.add_argument(f"--{name}", type=Path, required=True)
-    for name in ("request", "settings", "checkpoint", "output", "retain-layers"):
+    for name in (
+        "request",
+        "settings",
+        "checkpoint",
+        "output",
+        "retain-layers",
+        "strength-scene-root",
+    ):
         p.add_argument(f"--{name}", type=Path)
     run(p.parse_args())
 

@@ -2501,5 +2501,163 @@
     "resume_from": "Restore SSH connectivity, stage the already verified Drive archive on meiji-ia, and validate both production SDS clips through the LSF CPU queue.",
     "local_gpu_occupancy_seconds_cumulative": 4049.833630949,
     "meiji_gpu_occupancy_seconds_cumulative": 0
+  },
+  "turn11_meiji_sds_pilots": {
+    "observed_at_utc": "2026-12-04T15:03:22Z",
+    "bundle_archive_sha256": "ba1658eafc81ac979bd8494b74f8f2eda4c0d22c702c73130330de2db939f633",
+    "bundle_manifest_sha256": "e8000eaabc33975ec0b78e6abeb4d31c309534d15e8cd1295f80ed00344b7617",
+    "bundle_sidecar_sha256": "19df03d6312e4491770ce463cdb6bf68ca9fb772e7238578c26e3b7c61238428",
+    "input_cpu_job": {
+      "lsf_job_id": 3551,
+      "state": "DONE",
+      "started_at_jst": "2026-12-04T23:49:55+09:00",
+      "finished_at_jst": "2026-12-04T23:55:34+09:00",
+      "wall_seconds": 339,
+      "cpu_seconds": 113.5,
+      "drive_download_verified": true,
+      "verified_input_pins": 1013,
+      "preflight": [
+        {
+          "event": "sds_input_preflight",
+          "plan": {
+            "config_sha256": "9928a3b25a19e2c9d59e8166ae97573093b67d4b9153befbfc8d1129cbf6fa78",
+            "tracks_sha256": "5bf5ff9912287f2f96e2c71428264b0daeee4818fe4513c32c332e333b7a9134",
+            "views_sha256": "a7de994b3f7512e69f55e6eb56266e7ce09c804d10e9ae40e2714ea7274684f1",
+            "effect": "rain",
+            "seed": 42,
+            "model": "zai-org/CogVideoX-2b",
+            "revision": "1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01",
+            "prompt": "Rain falling in a outdoor tennis court. Photorealistic, high detail",
+            "negative_prompt": "blurry, low quality, distorted, artifacts",
+            "frames": 9,
+            "width": 720,
+            "height": 480,
+            "updates": 1000,
+            "clip_start": 491,
+            "offload": "model",
+            "cfg_execution": "batch",
+            "vae_checkpoint": true,
+            "vae_slicing": true,
+            "vae_tiling": false,
+            "attention_slicing": false,
+            "host_activations": true
+          },
+          "parity": false,
+          "repeatability_sample": null,
+          "repeatability_deterministic": false,
+          "view_count": 429
+        },
+        {
+          "event": "sds_input_preflight",
+          "plan": {
+            "config_sha256": "11d412854f34d2243dc2e84709d183d25573880d592a1d04d6b1073306943966",
+            "tracks_sha256": "c9e9c55b4add77591aadde5c5cf245490777ab07093c2ef379812b921d4f20fe",
+            "views_sha256": "a7de994b3f7512e69f55e6eb56266e7ce09c804d10e9ae40e2714ea7274684f1",
+            "effect": "fog",
+            "seed": 42,
+            "model": "zai-org/CogVideoX-2b",
+            "revision": "1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01",
+            "prompt": "Fog moving across the outdoor tennis court, Photorealistic, high detail",
+            "negative_prompt": "blurry, low quality, distorted, artifacts",
+            "frames": 9,
+            "width": 720,
+            "height": 480,
+            "updates": 1000,
+            "clip_start": 491,
+            "offload": "model",
+            "cfg_execution": "batch",
+            "vae_checkpoint": true,
+            "vae_slicing": true,
+            "vae_tiling": false,
+            "attention_slicing": false,
+            "host_activations": true
+          },
+          "parity": false,
+          "repeatability_sample": null,
+          "repeatability_deterministic": false,
+          "view_count": 429
+        }
+      ]
+    },
+    "pilot_jobs": [
+      {
+        "run_id": "20261204T145217Z-5f35",
+        "lsf_job_id": "3552",
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261204T145217Z-5f35",
+        "record_synced_at": "2026-12-04T14:54:36Z",
+        "effect": "rain",
+        "state_at_observation": "PEND"
+      },
+      {
+        "run_id": "20261204T145446Z-551e",
+        "lsf_job_id": "3553",
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261204T145446Z-551e",
+        "record_synced_at": "2026-12-04T14:56:08Z",
+        "effect": "fog",
+        "state_at_observation": "PEND"
+      }
+    ],
+    "bootstrap_commit": "89f81256c7884cc55f2cf415456f6cd71c49502d",
+    "sds_fork_commit": "121dd332e68f4f4a9e4506edcc2a42bcf09df194",
+    "admission": {
+      "dependency": "ended(3551), with both pinned and successful CPU preflight results verified in the launcher",
+      "launcher_sha256": "234a15b3734c0ab52b5d475d472d4dac34f2eeb27f84dcbc2dab5b2aead433d0",
+      "exclusive_gpu": "NVIDIA A100 80GB PCIe",
+      "lsf_slots_per_job": 1,
+      "wall_limit_seconds_each": 3600,
+      "torch_allocator_cap_gib": null,
+      "updates_each": 3,
+      "other_gpu_allocation_lsf_id": 3546,
+      "estimated_completion_utc": null,
+      "estimate_limit": "The prior allocation has no LSF end time. Both pilots are limited to 60 minutes after each starts."
+    },
+    "result_wait_local_job_id": "20261204T145948Z_8cee534d3acc_i2710-w2-lsf-pilots",
+    "local_gpu_hours_cumulative": 1.1249537863747223,
+    "meiji_gpu_hours_cumulative_at_observation": 0,
+    "rendering_plan": {
+      "preferred_execution": "Local training queue after full-density QA under the 13 GiB GPU and 8 GiB process RSS guards",
+      "prior_small_sds_checkpoints_bytes_each": {
+        "rain": 332776,
+        "fog": 332776
+      },
+      "full_training_views": 1024,
+      "native_raster_width": 959,
+      "native_raster_height": 539,
+      "uncompressed_rgb_and_transmittance_all_views_bytes": 8468905984,
+      "strength_fixture": {
+        "fixture_transmittance": 0.75,
+        "expected_attenuation": 0.25,
+        "views": [
+          {
+            "assignment": [
+              "fog",
+              "medium"
+            ],
+            "pixels": 188013
+          },
+          {
+            "assignment": [
+              "rain",
+              "weak"
+            ],
+            "pixels": 256123
+          },
+          {
+            "assignment": [
+              "fog",
+              "weak"
+            ],
+            "pixels": 369906
+          },
+          {
+            "assignment": [
+              "rain",
+              "medium"
+            ],
+            "pixels": 207284
+          }
+        ]
+      }
+    }
   }
 }

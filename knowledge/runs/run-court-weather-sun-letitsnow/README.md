@@ -637,20 +637,55 @@ point cloud, proxy and floor pins as well as every track file. Drive
 verified the 4,397,859,392-byte archive and its SHA-256 sidecar under
 `data/court_detection/weather-sun-ablation-v1/` using the name
 `w2-sds-production-e8000eaabc33`. The transfer job ended with exit 255
-when SSH could not resolve `meiji-ia`. The LSF CPU stage is pending.
-
-Once SSH is available, the CPU stage downloads the verified archive,
-reuses the pinned 429-view capture cache and T5 embeddings, and exercises
-the actual SDS parser on ticks 491–499 for both effects. This window reaches
-near the peak particle count. The production CPU stage runs before the GPU
-jobs. [Transfer job and Drive receipts](cost-evidence.json)
+when SSH could not resolve `meiji-ia`. After connectivity returned, LSF CPU
+job `3551` downloaded and verified the archive and all 1,013 input pins in
+339 s. It reused the pinned 429-view capture cache and T5 embeddings. The
+actual SDS parser accepted ticks 491–499 for both effects. This window
+reaches near the peak particle count.
+[Transfer job and Drive receipts](cost-evidence.json)
 [Package inputs](package_sds_production.py) · [Stage and verify on meiji-ia](stage_meiji_sds_production.sh)
 
-The exclusive LSF pilots each use three updates. Their warm update time
-and peak memory determine the segment length for the 1,000-update SDS
-runs. The remaining stages include 32-view QA, rollout, training edits
-and weather strength measurements.
-[A100 pilot entry point](meiji_sds_smoke.sh) · [Input pins and run status](cost-evidence.json)
+Exclusive LSF jobs `3552` (rain) and `3553` (fog) each run three updates.
+Both have an LSF dependency on `3551` and check the matching CPU receipts
+before launching the unchanged encoder. Their warm update time and peak
+memory determine the segment length for the 1,000-update SDS runs.
+The completed motion checkpoints feed the 32-view QA before production
+rendering.
+[A100 pilot entry point](meiji_sds_smoke.sh) ·
+[Check the LSF dependency outputs](meiji_sds_after_stage.sh) · [Input pins and run status](cost-evidence.json)
+
+### Render placement and weather strength
+
+Prefer the local training queue for rollout and rendering after the
+full-density 32-view QA fits the local 13 GiB GPU and 8 GiB process RSS
+guards. The renderer uses the moving Gaussian checkpoint, the shared PLY,
+local weather tracks and the frozen A0 JPEGs. The small SDS probe produced
+two 332,776-byte checkpoints. For comparison, retaining every native-raster
+float32 RGB and transmittance layer for 1,024 edits would take
+8,468,905,984 uncompressed bytes. Transfer the finished SDS checkpoints
+and verify rendering memory with the production weights and particle count.
+[Rendering evidence and byte calculation](cost-evidence.json)
+
+Pass `--strength-scene-root "$B00_SCENE"` to the W2 shard adapter. It
+measures transmittance over the projected court-000 footprint while
+the rendered layer is available. The sidecar stays with the committed
+shard. The distance bands and coverage thresholds match the W1 attenuation
+measurement. Rain coverage is the fraction of court pixels attenuated by
+at least 2% or 10%. Fog uses the same bands and the attenuation percentiles.
+These are rendered optical measurements. Each effect and strength contains
+256 views, including any views whose court pixels miss a distance band.
+The summary uses equal view weights within each band and reports the number
+of contributing views and pixels.
+
+```bash
+.venv/bin/python -B knowledge/runs/run-court-weather-sun-letitsnow/weather_strength.py \
+  --inputs "$INPUTS" --shards "$W2_RUN/shards" --output "$W2_RUN/weather-strength.json"
+```
+
+Use the run-local Python path below for this command and the adapter.
+The CPU comparison preserves each frozen edit assignment and the rendered
+JPEG hash. Strength calibration uses the held-out QA views. The 1,024-view
+summary describes the training edits after the settings are fixed.
 
 ## Run-local CPU tests
 
