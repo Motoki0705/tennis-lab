@@ -1,0 +1,41 @@
+{
+  "schema": "tennis_s1_vendor_v1",
+  "approved_use": "noncommercial research",
+  "approval": "https://github.com/Motoki0705/tennis-lab/issues/2710#issuecomment-7330748577",
+  "gsir": {
+    "identity": {
+      "upstream": "https://github.com/lzhnb/GS-IR",
+      "fork": "https://github.com/Motoki0705/GS-IR",
+      "branch": "tennis-lab-i2710",
+      "upstream_commit": "e5a030b3957c11bb70d893cbb74835065d87ee72",
+      "commit": "b5f4034a8eb8b8a7ee30d02e73c600d4c5fffc1a"
+    },
+    "components": [
+      {
+        "license": "MIT at repository root; see embedded notices for inherited files",
+        "notices": ["LICENSE"],
+        "paths": ["tennis_s1/", "gs-ir/"]
+      },
+      {
+        "license": "Inria non-commercial research and evaluation terms",
+        "notices": ["submodules/diff-gaussian-rasterization/LICENSE.md", "submodules/simple-knn/simple_knn.cu", "scene/cameras.py"],
+        "paths": ["submodules/diff-gaussian-rasterization/", "submodules/simple-knn/", "scene/cameras.py", "gaussian_renderer/__init__.py"]
+      },
+      {
+        "license": "NVIDIA copyright and license notices retained in the GS-IR tree",
+        "notices": ["pbr/renderutils/ops.py", "pbr/renderutils/c_src/common.cpp"],
+        "paths": ["pbr/renderutils/", "pbr/shade.py"]
+      }
+    ]
+  },
+  "nvdiffrast": {
+    "identity": {
+      "upstream": "https://github.com/NVlabs/nvdiffrast",
+      "tag": "v0.4.0",
+      "commit": "253ac4fcea7de5f396371124af597e6cc957bfae"
+    },
+    "license": "NVIDIA Source Code License (1-Way Commercial)",
+    "notices": ["LICENSE.txt"],
+    "paths": ["csrc/", "nvdiffrast/"]
+  }
+}
