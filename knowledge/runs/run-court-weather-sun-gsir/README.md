@@ -230,11 +230,11 @@ CPUの同じ336床点からは221点で遮蔽が見つかり、181個の中心�
 
 **主な遮蔽成分は実写の樹冠に対応する可能性が高い（i）。** 30,000更新・方位0°／高度45°で累積opacityが0.5に達したGaussianを、55,892床点で一意に対応付けた。該当する3,022個のうち高さ5 m以上の1,861個は、対応した床点の84.0%（46,959点）を占める。この群はコート外の+X側にあり、比較した実写真2視点で樹冠に重なる。高さ1 m以下の1,125個はコート床面やネット付近に投影された。観測画像から樹冠の透過率や、当該光条件で実際に床を覆う影の面積は判定できない。 [上面・側面図](figures/caster-cameras.png) · [床面の直射可視率](figures/caster-floor-visibility.png)
 
-比較視点は、該当する3,022個について各Gaussianの画素内最大寄与を合計したときに最大となる2つの撮影視点。カメラ中心は2.46 m離れている。図の点はGaussian中心の投影で、色はopacityを表す。各図は左上が実写真、右上が同じカメラのNHT描画、下段が通常の3DGSと3,022個を除いた3DGS。除外でいずれかのRGBチャンネルが8/255を超えて変わった画素は、frame 449で10,514画素（2.03%）、frame 447で6,111画素（1.18%）。変化の65.0%と75.9%が画像上半分にあった。 [撮影視点449](figures/caster-frame_000449.png) · [撮影視点447](figures/caster-frame_000447.png)
+比較視点は、該当する3,022個について各Gaussianの画素内最大寄与を合計したときに最大となる2つの撮影視点。カメラ中心は2.46 m離れている。図の点はGaussian中心の投影で、色はopacityを表す。各図は左上が実写真、右上が同じカメラのNHT描画、下段が通常の3DGSと3,022個を除いた3DGS。除外でいずれかのRGBチャンネルが8/255を超えて変わった画素は、frame 449で10,514画素（2.03%）、frame 447で6,111画素（1.18%）。変化の65.0%と75.9%が画像上半分にあった。 [撮影視点449](https://github.com/Motoki0705/tennis-lab/blob/549001fd3a40d4435e6018b064e445c70a41f970/knowledge/runs/run-court-weather-sun-gsir/figures/caster-frame_000449.png) · [撮影視点447](https://github.com/Motoki0705/tennis-lab/blob/549001fd3a40d4435e6018b064e445c70a41f970/knowledge/runs/run-court-weather-sun-gsir/figures/caster-frame_000447.png)
 
 #### 最近傍カメラと撮影画像への寄与
 
-距離は固定コート座標でのGaussian中心とカメラ中心のユークリッド距離。両集合を合わせると、2,693個で撮影カメラ、329個で校正カメラが最近傍だった。撮影カメラの最近傍はframe 151が最多で333個、次いでframe 150が287個。成分別の距離表で校正カメラの0始まりのindexは測定JSONの `calibration_ids` を参照する。 [全3,022個の最近傍カメラと距離](blocker-distances.csv) · [カメラIDの対応と分布](observation-evidence.json)
+距離は固定コート座標でのGaussian中心とカメラ中心のユークリッド距離。両集合を合わせると、2,693個で撮影カメラ、329個で校正カメラが最近傍だった。撮影カメラの最近傍はframe 151が最多で333個、次いでframe 150が287個。成分別の距離表で校正カメラの0始まりのindexは測定JSONの `calibration_ids` を参照する。 [全3,022個の最近傍カメラと距離](https://github.com/Motoki0705/tennis-lab/blob/549001fd3a40d4435e6018b064e445c70a41f970/knowledge/runs/run-court-weather-sun-gsir/blocker-distances.csv) · [カメラIDの対応と分布](observation-evidence.json)
 
 | 候補カメラ | 台数 | 最近傍距離 p10 / p50 / p90 m | 最小〜最大 m |
 |---|---:|---:|---:|
