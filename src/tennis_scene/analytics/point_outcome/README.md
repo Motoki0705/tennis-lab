@@ -28,7 +28,7 @@ Team A serves first. The first clip's observed opening serve determines A's star
 The evaluator infers the full 69-clip match for each input and scores the requested splits after inference. Supply the frozen C16 `match-default.json`, a terminal-cause reference and its SHA-256. The `evaluate` command writes JSON to stdout.
 
 ```bash
-.venv/bin/python -m src.tennis_scene.analytics.point_outcome.sequence.evaluate_confirmation evaluate \
+.venv/bin/python -m src.tennis_scene.analytics.point_outcome.sequence.confirmation evaluate \
   --terminal-mode unconstrained --terminal-mode match_complete \
   --split train --split val --candidate baseline \
   --players "$c16_candidates" \

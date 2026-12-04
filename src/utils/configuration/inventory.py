@@ -621,6 +621,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.analytics.point_outcome.sequence",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_scene.analytics.point_outcome.sequence.confirmation.__main__": (
+        "tennis_scene.analytics.point_outcome.sequence.confirmation",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.analytics.hitter_eval.__main__": (
         "tennis_scene.hitter_evaluation",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -1035,6 +1039,16 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         domain="tennis_scene",
         executable_module=True,
         optional_policy="the point boundary and opening condition choices are required",
+    ),
+    _non_hydra_boundary(
+        "src.tennis_scene.analytics.point_outcome.sequence.confirmation.__main__",
+        "main",
+        domain="tennis_scene",
+        executable_module=True,
+        optional_policy=(
+            "evaluation requires the dataset, player observations and pinned terminal reference; "
+            "test requires preregistration and comparison requires both saved reports"
+        ),
     ),
     _non_hydra_boundary(
         "src.tennis_scene.analytics.hitter_eval.__main__",

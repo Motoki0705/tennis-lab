@@ -1,38 +1,46 @@
 from __future__ import annotations
 
 import json
-from argparse import Namespace
 from hashlib import sha256
 from pathlib import Path
 
 import pytest
 
-from src.tennis_scene.analytics.point_outcome.sequence import evaluate_confirmation
+from src.tennis_scene.analytics.point_outcome.sequence.confirmation import (
+    __main__ as cli,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics import (
     ADOPTION_RULE,
 )
 
 HEAD = "feed" * 10
-ARGS = [
-    "evaluate",
-    "--split",
-    "test",
-    "--candidate",
-    "candidate-1",
-    "--players",
-    "unopened/players.json",
-    "--terminal-reference",
-    "unopened/gt.json",
-    "--terminal-reference-sha256",
-    "a" * 64,
-]
+REFERENCE_PIN = "a" * 64
+
+
+def _test_args(players: Path, terminal: Path) -> list[str]:
+    return [
+        "evaluate",
+        "--split",
+        "test",
+        "--candidate",
+        "candidate-1",
+        "--players",
+        str(players),
+        "--terminal-reference",
+        str(terminal),
+        "--terminal-reference-sha256",
+        REFERENCE_PIN,
+    ]
+
+
+ARGS = _test_args(Path("unopened/players.json"), Path("unopened/gt.json"))
 
 
 def test_missing_terminal_mode_is_rejected_at_the_cli(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     with pytest.raises(SystemExit, match="2"):
-        evaluate_confirmation.main(ARGS)
+        cli.main(ARGS)
     assert "--terminal-mode" in capsys.readouterr().err
 
 
@@ -43,11 +51,11 @@ def test_test_scoring_requires_matching_preregistration(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    def unexpected(*_args: object) -> None:
+    def unexpected(**_args: object) -> None:
         pytest.fail("Unregistered test reached the evaluator")
 
-    monkeypatch.setattr(evaluate_confirmation, "source_commit", lambda: HEAD)
-    monkeypatch.setattr(evaluate_confirmation, "_run", unexpected)
+    monkeypatch.setattr(cli, "source_commit", lambda: HEAD)
+    monkeypatch.setattr(cli, "run_evaluation", unexpected)
     args = [*ARGS, "--terminal-mode", "unconstrained"]
     if registration is not None:
         path = tmp_path / "registration.json"
@@ -64,7 +72,7 @@ def test_test_scoring_requires_matching_preregistration(
         )
         args.extend(("--preregistration", str(path)))
     with pytest.raises(SystemExit, match="2"):
-        evaluate_confirmation.main(args)
+        cli.main(args)
     assert "registration" in capsys.readouterr().err.lower()
 
 
@@ -83,22 +91,32 @@ def test_matching_preregistration_authorizes_one_batch_with_both_modes(
         }
     ).encode()
     path.write_bytes(raw)
-    monkeypatch.setattr(evaluate_confirmation, "source_commit", lambda: HEAD)
+    players, terminal = tmp_path / "players.json", tmp_path / "terminal.json"
+    for source in (players, terminal):
+        source.touch()
+    dataset = tmp_path / "tennis_multiview" / "processed" / "meiji_4cam"
+    dataset.mkdir(parents=True)
+    monkeypatch.setattr(cli, "source_commit", lambda: HEAD)
     calls = []
 
-    def trial(args: Namespace, head: str, registration: str) -> dict[str, str]:
-        calls.append(args.split)
-        assert args.terminal_mode == ["unconstrained", "match_complete"]
-        assert args.candidate == "candidate-1"
-        assert head == HEAD
-        assert registration == sha256(raw).hexdigest()
-        return {"registration": registration}
+    def trial(**inputs: object) -> dict[str, object]:
+        calls.append(inputs["requested_splits"])
+        assert inputs["terminal_modes"] == ["unconstrained", "match_complete"]
+        assert inputs["root"] == dataset
+        assert inputs["players"] == players
+        assert inputs["terminal_reference"] == (terminal, REFERENCE_PIN)
+        assert inputs["candidate"] == "candidate-1"
+        assert inputs["head"] == HEAD
+        assert inputs["registration"] == sha256(raw).hexdigest()
+        return {"registration": inputs["registration"]}
 
-    monkeypatch.setattr(evaluate_confirmation, "_run", trial)
+    monkeypatch.setattr(cli, "run_evaluation", trial)
     assert (
-        evaluate_confirmation.main(
+        cli.main(
             [
-                *ARGS,
+                *_test_args(players, terminal),
+                "--data-root",
+                str(tmp_path),
                 "--terminal-mode",
                 "unconstrained",
                 "--terminal-mode",
@@ -113,3 +131,26 @@ def test_matching_preregistration_authorizes_one_batch_with_both_modes(
     assert json.loads(capsys.readouterr().out) == {
         "registration": sha256(raw).hexdigest()
     }
+
+
+def test_compare_reads_explicit_reports_from_distinct_directories(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    baseline = tmp_path / "baseline" / "scores.json"
+    candidate = tmp_path / "candidate" / "scores.json"
+    for path, label in ((baseline, "baseline"), (candidate, "candidate")):
+        path.parent.mkdir()
+        path.write_text(json.dumps({"label": label}))
+    monkeypatch.setattr(cli, "compare_reports", lambda base, trial: [base, trial])
+    assert (
+        cli.main(
+            ["compare", "--baseline", str(baseline), "--candidate", str(candidate)]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out) == [
+        {"label": "baseline"},
+        {"label": "candidate"},
+    ]
