@@ -253,3 +253,16 @@ def test_resource_guard_stops_before_starting_over_vram(tmp_path, monkeypatch):
         )
     assert not unexpected.exists()
     assert json.loads(report.read_bytes())["job"] == FIT_JOB
+
+
+def test_gpu_monitor_finds_wsl_binary_when_queue_path_omits_it(tmp_path, monkeypatch):
+    driver_bin = tmp_path / "wsl"
+    driver_bin.mkdir()
+    binary = driver_bin / "nvidia-smi"
+    binary.write_text("#!/bin/sh\nprintf '%s\\n' 'GPU-fixture, 128'\n")
+    binary.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(resource_guard, "WSL_DRIVER_BIN", str(driver_bin))
+
+    assert resource_guard.nvidia_smi_binary() == str(binary)
+    assert resource_guard.first_gpu_sample() == ("GPU-fixture", 128 * 1024**2)

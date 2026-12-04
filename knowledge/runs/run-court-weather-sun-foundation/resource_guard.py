@@ -7,6 +7,7 @@ import contextlib
 import ctypes
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 from time import perf_counter
@@ -17,6 +18,7 @@ from src.utils.inference_resources import NvmlSampler, _NvmlMemory
 
 GIB = 1024**3
 SAMPLE_SECONDS = 5
+WSL_DRIVER_BIN = "/usr/lib/wsl/lib"
 
 
 class GpuMemory(NvmlSampler):
@@ -38,9 +40,24 @@ def scope_path() -> Path:
     raise RuntimeError("Run the queue command within its capped systemd user scope.")
 
 
+def nvidia_smi_binary() -> str:
+    # The training-queue service PATH may omit the WSL driver directory.
+    search_path = os.pathsep.join([*os.get_exec_path(), WSL_DRIVER_BIN])
+    executable = shutil.which("nvidia-smi", path=search_path)
+    if executable is None:
+        raise FileNotFoundError(
+            "nvidia-smi was not found in PATH or the WSL driver directory."
+        )
+    return executable
+
+
 def first_gpu_sample() -> tuple[str, int]:
     value = subprocess.check_output(
-        ["nvidia-smi", "--query-gpu=uuid,memory.used", "--format=csv,noheader,nounits"],
+        [
+            nvidia_smi_binary(),
+            "--query-gpu=uuid,memory.used",
+            "--format=csv,noheader,nounits",
+        ],
         text=True,
         timeout=8,
     )

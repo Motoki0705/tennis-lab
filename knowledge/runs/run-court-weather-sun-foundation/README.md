@@ -111,6 +111,8 @@ PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
 
 `production.py` は標準の `train_data_scaling` で実行した初期weightと9,600 drawのSHA-256を `runs/$CONDITION-s42/fit-receipt.json` に記録する。独立したvalのreceiptは `evaluation/$CONDITION-s42/val/val-receipt.json` に保存する。queueは `resource=all`、各jobは59分の実行枠。10 GiBのsystemdメモリ上限を設け、ホストRSS・scopeの匿名ページとマップ済みページ・GPU全体のピークを `telemetry/` に記録する。GPU全体の使用量は開始時に `nvidia-smi`、実行中にNVMLのメモリカウンターを5秒間隔で確認する。PyTorchの割当と予約のピークはfitとvalのreceiptに記録する。
 
+2026-12-05のA0初回は、両jobともqueueサービスの `PATH` に `nvidia-smi` がなく、資源計測の起動時点で終了値1になった。fitのqueue占有は0.74秒、valは0.47秒で、学習・評価プロセスの起動前だった。初回の計測receiptは `telemetry/A0-s42-fit.json` と `telemetry/A0-s42-val.json` に保存した。修正後はWSLのドライバーディレクトリも明示的に探索する。
+
 実testは5条件がそろった時点で同じ条件で評価する。 `FIT_CHECKPOINT` は該当条件の `update-00001200.ckpt`。以下のscaling評価に加え、原画像座標のKP誤差とH成立率に使う後処理を条件間で共通にする。
 
 ```bash
