@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from issues.evidence import is_evidence_issue, is_proposal_issue
+from issues.evidence import is_evidence_issue, is_feedback_issue, is_proposal_issue
 from lib.git_environment import git_environment
 from runtime.context import ops_root
 
@@ -63,7 +63,11 @@ def gh_list(args: Sequence[str], *, limit: int, cwd: Path) -> list[dict[str, Any
         [
             row
             for row in rows
-            if not is_evidence_issue(row) and not is_proposal_issue(row)
+            if not (
+                is_evidence_issue(row)
+                or is_feedback_issue(row)
+                or is_proposal_issue(row)
+            )
         ]
         if work_issues
         else rows

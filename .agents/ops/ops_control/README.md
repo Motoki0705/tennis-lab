@@ -35,6 +35,7 @@ user managerが停止していても、過去のjournalは読める。
 | `ci-watch` | [main push CIの監視](../ci_watch/README.md#main-push-の監視)。agentsに含めない |
 | `agents` | dispatcher・report・triageの集合。同じ個別操作を順番に行う |
 | `proposal-expiry` | 改善提案の[期限切れclose](../parent/README.md#改善提案の期限)を日次実行するtimer/service。agentsに含めない |
+| `parent-feedback` | [親運用フィードバック](../parent/README.md#親運用フィードバック)の3日周期の生成・終了を毎時確認するtimer/service。agentsに含めない |
 | `memory-autodream` | [共有memoryの定期保守](../shared_memory/README.md#autodream)を点検するtimer/service。agentsに含めない |
 | `cleanup` | 既存のmerge済みbranch整理timer/service。agentsに含めない。worktreeの期限削除とは別 |
 | `git-sync` | [メインcheckoutの30分周期fast-forward](../git_sync/README.md)。agentsに含めない |

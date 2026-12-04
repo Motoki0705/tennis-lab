@@ -47,7 +47,7 @@
 | GPU負荷（`gpu-load`） | 完了に必要なGPU占有時間に基づく[並列着手の目安](#gpu負荷と並列着手) | 起票者・担当者が親または単独Issueに明示的に付ける |
 | 起票元（`origin`） | `ai-proposed` は運用レポートの採用提案からの起票、`agent:*` は起票agent | 前者はレポートtriage、後者は起票agent。通常のAI作業・親CLIの子起票には `ai-proposed` を付けない |
 | 対象領域（`area`） | 対象モジュール・CI・テスト・依存・外部コード・Python・知見 | issueは起票者・親CLIの明示指定だけ。PRは `.github/labeler.yml` が変更ファイルから付け、Dependabotは設定で指定する |
-| 状態（`status`） | `needs-human` は人間の承認待ち、`ops-report` と `parent-evidence` は記録容器、`supplement:*` は[本文補足追加の確定状態](#親issueの補足追加状態) | 承認を必要とする仕組み・担当者、各記録CLI、補足追加workflow（skipは人間） |
+| 状態（`status`） | `needs-human` は人間の承認待ち、`ops-report`・`parent-evidence`・`parent-feedback` は記録容器、`supplement:*` は[本文補足追加の確定状態](#親issueの補足追加状態) | 承認を必要とする仕組み・担当者、各記録CLI、補足追加workflow（skipは人間） |
 
 issue-labelerは [.github/issue-labeler.yml](../../../.github/issue-labeler.yml) のタイトル先頭prefixから
 作業種別だけを付け、本文を読まない。対象領域をタイトルからも推測しない。
@@ -111,10 +111,10 @@ repo:Motoki0705/tennis-lab is:issue is:open label:"issue:proposal"
 役割のいずれにも未分類の確認候補:
 
 ```text
-repo:Motoki0705/tennis-lab is:issue is:open -label:"issue:parent" -label:"issue:child" -label:"issue:standalone" -label:"issue:proposal" -label:ops-report -label:parent-evidence
+repo:Motoki0705/tennis-lab is:issue is:open -label:"issue:parent" -label:"issue:child" -label:"issue:standalone" -label:"issue:proposal" -label:ops-report -label:parent-evidence -label:parent-feedback
 ```
 
-最後の検索は確認候補の抽出であり、全件にstandaloneを自動付与する根拠にはしない。改善提案・レポート容器・証拠用Issueは除外する。
+最後の検索は確認候補の抽出であり、全件にstandaloneを自動付与する根拠にはしない。改善提案と記録容器は除外する。
 
 ## 証拠用Issueの除外
 
@@ -122,6 +122,7 @@ repo:Motoki0705/tennis-lab is:issue is:open -label:"issue:parent" -label:"issue:
 `parent-evidence` マーカーで保存容器を識別する。open/closed、親子ラベルの誤付与、
 未知versionでも作業候補にしない。`require_work_issue` は明示対象や正式関係に混入した容器を拒否する。
 結び付きの認証・作成・履歴の契約は [parent reader](../parent/README.md#責務と状態の正本) が正本。
+`issues.evidence.is_feedback_issue` は同じ除外境界で [親運用フィードバック](../parent/README.md#親運用フィードバック)をラベルまたは本文先頭のマーカーから識別する。
 
 | 経路 | 除外境界 |
 |---|---|

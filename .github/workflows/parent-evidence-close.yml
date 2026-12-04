@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   close:
-    if: ${{ !contains(github.event.issue.labels.*.name, 'parent-evidence') && !startsWith(github.event.issue.body, '<!-- parent-evidence:') }}
+    if: ${{ !contains(github.event.issue.labels.*.name, 'parent-evidence') && !startsWith(github.event.issue.body, '<!-- parent-evidence:') && !contains(github.event.issue.labels.*.name, 'parent-feedback') && !startsWith(github.event.issue.body, '<!-- parent-feedback:') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

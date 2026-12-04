@@ -10,7 +10,12 @@ from pathlib import Path
 from typing import Any
 
 from issues import parse_proposal_source, parse_sections, parse_task_metadata
-from issues.evidence import is_evidence_issue, is_proposal_issue, require_work_issue
+from issues.evidence import (
+    is_evidence_issue,
+    is_feedback_issue,
+    is_proposal_issue,
+    require_work_issue,
+)
 from issues.improvement import parse_source as improvement_source
 from issues.supplement_state import read_enabled_since, supplement_state
 from lib.git_environment import git_environment
@@ -66,6 +71,7 @@ def unique_numbers(rows: Iterable[Mapping[str, Any]], label: str) -> list[int]:
 def is_container(raw: Mapping[str, Any]) -> bool:
     return (
         is_evidence_issue(raw)
+        or is_feedback_issue(raw)
         or is_proposal_issue(raw)
         or "ops-report" in {x["name"] for x in raw["labels"]}
         or (raw["body"].splitlines()[0] if raw["body"] else "").startswith(
@@ -117,6 +123,7 @@ def _collect(
             )
             if "pull_request" not in r
             and not is_evidence_issue(r)
+            and not is_feedback_issue(r)
             and not is_proposal_issue(r)
         ]
         subjects = sorted(unique_numbers(listed, "open issues"))

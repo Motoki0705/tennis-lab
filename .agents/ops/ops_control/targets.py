@@ -113,6 +113,7 @@ TARGETS = {
     "triage": timer_target("triage", "tennis-lab-ops-triage"),
     "ci-watch": timer_target("ci-watch", "tennis-lab-ci-watch"),
     "proposal-expiry": timer_target("proposal-expiry", "tennis-lab-improvement-expire"),
+    "parent-feedback": timer_target("parent-feedback", "tennis-lab-parent-feedback"),
     "memory-autodream": timer_target(
         "memory-autodream",
         "tennis-lab-memory-autodream",
