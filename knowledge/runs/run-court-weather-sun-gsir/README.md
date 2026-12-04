@@ -230,7 +230,9 @@ CPUの同じ336床点からは221点で遮蔽が見つかり、181個の中心�
 
 30,000更新の同じcheckpointで、方位0°・高度45°において影mapの累積opacityが0.5に達した3,022個を再特定する。コート座標で全429撮影・32校正カメラとの最近傍距離を求める。撮影カメラでは、可視Gaussianが実際のRGB合成に加えた `alpha × 手前の透過率` の、全画素・全429視点における最大値を求める。観測確認用wheelは通常のラスタライザの合成ループに最大値の計測を加えた。固定の診断用forkとnative build・wheelのSHAは [vendor.json](vendor.json) に記す。
 
-`build_observation.sh` は変更したrasterizerだけを独立したsiteディレクトリにインストールする。`run_observation.py` は30,000更新のreceipt、元のwheel、観測確認用wheel、固定カメラを照合し、GPUキュー内で計測する。遮蔽Gaussianのpeak寄与の和が最大の2撮影視点には、同じ3DGSを通常描画と3,022個除外の両方で描画し、NHTの公開レンダラによる同一視点も取得する。寄与しきい値は影mapの診断表に使う。 [計測用GS-IR fork](https://github.com/Motoki0705/GS-IR/tree/0a4b9b01c4a570195df7bacbd04ff0fcedc96f61)
+`build_observation.sh` は変更したrasterizerだけを独立したsiteディレクトリにインストールする。`run_observation.py` は30,000更新のreceipt、元のwheel、観測確認用wheel、固定カメラを照合し、GPUキュー内で計測する。遮蔽Gaussianのpeak寄与の和が最大の2撮影視点には、同じ3DGSを通常描画と3,022個除外の両方で描画し、NHTの公開レンダラによる同一視点も取得する。寄与しきい値は影mapの診断表に使う。 [計測用GS-IR fork](https://github.com/Motoki0705/GS-IR/tree/45c30806bcc078f74e137cfff99e3daf28897fc7)
+
+初回ジョブでは429視点の計測、3DGS比較描画、しきい値走査まで完了した。NHTの参照描画はqueueサービスの `PATH` から実行ファイルを解決できず、起動前に終了した。完了済みの観測データをSHA-256で固定し、`resume-nht` と `--nht-executable` の絶対パス指定でNHTの2視点だけを実行する。
 
 CPUテストはS1の14件、共通exportの14件、既存契約の4件。S1には地平線をまたぐ視錐台、天候箱、透過率の累積、画面外のGaussianによる遮蔽、AO格子境界、前段receiptの検査を含む。
 

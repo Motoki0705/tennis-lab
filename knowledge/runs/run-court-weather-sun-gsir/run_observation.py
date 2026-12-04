@@ -79,19 +79,20 @@ def runtime(vendor: Path, original_pin: Path) -> tuple[Path, Path, dict[str, str
     return checkout, python, environment
 
 
-def render_nht(scene_path: Path, output: Path) -> None:
+def render_nht(scene_path: Path, capture: Path, output: Path, executable: Path) -> None:
     from src.synthetic_data_generation.rendering.nht.client import NHTRenderClient
     from src.synthetic_data_generation.rendering.nht.contracts import (
         NHTRenderCommandRequest,
     )
 
-    observation = read_json(output / "observation.json", "tennis_s1_capture_observation_v1")
+    observation_path = capture / "observation.json"
+    observation = read_json(observation_path, "tennis_s1_capture_observation_v1")
     ids = tuple(observation["selected_captures"])
     if len(ids) != 2 or not set(ids).issubset(observation["capture_ids"]):
         raise ValueError("NHT references must match the two selected capture IDs")
     request = NHTRenderCommandRequest(
         scene_path=scene_path, output_directory=output / "nht", observed_camera_ids=ids,
-        batch_size=1, without_source_images=True,
+        executable=executable, batch_size=1, without_source_images=True,
     )
     started = perf_counter()
     result = NHTRenderClient().render(request)
@@ -102,6 +103,7 @@ def render_nht(scene_path: Path, output: Path) -> None:
     write_json(output / "nht-receipt.json", {
         "schema": "tennis_s1_nht_observation_v1", "argv": request.argv(),
         "previews": previews, "sha256": {key: sha256(output / path) for key, path in previews.items()},
+        "capture_observation_sha256": sha256(observation_path),
         "host_peak_rss_kib": rss, "wall_s": perf_counter() - started,
         "output_bytes": sum(path.stat().st_size for path in (output / "nht").rglob("*") if path.is_file()),
     })
@@ -109,17 +111,29 @@ def render_nht(scene_path: Path, output: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", choices=("preflight", "observe", "nht-reference"))
+    parser.add_argument("stage", choices=("preflight", "observe", "resume-nht", "nht-reference"))
     parser.add_argument("--campaign", required=True, type=lambda value: Path(value).resolve())
     parser.add_argument("--output", required=True, type=lambda value: Path(value).resolve())
     parser.add_argument("--nht-scene", type=Path)
+    parser.add_argument("--nht-executable", required=True, type=Path)
+    parser.add_argument("--capture", type=Path, help="Directory of a completed capture scan")
+    parser.add_argument("--capture-sha256", help="SHA-256 of observation.json for a resumed NHT render")
     args = parser.parse_args()
+    if (not args.nht_executable.is_absolute() or args.nht_executable.name != "nht-render"
+            or not args.nht_executable.is_file() or not os.access(args.nht_executable, os.X_OK)):
+        parser.error("--nht-executable must name the absolute path to the installed nht-render")
     if args.stage != "preflight" and not os.environ.get("TENNIS_RUN_ID"):
         raise RuntimeError("Submit the diagnosis through the shared training queue")
+    if bool(args.capture) != bool(args.capture_sha256) or (args.stage == "resume-nht" and args.capture is None):
+        parser.error("Resuming NHT requires --capture and --capture-sha256")
+    if args.capture is not None:
+        args.capture = args.capture.resolve(strict=True)
+        check_file(args.capture / "observation.json", args.capture_sha256)
+    capture = args.capture or args.output
     if args.stage == "nht-reference":
         if args.nht_scene is None:
             parser.error("nht-reference requires --nht-scene")
-        render_nht(args.nht_scene, args.output)
+        render_nht(args.nht_scene, capture, args.output, args.nht_executable)
         return
     request, probe, nht_scene, source = validate_inputs(args.campaign)
     vendor = args.campaign / "vendor/gsir"
@@ -127,11 +141,17 @@ def main() -> None:
     if args.stage == "preflight":
         print("Pinned 30,000-update geometry, 429 captures, 32 calibration cameras, and diagnostic wheel verified")
         return
+    fixed_capture = []
+    nht_only = []
+    if args.stage == "resume-nht":
+        fixed_capture = ["--capture", str(capture), "--capture-sha256", args.capture_sha256]
+        nht_only = ["--nht-only"]
     subprocess.run([
         python, "-B", "-m", "tennis_s1.observe_blockers", "--request", request, "--probe", probe,
-        "--output", args.output, "--nht-reference-command", sys.executable, "-B",
+        "--output", args.output, *nht_only, "--nht-reference-command", sys.executable, "-B",
         RUN_DIR / "run_observation.py", "nht-reference",
         "--campaign", args.campaign, "--output", args.output, "--nht-scene", nht_scene,
+        "--nht-executable", args.nht_executable, *fixed_capture,
     ], cwd=checkout, env=environment, check=True)
     results = {str(path.relative_to(args.output)): sha256(path)
                for path in sorted(args.output.rglob("*")) if path.is_file()}
