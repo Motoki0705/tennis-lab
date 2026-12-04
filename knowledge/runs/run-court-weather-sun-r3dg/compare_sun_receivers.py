@@ -76,13 +76,14 @@ def center_hits(points, center, tracer):
     ).long()
 
 
-def receiver_features(tracer, rays, caster_labels, measure):
+def receiver_features(tracer, rays, caster_labels, measure, receivers=slice(None)):
     directions, weights, center = rays
     features, hits = [], []
-    for start in range(0, len(tracer.points), 8192):
+    receiver_points, receiver_normals = tracer.points[receivers], tracer.normals[receivers]
+    for start in range(0, len(receiver_points), 8192):
         measure.guard()
-        points = tracer.points[start:start + 8192]
-        normals = tracer.normals[start:start + 8192]
+        points = receiver_points[start:start + 8192]
+        normals = receiver_normals[start:start + 8192]
         cosine_weights = (normals @ directions.T).clamp_min(0) * weights
         front = cosine_weights > 0
         rows, columns = front.nonzero(as_tuple=True)
@@ -103,7 +104,26 @@ def receiver_features(tracer, rays, caster_labels, measure):
     return torch.cat(features), torch.cat(hits)
 
 
-def overview_camera(plan):
+def floor_receivers(court_centres, tolerance):
+    return (court_centres[:, 2].abs() <= tolerance).nonzero().flatten()
+
+
+def overview_half_extents(plan, directions=()):
+    half_extents = np.asarray(plan["playable_half_extent_m"]) + 0.75
+    if len(directions):
+        sun = np.asarray(directions, dtype=np.float64)
+        profile = np.asarray(plan["net"]["profile"], dtype=np.float64)
+        starts = np.column_stack((profile[:, 0], np.zeros(len(profile))))
+        shadow = -sun[:, :2] / np.linalg.norm(sun[:, :2], axis=1, keepdims=True)
+        length = profile[:, 1, None] * np.linalg.norm(sun[:, :2], axis=1) / sun[:, 2]
+        before = starts[:, None] - 0.6 * shadow
+        after = starts[:, None] + (length + 0.6)[..., None] * shadow
+        endpoints = np.abs(np.stack((before, after))).max(axis=(0, 1, 2))
+        half_extents = np.maximum(half_extents, endpoints + 0.05)
+    return half_extents
+
+
+def overview_camera(plan, directions=()):
     from tennis_s2.data import make_camera
 
     ground = np.asarray(plan["nht_from_reference_court"])
@@ -111,13 +131,13 @@ def overview_camera(plan):
     world_to_camera = np.diag([1, -1, -1]) @ axes.T
     height_m = 32.0
     center = (ground @ [0, 0, height_m, 1])[:3]
-    width, height = (int(np.ceil(2 * (extent + 0.75) / 0.025)) for extent in plan["playable_half_extent_m"])
+    width, height = (int(np.ceil(2 * extent / 0.025)) for extent in overview_half_extents(plan, directions))
     focal = height_m / 0.025
     intrinsic = [[focal, 0, (width - 1) / 2], [0, focal, (height - 1) / 2], [0, 0, 1]]
     return make_camera(width, height, intrinsic, world_to_camera, -(world_to_camera @ center), "court-overview")
 
 
-def splat(model, camera, features, measure, *, contribution):
+def splat(model, camera, features, measure, *, contribution, receivers=slice(None)):
     from gaussian_renderer.r3dg_rasterization import (
         GaussianRasterizationSettings,
         GaussianRasterizer,
@@ -132,9 +152,10 @@ def splat(model, camera, features, measure, *, contribution):
         sh_degree=model.active_sh_degree, campos=camera.camera_center, prefiltered=False,
         backward_geometry=False, computer_pseudo_normal=False, debug=False, max_pixel_weight=contribution,
     )
+    positions = model.get_xyz[receivers]
     _, _, color, opacity, _, pixels, _, _, weights, _ = GaussianRasterizer(settings)(
-        means3D=model.get_xyz, means2D=torch.zeros_like(model.get_xyz), shs=model.get_shs,
-        opacities=model.get_opacity, scales=model.get_scaling, rotations=model.get_rotation,
+        means3D=positions, means2D=torch.zeros_like(positions), shs=model.get_shs[receivers],
+        opacities=model.get_opacity[receivers], scales=model.get_scaling[receivers], rotations=model.get_rotation[receivers],
         features=features,
     )
     measure.guard()
@@ -165,7 +186,8 @@ def post_profiles(pixels, camera, plan, matrix, sun):
         known = bool(vis.isfinite().all())
         interval = shadow_interval(offsets.tolist(), vis.tolist(), length, plan["ground_alignment_q95_m"]) if known else {"passed": False}
         profiles.append({"x_m": x, "expected_length_m": length, "net_height_m": height,
-                         "visibility_complete": known, **interval})
+                         "in_frame_points": int(in_frame.sum()), "measured_points": int(vis.isfinite().sum()),
+                         "sample_points": len(points), "visibility_complete": known, **interval})
     post_height = plan["net"]["post_height_m"]
     passed = all(any(p["x_m"] * sign > 0 and p["net_height_m"] == post_height and p["passed"]
                      for p in profiles) for sign in (-1, 1))
@@ -190,7 +212,7 @@ def plane_observation(points, rays, tracer, caster_labels, measure):
             "groups": {name: int((labels == i).sum()) for i, name in enumerate(GROUPS)}}
 
 
-def camera_case(model, tracer, caster_labels, assignment, plan, matrix, camera, measure, *, plane):
+def camera_case(model, tracer, caster_labels, assignment, plan, matrix, camera, measure, *, plane, receivers=None):
     from tennis_s2.court import interior_court_points
     from tennis_s2.data import render_camera
 
@@ -198,14 +220,17 @@ def camera_case(model, tracer, caster_labels, assignment, plan, matrix, camera, 
     rays = sun_rays(model, light)
     sun = model.get_xyz.new_tensor(light["direction_to_sun_in_court"])
     points = interior_court_points(plan, matrix, sun)
-    features, first = receiver_features(tracer, rays, caster_labels, measure)
-    rgb, _, top, weights = splat(model, camera, features, measure, contribution=True)
+    selected = slice(None) if receivers is None else receivers
+    features, first = receiver_features(tracer, rays, caster_labels, measure, selected)
+    rgb, _, top, weights = splat(model, camera, features, measure, contribution=True, receivers=selected)
     fixed_camera = render_camera(assignment["camera"])
-    fixed_rgb, _, fixed, _ = splat(model, fixed_camera, features, measure, contribution=False)
+    fixed_rgb, _, fixed, _ = splat(model, fixed_camera, features, measure, contribution=False, receivers=selected)
     top_floor, top_vis, labels = classify_pixels(*sample_image(top, camera, points))
     fixed_floor, _, _ = classify_pixels(*sample_image(fixed, fixed_camera, points))
     profiles, posts = post_profiles(top, camera, plan, matrix, sun)
-    post_gate = light["azimuth_deg"] in (90, 270)
+    post_gate = receivers is not None or light["azimuth_deg"] in (90, 270)
+    if receivers is not None and any(p["in_frame_points"] != p["sample_points"] for p in profiles):
+        raise ValueError("The nadir camera clipped a frozen net or post profile")
     result = {
         "light_id": assignment["light_id"], "azimuth_deg": light["azimuth_deg"], "elevation_deg": light["elevation_deg"],
         "base_sample_id": assignment["camera"]["base_sample_id"], "top_down_floor": top_floor, "fixed_view_floor": fixed_floor,
@@ -242,6 +267,8 @@ def run(args):
     cases = [("upstream_distances", OFFICIAL_OFFSET, OFFICIAL_NEAR),
              ("b00_distances", request["ray_bias_m"] * request["units_per_metre"],
               request["ray_near_m"] * request["units_per_metre"])]
+    if args.floor_layer:
+        cases = cases[:1]
     if args.baseline:
         prior = json.loads(args.baseline.read_text())
         if (prior["request_sha256"], prior["checkpoint_sha256"]) != (request_hash, geometry_hash):
@@ -265,17 +292,25 @@ def run(args):
     matrix = court_matrix(plan, tracer.points)
     centers_m = transform_points(tracer.caster_points, torch.linalg.inv(matrix)).cpu().numpy()
     labels = torch.as_tensor(caster_groups(centers_m, plan), device=tracer.points.device)
-    camera = overview_camera(plan)
     assignments = [row for row in request["render"] if row["camera"]["base_sample_id"] in request["direct_sun_ids"]]
     if {(r["light"]["azimuth_deg"], r["light"]["elevation_deg"]) for r in assignments} != {(a, e) for a in (0, 90, 180, 270) for e in (45, 75)} or len(assignments) != 8:
         raise ValueError("Expected the eight frozen B00 light assignments")
+    directions = [row["light"]["direction_to_sun_in_court"] for row in assignments] if args.floor_layer else ()
+    camera = overview_camera(plan, directions)
+    receivers = None
+    if args.floor_layer:
+        receiver_m = transform_points(tracer.points, torch.linalg.inv(matrix))
+        receivers = floor_receivers(receiver_m, plan["ground_alignment_q95_m"])
+        if not len(receivers):
+            raise ValueError("The aligned floor layer has no receivers")
     summaries = []
     observed = np.zeros(len(caster_ids), dtype=bool)
     for name, bias, near in cases:
         tracer.bias, tracer.near = bias, near
         results, arrays = [], {}
         for index, assignment in enumerate(assignments):
-            light, data = camera_case(model, tracer, labels, assignment, plan, matrix, camera, measure, plane=not args.baseline)
+            light, data = camera_case(model, tracer, labels, assignment, plan, matrix, camera, measure,
+                                      plane=not (args.baseline or args.floor_layer), receivers=receivers)
             results.append(light)
             observed |= data["caster_scores"] > 0
             arrays.update({f"{index}_{key}": value for key, value in data.items()})
@@ -300,9 +335,17 @@ def run(args):
     default = summaries[0]
     receipt = {"state": "measured", "schema": "r3dg_receiver_sun_v1", "request_sha256": request_hash,
                "checkpoint_sha256": geometry_hash, "frozen_sha256": frozen, "cases": summaries,
-               "offsets_allowed": not args.baseline and not default["passed"] and offsets_allowed(default),
+               "offsets_allowed": not (args.baseline or args.floor_layer) and not default["passed"] and offsets_allowed(default),
                "selected_case": next((case["name"] for case in summaries if case["passed"]), None) if args.baseline else (default["name"] if default["passed"] else None),
                "capture_ids": request["train_ids"], "capture_contributions_sha256": sha(evidence)}
+    if args.floor_layer:
+        receipt.update(schema="r3dg_floor_layer_sun_v1",
+                       receiver_centre_max_abs_height_m=plan["ground_alignment_q95_m"],
+                       receiver_gaussians=len(receivers), caster_gaussians=total_casters,
+                       nadir_width_height=[camera.image_width, camera.image_height],
+                       receiver_plan_sha256=request["receiver_plan_sha256"],
+                       scene_sha256=request["scene_sha256"], lighting_sha256=request["lighting_sha256"],
+                       view_sha256=request["view_sha256"])
     publish_json(args.output / "receiver-sun.json", receipt)
     measure.finish(len(model.get_xyz), caster_gaussians=total_casters, receipt_sha256=sha(args.output / "receiver-sun.json"))
 
@@ -312,7 +355,9 @@ def main():
     parser.add_argument("--request", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--baseline", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--baseline", type=Path)
+    mode.add_argument("--floor-layer", action="store_true")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     with torch.no_grad():
