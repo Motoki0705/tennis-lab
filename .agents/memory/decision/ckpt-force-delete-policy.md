@@ -1,6 +1,6 @@
 ---
 title: 2026-06-21のPLCS整理では、指標記録済みでbackfill不能な旧ckptの手動削除が認められた
-summary: 2026-06-21のPLCSローカル整理では、指標記録済みでbackfill不能な旧ckptの手動削除を人間が認めた。通常のpruneは検証済み予測を要求する。
+summary: 指標記録済みでbackfill不能な旧ckptの手動削除は認められた（2026-06-21 PLCS）。通常のpruneは検証済み予測を要求する。
 applies_to: all
 source: ユーザー判断（2026-06-21、PLCS ckpt 約111GBの整理）
 created: 2026-06-21

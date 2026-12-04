@@ -1,0 +1,516 @@
+"""Evaluate the event VLM validation partition or rescore saved predictions."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+from fcntl import LOCK_EX, LOCK_NB, flock
+from fractions import Fraction
+from pathlib import Path
+from time import perf_counter
+from typing import get_args
+
+from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
+from src.tasks.event_vlm.sft.release import Release
+from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
+from src.utils.configuration import (
+    BoundaryPathField,
+    NonHydraPathBoundary,
+    PathContractError,
+    PathDirection,
+    PathKind,
+    PathResolver,
+    PathRole,
+    RuntimePathRoots,
+)
+from src.utils.io import write_json_atomic
+from src.utils.paths import PROJECT_ROOT
+
+from .format_comparison import compare_formats
+from .inference import (
+    VLLM_MODELS,
+    Backend,
+    TransformersBackend,
+    VllmBackend,
+    generation_settings,
+)
+from .model_files import model_files_sha256
+from .runner import (
+    EvaluationInputs,
+    GpuMemory,
+    evaluate,
+    read_completed_predictions,
+    validation_rows,
+)
+from .scoring import AnswerFormat, Engine, GenerationSettings, compare, read_raw, score
+from .tool_generation import M4_THINKING_TOOL_PREFIX
+from .val_bundle import pack_val, unpack_val
+
+PATH_BOUNDARY = NonHydraPathBoundary(
+    name="event_vlm.evaluation",
+    fields=(
+        BoundaryPathField(
+            "dataset",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "inputs",
+            PathRole.DATA,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "cache",
+            PathRole.CACHE,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "checkpoint",
+            PathRole.CHECKPOINT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "config",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "raw",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "reference",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "optimized",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "archive",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.FILE,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
+            "output",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.FILE,
+            required=False,
+        ),
+        BoundaryPathField(
+            "output_dir",
+            PathRole.OUTPUT,
+            PathDirection.OUTPUT,
+            PathKind.DIRECTORY,
+            required=False,
+        ),
+    ),
+)
+
+
+def _project_path(value: str) -> Path:
+    root: Path = PROJECT_ROOT
+    return (root / Path(value).expanduser()).resolve()
+
+
+def _size(value: str) -> tuple[int, int]:
+    width, sep, height = value.lower().partition("x")
+    if not sep or not width.isdecimal() or not height.isdecimal():
+        raise argparse.ArgumentTypeError("Size must be WIDTHxHEIGHT")
+    return int(width), int(height)
+
+
+def _input_settings(args: argparse.Namespace) -> EvaluationInputs:
+    base = (
+        EvaluationInputs()
+        if args.config is None
+        else EvaluationInputs.model_validate_json(args.config.read_bytes())
+    )
+    values = base.model_dump()
+    for key in ("before_s", "after_s", "size", "show_upstream_kind"):
+        if getattr(args, key) is not None:
+            values[key] = getattr(args, key)
+    if args.fps is not None:
+        fps = Fraction(args.fps)
+        values["fps"] = (fps.numerator, fps.denominator)
+    for option in args.views:
+        sport, sep, views = option.partition("=")
+        if not sep:
+            values["tennis_views"] = values["soft_tennis_views"] = tuple(
+                sport.split(",")
+            )
+        elif sport in {"tennis", "soft_tennis"}:
+            values[f"{sport}_views"] = tuple(views.split(","))
+        else:
+            raise ValueError(f"Unknown sport in --views: {sport}")
+    settings: EvaluationInputs = EvaluationInputs.model_validate(values)
+    settings.for_sport("tennis")
+    settings.for_sport("soft_tennis")
+    return settings
+
+
+def _run(args: argparse.Namespace) -> None:
+    start = perf_counter()
+    model_identity = model_files_sha256(args.cache, args.model, args.checkpoint)
+    settings = _input_settings(args)
+    generation = generation_settings(
+        args.model,
+        args.cache,
+        max_new_tokens=args.max_new_tokens,
+        max_length=args.max_length,
+        enable_thinking=args.enable_thinking,
+        seed=args.seed,
+        answer_format=args.answer_format,
+    )
+    release = Release.load(
+        args.dataset, args.inputs or args.dataset.parent, args.sha256
+    )
+    rows = validation_rows(release, args.split, args.limit)
+    engine: Engine = args.engine or (
+        "vllm" if args.model in VLLM_MODELS else "transformers"
+    )
+    if args.answer_format == "tool_call" and (engine == "transformers") != (
+        args.model == "M1"
+    ):
+        raise ValueError(
+            "Contact tool evaluation uses Transformers for M1 and vLLM for M2–M4"
+        )
+    default_batch = 1
+    default_batched_tokens = None
+    if engine == "vllm":
+        default_batch = {"M2": 8, "M3": 8, "M4": 4}.get(args.model, 1)
+        if args.model == "M4" and generation.enable_thinking:
+            default_batch, default_batched_tokens = 32, 8192
+        elif args.model == "M4" and generation.answer_format == "tool_call":
+            default_batch, default_batched_tokens = 8, 16384
+    batch_size = args.batch_size if args.batch_size is not None else default_batch
+    max_num_batched_tokens = (
+        args.max_num_batched_tokens
+        if args.max_num_batched_tokens is not None
+        else default_batched_tokens
+    )
+    if batch_size < 1:
+        raise ValueError("Require a positive batch size")
+    if max_num_batched_tokens is not None and (
+        engine != "vllm" or max_num_batched_tokens < 1
+    ):
+        raise ValueError("The batched token budget requires vLLM and a positive value")
+    if args.mtp_tokens is not None and (
+        engine != "vllm"
+        or args.model != "M4"
+        or args.checkpoint is not None
+        or args.mtp_tokens < 1
+    ):
+        raise ValueError(
+            "MTP requires the pinned M4 base model, vLLM and a positive token count"
+        )
+    output: Path = args.output_dir
+    if not args.resume:
+        output.mkdir(parents=True, exist_ok=False)
+    spec = MODEL_SPECS[args.model]
+    ordered_ids = [row.candidate.candidate_id for row in rows]
+    ordered_ids_digest = hashlib.sha256(json.dumps(ordered_ids).encode()).hexdigest()
+    run_request = {
+        "dataset_sha256": args.sha256,
+        "candidate_order_sha256": ordered_ids_digest,
+        "count": len(rows),
+        "model": spec.repo_id,
+        "revision": spec.revision,
+        "model_files_sha256": model_identity,
+        "checkpoint": args.checkpoint.name if args.checkpoint is not None else None,
+        "engine": engine,
+        "inputs": settings.model_dump(mode="json"),
+        "generation": generation.model_dump(mode="json"),
+        "batch_size": batch_size,
+        "max_num_batched_tokens": max_num_batched_tokens,
+        "mtp_tokens": args.mtp_tokens,
+    }
+    if (
+        args.model == "M4"
+        and generation.enable_thinking
+        and generation.answer_format == "tool_call"
+    ):
+        run_request["tool_call_answer_prefix"] = M4_THINKING_TOOL_PREFIX
+    request_path = output / "run_request.json"
+    with (output / "raw.jsonl").open("a+b") as handle:
+        flock(handle, LOCK_EX | LOCK_NB)
+        if args.resume:
+            saved_request = json.loads(request_path.read_bytes())
+            if (
+                not isinstance(saved_request, dict)
+                or saved_request.get("model_files_sha256") != model_identity
+            ):
+                raise ValueError("The saved model file identity is missing or differs")
+            saved_request["generation"] = GenerationSettings.model_validate(
+                saved_request["generation"]
+            ).model_dump(mode="json")
+            if saved_request != run_request:
+                raise ValueError(
+                    "The saved evaluation settings differ from this request"
+                )
+        else:
+            write_json_atomic(request_path, run_request)
+        saved = read_completed_predictions(handle)
+        resumed = len(saved)
+        saved_tokens = sum(row.generated_tokens for row in saved)
+        record_path = output / "run.json"
+        if resumed < len(rows):
+            with GpuMemory() as memory:
+                load_start = perf_counter()
+                backend: Backend
+                if engine == "transformers":
+                    backend = TransformersBackend(
+                        args.model,
+                        args.cache,
+                        args.checkpoint,
+                        generation,
+                        batch_size=batch_size,
+                    )
+                else:
+                    backend = VllmBackend(
+                        args.model,
+                        args.cache,
+                        args.checkpoint,
+                        generation,
+                        concurrency=batch_size,
+                        views=max(
+                            len(settings.for_sport(row.sport).camera_ids)
+                            for row in rows
+                        ),
+                        max_num_batched_tokens=max_num_batched_tokens,
+                        mtp_tokens=args.mtp_tokens,
+                    )
+                run = {
+                    **run_request,
+                    "schema_version": "event_vlm.eval_run.v1",
+                    "split": args.split,
+                    "model_load_seconds": perf_counter() - load_start,
+                    "runtime": backend.runtime,
+                    "wall_seconds": None,
+                    "count": resumed,
+                }
+                write_json_atomic(record_path, run)
+                raw = evaluate(
+                    release,
+                    rows,
+                    backend,
+                    handle,
+                    dataset_sha256=args.sha256,
+                    model=args.model,
+                    model_files_sha256=model_identity,
+                    engine=engine,
+                    checkpoint=args.checkpoint,
+                    inputs=settings,
+                    generation=generation,
+                    saved=saved,
+                    peak_memory=memory.observed_peak,
+                )
+            wall_seconds = perf_counter() - start
+            peak, peak_unavailable = memory.observed_peak()
+            missing_vram = {
+                row.peak_vram_unavailable_reason
+                for row in raw
+                if row.peak_vram_unavailable_reason is not None
+            }
+            if peak_unavailable is not None:
+                missing_vram.add(peak_unavailable)
+            peaks = (peak, *(row.peak_vram_mib for row in raw))
+            run.update(
+                wall_seconds=wall_seconds,
+                samples_per_wall_second=(len(raw) - resumed) / wall_seconds,
+                generated_tokens_per_wall_second=(
+                    sum(row.generated_tokens for row in raw) - saved_tokens
+                )
+                / wall_seconds,
+                resumed_predictions=resumed,
+                gpu_memory_sample_timeouts=memory.sample_timeouts,
+                peak_vram_mib=None
+                if missing_vram
+                else max((value for value in peaks if value is not None), default=None),
+                peak_vram_unavailable_reasons=sorted(missing_vram),
+            )
+        else:
+            raw = evaluate(
+                release,
+                rows,
+                None,
+                handle,
+                dataset_sha256=args.sha256,
+                model=args.model,
+                model_files_sha256=model_identity,
+                engine=engine,
+                checkpoint=args.checkpoint,
+                inputs=settings,
+                generation=generation,
+                saved=saved,
+                peak_memory=lambda: (None, None),
+            )
+            run = json.loads(record_path.read_text())
+        run["count"] = len(raw)
+        write_json_atomic(output / "metrics.json", score(raw))
+        write_json_atomic(record_path, run)
+        names = ("raw.jsonl", "metrics.json", "run.json", request_path.name)
+        (output / "SHA256SUMS").write_text(
+            "".join(f"{sha256_file(output / name)}  {name}\n" for name in names),
+            encoding="utf-8",
+        )
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run")
+    run.add_argument("--split", default="val", choices=("val",))
+    run.add_argument("--dataset", type=_project_path, required=True)
+    run.add_argument("--inputs", type=_project_path)
+    run.add_argument("--sha256", required=True)
+    run.add_argument("--model", choices=tuple(MODEL_SPECS), required=True)
+    run.add_argument("--cache", type=_project_path, required=True)
+    run.add_argument("--checkpoint", type=_project_path)
+    run.add_argument("--engine", choices=get_args(Engine))
+    run.add_argument("--config", type=_project_path)
+    run.add_argument("--fps")
+    run.add_argument("--before-s", type=float)
+    run.add_argument("--after-s", type=float)
+    run.add_argument("--size", type=_size)
+    run.add_argument(
+        "--views", action="append", default=[], metavar="[SPORT=]CAM0,CAM3"
+    )
+    run.add_argument(
+        "--show-upstream-kind", action=argparse.BooleanOptionalAction, default=None
+    )
+    run.add_argument("--batch-size", type=int)
+    run.add_argument("--max-num-batched-tokens", type=int)
+    run.add_argument("--mtp-tokens", type=int)
+    run.add_argument("--answer-format", choices=get_args(AnswerFormat), default="free")
+    run.add_argument("--resume", action="store_true")
+    run.add_argument("--max-length", type=int)
+    run.add_argument("--max-new-tokens", type=int)
+    run.add_argument(
+        "--enable-thinking",
+        action="store_true",
+        help="use M4's thinking generation prefix",
+    )
+    run.add_argument("--seed", type=int)
+    run.add_argument("--limit", type=int)
+    run.add_argument("--output", dest="output_dir", type=_project_path, required=True)
+    rescore = commands.add_parser("rescore")
+    rescore.add_argument("--raw", type=_project_path, required=True)
+    rescore.add_argument("--output", type=_project_path, required=True)
+    parity = commands.add_parser("compare")
+    parity.add_argument("--reference", type=_project_path, required=True)
+    parity.add_argument("--optimized", type=_project_path, required=True)
+    parity.add_argument("--output", type=_project_path, required=True)
+    parity.add_argument(
+        "--answer-formats",
+        action="store_true",
+        help="compare a free reference with a clarified or tool-call run",
+    )
+    pack = commands.add_parser("pack-val")
+    pack.add_argument("--data-root", dest="inputs", type=_project_path, required=True)
+    pack.add_argument("--release-sha256", required=True)
+    pack.add_argument("--archive", dest="output", type=_project_path, required=True)
+    unpack = commands.add_parser("unpack-val")
+    unpack.add_argument("--archive", type=_project_path, required=True)
+    unpack.add_argument(
+        "--destination", dest="output_dir", type=_project_path, required=True
+    )
+    unpack.add_argument("--archive-sha256", required=True)
+    unpack.add_argument("--manifest-sha256", required=True)
+    args = parser.parse_args(argv)
+    if args.command == "run":
+        if args.enable_thinking and args.model != "M4":
+            parser.error("Only M4 supports --enable-thinking in this evaluation")
+        if args.enable_thinking and args.engine == "transformers":
+            parser.error("--enable-thinking requires vLLM for candidate-specific seeds")
+        if args.seed is not None and not args.enable_thinking:
+            parser.error("--seed requires --enable-thinking")
+    values = {
+        name: value for name, value in vars(args).items() if isinstance(value, Path)
+    }
+    output = values.get("output") or values["output_dir"]
+    roots = RuntimePathRoots(
+        project_root=PROJECT_ROOT,
+        data_root=values.get("inputs", PROJECT_ROOT),
+        checkpoint_root=values.get("checkpoint", PROJECT_ROOT),
+        artifact_root=PROJECT_ROOT,
+        output_root=output.parent,
+        cache_root=values.get("cache", PROJECT_ROOT),
+        external_asset_root=PROJECT_ROOT,
+    )
+    try:
+        paths = PATH_BOUNDARY.validate(
+            values, resolver=PathResolver(roots), independent_artifact_inputs=True
+        )
+    except PathContractError as exc:
+        parser.error(str(exc))
+    vars(args).update({name: paths.declared(name).path for name in paths})
+
+    if args.command == "run":
+        _run(args)
+    elif args.command == "rescore":
+        if args.raw == args.output:
+            parser.error("The rescore output must differ from the raw input")
+        write_json_atomic(args.output, score(read_raw(args.raw)))
+    elif args.command == "compare":
+        if args.output in {args.reference, args.optimized}:
+            parser.error("The comparison output must differ from both raw inputs")
+        comparison = compare_formats if args.answer_formats else compare
+        write_json_atomic(
+            args.output, comparison(read_raw(args.reference), read_raw(args.optimized))
+        )
+    elif args.command == "pack-val":
+        print(
+            json.dumps(
+                pack_val(args.inputs, args.release_sha256, args.output), sort_keys=True
+            )
+        )
+    else:
+        unpack_val(
+            args.archive, args.output_dir, args.archive_sha256, args.manifest_sha256
+        )
+
+
+if __name__ == "__main__":
+    main()

@@ -100,12 +100,31 @@ def infer_local_point(
     terminal_roster = (
         None if point.terminal_frame is None else clip.roster(point.terminal_frame)
     )
+    winner = point.winner_side
+    edit = clip.outcome_edit
+    if edit is not None and point.terminal_event_id == edit.terminal_event_id:
+        if edit.kind == "winner_missing":
+            winner = None
+        elif edit.kind == "winner_flipped" and winner is not None:
+            winner = -1 if winner == 1 else 1
+        elif edit.kind == "cause_missing":
+            point = replace(
+                point,
+                terminal_cause="unknown",
+                cause_detail=None,
+                cause_hold_reason="terminal_cause_observation_missing",
+            )
+        elif edit.kind == "terminal_time_missing":
+            point = replace(
+                point, terminal_frame=None, terminal_time_s=None, terminal_event_id=None
+            )
+        point = replace(point, winner_side=winner)
     return LocalPoint(
         segment.start,
         segment.end,
         point,
         tuple(serves),
-        opening_pair_end(opening, terminal_roster, point.winner_side),
+        opening_pair_end(opening, terminal_roster, winner),
         segment.merged_segments,
     )
 
@@ -132,9 +151,23 @@ def _local_points(
         [(frame, serve.court_side) for frame, serve in serves.items()],
         clip.track.fps,
     )
+    cut = clip.added_point_boundary
+    if cut is not None:
+        split: list[PointSegment] = []
+        for segment in segments:
+            if segment.start < cut < segment.end:
+                split.extend(
+                    (
+                        replace(segment, end=cut),
+                        PointSegment(cut, segment.end, segment.opening),
+                    )
+                )
+            else:
+                split.append(segment)
+        segments = tuple(split)
 
     def continues(point: LocalPoint, following: PointSegment) -> bool:
-        if point.outcome.winner_side is not None:
+        if following.start == cut or point.outcome.winner_side is not None:
             return False
         if not point.serves:
             return True

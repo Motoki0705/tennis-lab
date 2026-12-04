@@ -30,6 +30,7 @@ def compatible_source_digests(
     standard_recipe: bool = False, standard_people: bool = False, alternative_people: bool = False,
 ) -> dict[str, str]:
     """Keep the baseline identity for exact, compatible source changes."""
+    sources = _compatible_patch(sources, "inference_resource_sampling_cache_compatibility.json")
     if standard_recipe and standard_people and not alternative_people:
         sources = _compatible_patch(sources, "cpu_worker_cache_compatibility.json")
     sources = _compatible_patch(sources, "people_inference_overlap_cache_compatibility.json")

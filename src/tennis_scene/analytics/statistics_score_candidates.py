@@ -103,7 +103,18 @@ class CandidateRatePopulation:
         item = self.points[index]
         event_id = item.point.id
         outcomes: set[ScoreRateOutcome] = set()
-        opening = index
+        regular_games = tuple(game for game in item.games if game is not None and game.regular)
+        opening = min((game.start for game in regular_games), default=index)
+        # Only games with a known opening can be scoped to a subset of the ledger.
+        support = (
+            tuple(
+                point.point.id
+                for point in self.points[opening : index + 1]
+                if point.point.id is not None
+            )
+            if all(game.complete for game in regular_games)
+            else ()
+        )
         for game in item.games:
             if game is None or not game.regular:
                 outcomes.add("outside")
@@ -113,8 +124,9 @@ class CandidateRatePopulation:
             game_sides = set(sides[game.start : index + 1])
             side = only_known(game_sides)
             if side is None or None in game_sides:
-                return RateUnit(event_id, hold_reason="game_subject_unknown")
-            opening = min(opening, game.start)
+                return RateUnit(
+                    event_id, hold_reason="game_subject_unknown", point_ids=support
+                )
             role = (
                 game.server
                 if metric_id == "game.service_win_rate"
@@ -123,11 +135,6 @@ class CandidateRatePopulation:
             outcomes.add(
                 _played_outcome(side, game.winner) if side == role else "outside"
             )
-        support = tuple(
-            point.point.id
-            for point in self.points[opening : index + 1]
-            if point.point.id is not None
-        )
         return RateUnit(event_id, frozenset(outcomes), point_ids=support)
 
 
@@ -141,15 +148,25 @@ def _opportunity_outcome(
     edge: ScoreTransition,
     opportunity: ScoreOpportunity,
 ) -> ScoreRateOutcome:
+    return opportunity_outcome(metric_id, side, edge.server, edge.winner, opportunity)
+
+
+def opportunity_outcome(
+    metric_id: str,
+    side: Side,
+    server: Side,
+    winner: Side,
+    opportunity: ScoreOpportunity,
+) -> ScoreRateOutcome:
     if metric_id == "score.break_point_conversion_rate":
         eligible = side == opportunity.break_point
     elif metric_id == "score.break_point_saved_rate":
-        eligible = opportunity.break_point is not None and side == edge.server
+        eligible = opportunity.break_point is not None and side == server
     elif metric_id == "score.game_point_conversion_rate":
         eligible = side in opportunity.game_point
     else:
         eligible = side in opportunity.match_point
-    return _played_outcome(side, edge.winner) if eligible else "outside"
+    return _played_outcome(side, winner) if eligible else "outside"
 
 
 def score_candidate_population(

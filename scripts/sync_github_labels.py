@@ -19,7 +19,7 @@ from urllib.parse import quote
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".agents/ops"))
-from issues.evidence import is_evidence_issue  # noqa: E402
+from issues.evidence import is_evidence_issue, is_feedback_issue  # noqa: E402
 
 MANIFEST = Path(__file__).resolve().parents[1] / ".github/labels.yml"
 AXES = ("hierarchy", "work-type", "gpu-load", "origin", "area", "status")
@@ -220,7 +220,7 @@ def fetch_strip_plan(
         for row in rows
         if "pull_request" not in row
         and row["state"] == "open"
-        and not is_evidence_issue(row)
+        and not (is_evidence_issue(row) or is_feedback_issue(row))
     ]
     decisions = []
     for issue in issues:
@@ -263,6 +263,9 @@ def apply_strip(repo: str, decisions: Sequence[StripDecision]) -> int:
             continue
         if is_evidence_issue(current):
             print(f"skip #{number}: evidence container")
+            continue
+        if is_feedback_issue(current):
+            print(f"skip #{number}: feedback container")
             continue
         present = _label_names(current)
         events = _rows(repo, f"issues/{number}/events?per_page=100")

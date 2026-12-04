@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Hashable, Iterable, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
+from itertools import pairwise
 from time import perf_counter
 from typing import Any
 
@@ -17,12 +18,16 @@ from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
     LocalPoint,
     MatchInput,
     MatchPrediction,
+    ObservedServe,
     SequenceEdge,
     SequenceEstimator,
     SequenceState,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.diagnostics import (
     later_observation_diagnostics,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.observations import (
+    ClipObservation,
 )
 from src.tennis_scene.analytics.point_outcome.stored import (
     SERVE_MATCH_WINDOW_S,
@@ -84,6 +89,65 @@ class ReferencePoint:
 class References:
     points: tuple[ReferencePoint, ...]
     audit: dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class SourceWindow:
+    """An original clip's frame range in a prediction window."""
+
+    clip_id: str
+    window: int
+    start: int
+    stop: int
+
+    def contains(self, frame: int) -> bool:
+        return self.start <= frame < self.stop
+
+    def shift_reference(self, ref: ReferencePoint) -> ReferencePoint:
+        return replace(
+            ref,
+            start_frame=None
+            if ref.start_frame is None
+            else ref.start_frame + self.start,
+            terminal_frame=None
+            if ref.terminal_frame is None
+            else ref.terminal_frame + self.start,
+            attempts=tuple(
+                replace(attempt, frame=attempt.frame + self.start)
+                if attempt.frame is not None
+                else attempt
+                for attempt in ref.attempts
+            ),
+        )
+
+
+def check_source_windows(
+    observed: MatchInput,
+    references: References,
+    windows: tuple[SourceWindow, ...],
+) -> None:
+    indices = tuple(window.window for window in windows)
+    keys = tuple(window.clip_id for window in windows)
+    if (
+        keys != tuple(ref.clip_id for ref in references.points)
+        or len(set(keys)) != len(keys)
+        or tuple(dict.fromkeys(indices)) != tuple(range(len(observed.clips)))
+        or indices != tuple(sorted(indices))
+        or any(
+            not 0
+            <= window.start
+            < window.stop
+            <= len(observed.clips[window.window].track.valid)
+            for window in windows
+        )
+        or any(
+            left.window == right.window and left.stop > right.start
+            for left, right in pairwise(windows)
+        )
+    ):
+        raise ValueError(
+            "Source windows must map the original reference chronology once"
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,10 +298,9 @@ class _AttemptMatch:
 
 def _attempt_matches(
     ref: ReferencePoint,
-    prediction: ClipPrediction,
+    serves: tuple[ObservedServe, ...],
     window: int,
 ) -> tuple[tuple[_AttemptMatch, ...], int, int]:
-    serves = tuple(serve for point in prediction.points for serve in point.serves)
     matches = match_serves(
         [attempt.frame for attempt in ref.attempts],
         [serve.frame for serve in serves],
@@ -290,28 +353,104 @@ class EvaluatedPoint:
     frames_per_second: float
 
 
+def _source_prediction(
+    clip: ClipObservation, pred: ClipPrediction, source: SourceWindow
+) -> tuple[ClipPrediction, tuple[ObservedServe, ...]]:
+    # Assign a scored segment once, by its observed opening (or first shot).
+    # Attempts are contacts and belong to their own source frames.
+    points = []
+    indices = []
+    attempts: list[ObservedServe] = []
+    for i, point in enumerate(pred.points):
+        visible_serves = tuple(
+            replace(serve, frame=serve.frame - source.start)
+            for serve in point.serves
+            if source.contains(serve.frame)
+        )
+        attempts.extend(visible_serves)
+        anchor = (
+            point.serves[0].frame
+            if point.serves
+            else next(
+                (
+                    event.frame
+                    for event in clip.events
+                    if event.in_point
+                    and event.kind == "shot"
+                    and point.start <= event.frame < point.end
+                ),
+                point.start,
+            )
+        )
+        if not source.contains(anchor):
+            continue
+        outcome = point.outcome
+        points.append(
+            replace(
+                point,
+                start=max(point.start, source.start) - source.start,
+                end=min(point.end, source.stop) - source.start,
+                serves=visible_serves,
+                outcome=replace(
+                    outcome,
+                    terminal_frame=None
+                    if outcome.terminal_frame is None
+                    else outcome.terminal_frame - source.start,
+                    terminal_time_s=None
+                    if outcome.terminal_time_s is None
+                    else outcome.terminal_time_s - source.start / clip.track.fps,
+                ),
+            )
+        )
+        indices.append(i)
+
+    if not pred.points:
+        indices.append(0)
+    return (
+        ClipPrediction(
+            source.clip_id,
+            tuple(points),
+            tuple(pred.steps[i] for i in indices) or (CandidateStep(),),
+            tuple(pred.forward_edge_counts[i] for i in indices)
+            if pred.forward_edge_counts
+            else (),
+        ),
+        tuple(attempts),
+    )
+
+
 def _evaluate_rows(
     observed: MatchInput,
     prediction: MatchPrediction,
     references: References,
     splits: frozenset[str] | None = None,
+    source_windows: tuple[SourceWindow, ...] | None = None,
 ) -> tuple[EvaluatedPoint, ...]:
     ids = tuple(clip.clip_id for clip in observed.clips)
     if tuple(clip.clip_id for clip in prediction.clips) != ids:
         raise ValueError(
             "Predictions must account for every input clip in source order"
         )
-    if tuple(point.clip_id for point in references.points) != ids:
+    if source_windows is not None:
+        check_source_windows(observed, references, source_windows)
+    elif tuple(point.clip_id for point in references.points) != ids:
         raise ValueError("References must account for every input clip in source order")
     opening_ends = {state.team_a_end for state in initial_states(observed.setup)}
     rows = []
-    for clip, pred, ref in zip(
-        observed.clips, prediction.clips, references.points, strict=True
-    ):
+    for i, ref in enumerate(references.points):
         if ref.split not in SPLITS:
             raise ValueError(f"{ref.clip_id}: invalid benchmark split")
         if splits is not None and ref.split not in splits:
             continue
+        if source_windows is None:
+            clip, pred = observed.clips[i], prediction.clips[i]
+            serves = tuple(serve for point in pred.points for serve in point.serves)
+        else:
+            source = source_windows[i]
+            clip = observed.clips[source.window]
+            pred, serves = _source_prediction(
+                clip, prediction.clips[source.window], source
+            )
         window = round(SERVE_MATCH_WINDOW_S * clip.track.fps)
         index = observed_point_index(
             ((point.start, point.end - 1) for point in pred.points),
@@ -324,7 +463,7 @@ def _evaluate_rows(
             if index is not None
             else (pred.steps[0] if not pred.points else CandidateStep())
         )
-        attempts, matches, predicted_attempts = _attempt_matches(ref, pred, window)
+        attempts, matches, predicted_attempts = _attempt_matches(ref, serves, window)
         start = point.serves[0].frame if point is not None and point.serves else None
         end = point.outcome.terminal_frame if point is not None else None
         rows.append(
@@ -629,10 +768,21 @@ def evaluate_prediction(
     references: References,
     *,
     splits: frozenset[str] | None = None,
+    source_windows: tuple[SourceWindow, ...] | None = None,
+    include_attempt_errors: bool = False,
 ) -> dict[str, Any]:
-    rows = _evaluate_rows(observed, prediction, references, splits)
+    rows = _evaluate_rows(observed, prediction, references, splits, source_windows)
     truth_prefix = _truth_prefix(rows) if splits is None else set()
-    progress = _score_progress(prediction.clips)
+    progress = _score_progress(
+        prediction.clips
+        if source_windows is None
+        else tuple(
+            _source_prediction(
+                observed.clips[source.window], prediction.clips[source.window], source
+            )[0]
+            for source in source_windows
+        )
+    )
     groups = {"overall": _group(rows, truth_prefix, progress)}
     groups.update(
         {
@@ -663,5 +813,22 @@ def evaluate_prediction(
             if splits is None
             else {}
         ),
-        "rows": [_row_record(row) for row in rows],
+        "rows": [
+            {
+                **_row_record(row),
+                **(
+                    {
+                        "wrong_attempt_rows": [
+                            [i, name]
+                            for i, attempt in enumerate(row.attempts)
+                            for name, fact in attempt.facts.items()
+                            if fact.incorrect
+                        ]
+                    }
+                    if include_attempt_errors
+                    else {}
+                ),
+            }
+            for row in rows
+        ],
     }

@@ -38,6 +38,15 @@ encoded = adapter.encode(
 
 M1〜M4は [固定revisionのprocessorとtokenizer](../vlm_inputs/README.md) を使います。単一入力のbatchには視覚テンソル、`input_ids`、`attention_mask`、学習時の `labels` があります。最終assistant本文とターン終端を監督し、その他の位置のラベルは `-100` です。出力token数にはターン終端1個を含み、テキストtoken数にはプロンプトと監督対象外の制御tokenを含みます。上限超過は例外として返します。
 
+ツール呼び出しで学習する A1 では、`prepare_chat(row, "a1", for_training=True)` の戻り値を `ModelAdapter.encode(chat, media_root, contact_tool=True)` に渡します。評価と共通の [`render_contact_chat`](../contact_tool.py) が `submit_contact` と正解のターンを描画します。loss の対象は XML 呼び出しとターン終端です。M4 の非思考では空の思考ブロックまでをプロンプトに含めます。M4 で思考の教師を渡す場合は `enable_thinking=True` と `reasoning=...` を指定し、思考本文からターン終端まで監督します。M1 では `ModelAdapter.load(..., contact_tool=True)` で固定 Qwen3.5 の `chat_template.jinja` も読み込みます。
+
+合成動画と固定 tokenizer で、学習用のプロンプト token と評価用の token、教師の nullable 引数、ターン終端を照合できます。vLLM と Outlines がある環境では名前指定の制約も検証します。重みは使いません。
+
+~~~bash
+OMP_NUM_THREADS=1 HF_HUB_OFFLINE=1 .venv/bin/python -m pytest -n 0 --no-cov \
+  -m local_data tests/integration/tasks/event_vlm/test_pinned_contact_tool.py
+~~~
+
 `pack_chats` は同じrevisionの学習例を順番に区切り、連結されたtokenとloss label、境界、対応する視覚batchを保持します。`causal_mask()` は同じ例の現在以前の位置だけを許可します。各モデルの位置IDと視覚入力を学習側へ接続する際は、この例ごとの境界を使います。
 
 M4 の A1 学習と再開手順は [学習モジュールの README](training/README.md) を参照してください。

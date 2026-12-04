@@ -944,6 +944,7 @@ def test_render_is_deterministic_and_always_a_local_dry_run(
         {"labels": ["issue:child"]},
         {"labels": ["issue:standalone"]},
         {"labels": ["issue:proposal"]},
+        {"labels": ["parent-feedback"]},
         {"labels": ["heavy"]},
         {"role": "standalone"},
         {"improvement_source": {"parent": 1, "key": "legacy"}},

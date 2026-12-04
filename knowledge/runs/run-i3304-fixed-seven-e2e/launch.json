@@ -1,0 +1,42 @@
+{
+  "arm_order": [
+    "before",
+    "after"
+  ],
+  "clip_order": [
+    "video_000/clip_027",
+    "video_000/clip_037",
+    "video_000/clip_007",
+    "video_000/clip_030",
+    "video_000/clip_041",
+    "video_000/clip_022",
+    "video_000/clip_035"
+  ],
+  "phase_order": [
+    "standard",
+    "multiview-prefix",
+    "multiview-prepare",
+    "multiview-run"
+  ],
+  "prefix_paths": {
+    "archive": "/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2278-issue-2363-primary/i2363",
+    "c1": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3226-issue-3304-primary/knowledge/runs/run-i3228-scene-timing",
+    "court": "/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2278-issue-2363-primary/i2363/court",
+    "drift": "/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2278-issue-2363-primary/i2363/court-drift",
+    "side": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3226-issue-3304-primary/knowledge/runs/run-court-side-video-shared-20261118/side-store"
+  },
+  "sha256": {
+    "after/invocation.json": "2ed97c1c5c20191fe24140cbc252c9e0f4f53b9649743a008e51ba406d9d04d4",
+    "after/resolved-config.json": "077ac5dd0a0b382d7ea15afec5125c845d60532fbe761ba27492604d00508a65",
+    "before/invocation.json": "623283281994aa15b1af746ed7442bf12e3cf942cfe5d896d84cd83c5015c5fe",
+    "before/resolved-config.json": "db7b55a467e43c28d4633fce82d7f5a5a1136ed3e22c85f8ff89a973e47e5c7e",
+    "e2e.py": "1956bc759f0b75778f889ef69143d3bc2d1fdb4227a4c3586dfac57c5cb042d9",
+    "estimate.json": "23b9453e33fc618fa810ff064c0839f04442170f902f386ab8a906bcc64f1459",
+    "estimate.py": "9696c79926727f0393032e1d2a5fe4bc909a29d79cf175610ae28aff42bba0bd",
+    "inputs.json": "9ba3b0d2b49d07229433a51d8480283a7a53090b38d521d27745cf2b38fcdf0f",
+    "multiview.py": "f0dfe3898659857f7a781ed114cd13ecc17a3ddc28bff624d62cf19dc9356403",
+    "preflight.py": "b39be5f7598da27b7c8bc26a005bcdae28f9c0006a5db903dee19ace15a3b43b",
+    "prepare.py": "26f567bb3a992a778ea88794d6ec5576aaf106992381bfcb6b75db0d79541e45"
+  },
+  "slot_target_seconds": 12600
+}

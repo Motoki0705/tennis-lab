@@ -12,7 +12,9 @@ from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 
 from .inputs import clip_ids
 
-_SCOPE_FILTERS = {"generation", "mode", "input_policy", "confirmation_evidence"}
+_SCOPE_FILTERS = {
+    "generation", "mode", "input_policy", "confirmation_evidence", "comparison_estimator",
+}
 _GEOMETRY_DIAGNOSTIC = "conditional.landing_geometry_out_rate"
 
 

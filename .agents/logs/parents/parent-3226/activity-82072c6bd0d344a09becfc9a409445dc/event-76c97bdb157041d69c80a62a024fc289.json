@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "e97f7cd83f394acab0159aab49cf590a",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=7f5839a54061f14c22d107fd86c15703465437c2c0a3a15da10e0ec170a960ce; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=7f5839a54061f14c22d107fd86c15703465437c2c0a3a15da10e0ec170a960ce; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3325]; 対象: PR #3325、HEAD fa62a65feffb485363661a06a367086d7e2fd464、Closes #3301。15ファイル（+624/-145）。",
+      "verifies": []
+    },
+    "id": "76c97bdb157041d69c80a62a024fc289",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "82072c6bd0d344a09becfc9a409445dc",
+      "delegation": null,
+      "issue": null,
+      "parent": 3226,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "15fe4a54c402491ba3c0c9feb63a2dbd"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-03T01:43:54.204996+00:00"
+      },
+      "recorded_at": "2026-12-03T01:43:54.205010+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

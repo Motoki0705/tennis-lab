@@ -1,6 +1,6 @@
 ---
 title: body_placementのartifact IDはsolverの計時値を含み、同じ入力でも実行ごとに変わる
-summary: S1身体配置の成果物の診断に solver の wall_seconds が入り、artifact IDが実行ごとに変わる。下流の scene_assembly・event_detection のIDとexecution keyにも伝わる。成果物のバイト一致を比べるときは、この計時値を正規化するか、配列単位で比べる。
+summary: S1身体配置の診断に solver の wall_seconds が入り、artifact IDと下流のID・execution keyが実行ごとに変わる。バイト一致は計時値を正規化するか配列単位で比べる。
 applies_to: all
 source: '#3226 の子 #3301（PR #3325）。clip_037の変更前後の比較で3ノードのIDだけが違い、変更前の同一HEADのCPU再生2回でも再現した（local job 20261203T010238Z_8902bb4981d0_i3301-baseline-placement-repeat）。#3302 の再生でも、配置の計時を含む診断metadataに差があった'
 created: &id001 2026-12-03

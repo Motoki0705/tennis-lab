@@ -16,6 +16,9 @@ from numpy.typing import NDArray
 from PIL import Image
 from torch import Tensor
 
+from ..contact_tool import render_contact_chat
+from ..schema import ContactLabel
+
 
 @dataclass(frozen=True)
 class ModelSpec:
@@ -112,10 +115,18 @@ class TokenCounts:
 class VlmInputs:
     """Encode single examples with a processor and its checkpoint config."""
 
-    def __init__(self, spec: ModelSpec, processor: Any, config: Mapping[str, Any]):
+    def __init__(
+        self,
+        spec: ModelSpec,
+        processor: Any,
+        config: Mapping[str, Any],
+        *,
+        onevision_tool_template: str | None = None,
+    ):
         self.spec = spec
         self.processor = processor
         self.tokenizer = processor.tokenizer
+        self.onevision_tool_template = onevision_tool_template
         self.image_token_id = int(config["image_token_id"])
         self.video_token_id = int(config["video_token_id"])
         text_config = config["text_config"]
@@ -152,6 +163,46 @@ class VlmInputs:
         self._reject_control_tokens(ids, field)
         return ids
 
+    def render_generation_prompt(
+        self,
+        messages: Sequence[dict[str, Any]],
+        *,
+        enable_thinking: bool = False,
+    ) -> str:
+        """Render the checkpoint's generation prefix, including its reasoning mode."""
+        rendered: str = self.processor.apply_chat_template(
+            list(messages),
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=enable_thinking,
+        )
+        return rendered
+
+    def turn_end_token_id(self) -> int:
+        """Read the assistant turn delimiter from the installed chat template."""
+        probe = "Assistant turn delimiter probe"
+        rendered: str = self.processor.apply_chat_template(
+            [
+                {"role": "user", "content": "User turn"},
+                {"role": "assistant", "content": probe},
+            ],
+            tokenize=False,
+            add_generation_prompt=False,
+            enable_thinking=False,
+        )
+        _, found, suffix = rendered.partition(probe)
+        marker = suffix.strip()
+        ids: list[int] = self.tokenizer.encode(marker, add_special_tokens=False)
+        if (
+            not found
+            or len(ids) != 1
+            or self.tokenizer.convert_ids_to_tokens(ids[0]) != marker
+        ):
+            raise ValueError(
+                "The chat template must define a single assistant turn-end token"
+            )
+        return ids[0]
+
     def encode_chat(
         self,
         messages: Sequence[dict[str, Any]],
@@ -159,23 +210,24 @@ class VlmInputs:
         images: Sequence[Image.Image] = (),
         videos: Sequence[VideoFrames] = (),
         assistant_text: str | None = None,
+        enable_thinking: bool = False,
     ) -> dict[str, Tensor]:
         """Encode a prompt or supervise its final assistant text and turn EOS.
 
         Pass type-only media items in messages and their decoded payloads in
-        the same order. All earlier turns are part of the prompt. The selected
-        templates use their non-thinking generation prefix for this contract.
+        the same order. All earlier turns are part of the prompt. Supervised
+        encoding uses the non-thinking prefix.
         """
         if not messages or messages[-1]["role"] != "user":
             raise ValueError("A chat prompt must end with a user message")
         if images and videos and self.spec.onevision_video:
             raise ValueError("OneVision aliases videos to images; use one media type")
+        if enable_thinking and assistant_text is not None:
+            raise ValueError("Supervised chats require the non-thinking prefix")
 
-        prefix = self.processor.apply_chat_template(
-            list(messages),
-            tokenize=False,
-            add_generation_prompt=True,
-            enable_thinking=False,
+        prefix = self.render_generation_prompt(
+            messages,
+            enable_thinking=enable_thinking,
         )
         rendered = prefix
         if assistant_text is not None:
@@ -192,6 +244,55 @@ class VlmInputs:
                     "The chat template changed the prompt or assistant answer"
                 )
 
+        batch = self._encode_rendered(rendered, images=images, videos=videos)
+        if assistant_text is not None:
+            batch["labels"] = self._assistant_labels(
+                rendered, len(prefix), len(prefix) + len(target), batch["input_ids"]
+            )
+        return batch
+
+    def encode_contact_chat(
+        self,
+        messages: Sequence[dict[str, Any]],
+        *,
+        videos: Sequence[VideoFrames] = (),
+        label: ContactLabel | None = None,
+        enable_thinking: bool = False,
+        reasoning: str | None = None,
+    ) -> dict[str, Tensor]:
+        """Encode the contact prompt or supervise its tool call and turn end."""
+        if self.spec.onevision_video and self.onevision_tool_template is None:
+            raise ValueError(
+                "Load the OneVision Qwen3.5 tool template with contact_tool=True"
+            )
+        if reasoning:
+            self._encode_plain_text(reasoning, "Assistant reasoning")
+        rendered = render_contact_chat(
+            self.processor.apply_chat_template,
+            messages,
+            label=label,
+            enable_thinking=enable_thinking,
+            reasoning=reasoning,
+            onevision_tool_template=self.onevision_tool_template,
+        )
+        batch = self._encode_rendered(rendered.transcript, images=(), videos=videos)
+        if rendered.target_end is not None:
+            batch["labels"] = self._assistant_labels(
+                rendered.transcript,
+                len(rendered.prompt),
+                rendered.target_end,
+                batch["input_ids"],
+                contact_prompt=rendered.prompt,
+            )
+        return batch
+
+    def _encode_rendered(
+        self,
+        rendered: str,
+        *,
+        images: Sequence[Image.Image],
+        videos: Sequence[VideoFrames],
+    ) -> dict[str, Tensor]:
         kwargs: dict[str, Any] = {}
         for name, payload, token_id in (
             ("image", images, self.image_token_id),
@@ -224,19 +325,20 @@ class VlmInputs:
                 ],
                 do_sample_frames=False,
             )
-        batch: dict[str, Tensor] = dict(
+        return dict(
             self.processor(
                 text=rendered, add_special_tokens=False, return_tensors="pt", **kwargs
             )
         )
-        if assistant_text is not None:
-            batch["labels"] = self._assistant_labels(
-                rendered, len(prefix), len(prefix) + len(target), batch["input_ids"]
-            )
-        return batch
 
     def _assistant_labels(
-        self, rendered: str, start: int, end: int, input_ids: Tensor
+        self,
+        rendered: str,
+        start: int,
+        end: int,
+        input_ids: Tensor,
+        *,
+        contact_prompt: str | None = None,
     ) -> Tensor:
         # Media expansion affects earlier turns. Anchor to the final ChatML
         # turn and check its entire token sequence against the actual processor.
@@ -271,7 +373,14 @@ class VlmInputs:
         supervised = plain_ids[first:stop]
         if supervised[-1] != self.tokenizer.eos_token_id:
             raise ValueError("Expected the assistant turn to end with chat EOS")
-        self._reject_control_tokens(supervised[:-1], "Assistant answer")
+        if contact_prompt is None:
+            self._reject_control_tokens(supervised[:-1], "Assistant answer")
+        elif plain_ids[:first] != self.tokenizer.encode(
+            contact_prompt, add_special_tokens=False
+        ):
+            raise ValueError(
+                "Contact tool training changed the generation prompt tokens"
+            )
         labels = torch.full_like(input_ids, -100)
         label_slice = slice(first + shift, stop + shift)
         labels[:, label_slice] = input_ids[:, label_slice]
@@ -307,7 +416,11 @@ class VlmInputs:
 
 
 def load_inputs(
-    model: str, *, cache_dir: Path, local_files_only: bool = True
+    model: str,
+    *,
+    cache_dir: Path,
+    local_files_only: bool = True,
+    contact_tool: bool = False,
 ) -> VlmInputs:
     """Load tokenizer and processor at the pinned Hub revision.
 
@@ -332,4 +445,20 @@ def load_inputs(
     processor = AutoProcessor.from_pretrained(
         snapshot, trust_remote_code=spec.trust_remote_code, local_files_only=True
     )
-    return VlmInputs(spec, processor, config)
+    onevision_tool_template = None
+    if contact_tool and model == "M1":
+        qwen = MODEL_SPECS["M2"]
+        qwen_snapshot = snapshot_download(
+            qwen.repo_id,
+            revision=qwen.revision,
+            cache_dir=cache_dir,
+            allow_patterns=("chat_template.jinja",),
+            local_files_only=local_files_only,
+            token=False,
+        )
+        onevision_tool_template = (
+            Path(qwen_snapshot) / "chat_template.jinja"
+        ).read_text(encoding="utf-8")
+    return VlmInputs(
+        spec, processor, config, onevision_tool_template=onevision_tool_template
+    )

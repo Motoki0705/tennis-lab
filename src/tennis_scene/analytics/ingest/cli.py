@@ -9,6 +9,8 @@ from pathlib import Path
 
 from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.export import write_json
+from src.tennis_scene.analytics.input_policy import MODES
+from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -78,13 +80,16 @@ def add_commands(
         parser.add_argument("--projects-sha256", help="expected projects.json SHA-256")
         if name == "ingest":
             parser.add_argument("--owner-team", required=True, type=positive_int)
-            parser.add_argument("--mode", choices=("gt", "hybrid", "auto"), default="gt")
+            parser.add_argument("--mode", choices=MODES, default="gt")
             parser.add_argument("--match-settings", type=Path)
             parser.add_argument("--clip-boundaries", choices=("oracle", "observed"))
             parser.add_argument("--auto-identity-dir", type=Path)
             parser.add_argument("--identity-links-sha256")
             parser.add_argument("--model-events", type=Path)
             parser.add_argument("--model-events-sha256")
+            parser.add_argument("--sequence-identity", choices=("match_default", "gt_id"))
+            parser.add_argument("--sequence-player-observations", type=Path)
+            parser.add_argument("--sequence-player-observations-sha256")
         else:
             parser.add_argument("--format", choices=("json", "csv"), default="json")
 
@@ -130,6 +135,16 @@ def _run_auto(args: argparse.Namespace) -> None:
 def run(args: argparse.Namespace) -> None:
     identity_pin = None
     if args.command == "ingest":
+        if args.mode == ANNOTATED_SEQUENCE:
+            from src.tennis_scene.analytics.ingest.sequence import run as run_sequence
+
+            run_sequence(args)
+            return
+        if any(value is not None for value in (
+            args.sequence_identity, args.sequence_player_observations,
+            args.sequence_player_observations_sha256,
+        )):
+            raise ValueError("Sequence observations require --mode annotated_sequence")
         if args.mode == "auto":
             _run_auto(args)
             return
