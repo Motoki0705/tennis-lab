@@ -250,21 +250,23 @@ tl parent --parent 1217 feedback empathize --issue 1200 --item 3456 --spec -
 tl parent --parent 1218 feedback take --issue 1200 --items 3456,7890
 ```
 
-- `periods` はopen/closedを含め、期間・状態・項目数を返す。`list` は共感数の降順で、同数なら項目ID順。共感数は登録した親を除く異なる親の数で、`empathies` に共感の根拠とコメントURL、`observed_parents` に登録した親を含む観測者、`taken_by` に全取り組み先を記す。別アカウントによる候補やイベントの不備は `problems` に出す。
+- `periods` はopen/closedを含め、期間・状態・項目数を返す。`list` は共感数の降順で、同数なら項目ID順。共感数は登録した親を除く異なる親の数で、`empathies` に共感の根拠とコメントURL、`observed_parents` に登録した親を含む観測者、`taken_by` に全取り組み先を記す。
 - `add` のJSONは `summary`（1行）、`area`、`observation`、`evidence`、`impact` と任意の `proposal`。領域は `skill` / `parent-cli` / `board` / `dispatcher` / `workers` / `review` / `memory` / `other`。根拠は公開可能なURL、PR、ログなどの参照を1件以上含む文字列配列。現在期間の `list` が返す最新の `snapshot` が必要。期間のIssueがまだなければ `list` は空の一覧とsnapshotを返し、`add` がその期間を作成できる。
 - `empathize` のJSONは `evidence` と `note`。投稿済みの親からの共感や自己共感は、記録済みのコメントURL付きで拒否する。追加と共感は現在期間のopenなIssueに限る。
 - `take` は選んだ項目を担当中の `issue:parent` へ結び付ける。open/closedどちらにも書き込める。別の親による取り組み先も保持する。
 
-書き込みは担当中のセッションと `--parent` を照合する。タイマーと親CLIはリポジトリごとの操作ロック、Issue作成receipt、投稿済みコメントIDを `${XDG_STATE_HOME:-~/.local/state}/tennis-lab-agents/parent-feedback/` で共有する。
-投稿済みのコメントIDがGitHubの一覧にまだ現れない間、`list` は `pending_comment_ids` を返し、`snapshot` は `null` になる。追記・共感・取り組み先の記録は、一覧を再取得して照合できるまで保留する。
+書き込みは担当中のセッションと `--parent` を照合する。タイマーと親CLIはリポジトリごとの操作ロック、Issue作成receipt、コメント投稿の試行と確認結果を `${XDG_STATE_HOME:-~/.local/state}/tennis-lab-agents/parent-feedback/` で共有する。
+イベントコメントのマーカーには、POST前に記録した一意の `nonce` が付く。投稿応答を失った場合は、認証アカウントのコメント一覧に同じマーカーが見つかった時点でコメントIDを確定する。
+`list` は照合を待っている `pending_comment_nonce` と、一覧にまだ現れない `pending_comment_ids` を返す。どちらかが残る間は、そのIssueへの追記・共感・取り組み先の記録を保留し、`snapshot` は `null` になる。
 書き込みごとにコメントから本文の一覧を再生成する。本文はUTF-8で48,000バイトを上限とし、共感数順に掲載できる項目を載せる。残りの件数と全項目を読むコマンドを本文に示す。
 
 ```bash
 tl parent --repo Motoki0705/tennis-lab feedback-rotate --dry-run
 ```
 
-`feedback-rotate` は期限を過ぎたopenの集約Issueを一覧更新・終了コメントの記録後に `completed` で閉じ、現在期間のIssueがなければ生成する。現在期間のIssueがclosedでも再作成しない。同一期間の重複はエラー。未処理項目は元のIssueに残る。
-本文の更新に失敗したときも終了と現在期間の生成を試みる。`closed` / `created` / `skipped` に結果、`errors` に操作の失敗、`problems` に別アカウントの候補を返す。`errors` があれば終了値は2になる。
+`feedback-rotate` は期限を過ぎたopenの集約Issueを `completed` で閉じ、現在期間のIssueがなければ生成する。現在期間のIssueがclosedでも再作成しない。同一期間の重複はエラー。未処理項目は元のIssueに残る。
+コメント取得、本文更新、終了通知の失敗時も状態PATCHを試みる。終了通知は投稿を記録して再実行時の重複を防ぐ。`closed` / `created` / `skipped` に結果、`errors` に操作の失敗を返す。`errors` があれば終了値は2になる。
+`periods`・`list`・`feedback-rotate` は発行元や期間マーカーの不備を `problems` に出す。期間を確定できない正規Issueがある場合、確定済みの期限切れIssueは閉じる。現在期間の一意性を確認できるまで、作成・追記・共感を保留し、現在期間の `list` の `snapshot` は `null` になる。
 `--dry-run` では `would_close` / `would_create` を確認できる。`--now` はUTCオフセット付きのISO 8601で指定する。
 作成時は固定の期間マーカーとローカルのreceiptを照合する。作成結果が不明なときは、GitHubのIssueとreceiptを照合してから続ける。
 

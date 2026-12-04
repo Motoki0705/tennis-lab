@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -149,8 +150,13 @@ def empathy_spec(value: Any) -> dict[str, Any]:
     }
 
 
-def render_event(kind: str, parent: int, data: dict[str, Any]) -> str:
-    header = marker(EVENT_PREFIX, {"kind": kind, "parent": parent, **data})
+def render_event(
+    kind: str, parent: int, data: dict[str, Any], *, nonce: str | None = None
+) -> str:
+    fields = {"kind": kind, "parent": parent, **data}
+    if nonce is not None:
+        fields["nonce"] = nonce
+    header = marker(EVENT_PREFIX, fields)
     if kind == "take":
         items = ", ".join(str(item) for item in data["items"])
         return f"{header}\n\n親 #{parent} が項目 {items} に取り組みます。"
@@ -167,6 +173,10 @@ def render_event(kind: str, parent: int, data: dict[str, Any]) -> str:
 
 def _event(line: str) -> tuple[str, int, dict[str, Any]]:
     data = _parse_marker(line, EVENT_PREFIX)
+    if "nonce" in data:
+        nonce = data.pop("nonce")
+        if not isinstance(nonce, str) or not re.fullmatch(r"[0-9a-f]{32}", nonce):
+            raise ValueError("invalid feedback comment nonce")
     kind = data.pop("kind", None)
     parent = _positive(data.pop("parent", None), "parent")
     if kind == "item" and data.keys() == {"spec"}:

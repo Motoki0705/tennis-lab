@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 from issues.cli import GitHubHTTPError
 from issues.creation import create_issue_once
@@ -29,6 +30,7 @@ from issues.format import PARENT_LABEL
 from lib.state_files import read_state_text, state_root
 from worker_logs.journal import atomic, decode, locked
 
+from .feedback_comments import CommentReceipt, PendingComment
 from .github import GitHubWriteError
 from .policy import digest, number, object_value
 
@@ -43,10 +45,21 @@ class PublisherMismatch(ValueError):
     """A feedback candidate did not come from the authenticated account."""
 
 
+class InvalidPeriodMarker(ValueError):
+    def __init__(self, issue: int, reason: str) -> None:
+        self.issue = issue
+        super().__init__(f"issue #{issue}: invalid feedback period marker ({reason})")
+
+
 def _from_publisher(row: dict[str, Any], publisher: str) -> bool:
     user = row.get("user")
     login = user.get("login") if isinstance(user, dict) else None
     return isinstance(login, str) and login.casefold() == publisher
+
+
+def _comment_marker(row: dict[str, Any]) -> str:
+    body = row.get("body")
+    return body.partition("\n")[0] if isinstance(body, str) else ""
 
 
 def now() -> datetime:
@@ -68,6 +81,24 @@ class Aggregate:
             "url": self.url,
             **self.period.fields(),
         }
+
+
+@dataclass
+class PeriodIndex:
+    issues: dict[Period, Aggregate] = field(default_factory=dict)
+    problems: list[dict[str, Any]] = field(default_factory=list)
+    unresolved_issues: set[int] = field(default_factory=set)
+
+    def record_invalid_period(self, exc: InvalidPeriodMarker) -> None:
+        self.unresolved_issues.add(exc.issue)
+        self.problems.append({"issue": exc.issue, "reason": str(exc)})
+
+    def current_error(self) -> str:
+        issues = ", ".join(f"#{issue}" for issue in sorted(self.unresolved_issues))
+        return (
+            "Cannot confirm a unique current period. Reconcile the period markers "
+            f"on {issues}. Run feedback periods for details."
+        )
 
 
 class Feedback:
@@ -96,17 +127,17 @@ class Feedback:
             if not isinstance(body, str):
                 raise ValueError("feedback issue body must be text")
             period = parse_period(body)
-            if row["state"] not in {"open", "closed"}:
-                raise ValueError("unknown feedback issue state")
-            return Aggregate(
-                period,
-                issue,
-                row["state"],
-                body,
-                f"https://github.com/{self.gh.repo.casefold()}/issues/{issue}",
-            )
-        except ValueError as exc:
-            raise ValueError(f"issue #{issue}: {exc}") from exc
+        except (ValueError, OverflowError, RecursionError) as exc:
+            raise InvalidPeriodMarker(issue, str(exc)) from exc
+        if row["state"] not in {"open", "closed"}:
+            raise ValueError(f"issue #{issue}: unknown feedback issue state")
+        return Aggregate(
+            period,
+            issue,
+            row["state"],
+            body,
+            f"https://github.com/{self.gh.repo.casefold()}/issues/{issue}",
+        )
 
     def _get(self, issue: int) -> Aggregate:
         row = object_value(self.gh.get(f"{self.endpoint}/{issue}"))
@@ -115,10 +146,9 @@ class Feedback:
             raise ValueError("feedback issue identity changed")
         return found
 
-    def _index(self) -> tuple[dict[Period, Aggregate], list[dict[str, Any]]]:
+    def _index(self) -> PeriodIndex:
         publisher = self.publisher
-        index: dict[Period, Aggregate] = {}
-        problems = []
+        index = PeriodIndex()
         # REST pagination covers closed issues and issues whose label was removed.
         for row in self.gh.rows(f"{self.endpoint}?state=all"):
             if "pull_request" in row or not is_feedback_issue(row):
@@ -126,32 +156,43 @@ class Feedback:
             try:
                 issue = self._aggregate(row, publisher)
             except PublisherMismatch as exc:
-                problems.append({"issue": row["number"], "reason": str(exc)})
+                index.problems.append({"issue": row["number"], "reason": str(exc)})
                 continue
-            if issue.period in index:
-                other = index[issue.period]
+            except InvalidPeriodMarker as exc:
+                index.record_invalid_period(exc)
+                continue
+            if issue.period in index.issues:
+                other = index.issues[issue.period]
                 raise ValueError(
                     f"duplicate feedback period {issue.period.start.isoformat()}: "
                     f"#{other.number} and #{issue.number}"
                 )
-            index[issue.period] = issue
-        return index, problems
+            index.issues[issue.period] = issue
+        return index
 
     def _receipt_path(self, period: Period) -> Path:
         return self.directory / f"{period.start.date()}.json"
 
     def _current(
-        self, index: dict[Period, Aggregate], period: Period
-    ) -> tuple[Aggregate | None, dict[str, Any]]:
+        self, index: PeriodIndex, period: Period
+    ) -> tuple[Aggregate | None, dict[str, Any] | None]:
+        issue = index.issues.get(period)
+        # Neither a label nor an open/closed state establishes the period.
+        if index.unresolved_issues:
+            return issue, None
         path = self._receipt_path(period)
         try:
             receipt = decode(read_state_text(path))
         except FileNotFoundError:
             receipt = {"draft": None, "attempted": False, "number": None}
-        issue = index.get(period)
         if receipt["number"] is not None:
             known = number(receipt["number"])
-            issue = issue or self._get(known)  # The all-issue listing can lag a POST.
+            try:
+                # The all-issue listing can lag a POST.
+                issue = issue or self._get(known)
+            except InvalidPeriodMarker as exc:
+                index.record_invalid_period(exc)
+                return None, None
             if issue.number != known or issue.period != period:
                 raise ValueError(
                     "feedback issue no longer matches its creation receipt"
@@ -217,28 +258,45 @@ class Feedback:
     def _project(self, issue: Aggregate, comments: list[dict[str, Any]]) -> Projection:
         return project(comments, issue_url=issue.url, publisher=self.publisher)
 
-    def _comment_receipt(self, issue: Aggregate) -> Path:
-        return self.directory / f"comments-{issue.number}.json"
+    def _comment_receipt(self, issue: Aggregate) -> CommentReceipt:
+        return CommentReceipt.read(self.directory / f"comments-{issue.number}.json")
 
-    def _acknowledged(self, issue: Aggregate) -> set[int]:
-        try:
-            receipt = decode(read_state_text(self._comment_receipt(issue)))
-        except FileNotFoundError:
-            return set()
-        ids = receipt.get("comment_ids")
-        if not isinstance(ids, list):
-            raise ValueError("invalid feedback comment receipt")
-        return {number(cid) for cid in ids}
-
-    def _missing_comments(
+    def _reconcile_comments(
         self, issue: Aggregate, comments: list[dict[str, Any]]
+    ) -> CommentReceipt:
+        receipt = self._comment_receipt(issue)
+        pending = receipt.pending
+        if pending is not None:
+            matches = [
+                comment
+                for comment in comments
+                if _from_publisher(comment, self.publisher)
+                and digest(_comment_marker(comment)) == pending.marker_digest
+            ]
+            if len(matches) > 1:
+                raise ValueError(
+                    f"Multiple comments on issue #{issue.number} match the pending feedback post."
+                )
+            if matches:
+                receipt.confirm(number(matches[0].get("id")))
+        return receipt
+
+    @staticmethod
+    def _missing_comments(
+        receipt: CommentReceipt, comments: list[dict[str, Any]]
     ) -> list[int]:
-        return sorted(self._acknowledged(issue) - {row.get("id") for row in comments})
+        return sorted(receipt.ids - {row.get("id") for row in comments})
 
     def _require_visible(
         self, issue: Aggregate, comments: list[dict[str, Any]]
     ) -> None:
-        missing = self._missing_comments(issue, comments)
+        receipt = self._reconcile_comments(issue, comments)
+        if receipt.pending is not None:
+            raise ValueError(
+                f"Feedback comment outcome is unknown on issue #{issue.number} "
+                f"(nonce {receipt.pending.nonce}). Run feedback list to reconcile the post."
+            )
+        missing = self._missing_comments(receipt, comments)
         if missing:
             raise ValueError(
                 f"Feedback comments {missing} are missing from issue #{issue.number}'s listing. "
@@ -250,31 +308,85 @@ class Feedback:
         if body != issue.body:
             self.gh.write("PATCH", f"{self.endpoint}/{issue.number}", {"body": body})
 
-    def _close(self, issue: Aggregate, errors: list[dict[str, Any]]) -> None:
-        base = f"{self.endpoint}/{issue.number}"
-        comments = self._comments(issue)
-        try:
-            self._require_visible(issue, comments)
-            self._refresh(issue, self._project(issue, comments))
-        except (ValueError, OSError) as exc:
-            errors.append(
-                {"issue": issue.number, "operation": "refresh-body", "reason": str(exc)}
-            )
+    def _post_closing_notice(
+        self, issue: Aggregate, comments: list[dict[str, Any]]
+    ) -> None:
+        receipt = self._comment_receipt(issue)
+        if receipt.notice == "posted":
+            return
         line = marker(CLOSED_PREFIX, issue.period.fields())
-        if not any(
-            (c.get("body") or "").partition("\n")[0] == line
-            and _from_publisher(c, self.publisher)
+        if any(
+            _comment_marker(c) == line and _from_publisher(c, self.publisher)
             for c in comments
         ):
-            self.gh.write(
+            receipt.notice = "posted"
+            receipt.save()
+            return
+        if receipt.notice == "pending":
+            raise ValueError("prior feedback closing notice outcome is unknown")
+        receipt.notice = "pending"
+        receipt.save()
+        try:
+            posted = self.gh.write(
                 "POST",
-                f"{base}/comments",
+                f"{self.endpoint}/{issue.number}/comments",
                 {
                     "body": line
                     + "\n\n集約期間が終了しました。記録した項目は引き続き取り組みの対象にできます。"
                 },
             )
-        self.gh.write("PATCH", base, {"state": "closed", "state_reason": "completed"})
+        except GitHubWriteError as exc:
+            if exc.creation_rejected:
+                receipt.notice = "unposted"
+                receipt.save()
+            raise
+        if _comment_marker(posted) != line or not _from_publisher(
+            posted, self.publisher
+        ):
+            raise ValueError("feedback closing notice response does not match the post")
+        receipt.notice = "posted"
+        receipt.save()
+
+    def _close(self, issue: Aggregate, errors: list[dict[str, Any]]) -> None:
+        # These are best-effort updates. A failed read cannot authorize a notice
+        # POST, but none of these steps may keep the expired issue open.
+        try:
+            comments = self._comments(issue)
+        except Exception as exc:
+            errors.append(
+                {
+                    "issue": issue.number,
+                    "operation": "list-comments",
+                    "reason": str(exc),
+                }
+            )
+        else:
+            try:
+                self._require_visible(issue, comments)
+                self._refresh(issue, self._project(issue, comments))
+            except Exception as exc:
+                errors.append(
+                    {
+                        "issue": issue.number,
+                        "operation": "refresh-body",
+                        "reason": str(exc),
+                    }
+                )
+            try:
+                self._post_closing_notice(issue, comments)
+            except Exception as exc:
+                errors.append(
+                    {
+                        "issue": issue.number,
+                        "operation": "close-notice",
+                        "reason": str(exc),
+                    }
+                )
+        self.gh.write(
+            "PATCH",
+            f"{self.endpoint}/{issue.number}",
+            {"state": "closed", "state_reason": "completed"},
+        )
 
     def rotate(
         self,
@@ -283,45 +395,66 @@ class Feedback:
         dry_run: bool,
     ) -> dict[str, Any]:
         period = period_at(current)
-        index, problems = self._index()
+        index = self._index()
         expired = [
             issue
-            for _, issue in sorted(index.items())
+            for _, issue in sorted(index.issues.items())
             if issue.state == "open" and issue.period.end <= current
         ]
-        issue, receipt = self._current(index, period)
         closed: list[int] = []
         errors: list[dict[str, Any]] = []
         result: dict[str, Any] = {
             "closed": closed,
             "created": None,
-            "skipped": None
-            if issue is None
-            else {"issue": issue.number, "state": issue.state},
+            "skipped": None,
             "dry_run": dry_run,
-            "problems": problems,
+            "problems": index.problems,
             "errors": errors,
         }
         if dry_run:
-            uncertain = issue is None and receipt["attempted"]
-            if uncertain:
-                result["skipped"] = {"reason": "creation_outcome_unknown"}
-            return {
-                **result,
-                "would_close": [old.number for old in expired],
-                "would_create": period.fields()
-                if issue is None and not uncertain
-                else None,
+            result.update(
+                would_close=[old.number for old in expired], would_create=None
+            )
+        else:
+            for old in expired:
+                try:
+                    self._close(old, errors)
+                except Exception as exc:
+                    errors.append(
+                        {"issue": old.number, "operation": "close", "reason": str(exc)}
+                    )
+                else:
+                    closed.append(old.number)
+        try:
+            issue, receipt = self._current(index, period)
+        except (ValueError, OSError) as exc:
+            errors.append(
+                {**period.fields(), "operation": "resolve-current", "reason": str(exc)}
+            )
+            return result
+        if receipt is None:
+            result["skipped"] = {
+                "reason": "current_period_unconfirmed",
+                "issues": sorted(index.unresolved_issues),
             }
-        for old in expired:
-            try:
-                self._close(old, errors)
-            except (ValueError, OSError) as exc:
+            if not dry_run:
                 errors.append(
-                    {"issue": old.number, "operation": "close", "reason": str(exc)}
+                    {
+                        **period.fields(),
+                        "operation": "resolve-current",
+                        "reason": index.current_error(),
+                    }
                 )
-            else:
-                closed.append(old.number)
+            return result
+        if issue is not None:
+            result["skipped"] = {"issue": issue.number, "state": issue.state}
+        if dry_run:
+            if issue is None:
+                if receipt["attempted"]:
+                    result["skipped"] = {"reason": "creation_outcome_unknown"}
+                else:
+                    result["would_create"] = period.fields()
+            return result
         try:
             if issue is None:
                 result["created"] = self._create(period, receipt).number
@@ -338,46 +471,66 @@ class Feedback:
         return result
 
     def periods(self) -> dict[str, Any]:
-        index, problems = self._index()
+        index = self._index()
         periods = []
-        for _, issue in sorted(index.items(), reverse=True):
+        for _, issue in sorted(index.issues.items(), reverse=True):
             view = self._project(issue, self._comments(issue))
             periods.append({**issue.fields(), "item_count": len(view.items)})
-            problems.extend({"issue": issue.number, **p} for p in view.problems)
-        return {"periods": periods, "problems": problems}
+            index.problems.extend({"issue": issue.number, **p} for p in view.problems)
+        return {"periods": periods, "problems": index.problems}
 
     def listing(self, issue: int | None = None) -> dict[str, Any]:
         selected: Aggregate | None
         problems: list[dict[str, Any]] = []
+        current_unconfirmed = False
         if issue is not None:
             try:
                 selected = self._get(issue)
-            except PublisherMismatch as exc:
+            except (PublisherMismatch, InvalidPeriodMarker) as exc:
                 return {
                     "issue": None,
                     "snapshot": None,
                     "items": [],
                     "problems": [{"issue": issue, "reason": str(exc)}],
                     "pending_comment_ids": [],
+                    "pending_comment_nonce": None,
                 }
             period = selected.period
         else:
-            index, problems = self._index()
+            index = self._index()
             period = period_at(now())
-            selected, _ = self._current(index, period)
-            if selected is not None and selected.state != "open":
+            selected, creation_receipt = self._current(index, period)
+            problems = index.problems
+            current_unconfirmed = creation_receipt is None
+            if (
+                selected is not None
+                and selected.state != "open"
+                and not current_unconfirmed
+            ):
                 raise ValueError(
                     f"Current feedback issue #{selected.number} is closed. Use feedback list --issue {selected.number}."
                 )
         comments = self._comments(selected) if selected else []
         view = self._project(selected, comments) if selected else Projection({}, [])
-        pending = self._missing_comments(selected, comments) if selected else []
+        pending_ids: list[int] = []
+        pending_nonce = None
+        if selected is not None:
+            receipt = self._comment_receipt(selected)
+            if receipt.pending is not None:
+                with self.operation():
+                    receipt = self._reconcile_comments(selected, comments)
+            pending_ids = self._missing_comments(receipt, comments)
+            if receipt.pending is not None:
+                pending_nonce = receipt.pending.nonce
         return {
             **(selected.fields() if selected else {**period.fields(), "issue": None}),
-            "snapshot": None if pending else view.snapshot(self.gh.repo, period),
+            "snapshot": None
+            if current_unconfirmed or pending_ids or pending_nonce
+            else view.snapshot(self.gh.repo, period),
             "items": view.ranked(),
             "problems": [*problems, *view.problems],
-            "pending_comment_ids": pending,
+            "pending_comment_ids": pending_ids,
+            "pending_comment_nonce": pending_nonce,
         }
 
     @staticmethod
@@ -401,20 +554,33 @@ class Feedback:
         kind: str,
         data: dict[str, Any],
     ) -> dict[str, Any]:
-        body = render_event(kind, session.parent, data)
+        nonce = uuid4().hex
+        body = render_event(kind, session.parent, data, nonce=nonce)
         session.public(body)
         if kind != "take":
             self._require_open(issue, now())
         session.owner()
-        posted = self.gh.write(
-            "POST", f"{self.endpoint}/{issue.number}/comments", {"body": body}
-        )
+        receipt = self._comment_receipt(issue)
+        # Keep the marker identity across a lost response or an interrupted save.
+        pending = PendingComment(nonce, digest(body.partition("\n")[0]))
+        receipt.pending = pending
+        receipt.save()
+        try:
+            posted = self.gh.write(
+                "POST", f"{self.endpoint}/{issue.number}/comments", {"body": body}
+            )
+        except GitHubWriteError as exc:
+            if exc.creation_rejected:
+                receipt.pending = None
+                receipt.save()
+            raise
+        if (
+            not _from_publisher(posted, self.publisher)
+            or digest(_comment_marker(posted)) != pending.marker_digest
+        ):
+            raise ValueError("feedback comment response does not match the post")
         cid = number(posted.get("id"))
-        # Persist the acknowledgement before updating the derived body or unlocking.
-        atomic(
-            self._comment_receipt(issue),
-            {"comment_ids": sorted(self._acknowledged(issue) | {cid})},
-        )
+        receipt.confirm(cid)
         self._refresh(issue, self._project(issue, [*comments, posted]))
         return {
             "issue": issue.number,
@@ -427,10 +593,12 @@ class Feedback:
     ) -> dict[str, Any]:
         spec = item_spec(value)
         session.public(spec)
-        index, _ = self._index()
+        index = self._index()
         current = now()
         period = period_at(current)
         issue, receipt = self._current(index, period)
+        if receipt is None:
+            raise ValueError(index.current_error())
         comments = []
         if issue:
             issue = self._get(issue.number)
@@ -455,6 +623,12 @@ class Feedback:
         spec = empathy_spec(value)
         selected = self._get(issue)
         self._require_open(selected, now())
+        index = self._index()
+        current, receipt = self._current(index, selected.period)
+        if receipt is None:
+            raise ValueError(index.current_error())
+        if current is not None and current.number != selected.number:
+            raise ValueError("feedback issue differs from the current period's issue")
         comments = self._comments(selected)
         self._require_visible(selected, comments)
         target = self._item(self._project(selected, comments), item)

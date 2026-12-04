@@ -18,6 +18,7 @@ from tests.e2e.agents_ops.test_dispatcher_judgement import FakeGitHub, issue
 
 FIRST = "2026-12-04T00:00:00+09:00"
 SECOND = "2026-12-07T00:00:00+09:00"
+THIRD = "2026-12-10T00:00:00+09:00"
 FIRST_PERIOD = {"period_start": FIRST, "period_end": SECOND}
 ISSUE_URL = "https://github.com/o/r/issues/10"
 OBSERVATION = {
@@ -297,8 +298,9 @@ def test_rotate_closes_old_issue_with_unprocessed_items_and_creates_one(
     ]
 
 
+@pytest.mark.parametrize("lost_notice_response", [False, True])
 def test_rotate_recovers_failed_close_with_one_end_comment(
-    entry: Any, monkeypatch: pytest.MonkeyPatch
+    entry: Any, monkeypatch: pytest.MonkeyPatch, lost_notice_response: bool
 ) -> None:
     gh = entry.gh
     gh.issues[10] = aggregate()
@@ -307,19 +309,30 @@ def test_rotate_recovers_failed_close_with_one_end_comment(
     def interrupted(method: str, endpoint: str, payload: dict[str, Any]) -> Any:
         if payload.get("state") == "closed":
             raise OSError("close interrupted")
-        return original(method, endpoint, payload)
+        row = original(method, endpoint, payload)
+        if lost_notice_response and endpoint.endswith("/comments"):
+            raise OSError("notice response lost")
+        return row
 
     with monkeypatch.context() as fault:
         fault.setattr(gh, "write", interrupted)
         first = entry.invoke("feedback-rotate", "--now", SECOND, expected=2)
-    assert first["errors"] == [
-        {"issue": 10, "operation": "close", "reason": "close interrupted"}
-    ]
+    assert first["errors"][-1] == {
+        "issue": 10,
+        "operation": "close",
+        "reason": "close interrupted",
+    }
+    if lost_notice_response:
+        assert first["errors"][0]["operation"] == "close-notice"
     assert gh.issues[10]["state"] == "open"
-    recovered = entry.invoke("feedback-rotate", "--now", SECOND)
+    [notice] = gh.comment_rows[10]
+    gh.hidden_comments.add(notice["id"])
+    recovered = entry.invoke(
+        "feedback-rotate", "--now", SECOND, expected=2 if lost_notice_response else 0
+    )
     assert recovered["closed"] == [10]
     assert recovered["skipped"]["issue"] == first["created"]
-    assert len(gh.comment_rows[10]) == 1
+    assert gh.comment_rows[10] == [notice]
 
 
 def test_feedback_ignores_other_publishers_without_blocking_rotation(
@@ -397,32 +410,150 @@ def test_rotate_bounds_the_rendered_preview_and_preserves_all_comments(
     assert listing["items"][0]["empathies"][0]["evidence"] == EMPATHY["evidence"]
 
 
-def test_rotate_closes_and_creates_even_when_body_patch_fails(
-    entry: Any, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("operation", ["list-comments", "refresh-body", "close-notice"])
+def test_rotate_closes_and_creates_even_when_comment_or_body_operation_fails(
+    entry: Any, monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
     gh = entry.gh
     gh.issues[10] = aggregate()
     gh.comment_rows[10] = [event(50, "item", 1, spec=OBSERVATION)]
-    original = gh.write
-    error_type = importlib.import_module("parent.github").GitHubWriteError
+    get = gh.get
+    write = gh.write
+    message = f"{operation} rejected by GitHub"
 
-    def reject_body(method: str, endpoint: str, payload: dict[str, Any]) -> Any:
-        if method == "PATCH" and "body" in payload:
-            raise error_type("body PATCH rejected by GitHub", status=422)
-        return original(method, endpoint, payload)
+    def deny_get(endpoint: str, *, missing_parent: bool = False) -> object:
+        if operation == "list-comments" and endpoint.partition("?")[0].endswith(
+            "/10/comments"
+        ):
+            error_type = importlib.import_module("issues.cli").GitHubHTTPError
+            raise error_type(endpoint, 503, message)
+        return get(endpoint, missing_parent=missing_parent)
 
-    monkeypatch.setattr(gh, "write", reject_body)
+    def reject_write(method: str, endpoint: str, payload: dict[str, Any]) -> Any:
+        if (
+            operation == "refresh-body" and method == "PATCH" and "body" in payload
+        ) or (
+            operation == "close-notice"
+            and method == "POST"
+            and endpoint.endswith("/comments")
+        ):
+            error_type = importlib.import_module("parent.github").GitHubWriteError
+            raise error_type(message, status=422)
+        return write(method, endpoint, payload)
+
+    monkeypatch.setattr(gh, "get", deny_get)
+    monkeypatch.setattr(gh, "write", reject_write)
     result = entry.invoke("feedback-rotate", "--now", SECOND, expected=2)
-    assert result["errors"] == [
-        {
-            "issue": 10,
-            "operation": "refresh-body",
-            "reason": "body PATCH rejected by GitHub",
-        }
-    ]
-    assert result["closed"] == [10] and gh.issues[10]["state_reason"] == "completed"
+    assert result["closed"] == [10] and gh.issues[10]["state"] == "closed"
+    assert gh.issues[10]["state_reason"] == "completed"
+    [error] = result["errors"]
+    assert error["issue"] == 10 and error["operation"] == operation
+    assert message in error["reason"]
     assert gh.issues[result["created"]]["state"] == "open"
     assert gh.comment_rows[10][0]["id"] == 50
+    assert len(gh.comment_rows[10]) == (2 if operation == "refresh-body" else 1)
+
+
+@pytest.mark.parametrize("current_exists", [False, True])
+def test_invalid_trusted_period_blocks_current_writes_but_known_issues_close(
+    api: Any, entry: Any, monkeypatch: pytest.MonkeyPatch, current_exists: bool
+) -> None:
+    gh = entry.gh
+    feedback = importlib.import_module("parent.feedback")
+    monkeypatch.setattr(feedback, "now", lambda: datetime.fromisoformat(THIRD))
+    entry.assign()
+    gh.issues[10] = aggregate()
+    if current_exists:
+        gh.issues[12] = {
+            **aggregate(12),
+            "body": api.issue_draft(
+                "o/r", api.period_at(datetime.fromisoformat(THIRD))
+            )["body"],
+        }
+        gh.comment_rows[12] = [event(50, "item", 2, spec=OBSERVATION)]
+    old_snapshot = entry.invoke("feedback", "list")["snapshot"]
+    gh.issues[11] = {
+        **aggregate(11, state="closed"),
+        "body": "<!-- parent-feedback:v1 {broken} -->",
+    }
+
+    periods = entry.invoke("feedback", "periods")
+    assert [period["issue"] for period in periods["periods"]] == (
+        [12, 10] if current_exists else [10]
+    )
+    listing = entry.invoke("feedback", "list")
+    assert listing["issue"] == (12 if current_exists else None)
+    assert listing["snapshot"] is None
+    invalid = entry.invoke("feedback", "list", "--issue", "11")
+    assert invalid["snapshot"] is None and invalid["problems"] == listing["problems"]
+    preview = entry.invoke("feedback-rotate", "--dry-run")
+    assert preview["would_close"] == [10] and preview["would_create"] is None
+    error = entry.invoke(
+        "feedback",
+        "add",
+        "--snapshot",
+        old_snapshot,
+        "--spec",
+        "-",
+        parent=1,
+        identity="owner-1",
+        spec=OBSERVATION,
+        expected=2,
+    )
+    assert "#11" in error and "current period" in error
+    if current_exists:
+        error = entry.invoke(
+            "feedback",
+            "empathize",
+            "--issue",
+            "12",
+            "--item",
+            "50",
+            "--spec",
+            "-",
+            parent=1,
+            identity="owner-1",
+            spec=EMPATHY,
+            expected=2,
+        )
+        assert "#11" in error and "current period" in error
+    assert gh.writes == []
+
+    result = entry.invoke("feedback-rotate", expected=2)
+    assert result["closed"] == [10] and result["created"] is None
+    assert gh.issues[10]["state"] == "closed"
+    assert result["skipped"]["reason"] == "current_period_unconfirmed"
+    for output in (periods, listing, preview, result):
+        [problem] = output["problems"]
+        assert problem["issue"] == 11 and problem["reason"]
+    gh.issues[11]["body"] = api.issue_draft(
+        "o/r", api.period_at(datetime.fromisoformat(SECOND))
+    )["body"]
+    ready = entry.invoke("feedback", "list")
+    assert ready["snapshot"] is not None and ready["problems"] == []
+    resumed = entry.invoke("feedback-rotate")
+    if current_exists:
+        assert resumed["skipped"]["issue"] == 12
+    else:
+        assert gh.issues[resumed["created"]]["state"] == "open"
+
+
+def test_malformed_issue_in_creation_receipt_does_not_block_closing(
+    entry: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gh = entry.gh
+    feedback = importlib.import_module("parent.feedback")
+    monkeypatch.setattr(feedback, "now", lambda: datetime.fromisoformat(SECOND))
+    created = entry.invoke("feedback-rotate")["created"]
+    gh.issues[10] = aggregate()
+    gh.issues[created]["body"] = "壊れた期間マーカー"
+    gh.hidden_issues.add(created)
+    result = entry.invoke("feedback-rotate", expected=2)
+    assert result["closed"] == [10] and result["created"] is None
+    assert result["problems"][0]["issue"] == created
+    assert gh.issues[created]["state"] == "open"
+    listing = entry.invoke("feedback", "list")
+    assert listing["snapshot"] is None and listing["problems"] == result["problems"]
 
 
 def test_duplicate_period_is_an_error_across_labels_and_states(entry: Any) -> None:
@@ -654,6 +785,136 @@ def test_prior_comment_missing_from_listing_blocks_writes_and_snapshot(
             state_dir=other_registry,
         )["comment_id"]
         == 52
+    )
+
+
+def test_lost_feedback_post_response_blocks_all_writes_until_reconciled(
+    entry: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gh = entry.gh
+    other_registry = tmp_path / "autonomous-registry"
+    entry.assign((1,))
+    entry.assign((2,), state_dir=other_registry)
+    gh.issues[10] = aggregate()
+    gh.comment_rows[10] = [event(50, "item", 1, spec=OBSERVATION)]
+    old_snapshot = entry.invoke("feedback", "list")["snapshot"]
+    add = ("add", "--snapshot", old_snapshot, "--spec", "-")
+    new_spec = {**OBSERVATION, "summary": "応答が失われた観測"}
+    original = gh.write
+
+    def lose_response(method: str, endpoint: str, payload: dict[str, Any]) -> Any:
+        row = original(method, endpoint, payload)
+        if endpoint.endswith("/comments"):
+            gh.hidden_comments.add(row["id"])
+            raise OSError("event response lost")
+        return row
+
+    with monkeypatch.context() as fault:
+        fault.setattr(gh, "write", lose_response)
+        error = entry.invoke(
+            "feedback",
+            *add,
+            parent=1,
+            identity="owner-1",
+            spec=new_spec,
+            expected=2,
+        )
+    assert "event response lost" in error
+    posted = gh.comment_rows[10][-1]
+    gh.comment_rows[10].append({**posted, "id": 52, "user": {"login": "other"}})
+
+    for args, parent, state_dir, spec in (
+        (add, 1, None, new_spec),
+        (add, 2, other_registry, new_spec),
+        (
+            ("empathize", "--issue", "10", "--item", "50", "--spec", "-"),
+            2,
+            other_registry,
+            EMPATHY,
+        ),
+        (("take", "--issue", "10", "--items", "50"), 2, other_registry, None),
+    ):
+        error = entry.invoke(
+            "feedback",
+            *args,
+            parent=parent,
+            identity=f"owner-{parent}",
+            spec=spec,
+            expected=2,
+            **({"state_dir": state_dir} if state_dir else {}),
+        )
+        assert "outcome is unknown" in error and "feedback list" in error
+    assert len(gh.writes) == 1
+    pending = entry.invoke("feedback", "list", state_dir=other_registry)
+    assert pending["snapshot"] is None and pending["pending_comment_ids"] == []
+    payload = json.loads(
+        posted["body"]
+        .splitlines()[0]
+        .removeprefix("<!-- parent-feedback-event:v1 ")
+        .removesuffix(" -->")
+    )
+    nonce = payload["nonce"]
+    assert len(nonce) == 32 and pending["pending_comment_nonce"] == nonce
+
+    gh.hidden_comments.clear()
+    ready = entry.invoke("feedback", "list", state_dir=other_registry)
+    assert ready["pending_comment_nonce"] is None and [
+        i["id"] for i in ready["items"]
+    ] == [50, 51]
+    assert ready["snapshot"] != old_snapshot
+    error = entry.invoke(
+        "feedback", *add, parent=1, identity="owner-1", spec=new_spec, expected=2
+    )
+    assert "snapshot changed" in error and len(gh.writes) == 1
+
+    gh.hidden_comments.add(51)
+    delayed_again = entry.invoke("feedback", "list")
+    assert delayed_again["pending_comment_ids"] == [51]
+    assert delayed_again["pending_comment_nonce"] is None
+    gh.hidden_comments.clear()
+    resumed = entry.invoke(
+        "feedback",
+        "add",
+        "--snapshot",
+        ready["snapshot"],
+        "--spec",
+        "-",
+        parent=2,
+        identity="owner-2",
+        state_dir=other_registry,
+        spec={**OBSERVATION, "summary": "別の観測"},
+    )
+    assert resumed["comment_id"] == 53
+    assert [item["id"] for item in entry.invoke("feedback", "list")["items"]] == [
+        50,
+        51,
+        53,
+    ]
+
+
+def test_definitive_feedback_post_rejection_releases_the_attempt(
+    entry: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gh = entry.gh
+    gh.issues[10] = aggregate()
+    entry.assign((1,))
+    snapshot = entry.invoke("feedback", "list")["snapshot"]
+    add = ("feedback", "add", "--snapshot", snapshot, "--spec", "-")
+
+    def reject(_method: str, _endpoint: str, _payload: dict[str, Any]) -> Any:
+        error_type = importlib.import_module("parent.github").GitHubWriteError
+        raise error_type("comment rejected", status=422)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(gh, "write", reject)
+        error = entry.invoke(
+            *add, parent=1, identity="owner-1", spec=OBSERVATION, expected=2
+        )
+    assert "comment rejected" in error and gh.comment_rows == {}
+    assert entry.invoke("feedback", "list")["snapshot"] == snapshot
+    assert (
+        entry.invoke(*add, parent=1, identity="owner-1", spec=OBSERVATION)["comment_id"]
+        == 1
     )
 
 
