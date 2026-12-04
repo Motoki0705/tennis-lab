@@ -452,3 +452,26 @@ CPU診断は `diagnose_appearance_qa.py --plan "$PLAN" --plan-sha256 "$PLAN_SHA"
 | 30 | `dcef0c8240bc` | 4 | 0 | 0 | 2 | 3 | 1 |
 | 31 | `a3426b566c65` | 2 | 0 | 0 | 0 | 1 | 0 |
 | 32 | `32dc990da03e` | 3 | 0 | 1 | 1 | 2 | 0 |
+
+### A0の床面にGS-IRの輝度比を適用する方式
+
+2 texel補正の再照明と同じ材質解のPBR対照から、トーンマップ前の線形RGBの輝度比を取る。A0 JPEGをsRGBの伝達関数で復号し、RGB各チャンネルへ同じ倍率を適用する。PBR対照の輝度が `0.0031308` 未満なら元の画素を保持する。下限は単位露出でsRGBの直線部が終わる輝度に固定し、黒に近い対照を分母にした増幅を避ける。倍率の平滑化と上下限は設けず、影の境界と元の比を保持する。保存時は表示範囲に収め、sRGBへ戻して品質95のJPEGにする。
+
+A0を作った凍結カメラの各画素から、既存の床面合わせの平面と有効範囲に光線を交差させる。GS-IRの累積alphaが0.5に達して得たカメラ深度を、同じ光線上の床面深度と比較する。コート面に垂直な差の許容値は床面合わせの既存残差p95である0.18768 mを使う。影mapが全太陽サンプルを覆わない画素は別に数える。床面の深度は凍結幾何から計算するため、A0の物体による画素単位の遮蔽は判定できない。編集対象外はJPEG化前のRGB8でA0と一致する。保存時は全体にJPEGの量子化がかかる。 [合成](s1_floor_ratio.py)
+
+保存済み32視点のNPZとA0を読み取って、共通の `a0_court_stripes_v2` で採点する。視点ごとに画素の内訳と交点の欠損理由を記録する。生成定義は固定済み1,024 IDを256件ずつの4件に分ける。ジョブは共通queueの `resource=all`、3500秒、scopeの `MemoryMax=10G` で準備し、起動時に同じ計画と合成JPEGに対する32視点QA合格receiptを照合する。 [計画、採点、生成の入口](production_floor_ratio.py)
+
+```bash
+RUN=knowledge/runs/run-court-weather-sun-gsir
+CAMP=outputs/court_detection/campaign/weather-sun-ablation-v1
+SOURCE="$CAMP/gsir/production-appearance-v2/plan.json"
+PLAN="$CAMP/gsir/appearance-floor-ratio-v1/plan.json"
+SOURCE_SHA=301ddf2110839fdc2d121bf07af41975d7b683d1f90cdc064a5f583daae5830e
+.venv/bin/python -B "$RUN/production_floor_ratio.py" prepare \
+    --source-plan "$SOURCE" --source-plan-sha256 "$SOURCE_SHA" --plan "$PLAN"
+PLAN_SHA=$(sha256sum "$PLAN" | cut -d ' ' -f 1)
+CUDA_VISIBLE_DEVICES= OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg \
+    .venv/bin/python -B "$RUN/production_floor_ratio.py" qa --plan "$PLAN" --plan-sha256 "$PLAN_SHA"
+```
+
+`prepare` は計画と `generation-jobs.json` を書き出す。 `qa` は同じディレクトリの `qa/` に32枚と採点結果を保存する。生成ジョブの投入は方式の採用判断後に行う。
