@@ -36,6 +36,8 @@ tags:
 
 ## 入力と条件
 
+教示と生成の区切りに差があり、LSF 3529 は `</think>` の直後に `<tool_call>` を強制していました。本番用の文法では、教師テンプレートと同じ改行2つのトークン（ID 271）をこの位置に必須とします。比較表と保存成果物は LSF 3529 で実際に使った文法によるものです。[LSF 3529 の訂正](000026-run-i3474-m4-thinking-tool-val64.md#文法の訂正)
+
 対象は val 専用 manifest `e391727d1d10eab3e1bc6831b690a83ea9298c1bbeb589bf728b7ea30adf53db`、抽出の SHA-256 `edad465068dddc03058b91e29ba05c2a3653de29f16ac55522be7df713afff00`、候補順の SHA-256 `f17b0a5a5e89739035cfed11bd2520f738090f0509f2da425dbde02d2bea07ad`。由来は oracle_gt 3件、upstream_pred 10件、web_annotation 51件です。自由生成を対照に、M2・M4 の非思考では「3キーの JSON オブジェクト1個だけ」を促す条件も比較しました。比較は候補、教師、入力・質問のハッシュ、視覚トークン、生成設定、候補ごとの seed を照合しました。質問明確化では設計どおり質問だけが異なります。
 
 M1 は Transformers 5.24.1、Outlines 1.3.3、outlines-core 0.2.14 です。OneVision の映像描画に固定 Qwen3.5 の公式 tool 形式を組み合わせ、logits の XML 制約を使いました。M2〜M4 は vLLM 0.34.0 と XGrammar 0.2.8、`qwen3_coder` を使用しました。Chat Completions と同じ名前指定の XGrammar structural tag をオフラインの連続バッチに渡しました。`strict: true`、`parallel_tool_calls: false` です。`status` は文字列、`kind` と `subtype` は文字列か null で、3キーが必須です。追加キーを禁止し、ラベル値は厳格採点で判定します。非思考の `SamplingParams` は temperature 0、top-p 1、top-k 0、上限1,024です。方式選択は固定文法の動作と既存ランナーでの実測に基づきます。API サーバーとの速度の直接比較は未実施です。
@@ -166,4 +168,4 @@ M3 は tool 側で `expandable_segments:True` を使い、自由生成と同時8
 | 3501 | `47702d3ea4e618e195abc7dd2b4bbe1ffaf9b1f9` | `a34bc8cd0f9980c3b4ad31fca2c7bbb39dec25830ed212ae7006ce6b58c092c1` | `011495bc4592020d69f1137bac2c2d458e8be07e857e5c2129f0c0944598befd` |
 | 3529 | `81d10af716db1dfbcdce83185a507ea939d96f89` | `ee7768ce8a5b746d664a6dea1dd883a0b0307d4f3bbd7444a78c02430a5416b3` | `8bc8e44cd86590b611374a6122584d1d31905c96f1b03c64b83cfd72a770cb04` |
 
-12条件で64件を再採点し、保存済み指標に一致しました。新たに確認した書式と精度の比較を [現在の判断](../../summary.md) に反映しました。val 全件の方式決定は次の人間判断です。[成果物と再採点手順](../../runs/run-i3474-m4-thinking-tool-val64/README.md)
+12条件で64件を再採点し、保存済み指標に一致しました。新たに確認した書式と精度の比較を [現在の判断](../../summary.md) に反映しました。人間の判断により、val 全件は M4 の非思考と、修正後の文法を使う思考で行います。[成果物と再採点手順](../../runs/run-i3474-m4-thinking-tool-val64/README.md)
