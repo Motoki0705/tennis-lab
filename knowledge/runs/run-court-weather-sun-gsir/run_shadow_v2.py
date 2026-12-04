@@ -19,6 +19,7 @@ def main() -> None:
     parser.add_argument("--campaign", required=True, type=lambda value: Path(value).resolve())
     parser.add_argument("--output", required=True, type=lambda value: Path(value).resolve())
     parser.add_argument("--preflight", action="store_true")
+    parser.add_argument("--sweep-bias", action="store_true")
     args = parser.parse_args()
     if not args.preflight and not os.environ.get("TENNIS_RUN_ID"):
         raise RuntimeError("Submit this measurement through the shared training queue")
@@ -42,21 +43,40 @@ def main() -> None:
     if source["geometry"]["sha256"] != geometry["output_sha256"]:
         raise ValueError("The shadow request and completed geometry receipt disagree")
     check_file(Path(source["geometry"]["path"]), geometry["output_sha256"])
+    baseline_args: list[str | Path] = []
+    files = ("v2.json", "samples.npz", "metrics.jsonl")
+    if args.sweep_bias:
+        baseline_root = args.campaign / "gsir/shadow-v2-baseline-v1"
+        baseline = read_json(
+            RUN_DIR / "shadow-v2-baseline-evidence.json", "tennis_s1_shadow_v2_baseline_evidence_v1",
+        )
+        check_file(baseline_root / "receipt.json", baseline["receipt_sha256"])
+        baseline_path = baseline_root / "v2.json"
+        check_file(baseline_path, baseline["receipt"]["files"]["v2.json"])
+        result = read_json(baseline_path, "tennis_s1_shadow_v2_v1")
+        if (result["decision"] != "floor_self_shadow"
+                or result["geometry_sha256"] != evidence["final_geometry_sha256"]
+                or result != baseline["measurement"]):
+            raise ValueError("The completed baseline must attribute the fixed geometry failures to self-shadow")
+        baseline_args = ["--baseline", baseline_path]
+        files = ("bias-sweep.json", "metrics.jsonl")
     checkout, python, environment = runtime(
         args.campaign / "vendor/gsir", production / "runtime.json", "shadow_v2",
     )
     if args.preflight:
-        print("Pinned 30,000-update geometry, original eight shadow conditions and capture contributions verified")
+        print("Pinned geometry, eight shadow conditions and capture contributions verified")
+        if args.sweep_bias:
+            print("Completed floor self-shadow baseline verified")
         return
     subprocess.run([
         python, "-B", "-m", "tennis_s1.shadow_v2", "--request", request, "--probe", probe,
-        "--observation-arrays", arrays, "--output", args.output,
+        "--observation-arrays", arrays, "--output", args.output, *baseline_args,
     ], cwd=checkout, env=environment, check=True)
     write_json(args.output / "receipt.json", {
         "schema": "tennis_s1_shadow_v2_receipt_v1", "run_id": os.environ["TENNIS_RUN_ID"],
         "geometry_sha256": evidence["final_geometry_sha256"],
         "fork_commit": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip(),
-        "files": {name: sha256(args.output / name) for name in ("v2.json", "samples.npz", "metrics.jsonl")},
+        "files": {name: sha256(args.output / name) for name in files},
     })
 
 

@@ -51,7 +51,7 @@
   "shadow_v2": {
     "fork": "https://github.com/Motoki0705/GS-IR",
     "branch": "tennis-lab-i2710",
-    "fork_commit": "110a99f417142f19f748c4b4576f4fa89491b0a5",
+    "fork_commit": "51d78266a16ed90dd019b7c3a31b036465ea6618",
     "native_build_commit": "da7eeb3998ff7ddc9f51459095d07d36ab67ac57",
     "receipt_sha256": "038293826183ed7bc21947199573189e91e39ffda0bdea881dcbbd4b4dd129b2",
     "wheel_sha256": "0e30f83c76c09276c58ff3eaf7df1434e83a611b0faa255e358cd2678081b97b",
@@ -63,6 +63,7 @@
     ],
     "paths": [
       "tennis_s1/optics.py",
+      "tennis_s1/relight.py",
       "tennis_s1/shadow_v2.py",
       "tennis_s1/test_shadow_v2.py",
       "submodules/diff-gaussian-rasterization/"
