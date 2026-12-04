@@ -241,6 +241,7 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
 
     class FakeMemory:
         peak = 100
+        sample_timeouts = 0
 
         def __enter__(self) -> FakeMemory:
             return self

@@ -220,25 +220,33 @@ class GpuMemory:
         self._lock = Lock()
         self._error: Exception | None = None
         self.peak = 0
+        self.sample_timeouts = 0
         self._thread = Thread(target=self._sample_periodically)
 
-    def _sample(self) -> None:
+    def _sample(self, *, timeout: int = 5) -> None:
         result = subprocess.run(
-            self.command, capture_output=True, text=True, check=True, timeout=5
+            self.command, capture_output=True, text=True, check=True, timeout=timeout
         )
         memory = int(result.stdout.strip())
         with self._lock:
             self.peak = max(memory, self.peak)
 
+    def _sample_with_retry(self) -> None:
+        try:
+            self._sample()
+        except subprocess.TimeoutExpired:
+            self.sample_timeouts += 1
+            self._sample(timeout=15)
+
     def _sample_periodically(self) -> None:
         try:
             while not self._stop.wait(0.5):
-                self._sample()
+                self._sample_with_retry()
         except (ValueError, subprocess.SubprocessError, OSError) as exc:
             self._error = exc
 
     def __enter__(self) -> GpuMemory:
-        self._sample()
+        self._sample_with_retry()
         self._thread.start()
         return self
 

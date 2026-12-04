@@ -319,6 +319,7 @@ def _run(args: argparse.Namespace) -> None:
                 )
                 / wall_seconds,
                 resumed_predictions=resumed,
+                gpu_memory_sample_timeouts=memory.sample_timeouts,
                 peak_vram_mib=max(
                     memory.observed_peak(), *(row.peak_vram_mib or 0 for row in raw)
                 ),
