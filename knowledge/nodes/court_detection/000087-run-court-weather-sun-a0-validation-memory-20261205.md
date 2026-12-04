@@ -54,6 +54,7 @@ artifacts:
   output_dir: /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2710-issue-2710-primary/court_detection/campaign/weather-sun-ablation-v1/diagnostics/a0-validation-memory-control/fit/logs/version_0
   paired_probe_receipts: knowledge/runs/run-court-weather-sun-a0-validation-memory-20261205/validation-memory.json
   direct_checkpoint_probe_receipts: knowledge/runs/run-court-weather-sun-a0-validation-memory-20261205/direct-validation-memory.json
+  validation_parity_and_restart: knowledge/runs/run-court-weather-sun-a0-validation-memory-20261205/validation-parity-and-restart.json
   cpu_checkpoint_probe: knowledge/runs/run-court-weather-sun-a0-validation-memory-20261205/checkpoint_writer_probe.py
 parents:
 - run-court-weather-sun-a0-fit-20261205
@@ -89,3 +90,11 @@ CUDA_VISIBLE_DEVICES='' OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
 4 worker側は保存直後のホスト使用量が3.844 GiBだった。validation開始時に学習4・validation 4のworkerが存在し、最初のbatchの記録前に匿名4.869 GiBとマップ済み3.907 GiBの合計が8 GiBの上限に達して停止した。0 worker側はvalidation採取時点の最大6.072 GiBで10 batchの入力ハッシュと指標を記録した。4 worker側の入力ハッシュと指標は欠測のため、2条件の測定結果は照合できなかった。
 
 本番fitは対照の計測票が未完了であることを確認して更新前に終了し、実valはfitの失敗を確認して採点前に終了した。4件のqueue占有は合計788.74秒（0.219時間）。A0本番の実val指標と学習時のハッシュは欠測。旧1,200更新checkpointはファイルSHA-256が以前の値と一致した。新checkpointは未生成のため、旧・新の重み比較は未実施。 [旧checkpointの検証](000086-run-court-weather-sun-a0-fit-20261205.md)
+
+## 入力と指標の一致および本番fitの再投入
+
+5回目は4 workerの短縮比較をホスト10 GiB・GPU 13 GiBの上限で実行し、4回目の0 worker側の計測票をSHA-256で照合して再利用した。同じ固定checkpointから読み込んだbackboneと後段の重みのSHA-256、validationの10 batchすべての入力SHA-256、全50指標が完全に一致した。4 worker側はvalidation 29.32秒、ホストの匿名＋マップ済みサンプルピーク8.991 GiB、validation中のスナップショットのピーク9.026 GiB、最大プロセスRSS 7.390 GiB、GPU全体のサンプルピーク2.983 GiB。0 worker側はvalidation 43.81秒、ホストのサンプルピーク6.161 GiB、最大プロセスRSS 6.128 GiB、GPU全体のサンプルピーク2.983 GiB。 [両計測のコマンド・ハッシュ・全指標](../../runs/run-court-weather-sun-a0-validation-memory-20261205/validation-parity-and-restart.json)
+
+本番fit-r5はこの比較を通過して起動し、2026-12-05 03:29 JSTにマシン再起動に伴う `Terminated`（終了値143）で中断した。queue占有は201.61秒。途中出力は `config.yaml` と空の資源計測ファイルで、再開できるcheckpointや実行時の学習ハッシュはなかった。実val-r5はGPU枠の取得前に取消。4 workerの比較とfit-r5の新規queue占有は計576.75秒。学習の更新数とピークメモリの実測値は欠測。
+
+途中出力を `interrupted/A0-s42-r5-reboot-20261205/` に移し、一致を確認済みの比較2件を参照してfit-r6と依存する実val-r6を登録した。fitは更新0から開始し、seed 42、1,200更新、warmup 120、学習用worker 4、fitのvalidation 0 worker、直接保存で実行する。両jobにはホスト8 GiB・GPU 13 GiBの上限を適用した。実画像の本番精度はfitと実valの完了後に記録する。

@@ -123,9 +123,9 @@ queueは `resource=all`、各本番jobは59分の実行枠。10 GiBのsystemdメ
 
 4回目の短縮比較では、同じ10更新checkpointを両方で直接保存した。0 worker側は10 batchを処理し、4 worker側はvalidationの最初のbatch前にホスト8 GiBの上限で停止した。本番fit・実valは依存確認で終了した。 [直接保存での再計測と終了状態](../../nodes/court_detection/000087-run-court-weather-sun-a0-validation-memory-20261205.md#直接保存での再計測)
 
-5回目は上のコマンドを `CONDITION=A0` で実行し、4 worker側の短縮比較、本番fit、実valの順に登録する。完走した0 worker側の2つの計測票はSHA-256で固定し、再利用する。4 worker側に限りホストのguardを10 GiBとし、同じ固定重み・10 batchを同じ直接保存方式で再計測する。学習用worker 4も比較中は稼働させる。本番fitは両計測の完走と資源上限、モデル重み、10 batchすべての入力ハッシュ、全validation指標の完全一致を検証する。差があればログに値を残してfitを開始しない。本番fit・実valのguardはホスト8 GiB、GPU 13 GiB。
+5回目は4 worker側の短縮比較だけホスト10 GiBで再計測し、固定重み・10 batchの入力ハッシュ・全50指標が、SHA-256で固定した0 worker側の計測票と完全に一致した。本番fit-r5はこの照合を通過して起動し、マシン再起動に伴う終了値143で中断した。実val-r5はGPU割当前に取り消した。 [照合と中断の記録](../../nodes/court_detection/000087-run-court-weather-sun-a0-validation-memory-20261205.md#入力と指標の一致および本番fitの再投入)
 
-本番の出力先はA0が `runs/A0-s42-r5`、W/Sが `runs/$CONDITION-s42`。種別ごとの実valは `evaluation/$RUN_NAME/val/val-receipt.json` に保存する。新しいA0の評価時に、旧 `runs/A0-s42` のcheckpointと新しいcheckpointのファイル・モデル状態のSHA-256を比較して記録する。差が観測された場合も評価を続ける。
+6回目は `CONDITION=A0` で `--after-probes "$CONTROL_JOB" "$SERIAL_JOB"` を指定し、一致を確認済みの2件で本番fitと実valを登録した。中断したfitにはcheckpointがなかったため、設定と空の計測ファイルを別名で保管して更新0から実行する。本番の出力先はA0が `runs/A0-s42-r6`、W/Sが `runs/$CONDITION-s42`。種別ごとの実valは `evaluation/$RUN_NAME/val/val-receipt.json` に保存する。新しいA0の評価時に、旧 `runs/A0-s42` のcheckpointと新しいcheckpointのファイル・モデル状態のSHA-256を比較して記録する。差が観測された場合も評価を続ける。
 
 実testは5条件がそろった時点で同じ条件で評価する。 `FIT_CHECKPOINT` は該当条件の `update-00001200.ckpt`。以下のscaling評価に加え、原画像座標のKP誤差とH成立率に使う後処理を条件間で共通にする。
 
