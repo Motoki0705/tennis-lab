@@ -55,7 +55,7 @@ def point_columns(projection: Mapping[str, Any]) -> Row:
     return {
         "point_key": projection["projection_key"],
         "match_point_key": f"{projection['clip_id']}:{projection['projection_key']}",
-        "start_frame": projection["anchor_frame"],
+        "start_frame": facts["point_start"]["confirmed"],
         "end_frame": facts["point_end"]["confirmed"],
         "score_status": "auto"
         if before is not None and after is not None

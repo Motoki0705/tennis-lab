@@ -33,6 +33,9 @@ from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     PlayerAttempt,
     PlayerEvidence,
 )
+from src.tennis_scene.analytics.point_outcome.sequence.projection import (
+    project_sequence,
+)
 from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_scoring import ScoreCount
 from tests.unit.tennis_scene.analytics.point_outcome.sequence.test_baseline import (
@@ -286,6 +289,30 @@ def test_deleted_service_cannot_be_recreated_as_an_observed_contact(
     assert all(not point.serves for point in baseline.clips[0].points)
     assert all(not option.point or not option.point.serves for option in graph.choices)
     assert any(option.latent for option in graph.choices)
+
+
+def test_missing_first_serve_holds_the_point_start_with_a_later_serve() -> None:
+    later = replace(OPENING, source_event_id="later", frame=40)
+    clip = _clip(0, (BOUNCE, later), {32: (2, -9, 0.04), 40: (-2, 11, 2)})
+    match = _match(clip)
+    evidence = PlayerEvidence({}, {}, {})
+    graph = build_graph(match, evidence)
+    support = reachability(graph.lattice).connected
+    rules = reachability(graph.lattice, rules_only=True).connected
+    reference = ReferencePoint(clip.clip_id, "train", start_frame=20)
+
+    scored = evaluate_joint(graph, support, rules, match, References((reference,), {}))
+    [row] = scored["rows"]
+    assert "point_start_unresolved" in row["holds"]
+    assert "point_start_within_window" not in row["wrong"]
+    assert row["predicted_points"] == 0
+
+    projected = project_sequence(match, evidence)
+    [point] = projected.points
+    assert point["facts"]["point_start"]["confirmed"] is None
+    assert point["facts"]["point_start"]["candidates"] == []
+    assert point["attempts"]["later"]["frame"] == 40
+    assert point["facts"]["score_after"]["candidates"]
 
 
 def test_eligibility_draw_and_both_methods_finish_before_reference_read(

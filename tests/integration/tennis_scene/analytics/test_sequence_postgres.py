@@ -728,6 +728,65 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         )
 
 
+def test_sequence_stores_a_held_start_with_its_later_serve_anchor(
+    postgres_db: Engine, tmp_path: Path
+) -> None:
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    observed = _observations(tmp_path)
+    [clip] = observed.release.clips
+    [local] = observed.match.clips
+    events = (
+        V4Event("landing", 32, "bounce", "bounce", "certain", 0, 0, True, True, None, {}),
+        clip.events[1],
+    )
+    match = replace(
+        observed.match, clips=(replace(local, events=annotation_events(events)),)
+    )
+    observed = replace(
+        observed,
+        match=match,
+        release=replace(observed.release, clips=(replace(clip, events=events),)),
+    )
+    projection = project_sequence(match, PlayerEvidence({}, {}, {}))
+    with postgres_db.begin() as connection:
+        team = _access_rows(connection)["teams"]
+    scope = persist_annotated_sequence(
+        postgres_db,
+        team,
+        observed,
+        projection,
+        identity_condition="match_default",
+        source_head="f" * 40,
+    )
+    with postgres_db.begin() as connection:
+        stored = export_records(
+            connection, owner_team_id=team, match_context_id=scope["match_context_id"]
+        )
+        [stored_clip] = stored["clips"]
+        _scoped_identity(connection, team, stored_clip["id"])
+        [point] = stored["points"]
+        [sequence] = stored["match_sequence_points"]
+        assert point["start_frame"] is None
+        assert sequence["point_id"] == point["id"]
+        assert sequence["anchor_frame"] == 40
+        assert sequence["facts"]["point_start"]["confirmed"] is None
+        assert any(
+            row["status"] == "supported"
+            and row["evidence"]["local_outcome"]["hold_reason"] == "point_start_unresolved"
+            for row in stored["match_sequence_options"]
+        )
+
+    statistics = generate_statistics(
+        postgres_db,
+        match_context_id=scope["match_context_id"],
+        owner_team_id=team,
+        manifest_sha256=V6_MANIFEST,
+        identity_manifest_sha256=V6_MANIFEST,
+        mode=ANNOTATED_SEQUENCE,
+    )
+    assert statistics["metric_snapshots"]
+
+
 def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
     postgres_db: Engine,
     tmp_path: Path,
