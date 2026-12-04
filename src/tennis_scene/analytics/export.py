@@ -6,6 +6,7 @@ import csv
 import json
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, TextIO
@@ -49,9 +50,8 @@ def _json_default(value: Any) -> str:
     raise TypeError(f"Cannot serialize {type(value).__name__}")
 
 
-def _json(value: Any, *, indent: int | None = None) -> str:
-    return json.dumps(
-        value,
+def _json_encoder(*, indent: int | None = None) -> json.JSONEncoder:
+    return json.JSONEncoder(
         ensure_ascii=False,
         sort_keys=True,
         allow_nan=False,
@@ -61,7 +61,16 @@ def _json(value: Any, *, indent: int | None = None) -> str:
 
 
 def write_json(stream: TextIO, value: Any) -> None:
-    stream.write(_json(value, indent=2) + "\n")
+    stream.write(_json_encoder(indent=2).encode(value) + "\n")
+
+
+def json_export_sha256(value: Any) -> str:
+    """Hash the UTF-8 export bytes as the encoder produces them."""
+    digest = sha256()
+    for chunk in _json_encoder(indent=2).iterencode(value):
+        digest.update(chunk.encode("utf-8"))
+    digest.update(b"\n")
+    return digest.hexdigest()
 
 
 def _csv_cell(value: Any) -> str:
@@ -71,7 +80,7 @@ def _csv_cell(value: Any) -> str:
         return "\\" + value if value.startswith("\\") else value
     if isinstance(value, datetime):
         return _json_default(value)
-    return _json(value)
+    return _json_encoder().encode(value)
 
 
 def write_csv(
