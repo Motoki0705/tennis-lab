@@ -571,7 +571,7 @@ W2 2DGS fit or TSDF extraction. [CPU plan and queue IDs](cost-evidence.json)
 
 The cache receipt SHA-256 is
 `2c91faaf5ae9cf094344775a031f082205af66f70bb9b9ac80d18eeff76ff021`.
-Local queue occupancy through this batch is **0.71853 GPU hours**, including
+Local queue occupancy through the initial batch was **0.71853 GPU hours**, including
 the failed stages. Completed meiji-ia GPU occupancy is **0**.
 [Production evidence and archive pins](cost-evidence.json)
 
@@ -591,8 +591,28 @@ test covers the shared state module. The actual launch arguments and saved
 checkpoint passed `W2_PREFLIGHT=1` on CPU for the 5,000-to-10,000 continuation
 of the original 30,000-iteration schedule. The completed checkpoint has
 SHA-256 `57bc3750a0465ca90e8dc029552bd89016021dbc512836996817086a40d6bbc0`.
-The first GPU continuation with the repaired reader is pending.
-[Actual checkpoint preflight and terminal job evidence](cost-evidence.json)
+A hard link preserves the 5,000-iteration checkpoint as the trainer
+replaces the rolling file. The repaired GPU continuation verified two
+successive segment boundaries.
+
+| Iterations | Endpoint Gaussians | Queue occupancy | Sampled GPU peak | Sampled RSS peak |
+| --- | ---: | ---: | ---: | ---: |
+| 5,001–10,000 | 353,620 | 206.584 s | 3.080 GiB | 5.101 GiB |
+| 10,001–15,000 | 410,638 | 213.743 s | 3.608 GiB | 5.104 GiB |
+
+Completed local jobs occupied **0.83529 GPU hours** in total as of the
+15,000-iteration endpoint. Meiji-ia GPU occupancy was **0**. The residual
+scenario for static fit and the two MPM runs is 0.474 / 0.648 / 1.182 GPU
+hours (p10 / p50 / p90), based on the early fit and MPM timing probes.
+End-to-end forecasting requires the SDS, rollout and rendering rates.
+
+The retry batch runs 10,000, 15,000, 20,000, 25,000 and 30,000 as separate
+stages, then runs 500 ticks each for rain and fog. The CPU preflight opened
+the 5,000-iteration checkpoint and checked the six later command lines.
+Each later stage verifies the predecessor's SHA-256 at execution. The
+trainer saves a rolling checkpoint every 500 iterations. The evidence
+records the endpoint digests and timings available at this revision.
+[CPU preflight, retry job IDs and terminal stage evidence](cost-evidence.json)
 
 The host reports A100 80 GB PCIe (81,920 MiB), driver 570.195.03. The isolated
 SDS runtime verified Python 3.11.15, torch 2.9.1+cu130, torchvision
@@ -605,13 +625,25 @@ and scheduler against the local CogVideoX-2B SHA-256 pins in 207 s. T5
 embeddings travel with the effect inputs. Taichi MPM runs locally.
 [NVIDIA RHEL 8 package index](https://developer.download.nvidia.com/compute/cuda/repos/rhel8/x86_64/) · [Runtime preparation](prepare_meiji_sds.sh) · [Model SHA-256 pins](sds-model.sha256.txt)
 
-After the local MPM manifests and remote assets verify, the pilot uses the
-exclusive LSF GPU wrapper for three 9-frame 720×480 updates per effect with
-the existing batch CFG, precision, checkpointing and offload options. The
-Torch allocator limit is 39 GiB to leave space within the planned 40 GiB
-memory envelope. Use the observed update time and GPU-wide memory to schedule
-checkpointed segments of the 1,000-update runs. The pilot, production SDS,
-32-view QA, rollout and 1,024 renders are pending. [A100 pilot entry point](meiji_sds_smoke.sh)
+The A100 launcher uses the default Torch allocator and the unchanged
+9-frame 720×480 computation with batch CFG, the same precision, encoder
+checkpointing and model offload. Before the production MPM tracks are ready,
+one rain update can check loading and the first optimizer step. Its diagnostic
+bundle carries all 259 ticks from the earlier rain smoke, which used the
+earlier MPM proxy. RGB, calibrated cameras and camera-Z for its four views
+come from the verified shared-proxy production cache. CPU preflight checks
+the complete bundle and the window at ticks 250–258. LSF CPU job `3550`
+verified the 81,881,709-byte archive and 273 input pins in 56 s. The A100
+reported 79,915 MiB in use during another job. The one-update diagnostic
+is awaiting an available GPU.
+
+After the local MPM manifests verify, the exclusive LSF pilot runs three
+updates for each effect with production tracks. Its warm update time and
+peak memory determine the segment length for the 1,000-update SDS runs.
+The subsequent stages include 32-view QA, rollout, training edits and
+weather strength measurements.
+[A100 pilot entry point](meiji_sds_smoke.sh) ·
+[Diagnostic input pins and run status](cost-evidence.json)
 
 ## Run-local CPU tests
 

@@ -226,9 +226,19 @@
       "job": "0-8203611458350058342_2026-12-04T12-49-01-649941657Z_1150743_i2710-w2-b00-mpm-500-fog.job",
       "state": "failed",
       "queue_ns": 513530579
+    },
+    {
+      "job": "0-8203608288741385551_2026-12-04T13-41-51-258614448Z_3010888_i2710-w2-b00-static-10000-resume.job",
+      "state": "done",
+      "queue_ns": 206583730919
+    },
+    {
+      "job": "0-8203608288442621105_2026-12-04T13-41-51-557378894Z_3010929_i2710-w2-b00-static-15000-resume.job",
+      "state": "done",
+      "queue_ns": 213743101408
     }
   ],
-  "queue_occupancy_seconds": 2586.700430807,
+  "queue_occupancy_seconds": 3007.027263134,
   "static": {
     "3dgs": {
       "job_name": "i2710-w2-b00-3dgs-100-v1",
@@ -1901,8 +1911,237 @@
       "gaussians": 265438,
       "remaining_cameras": 148
     },
-    "retry_status": "The GPU continuation is pending. The delegation did not specify a retry branch for this checkpoint loading failure.",
+    "retry_status": "The GPU continuation was pending at the earlier handoff. The next delegated turn authorized the batch.",
     "additional_queue_occupancy_seconds": 284.189074969,
     "meiji_gpu_occupancy_seconds": 0
+  },
+  "turn8_production_retry": {
+    "recorded_at_utc": "2026-12-04T13:50:11+00:00",
+    "queue_payload_tennis_lab_head": "31fab05f8fe7aa0373334b2de7c455b3112497c1",
+    "local_static_mpm_fork_head": "ecc27a60cd724fd6f38284cbfd9483dcd72ab5c0",
+    "production_plan_sha256": "fc00714c5c629d25451da69373713e7ee330d4dcf85d81538bb34012d9d50000",
+    "local_preflight": {
+      "stage_count": 7,
+      "actual_static_resume": {
+        "event": "weather_static_resume_preflight",
+        "iteration": 5000,
+        "segment_end": 10000,
+        "schedule_end": 30000,
+        "gaussians": 265438,
+        "remaining_cameras": 148
+      },
+      "later_argument_checks": 6,
+      "guard_seconds_per_job": 3480,
+      "gpu_total_limit_gib": 13,
+      "process_rss_limit_gib": 8,
+      "cgroup_memory_max_gib": 10,
+      "durable_initial_checkpoint": "w2-production/static-3dgs/weather-static-5000.pth",
+      "durable_initial_checkpoint_sha256": "57bc3750a0465ca90e8dc029552bd89016021dbc512836996817086a40d6bbc0"
+    },
+    "jobs": [
+      {
+        "stage": "static-10000",
+        "job": "0-8203608288741385551_2026-12-04T13-41-51-258614448Z_3010888_i2710-w2-b00-static-10000-resume.job",
+        "state": "done",
+        "queue_ns": 206583730919,
+        "guard": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 205.32566475099884,
+          "peak_gpu_used_bytes": 3307311104,
+          "peak_rss_bytes": 5477429248,
+          "peak_system_swap_bytes": 3358908416,
+          "min_host_available_bytes": 23169118208,
+          "cgroup_memory_peak_bytes": 5817835520,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 0
+        },
+        "endpoint_checkpoint_sha256": "99118ed9a3285fc7e0b83213be7895f655dc441f1c859659f44681be8a52584c",
+        "gaussians": 353620,
+        "torch": {
+          "event": "torch_process",
+          "seconds": 200.63001785904635,
+          "torch_allocated_bytes": 2495653376,
+          "torch_reserved_bytes": 2791309312,
+          "rss_peak_kib": 5352532
+        }
+      },
+      {
+        "stage": "static-15000",
+        "job": "0-8203608288442621105_2026-12-04T13-41-51-557378894Z_3010929_i2710-w2-b00-static-15000-resume.job",
+        "state": "done",
+        "queue_ns": 213743101408,
+        "guard": {
+          "event": "gpu_end",
+          "exit_code": 0,
+          "stop_reason": null,
+          "seconds": 212.46181212499505,
+          "peak_gpu_used_bytes": 3873542144,
+          "peak_rss_bytes": 5480161280,
+          "peak_system_swap_bytes": 3344416768,
+          "min_host_available_bytes": 26436558848,
+          "cgroup_memory_peak_bytes": 5879169024,
+          "cgroup_memory_events": {
+            "low": 0,
+            "high": 0,
+            "max": 0,
+            "oom": 0,
+            "oom_kill": 0,
+            "oom_group_kill": 0
+          },
+          "nvidia_smi_end_bytes": 0
+        },
+        "endpoint_checkpoint_sha256": "fd3a5e3cd61a39e7eb3215fb1e9e51b827d43ea49e5a2547d1a4a3d9758d1ac2",
+        "gaussians": 410638,
+        "torch": {
+          "event": "torch_process",
+          "seconds": 208.4154124840279,
+          "torch_allocated_bytes": 2918433280,
+          "torch_reserved_bytes": 3420454912,
+          "rss_peak_kib": 5392528
+        }
+      },
+      {
+        "stage": "static-20000",
+        "job": "0-8203608288136616900_2026-12-04T13-41-51-863383099Z_3010969_i2710-w2-b00-static-20000-resume.job",
+        "state": "nonterminal"
+      },
+      {
+        "stage": "static-25000",
+        "job": "0-8203608287757091576_2026-12-04T13-41-52-242908423Z_3011017_i2710-w2-b00-static-25000-resume.job",
+        "state": "nonterminal"
+      },
+      {
+        "stage": "static-30000",
+        "job": "0-8203608287402167701_2026-12-04T13-41-52-597832298Z_3011257_i2710-w2-b00-static-30000-resume.job",
+        "state": "nonterminal"
+      },
+      {
+        "stage": "mpm-rain",
+        "job": "0-8203608287002879411_2026-12-04T13-41-52-997120588Z_3011414_i2710-w2-b00-mpm-500-rain-resume.job",
+        "state": "nonterminal"
+      },
+      {
+        "stage": "mpm-fog",
+        "job": "0-8203608286682468672_2026-12-04T13-41-53-317531327Z_3011721_i2710-w2-b00-mpm-500-fog-resume.job",
+        "state": "nonterminal"
+      }
+    ],
+    "local_gpu_occupancy_seconds_before_batch": 2586.700430807,
+    "local_gpu_occupancy_seconds_new_terminal_jobs": 420.326832327,
+    "local_gpu_occupancy_seconds_cumulative": 3007.027263134,
+    "meiji_gpu_occupancy_seconds_cumulative": 0,
+    "a100_one_update_preflight": {
+      "device": "NVIDIA A100 80GB PCIe",
+      "device_total_mib": 81920,
+      "driver": "570.195.03",
+      "torch_allocator_cap_gib": null,
+      "bootstrap_head": "89f81256c7884cc55f2cf415456f6cd71c49502d",
+      "sds_fork_head": "121dd332e68f4f4a9e4506edcc2a42bcf09df194",
+      "drive_directory": "data/court_detection/weather-sun-ablation-v1/w2-a100-rain-load-4c29b85bd7d4",
+      "archive_and_sidecar_upload_verified": true,
+      "archive_sha256_verified_on_meiji": true,
+      "bootstrap_capture_receipt_sha256": "2c91faaf5ae9cf094344775a031f082205af66f70bb9b9ac80d18eeff76ff021",
+      "bundle": {
+        "name": "w2-a100-rain-load-4c29b85bd7d4",
+        "file_pins": 273,
+        "archive_members": 265,
+        "archive_bytes": 81881709,
+        "archive_sha256": "102c97f356a0174c9f2517a028d1c1c896bfdf26e4301db05baf2b1795819d1a",
+        "sidecar_sha256": "47ce8efe66ffde65eecd7a605a3da64c3320c83fc58f956894989bd0bd7fa0c8",
+        "transfer_sha256": "4c29b85bd7d4548b59a92fd99c58d0e42e71d2fc2e2d6219ea88cfebc9564b6b",
+        "tracks_manifest_sha256": "35fff087cff00362b15870f8449310720e067147a40a754d779c1f486951ebfb",
+        "track_proxy_sha256": "3f85120cf6d6486d1670ad9f2b55483f543869f599d6737680ebf1c342240b64",
+        "track_point_cloud_sha256": "5eaf6f465820576632e838cb49b09958034101f8c380dd458d6b36bfa843a17e",
+        "config_sha256": "24e30aff364a9e18610af754c08da2fcccca78631f29770c08e06f5f418dfa12",
+        "t5_sha256": "1db663c548ab95bad89b1cfe68d5f050173145cb1d1a5ec52be7e7178b273710",
+        "launcher_sha256": "a09faac2b4e961975dc6110f8115783556cb939666845a44a0fe2d8a72c743dc",
+        "views_sha256": "ded6bb3da561d09828e8cc6ddd1896a02374f8d390ed6926c265073bb6a4a1a9",
+        "view_ids": [
+          "frame_000001",
+          "frame_000163",
+          "frame_000326",
+          "frame_000490"
+        ],
+        "capture_parent_views_sha256": "a7de994b3f7512e69f55e6eb56266e7ce09c804d10e9ae40e2714ea7274684f1",
+        "visibility_proxy_sha256": "6bf532ad3c0050845be4896fe743c69b64e11cd336464ac333ab064de49aa448"
+      },
+      "cpu_job": {
+        "lsf_id": 3550,
+        "state": "DONE",
+        "seconds": 56
+      },
+      "cpu_preflight": {
+        "event": "sds_input_preflight",
+        "plan": {
+          "config_sha256": "24e30aff364a9e18610af754c08da2fcccca78631f29770c08e06f5f418dfa12",
+          "tracks_sha256": "35fff087cff00362b15870f8449310720e067147a40a754d779c1f486951ebfb",
+          "views_sha256": "ded6bb3da561d09828e8cc6ddd1896a02374f8d390ed6926c265073bb6a4a1a9",
+          "effect": "rain",
+          "seed": 42,
+          "model": "zai-org/CogVideoX-2b",
+          "revision": "1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01",
+          "prompt": "Rain falling in a outdoor tennis court. Photorealistic, high detail",
+          "negative_prompt": "blurry, low quality, distorted, artifacts",
+          "frames": 9,
+          "width": 720,
+          "height": 480,
+          "updates": 1000,
+          "clip_start": 250,
+          "offload": "model",
+          "cfg_execution": "batch",
+          "vae_checkpoint": true,
+          "vae_slicing": true,
+          "vae_tiling": false,
+          "attention_slicing": false,
+          "host_activations": true
+        },
+        "parity": false,
+        "repeatability_sample": null,
+        "repeatability_deterministic": false,
+        "view_count": 4
+      },
+      "motion_tick_count": 259,
+      "clip_ticks": [
+        250,
+        258
+      ],
+      "requested_stop_after": 1,
+      "gpu_submit_status": "device_busy",
+      "gpu_observation_utc": "2026-12-04T13:48:52Z",
+      "gpu_used_mib_at_check": 79915,
+      "gpu_updates_completed": 0,
+      "warm_seconds_per_update": null,
+      "scope": "Prior diagnostic rain tracks with approved proxy depths for the four fixed capture views."
+    },
+    "remaining_gpu_hours": {
+      "last_completed_static_iteration": 15000,
+      "static_remaining_iterations": 15000,
+      "included_mpm_runs": [
+        "rain",
+        "fog"
+      ],
+      "subtotal_scenario_formula": "remaining_static_iterations * prior measured early static seconds per iteration / 3600 + prior 500-tick rain and fog MPM estimates (each included until terminal)",
+      "subtotal_static_and_mpm_only": {
+        "p10": 0.47418165835966003,
+        "p50": 0.6479363131755503,
+        "p90": 1.182345045446268
+      },
+      "total": null,
+      "missing_rates": [
+        "A100 full-shape SDS",
+        "rollout",
+        "QA and 1,024 render views"
+      ],
+      "note": "Early static timing predates densification. In-flight stages are counted in full. The partial range does not bound total GPU time."
+    }
   }
 }
