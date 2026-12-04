@@ -229,13 +229,11 @@ def assess(row: JSON) -> str | None:
     if row.get("nonfinite_differences"):
         return "nonfinite values differ"
     if row["metric"] == "point-distance-m":
-        limit = 1e-6 if row["node"] == "player_triangulation" else 1e-3
-        if row["max_point_m"] > limit:
-            return (
-                "triangulation above 1 µm, decision pending"
-                if limit == 1e-6
-                else "downstream coordinates above 1 mm"
-            )
+        if row["node"] == "player_triangulation":
+            if row["max_abs"] > 1e-6:
+                return "triangulation coordinate component above 1 µm"
+        elif row["max_point_m"] > 1e-3:
+            return "downstream coordinates above 1 mm"
     if row["metric"] == "byte-exact" and not row["byte_equal"]:
         return "exact array differs"
     return None

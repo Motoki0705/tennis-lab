@@ -39,7 +39,9 @@ metrics:
   after_peak_nvml_vram_gib: 2.13
   triangulation_valid_points: 356790
   triangulation_changed_points: 19598
-  triangulation_over_1um_points: 5
+  triangulation_component_over_1um_points: 0
+  triangulation_component_max_um: 0.95367431640625
+  triangulation_euclidean_over_1um_points: 5
   triangulation_euclidean_max_um: 1.0728836059570312
   standard_s1_coordinate_max_mm: 0.00416521608015662
   standard_scene_coordinate_max_mm: 0.009260996756285087
@@ -73,6 +75,6 @@ tags: [gpu, tensorrt, scheduling, equivalence]
 
 明治4カメラの固定7本で標準と多視点のCLIを排他GPU枠で計測し、E2E wallは6,735.94秒から5,102.81秒に短縮した。改善後はC1の模擬2,949.56秒より2,153.24秒長かった。 [実行条件・計時・性能差の内訳](../../runs/run-i3304-fixed-seven-e2e/README.md)
 
-標準の選手三角測量は、有効mask・inlier・棄却理由・選手ID・割当が全件一致した。有効356,790点のうち5点でユークリッド距離が1 µmを超え、最大は1.072884 µm。超過点の変化は座標成分ごとに1〜3 ULPだった。三角測量の受入判定は人間の判断待ち。 [座標とULP比](../../runs/run-i3304-fixed-seven-e2e/triangulation-ulp.json)
+標準の選手三角測量は合格。有効356,790点で座標成分の最大絶対差は0.953674 µm、有効mask・inlier・棄却理由・選手ID・割当は全件一致した。ユークリッド距離は最大1.072884 µmで、5点が1 µmを超えた。8〜10 mのfloat32座標では1 ULPが約0.954 µmで、複数成分の保存時の丸めが重なると3D距離が1 µmを超えうる。2026-12-04に人間が丸めの差として受け入れ、許容差1 µmを各座標成分に適用すると決めた。 [人間の判断](https://github.com/Motoki0705/tennis-lab/issues/3226#全体方針合意事項) · [座標とULP比](../../runs/run-i3304-fixed-seven-e2e/triangulation-ulp.json)
 
 下流の座標差は標準S1で最大0.004165 mm、標準sceneで最大0.009261 mm。多視点の最終ストアと書き出しの配列は全1,184組がバイト一致した。CLIP-ReIDの観測埋め込みの差は10行、最大絶対差2.98e-8。追跡・選別・対応付けのIDと割当は完全一致した。441組すべてで実装指紋や依存参照などに由来する識別値の差があった。 [配列と識別値の比較](../../runs/run-i3304-fixed-seven-e2e/README.md#成果物の同値性と識別値)

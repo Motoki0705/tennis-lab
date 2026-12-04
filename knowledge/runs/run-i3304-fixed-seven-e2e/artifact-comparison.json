@@ -7,24 +7,7 @@
   "verified_files": 8136,
   "component_pairs": 441,
   "array_pairs": 4698,
-  "findings": [
-    {
-      "route": "standard",
-      "clip": "clip_022",
-      "field": "skeleton/positions",
-      "metric": "point-distance-m",
-      "node": "player_triangulation",
-      "byte_equal": false,
-      "shape_or_dtype_changed": false,
-      "elements": 212976,
-      "max_abs": 9.5367431640625e-07,
-      "max_point_m": 1.0728836059570312e-06,
-      "different_elements": 2862,
-      "different_rows": 2758,
-      "nonfinite_differences": 0,
-      "finding": "triangulation above 1 \u00b5m, decision pending"
-    }
-  ],
+  "findings": [],
   "arrays_by_field": [
     {
       "route": "multiview-input",
@@ -5198,7 +5181,7 @@
       "max_point_m": 1.0728836059570312e-06,
       "different_rows": 19598,
       "different_elements": 20484,
-      "findings": 1
+      "findings": 0
     },
     {
       "route": "standard",

@@ -204,6 +204,10 @@ def main():
                 row["after_sha256"]["positions"],
             )
     print({key: value for key, value in receipt.items() if key != "checks"})
+    if receipt["valid_points_over_1um_any_coordinate"]:
+        raise SystemExit(
+            "Triangulation exceeds 1 µm in at least one coordinate component"
+        )
 
 
 if __name__ == "__main__":
