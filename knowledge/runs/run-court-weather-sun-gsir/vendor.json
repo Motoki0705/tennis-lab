@@ -48,6 +48,26 @@
       "submodules/diff-gaussian-rasterization/"
     ]
   },
+  "shadow_v2": {
+    "fork": "https://github.com/Motoki0705/GS-IR",
+    "branch": "tennis-lab-i2710",
+    "fork_commit": "110a99f417142f19f748c4b4576f4fa89491b0a5",
+    "native_build_commit": "da7eeb3998ff7ddc9f51459095d07d36ab67ac57",
+    "receipt_sha256": "038293826183ed7bc21947199573189e91e39ffda0bdea881dcbbd4b4dd129b2",
+    "wheel_sha256": "0e30f83c76c09276c58ff3eaf7df1434e83a611b0faa255e358cd2678081b97b",
+    "binary_sha256": "c01dda4ac24928d8f14b06c34b7a6d339e52106f8de3761955341b17258d8d89",
+    "uv_lock_sha256": "2910cade4f8fd7331dc2386b4c4f90b6bdf22ec8668f40fbea64e8a4938a4370",
+    "licenses": [
+      "MIT",
+      "Inria non-commercial research and evaluation terms"
+    ],
+    "paths": [
+      "tennis_s1/optics.py",
+      "tennis_s1/shadow_v2.py",
+      "tennis_s1/test_shadow_v2.py",
+      "submodules/diff-gaussian-rasterization/"
+    ]
+  },
   "nvdiffrast": {
     "identity": {
       "upstream": "https://github.com/NVlabs/nvdiffrast",

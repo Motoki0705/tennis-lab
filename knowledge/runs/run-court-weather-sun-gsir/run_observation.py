@@ -61,9 +61,11 @@ def validate_inputs(
     return request_path, shadow / "probe.json", nht_scene, source
 
 
-def runtime(vendor: Path, original_pin: Path) -> tuple[Path, Path, dict[str, str]]:
+def runtime(
+    vendor: Path, original_pin: Path, diagnostic: str = "observation",
+) -> tuple[Path, Path, dict[str, str]]:
     _, _, python = verify_runtime(vendor, read_json(original_pin, "tennis_s1_runtime_v1"))
-    pins = read_json(RUN_DIR / "vendor.json", "tennis_s1_vendor_v1")["observation"]
+    pins = read_json(RUN_DIR / "vendor.json", "tennis_s1_vendor_v1")[diagnostic]
     checkout = vendor / "GS-IR-observation"
     verify_checkout(checkout, pins["fork_commit"])
     check_native_sources(checkout, pins["native_build_commit"], pins["fork_commit"])
