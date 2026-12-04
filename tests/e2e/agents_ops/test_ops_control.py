@@ -259,6 +259,7 @@ def test_status_distinguishes_enablement_activity_result_and_schedule(
         "ci-watch",
         "cleanup",
         "proposal-expiry",
+        "parent-feedback",
         "memory-autodream",
         "git-sync",
         "worktree-cleanup",
@@ -548,6 +549,7 @@ def test_incomplete_unit_properties_never_imply_inactive(control: ControlEnv) ->
         "triage",
         "cleanup",
         "proposal-expiry",
+        "parent-feedback",
         "memory-autodream",
         "git-sync",
         "worktree-cleanup",
@@ -563,6 +565,7 @@ def test_run_starts_only_oneshot_without_enabling_timer(
         "triage": "tennis-lab-ops-triage",
         "cleanup": "tennis-lab-cleanup",
         "proposal-expiry": "tennis-lab-improvement-expire",
+        "parent-feedback": "tennis-lab-parent-feedback",
         "memory-autodream": "tennis-lab-memory-autodream",
         "git-sync": "tennis-lab-git-sync",
         "worktree-cleanup": "tennis-lab-worktree-cleanup",
@@ -794,20 +797,36 @@ def test_new_target_only_needs_registry_entry_and_unit_files(
         assert (config / source.name).resolve() == source
 
 
-def test_proposal_expiry_timer_is_installed_without_automatic_extraction(
+@pytest.mark.parametrize(
+    "target,unit,calendar,command",
+    [
+        (
+            "proposal-expiry",
+            "tennis-lab-improvement-expire",
+            "daily",
+            "improvement-expire",
+        ),
+        ("parent-feedback", "tennis-lab-parent-feedback", "hourly", "feedback-rotate"),
+    ],
+)
+def test_issue_maintenance_timer_installs_without_starting(
     control: ControlEnv,
+    target: str,
+    unit: str,
+    calendar: str,
+    command: str,
 ) -> None:
-    result = control.run("install", "proposal-expiry")
+    result = control.run("install", target)
     assert result.returncode == 0, result.stderr
     config = Path(control.environment["XDG_CONFIG_HOME"]) / "systemd/user"
     assert {p.name for p in config.iterdir()} == {
-        "tennis-lab-improvement-expire.service",
-        "tennis-lab-improvement-expire.timer",
+        f"{unit}.service",
+        f"{unit}.timer",
     }
-    timer = (config / "tennis-lab-improvement-expire.timer").read_text()
-    service = (config / "tennis-lab-improvement-expire.service").read_text()
-    assert "OnCalendar=daily" in timer and "Persistent=true" in timer
-    assert "Type=oneshot" in service and "improvement-expire" in service
+    timer = (config / f"{unit}.timer").read_text()
+    service = (config / f"{unit}.service").read_text()
+    assert f"OnCalendar={calendar}" in timer and "Persistent=true" in timer
+    assert "Type=oneshot" in service and command in service
     assert "improvement-extract" not in service
     assert "ExecStart=%h/.local/bin/tl parent " in service
     assert "PYTHONPATH" not in service

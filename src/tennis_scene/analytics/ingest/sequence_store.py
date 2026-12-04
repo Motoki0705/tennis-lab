@@ -32,6 +32,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
 from src.tennis_scene.analytics.statistics_attribution import group_rows
 
 _TABLES = Base.metadata.tables
+_BASELINE_RESULT_VERSION = "match_sequence.v1"
 Row = dict[str, Any]
 
 
@@ -56,7 +57,7 @@ def point_columns(projection: Mapping[str, Any]) -> Row:
     return {
         "point_key": projection["projection_key"],
         "match_point_key": f"{projection['clip_id']}:{projection['projection_key']}",
-        "start_frame": projection["anchor_frame"],
+        "start_frame": facts["point_start"]["confirmed"],
         "end_frame": facts["point_end"]["confirmed"],
         "score_status": "auto"
         if before is not None and after is not None
@@ -324,6 +325,9 @@ def persist_annotated_sequence(
         if result.opening is not None:
             settings["opening"] = "first_serve"
             settings["opening_observation"] = asdict(result.opening)
+    result_version = (
+        _BASELINE_RESULT_VERSION if estimator == BASELINE_VERSION else RESULT_VERSION
+    )
     pins = {
         **observed.pins,
         "c16": (
@@ -343,7 +347,7 @@ def persist_annotated_sequence(
 
     settings = loads(dumps(settings))
     input_sha = digest_json(
-        {"version": RESULT_VERSION, "settings": settings, "pins": pins}
+        {"version": result_version, "settings": settings, "pins": pins}
     )
     projection = asdict(result)
     # The inference choices identify the input, and the digest covers the stored rows.
@@ -356,7 +360,7 @@ def persist_annotated_sequence(
         "oracle_clip_boundaries": False,
         "identity_condition": identity_condition,
         "identity_links_sha256": pins["player_identity_links_sha256"],
-        "result_version": RESULT_VERSION,
+        "result_version": result_version,
         "input_sha256": input_sha,
     }
     if comparison is not None:
@@ -372,7 +376,7 @@ def persist_annotated_sequence(
         "manual_supplement_sha256": None,
         "derived_inputs_sha256": input_sha,
         "schema_version": SCHEMA_VERSION,
-        "definition_version": RESULT_VERSION,
+        "definition_version": result_version,
     }
     matches, runs = _TABLES["match_contexts"], _TABLES["match_sequence_runs"]
     points = group_rows(result.points, "clip_id")
@@ -433,7 +437,7 @@ def persist_annotated_sequence(
                 {
                     "owner_team_id": owner_team_id,
                     "match_context_id": match_id,
-                    "result_version": RESULT_VERSION,
+                    "result_version": result_version,
                     "estimator": estimator,
                     "rule_version": setup.rules.profile.version,
                     "source_head": source_head,
@@ -474,6 +478,7 @@ def persist_annotated_sequence(
             match_id, sequence_id = stored["match_context_id"], stored["id"]
             if (
                 stored["input_sha256"] != input_sha
+                or stored["result_version"] != result_version
                 or stored["estimator"] != estimator
                 or stored["settings"] != settings
                 or stored["input_pins"] != pins

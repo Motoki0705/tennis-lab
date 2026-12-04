@@ -13,7 +13,7 @@
 - 指標記録済みでbackfill不能な旧ckptの手動削除は認められた（2026-06-21 PLCS）。通常のpruneは検証済み予測を要求する。
 - Colabの複数条件の学習は1セッションで順に実行し、VMを作り直しても保存済みの段階とcheckpointから再開できるようにする。
 - 独立した目的の変更は別PRに分ける。同じ目的を成立させる実装・テスト・文書はまとめる。
-- 評価・学習には、条件を変えない最速化（連続バッチ、前処理の並行など）を常に入れる。
+- 評価・学習は条件を変えない最速化を入れ、GPUを空けない（次jobを先に積む）。
 - 人間が確定した得点側・スコア記録（Clip Studio の projects.json など）は正解とし、映像からのAI判断と食い違ったらAI判断の誤りとして直す。
 - PR CI成功後にmainが進んでも、コンフリクトが無ければmainを取り込まず既存の成功でマージする。コンフリクト時だけ修正後にCIをやり直し、マージ後のmain CIは待たない。
 - 非商用研究限定の外部手法コードは研究用途として使ってよい。改変はMotoki0705配下の公開forkにcommitし、tennis-labには接続コード・固定commit・ライセンス情報だけを置く。
@@ -27,7 +27,7 @@
 
 - WSL2のVMが動いたままdistroが再起動する場合がある。旧プロセスの回収はPID 1の開始時刻とプロセス一覧で確認する。
 - WSL2で学習がtracebackなしに複数回止まり、RAM上限への到達が疑われた。別件ではメモリ不足で親のbackground workerが終了した。
-- DINO計測で1秒ごとのnvidia-smi照会がタイムアウトし、監視がworkerを停止した。停止判定の0.17秒前にもDINOのheartbeatが更新されていた。過去のGPU停止の原因は未特定。
+- nvidia-smi照会のタイムアウトで監視が生きたworkerを止めた。0.17秒前にもheartbeatは更新されていた。
 - WSL2のPLCS multiview学習では16GB GPUのVRAM上限付近でWindowsホストが短周期に固まった。ピークVRAMに余裕を残す。
 
 ## [gotcha](gotcha/index.md) — 落とし穴
@@ -58,3 +58,4 @@
 - 共有.venvで使われるsrcは実行時のカレントディレクトリで決まる。試すworktreeから実行・enqueueする。
 - 依存先がopenの子は、依存先PRのheadがbranchの祖先であることを再開時に検査する。依存先の修正後は、親がそのheadを子のbranchへmergeしてから再開する。
 - 共有venvのstandalone Pythonではimport testsがsite-packagesを指す場合がある。pytestと同じimport解決を前提にしない。
+- queue workerのPATHは最小で、nvidia-smi等が見つからない。jobでは絶対パスを使う。

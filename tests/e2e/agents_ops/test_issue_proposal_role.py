@@ -1,4 +1,4 @@
-"""Proposal vetoes at independent automation boundaries; no real network/agents."""
+"""Container vetoes at independent automation boundaries; no real network/agents."""
 
 from __future__ import annotations
 
@@ -16,35 +16,44 @@ def ops(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(
-    "labels,body",
+    "labels,body,error",
     [
-        (["issue:proposal"], "自由な本文"),
-        (["issue:proposal", "issue:parent"], "自由な本文"),
-        ([], "<!-- parent-improvement-proposal:v1 parent=1 generation=1 -->"),
+        (["issue:proposal"], "自由な本文", "proposal"),
+        (["issue:proposal", "issue:parent"], "自由な本文", "proposal"),
+        (
+            [],
+            "<!-- parent-improvement-proposal:v1 parent=1 generation=1 -->",
+            "proposal",
+        ),
+        (["parent-feedback"], "自由な本文", "feedback"),
+        (["issue:parent"], "<!-- parent-feedback:v2 unknown-format -->", "feedback"),
     ],
 )
 def test_work_gate_uses_both_role_and_provenance(
-    ops: None, labels: list[str], body: str
+    ops: None, labels: list[str], body: str, error: str
 ) -> None:
     api = importlib.import_module("issues.evidence")
-    with pytest.raises(ValueError, match="proposal"):
+    with pytest.raises(ValueError, match=error):
         api.require_work_issue({"labels": labels, "body": body})
     for role in ("issue:parent", "issue:child", "issue:standalone"):
         api.require_work_issue({"labels": [role], "body": "元の作業Issue"})
 
 
-def test_dispatcher_excludes_proposals_and_vetoes_explicit_seed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "label,error", [("issue:proposal", "proposal"), ("parent-feedback", "feedback")]
+)
+def test_dispatcher_excludes_containers_and_vetoes_explicit_seed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, label: str, error: str
 ) -> None:
     from tests.e2e.agents_ops.test_dispatcher_judgement import Harness, issue
 
     h = Harness(tmp_path, monkeypatch)
     h.gh.issues[2] = issue(2)
-    h.gh.issues[2]["labels"] = [{"name": "issue:proposal"}]
+    h.gh.issues[2]["labels"] = [{"name": label}]
     with h.store.locked():
         snapshot = h.collector.collect(h.gh, h.store, h.work)
         assert snapshot["subjects"] == [1]
-        with pytest.raises(ValueError, match="proposal"):
+        with pytest.raises(ValueError, match=error):
             h.collector.collect(h.gh, h.store, h.work, [2])
         assert h.collector.is_container(h.gh.issues[2])
     assert not h.gh.writes and not h.calls.exists()
@@ -64,7 +73,9 @@ def test_supervisor_rechecks_proposal_role_immediately_before_spawn(
     runtime = importlib.import_module("dispatcher.runtime").Runtime(Path(job["runner"]))
     runtime.launch_context = lambda: d.control.launch_admission("o/r#1", job["id"])
     calls: list[Any] = []
-    monkeypatch.setattr("runtime.context.ChildCommand.popen", lambda *a, **kw: calls.append(a))
+    monkeypatch.setattr(
+        "runtime.context.ChildCommand.popen", lambda *a, **kw: calls.append(a)
+    )
     with pytest.raises(ValueError, match="proposal"):
         runtime.execute(job, 0)
     assert calls == [] and d.job()["cancelled_before_start"]
@@ -86,7 +97,7 @@ def test_project_tree_rejects_proposal_before_projection(ops: None) -> None:
         )
 
 
-def test_report_and_triage_enumeration_exclude_proposals(
+def test_report_and_triage_enumeration_exclude_containers(
     ops: None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     api = importlib.import_module("opsreport.shell")
@@ -101,6 +112,12 @@ def test_report_and_triage_enumeration_exclude_proposals(
                 "labels": [],
                 "body": "<!-- parent-improvement-proposal:v1 parent=1 generation=1 -->",
             },
+            {"number": 4, "labels": ["parent-feedback"], "body": "集約"},
+            {
+                "number": 5,
+                "labels": ["issue:parent"],
+                "body": "<!-- parent-feedback:v2 unknown-format -->",
+            },
         ],
     )
     assert [
@@ -111,8 +128,9 @@ def test_report_and_triage_enumeration_exclude_proposals(
     ] == [1]
 
 
-def test_organization_collection_excludes_proposals_before_loading_work_issues(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("label", ["issue:proposal", "parent-feedback"])
+def test_organization_collection_excludes_containers_before_loading_work_issues(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, label: str
 ) -> None:
     from tests.e2e.agents_ops.test_dispatcher_judgement import Harness, issue
 
@@ -121,7 +139,7 @@ def test_organization_collection_excludes_proposals_before_loading_work_issues(
         str(Path(__file__).resolve().parents[3] / ".agents/ops")
     )
     h.gh.issues[2] = issue(2)
-    h.gh.issues[2]["labels"] = [{"name": "issue:proposal"}]
+    h.gh.issues[2]["labels"] = [{"name": label}]
     monkeypatch.setattr(
         h.gh, "issue_rows", lambda: list(h.gh.issues.values()), raising=False
     )

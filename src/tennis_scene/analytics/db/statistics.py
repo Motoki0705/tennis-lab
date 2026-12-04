@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 from collections import Counter
 from dataclasses import asdict, replace
-from hashlib import sha256
-from io import StringIO
 from typing import Any
 
 from sqlalchemy import Connection, Engine, select
@@ -18,9 +16,9 @@ from src.tennis_scene.analytics.export import (
     MATCH_SEQUENCE_TABLES,
     OUTCOME_GT_TABLES,
     export_records,
+    json_export_sha256,
     outcome_gt_records,
     query_records,
-    write_json,
 )
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
@@ -204,9 +202,7 @@ def _fingerprint(tables: Tables, policy: InputPolicy, *, version: str = STATISTI
     }
     if "shot_attributions" in tables:
         payload["shot_attributions"] = tables["shot_attributions"]
-    output = StringIO()
-    write_json(
-        output,
+    return json_export_sha256(
         {
             "version": version,
             "input_policy": policy.to_record(),
@@ -217,7 +213,6 @@ def _fingerprint(tables: Tables, policy: InputPolicy, *, version: str = STATISTI
             "inputs": payload,
         },
     )
-    return sha256(output.getvalue().encode()).hexdigest()
 
 
 def annotated_sequence_generation(tables: Tables, policy: InputPolicy) -> str:

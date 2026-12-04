@@ -370,6 +370,33 @@ def parser() -> argparse.ArgumentParser:
     expire = commands.add_parser("improvement-expire")
     expire.add_argument("--now")
     expire.add_argument("--dry-run", action="store_true")
+    rotate_feedback = commands.add_parser("feedback-rotate")
+    rotate_feedback.add_argument("--now", help="基準時刻（UTCオフセット付きISO 8601）")
+    rotate_feedback.add_argument(
+        "--dry-run", action="store_true", help="生成・終了の予定だけを表示する"
+    )
+    feedback = commands.add_parser("feedback").add_subparsers(
+        dest="feedback_command", required=True
+    )
+    feedback.add_parser("periods", help="open・closedの期間と項目数を一覧する")
+    feedback_list = feedback.add_parser("list", help="項目を共感数順に表示する")
+    feedback_list.add_argument(
+        "--issue", type=int, help="集約Issue番号。既定は現在期間"
+    )
+    feedback_add = feedback.add_parser("add", help="照合後に新しい観測項目を追加する")
+    feedback_add.add_argument(
+        "--snapshot", required=True, help="feedback list の snapshot"
+    )
+    feedback_add.add_argument("--spec", required=True, help="観測のJSON。- は標準入力")
+    empathy = feedback.add_parser("empathize", help="既存項目に別の親の根拠を記録する")
+    empathy.add_argument("--issue", type=int, required=True, help="集約Issue番号")
+    empathy.add_argument("--item", type=int, required=True, help="項目のコメントID")
+    empathy.add_argument(
+        "--spec", required=True, help="evidenceとnoteを含むJSON。- は標準入力"
+    )
+    take = feedback.add_parser("take", help="担当中の親Issueを取り組み先として記録する")
+    take.add_argument("--issue", type=int, required=True, help="集約Issue番号")
+    take.add_argument("--items", required=True, help="選んだコメントIDをカンマで区切る")
     decide = commands.add_parser("improvement-decide")
     decide.add_argument("--candidate", action="append", required=True)
     decide.add_argument(
@@ -617,10 +644,17 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             return 3 if "binding_listing_mismatch" in statuses else 0
         if args.command == "handoff" and args.recover and not args.accept:
             raise ValueError("--recover requires handoff --accept")
+        read_feedback = args.command == "feedback" and args.feedback_command in {
+            "periods",
+            "list",
+        }
+        if args.command == "feedback" and not read_feedback and args.parent is None:
+            raise ValueError("--parent is required for feedback writes")
         # Missing identity is a configuration error before any network/state write.
         identity = (
             None
-            if (
+            if read_feedback
+            or (
                 args.command in {"publish-worker-log", "publish-decision-log"}
                 and getattr(args, "dry_run", False)
                 and getattr(args, "unassigned_parent", None) is None
@@ -642,6 +676,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                 "decision-log-status",
                 "evidence",
                 "improvement-expire",
+                "feedback-rotate",
             }
             else session_identity(dict(os.environ))
         )
@@ -721,7 +756,9 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             store = Store(args.state_dir)
         gh = GitHub(
             args.repo,
-            store=None if read_only(args) else store,
+            store=None
+            if read_only(args) or read_feedback or args.command == "feedback-rotate"
+            else store,
         )
         # Inspection and waiting have always used a fresh, unbound reader.
         # Other read-only commands keep their former per-transaction reuse.
@@ -730,6 +767,48 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             "wait-supplement",
             "wait-worker",
         }
+        if args.command in {"feedback", "feedback-rotate"}:
+            from datetime import datetime
+
+            from .feedback import Feedback, now
+
+            feedback = Feedback(gh)
+            if args.command == "feedback-rotate":
+                with nullcontext() if args.dry_run else feedback.operation():
+                    outcome = feedback.rotate(
+                        now() if args.now is None else datetime.fromisoformat(args.now),
+                        dry_run=args.dry_run,
+                    )
+            elif args.feedback_command == "periods":
+                outcome = feedback.periods()
+            elif args.feedback_command == "list":
+                outcome = feedback.listing(
+                    number(args.issue) if args.issue is not None else None
+                )
+            else:
+                parent = issue_number(args.parent, gh.repo)
+                with (
+                    feedback.operation(),
+                    store.operation(f"{gh.repo.casefold()}#{parent}"),
+                    store.locked(),
+                    gh.fresh_reads(),
+                ):
+                    session = ParentSession(gh, store, parent, identity)
+                    session.owner()
+                    if args.feedback_command == "take":
+                        items = [number(int(item)) for item in args.items.split(",")]
+                        outcome = feedback.take(session, number(args.issue), items)
+                    else:
+                        gh.issue(parent)
+                        spec = read_object(args.spec)
+                        if args.feedback_command == "add":
+                            outcome = feedback.add(session, args.snapshot, spec)
+                        else:
+                            outcome = feedback.empathize(
+                                session, number(args.issue), number(args.item), spec
+                            )
+            emit(outcome, indent=2)
+            return 2 if outcome.get("errors") else 0
         if args.command == "improvement-expire":
             from .improvement_proposals import expire
             from .improvements import lock_key

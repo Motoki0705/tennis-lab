@@ -34,7 +34,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
 from src.tennis_scene.clip_studio.project import count_to_dict
 from src.utils.tennis_scoring import ScoreCount
 
-RESULT_VERSION = "match_sequence.v1"
+RESULT_VERSION = "match_sequence.v2"
 ESTIMATOR = "connected_dp"
 PLAYER_PINS = {
     "match_default": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4",

@@ -66,7 +66,7 @@ def _projection(graph: JointGraph, arc: Arc) -> dict[str, Hashable | None]:
     end = before.end_for(edge.winner)
     agrees = point.outcome.winner_side in (None, end)
     return {
-        "point_start": point.serves[0].frame if point.serves else None,
+        "point_start": _start_frame(graph, arc),
         "point_end": point.outcome.terminal_frame if agrees else None,
         "server_side": context.court_end if point.serves else None,
         "service_court": context.service_court if point.serves else None,
@@ -86,6 +86,7 @@ def _projection(graph: JointGraph, arc: Arc) -> dict[str, Hashable | None]:
 
 
 def _point_opening(graph: JointGraph, arc: Arc) -> tuple[int, str] | None:
+    """Identify a point candidate by its first observed serve."""
     point = graph.choices[arc.choice].point
     if point is None or not point.serves:
         return None
@@ -193,8 +194,23 @@ def count_bounds(values: Iterable[Hashable]) -> dict[str, list[int]] | None:
 
 
 def _start_frame(graph: JointGraph, arc: Arc) -> int | None:
-    opening = _point_opening(graph, arc)
-    return None if opening is None else opening[0]
+    point = graph.choices[arc.choice].point
+    if point is None or not point.serves:
+        return None
+    first = point.serves[0]
+    outcome = point.outcome
+    if outcome.hold_reason in ("point_start_unresolved", "serve_not_observed"):
+        return None
+    # The local rules check a contact's side before checking whether it is a serve.
+    if (
+        outcome.hold_reason == "contact_side_unknown"
+        and not outcome.serve_attempts
+        and outcome.evidence_event_ids
+        and outcome.evidence_event_ids[0] != first.attempt.source_event_id
+    ):
+        return None
+    frame: int = first.frame
+    return frame
 
 
 def _attempt_projections(
@@ -356,7 +372,7 @@ def _row(
         at_opening = _covering(graph, arcs, start)
         if (
             _same_point(graph, at_opening)
-            and _start_frame(graph, at_opening[0]) == start
+            and all(_start_frame(graph, arc) == start for arc in at_opening)
         ):
             point_openings.add(start)
             if all(graph.score_edge(arc).game_ended for arc in at_opening):

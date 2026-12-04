@@ -13,7 +13,7 @@ import torch
 from torch import Tensor
 
 from src.tasks.event_vlm.inputs import iter_model_frames
-from src.tasks.event_vlm.schema import PresentationClock
+from src.tasks.event_vlm.schema import ContactLabel, PresentationClock
 from src.tasks.event_vlm.vlm_inputs import VideoFrames, VlmInputs, load_inputs
 
 from .chat import Chat
@@ -76,8 +76,10 @@ class ModelAdapter:
         self.inputs = inputs
 
     @classmethod
-    def load(cls, model: str, cache_dir: Path) -> ModelAdapter:
-        return cls(load_inputs(model, cache_dir=cache_dir))
+    def load(
+        cls, model: str, cache_dir: Path, *, contact_tool: bool = False
+    ) -> ModelAdapter:
+        return cls(load_inputs(model, cache_dir=cache_dir, contact_tool=contact_tool))
 
     def encode(
         self,
@@ -86,12 +88,16 @@ class ModelAdapter:
         *,
         max_length: int | None = None,
         enable_thinking: bool = False,
+        contact_tool: bool = False,
+        reasoning: str | None = None,
     ) -> EncodedChat:
         return self.encode_payloads(
             chat,
             video_payloads(chat, media_root),
             max_length=max_length,
             enable_thinking=enable_thinking,
+            contact_tool=contact_tool,
+            reasoning=reasoning,
         )
 
     def encode_payloads(
@@ -101,16 +107,34 @@ class ModelAdapter:
         *,
         max_length: int | None = None,
         enable_thinking: bool = False,
+        contact_tool: bool = False,
+        reasoning: str | None = None,
     ) -> EncodedChat:
         limit = self.inputs.context_length if max_length is None else max_length
         if not 1 <= limit <= self.inputs.context_length:
             raise ValueError("Token budget must be within the model context length")
-        batch = self.inputs.encode_chat(
-            chat.messages(),
-            videos=videos,
-            assistant_text=chat.assistant_text,
-            enable_thinking=enable_thinking,
-        )
+        if contact_tool:
+            label = (
+                ContactLabel.model_validate_json(chat.assistant_text)
+                if chat.assistant_text is not None
+                else None
+            )
+            batch = self.inputs.encode_contact_chat(
+                chat.messages(),
+                videos=videos,
+                label=label,
+                enable_thinking=enable_thinking,
+                reasoning=reasoning,
+            )
+        else:
+            if reasoning is not None:
+                raise ValueError("Explicit reasoning requires a contact tool chat")
+            batch = self.inputs.encode_chat(
+                chat.messages(),
+                videos=videos,
+                assistant_text=chat.assistant_text,
+                enable_thinking=enable_thinking,
+            )
         counts = self.inputs.count_tokens(batch)
         if counts.total_tokens > limit:
             raise SequenceTooLong(

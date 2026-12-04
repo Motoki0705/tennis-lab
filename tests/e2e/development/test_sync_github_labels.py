@@ -53,6 +53,7 @@ def test_repository_manifest_is_valid_and_keeps_existing_names() -> None:
         "ai-proposed",
         "ops-report",
         "parent-evidence",
+        "parent-feedback",
         "agent:claude",
         "agent:codex",
         "agent:agy",

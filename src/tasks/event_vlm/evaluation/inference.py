@@ -20,6 +20,7 @@ import torch
 from torch import Tensor
 from torch.nn.functional import pad
 
+from src.tasks.event_vlm.contact_tool import THINK_END, contact_template_options
 from src.tasks.event_vlm.sft.adapters import EncodedChat, ModelAdapter, video_payloads
 from src.tasks.event_vlm.sft.chat import Chat
 from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VideoFrames
@@ -27,13 +28,21 @@ from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VideoFrames
 from .model_files import model_snapshot, model_source
 from .scoring import (
     DEFAULT_MAX_NEW_TOKENS,
+    AnswerFormat,
     FinishReason,
     GenerationSettings,
     SamplingSettings,
 )
+from .tool_generation import (
+    OneVisionContactTool,
+    VllmContactTool,
+    structured_output_config,
+)
 from .vllm_video import VIDEO_LOADER, PresampledVideoLoader, video_part
 
 VLLM_MODELS = frozenset({"M2", "M3", "M4"})
+M4_THINKING_MAX_NEW_TOKENS = 65536
+M4_THINKING_PROMPT_TOKENS = 8192
 _SEQUENCES = {"input_ids", "attention_mask", "mm_token_type_ids", "token_type_ids"}
 _MEDIA = {
     "pixel_values",
@@ -67,6 +76,7 @@ class Completion:
     final_answer: str | None = None
     thinking_tokens: int | None = None
     stop_token_id: int | None = None
+    tool_parser_mismatch: bool = False
     thinking_end_token_id: int | None = None
 
 
@@ -146,7 +156,7 @@ def _finish_completion(
     boundary = ids.index(thinking_end_id)
     reasoning, answer = tokenizer.batch_decode(
         [ids[:boundary], ids[boundary + 1 :]],
-        skip_special_tokens=True,
+        skip_special_tokens=False,
         clean_up_tokenization_spaces=False,
     )
     return replace(
@@ -180,6 +190,7 @@ def generation_settings(
     max_new_tokens: int | None,
     max_length: int | None,
     seed: int | None,
+    answer_format: AnswerFormat = "free",
 ) -> GenerationSettings:
     sampling = None
     if seed is not None and not enable_thinking:
@@ -201,14 +212,21 @@ def generation_settings(
     return GenerationSettings(
         max_new_tokens=max_new_tokens
         if max_new_tokens is not None
-        else (16384 if enable_thinking else DEFAULT_MAX_NEW_TOKENS),
+        else (
+            M4_THINKING_MAX_NEW_TOKENS if enable_thinking else DEFAULT_MAX_NEW_TOKENS
+        ),
         max_length=max_length
         if max_length is not None
-        else (32768 if enable_thinking else 8192),
+        else (
+            M4_THINKING_MAX_NEW_TOKENS + M4_THINKING_PROMPT_TOKENS
+            if enable_thinking
+            else 8192
+        ),
         do_sample=enable_thinking,
         enable_thinking=enable_thinking,
         sampling=sampling,
         seed=(0 if seed is None else seed) if enable_thinking else None,
+        answer_format=answer_format,
     )
 
 
@@ -233,11 +251,10 @@ def _stop_sources(source: Path, adapter: ModelAdapter) -> dict[str, tuple[int, .
 
 
 def _thinking_end_token_id(tokenizer: Any) -> int:
-    marker = "</think>"
-    token_id = tokenizer.convert_tokens_to_ids(marker)
+    token_id = tokenizer.convert_tokens_to_ids(THINK_END)
     if (
         not isinstance(token_id, int)
-        or tokenizer.convert_ids_to_tokens(token_id) != marker
+        or tokenizer.convert_ids_to_tokens(token_id) != THINK_END
     ):
         raise ValueError("The M4 tokenizer must define the thinking delimiter")
     return token_id
@@ -263,7 +280,15 @@ class TransformersBackend:
         source = model_source(snapshot, checkpoint)
         from transformers import AutoModelForImageTextToText, GenerationConfig
 
-        self.adapter = ModelAdapter.load(model, cache)
+        contact_tool = settings.answer_format == "tool_call"
+        if contact_tool and model != "M1":
+            raise ValueError("M2–M4 contact tool evaluations require vLLM")
+        self.adapter = ModelAdapter.load(model, cache, contact_tool=contact_tool)
+        self.contact_tool = (
+            OneVisionContactTool(self.adapter.inputs.tokenizer)
+            if contact_tool
+            else None
+        )
         self.settings = settings
         self.batch_size = batch_size
         self._processor_lock = Lock()
@@ -295,7 +320,7 @@ class TransformersBackend:
 
     @property
     def runtime(self) -> dict[str, Any]:
-        return {
+        runtime = {
             "torch": version("torch"),
             "transformers": version("transformers"),
             "eos_token_ids": self.eos_ids,
@@ -306,6 +331,10 @@ class TransformersBackend:
             "generation_config": self.config.to_dict(),
             "dtype": "bfloat16",
         }
+        if self.contact_tool is not None:
+            runtime.update(self.contact_tool.runtime)
+            runtime["tool_template_revision"] = MODEL_SPECS["M2"].revision
+        return runtime
 
     def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]:
         remaining = iter(prompts)
@@ -351,7 +380,12 @@ class TransformersBackend:
             videos = video_payloads(prompt.chat, prompt.media_root)
             with self._processor_lock:
                 chats.append(
-                    self.adapter.encode_payloads(prompt.chat, videos, max_length=budget)
+                    self.adapter.encode_payloads(
+                        prompt.chat,
+                        videos,
+                        max_length=budget,
+                        contact_tool=self.contact_tool is not None,
+                    )
                 )
         batch = collate_chats(chats, self.pad_id)
         return PreparedBatch(prompts, chats, batch, perf_counter() - start)
@@ -359,10 +393,16 @@ class TransformersBackend:
     def _generate_batch(self, prepared: PreparedBatch) -> BatchResult:
         start = perf_counter()
         batch = prepared.tensors
+        constraint = (
+            {"logits_processor": [self.contact_tool.logits_processor()]}
+            if self.contact_tool is not None
+            else {}
+        )
         with torch.inference_mode():
             result = self.model.generate(
                 **{key: value.to("cuda:0") for key, value in batch.items()},
                 generation_config=self.config,
+                **constraint,
             )
             ids = result[:, batch["input_ids"].size(1) :].tolist()
         # Finished rows are padded to the longest continuation in the batch.
@@ -374,7 +414,7 @@ class TransformersBackend:
             decoding = perf_counter()
             texts = self.adapter.inputs.processor.batch_decode(
                 continuations,
-                skip_special_tokens=True,
+                skip_special_tokens=self.contact_tool is None,
                 clean_up_tokenization_spaces=False,
             )
         completions = []
@@ -447,6 +487,35 @@ class VllmBackend:
 
         self.adapter = ModelAdapter.load(model, cache)
         self.settings = settings
+        options = contact_template_options(enable_thinking=settings.enable_thinking)
+        tools = options.pop("tools")
+        self.tools: list[dict[str, Any]] | None = (
+            tools if settings.answer_format == "tool_call" else None
+        )
+        self.chat_template_kwargs = options
+        self.contact_tool = (
+            VllmContactTool(
+                self.adapter.inputs.tokenizer,
+                model,
+                enable_thinking=settings.enable_thinking,
+            )
+            if self.tools is not None
+            else None
+        )
+        structured_config = (
+            structured_output_config(settings.enable_thinking)
+            if self.contact_tool is not None
+            else None
+        )
+        self.tool_chat_template = (
+            self.adapter.inputs.processor.chat_template
+            if self.contact_tool is not None
+            else None
+        )
+        if self.contact_tool is not None and not isinstance(
+            self.tool_chat_template, str
+        ):
+            raise ValueError("The model has no pinned tool chat template")
         self.concurrency = concurrency
         self.available_cpus = len(os.sched_getaffinity(0))
         self.decode_workers = min(concurrency, max(1, self.available_cpus - 2))
@@ -469,6 +538,7 @@ class VllmBackend:
             enable_prefix_caching=True,
             enable_chunked_prefill=True,
             speculative_config=speculative_config,
+            structured_outputs_config=structured_config,
             # The renderer thread and the engine step can run concurrently.
             # The multimodal user-space cache is mutable on both paths.
             mm_processor_cache_gb=0,
@@ -486,6 +556,10 @@ class VllmBackend:
         else:
             sampling.update(settings.sampling.model_dump(), seed=settings.seed)
         sampling["max_tokens"] = settings.max_new_tokens
+        if self.contact_tool is not None:
+            sampling.update(
+                structured_outputs=self.contact_tool.params, skip_special_tokens=False
+            )
         self.config = SamplingParams.from_optional(**sampling)
         if settings.enable_thinking:
             self.model._adjust_params_for_parsing([self.config])
@@ -516,14 +590,14 @@ class VllmBackend:
     def runtime(self) -> dict[str, Any]:
         engine_config = self.model.llm_engine.vllm_config
         scheduler = engine_config.scheduler_config
-        return {
+        runtime = {
             "torch": version("torch"),
             "transformers": version("transformers"),
             "vllm": version("vllm"),
             "eos_token_ids": self.eos_ids,
             "eos_tokens": self.tokenizer.convert_ids_to_tokens(self.eos_ids),
             "sampling_params": self.sampling_params,
-            "chat_template_kwargs": {"enable_thinking": self.settings.enable_thinking},
+            "chat_template_kwargs": self.chat_template_kwargs,
             "video_loader": VIDEO_LOADER,
             "do_sample_frames": False,
             "dtype": "bfloat16",
@@ -541,6 +615,18 @@ class VllmBackend:
                 else None
             ),
         }
+        if self.contact_tool is not None:
+            config = engine_config.structured_outputs_config
+            runtime.update(self.contact_tool.runtime)
+            runtime["structured_outputs_config"] = {
+                "backend": config.backend,
+                "enable_in_reasoning": config.enable_in_reasoning,
+                "reasoning_parser": config.reasoning_parser,
+                "reasoning_end_token_id": self.thinking_end_id,
+                "reasoning_parser_plugin": Path(config.reasoning_parser_plugin).name
+                or None,
+            }
+        return runtime
 
     @staticmethod
     def _decode_video(prompt: Prompt) -> tuple[list[dict[str, Any]], float]:
@@ -558,8 +644,21 @@ class VllmBackend:
         # Use the same template, tokenizer and multimodal processor as LLM.chat.
         engine_input = self.model._preprocess_chat_one(
             messages,
-            chat_template_kwargs={"enable_thinking": self.settings.enable_thinking},
+            chat_template=self.tool_chat_template,
+            chat_template_kwargs=self.chat_template_kwargs,
+            tools=self.tools,
         )
+        if self.settings.enable_thinking:
+            prompt_ids = engine_input.get("prompt_token_ids")
+            if prompt_ids is None:
+                raise ValueError("Cannot validate the expanded vLLM thinking prompt")
+            required = len(prompt_ids) + self.settings.max_new_tokens
+            if required > self.settings.max_length:
+                raise ValueError(
+                    f"Candidate {prompt.candidate_id} requires {required} context tokens "
+                    f"({len(prompt_ids)} prompt + {self.settings.max_new_tokens} generation), "
+                    f"exceeding --max-length {self.settings.max_length}"
+                )
         return PreparedPrompt(
             prompt, engine_input, decode_seconds + perf_counter() - started
         )
@@ -581,17 +680,34 @@ class VllmBackend:
         stop_token_id = (
             tokens[end] if finish_reason == "stop" and end < len(tokens) else None
         )
+        text = output.text
+        if self.thinking_end_id is not None or self.contact_tool is not None:
+            text = self.tokenizer.decode(
+                tokens[:end],
+                skip_special_tokens=False,
+                clean_up_tokenization_spaces=False,
+            )
         completion = Completion(
-            output.text,
+            text,
             len(ids),
             visual,
             len(tokens),
             finish_reason,
             stop_token_id=stop_token_id,
         )
-        return _finish_completion(
-            completion, self.tokenizer, tokens[:end], self.thinking_end_id
+        completion = _finish_completion(
+            completion,
+            self.tokenizer,
+            tokens[:end],
+            self.thinking_end_id,
         )
+        if self.contact_tool is not None:
+            answer = completion.final_answer if self.settings.enable_thinking else text
+            if answer is not None and not self.contact_tool.agrees_with_protocol(
+                answer
+            ):
+                completion = replace(completion, tool_parser_mismatch=True)
+        return completion
 
     def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]:
         engine = self.model.llm_engine
