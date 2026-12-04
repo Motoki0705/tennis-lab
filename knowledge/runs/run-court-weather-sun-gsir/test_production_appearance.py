@@ -54,3 +54,21 @@ def test_publication_requires_the_qa_material_checkpoint(
 
     with pytest.raises(ValueError, match="material hash differs from the passing QA"):
         publish_s1.rendered_jpegs(tmp_path, plan, jobs, qa_request)
+
+
+def test_reused_material_checkpoint_keeps_the_reference_stage(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    label = "material-10000"
+    checkpoint = tmp_path / "original" / label / "material.pt"
+    checkpoint.parent.mkdir(parents=True)
+    checkpoint.write_bytes(b"complete fitted checkpoint")
+    retry = tmp_path / "retry"
+    retry.mkdir()
+    (retry / label).symlink_to(checkpoint.parent, target_is_directory=True)
+    receipt = {"stage": "material", "output_files": {checkpoint.name: sha256(checkpoint)}}
+    monkeypatch.setattr(appearance, "completed", lambda *_: (receipt, {"output": str(checkpoint)}))
+
+    assert appearance.stage_file(retry, label, checkpoint.name, {}) == {
+        "path": str(checkpoint), "sha256": sha256(checkpoint), "stage": "material",
+    }

@@ -106,6 +106,8 @@ def check_request(request: dict[str, Any]) -> tuple[dict[str, Any], dict[str, An
         for name, sha in scene_input["files"].items():
             if name == "captured-splits.json" or name.startswith(("sparse/0/", "images/")):
                 check_file(scene / name, sha)
+    if stage == "relight" and request.get("material", {}).get("stage") != "material":
+        raise ValueError("Relighting requires a material checkpoint reference with stage=material")
     if stage in ("relight", "shadow_probe"):
         split = request["split"]
         camera_file = f"cameras/{split}.json"

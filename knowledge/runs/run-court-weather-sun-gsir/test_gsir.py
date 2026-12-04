@@ -125,6 +125,7 @@ def test_checks_frozen_view_assignments_and_camera_hash(tmp_path: Path) -> None:
     )
     request = {
         "stage": "relight",
+        "material": {"stage": "material"},
         "config": {
             "mode": "smoke",
             "scene": str(scene),
@@ -139,6 +140,8 @@ def test_checks_frozen_view_assignments_and_camera_hash(tmp_path: Path) -> None:
     }
 
     check_request(request)
+    with pytest.raises(ValueError, match="stage=material"):
+        check_request({**request, "material": {}})
     with pytest.raises(ValueError, match="frozen assignments"):
         check_request({**request, "views": [dict(view, light_id="a180-e15-i100")]})
     with pytest.raises(ValueError, match="frozen assignments"):

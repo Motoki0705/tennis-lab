@@ -201,9 +201,12 @@ def completed(root: Path, label: str, plan: dict[str, Any]) -> tuple[dict[str, A
 
 def stage_file(root: Path, label: str, filename: str, plan: dict[str, Any]) -> dict[str, str]:
     receipt, request = completed(root, label, plan)
-    ref = {"path": str(root / label / filename), "sha256": receipt["output_files"][filename]}
-    if request["output"] != ref["path"]:
+    path = (root / label / filename).resolve()
+    ref = {"path": str(path), "sha256": receipt["output_files"][filename]}
+    if Path(request["output"]).resolve() != path:
         raise ValueError(f"{label}: the predecessor produced a different file")
+    if receipt["stage"] == "material":
+        ref["stage"] = "material"
     checked_path(ref)
     return ref
 
