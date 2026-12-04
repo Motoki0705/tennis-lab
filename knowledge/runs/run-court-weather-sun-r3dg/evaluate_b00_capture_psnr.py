@@ -20,8 +20,11 @@ def evaluate_checkpoint(path, checkpoint_hash, request, captures, measure):
     from tennis_s2.fit import Pipeline
     from tennis_s2.run_state import read_checkpoint, restore_model
 
-    if sha(path) != checkpoint_hash:
-        raise ValueError(f"Geometry checkpoint differs from its receipt: {path}")
+    actual_sha = sha(path)
+    if actual_sha != checkpoint_hash:
+        raise ValueError(
+            f"Geometry checkpoint differs from its receipt: {path} ({actual_sha} != {checkpoint_hash})"
+        )
     state = read_checkpoint(path)
     identity = state["identity"]
     if (
@@ -104,7 +107,9 @@ def evaluate(args):
     measure = Measurement(GpuLimits(), "capture-psnr", args.output)
     results = []
     for path, digest in checkpoints:
-        results.append(evaluate_checkpoint(path, digest, request, captures, measure))
+        result = evaluate_checkpoint(path, digest, request, captures, measure)
+        publish_json(args.output / f"capture-psnr-{result['step']:06d}.json", result)
+        results.append(result)
         torch.cuda.empty_cache()
     report = args.output / "capture-psnr.json"
     publish_json(
