@@ -13,7 +13,7 @@ test -x "$python"
 pin_key=fork
 native=''
 wheel_dir=''
-if [[ "$1" == direct-sun-v2 || "$1" == receiver-sun || "$1" == geometry-comparison ]]; then
+if [[ "$1" == direct-sun-v2 || "$1" == receiver-sun || "$1" == geometry-comparison || "$1" == capture-psnr ]]; then
     diagnostic="$vendor/direct-sun-v2"
     source_dir="$diagnostic/source"
     pin_key=direct_sun_v2
@@ -62,7 +62,12 @@ cleanup() {
 }
 trap cleanup EXIT
 cd "$source_dir"
-if [[ "$1" == receiver-sun || "$1" == geometry-comparison ]]; then
+if [[ "$1" == capture-psnr ]]; then
+    shift
+    export PYTHONPATH="$source_dir:$PYTHONPATH"
+    /usr/bin/timeout --foreground --signal=TERM --kill-after=5s 4m \
+        "$python" -B "$run_dir/evaluate_b00_capture_psnr.py" "$@"
+elif [[ "$1" == receiver-sun || "$1" == geometry-comparison ]]; then
     case "$1" in
         receiver-sun) entry=compare_sun_receivers.py ;;
         geometry-comparison) entry=compare_b00_geometries.py ;;

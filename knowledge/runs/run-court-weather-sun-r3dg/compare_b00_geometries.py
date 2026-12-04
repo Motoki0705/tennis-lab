@@ -202,6 +202,16 @@ def check_w2_train_views(path, train_captures):
             raise ValueError(f"W2 static capture intrinsics or pose differs for {name}")
 
 
+def capture_psnr_db(color, target):
+    if color.shape != target.shape:
+        raise ValueError("Rendered RGB and capture dimensions differ")
+    mse = (color.clamp(0, 1) - target).square().mean()
+    score = float(-10 * mse.log10())
+    if not np.isfinite(score):
+        raise ValueError("The capture PSNR is not finite")
+    return score
+
+
 def compare_one(
     method, path, request, cameras, capture_rows, assignments, output, measure
 ):
@@ -225,10 +235,7 @@ def compare_one(
     for capture_id, info in capture_rows:
         camera = capture_camera(info)
         color, *_ = splat(model, camera, feature, measure, contribution=False)
-        mse = (color.clamp(0, 1) - camera.original_image).square().mean()
-        psnr = float(-10 * mse.log10())
-        if not np.isfinite(psnr):
-            raise ValueError(f"Invalid holdout PSNR for {method} {capture_id}")
+        psnr = capture_psnr_db(color, camera.original_image)
         scores.append({"capture_id": capture_id, "psnr_db": psnr})
     result.update(
         method=method,

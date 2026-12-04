@@ -4,7 +4,7 @@ import math
 
 import pytest
 import torch
-from compare_b00_geometries import geometry_statistics
+from compare_b00_geometries import capture_psnr_db, geometry_statistics
 from compare_sun_receivers import floor_receivers, overview_half_extents
 
 
@@ -32,3 +32,11 @@ def test_airborne_statistics_uses_court_metres_and_planar_distance() -> None:
     included, stats = geometry_statistics(xyz, opacity, plan)
     assert included.tolist() == [True, True, False, False, False]
     assert stats == {"gaussians": 5, "in_weather_box": 5, "in_airborne_region": 2, "airborne_opacity_sum": 0.75}
+
+
+def test_capture_psnr_uses_clipped_rgb_without_reorienting_the_target() -> None:
+    rendered = torch.tensor([[[-0.3, 1.1], [0.7, 0.2]]]).expand(3, -1, -1)
+    target = torch.tensor([[[0.0, 0.8], [0.4, 0.2]]]).expand_as(rendered)
+    assert capture_psnr_db(rendered, target) == pytest.approx(-10 * math.log10((0.2**2 + 0.3**2) / 4))
+    with pytest.raises(ValueError, match="dimensions differ"):
+        capture_psnr_db(rendered, target[:, :1])
