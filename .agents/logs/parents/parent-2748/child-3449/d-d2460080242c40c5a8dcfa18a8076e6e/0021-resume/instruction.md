@@ -1,0 +1,80 @@
+## 自動進行の修正ターン
+
+このターンは同じモデル・同じsessionのeffort=highで行う修正。
+失敗情報を調べ、自分で直せるか親AIの判断が必要かを決める。
+CI失敗のexcerptは上限付きの抜粋。全文はlog_fileのパスから読む。
+直せる場合は実装・意味のある検証・pre-commit・commit・pushを行い、その直後にターンを終了する。
+CIの待機は呼出側CLIが担当する。workerはpush後にCIを待たない。
+親の判断が必要ならoutcomeをneeds_parentにし、parent_requestへ具体的な依頼を書く。
+最終報告は次のschemaを満たすJSONオブジェクト1つだけにする。
+repairedのparent_requestはnull、needs_parentでは非空文字列を必須にする。
+head_shaは報告時の完全な40桁commit。verificationには実施した検証と結果・未実施を記す。
+修正の識別情報は {"schema_version": 1, "repair_id": "[private identifier]", "pr": 3461}
+報告schemaは {"type": "object", "additionalProperties": false, "required": ["schema_version", "repair_id", "pr", "outcome", "head_sha", "summary", "verification", "parent_request"], "properties": {"schema_version": {"type": "integer", "const": 1}, "repair_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"}, "pr": {"type": "integer", "minimum": 1}, "outcome": {"enum": ["repaired", "needs_parent"]}, "head_sha": {"type": "string", "pattern": "^[a-f0-9]{40}$", "maxLength": 40}, "summary": {"type": "string", "pattern": "[local path]"}, "verification": {"type": "array", "items": {"type": "string", "pattern": "[local path]"}}, "parent_request": {"type": ["string", "null"], "pattern": "[local path]"}}}
+
+{
+  "reason": "ci_failure",
+  "head": "1b0cd1b5b70289f81f48eb835b0643696ef2cf23",
+  "ci": {
+    "status": "failure",
+    "head": "1b0cd1b5b70289f81f48eb835b0643696ef2cf23",
+    "reasons": [
+      "ci_python_failure"
+    ],
+    "checks": [
+      {
+        "name": "Python",
+        "status": "completed",
+        "conclusion": "failure",
+        "html_url": "https://github.com/Motoki0705/tennis-lab/actions/runs/47225444923/job/144690696926"
+      }
+    ]
+  },
+  "failed_jobs": [
+    {
+      "id": 144678969417,
+      "name": "CPU tests (0)",
+      "run_id": 47225444923,
+      "attempt": 1,
+      "url": "https://github.com/Motoki0705/tennis-lab/actions/runs/47225444923/job/144678969417",
+      "failed_steps": [
+        "Test",
+        "Summarize test measurements"
+      ],
+      "log_file": "[local path]",
+      "log_unavailable_reason": null,
+      "log_chars": 386843,
+      "failed_tests": [
+        "tests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py::test_contiguous_loss_removes_only_the_selected_observations",
+        "tests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py::test_merged_and_gap_control_keep_the_same_original_contacts",
+        "tests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py::test_pair_flip_and_id_relink_edit_different_observations",
+        "tests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py::test_deleted_service_cannot_be_recreated_as_an_observed_contact",
+        "tests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py::test_eligibility_draw_and_both_methods_finish_before_reference_read",
+        "tests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py::test_control_comparison_ignores_only_timing"
+      ],
+      "failed_tests_total": 6,
+      "excerpt_kind": "pytest",
+      "excerpt_truncated": true,
+      "excerpt": "=========================== short test summary info ============================\nERROR tests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py::test_contiguous_loss_removes_only_the_selected_observations - ImportError: cannot import name 'decide' from 'summarize' ([local path])\nERROR tests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py::test_merged_and_gap_control_keep_the_same_original_contacts - ImportError: cannot import name 'decide' from 'summarize' ([local path])\nERROR tests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py::test_pair_flip_and_id_relink_edit_different_observations - ImportError: cannot import name 'decide' from 'summarize' ([local path])\nERROR tests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py::test_deleted_service_cannot_be_recreated_as_an_observed_contact - ImportError: cannot import name 'decide' from 'summarize' ([local path])\nERROR tests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py::test_eligibility_draw_and_both_methods_finish_before_reference_read - ImportError: cannot import name 'decide' from 'summarize' ([local path])\nERROR tests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py::test_control_comparison_ignores_only_timing - ImportError: cannot import name 'decide' from 'summarize' ([local path])\n=========== 2607 passed, 325 warnings, 6 errors in 846.51s (0:14:06) ===========\n\n==================================== ERRORS ====================================\n_ ERROR at setup of test_contiguous_loss_removes_only_the_selected_observations _\n[gw1] linux -- Python 3.11.18 [local path] = <_pytest.monkeypatch.MonkeyPatch object at 0x7a5649d0f3d0>\n\n    @pytest.fixture\n    def runner(monkeypatch: pytest.MonkeyPatch) -> ModuleType:\n        name = \"match_sequence_robustness_run\"\n        monkeypatch.syspath_prepend(str(RUN))\n        monkeypatch.setattr(sys, \"dont_write_bytecode\", True)\n        spec = spec_from_file_location(name, RUN / \"run.py\")\n        assert spec is not None and spec.loader is not None\n        module = module_from_spec(spec)\n        monkeypatch.setitem(sys.modules, name, module)\n>       spec.loader.exec_module(module)\n\ntests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py:57:\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\n<frozen importlib._bootstrap_external>:940: in exec_module\n    ???\n<frozen importlib._bootstrap>:241: in _call_with_frames_removed\n    ???\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\n\n    \"\"\"Run the fixed robustness grid with a fresh process per paired condition.\"\"\"\n\n    from __future__ import annotations\n\n    import argparse\n    import json\n    import os\n    import resource\n    import signal\n    import subprocess\n    import sys\n    from dataclasses import asdict, dataclass\n    from hashlib import sha256\n    from pathlib import Path\n    from time import perf_counter, process_time\n    from typing import Any\n\n    import numpy as np\n    from degradation import (\n        Condition,\n        DegradedInput,\n        canonical_bytes,\n        conditions,\n        degrade,\n        input_digest,\n    )\n>   from summarize import decide, score_gaps\nE   ImportError: cannot import name 'decide' from 'summarize' ([local path])\n\nknowledge/runs/run-i3391-match-sequence-robustness/run.py:27: ImportError\n_ ERROR at setup of test_merged_and_gap_control_keep_the_same_original_contacts _\n[gw1] linux -- Python 3.11.18 [local path] = <_pytest.monkeypatch.MonkeyPatch object at 0x7a5649fb0ad0>\n\n    @pytest.fixture\n    def runner(monkeypatch: pytest.MonkeyPatch) -> ModuleType:\n        name = \"match_sequence_robustness_run\"\n        monkeypatch.syspath_prepend(str(RUN))\n        monkeypatch.setattr(sys, \"dont_write_bytecode\", True)\n        spec = spec_from_file_location(name, RUN / \"run.py\")\n        assert spec is not None and spec.loader is not None\n        module = module_from_spec(spec)\n        monkeypatch.setitem(sys.modules, name, module)\n>       spec.loader.exec_module(module)\n\ntests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py:57:\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\n<frozen importlib._bootstrap_external>:940: in exec_module\n    ???\n<frozen importlib._bootstrap>:241: in _call_with_frames_removed\n    ???\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\n\n    \"\"\"Run the fixed robustness grid with a fresh process per paired condition.\"\"\"\n\n    from __future__ import annotations\n\n    import argparse\n    import json\n    import os\n    import resource\n    import signal\n    import subprocess\n    import sys\n    from dataclasses import asdict, dataclass\n    from hashlib import sha256\n    from pathlib import Path\n    from time import perf_counter, process_time\n    from typing import Any\n\n    import numpy as np\n    from degradation import (\n        Condition,\n        DegradedInput,\n        canonical_bytes,\n        conditions,\n        degrade,\n        input_digest,\n    )\n>   from summarize import decide, score_gaps\nE   ImportError: cannot import name 'decide' from 'summarize' ([local path])\n\nknowledge/runs/run-i3391-match-sequence-robustness/run.py:27: ImportError\n__ ERROR at setup of test_pair_flip_and_id_relink_edit_different_observations __\n[gw1] linux -- Python 3.11.18 [local path] = <_pytest.monkeypatch.MonkeyPatch object at 0x7a5655056d90>\n\n    @pytest.fixture\n    def runner(monkeypatch: pytest.MonkeyPatch) -> ModuleType:\n        name = \"match_sequence_robustness_run\"\n        monkeypatch.syspath_prepend(str(RUN))\n        monkeypatch.setattr(sys, \"dont_write_bytecode\", True)\n        spec = spec_from_file_location(name, RUN / \"run.py\")\n        assert spec is not None and spec.loader is not None\n        module = module_from_spec(spec)\n        monkeypatch.setitem(sys.modules, name, module)\n>       spec.loader.exec_module(module)\n\ntests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py:57:\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\n<frozen importlib._bootstrap_external>:940: in exec_module\n    ???\n<frozen importlib._bootstrap>:241: in _call_with_frames_removed\n    ???\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\n\n    \"\"\"Run the fixed robustness grid with a fresh process per paired condition.\"\"\"\n\n    from __future__ import annotations\n\n    import argparse\n    import json\n    import os\n    import resource\n    import signal\n    import subprocess\n    import sys\n    from dataclasses import asdict, dataclass\n    from hashlib import sha256\n    from pathlib import Path\n    from time import perf_counter, process_time\n    from typing import Any\n\n    import numpy as np\n    from degradation import (\n        Condition,\n        DegradedInput,\n        canonical_bytes,\n        conditions,\n        degrade,\n        input_digest,\n    )\n>   from summarize import decide, score_gaps\nE   ImportError: cannot import name 'decide' from 'summarize' ([local path])\n\nknowledge/runs/run-i3391-match-sequence-robustness/run.py:27: ImportError\n_ ERROR at setup of test_deleted_service_cannot_be_recreated_as_an_observed_contact _\n[gw1] linux -- Python 3.11.18 [local path] = <_pytest.monkeypatch.MonkeyPatch object at 0x7a56550a3750>\n\n    @pytest.fixture\n    def runner(monkeypatch: pytest.MonkeyPatch) -> ModuleType:\n        name = \"match_sequence_robustness_run\"\n        monkeypatch.syspath_prepend(str(RUN))\n        monkeypatch.setattr(sys, \"dont_write_bytecode\", True)\n        spec = spec_from_file_location(name, RUN / \"run.py\")\n        assert spec is not None and spec.loader is not None\n        module = module_from_spec(spec)\n        monkeypatch.setitem(sys.modules, name, module)\n>       spec.loader.exec_module(module)\n\ntests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py:57:\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\n<frozen importlib._bootstrap_external>:940: in exec_module\n    ???\n<frozen importlib._bootstrap>:241: in _call_with_frames_removed\n    ???\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\n\n    \"\"\"Run the fixed robustness grid with a fresh process per paired condition.\"\"\"\n\n    from __future__ import annotations\n\n    import argparse\n    import json\n    import os\n    import resource\n    import signal\n    import subprocess\n    import sys\n    from dataclasses import asdict, dataclass\n    from hashlib import sha256\n    from pathlib import Path\n    from time import perf_counter, process_time\n    from typing import Any\n\n    import numpy as np\n    from degradation import (\n        Condition,\n        DegradedInput,\n        canonical_bytes,\n        conditions,\n        degrade,\n        input_digest,\n    )\n>   from summarize import decide, score_gaps\nE   ImportError: cannot import name 'decide' from 'summarize' ([local path])\n\nknowledge/runs/run-i3391-match-sequence-robustness/run.py:27: ImportError\n_ ERROR at setup of test_eligibility_draw_and_both_methods_finish_before_reference_read _\n[gw1] linux -- Python 3.11.18 [local path] = <_pytest.monkeypatch.MonkeyPatch object at 0x7a5649e90ad0>\n\n    @pytest.fixture\n    def runner(monkeypatch: pytest.MonkeyPatch) -> ModuleType:\n        name = \"match_sequence_robustness_run\"\n        monkeypatch.syspath_prepend(str(RUN))\n        monkeypatch.setattr(sys, \"dont_write_bytecode\", True)\n        spec = spec_from_file_location(name, RUN / \"run.py\")\n        assert spec is not None and spec.loader is not None\n        module = module_from_spec(spec)\n        monkeypatch.setitem(sys.modules, name, module)\n>       spec.loader.exec_module(module)\n\ntests/unit/tennis_scene/analytics/point_outcome/sequence/test_degradation.py:57:\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\n<frozen importlib._bootstrap_external>:940: in exec_module\n    ???\n<frozen importlib._bootstrap>:241: in _call_with_frames_removed\n    ???\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\n\n    \"\"\"Run the fixed robustness grid with a fresh process per paired condition.\"\"\"\n\n    from __future__ import annotations\n\n    import argparse\n    import json\n    import os\n    import resource\n    import signal\n    import subprocess\n    import sys\n    from dataclasses import asdict, dataclass\n    from hashlib import sha256\n    from pathlib import Path\n    from time import perf_counter, process_time\n    from typing import Any\n\n    import numpy as np\n    from degradation import (\n        Condition,\n        DegradedInput,\n        canonical_bytes,\n        conditions,\n        degrade,\n        input_digest,\n    )\n>   f\n…[truncated; read log_file for the full log]"
+    },
+    {
+      "id": 144690696926,
+      "name": "Python",
+      "run_id": 47225444923,
+      "attempt": 1,
+      "url": "https://github.com/Motoki0705/tennis-lab/actions/runs/47225444923/job/144690696926",
+      "failed_steps": [
+        "Verify jobs and complete CPU coverage"
+      ],
+      "log_file": "[local path]",
+      "log_unavailable_reason": null,
+      "log_chars": 336926,
+      "failed_tests": [],
+      "failed_tests_total": 0,
+      "excerpt_kind": "error_context",
+      "excerpt_truncated": false,
+      "excerpt": "      \"size_in_bytes\": 7371237,\n      \"expired\": false\n    },\n    {\n      \"id\": 15784747169,\n      \"name\": \"cpu-test-measurements-47225444923-shard-6\",\n      \"created_at\": \"2026-12-03T23:37:02Z\",\n      \"size_in_bytes\": 6951693,\n      \"expired\": false\n    },\n    {\n      \"id\": 15785271119,\n      \"name\": \"cpu-test-measurements-47225444923-shard-7\",\n      \"created_at\": \"2026-12-03T23:32:30Z\",\n      \"size_in_bytes\": 7188848,\n      \"expired\": false\n    },\n    {\n      \"id\": 15785770283,\n      \"name\": \"cpu-test-measurements-47225444923-shard-8\",\n      \"created_at\": \"2026-12-03T23:30:59Z\",\n      \"size_in_bytes\": 7283138,\n      \"expired\": false\n    },\n    {\n      \"id\": 15785780933,\n      \"name\": \"cpu-test-measurements-47225444923-shard-9\",\n      \"created_at\": \"2026-12-03T23:29:50Z\",\n      \"size_in_bytes\": 7127178,\n      \"expired\": false\n    },\n    {\n      \"id\": 15784191420,\n      \"name\": \"cpu-test-measurements-47225444923-shard-10\",\n      \"created_at\": \"2026-12-03T23:19:00Z\",\n      \"size_in_bytes\": 5604438,\n      \"expired\": false\n    }\n  ]\n}\n##[error]Process completed with exit code 1."
+    }
+  ],
+  "missing_details": null
+}
