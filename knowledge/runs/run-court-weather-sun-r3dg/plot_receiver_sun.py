@@ -61,6 +61,19 @@ def draw_floor(case, data, anchored, old, half_extent, output):
     save(figure, output / "receiver-floor-visibility.png")
 
 
+def draw_view_reference(case, data, output):
+    index, light = max(enumerate(case["lights"]), key=lambda row: row[1]["top_down_floor"]["fake_blocked_fraction_of_roi"])
+    figure = Figure(figsize=(8.8, 4.8), dpi=110, layout="constrained")
+    axes = figure.subplots(1, 2, gridspec_kw={"width_ratios": [1, 1.7]})
+    titles = ("Nadir", f"Frozen camera {light['base_sample_id'][:12]}")
+    for ax, key, title in zip(axes, ("top_rgb", "fixed_rgb"), titles, strict=True):
+        ax.imshow(np.clip(data[f"{index}_{key}"].transpose(1, 2, 0), 0, 1))
+        ax.set_title(title, fontsize=10)
+        ax.set_axis_off()
+    figure.suptitle(f"B00 geometry RGB before relighting · {light['azimuth_deg']}° / {light['elevation_deg']}°")
+    save(figure, output / "receiver-view-reference.png")
+
+
 def draw_geometry(plan, xyz, groups, output):
     figure = Figure(figsize=(10.5, 5.8), dpi=110, layout="constrained")
     axes = figure.subplots(1, 2)
@@ -152,6 +165,7 @@ def main():
     plan = payload["receiver_plan"]
     with np.load(planes, allow_pickle=False) as data, np.load(pinned, allow_pickle=False) as anchored, np.load(contributions, allow_pickle=False) as captured:
         draw_floor(case, data, anchored, previous, np.asarray(plan["playable_half_extent_m"]), args.output)
+        draw_view_reference(case, data, args.output)
         subset = captured["local_index"]
         scores = sum(data[f"{i}_caster_scores"][subset] for i in range(len(case["lights"])))
         order = np.argsort(-scores, kind="stable")

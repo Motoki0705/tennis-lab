@@ -1,0 +1,2552 @@
+{
+  "schema": "court_weather_sun_s2_receiver_evidence_v1",
+  "status": "failed_direct_sun_v2",
+  "execution_head": "ccc48466d81185e497a8a09ac0ba1bc2026a832f",
+  "geometry_fork_commit": "482692609ab88843c725cdf2f5465ae249884be7",
+  "diagnostic_fork_commit": "d6d5c46f103a6e20f760afc10d484fb4109ded76",
+  "artifact_directory": "outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/r3dg/b00-receiver-sun-v1",
+  "request": {
+    "name": "b00-production-v1.json",
+    "sha256": "0532fca735fa2ce7f6f40f2ab5b596c321b64f009ae3bed30a9a7fa3e639b814",
+    "bytes": 253059
+  },
+  "geometry_checkpoint": {
+    "name": "geometry-030000.pt",
+    "sha256": "8d56394da5cabfbbce0ab50f593b741c48f22ffbb248f2184f9ac6bf88c400a5",
+    "bytes": 392331319
+  },
+  "frozen_geometry_sha256": "7488ae94a85e1f6f5ff9605dead699d2ed27a881da02550a8ae8b73deb67c9a0",
+  "s1_floor_comparison": {
+    "s1_branch_head": "3ead3839ab006cf91b9f7389dc03d8a82badfbb2",
+    "s1_grid_artifact": {
+      "name": "samples.npz",
+      "sha256": "a8674f1ae361dffed6db9ae5742f65676f20457009be1228407ee901af41d4fc",
+      "bytes": 40323138
+    },
+    "s2_plane_trace": {
+      "name": "direct-sun-trace.npz",
+      "sha256": "98ca2a867da1c2e2bb89a89b219cd9fc24bddd2c2f85843c0b79da2442f2ff91",
+      "bytes": 5033658
+    },
+    "grid_points_by_light": {
+      "a180-e75-i125": {
+        "old_index": 0,
+        "points": 156672,
+        "max_abs_coordinate_difference_m": 9.5367431640625e-07
+      },
+      "a180-e45-i125": {
+        "old_index": 1,
+        "points": 156672,
+        "max_abs_coordinate_difference_m": 9.5367431640625e-07
+      },
+      "a270-e75-i125": {
+        "old_index": 2,
+        "points": 152064,
+        "max_abs_coordinate_difference_m": 9.5367431640625e-07
+      },
+      "a000-e75-i100": {
+        "old_index": 3,
+        "points": 156672,
+        "max_abs_coordinate_difference_m": 9.5367431640625e-07
+      },
+      "a000-e45-i125": {
+        "old_index": 4,
+        "points": 156672,
+        "max_abs_coordinate_difference_m": 9.5367431640625e-07
+      },
+      "a090-e45-i075": {
+        "old_index": 5,
+        "points": 140800,
+        "max_abs_coordinate_difference_m": 9.5367431640625e-07
+      },
+      "a270-e45-i100": {
+        "old_index": 6,
+        "points": 140800,
+        "max_abs_coordinate_difference_m": 9.5367431640625e-07
+      },
+      "a090-e75-i075": {
+        "old_index": 7,
+        "points": 152064,
+        "max_abs_coordinate_difference_m": 9.5367431640625e-07
+      }
+    }
+  },
+  "measurement": {
+    "stage": "receiver-sun",
+    "gaussians": 513473,
+    "wall_seconds": 81.63728272198932,
+    "step_wall_seconds": [],
+    "step_cuda_event_seconds": [],
+    "peak_allocated_bytes": 685903360,
+    "peak_reserved_bytes": 4355784704,
+    "sampled_peak_device_bytes": 5647368192,
+    "nvidia_smi_start_mib": 128,
+    "nvidia_smi_end_mib": 4388,
+    "host_max_rss_bytes": 2129690624,
+    "output_bytes": 200684029,
+    "caster_gaussians": 451503,
+    "receipt_sha256": "b06112a6606d3875c3efc93cfcec19a8dff32d0bdf259830283ac7d6aa9c235b"
+  },
+  "measurement_artifact": {
+    "name": "receiver-sun-metrics.json",
+    "sha256": "e97d0de7b3262fca248ee0b73d68c1cf07d1b00a6ec0c90a081dcaccb34a3869",
+    "bytes": 511
+  },
+  "queue_runs": {
+    "baseline": {
+      "job_id": "0-8203600558565451991_2026-12-04T15-50-41-434548008Z_1056905_i2710-r3dg-receiver-sun-baseline.job",
+      "state": "done",
+      "queue_seconds": 107.751547091,
+      "completion_sha256": "3e55a367c68dd9b0c388f1ce5aad59cd99a7e0e4208f9cd031e5680d85833374",
+      "log_sha256": "3fbb04bbfdcf68fe188af447047d298bda73dda86b25d170ff04f4997b3e7945",
+      "nvidia_smi_peak_mib": 4324,
+      "nvidia_smi": {
+        "name": "nvidia-smi.csv",
+        "sha256": "abdd70e9e3b0fbd47d4cc6d03ad64927b1457d342ef528a5d5d255d9a0584bf2",
+        "bytes": 644
+      },
+      "result": {
+        "name": "receiver-sun.json",
+        "sha256": "b06112a6606d3875c3efc93cfcec19a8dff32d0bdf259830283ac7d6aa9c235b",
+        "bytes": 97505
+      }
+    },
+    "offsets": {
+      "job_id": "0-8203600558227334250_2026-12-04T15-50-41-772665749Z_1057325_i2710-r3dg-receiver-sun-offsets.job",
+      "state": "done",
+      "queue_seconds": 4.599556865,
+      "completion_sha256": "226f88223aad5084094525992718c72b150dfada68b41f662f2a7a222a8381cd",
+      "log_sha256": "33351eeb235b431e620863bd64c93a89e358730ca04f9c6a8a9b6ae008aeb9be",
+      "nvidia_smi_peak_mib": 0,
+      "nvidia_smi": {
+        "name": "nvidia-smi.csv",
+        "sha256": "e2c4b0976aca9bc1c4aa6751c6d57d9c9f166fe20aba4cddd33a5f3497cbe0ae",
+        "bytes": 27
+      },
+      "result": {
+        "name": "receiver-sun.json",
+        "sha256": "5bba4047e4b463992c2d765e4f7317241901740546752fe12093d944e5921534",
+        "bytes": 198
+      },
+      "outcome": "skipped",
+      "reason": "no near-floor-dominated false shadow",
+      "tested_offsets_m": []
+    }
+  },
+  "contribution_sample": {
+    "name": "capture-contributions.npz",
+    "sha256": "91c2112f594b19439c7bcc0204ed89f5b8b4b7c2209f8778a59a7d29e81360a9",
+    "bytes": 1563267
+  },
+  "capture_views": 429,
+  "comparisons": {
+    "upstream_distances": {
+      "offset_m": 0.7159415186109201,
+      "near_m": 0.14318830372218402,
+      "array": {
+        "name": "upstream_distances.npz",
+        "sha256": "f9a1b873d832af011f586d7ba4e864b54069801eb2d5a3f108d02dc049530dd9",
+        "bytes": 103746606
+      },
+      "passed": false,
+      "lights": [
+        {
+          "light_id": "a000-e45-i125",
+          "azimuth_deg": 0,
+          "elevation_deg": 45,
+          "base_sample_id": "33d769f1c2dfbb2456ed28e2b081cb1c1e55670f1e628be7d8748dc50b91076c",
+          "top_down_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 156672,
+            "measured_points": 156113,
+            "blocked_points": 124225,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 49729,
+            "real_blocked_points": 74496,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.31740834354575165,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.00306529039517045,
+              0.8291395902633667
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 128146,
+            "measured_points": 128145,
+            "blocked_points": 128101,
+            "near_floor_false_points": 1555,
+            "elevated_false_points": 126142,
+            "real_blocked_points": 404,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.8150594873366013,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              3.7273024645401165e-05
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 156672,
+            "blocked_points": 155630,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 1175,
+              "outside_court": 1069,
+              "net_or_post": 3186,
+              "near_floor": 8014,
+              "above_floor": 142186
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 1232,
+              "positive_max_capture_weight": 1138,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                1.1475692986095984e-06,
+                0.12637419998645782,
+                0.7145185291767121
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.091671586823632,
+                5.593651398613388,
+                6.505688685638044
+              ]
+            },
+            "outside_court": {
+              "casters": 473,
+              "positive_max_capture_weight": 465,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.004967524018138647,
+                0.2522156834602356,
+                0.7646003246307373
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                1.2029623572919406,
+                3.2952348633636763,
+                4.480073488149269
+              ]
+            },
+            "net_or_post": {
+              "casters": 139,
+              "positive_max_capture_weight": 132,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0016803018515929586,
+                0.208925262093544,
+                0.665598487854004
+              ],
+              "largest_capture_pixel_weight": 0.8959493637084961,
+              "centre_height_m_p10_p50_p90": [
+                2.411883035481282,
+                3.5910375312104192,
+                4.558987220596118
+              ]
+            }
+          },
+          "post_gate_applied": false,
+          "post_gate_passed": true
+        },
+        {
+          "light_id": "a000-e75-i100",
+          "azimuth_deg": 0,
+          "elevation_deg": 75,
+          "base_sample_id": "7cd184f048a80185f8abf8a5ef995fe8d6bd96ed50a926164249ac79dbf4bce8",
+          "top_down_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 156672,
+            "measured_points": 155397,
+            "blocked_points": 68363,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 21461,
+            "real_blocked_points": 46902,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.13698044321895425,
+            "visibility_p10_p50_p90": [
+              0.02115274965763092,
+              0.60914546251297,
+              0.9747289419174194
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 113072,
+            "measured_points": 112616,
+            "blocked_points": 112526,
+            "near_floor_false_points": 178,
+            "elevated_false_points": 100001,
+            "real_blocked_points": 12347,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.6394186580882353,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0002635202254168689
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 156672,
+            "blocked_points": 156553,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 1038,
+              "outside_court": 766,
+              "net_or_post": 3557,
+              "near_floor": 6412,
+              "above_floor": 144780
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 1427,
+              "positive_max_capture_weight": 1305,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                7.298294917745805e-07,
+                0.1318589150905609,
+                0.7145488977432252
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.122540614148685,
+                5.618598548262855,
+                6.540775666357667
+              ]
+            },
+            "outside_court": {
+              "casters": 343,
+              "positive_max_capture_weight": 338,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.006442857254296542,
+                0.18751336634159088,
+                0.7248655200004578
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                1.4247019326957655,
+                3.425172011048853,
+                4.669019561856415
+              ]
+            },
+            "net_or_post": {
+              "casters": 119,
+              "positive_max_capture_weight": 110,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.003216094640083612,
+                0.2114611566066742,
+                0.6963994264602662
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                2.6551091783425917,
+                3.765999506855496,
+                4.562705204320171
+              ]
+            }
+          },
+          "post_gate_applied": false,
+          "post_gate_passed": true
+        },
+        {
+          "light_id": "a090-e45-i075",
+          "azimuth_deg": 90,
+          "elevation_deg": 45,
+          "base_sample_id": "a68d821bfad9cc7fdf301446b989378d76d2a4c70bab7f1d190a4ae08b813745",
+          "top_down_floor": {
+            "roi_points": 140800,
+            "in_frame_points": 140800,
+            "measured_points": 139544,
+            "blocked_points": 108934,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 52264,
+            "real_blocked_points": 56670,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.37119318181818184,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.11547315120697021,
+              0.7352958917617798
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 140800,
+            "in_frame_points": 140800,
+            "measured_points": 140800,
+            "blocked_points": 140800,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 88212,
+            "real_blocked_points": 52588,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.6265056818181818,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              6.59295437799301e-07
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 140800,
+            "blocked_points": 140795,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 753,
+              "outside_court": 782,
+              "net_or_post": 887,
+              "near_floor": 7169,
+              "above_floor": 131204
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 1258,
+              "positive_max_capture_weight": 1130,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0,
+                0.09469175711274147,
+                0.6811370134353637
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.104185163843249,
+                5.587547424032501,
+                6.448248712883509
+              ]
+            },
+            "outside_court": {
+              "casters": 361,
+              "positive_max_capture_weight": 347,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0030646463856101036,
+                0.21650166809558868,
+                0.8026460409164429
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                0.8237638285177666,
+                3.5124158116813997,
+                4.694713697124145
+              ]
+            },
+            "net_or_post": {
+              "casters": 134,
+              "positive_max_capture_weight": 130,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.007272241637110712,
+                0.2768485099077225,
+                0.8290116906166077
+              ],
+              "largest_capture_pixel_weight": 0.9848625659942627,
+              "centre_height_m_p10_p50_p90": [
+                2.477709983156621,
+                3.4438390278047954,
+                4.741096958439752
+              ]
+            }
+          },
+          "post_gate_applied": true,
+          "post_gate_passed": false,
+          "post_profiles": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": true,
+              "interval_m": [
+                -0.25950002670288086,
+                1.6700000762939453
+              ],
+              "intervals_m": [
+                [
+                  -0.25950002670288086,
+                  1.6700000762939453
+                ]
+              ],
+              "observed_length_m": 1.9295001029968262,
+              "end_error_m": 0.6000000238418579,
+              "passed": false
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": true,
+              "interval_m": null,
+              "intervals_m": [
+                [
+                  -0.35881251096725464,
+                  -0.24531252682209015
+                ],
+                [
+                  0.676875114440918,
+                  0.733625054359436
+                ],
+                [
+                  0.8045625686645508,
+                  1.6700000762939453
+                ]
+              ],
+              "passed": false
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            }
+          ]
+        },
+        {
+          "light_id": "a090-e75-i075",
+          "azimuth_deg": 90,
+          "elevation_deg": 75,
+          "base_sample_id": "32dc990da03e5a6bbcbb74f09b8eebed8a92b3de887165aa70570f4dd8d515c6",
+          "top_down_floor": {
+            "roi_points": 152064,
+            "in_frame_points": 152064,
+            "measured_points": 150761,
+            "blocked_points": 61881,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 21846,
+            "real_blocked_points": 40035,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.14366319444444445,
+            "visibility_p10_p50_p90": [
+              0.019972221925854683,
+              0.6118925213813782,
+              0.9692620038986206
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 152064,
+            "in_frame_points": 152064,
+            "measured_points": 152064,
+            "blocked_points": 152064,
+            "near_floor_false_points": 269,
+            "elevated_false_points": 142633,
+            "real_blocked_points": 9162,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.939749053030303,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 152064,
+            "blocked_points": 152064,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 1113,
+              "outside_court": 1093,
+              "net_or_post": 2841,
+              "near_floor": 5223,
+              "above_floor": 141794
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 1461,
+              "positive_max_capture_weight": 1299,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0,
+                0.1221371442079544,
+                0.7299215197563171
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.12211999918673,
+                5.607113436915892,
+                6.521795657555089
+              ]
+            },
+            "outside_court": {
+              "casters": 350,
+              "positive_max_capture_weight": 343,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.012117985263466835,
+                0.29003022611141205,
+                0.8026573061943054
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                1.3488899189228898,
+                3.613297291823558,
+                4.734684860099901
+              ]
+            },
+            "net_or_post": {
+              "casters": 106,
+              "positive_max_capture_weight": 98,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                7.926669059088454e-05,
+                0.24267112463712692,
+                0.7287982106208801
+              ],
+              "largest_capture_pixel_weight": 0.9662061929702759,
+              "centre_height_m_p10_p50_p90": [
+                2.586919657909567,
+                3.643175547180917,
+                4.758788845281305
+              ]
+            }
+          },
+          "post_gate_applied": true,
+          "post_gate_passed": false,
+          "post_profiles": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": true,
+              "interval_m": [
+                -0.4699132740497589,
+                0.8867056369781494
+              ],
+              "intervals_m": [
+                [
+                  -0.4699132740497589,
+                  0.8867056369781494
+                ]
+              ],
+              "observed_length_m": 1.3566189110279083,
+              "end_error_m": 0.5999999940395355,
+              "passed": false
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": true,
+              "interval_m": null,
+              "intervals_m": [],
+              "passed": false
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            }
+          ]
+        },
+        {
+          "light_id": "a180-e45-i125",
+          "azimuth_deg": 180,
+          "elevation_deg": 45,
+          "base_sample_id": "8bf18e87fdc8f957018a831814f064861406244f9035f063c5b78813f458a45a",
+          "top_down_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 156672,
+            "measured_points": 153359,
+            "blocked_points": 135906,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 74983,
+            "real_blocked_points": 60923,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.4785986008986928,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.005171419121325016,
+              0.5587907433509827
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 131705,
+            "measured_points": 131705,
+            "blocked_points": 131702,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 131205,
+            "real_blocked_points": 497,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.8374502144607843,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 156672,
+            "blocked_points": 156672,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 1201,
+              "outside_court": 2801,
+              "net_or_post": 3933,
+              "near_floor": 9584,
+              "above_floor": 139153
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 1113,
+              "positive_max_capture_weight": 958,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0,
+                0.06524596363306046,
+                0.616327166557312
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.104739767839488,
+                5.549787038422352,
+                6.494663272227099
+              ]
+            },
+            "outside_court": {
+              "casters": 563,
+              "positive_max_capture_weight": 543,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0024259405210614207,
+                0.27340924739837646,
+                0.8820076704025268
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                1.4255026800258186,
+                3.646562797851999,
+                4.621600031836442
+              ]
+            },
+            "net_or_post": {
+              "casters": 118,
+              "positive_max_capture_weight": 109,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                3.5732816741074215e-06,
+                0.2799041420221329,
+                0.8596717715263367
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                2.8139999149464567,
+                3.671603693430698,
+                4.585087721703334
+              ]
+            }
+          },
+          "post_gate_applied": false,
+          "post_gate_passed": true
+        },
+        {
+          "light_id": "a180-e75-i125",
+          "azimuth_deg": 180,
+          "elevation_deg": 75,
+          "base_sample_id": "accf54caf7ee14b73519cd745f7498bb8445ade9807c806a4b6798e13c559c2c",
+          "top_down_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 156672,
+            "measured_points": 153367,
+            "blocked_points": 82600,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 27796,
+            "real_blocked_points": 54804,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.17741523692810457,
+            "visibility_p10_p50_p90": [
+              0.006965443957597017,
+              0.43842363357543945,
+              0.9408890604972839
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 156251,
+            "measured_points": 156251,
+            "blocked_points": 156251,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 156251,
+            "real_blocked_points": 0,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.9973128574346405,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              8.523082215106115e-06
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 156672,
+            "blocked_points": 156672,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 1954,
+              "outside_court": 1647,
+              "net_or_post": 2802,
+              "near_floor": 5005,
+              "above_floor": 145264
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 1403,
+              "positive_max_capture_weight": 1225,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0,
+                0.11443252116441727,
+                0.7169349312782287
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.115310053767699,
+                5.593370238944182,
+                6.520926652093109
+              ]
+            },
+            "outside_court": {
+              "casters": 385,
+              "positive_max_capture_weight": 370,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.00410140906460584,
+                0.2479223757982254,
+                0.7819253325462342
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                1.377519880499871,
+                3.6674955982672706,
+                4.731827882751468
+              ]
+            },
+            "net_or_post": {
+              "casters": 93,
+              "positive_max_capture_weight": 84,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                7.369388413280842e-07,
+                0.3540606200695038,
+                0.8934420704841614
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                2.988627139883325,
+                3.7400515379999195,
+                4.575541911857949
+              ]
+            }
+          },
+          "post_gate_applied": false,
+          "post_gate_passed": true
+        },
+        {
+          "light_id": "a270-e45-i100",
+          "azimuth_deg": 270,
+          "elevation_deg": 45,
+          "base_sample_id": "c7ea86c1930ca1b0e00ba917742ae33d4d328379b1da63628729a332b53165fd",
+          "top_down_floor": {
+            "roi_points": 140800,
+            "in_frame_points": 140800,
+            "measured_points": 138104,
+            "blocked_points": 69762,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 28638,
+            "real_blocked_points": 41124,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.20339488636363637,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.4887428283691406,
+              0.9730870723724365
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 140800,
+            "in_frame_points": 123847,
+            "measured_points": 121377,
+            "blocked_points": 121162,
+            "near_floor_false_points": 775,
+            "elevated_false_points": 103098,
+            "real_blocked_points": 17289,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.737734375,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 140800,
+            "blocked_points": 140800,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 2269,
+              "outside_court": 1500,
+              "net_or_post": 808,
+              "near_floor": 9517,
+              "above_floor": 126706
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 1171,
+              "positive_max_capture_weight": 1020,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0,
+                0.11191403120756149,
+                0.7047393918037415
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.108256120464866,
+                5.542407581771464,
+                6.389867722505039
+              ]
+            },
+            "outside_court": {
+              "casters": 358,
+              "positive_max_capture_weight": 346,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.00018900597060564922,
+                0.13194411993026733,
+                0.7156310558319092
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                0.9159187948901172,
+                3.061607424356085,
+                4.626647862505457
+              ]
+            },
+            "net_or_post": {
+              "casters": 111,
+              "positive_max_capture_weight": 105,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.00038057679194025695,
+                0.27141648530960083,
+                0.8964971899986267
+              ],
+              "largest_capture_pixel_weight": 0.9837867021560669,
+              "centre_height_m_p10_p50_p90": [
+                2.8547599054444137,
+                3.8223639347498253,
+                4.297673789337966
+              ]
+            }
+          },
+          "post_gate_applied": true,
+          "post_gate_passed": false,
+          "post_profiles": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": true,
+              "interval_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "intervals_m": [
+                [
+                  -0.6000000238418579,
+                  1.6700000762939453
+                ]
+              ],
+              "observed_length_m": 2.2700001001358032,
+              "end_error_m": 0.6000000238418579,
+              "passed": false
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            }
+          ]
+        },
+        {
+          "light_id": "a270-e75-i125",
+          "azimuth_deg": 270,
+          "elevation_deg": 75,
+          "base_sample_id": "cbe36ad7e4bc6c68aa06abbef89c0f133e1c696608e27605091f2135ca39cd48",
+          "top_down_floor": {
+            "roi_points": 152064,
+            "in_frame_points": 152064,
+            "measured_points": 148972,
+            "blocked_points": 50996,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 20411,
+            "real_blocked_points": 30585,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.13422637836700338,
+            "visibility_p10_p50_p90": [
+              0.07185248285531998,
+              0.6921053528785706,
+              0.979057252407074
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 152064,
+            "in_frame_points": 104689,
+            "measured_points": 104628,
+            "blocked_points": 104575,
+            "near_floor_false_points": 304,
+            "elevated_false_points": 103020,
+            "real_blocked_points": 1251,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.6794770622895623,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              9.05468994005787e-07
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 152064,
+            "blocked_points": 152064,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 1178,
+              "outside_court": 1199,
+              "net_or_post": 3362,
+              "near_floor": 5828,
+              "above_floor": 140497
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 1379,
+              "positive_max_capture_weight": 1224,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0,
+                0.12248953431844711,
+                0.7062652707099916
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.105755673610973,
+                5.57324438382238,
+                6.439862069756222
+              ]
+            },
+            "outside_court": {
+              "casters": 337,
+              "positive_max_capture_weight": 330,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0012483893893659123,
+                0.18742498755455017,
+                0.7109062314033511
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                1.4379358205744557,
+                3.4035137170173555,
+                4.668649129264043
+              ]
+            },
+            "net_or_post": {
+              "casters": 103,
+              "positive_max_capture_weight": 98,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0002108906744979322,
+                0.24881957471370697,
+                0.8002074003219604
+              ],
+              "largest_capture_pixel_weight": 0.9749303460121155,
+              "centre_height_m_p10_p50_p90": [
+                2.7864558327405407,
+                3.7093774814700344,
+                4.543955621033639
+              ]
+            }
+          },
+          "post_gate_applied": true,
+          "post_gate_passed": false,
+          "post_profiles": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": true,
+              "interval_m": null,
+              "intervals_m": [
+                [
+                  -0.6000000238418579,
+                  -0.11682067811489105
+                ]
+              ],
+              "passed": false
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": true,
+              "interval_m": null,
+              "intervals_m": [
+                [
+                  0.6265321373939514,
+                  0.8867056369781494
+                ]
+              ],
+              "passed": false
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            }
+          ]
+        }
+      ],
+      "casting_gaussians_with_camera_weights": {
+        "height_at_least_5m": {
+          "casters": 3705,
+          "positive_max_capture_weight": 3279,
+          "max_capture_pixel_weight_p10_p50_p90": [
+            0.0,
+            0.13443301618099213,
+            0.7361786961555479
+          ],
+          "largest_capture_pixel_weight": 0.9900000095367432,
+          "centre_height_m_p10_p50_p90": [
+            5.09174346852179,
+            5.5657055556985515,
+            6.481509945624468
+          ]
+        },
+        "outside_court": {
+          "casters": 2107,
+          "positive_max_capture_weight": 2037,
+          "max_capture_pixel_weight_p10_p50_p90": [
+            0.0015035668853670382,
+            0.21956084668636322,
+            0.783115327358246
+          ],
+          "largest_capture_pixel_weight": 0.9900000095367432,
+          "centre_height_m_p10_p50_p90": [
+            1.0049194203059455,
+            3.351544469493652,
+            4.5564090980564105
+          ]
+        },
+        "net_or_post": {
+          "casters": 538,
+          "positive_max_capture_weight": 514,
+          "max_capture_pixel_weight_p10_p50_p90": [
+            0.004051786474883556,
+            0.30058257281780243,
+            0.8539421737194062
+          ],
+          "largest_capture_pixel_weight": 0.9900000095367432,
+          "centre_height_m_p10_p50_p90": [
+            2.4825137991764823,
+            3.4324998022985893,
+            4.352380856951773
+          ]
+        },
+        "near_floor": {
+          "casters": 94,
+          "positive_max_capture_weight": 93,
+          "max_capture_pixel_weight_p10_p50_p90": [
+            0.0020884205820038922,
+            0.20203526318073273,
+            0.642967313528061
+          ],
+          "largest_capture_pixel_weight": 0.8464423418045044,
+          "centre_height_m_p10_p50_p90": [
+            0.020426191806136276,
+            0.10274495960196406,
+            0.1656000505558447
+          ]
+        },
+        "above_floor": {
+          "casters": 22074,
+          "positive_max_capture_weight": 21154,
+          "max_capture_pixel_weight_p10_p50_p90": [
+            0.000865650206105787,
+            0.2572220265865326,
+            0.8274421513080598
+          ],
+          "largest_capture_pixel_weight": 0.9900000095367432,
+          "centre_height_m_p10_p50_p90": [
+            1.4877766846722202,
+            3.1548198068272386,
+            4.396056126801109
+          ]
+        }
+      }
+    },
+    "b00_distances": {
+      "offset_m": 0.005,
+      "near_m": 0.005,
+      "array": {
+        "name": "b00_distances.npz",
+        "sha256": "ede81b79f2f8c399d18195a5e30bdcfbb55ee8b504440afd74ef97ac59d8bf05",
+        "bytes": 95275996
+      },
+      "passed": false,
+      "lights": [
+        {
+          "light_id": "a000-e45-i125",
+          "azimuth_deg": 0,
+          "elevation_deg": 45,
+          "base_sample_id": "33d769f1c2dfbb2456ed28e2b081cb1c1e55670f1e628be7d8748dc50b91076c",
+          "top_down_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 156672,
+            "measured_points": 156113,
+            "blocked_points": 151383,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 73083,
+            "real_blocked_points": 78300,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.4664713541666667,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.09379951655864716
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 128146,
+            "measured_points": 128145,
+            "blocked_points": 128107,
+            "near_floor_false_points": 673,
+            "elevated_false_points": 127012,
+            "real_blocked_points": 422,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.8149828941993464,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              1.4936982552171685e-05
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 156672,
+            "blocked_points": 156504,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 1712,
+              "outside_court": 2029,
+              "net_or_post": 3072,
+              "near_floor": 19575,
+              "above_floor": 130116
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 1051,
+              "positive_max_capture_weight": 961,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                7.554766625617049e-07,
+                0.07838355749845505,
+                0.5784356594085693
+              ],
+              "largest_capture_pixel_weight": 0.9875483512878418,
+              "centre_height_m_p10_p50_p90": [
+                5.090196819968265,
+                5.538743089780965,
+                6.449154887568067
+              ]
+            },
+            "outside_court": {
+              "casters": 376,
+              "positive_max_capture_weight": 359,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0018025031313300133,
+                0.19798699766397476,
+                0.7064799666404724
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                0.8152940387508627,
+                2.734191610232139,
+                4.4411833965493654
+              ]
+            },
+            "net_or_post": {
+              "casters": 186,
+              "positive_max_capture_weight": 174,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0001852981877163984,
+                0.21834523975849152,
+                0.691265344619751
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                2.2003842302253735,
+                3.495995534933747,
+                4.56566716549078
+              ]
+            }
+          },
+          "post_gate_applied": false,
+          "post_gate_passed": true
+        },
+        {
+          "light_id": "a000-e75-i100",
+          "azimuth_deg": 0,
+          "elevation_deg": 75,
+          "base_sample_id": "7cd184f048a80185f8abf8a5ef995fe8d6bd96ed50a926164249ac79dbf4bce8",
+          "top_down_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 156672,
+            "measured_points": 155397,
+            "blocked_points": 138226,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 68194,
+            "real_blocked_points": 70032,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.43526603349673204,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.5418826937675476
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 113072,
+            "measured_points": 112616,
+            "blocked_points": 112616,
+            "near_floor_false_points": 7073,
+            "elevated_false_points": 93618,
+            "real_blocked_points": 11925,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.6426866319444444,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 156672,
+            "blocked_points": 156651,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 1617,
+              "outside_court": 1852,
+              "net_or_post": 2855,
+              "near_floor": 33976,
+              "above_floor": 116351
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 1054,
+              "positive_max_capture_weight": 961,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                6.924845592948263e-07,
+                0.11119848862290382,
+                0.618755841255188
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.099154805380098,
+                5.523367185863857,
+                6.43951361092006
+              ]
+            },
+            "outside_court": {
+              "casters": 389,
+              "positive_max_capture_weight": 379,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0020355000626295808,
+                0.16506987810134888,
+                0.6944702148437499
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                0.5484654733524449,
+                2.548466953057899,
+                4.454350620222132
+              ]
+            },
+            "net_or_post": {
+              "casters": 185,
+              "positive_max_capture_weight": 173,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                3.168963703501506e-05,
+                0.23730845749378204,
+                0.790004014968872
+              ],
+              "largest_capture_pixel_weight": 0.9848625659942627,
+              "centre_height_m_p10_p50_p90": [
+                2.073871400304173,
+                3.3356369342259398,
+                4.481615469917927
+              ]
+            }
+          },
+          "post_gate_applied": false,
+          "post_gate_passed": true
+        },
+        {
+          "light_id": "a090-e45-i075",
+          "azimuth_deg": 90,
+          "elevation_deg": 45,
+          "base_sample_id": "a68d821bfad9cc7fdf301446b989378d76d2a4c70bab7f1d190a4ae08b813745",
+          "top_down_floor": {
+            "roi_points": 140800,
+            "in_frame_points": 140800,
+            "measured_points": 139544,
+            "blocked_points": 132680,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 63968,
+            "real_blocked_points": 68712,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.45431818181818184,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.256703644990921
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 140800,
+            "in_frame_points": 140800,
+            "measured_points": 140800,
+            "blocked_points": 140800,
+            "near_floor_false_points": 230,
+            "elevated_false_points": 139779,
+            "real_blocked_points": 791,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.9943821022727273,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 140800,
+            "blocked_points": 140800,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 789,
+              "outside_court": 1466,
+              "net_or_post": 1055,
+              "near_floor": 19535,
+              "above_floor": 117955
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 1027,
+              "positive_max_capture_weight": 925,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                4.291107359222228e-07,
+                0.0964287519454956,
+                0.5870863318443297
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.086057163367385,
+                5.547807343578925,
+                6.443325933219967
+              ]
+            },
+            "outside_court": {
+              "casters": 413,
+              "positive_max_capture_weight": 393,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.002278875978663564,
+                0.16506987810134888,
+                0.7914449572563171
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                0.6808187293078838,
+                2.664725243327163,
+                4.55038993673859
+              ]
+            },
+            "net_or_post": {
+              "casters": 167,
+              "positive_max_capture_weight": 159,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.004591864254325638,
+                0.2801740765571594,
+                0.8754121184349061
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                2.1717817965792,
+                3.3525264410813262,
+                4.508058429976538
+              ]
+            }
+          },
+          "post_gate_applied": true,
+          "post_gate_passed": false,
+          "post_profiles": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": true,
+              "interval_m": [
+                -0.25950002670288086,
+                1.6700000762939453
+              ],
+              "intervals_m": [
+                [
+                  -0.25950002670288086,
+                  1.6700000762939453
+                ]
+              ],
+              "observed_length_m": 1.9295001029968262,
+              "end_error_m": 0.6000000238418579,
+              "passed": false
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": true,
+              "interval_m": null,
+              "intervals_m": [
+                [
+                  -0.5290625095367432,
+                  0.12356247007846832
+                ],
+                [
+                  0.676875114440918,
+                  0.733625054359436
+                ],
+                [
+                  0.8045625686645508,
+                  1.6700000762939453
+                ]
+              ],
+              "passed": false
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            }
+          ]
+        },
+        {
+          "light_id": "a090-e75-i075",
+          "azimuth_deg": 90,
+          "elevation_deg": 75,
+          "base_sample_id": "32dc990da03e5a6bbcbb74f09b8eebed8a92b3de887165aa70570f4dd8d515c6",
+          "top_down_floor": {
+            "roi_points": 152064,
+            "in_frame_points": 152064,
+            "measured_points": 150761,
+            "blocked_points": 130928,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 69020,
+            "real_blocked_points": 61908,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.4538878367003367,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.009708541445434093,
+              0.6165878772735596
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 152064,
+            "in_frame_points": 152064,
+            "measured_points": 152064,
+            "blocked_points": 152064,
+            "near_floor_false_points": 2669,
+            "elevated_false_points": 147665,
+            "real_blocked_points": 1730,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.9886232112794613,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 152064,
+            "blocked_points": 152064,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 980,
+              "outside_court": 1426,
+              "net_or_post": 1711,
+              "near_floor": 36649,
+              "above_floor": 111298
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 1037,
+              "positive_max_capture_weight": 932,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0,
+                0.10867929458618164,
+                0.6449869751930236
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.090499909866081,
+                5.53553034940753,
+                6.436179555007816
+              ]
+            },
+            "outside_court": {
+              "casters": 415,
+              "positive_max_capture_weight": 398,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0022095984313637027,
+                0.19016768038272858,
+                0.770408320426941
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                0.6668207059571828,
+                2.642403142707537,
+                4.552930023697076
+              ]
+            },
+            "net_or_post": {
+              "casters": 189,
+              "positive_max_capture_weight": 181,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.006074823252856736,
+                0.2800777852535248,
+                0.8067509651184084
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                2.055203055737995,
+                3.264292416060182,
+                4.359953121811961
+              ]
+            }
+          },
+          "post_gate_applied": true,
+          "post_gate_passed": false,
+          "post_profiles": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": true,
+              "interval_m": [
+                -0.525664746761322,
+                0.8867056369781494
+              ],
+              "intervals_m": [
+                [
+                  -0.525664746761322,
+                  0.8867056369781494
+                ]
+              ],
+              "observed_length_m": 1.4123703837394714,
+              "end_error_m": 0.5999999940395355,
+              "passed": false
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": true,
+              "interval_m": null,
+              "intervals_m": [
+                [
+                  0.5057373046875,
+                  0.8867056369781494
+                ]
+              ],
+              "passed": false
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            }
+          ]
+        },
+        {
+          "light_id": "a180-e45-i125",
+          "azimuth_deg": 180,
+          "elevation_deg": 45,
+          "base_sample_id": "8bf18e87fdc8f957018a831814f064861406244f9035f063c5b78813f458a45a",
+          "top_down_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 156672,
+            "measured_points": 153359,
+            "blocked_points": 151026,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 81006,
+            "real_blocked_points": 70020,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.5170419730392157,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.02619030326604843
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 131705,
+            "measured_points": 131705,
+            "blocked_points": 131705,
+            "near_floor_false_points": 519,
+            "elevated_false_points": 129858,
+            "real_blocked_points": 1328,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.8321652879901961,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 156672,
+            "blocked_points": 156672,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 826,
+              "outside_court": 2081,
+              "net_or_post": 3555,
+              "near_floor": 25472,
+              "above_floor": 124738
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 911,
+              "positive_max_capture_weight": 799,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0,
+                0.09380479902029037,
+                0.6938162446022034
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.07985444843985,
+                5.527007073109372,
+                6.418818610313915
+              ]
+            },
+            "outside_court": {
+              "casters": 503,
+              "positive_max_capture_weight": 483,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.003756741434335711,
+                0.17596717178821564,
+                0.7537760853767397
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                0.5983261219227053,
+                2.497897238414269,
+                4.430062675024102
+              ]
+            },
+            "net_or_post": {
+              "casters": 180,
+              "positive_max_capture_weight": 168,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.00034346522879786866,
+                0.30116748809814453,
+                0.853975510597229
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                2.169100838120042,
+                3.3467947626878107,
+                4.203846218497631
+              ]
+            }
+          },
+          "post_gate_applied": false,
+          "post_gate_passed": true
+        },
+        {
+          "light_id": "a180-e75-i125",
+          "azimuth_deg": 180,
+          "elevation_deg": 75,
+          "base_sample_id": "accf54caf7ee14b73519cd745f7498bb8445ade9807c806a4b6798e13c559c2c",
+          "top_down_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 156672,
+            "measured_points": 153367,
+            "blocked_points": 137801,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 64767,
+            "real_blocked_points": 73034,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.4133923100490196,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0017466242425143719,
+              0.5056096911430359
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 156672,
+            "in_frame_points": 156251,
+            "measured_points": 156251,
+            "blocked_points": 156251,
+            "near_floor_false_points": 547,
+            "elevated_false_points": 155704,
+            "real_blocked_points": 0,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.9973128574346405,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 156672,
+            "blocked_points": 156672,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 2097,
+              "outside_court": 2271,
+              "net_or_post": 2865,
+              "near_floor": 39600,
+              "above_floor": 109839
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 937,
+              "positive_max_capture_weight": 820,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0,
+                0.08780059963464737,
+                0.6684792995452881
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.081222675589868,
+                5.503193384549153,
+                6.2999339943121875
+              ]
+            },
+            "outside_court": {
+              "casters": 442,
+              "positive_max_capture_weight": 421,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0017853484372608364,
+                0.1848328709602356,
+                0.7784516572952274
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                0.5595052165251544,
+                2.538819275156771,
+                4.531610688550664
+              ]
+            },
+            "net_or_post": {
+              "casters": 178,
+              "positive_max_capture_weight": 168,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.00028625033737625914,
+                0.3664831072092056,
+                0.8673047780990601
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                2.1205976814909673,
+                3.260269463880803,
+                4.248025388304537
+              ]
+            }
+          },
+          "post_gate_applied": false,
+          "post_gate_passed": true
+        },
+        {
+          "light_id": "a270-e45-i100",
+          "azimuth_deg": 270,
+          "elevation_deg": 45,
+          "base_sample_id": "c7ea86c1930ca1b0e00ba917742ae33d4d328379b1da63628729a332b53165fd",
+          "top_down_floor": {
+            "roi_points": 140800,
+            "in_frame_points": 140800,
+            "measured_points": 138104,
+            "blocked_points": 121624,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 58370,
+            "real_blocked_points": 63254,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.4145596590909091,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.5956521034240723
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 140800,
+            "in_frame_points": 123847,
+            "measured_points": 121377,
+            "blocked_points": 121233,
+            "near_floor_false_points": 8,
+            "elevated_false_points": 120662,
+            "real_blocked_points": 563,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.85703125,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 140800,
+            "blocked_points": 140800,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 2544,
+              "outside_court": 1963,
+              "net_or_post": 665,
+              "near_floor": 24710,
+              "above_floor": 110918
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 1019,
+              "positive_max_capture_weight": 917,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                3.4522765872680377e-07,
+                0.12298228591680527,
+                0.6995375752449036
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.082948198005811,
+                5.486189497588326,
+                6.241219567572706
+              ]
+            },
+            "outside_court": {
+              "casters": 408,
+              "positive_max_capture_weight": 384,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.000784670317079872,
+                0.16325225681066513,
+                0.7057368040084839
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                0.48885038892219934,
+                2.50797793429933,
+                4.542366722267165
+              ]
+            },
+            "net_or_post": {
+              "casters": 167,
+              "positive_max_capture_weight": 154,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                1.1049339809687815e-05,
+                0.2870091199874878,
+                0.9042787194252015
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                2.373669185815792,
+                3.551080372618399,
+                4.4362941187504
+              ]
+            }
+          },
+          "post_gate_applied": true,
+          "post_gate_passed": false,
+          "post_profiles": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": true,
+              "interval_m": [
+                -0.6000000238418579,
+                1.6700000762939453
+              ],
+              "intervals_m": [
+                [
+                  -0.6000000238418579,
+                  1.6700000762939453
+                ]
+              ],
+              "observed_length_m": 2.2700001001358032,
+              "end_error_m": 0.6000000238418579,
+              "passed": false
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 1.0700000524520874,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            }
+          ]
+        },
+        {
+          "light_id": "a270-e75-i125",
+          "azimuth_deg": 270,
+          "elevation_deg": 75,
+          "base_sample_id": "cbe36ad7e4bc6c68aa06abbef89c0f133e1c696608e27605091f2135ca39cd48",
+          "top_down_floor": {
+            "roi_points": 152064,
+            "in_frame_points": 152064,
+            "measured_points": 148972,
+            "blocked_points": 140929,
+            "near_floor_false_points": 0,
+            "elevated_false_points": 67850,
+            "real_blocked_points": 73079,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.44619370791245794,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.2564658224582672
+            ],
+            "floor_passed": false
+          },
+          "fixed_view_floor": {
+            "roi_points": 152064,
+            "in_frame_points": 104689,
+            "measured_points": 104628,
+            "blocked_points": 104575,
+            "near_floor_false_points": 1538,
+            "elevated_false_points": 102786,
+            "real_blocked_points": 251,
+            "unattributed_points": 0,
+            "fake_blocked_fraction_of_roi": 0.6860532407407407,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "floor_passed": false
+          },
+          "aligned_plane": {
+            "roi_points": 152064,
+            "blocked_points": 152064,
+            "visibility_p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "unattributed_points": 0,
+            "groups": {
+              "height_at_least_5m": 1099,
+              "outside_court": 1815,
+              "net_or_post": 1920,
+              "near_floor": 40117,
+              "above_floor": 107113
+            }
+          },
+          "real_casting_gaussians_with_camera_weights": {
+            "height_at_least_5m": {
+              "casters": 949,
+              "positive_max_capture_weight": 854,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                3.8617363316007506e-07,
+                0.09864255040884018,
+                0.6709484219551086
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                5.089956326362445,
+                5.472943465300249,
+                6.249614158228333
+              ]
+            },
+            "outside_court": {
+              "casters": 432,
+              "positive_max_capture_weight": 417,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                0.0024094682885333896,
+                0.18372375518083572,
+                0.7734469711780549
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                0.5688517335319776,
+                2.509688699021018,
+                4.524891795742681
+              ]
+            },
+            "net_or_post": {
+              "casters": 159,
+              "positive_max_capture_weight": 150,
+              "max_capture_pixel_weight_p10_p50_p90": [
+                2.4021053468459297e-05,
+                0.1921566277742386,
+                0.8095172524452214
+              ],
+              "largest_capture_pixel_weight": 0.9900000095367432,
+              "centre_height_m_p10_p50_p90": [
+                2.078470345625802,
+                3.3937292327380595,
+                4.351500335972749
+              ]
+            }
+          },
+          "post_gate_applied": true,
+          "post_gate_passed": false,
+          "post_profiles": [
+            {
+              "x_m": -6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.399,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": -6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": true,
+              "interval_m": [
+                -0.6000000238418579,
+                0.8867056369781494
+              ],
+              "intervals_m": [
+                [
+                  -0.6000000238418579,
+                  0.8867056369781494
+                ]
+              ],
+              "observed_length_m": 1.4867056608200073,
+              "end_error_m": 0.5999999940395355,
+              "passed": false
+            },
+            {
+              "x_m": 6.211319802184129,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": true,
+              "interval_m": [
+                -0.265491247177124,
+                0.8867056369781494
+              ],
+              "intervals_m": [
+                [
+                  -0.6000000238418579,
+                  -0.516372799873352
+                ],
+                [
+                  -0.265491247177124,
+                  0.8867056369781494
+                ]
+              ],
+              "observed_length_m": 1.1521968841552734,
+              "end_error_m": 0.5999999940395355,
+              "passed": false
+            },
+            {
+              "x_m": 6.399,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            },
+            {
+              "x_m": 6.586680197815871,
+              "expected_length_m": 0.2867056429386139,
+              "net_height_m": 1.07,
+              "visibility_complete": false,
+              "passed": false
+            }
+          ]
+        }
+      ],
+      "casting_gaussians_with_camera_weights": {
+        "height_at_least_5m": {
+          "casters": 3171,
+          "positive_max_capture_weight": 2823,
+          "max_capture_pixel_weight_p10_p50_p90": [
+            0.0,
+            0.12147454172372818,
+            0.6989896297454834
+          ],
+          "largest_capture_pixel_weight": 0.9900000095367432,
+          "centre_height_m_p10_p50_p90": [
+            5.085458268778215,
+            5.5301232421678765,
+            6.422506062751207
+          ]
+        },
+        "outside_court": {
+          "casters": 1996,
+          "positive_max_capture_weight": 1894,
+          "max_capture_pixel_weight_p10_p50_p90": [
+            0.0003846898762276396,
+            0.1799166053533554,
+            0.7566576302051544
+          ],
+          "largest_capture_pixel_weight": 0.9900000095367432,
+          "centre_height_m_p10_p50_p90": [
+            0.570921238772593,
+            2.5244560961178,
+            4.479249509882441
+          ]
+        },
+        "net_or_post": {
+          "casters": 752,
+          "positive_max_capture_weight": 723,
+          "max_capture_pixel_weight_p10_p50_p90": [
+            0.00583947482518852,
+            0.32186758518218994,
+            0.8601687133312226
+          ],
+          "largest_capture_pixel_weight": 0.9900000095367432,
+          "centre_height_m_p10_p50_p90": [
+            1.9862400586474587,
+            3.1811082427283965,
+            4.203286531410303
+          ]
+        },
+        "near_floor": {
+          "casters": 281,
+          "positive_max_capture_weight": 265,
+          "max_capture_pixel_weight_p10_p50_p90": [
+            0.0012703122338280082,
+            0.15753871202468872,
+            0.6312978267669678
+          ],
+          "largest_capture_pixel_weight": 0.9900000095367432,
+          "centre_height_m_p10_p50_p90": [
+            0.0209622714464901,
+            0.10334955518644895,
+            0.17068150521162462
+          ]
+        },
+        "above_floor": {
+          "casters": 34343,
+          "positive_max_capture_weight": 32981,
+          "max_capture_pixel_weight_p10_p50_p90": [
+            0.0011218208353966478,
+            0.25394201278686523,
+            0.8344074487686157
+          ],
+          "largest_capture_pixel_weight": 0.9900000095367432,
+          "centre_height_m_p10_p50_p90": [
+            1.211822593900461,
+            2.8301872370440475,
+            4.165730559507174
+          ]
+        }
+      }
+    }
+  },
+  "figures": {
+    "receiver-floor-visibility": {
+      "name": "receiver-floor-visibility.png",
+      "sha256": "44363bfc63d4c2fb9161c427932a4f5d1aa185091b6b4c226f745f5526c0a399",
+      "bytes": 191773
+    },
+    "receiver-caster-geometry": {
+      "name": "receiver-caster-geometry.png",
+      "sha256": "9bce56f75b4bbfe987fc21abf3c57f3a0fa34c67085734a965dd117622ff8a0c",
+      "bytes": 64678
+    },
+    "receiver-caster-captures": {
+      "name": "receiver-caster-captures.png",
+      "sha256": "95f555dc8580d2a0e34015195e0a9a9c66541754a7dd619e650aeeb61340fc98",
+      "bytes": 217960
+    },
+    "receiver-view-reference": {
+      "name": "receiver-view-reference.png",
+      "sha256": "7edc6b255e0d86d3e65e5ff27446df7beb7ddae36a844687f7f74f5d00358499",
+      "bytes": 125009
+    }
+  },
+  "queue_seconds": {
+    "prior_local": 2948.369722952,
+    "this_local_batch": 112.351103956,
+    "local_total": 3060.7208269079997,
+    "local_total_gpu_hours": 0.8502002296966665,
+    "a100_gpu_hours": 0.0
+  }
+}

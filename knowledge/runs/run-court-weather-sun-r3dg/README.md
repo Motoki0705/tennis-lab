@@ -342,7 +342,7 @@ The failed gate paused production before material fitting, 32-view formal QA and
 
 The source locations are pinned at `a102f14c7e34b7bd5e421990e6f1593d39ebab83`. [Relighting setup](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/relighting.py#L114-L143) · [Gaussian origins](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/scene/gaussian_model.py#L313-L342) · [Origin shift](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/bvh/__init__.py#L61-L71) · [CUDA attenuation](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/bvh/src/trace.cu#L231-L254) · [Relighting feature compositing](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/gaussian_renderer/neilf_composite.py#L99-L150)
 
-The comparison holds the 30,000-update B00 checkpoint, weather box, eight light assignments and S1 floor grid fixed. Both the aligned-plane rays and the rendered receiver path are measured with the published scene-unit distances and with the initial B00 metre distances. The rendered path evaluates the same explicit 16-sample solar disk from the Gaussian centres using the fork's native BVH. This retains the common narrow solar disk alongside the upstream origin and camera-compositing behavior. The camera composites visible and potential incident irradiance as features with the same alpha weights as RGB. Their ratio isolates direct visibility before material and BRDF color. Each of the eight existing fixed cameras measures its in-frame points, and a fixed nadir pinhole camera at 32 m measures the full aligned ROI and the same post profiles.
+The comparison holds the 30,000-update B00 checkpoint, weather box, eight light assignments and S1 floor grid fixed. Both the aligned-plane rays and the rendered receiver path are measured with the published scene-unit distances and with the initial B00 metre distances. The rendered path evaluates the same explicit 16-sample solar disk from the Gaussian centres using the fork's native BVH. This retains the common narrow solar disk alongside the upstream origin and camera-compositing behavior. The camera composites visible and potential incident irradiance as features with the same alpha weights as RGB. Their ratio measures direct visibility before material and BRDF color. Each of the eight existing fixed cameras measures the floor points inside its frame. A nadir pinhole camera at 32 m projects the full aligned floor ROI and samples the in-frame post profiles.
 
 For measured dark floor pixels, the first contributing caster on each Gaussian receiver's centre ray supplies its v2 group. The rasterized irradiance deficit assigns the pixel to the group with the largest deficit. The two false groups combine for the real versus false comparison, then split by their relative deficits. Missing and unattributed floor samples are retained and prevent the full-ROI gate from passing. The experiment reports captured-view maximum pixel weights for implicated casters. If the upstream-distance receiver gate fails above 5% and most false points are near the floor, the next job tries 0, 0.02, 0.05, 0.10 and 0.20 m in that order with the upstream near distance fixed. The first passing candidate terminates the search. The baseline and conditional job each have a 14-minute command limit. [Comparison entry point](compare_sun_receivers.py)
 
@@ -375,6 +375,37 @@ done
 ```
 
 The contingent job checks the baseline metrics before launching and reads the baseline receipt to decide whether to sweep. The comparison validates the frozen request and checkpoint hashes before touching CUDA.
+
+### B00 receiver comparison result
+
+**Every light exceeded the 5% false-shadow threshold** in the nadir render with the upstream ray distances. Moving the aligned-plane rays to the upstream distances still yielded 94.94%–98.28% false occlusion. At the initial 5 mm distances, changing receivers from aligned-floor points to Gaussian centres and compositing in the nadir camera reduced the range to 41.34%–51.70%. Applying the upstream distances to the Gaussian rays reduced it further to 13.42%–47.86%. The direct-sun diagnostic therefore detects a substantial effect of the receiver choice alongside a remaining v2 failure. The CPU audit matched all eight ROI point sets to S1 within 0.000001 m and reproduced all eight original plane first-hit counts at 5 mm. [Full receipt, frame IDs, input hashes and CPU comparisons](receiver-sun-evidence.json) · [S1 baseline](https://github.com/Motoki0705/tennis-lab/blob/3ead3839ab006cf91b9f7389dc03d8a82badfbb2/knowledge/runs/run-court-weather-sun-gsir/shadow-v2-baseline-evidence.json)
+
+| Azimuth / elevation | Floor ROI points | Nadir measured | Plane false, upstream distances | Nadir false, 5 mm | Nadir false, upstream distances | Nadir real groups, upstream distances | Fixed camera measured / false, upstream distances |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 0° / 45° | 156,672 | 99.64% | 95.87% | 46.65% | 31.74% | 47.55% | 81.79% / 81.51% |
+| 0° / 75° | 156,672 | 99.19% | 96.50% | 43.53% | 13.70% | 29.94% | 71.88% / 63.94% |
+| 90° / 45° | 140,800 | 99.11% | 98.28% | 45.43% | 37.12% | 40.25% | 100.00% / 62.65% |
+| 90° / 75° | 152,064 | 99.14% | 96.68% | 45.39% | 14.37% | 26.33% | 100.00% / 93.97% |
+| 180° / 45° | 156,672 | 97.89% | 94.94% | 51.70% | 47.86% | 38.89% | 84.06% / 83.75% |
+| 180° / 75° | 156,672 | 97.89% | 95.91% | 41.34% | 17.74% | 34.98% | 99.73% / 99.73% |
+| 270° / 45° | 140,800 | 98.09% | 96.75% | 41.46% | 20.34% | 29.21% | 86.21% / 73.77% |
+| 270° / 75° | 152,064 | 97.97% | 96.23% | 44.62% | 13.42% | 20.11% | 68.81% / 67.95% |
+
+All percentages use the full floor ROI as the denominator. With the upstream distances, the largest false deficit at each of the 297,128 nadir samples assigned to false occlusion came from centres above the 0.188 m floor-alignment tolerance. The near-floor group still contributed some irradiance deficit, with 94 contributing casters across eight lights, and was dominant at zero false floor samples. The offset job recorded `skipped` and exited before tracing any candidates. The captures show where first-hit caster centres project in the source views. Positive raster weight confirms a contribution during capture reconstruction, while the physical identity and depth of individual casters remain unresolved. [Floor visibility across eight lights](figures/receiver-floor-visibility.png) · [Caster plan and side view](figures/receiver-caster-geometry.png) · [Caster centres on the source captures](figures/receiver-caster-captures.png)
+
+| Caster group contributing to nadir irradiance loss with upstream distances | Unique centres | Positive weight in one or more of 429 captures | Max capture pixel weight p50 / p90 |
+|---|---:|---:|---:|
+| At least 5 m high | 3,705 | 3,279 | 0.134 / 0.736 |
+| Outside the play area and its 0.5 m margin | 2,107 | 2,037 | 0.220 / 0.783 |
+| Within 0.3 m of the net or posts | 538 | 514 | 0.301 / 0.854 |
+| Near-floor false | 94 | 93 | 0.202 / 0.643 |
+| Elevated false | 22,074 | 21,154 | 0.257 / 0.827 |
+
+Elevated false centres had height p10/p50/p90 of 1.49/3.15/4.40 m. The RGB before relighting shows elevated splats obscuring parts of the projected floor, particularly in the nadir camera. The fixed-camera sample also includes foreground splats at the projected floor coordinates. A layer-specific floor mask or depth-qualified raster output would be needed to establish how much of the observed signal falls on a visible floor surface. [Nadir and fixed-camera RGB for the highest false fraction](figures/receiver-view-reference.png)
+
+The four light conditions perpendicular to the net had 24 post-profile candidates in total. The nadir frame omitted the nominal posts and the outward offsets. Of seven complete profiles, four lacked a connected shadow interval and three had endpoints 0.60 m from the expected ends. The profile test recorded four failures, with the nominal left and right post shadows still unmeasured in this setup. The floor false-shadow fractions alone exceeded the allowance in all eight conditions. The v2 result paused production before A100 material fitting, 32-view geometry QA and 1,024-image generation.
+
+The comparison ran for 81.64 s inside a 107.75 s queue allocation. Its 513,473 Gaussians included 451,503 weather-box casters. Peak device usage sampled via CUDA was 5.26 GiB and the separate nvidia-smi peak was 4,324 MiB. The Torch peak was 0.64 GiB allocated and 4.06 GiB reserved, and host RSS peaked at 1.98 GiB. The measured directory held 200,684,029 bytes at receipt time. The contingent job held the queue for 4.60 s with a sampled nvidia-smi peak of 0 MiB. The two jobs bring total local S2 queue occupancy to **3,060.72 s (0.8502 GPU hours)**. A100 GPU occupancy remains zero. [Timings, SHA-256 values and job records](receiver-sun-evidence.json)
 
 ### meiji-ia material fitting and rendering
 
