@@ -215,7 +215,7 @@ Unlabeled S2 counts from update 600 onward are saved after pruning. S2's interme
 
 The failed fit used the upstream global default `2e-9`, which also appears in paper §5.1, and left depth variance at 0. The official real-scene Tanks and Temples command sets normal-gradient threshold `1e-8` and depth variance `0.02`. It retains the same 0.001 density fraction, 0.0002 screen-gradient threshold and density schedule. The paper reports 30,000 geometry steps, 10,000 material steps and 64 incident directions. The Tanks and Temples script resumes its material stage from step 30,000 and targets step 50,000 with 32 directions. B00 uses the paper's material schedule. [Paper §§3.2 and 5.1](https://arxiv.org/html/2311.16043v2#S5.SS1) · [Public Tanks and Temples recipe](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/script/run_tnt.sh#L7-L39)
 
-The B00 adapter now applies both real-scene geometry overrides. Their combined effect on B00 density remains to be measured. Tanks and Temples also uses an object-mask entropy loss. B00 retains the approved mask-free objective and the frozen NHT-scale inputs. The original R3DG loader and split, clone and prune operations supply the same initialization and density rules.
+The B00 adapter now applies both real-scene geometry overrides. Tanks and Temples also uses an object-mask entropy loss. B00 retains the approved mask-free objective and the frozen NHT-scale inputs. The original R3DG loader and split, clone and prune operations supply the same initialization and density rules.
 
 The qualification starts from step 0 with the 30,000-step learning-rate schedule and stops at 3,000. Adam and geometry checkpoints are saved every 500 updates. The 14-minute queue command records the effective settings, counts and CUDA device-memory samples before and after each density event, cumulative Torch allocated and reserved peaks, five-second nvidia-smi samples and the terminal checkpoint hash. Use the existing frozen production request and a fresh output directory. The short run determines whether the full schedule can be attempted within 13 GiB. The previous checkpoint and its forecast describe the older geometry objective.
 
@@ -232,3 +232,36 @@ TRAINING_QUEUE_DIR="$QUEUE" bash .agents/skills/training-queue/scripts/training_
   --provider codex --session "$SESSION" --issue 2710 --resource all \
   --idempotency-key i2710/r3dg/b00-tnt-geometry-3000-v1
 ```
+
+### Corrected B00 run through step 3,000
+
+The corrected run completed 3,000 updates at tennis-lab `e8fc070d3d066cf41db53b083ceee853faada477` and fork `482692609ab88843c725cdf2f5465ae249884be7`. The effective settings receipt confirmed a `1e-8` normal-gradient threshold and a `0.02` depth-variance weight on the full 429-capture roster, with a scene radius of 1.687435627 NHT units. At step 1,500 it had 609,056 Gaussians, 76.6% fewer than the old recipe at the same step. This measures the combined effect of the two overrides. [Queue receipt, settings, density trace and artifact hashes](tnt-geometry-evidence.json)
+
+| Update | Corrected Gaussian count |
+|---:|---:|
+| 0 and 500 | 217,407 |
+| 1,000 | 344,206 |
+| 1,500 | 609,056 |
+| 2,000 | 820,615 |
+| 2,500 | 958,604 |
+| 3,000 | 1,048,354 |
+
+The geometry stage took 267.82 s and occupied the queue for 324.64 s. The last 500 steps took a median 0.0635 s per update (p10–p90 0.0585–0.0711 s). Peaks were 2.61 GiB Torch allocated, 3.35 GiB Torch reserved, 4.23 GiB total CUDA device memory sampled inside the process, 3,330 MiB in the five-second nvidia-smi samples, and 2.56 GiB host RSS. The method has occupied the shared queue for 979.38 s (0.2721 GPU hours) including the failed production attempt, the corrected probe and earlier trials. The geometry metrics counted 3,054,908,115 output bytes before publishing the final metrics receipt.
+
+The six checkpoints loaded on CPU with `weights_only=True`. Their optimizer moment shapes, geometry SHA-256 digests, settings and the deterministic 3,000-step capture order matched the recorded job. The last checkpoint is 800,980,151 bytes with SHA-256 `c27a70f5a048062bc0d139c6c22140e484bb446414936281e266354a831360bc`. It includes the step-3,000 opacity reset and preserves the RNG and optimizer state for a resume at step 3,001. The weather-box predicate selected 916,469 of its 1,048,354 centres. This is a caster count before a visibility bake.
+
+### Production resource projection
+
+The full geometry schedule can change density through step 9,900. The scenarios below extend three measured net growth rates to that step and hold the count constant to step 30,000. The probe ended at the first opacity reset. Subsequent density events also apply the size-pruning rule, so the realized count can fall outside these scenarios.
+
+| Growth window | Gaussians per 100 updates | Projected final count | Geometry peak (GiB) | 64-ray bake peak (GiB) | Material peak (GiB) | Warm render peak (GiB) | Projected remaining stage time (GPU h) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 2,500–3,000 | 17,950 | 2.29M | 7.89 | 2.71 | 13.23 | 10.97 | 20.2–23.0 |
+| 2,000–3,000 | 22,774 | 2.62M | 8.88 | 2.94 | 14.99 | 12.40 | 23.2–26.3 |
+| 1,000–2,000 | 47,641 | 4.34M | 13.96 | 4.13 | 24.07 | 19.78 | 38.3–43.5 |
+
+The geometry figures use the change in sampled device peak from updates 1,500 to 3,000, or 2.96 GiB per million additional Gaussians. The bake, material and warm render figures hold the observed 1.13 GiB CUDA baseline fixed and scale the remaining memory from the 217,407-point benchmarks by the point-count ratio. The full-density allocator and rasterizer peaks remain unmeasured after the four-capture material benchmark. The 64-direction bake streams 8,192 Gaussians at a time and would write 2.93–5.55 GB to disk for direction, area and visibility arrays. BVH build and tracing costs also depend on the final caster count. The probe's CUDA samples can miss transient allocations.
+
+The GPU-hour figures scale the last-500 geometry p10 and p90 by the projected live point count per update. They similarly scale the seed-density bake, material p10/p90 and warm render p10/p90 for 1,024 edits. These scenarios omit cold solar caches, direct-sun and 32-view QA, checkpoint I/O and queue overhead. Material dominates at roughly 6.7–14.5 s per update across the scenarios. The previous 500-update material segments could exceed the per-job time allowance at this density. A production split requires a fresh timing measurement and shorter resumable segments if the measured throughput calls for them. [Seed-density benchmarks](cost-evidence.json) · [Projection inputs and calculations](tnt-geometry-evidence.json)
+
+The 13 GiB fit condition for a full local run remains unverified. The 2,000–3,000 growth rate projects 14.99 GiB during material fitting, and the faster earlier rate projects 13.96 GiB during geometry. Production jobs remain on hold at the step-3,000 checkpoint. A decision is needed on authorizing one bounded local geometry continuation through a second opacity reset, or using a larger-memory device with the same experimental settings. Visibility bake, material fit, the eight-condition B00 direct-sun gate, formal 32-view QA and the 1,024 training edits remain pending.
