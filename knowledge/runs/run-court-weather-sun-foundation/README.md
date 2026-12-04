@@ -113,6 +113,8 @@ PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
 
 2026-12-05のA0初回は、両jobともqueueサービスの `PATH` に `nvidia-smi` がなく、資源計測の起動時点で終了値1になった。fitのqueue占有は0.74秒、valは0.47秒で、学習・評価プロセスの起動前だった。初回の計測receiptは `telemetry/A0-s42-fit.json` と `telemetry/A0-s42-val.json` に保存した。修正後はWSLのドライバーディレクトリも明示的に探索する。
 
+同日の再投入は1,200更新とcheckpoint保存まで進んだ。続くvalidation中にjob全体の匿名メモリとマップ済みページが8.16 GiBに達し、運用上限の8 GiBで停止した。GPU全体のサンプルピークは11.65 GiB。fitのqueue占有は31分09秒で、依存する実valはfitの失敗を検出して採点前に終了した。保存済み `update-00001200.ckpt` はCPUで読み込めた。初期weightとdraw順の実行時ハッシュ、およびvalの結果は欠測。 [再投入の記録](../../nodes/court_detection/000086-run-court-weather-sun-a0-fit-20261205.md)
+
 実testは5条件がそろった時点で同じ条件で評価する。 `FIT_CHECKPOINT` は該当条件の `update-00001200.ckpt`。以下のscaling評価に加え、原画像座標のKP誤差とH成立率に使う後処理を条件間で共通にする。
 
 ```bash
