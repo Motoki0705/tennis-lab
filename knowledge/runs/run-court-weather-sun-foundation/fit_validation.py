@@ -81,6 +81,8 @@ def check_memory_probes(campaign: Path, queue: Path, jobs: list[str]) -> dict:
         )
     ):
         raise ValueError("The short validation probes disagree on their inputs.")
+    if not control["metrics"] or control["metrics"] != serial["metrics"]:
+        raise ValueError("The short validation probes disagree on measured metrics.")
 
     def validation_peak(report: dict) -> int:
         return max(
@@ -101,5 +103,5 @@ def check_memory_probes(campaign: Path, queue: Path, jobs: list[str]) -> dict:
         "validation_batches_with_matching_inputs": PROBE_BATCHES,
         "control_validation_peak_host_bytes": control_peak,
         "serial_validation_peak_host_bytes": serial_peak,
-        "validation_metrics_match": control["metrics"] == serial["metrics"],
+        "validation_metrics_match": True,
     }

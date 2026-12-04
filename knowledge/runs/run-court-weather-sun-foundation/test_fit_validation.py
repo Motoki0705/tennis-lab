@@ -112,9 +112,9 @@ def test_checkpoint_comparison_records_weight_mismatch(tmp_path, monkeypatch):
     assert result["weight_hashes_match"] == {"backbone": True, "downstream": False}
 
 
-@pytest.mark.parametrize("bad_input", [False, True])
+@pytest.mark.parametrize("fault", [None, "inputs", "metrics", "memory"])
 def test_memory_probe_requires_equal_inputs_and_lower_host_peak(
-    tmp_path, monkeypatch, bad_input
+    tmp_path, monkeypatch, fault
 ):
     monkeypatch.setattr(fit_validation, "read_completion", lambda *_: {"state": "done"})
     jobs = ["control.job", "serial.job"]
@@ -132,17 +132,29 @@ def test_memory_probe_requires_equal_inputs_and_lower_host_peak(
             "initial_weight_sha256": {"backbone": "a" * 64, "downstream": "b" * 64},
             "draw_order_sha256": "c" * 64,
             "validation_batch_sha256": [
-                ("e" if bad_input and mode == "serial" else "d") * 64
+                ("e" if fault == "inputs" and mode == "serial" else "d") * 64
             ]
             * fit_validation.PROBE_BATCHES,
             "snapshots": {
-                "validation_start": {"anon_bytes": anon, "file_mapped_bytes": 200}
+                "validation_start": {
+                    "anon_bytes": 800
+                    if fault == "memory" and mode == "serial"
+                    else anon,
+                    "file_mapped_bytes": 200,
+                }
             },
-            "metrics": {"val/loss": 0.1},
+            "metrics": {
+                "val/loss": 0.2 if fault == "metrics" and mode == "serial" else 0.1
+            },
         }
         path.write_text(json.dumps(trace))
-    if bad_input:
-        with pytest.raises(ValueError, match="probes disagree on their inputs"):
+    if fault:
+        message = {
+            "inputs": "probes disagree on their inputs",
+            "metrics": "probes disagree on measured metrics",
+            "memory": "did not lower host memory",
+        }[fault]
+        with pytest.raises(ValueError, match=message):
             fit_validation.check_memory_probes(tmp_path, tmp_path, jobs)
     else:
         assert (

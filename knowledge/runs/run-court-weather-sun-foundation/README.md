@@ -117,7 +117,7 @@ queueは `resource=all`、各本番jobは59分の実行枠。10 GiBのsystemdメ
 
 同日の再投入は1,200更新とcheckpoint保存まで進んだ。続くvalidation中にjob全体の匿名メモリとマップ済みページが8.16 GiBに達し、運用上限の8 GiBで停止した。GPU全体のサンプルピークは11.65 GiB。fitのqueue占有は31分09秒で、依存する実valはfitの失敗を検出して採点前に終了した。保存済み `update-00001200.ckpt` はCPUで読み込めた。初期weightとdraw順の実行時ハッシュ、およびvalの結果は欠測。 [再投入の記録](../../nodes/court_detection/000086-run-court-weather-sun-a0-fit-20261205.md)
 
-A0の3回目は `enqueue.py --condition A0 --after-probes "$CONTROL_JOB" "$SERIAL_JOB"` を使う。依存する2件の短いGPU計測は、ともに同じ設定で学習を10更新だけ行い、validationの10 batchを処理する。 `control` はvalidation worker 4、 `serial` は0。両計測の成功、初期weightとdraw順、画像・各教師・IDを含む全10 batchのSHA-256の一致、validation中のホストメモリ低下を確認した場合に本番fitへ進む。各計測のメモリ内訳と指標は `diagnostics/a0-validation-memory-*/probe.json` に残る。
+A0の3回目は `enqueue.py --condition A0 --after-probes "$CONTROL_JOB" "$SERIAL_JOB"` を使う。依存する2件の短いGPU計測は、ともに同じ設定で学習を10更新だけ行い、validationの10 batchを処理する。 `control` はvalidation worker 4、 `serial` は0。両計測の成功、初期weight・draw順・全10 batchのSHA-256とvalidation指標の一致、validation中のホストメモリ低下を確認した場合に本番fitへ進む。各計測のメモリ内訳と指標は `diagnostics/a0-validation-memory-*/probe.json` に残る。
 
 本番の出力先はA0が `runs/A0-s42-r3`、W/Sが `runs/$CONDITION-s42`。種別ごとの実valは `evaluation/$RUN_NAME/val/val-receipt.json` に保存する。新しいA0の評価時に、旧 `runs/A0-s42` のcheckpointと新しいcheckpointのファイル・モデル状態のSHA-256を比較して記録する。差が観測された場合も評価を続ける。
 
