@@ -34,7 +34,6 @@ def summarize(calibration: dict[str, Any]) -> dict[str, Any]:
             ):
                 raise ValueError(f"Wrong calibration view inventory for {label}.")
             attenuation = []
-            contrast = []
             for index in range(len(BIN_LABELS)):
                 bins = [view["attenuation"]["distance_bins"][index] for view in views]
                 valid = [b for b in bins if b["pixels"]]
@@ -52,19 +51,28 @@ def summarize(calibration: dict[str, Any]) -> dict[str, Any]:
                         else None,
                     }
                 )
-            for view in views:
-                values = view["color"]["contrast"]
-                base = values["a0"]["contrast"]
-                edited = values["vendor"]["contrast"]
-                if base is not None and base > 1e-6 and edited is not None:
-                    contrast.append(edited / base)
+            matched = matched_metrics(views) if grid else None
+            if matched is None:
+                contrast = []
+                for view in views:
+                    values = view["color"]["contrast"]
+                    base = values["a0"]["contrast"]
+                    edited = values["vendor"]["contrast"]
+                    if base is not None and base > 1e-6 and edited is not None:
+                        contrast.append(edited / base)
+                line_contrast = {
+                    "p50": median(contrast) if contrast else None,
+                    "n": len(contrast),
+                }
+            else:
+                line_contrast = matched["all"]["line_contrast_retention"]
             steps[label] = {
                 "effect": effect,
                 **recipe,
                 "views": len(views),
                 "attenuation": attenuation,
-                "contrast_retention_p50": median(contrast) if contrast else None,
-                "contrast_views": len(contrast),
+                "contrast_retention_p50": line_contrast["p50"],
+                "contrast_views": line_contrast["n"],
                 "anchors": sum(v["geometry"]["a0_anchors"] for v in all_views),
                 "paired": sum(v["geometry"]["paired"] for v in all_views),
                 "tile_overlaps_max": max(v["tile_overlaps"] for v in all_views),
@@ -83,7 +91,7 @@ def summarize(calibration: dict[str, Any]) -> dict[str, Any]:
                 ),
                 "jpeg_bytes_p50": median(v["jpeg_bytes"] for v in all_views),
             }
-            if grid:
+            if matched is not None:
                 steps[label].update(
                     {
                         "qa": calibration["gates"][label],
@@ -94,7 +102,7 @@ def summarize(calibration: dict[str, Any]) -> dict[str, Any]:
                             v["elapsed_seconds"] + v["compose_seconds"]
                             for v in all_views
                         ),
-                        "calibration_matched": matched_metrics(views),
+                        "calibration_matched": matched,
                     }
                 )
     return {
@@ -117,12 +125,14 @@ def matched_metrics(views: list[dict[str, Any]]) -> dict[str, Any]:
         ("line_contrast", "retention"),
     )
     summary = {}
-    for level in ("weak", "medium"):
-        group = [v["weather_metrics"] for v in views if v["assigned_strength"] == level]
-        if len(group) != 8:
-            raise ValueError(
-                "Expected eight assigned views in each weather strength group."
-            )
+    for level, count in (("all", 16), ("weak", 8), ("medium", 8)):
+        group = [
+            view["weather_metrics"]
+            for view in views
+            if level == "all" or view["assigned_strength"] == level
+        ]
+        if len(group) != count:
+            raise ValueError(f"Expected {count} assigned views for {level}.")
         row = {}
         for region, field in fields:
             values = [v[region][field] for v in group if v[region][field] is not None]

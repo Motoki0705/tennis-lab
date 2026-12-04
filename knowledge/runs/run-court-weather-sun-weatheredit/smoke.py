@@ -22,6 +22,7 @@ from adapter import (
     vendor_view,
     verified_weatheredit_build,
 )
+from calibration_metrics import DISTANCE_BINS_M as DISTANCE_BINS_M
 from calibration_metrics import measure_attenuation as _measure_attenuation
 from calibration_metrics import measure_weather
 from composite import srgb_to_linear

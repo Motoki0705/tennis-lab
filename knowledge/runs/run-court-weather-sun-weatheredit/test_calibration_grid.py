@@ -8,6 +8,7 @@ from calibration_metrics import measure_weather
 from frozen_views import IMAGE_SIZE, sha256
 from geometry_qa import GEOMETRY_RULE
 from grid_cache import RECIPES, assemble, checked_gates
+from ladder_report import summarize
 from PIL import Image
 from smoke import GRID, GRID_PROXY_SHA, MANIFEST_SHA, QA_ANCHORS_SHA, grid_geometry_gate
 
@@ -88,6 +89,72 @@ def test_candidate_gate_requires_calibration_inventory_and_both_thresholds() -> 
     checked[second]["passed"] = True
     with pytest.raises(ValueError, match="QA result changed"):
         checked_gates(calibration, keys, "build")
+
+
+def test_grid_report_uses_the_shared_contrast_on_the_matching_views() -> None:
+    name = "rain-g1"
+    bins = [
+        {
+            "pixels": 1,
+            "attenuation_p50": 0.1,
+            "attenuation_p95": 0.1,
+            "coverage_10": 1.0,
+        }
+    ] * 4
+    rows = [
+        {
+            "base_sample_id": str(i),
+            "candidate": name,
+            "effect_matches_assignment": i < 16,
+            "assigned_strength": "weak" if i < 8 else "medium",
+            "color": {
+                "contrast": {"a0": {"contrast": 0.8}, "vendor": {"contrast": 0.2}}
+            },
+            "weather_metrics": {
+                "court": {"coverage_10": 0.1},
+                "line": {"coverage_10": 0.2},
+                "surface_contrast": {"retention": 0.7},
+                "line_contrast": {
+                    "retention": 0.5 if i < 8 else 0.7 if i < 16 else 0.0
+                },
+            },
+            "attenuation": {"distance_bins": bins},
+            "geometry": {"a0_anchors": 1, "paired": 1},
+            "tile_overlaps": 4,
+            "gpu_used_mib": 20,
+            "peak_allocated_bytes": 512,
+            "peak_reserved_bytes": 1024,
+            "host_peak_rss_bytes": 2048,
+            "raster_cuda_ms": 1.0,
+            "elapsed_seconds": 0.01,
+            "compose_seconds": 0.01,
+            "jpeg_bytes": 100,
+            "jpeg_sha256": f"{i:064x}",
+        }
+        for i in range(32)
+    ]
+    calibration = {
+        "schema": "court_weather_sun_w1_grid_qa_v1",
+        "candidate_settings": {"rain": {name: RECIPES[name]}},
+        "views": rows,
+        "gates": {name: {"passed": True}},
+        "view_manifest_sha256": MANIFEST_SHA,
+        "qa_anchors_sha256": QA_ANCHORS_SHA,
+        "geometry_rule": GEOMETRY_RULE,
+        "proxy": "shared_weather_proxy_v1",
+        "strength_status": "pending",
+        "forecast": {},
+    }
+    stage = summarize(calibration)["steps"][name]
+    assert stage["anchors"] == 32 and stage["views"] == 16
+    assert stage["contrast_retention_p50"] == pytest.approx(0.6)
+    assert stage["calibration_matched"]["all"]["line_contrast_retention"] == {
+        "n": 16,
+        "p50": 0.6,
+    }
+    assert (
+        stage["calibration_matched"]["medium"]["line_contrast_retention"]["p50"] == 0.7
+    )
 
 
 def test_cpu_assembly_selects_original_effect_and_strength_and_checks_hashes(
