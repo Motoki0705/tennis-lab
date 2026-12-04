@@ -329,7 +329,25 @@ CPUの同じ336床点からは221点で遮蔽が見つかり、181個の中心�
 
 CPUでは、bakeリクエストの設定が完成geometryと一致し、64³格子・cubemap 256 px・材質10,000更新であることを確認した。W1作業branchの共通QA `a0_court_stripes_v2` は固定32視点・88アンカーを読み、アンカー表のSHA-256は `b16ac69a66db63d2f4bcddfa5e180edfb5d6585263e3a56468bb8644a66e8984`。共通view manifestのSHA-256と32の校正IDがS1の照明割当と一致した。学習用の太陽割当は重複なしの1,024 IDだった。
 
+### S1本番の段階実行と公開
+
+`production_appearance.py preflight` が、B00の完成geometry、材質とbake設定、直射v2の合格値、共通入力とQAコードのhashを実行計画へ固定する。 `production_appearance.py stage` は計画hashと前段のreceiptを照合する。30,000更新時点と同じGS-IRでAOと材質を計算し、QAと編集では深度補正つきのforkと計測済みのラスタライザwheelを使う。 [GS-IRとwheelの固定値](vendor.json)
+
+| 段階 | キュー件数 | 範囲と依存 |
+|---|---:|---|
+| AO bake | 5 | 38,035セルを8,192セルずつ。最後の範囲は5,267セル |
+| AO結合 | 1 | 幾何hashと全bake範囲を照合してvolumeを保存 |
+| 材質分解 | 5 | 同一volumeで2,000更新ずつ、10,000更新まで前段checkpointから再開 |
+| 正式QA | 1 | 32視点のPBR no-editを判定。長辺512でp95≦2 px、88アンカーで欠損4点以下、32画像の全件を検査 |
+| 編集JPEG生成 | 4 | 256 IDずつ。同じ2 texel補正と固定割当を使い、入口で合格receipt・QAレポート・PBR対照のhashを照合 |
+
+16件をこの順に共有queueの `resource=all` で登録した。GPU総使用13 GiB、host RSS 8 GiB、scope 10 GiBを上限とし、各jobのコマンドに3500秒の期限を付けた。計画とjob ID一覧は `outputs/court_detection/campaign/weather-sun-ablation-v1/gsir/production-appearance-v1/` の `plan.json` と `enqueued.json` に保存した。計画のSHA-256は `21ccdfbfcf42d12b6bbfadb1a670a26607442984b44205e1869ebd12ba776c68`、GPU投入時のtennis-lab HEADは `2d299c82c8d027611461257b5574ac062e6a84e1`。
+
+`publish_s1.py --plan "$PLAN" --plan-sha256 "$PLAN_SHA"` は、成功した4レンダーの1,024 JPEG、材質・AOのhash、QA合格を再照合する。その後、primaryの `publish.py` で `pool/appearance/S1/variant.json` とQA付き公開receiptを作り、primaryの入口検査を通す。現時点の実測は直射v2までで、以降のGPU費用は短時間計測からの参考幅0.61〜1.23時間。
+
 CPUテストはS1の14件、共通exportの14件、既存契約の4件。S1には地平線をまたぐ視錐台、天候箱、透過率の累積、画面外のGaussianによる遮蔽、AO格子境界、前段receiptの検査を含む。
+
+本番接続でS1のCPUテストを4件追加した。AO、材質、描画の範囲に欠損や重複がないこと、QA結果が欠損または不合格なら生成を開始しないこと、QAで使った材質と生成時の材質のhashが異なれば公開を拒否することを検証した。
 
     run=knowledge/runs/run-court-weather-sun-gsir
     PYTHONPATH="$run:knowledge/runs/run-court-weather-sun-scene:." .venv/bin/python -m pytest -q -n 0 \

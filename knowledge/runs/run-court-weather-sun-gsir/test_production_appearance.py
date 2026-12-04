@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import production_appearance as appearance
+import publish_s1
 import pytest
 from make_request import write_json
 from run_gsir import sha256
@@ -39,3 +40,17 @@ def test_generation_refuses_missing_or_failed_qa_before_writing(
     with pytest.raises(ValueError, match="passing 32-view QA receipt|QA approval"):
         appearance.run_stage("render-0000", plan, plan_sha)
     assert not (tmp_path / "render-0000").exists()
+
+
+def test_publication_requires_the_qa_material_checkpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan = {"stages": {"render-0000": {"stage": "relight"}}}
+    jobs = {"render-0000": "queue-job.job"}
+    ao = {"path": "ao.pt", "sha256": "a" * 64}
+    qa_request = {"bake": ao, "material": {"path": "material.pt", "sha256": "b" * 64}}
+    render_request = {"bake": ao, "material": {"path": "material.pt", "sha256": "c" * 64}}
+    monkeypatch.setattr(publish_s1, "completed", lambda *_: ({"run_id": "queue-job"}, render_request))
+
+    with pytest.raises(ValueError, match="material hash differs from the passing QA"):
+        publish_s1.rendered_jpegs(tmp_path, plan, jobs, qa_request)
