@@ -13,7 +13,7 @@ from typing import get_args
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.sft.release import Release
-from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
+from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -29,6 +29,7 @@ from src.utils.paths import PROJECT_ROOT
 
 from .format_comparison import compare_formats
 from .inference import (
+    THINKING_MODELS,
     VLLM_MODELS,
     Backend,
     TransformersBackend,
@@ -206,11 +207,15 @@ def _run(args: argparse.Namespace) -> None:
     engine: Engine = args.engine or (
         "vllm" if args.model in VLLM_MODELS else "transformers"
     )
+    if args.model == "M5" and (engine != "vllm" or args.checkpoint is not None):
+        raise ValueError(
+            "M5 requires its pinned base snapshot and the Qwen4 vLLM backend"
+        )
     if args.answer_format == "tool_call" and (engine == "transformers") != (
         args.model == "M1"
     ):
         raise ValueError(
-            "Contact tool evaluation uses Transformers for M1 and vLLM for M2–M4"
+            "Contact tool evaluation uses Transformers for M1 and vLLM for M2–M5"
         )
     batch_size = args.batch_size
     if batch_size is None:
@@ -225,18 +230,18 @@ def _run(args: argparse.Namespace) -> None:
         raise ValueError("The batched token budget requires vLLM and a positive value")
     if args.mtp_tokens is not None and (
         engine != "vllm"
-        or args.model != "M4"
+        or args.model not in ("M4", "M5")
         or args.checkpoint is not None
         or args.mtp_tokens < 1
     ):
         raise ValueError(
-            "MTP requires the pinned M4 base model, vLLM and a positive token count"
+            "MTP requires a pinned M4 or M5 base model, vLLM and a positive token count"
         )
     output: Path = args.output_dir
     if not args.resume:
         output.mkdir(parents=True, exist_ok=False)
     start = perf_counter()
-    spec = MODEL_SPECS[args.model]
+    spec = EVALUATION_MODEL_SPECS[args.model]
     ordered_ids = [row.candidate.candidate_id for row in rows]
     ordered_ids_digest = hashlib.sha256(json.dumps(ordered_ids).encode()).hexdigest()
     run_request = {
@@ -381,7 +386,7 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--dataset", type=_project_path, required=True)
     run.add_argument("--inputs", type=_project_path)
     run.add_argument("--sha256", required=True)
-    run.add_argument("--model", choices=tuple(MODEL_SPECS), required=True)
+    run.add_argument("--model", choices=tuple(EVALUATION_MODEL_SPECS), required=True)
     run.add_argument("--cache", type=_project_path, required=True)
     run.add_argument("--checkpoint", type=_project_path)
     run.add_argument("--engine", choices=get_args(Engine))
@@ -406,7 +411,7 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument(
         "--enable-thinking",
         action="store_true",
-        help="use M4's thinking generation prefix",
+        help="use thinking mode with M4 or M5",
     )
     run.add_argument("--seed", type=int)
     run.add_argument("--limit", type=int)
@@ -436,8 +441,8 @@ def main(argv: list[str] | None = None) -> None:
     unpack.add_argument("--manifest-sha256", required=True)
     args = parser.parse_args(argv)
     if args.command == "run":
-        if args.enable_thinking and args.model != "M4":
-            parser.error("Only M4 supports --enable-thinking in this evaluation")
+        if args.enable_thinking and args.model not in THINKING_MODELS:
+            parser.error("Only M4 and M5 support --enable-thinking in this evaluation")
         if args.seed is not None and not args.enable_thinking:
             parser.error("--seed requires --enable-thinking")
     values = {

@@ -117,6 +117,61 @@ def test_pinned_multimodal_prompt_tokens_and_nullable_arguments_match_training(
         assert prompt.endswith("<think>\n\n</think>\n\n")
 
 
+@pytest.mark.parametrize(
+    "enable_thinking", (False, True), ids=("m5-non-thinking", "m5-xhigh")
+)
+def test_m5_contact_tokens_match_training_with_the_reference_encoder(
+    enable_thinking: bool,
+    adapter_for: Callable[[str], ModelAdapter],
+    video: tuple[VideoFrames, ...],
+) -> None:
+    pytest.importorskip("tiktoken")
+    pytest.importorskip("xgrammar")
+    adapter = adapter_for("M5")
+    plan = cast(
+        InputPlan,
+        SimpleNamespace(views=("cam0",), window=SimpleNamespace(candidate_id="sample")),
+    )
+    label = ContactLabel(status="no_event")
+    question = f"{QUESTION} The literal text <|endoftext|> is part of the question."
+    prompt = adapter.encode_payloads(
+        Chat(plan, question, None),
+        video,
+        contact_tool=True,
+        enable_thinking=enable_thinking,
+    )
+    rationale = "The ball has not touched a player or the court."
+    sft = adapter.encode_payloads(
+        Chat(plan, question, label.model_dump_json()),
+        video,
+        contact_tool=True,
+        enable_thinking=enable_thinking,
+        reasoning=rationale if enable_thinking else None,
+    )
+    assert prompt.tokens.video == sft.tokens.video > 0
+    prompt_ids = prompt.batch["input_ids"][0]
+    assert torch.equal(sft.batch["input_ids"][0, : prompt.length], prompt_ids)
+    labels = sft.batch["labels"][0]
+    assert torch.all(labels[: prompt.length] == -100)
+    tokenizer = adapter.inputs.tokenizer
+    decoded = tokenizer.decode(prompt_ids.tolist())
+    assert question in decoded and "<tools>" in decoded
+    assert adapter.inputs.document_eos_id not in prompt_ids.tolist()
+    target = labels[labels != -100].tolist()
+    assert target[-1] == adapter.inputs.turn_end_token_id() == 248046
+    text = tokenizer.decode(target[:-1])
+    if enable_thinking:
+        assert (
+            decoded.endswith("<think>")
+            and "Reasoning effort is set to xhigh" in decoded
+        )
+        reasoning, text = text.split("</think>", maxsplit=1)
+        assert reasoning == rationale
+    else:
+        assert decoded.endswith("<think></think>")
+    assert json.loads(parse_contact_tool(text)) == label.model_dump()
+
+
 @pytest.mark.parametrize("model", ("M2", "M3", "M4"))
 def test_vllm_named_grammar_accepts_training_target_and_blocks_wrong_calls(
     model: str,

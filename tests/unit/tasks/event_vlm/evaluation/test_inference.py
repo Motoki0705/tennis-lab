@@ -31,7 +31,11 @@ from src.tasks.event_vlm.evaluation.vllm_video import PresampledVideoLoader
 from src.tasks.event_vlm.inputs import InputPlan
 from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat, ModelAdapter
 from src.tasks.event_vlm.sft.chat import Chat
-from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VideoFrames, VlmInputs
+from src.tasks.event_vlm.vlm_inputs import (
+    EVALUATION_MODEL_SPECS,
+    VideoFrames,
+    VlmInputs,
+)
 
 
 def test_batch_left_pads_tokens_and_keeps_each_views_patches_in_order() -> None:
@@ -102,7 +106,7 @@ def test_video_chat_preserves_pixels_presentation_ticks_and_view_order() -> None
         assert metadata["do_sample_frames"] is False
 
 
-@pytest.mark.parametrize("model", tuple(MODEL_SPECS))
+@pytest.mark.parametrize("model", tuple(EVALUATION_MODEL_SPECS))
 def test_greedy_generation_defaults_to_1024_output_tokens(
     model: str, tmp_path: Path
 ) -> None:
@@ -119,8 +123,12 @@ def test_greedy_generation_defaults_to_1024_output_tokens(
     assert not settings.do_sample
 
 
-def test_only_m4_can_sample_and_requires_settings_from_the_pinned_snapshot(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("model", "max_new_tokens", "max_length"),
+    (("M4", 16384, 32768), ("M5", 65536, 69632)),
+)
+def test_thinking_uses_sampling_from_the_pinned_snapshot(
+    model: str, max_new_tokens: int, max_length: int, tmp_path: Path
 ) -> None:
     def thinking(model: str) -> GenerationSettings:
         return generation_settings(
@@ -134,7 +142,7 @@ def test_only_m4_can_sample_and_requires_settings_from_the_pinned_snapshot(
 
     with pytest.raises(ValueError, match="only for M4"):
         thinking("M2")
-    spec = MODEL_SPECS["M4"]
+    spec = EVALUATION_MODEL_SPECS[model]
     snapshot = (
         tmp_path
         / ("models--" + spec.repo_id.replace("/", "--"))
@@ -144,13 +152,14 @@ def test_only_m4_can_sample_and_requires_settings_from_the_pinned_snapshot(
     snapshot.mkdir(parents=True)
     (snapshot / "config.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ValueError, match="must declare sampling"):
-        thinking("M4")
+        thinking(model)
     sampling = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}
     (snapshot / "generation_config.json").write_text(
         json.dumps({"do_sample": True, **sampling}), encoding="utf-8"
     )
-    settings = thinking("M4")
-    assert settings.max_new_tokens == 16384
+    settings = thinking(model)
+    assert settings.max_new_tokens == max_new_tokens
+    assert settings.max_length == max_length
     assert settings.seed == 0
     assert settings.sampling is not None
     assert settings.sampling.model_dump() == sampling

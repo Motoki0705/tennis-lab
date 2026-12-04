@@ -19,14 +19,21 @@ from ..contact_tool import (
 TOOL_PARSER = "qwen3_coder"
 REASONING_PARSER = "qwen3"
 _REASONING_PLUGIN = Path(__file__).with_name("qwen3_contact_reasoning.py")
+_QWEN4_PARSER = "qwen4"
+_QWEN4_REASONING_PLUGIN = Path(__file__).with_name("qwen4_contact_reasoning.py")
 
 
-def structured_output_config(enable_thinking: bool) -> dict[str, Any]:
+def structured_output_config(
+    enable_thinking: bool, *, model: str = "M4"
+) -> dict[str, Any]:
     config: dict[str, Any] = {"backend": "xgrammar", "enable_in_reasoning": False}
     if enable_thinking:
+        qwen4 = model == "M5"
         config.update(
-            reasoning_parser=REASONING_PARSER,
-            reasoning_parser_plugin=str(_REASONING_PLUGIN),
+            reasoning_parser=_QWEN4_PARSER if qwen4 else REASONING_PARSER,
+            reasoning_parser_plugin=str(
+                _QWEN4_REASONING_PLUGIN if qwen4 else _REASONING_PLUGIN
+            ),
         )
     return config
 
@@ -34,14 +41,26 @@ def structured_output_config(enable_thinking: bool) -> dict[str, Any]:
 class VllmContactTool:
     """Use the same named-call grammar builder and parser as Chat Completions."""
 
-    def __init__(self, tokenizer: Any, model: str) -> None:
-        if version("vllm").partition("+")[0] != "0.34.0":
+    def __init__(
+        self,
+        tokenizer: Any,
+        model: str,
+        *,
+        chat_template_kwargs: dict[str, Any] | None = None,
+    ) -> None:
+        self.parser_name = _QWEN4_PARSER if model == "M5" else TOOL_PARSER
+        if model != "M5" and version("vllm").partition("+")[0] != "0.34.0":
             raise ValueError("The contact tool requires vLLM 0.34.0")
         from vllm.entrypoints.openai.chat_completion.protocol import (  # type: ignore[import-not-found]
             ChatCompletionRequest,
         )
         from vllm.parser import ParserManager  # type: ignore[import-not-found]
 
+        template_options = (
+            {"chat_template_kwargs": chat_template_kwargs}
+            if model == "M5" and chat_template_kwargs is not None
+            else {}
+        )
         request = ChatCompletionRequest(
             model=model,
             # The grammar depends only on the tool configuration. Actual video
@@ -51,15 +70,16 @@ class VllmContactTool:
             tool_choice=TOOL_CHOICE,
             parallel_tool_calls=False,
             skip_special_tokens=False,
+            **template_options,
         )
         parser = ParserManager.get_parser(
-            tool_parser_name=TOOL_PARSER,
+            tool_parser_name=self.parser_name,
             enable_auto_tools=True,
             tokenizer=tokenizer,
         )
         if parser is None:
-            raise RuntimeError(f"vLLM did not resolve {TOOL_PARSER}")
-        self.parser = parser(tokenizer, request.tools)
+            raise RuntimeError(f"vLLM did not resolve {self.parser_name}")
+        self.parser = parser(tokenizer, request.tools, **template_options)
         self.request = self.parser.adjust_request(request)
         self.params = self.request.extract_structured_outputs()
         if self.params is None or not self.params.structural_tag:
@@ -68,7 +88,7 @@ class VllmContactTool:
     @property
     def runtime(self) -> dict[str, Any]:
         return {
-            "tool_parser": TOOL_PARSER,
+            "tool_parser": self.parser_name,
             "xgrammar": version("xgrammar"),
             **self.request.model_dump(
                 include={"tools", "tool_choice", "parallel_tool_calls"}

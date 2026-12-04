@@ -16,7 +16,7 @@ from src.tasks.event_vlm.schema import Ratio, Record, Size
 from src.tasks.event_vlm.sft.chat import WEB_SETTINGS, Example, Sport, prepare_chat
 from src.tasks.event_vlm.sft.release import Release
 from src.tasks.event_vlm.teacher.planning import PILOT_SHARED
-from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
+from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS
 
 from .inference import Backend, Prompt, candidate_seed
 from .scoring import AnswerFormat, Engine, GenerationSettings, RawPrediction
@@ -106,7 +106,7 @@ def evaluate(
         raise ValueError("This evaluation only accepts val candidates")
     pending = {row.candidate.candidate_id: (i, row) for i, row in enumerate(rows)}
     checkpoint_name = checkpoint.name if checkpoint is not None else None
-    revision = MODEL_SPECS[model].revision
+    revision = EVALUATION_MODEL_SPECS[model].revision
     for prior in saved:
         original = pending.pop(prior.candidate_id, None)
         seed = (

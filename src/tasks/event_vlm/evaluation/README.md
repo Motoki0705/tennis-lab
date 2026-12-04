@@ -1,6 +1,6 @@
 # Event VLM validation
 
-Run the A1 classification question on `event-vlm-sft-v1` with the four pinned
+Run the A1 classification question on `event-vlm-sft-v1` with the five pinned
 model families. The evaluation entry point accepts `val` and reads the release
 through `Release.evaluation` and uses the [SFT A1 question](../sft/README.md).
 
@@ -24,7 +24,13 @@ multimodal renderer prepare upcoming inputs while the engine generates.
 `--batch-size` sets `max_num_seqs`, and `--max-num-batched-tokens` sets the
 scheduler's token budget. CUDA graph capture, prefix caching and chunked
 prefill are enabled. `--mtp-tokens` enables speculative decoding on the
-pinned M4 base model for measurement.
+pinned M4 and M5 base models for measurement.
+
+M5 (`Qwen/Qwen4-35B-A3B`) uses the separate Qwen4 vLLM runtime from
+[vLLM #71659](https://github.com/vllm-project/vllm/pull/71659). Its runner
+selects the native `qwen4` tokenizer and renderer with `trust_remote_code`,
+BF16 weights and KV cache, and CPU Engram storage for the n-gram table.
+The pinned Hub snapshot must be present in the GPU host cache.
 
 ```bash
 python -m src.tasks.event_vlm.evaluation run \
@@ -56,6 +62,12 @@ This mode defaults to 16,384 generated tokens, a 32,768-token context, and
 seed is the first 63 bits of the SHA-256 of the UTF-8 decimal base seed,
 a NUL byte, and the candidate ID. It is recorded with the prediction.
 
+M5 uses the same greedy defaults and candidate seed derivation. Its thinking
+mode specifies `reasoning_effort="xhigh"`, reads the sampling values from its
+pinned generation config, and defaults to 65,536 generated tokens with a
+69,632-token context. The native stop IDs and effective settings are saved in
+`run.json`.
+
 To compare two compatible runs on the same 64 candidates, use the saved
 outputs. The report includes throughput, exact text agreement and agreement
 on the strict scored outcome. The latter counts equal parse failures or
@@ -86,9 +98,13 @@ the tag through `SamplingParams.structured_outputs`. This path shares the
 video renderer, prefetch and continuous batching with free generation. In
 M4 thinking mode `qwen3` activates the mask at `</think>`. The packaged
 parser plugin removes the implicit end on `<tool_call>` in vLLM 0.34.0.
-For the optimized 64-candidate thinking conditions, use `--enable-thinking
+For the optimized M4 64-candidate thinking conditions, use `--enable-thinking
 --seed 0 --max-new-tokens 65536 --max-length 69632 --batch-size 8
 --max-num-batched-tokens 16384` with `xhigh` and the pinned sampling config.
+M5 uses the native `qwen4` parser with the same named XML call. In thinking
+mode, its constraint activates at the explicit `</think>` token. The shared
+SFT adapter also uses the reference encoder's native IDs for M5, including
+when applying the supervised tool call.
 
 M1 retains the OneVision video template. Its native template ignores `tools`,
 so the evaluator renders the system tool definition and call format with

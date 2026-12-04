@@ -19,10 +19,13 @@ import torch
 from torch import Tensor
 from torch.nn.functional import pad
 
-from src.tasks.event_vlm.contact_tool import contact_template_options
+from src.tasks.event_vlm.contact_tool import (
+    contact_template_options,
+    thinking_template_options,
+)
 from src.tasks.event_vlm.sft.adapters import EncodedChat, ModelAdapter, video_payloads
 from src.tasks.event_vlm.sft.chat import Chat
-from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VideoFrames
+from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS, VideoFrames
 
 from .scoring import (
     DEFAULT_MAX_NEW_TOKENS,
@@ -38,7 +41,8 @@ from .tool_generation import (
 )
 from .vllm_video import VIDEO_LOADER, PresampledVideoLoader, video_part
 
-VLLM_MODELS = frozenset({"M2", "M3", "M4"})
+VLLM_MODELS = frozenset({"M2", "M3", "M4", "M5"})
+THINKING_MODELS = frozenset({"M4", "M5"})
 _SEQUENCES = {"input_ids", "attention_mask", "mm_token_type_ids", "token_type_ids"}
 _MEDIA = {
     "pixel_values",
@@ -135,6 +139,7 @@ def _finish_completion(
     thinking_end_id: int | None,
     *,
     preserve_control_tokens: bool = False,
+    native_chat_tokens: bool = False,
 ) -> Completion:
     if thinking_end_id is None:
         return completion
@@ -144,7 +149,10 @@ def _finish_completion(
         )
     boundary = ids.index(thinking_end_id)
     reasoning, marker, answer = completion.text.partition("</think>")
-    if preserve_control_tokens or not marker:
+    if native_chat_tokens:
+        reasoning = tokenizer.decode(list(ids[:boundary]))
+        answer = tokenizer.decode(list(ids[boundary + 1 :]))
+    elif preserve_control_tokens or not marker:
         # Use the boundary token for XML. Text can contain the same spelling
         # before the model emits the delimiter that activates XGrammar.
         reasoning, answer = tokenizer.batch_decode(
@@ -165,7 +173,7 @@ def _stop_index(ids: Sequence[int], eos_ids: Sequence[int]) -> int:
 
 
 def _snapshot(cache: Path, model: str) -> Path:
-    spec = MODEL_SPECS[model]
+    spec = EVALUATION_MODEL_SPECS[model]
     repo_id: str = spec.repo_id
     revision: str = spec.revision
     path = cache / ("models--" + repo_id.replace("/", "--")) / "snapshots" / revision
@@ -213,10 +221,10 @@ def generation_settings(
 ) -> GenerationSettings:
     sampling = None
     if seed is not None and not enable_thinking:
-        raise ValueError("A sampling seed requires M4 thinking")
+        raise ValueError("A sampling seed requires thinking mode")
     if enable_thinking:
-        if model != "M4":
-            raise ValueError("Thinking is enabled only for M4")
+        if model not in THINKING_MODELS:
+            raise ValueError("Thinking is enabled only for M4 and M5")
         configuration = _generation_config(_snapshot(cache, model))
         parameters = {
             key: configuration[key]
@@ -225,16 +233,21 @@ def generation_settings(
         }
         if configuration.get("do_sample") is not True or len(parameters) != 3:
             raise ValueError(
-                "The pinned M4 generation_config.json must declare sampling, temperature, top_p and top_k"
+                f"The pinned {model} generation_config.json must declare sampling, "
+                "temperature, top_p and top_k"
             )
         sampling = SamplingSettings.model_validate(parameters)
+    default_tokens, default_context = (
+        {
+            "M4": (16384, 32768),
+            "M5": (65536, 69632),
+        }[model]
+        if enable_thinking
+        else (DEFAULT_MAX_NEW_TOKENS, 8192)
+    )
     return GenerationSettings(
-        max_new_tokens=max_new_tokens
-        if max_new_tokens is not None
-        else (16384 if enable_thinking else DEFAULT_MAX_NEW_TOKENS),
-        max_length=max_length
-        if max_length is not None
-        else (32768 if enable_thinking else 8192),
+        max_new_tokens=max_new_tokens if max_new_tokens is not None else default_tokens,
+        max_length=max_length if max_length is not None else default_context,
         do_sample=enable_thinking,
         enable_thinking=enable_thinking,
         sampling=sampling,
@@ -270,7 +283,7 @@ def _thinking_end_token_id(tokenizer: Any) -> int:
         not isinstance(token_id, int)
         or tokenizer.convert_ids_to_tokens(token_id) != marker
     ):
-        raise ValueError("The M4 tokenizer must define the thinking delimiter")
+        raise ValueError("The thinking tokenizer must define the </think> delimiter")
     return token_id
 
 
@@ -284,9 +297,9 @@ class TransformersBackend:
         *,
         batch_size: int = 1,
     ):
-        if model == "M3":
+        if model in ("M3", "M5"):
             raise ValueError(
-                "M3 Transformers inference is unverified; use the vLLM backend"
+                f"{model} Transformers inference is unverified; use the vLLM backend"
             )
         from transformers import AutoModelForImageTextToText, GenerationConfig
 
@@ -305,7 +318,7 @@ class TransformersBackend:
         source = _model_path(snapshot, checkpoint)
         self.model = AutoModelForImageTextToText.from_pretrained(
             source,
-            trust_remote_code=MODEL_SPECS[model].trust_remote_code,
+            trust_remote_code=EVALUATION_MODEL_SPECS[model].trust_remote_code,
             dtype=torch.bfloat16,
             device_map={"": "cuda:0"},
             local_files_only=True,
@@ -356,7 +369,7 @@ class TransformersBackend:
         }
         if self.contact_tool is not None:
             runtime.update(self.contact_tool.runtime)
-            runtime["tool_template_revision"] = MODEL_SPECS["M2"].revision
+            runtime["tool_template_revision"] = EVALUATION_MODEL_SPECS["M2"].revision
         return runtime
 
     def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]:
@@ -479,33 +492,47 @@ class VllmBackend:
             RequestOutputKind,
         )
 
+        self.native_qwen4 = model == "M5"
+        if self.native_qwen4:
+            from vllm.renderers import qwen4  # type: ignore[import-not-found]
+
         self.adapter = ModelAdapter.load(model, cache)
         self.settings = settings
         self.chat_template_kwargs: dict[str, Any] = {
             "enable_thinking": settings.enable_thinking
         }
+        if self.native_qwen4:
+            self.chat_template_kwargs = thinking_template_options(
+                enable_thinking=settings.enable_thinking
+            )
         self.tools: list[dict[str, Any]] | None = None
         if settings.answer_format == "tool_call":
             options = contact_template_options(enable_thinking=settings.enable_thinking)
             self.tools = options.pop("tools")
             self.chat_template_kwargs = options
         self.contact_tool = (
-            VllmContactTool(self.adapter.inputs.tokenizer, model)
+            VllmContactTool(
+                self.adapter.inputs.tokenizer,
+                model,
+                chat_template_kwargs=self.chat_template_kwargs,
+            )
             if self.tools is not None
             else None
         )
         structured_config = (
-            structured_output_config(settings.enable_thinking)
+            structured_output_config(settings.enable_thinking, model=model)
             if self.contact_tool is not None
             else None
         )
         self.tool_chat_template = (
             self.adapter.inputs.processor.chat_template
-            if self.contact_tool is not None
+            if self.contact_tool is not None and not self.native_qwen4
             else None
         )
-        if self.contact_tool is not None and not isinstance(
-            self.tool_chat_template, str
+        if (
+            self.contact_tool is not None
+            and not self.native_qwen4
+            and not isinstance(self.tool_chat_template, str)
         ):
             raise ValueError("The model has no pinned tool chat template")
         self.concurrency = concurrency
@@ -524,10 +551,17 @@ class VllmBackend:
             else None
         )
         self.mtp_tokens = mtp_tokens
+        model_options = {}
+        if self.native_qwen4:
+            model_options = {
+                "tokenizer_mode": "qwen4",
+                "engram_config": {"cpu_offload": True},
+                "kv_cache_dtype": "bfloat16",
+            }
         self.model = LLM(
             model=str(source),
             tokenizer=str(snapshot),
-            trust_remote_code=MODEL_SPECS[model].trust_remote_code,
+            trust_remote_code=EVALUATION_MODEL_SPECS[model].trust_remote_code,
             dtype="bfloat16",
             max_model_len=settings.max_length,
             max_num_seqs=concurrency,
@@ -543,7 +577,10 @@ class VllmBackend:
             media_io_kwargs={
                 "video": {"video_backend": VIDEO_LOADER, "num_frames": -1}
             },
+            **model_options,
         )
+        if self.native_qwen4 and not isinstance(self.model.renderer, qwen4.Qwen4Renderer):
+            raise RuntimeError("M5 requires the native Qwen4 chat renderer")
         self.tokenizer = self.model.get_tokenizer()
         self.thinking_end_id = (
             _thinking_end_token_id(self.tokenizer) if settings.enable_thinking else None
@@ -554,6 +591,8 @@ class VllmBackend:
         else:
             sampling.update(settings.sampling.model_dump(), seed=settings.seed)
         sampling["max_tokens"] = settings.max_new_tokens
+        if self.native_qwen4:
+            sampling["spaces_between_special_tokens"] = False
         if self.contact_tool is not None:
             sampling.update(
                 structured_outputs=self.contact_tool.params, skip_special_tokens=False
@@ -566,6 +605,12 @@ class VllmBackend:
         self.eos_ids = sorted(self.sampling_params["_all_stop_token_ids"])
         if not self.eos_ids:
             raise ValueError("The vLLM model must declare a stop token")
+        if self.native_qwen4:
+            expected = sorted(_generation_config(snapshot)["eos_token_id"])
+            if self.eos_ids != expected:
+                raise ValueError(
+                    f"M5 effective stop IDs {self.eos_ids} differ from {expected}"
+                )
 
     def _effective_sampling_params(self) -> dict[str, Any]:
         from msgspec import structs, to_builtins  # type: ignore[import-not-found]
@@ -613,6 +658,15 @@ class VllmBackend:
                 else None
             ),
         }
+        if self.native_qwen4:
+            runtime.update(
+                tokenizer_mode=self.model.model_config.tokenizer_mode,
+                tokenizer=type(self.adapter.inputs.tokenizer).__name__,
+                trust_remote_code=self.model.model_config.trust_remote_code,
+                kv_cache_dtype=engine_config.cache_config.cache_dtype,
+                engram_cpu_offload=engine_config.engram_config.cpu_offload,
+                cuda=torch.version.cuda,
+            )
         if self.contact_tool is not None:
             config = engine_config.structured_outputs_config
             runtime.update(self.contact_tool.runtime)
@@ -621,8 +675,11 @@ class VllmBackend:
                 "enable_in_reasoning": config.enable_in_reasoning,
                 "reasoning_parser": config.reasoning_parser,
                 "reasoning_end_token_id": self.thinking_end_id,
-                "reasoning_parser_plugin": Path(config.reasoning_parser_plugin).name
-                or None,
+                "reasoning_parser_plugin": (
+                    Path(config.reasoning_parser_plugin).name
+                    if config.reasoning_parser_plugin
+                    else None
+                ),
             }
         return runtime
 
@@ -668,7 +725,9 @@ class VllmBackend:
             tokens[end] if finish_reason == "stop" and end < len(tokens) else None
         )
         text = output.text
-        if self.contact_tool is not None:
+        if self.native_qwen4:
+            text = self.tokenizer.decode(list(tokens[:end]))
+        elif self.contact_tool is not None:
             text = self.tokenizer.decode(
                 tokens[:end],
                 skip_special_tokens=False,
@@ -688,6 +747,7 @@ class VllmBackend:
             tokens[:end],
             self.thinking_end_id,
             preserve_control_tokens=self.contact_tool is not None,
+            native_chat_tokens=self.native_qwen4,
         )
         if self.contact_tool is not None:
             answer = completion.final_answer if self.settings.enable_thinking else text

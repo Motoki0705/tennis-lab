@@ -57,14 +57,65 @@ class ContactToolError(ValueError):
         self.reason = reason
 
 
-def contact_template_options(*, enable_thinking: bool) -> dict[str, Any]:
-    options: dict[str, Any] = {
-        "tools": [CONTACT_TOOL],
-        "enable_thinking": enable_thinking,
-    }
+def thinking_template_options(*, enable_thinking: bool) -> dict[str, Any]:
+    options: dict[str, Any] = {"enable_thinking": enable_thinking}
     if enable_thinking:
         options["reasoning_effort"] = "xhigh"
     return options
+
+
+def contact_template_options(*, enable_thinking: bool) -> dict[str, Any]:
+    return {
+        "tools": [CONTACT_TOOL],
+        **thinking_template_options(enable_thinking=enable_thinking),
+    }
+
+
+def contact_assistant_turn(
+    messages: Sequence[dict[str, Any]],
+    *,
+    label: ContactLabel | None,
+    enable_thinking: bool,
+    reasoning: str | None,
+) -> dict[str, Any] | None:
+    if not messages or messages[-1]["role"] != "user":
+        raise ValueError("A contact prompt must end with a user message")
+    if reasoning is not None and (label is None or not enable_thinking):
+        raise ValueError("Reasoning text requires a supervised thinking chat")
+    if label is None:
+        return None
+    values = label.model_dump(mode="json")
+    # Pass the XML wire value explicitly because the M2 template stringifies None.
+    arguments = {
+        key: "null" if values[key] is None else values[key] for key in ARGUMENTS
+    }
+    return {
+        "role": "assistant",
+        "content": "",
+        "reasoning_content": reasoning or "",
+        "tool_calls": [
+            {
+                "type": "function",
+                "function": {"name": TOOL_NAME, "arguments": arguments},
+            }
+        ],
+    }
+
+
+def verify_contact_target(
+    target: str, label: ContactLabel, *, enable_thinking: bool
+) -> None:
+    call = target.removesuffix(_TURN_END)
+    if enable_thinking:
+        _, boundary, call = call.partition("</think>")
+        if not boundary:
+            raise ValueError("Thinking target is missing </think>")
+    if not target.endswith(_TURN_END) or json.loads(parse_contact_tool(call)) != (
+        label.model_dump(mode="json")
+    ):
+        raise ValueError(
+            "The contact target did not preserve its arguments and turn end"
+        )
 
 
 @dataclass(frozen=True)
@@ -91,10 +142,9 @@ def render_contact_chat(
     onevision_tool_template: str | None = None,
 ) -> RenderedContactChat:
     """Render a named-call prompt and optionally its supervised assistant turn."""
-    if not messages or messages[-1]["role"] != "user":
-        raise ValueError("A contact prompt must end with a user message")
-    if reasoning is not None and (label is None or not enable_thinking):
-        raise ValueError("Reasoning text requires a supervised thinking chat")
+    assistant = contact_assistant_turn(
+        messages, label=label, enable_thinking=enable_thinking, reasoning=reasoning
+    )
     if onevision_tool_template is not None and enable_thinking:
         raise ValueError("OneVision tool chats support non-thinking only")
 
@@ -117,23 +167,7 @@ def render_contact_chat(
         raise ValueError("The chat template did not render the contact tool")
 
     transcript = prompt
-    if label is not None:
-        values = label.model_dump(mode="json")
-        # M2 Jinja stringifies None as 'None'. Pass the XML wire value explicitly.
-        arguments = {
-            key: "null" if values[key] is None else values[key] for key in ARGUMENTS
-        }
-        assistant: dict[str, Any] = {
-            "role": "assistant",
-            "content": "",
-            "reasoning_content": reasoning or "",
-            "tool_calls": [
-                {
-                    "type": "function",
-                    "function": {"name": TOOL_NAME, "arguments": arguments},
-                }
-            ],
-        }
+    if assistant is not None:
         transcript = apply_template(
             [*turns, assistant], tokenize=False, add_generation_prompt=False, **options
         )
@@ -154,16 +188,9 @@ def render_contact_chat(
     if label is None:
         return RenderedContactChat(prompt, transcript)
     end = len(transcript.rstrip("\n"))
-    target = transcript[len(prompt) : end]
-    call = target.removesuffix(_TURN_END)
-    if enable_thinking:
-        _, boundary, call = call.partition("</think>")
-        if not boundary:
-            raise ValueError("Thinking target is missing </think>")
-    if not target.endswith(_TURN_END) or json.loads(parse_contact_tool(call)) != values:
-        raise ValueError(
-            "The contact target did not preserve its arguments and turn end"
-        )
+    verify_contact_target(
+        transcript[len(prompt) : end], label, enable_thinking=enable_thinking
+    )
     return RenderedContactChat(prompt, transcript, end)
 
 
