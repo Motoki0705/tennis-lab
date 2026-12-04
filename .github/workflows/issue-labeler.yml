@@ -19,7 +19,7 @@ permissions:
 
 jobs:
   label:
-    if: ${{ !contains(github.event.issue.labels.*.name, 'parent-evidence') && !startsWith(github.event.issue.body, '<!-- parent-evidence:') }}
+    if: ${{ !contains(github.event.issue.labels.*.name, 'parent-evidence') && !startsWith(github.event.issue.body, '<!-- parent-evidence:') && !contains(github.event.issue.labels.*.name, 'parent-feedback') && !startsWith(github.event.issue.body, '<!-- parent-feedback:') }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout trusted workflow commit
@@ -28,7 +28,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           submodules: false
-      - name: Exclude evidence containers, including manual dispatch
+      - name: Exclude evidence and feedback containers, including manual dispatch
         id: target
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,10 +41,11 @@ jobs:
           import json
           import sys
           from pathlib import Path
-          from issues.evidence import is_evidence_issue
+          from issues.evidence import is_evidence_issue, is_feedback_issue
           issue = json.loads(Path(sys.argv[1]).read_text())
           with Path(sys.argv[2]).open("a") as output:
-              output.write(f"is_work_issue={str(not is_evidence_issue(issue)).lower()}\n")
+              is_work = not (is_evidence_issue(issue) or is_feedback_issue(issue))
+              output.write(f"is_work_issue={str(is_work).lower()}\n")
           PY
       - name: Apply work type labels from title prefix
         if: ${{ steps.target.outputs.is_work_issue == 'true' }}

@@ -29,7 +29,7 @@ from lib.git_environment import git_environment
 from runtime.context import repo_root
 
 from .consistency import Issue, check_consistency, gpu_load_label_error
-from .evidence import EVIDENCE_LABEL, require_work_issue
+from .evidence import EVIDENCE_LABEL, FEEDBACK_LABEL, require_work_issue
 from .format import (
     CHILD_LABEL,
     PARENT_LABEL,
@@ -127,10 +127,11 @@ def render_spec(value: object) -> dict[str, object]:
         or STANDALONE_LABEL in labels
         or PROPOSAL_LABEL in labels
         or EVIDENCE_LABEL in labels
+        or FEEDBACK_LABEL in labels
         or len(set(labels)) != len(labels)
     ):
         raise ValueError(
-            "labels must be unique and exclude evidence labels; role labels are generated"
+            "labels must be unique and exclude container labels; role labels are generated"
         )
     if role == "parent":
         raw_tasks = data.get("children", [])
