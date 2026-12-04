@@ -2451,5 +2451,55 @@
       "rollout",
       "QA and production rendering"
     ]
+  },
+  "turn10_production_transfer": {
+    "source_archive_tennis_lab_head": "fa9faa29276f0ac9e563bedfb514d15f9383980c",
+    "completion": {
+      "job_id": "20261204T141122Z_6e37fbedea60_i2710-w2-production-sds-transfer",
+      "state": "failed",
+      "exit_code": 255,
+      "duration_seconds": 1119.379,
+      "started_at": "2026-12-04T14:11:22.549090+00:00",
+      "finished_at": "2026-12-04T14:30:02.100039+00:00"
+    },
+    "bundle": {
+      "name": "w2-sds-production-e8000eaabc33",
+      "manifest_sha256": "e8000eaabc33975ec0b78e6abeb4d31c309534d15e8cd1295f80ed00344b7617",
+      "sidecar_sha256": "19df03d6312e4491770ce463cdb6bf68ca9fb772e7238578c26e3b7c61238428",
+      "archive_sha256": "ba1658eafc81ac979bd8494b74f8f2eda4c0d22c702c73130330de2db939f633",
+      "archive_bytes": 4397859392,
+      "file_pins": 1013,
+      "static_points_sha256": "27ee8c2f5e0b5c4261b50bc3e04350cc5d9225eab86864472e8350a912bfa0fe",
+      "track_manifest_sha256": {
+        "rain": "5bf5ff9912287f2f96e2c71428264b0daeee4818fe4513c32c332e333b7a9134",
+        "fog": "c9e9c55b4add77591aadde5c5cf245490777ab07093c2ef379812b921d4f20fe"
+      },
+      "capture_receipt_sha256": "2c91faaf5ae9cf094344775a031f082205af66f70bb9b9ac80d18eeff76ff021",
+      "capture_views_sha256": "a7de994b3f7512e69f55e6eb56266e7ce09c804d10e9ae40e2714ea7274684f1",
+      "launcher_sha256": "7e06d48a3e25f32b1212a9ff3ad3ef3cfeb02e71b8e74cce55a6a481fd98d410"
+    },
+    "drive_receipts": {
+      "archive": {
+        "path": "data/court_detection/weather-sun-ablation-v1/w2-sds-production-e8000eaabc33",
+        "status": "completed",
+        "verified": true
+      },
+      "sidecar": {
+        "path": "data/court_detection/weather-sun-ablation-v1/w2-sds-production-e8000eaabc33.files.json",
+        "status": "completed",
+        "verified": true
+      }
+    },
+    "meiji": {
+      "ssh_alias": "meiji-ia",
+      "resolution_checked_at_utc": "2026-12-04T14:31:05Z",
+      "resolver_exit_code": 2,
+      "failure_stage": "SSH host name resolution before staging",
+      "lsf_cpu_job_id": null,
+      "lsf_gpu_job_id": null
+    },
+    "resume_from": "Restore SSH connectivity, stage the already verified Drive archive on meiji-ia, and validate both production SDS clips through the LSF CPU queue.",
+    "local_gpu_occupancy_seconds_cumulative": 4049.833630949,
+    "meiji_gpu_occupancy_seconds_cumulative": 0
   }
 }

@@ -633,11 +633,17 @@ rain smoke.
 
 The production transfer packages the final static PLY with both 500-tick
 trajectories and their frozen configurations. The package validates the
-point cloud, proxy and floor pins as well as every track file. The
-meiji-ia CPU stage verifies the Drive archive, reuses the pinned 429-view
-capture cache and T5 embeddings, and exercises the actual SDS parser on
-ticks 491–499 for both effects. This window reaches near the peak particle
-count. The production CPU stage runs before the GPU jobs.
+point cloud, proxy and floor pins as well as every track file. Drive
+verified the 4,397,859,392-byte archive and its SHA-256 sidecar under
+`data/court_detection/weather-sun-ablation-v1/` using the name
+`w2-sds-production-e8000eaabc33`. The transfer job ended with exit 255
+when SSH could not resolve `meiji-ia`. The LSF CPU stage is pending.
+
+Once SSH is available, the CPU stage downloads the verified archive,
+reuses the pinned 429-view capture cache and T5 embeddings, and exercises
+the actual SDS parser on ticks 491–499 for both effects. This window reaches
+near the peak particle count. The production CPU stage runs before the GPU
+jobs. [Transfer job and Drive receipts](cost-evidence.json)
 [Package inputs](package_sds_production.py) · [Stage and verify on meiji-ia](stage_meiji_sds_production.sh)
 
 The exclusive LSF pilots each use three updates. Their warm update time
