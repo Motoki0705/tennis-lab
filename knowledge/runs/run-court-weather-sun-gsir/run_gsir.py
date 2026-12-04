@@ -181,6 +181,20 @@ def verify_runtime(vendor: Path, expected: dict[str, Any]) -> tuple[Path, Path, 
     return checkout, nvdiffrast, env / ".venv/bin/python"
 
 
+def verify_shadow_checkout(vendor: Path, pins: dict[str, Any]) -> tuple[Path, Path]:
+    checkout = vendor / "GS-IR-observation"
+    verify_checkout(checkout, pins["fork_commit"])
+    check_native_sources(checkout, pins["native_build_commit"], pins["fork_commit"])
+    build = vendor / "observation-wheels" / pins["native_build_commit"]
+    binary, = (build / "site/diff_gaussian_rasterization").glob("_C*.so")
+    wheel, = build.glob("*.whl")
+    check_file(build / "build-receipt.txt", pins["receipt_sha256"])
+    check_file(binary, pins["binary_sha256"])
+    check_file(wheel, pins["wheel_sha256"])
+    check_file(vendor / "environment/uv.lock", pins["uv_lock_sha256"])
+    return checkout, build / "site"
+
+
 def check_benchmark_extension(
     request: dict[str, Any], checkout: Path, runtime: dict[str, Any]
 ) -> None:
@@ -259,18 +273,30 @@ def execute(args: argparse.Namespace) -> None:
     for source in ("gsir", "nvdiffrast"):
         if expected[source] != vendor_pin[source]["identity"]:
             raise ValueError(f"Runtime pin differs from the committed {source} revision")
-    checkout, nvdiffrast, python = verify_runtime(args.vendor, expected)
+    checkout, _, python = verify_runtime(args.vendor, expected)
     if request["config"]["runtime_lock_sha256"] != sha256(args.pin):
         raise ValueError("The request must pin the environment and all native wheels")
     check_benchmark_extension(request, checkout, expected)
     env = vendor_environment(args.vendor, os.environ)
+    stage = request["stage"]
+    gsir_commit = expected["gsir"]["commit"]
+    overlay = {}
+    if request.get("shadow", {}).get("depth_bias_texels", 0):
+        if stage != "relight" or request["config"]["mode"] != "production" or (
+            request["shadow"]["depth_bias_texels"] != 2
+        ):
+            raise ValueError("Only the approved 2-texel production relight may use the shadow overlay")
+        pins = vendor_pin["shadow_v2"]
+        checkout, site = verify_shadow_checkout(args.vendor, pins)
+        env["PYTHONPATH"] = str(site)
+        gsir_commit = pins["fork_commit"]
+        overlay = {"rasterizer_overlay_sha256": pins["wheel_sha256"]}
     script = [
-        python, "-m", "tennis_s1", "--request", args.request, "--sha256",
+        python, "-B", "-m", "tennis_s1", "--request", args.request, "--sha256",
         args.request_sha256, "--metrics", args.metrics,
     ]
     subprocess.run(script, cwd=checkout, env=env, check=True)
     output = Path(request["output"])
-    stage = request["stage"]
     hashes = {}
     if stage in ("fixture", "relight"):
         directory = output / "images" if stage == "fixture" else output
@@ -279,9 +305,11 @@ def execute(args: argparse.Namespace) -> None:
     receipt = {
         "schema": "tennis_s1_stage_receipt_v1",
         "stage": stage,
+        "run_id": os.environ["TENNIS_RUN_ID"],
         "request_sha256": args.request_sha256,
         "runtime_lock_sha256": sha256(args.pin),
-        "gsir_commit": expected["gsir"]["commit"],
+        "gsir_commit": gsir_commit,
+        **overlay,
         "nvdiffrast_commit": expected["nvdiffrast"]["commit"],
         "view_manifest_sha256": scene_input["inputs"]["view_manifest"]["sha256"],
         "metrics_sha256": sha256(args.metrics),

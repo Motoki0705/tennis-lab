@@ -15,13 +15,12 @@ from typing import Any
 from make_request import write_json
 from run_gsir import (
     check_file,
-    check_native_sources,
     check_request,
     read_json,
     sha256,
     vendor_environment,
-    verify_checkout,
     verify_runtime,
+    verify_shadow_checkout,
 )
 
 RUN_DIR = Path(__file__).resolve().parent
@@ -66,18 +65,9 @@ def runtime(
 ) -> tuple[Path, Path, dict[str, str]]:
     _, _, python = verify_runtime(vendor, read_json(original_pin, "tennis_s1_runtime_v1"))
     pins = read_json(RUN_DIR / "vendor.json", "tennis_s1_vendor_v1")[diagnostic]
-    checkout = vendor / "GS-IR-observation"
-    verify_checkout(checkout, pins["fork_commit"])
-    check_native_sources(checkout, pins["native_build_commit"], pins["fork_commit"])
-    build = vendor / "observation-wheels" / pins["native_build_commit"]
-    binary, = (build / "site/diff_gaussian_rasterization").glob("_C*.so")
-    wheel, = build.glob("*.whl")
-    check_file(build / "build-receipt.txt", pins["receipt_sha256"])
-    check_file(binary, pins["binary_sha256"])
-    check_file(wheel, pins["wheel_sha256"])
-    check_file(vendor / "environment/uv.lock", pins["uv_lock_sha256"])
+    checkout, site = verify_shadow_checkout(vendor, pins)
     environment = vendor_environment(vendor, os.environ)
-    environment["PYTHONPATH"] = str(build / "site")
+    environment["PYTHONPATH"] = str(site)
     return checkout, python, environment
 
 
