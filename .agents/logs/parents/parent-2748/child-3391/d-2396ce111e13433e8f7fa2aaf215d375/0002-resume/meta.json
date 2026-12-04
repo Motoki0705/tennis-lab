@@ -1,0 +1,75 @@
+{
+  "artifacts": {
+    "commits": [
+      "37e755192019c16bf479971b1978bcfcf92f9b39",
+      "38263fe78335a46ab148bf423b69e872f1246539"
+    ],
+    "prs": []
+  },
+  "captured_at": "2026-12-03T12:13:50.880939+00:00",
+  "decision": {
+    "action": "approve",
+    "source_sequence": 1
+  },
+  "delegation_key": "d-2396ce111e13433e8f7fa2aaf215d375",
+  "files": {
+    "final.md": "8c0fff22f6fc90c91cb4777fdc71605f255d928065894159118680bd164499f4",
+    "instruction.md": "9a52e8c6b5a3432aa33e5be04f2044c29ae5709750e204956e2425827e560f8c"
+  },
+  "finished_at": "2026-12-03T12:35:53.867323+00:00",
+  "instruction": {
+    "additional_instructions": [
+      "# #3391 実装の段階へ\n\n親が計画を承認しました。親の回答は、計画の承認に添えて届きます。その条件に従って、実装の段階に進んでください。\n\n- **最新の main を取り込む**：計画の後に、main が進んでいます。C17（PR #3371）の `analytics.observed_contact_replay.v2`、C13 の事前登録（PR #3400）などです。最初に取り込んでから着手してください。\n- **共有部分の変更**：C19（#3390）・C20（#3391）・C21（#3392）は並行して進みます。`src/tennis_scene/analytics/point_outcome/sequence/` の共有部分を変える場合は、変更を最小にしてください。PR 本文に、ほかの子との重なりを書いてください。\n- **長い実行**：ローカルジョブにして、`waiting: local` で返してください。job ID は、投入したときの出力からそのまま写してください。\n- **PR の branch**\n  - #3391 を閉じる PR は、担当の branch `codex/parent-2748-issue-3391-primary` から作ってください。\n  - 記録の PR を別の branch に分ける場合は、本文を `Refs #3391` にして、閉鎖の指定を書かないでください。\n- **環境**：共有 `.venv` で `uv sync` を実行しないでください。\n- **止める条件**：事前の基準や、承認した計画と食い違う点が見つかったら、止めて `needs_parent` で返してください。\n"
+    ],
+    "kind": "answer"
+  },
+  "issue": 3391,
+  "parent": 2748,
+  "repo": "Motoki0705/tennis-lab",
+  "runtime": {
+    "result": "completed",
+    "turn_end_reason": "completed"
+  },
+  "sanitization": {
+    "additional": 0,
+    "final": 0,
+    "instruction": 0,
+    "version": 1
+  },
+  "schema_version": 1,
+  "sources": {
+    "issue": {
+      "body_sha256": "a3a0668f353bbf0646d62561af2282b87a5ad84e833c15946739ddcad1879b21",
+      "url": "https://github.com/Motoki0705/tennis-lab/issues/3391"
+    },
+    "standard_instruction": {
+      "blob": "779ae29024285b3ef9de2ec83c6bee51299d5e21",
+      "commit": "7bbb3a0fc1a7880eaafe8930afbfc465652a05a5",
+      "path": ".agents/ops/parent/worker_prompt.md"
+    }
+  },
+  "started_at": "2026-12-03T12:13:51.882636+00:00",
+  "turn": {
+    "kind": "resume",
+    "phase": "implementing",
+    "previous_sequence": 1,
+    "sequence": 2
+  },
+  "worker": {
+    "agent": "codex",
+    "effective": {
+      "effort": {
+        "status": "observed",
+        "value": "max"
+      },
+      "model": {
+        "status": "observed",
+        "value": "gpt-6.2-sol"
+      }
+    },
+    "selected": {
+      "effort": "max",
+      "model": "gpt-6.2-sol"
+    }
+  }
+}

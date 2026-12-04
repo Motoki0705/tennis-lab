@@ -8,13 +8,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, fields
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from src.tennis_scene.analytics.events import (
     EventStream,
     StreamEvent,
     coverage_intervals,
     statistically_eligible,
+    stream_coverage,
 )
 from src.tennis_scene.analytics.geometry import (
     BallTrajectory,
@@ -28,6 +29,7 @@ from src.tennis_scene.analytics.point_outcome.evidence import (
 )
 from src.tennis_scene.analytics.point_outcome.inputs import (
     AUTO_SOURCE,
+    UNSUPPORTED_CONTACT,
     ObservationClip,
     auto_event_provenance,
     auto_geometry_events,
@@ -45,9 +47,18 @@ from src.tennis_scene.analytics.point_outcome.rules import (
     predict_point,
 )
 from src.tennis_scene.analytics.profiles import CourtNetProfile
-from src.tennis_scene.ball_events.rules import DEFAULT_THRESHOLDS, BallEvent
+from src.tennis_scene.ball_events.rules import (
+    DEFAULT_THRESHOLDS,
+    EVENT_KINDS,
+    BallEvent,
+    EventKind,
+    observed_contact_evidence,
+)
 
 POINT_INFERENCE_VERSION = "analytics.point_rule.v3"
+CONTACT_REPLAY_SOURCE = "analytics.observed_contact_replay.v2"
+_HISTORICAL_CONTACT_REPLAY = "analytics.observed_contact_replay.v1"
+POINT_RULE_PRODUCERS = (AUTO_SOURCE, CONTACT_REPLAY_SOURCE, _HISTORICAL_CONTACT_REPLAY)
 # A serve candidate opens a new segment after this long without any shot.
 # Rally contacts follow each other within a few seconds; a new service
 # requires the ball to be retrieved and the server to set up.
@@ -164,7 +175,7 @@ def rule_stream(observed: ObservationClip) -> EventStream:
         "rule",
         AUTO_SOURCE,
         digest_json(provenance),
-        observed.assembly_sha256,
+        observed.observation_sha256,
         observed.frames,
         coverage_intervals(automatic.coverage),
         tuple(events),
@@ -172,21 +183,95 @@ def rule_stream(observed: ObservationClip) -> EventStream:
     )
 
 
-def rule_contacts(stream: EventStream, fps: float) -> tuple[BallEvent, ...]:
-    """Rebuild the V3 detector output that the rule stream stored verbatim."""
-    if stream.source_kind != "rule" or stream.producer != AUTO_SOURCE:
+def replay_contacts(
+    observed: ObservationClip,
+    contacts: Sequence[tuple[int, EventKind]] | None,
+) -> EventStream:
+    """Select coarse contacts while rebuilding evidence from this clip alone."""
+    detected = rule_stream(observed)
+    if contacts is None:
+        return detected
+    ordered = sorted(contacts)
+    if len(set(ordered)) != len(ordered) or any(
+        type(frame) is not int or not 0 <= frame < observed.frames or kind not in EVENT_KINDS
+        for frame, kind in ordered
+    ):
+        raise ValueError("Contact replay requires unique in-clip frame and kind pairs")
+    detector_rows = {
+        (row.contact.frame, row.contact.kind): row for row in detected.events
+    }
+    missing = [key for key in ordered if key not in detector_rows]
+    scene = observed.hitter_scene()
+    local = observed_contact_evidence(
+        scene.ball, scene.ball_valid, scene.fps, missing, scene.players
+    )
+    coverage = stream_coverage(detected)
+    events = []
+    for frame, kind in ordered:
+        if (record := detector_rows.get((frame, kind))) is not None:
+            events.append(record)
+            continue
+        features, flags = local[frame, kind]
+        if not coverage[frame]:
+            features, flags = {}, ("motion_unobserved",)
+        eligible = UNSUPPORTED_CONTACT.isdisjoint(flags)
+        events.append(
+            StreamEvent(
+                GeometryEvent(
+                    f"rule:{frame}:{kind}",
+                    frame,
+                    kind,
+                    status="probable" if eligible else "uncertain",
+                    frame_uncertainty=CONTACT_TIME_GUARD_FRAMES if kind == "bounce" else 0,
+                ),
+                eligible,
+                evidence={"features": features, "flags": list(flags)},
+            )
+        )
+    provenance = {
+        **detected.provenance,
+        "adapter_version": CONTACT_REPLAY_SOURCE,
+        "selection_sha256": digest_json(ordered),
+    }
+    return EventStream(
+        "rule",
+        CONTACT_REPLAY_SOURCE,
+        digest_json(provenance),
+        observed.observation_sha256,
+        observed.frames,
+        detected.coverage,
+        tuple(events),
+        provenance=provenance,
+    )
+
+
+def rule_contacts(
+    stream: EventStream, fps: float, *, historical: bool = False,
+) -> tuple[BallEvent, ...]:
+    """Rebuild rule inputs, allowing old replay evidence for hash verification."""
+    if stream.source_kind != "rule" or stream.producer not in POINT_RULE_PRODUCERS:
         raise ValueError(
             "Point inference requires the V3 rule stream; other producers have no point model"
         )
+    if stream.producer == _HISTORICAL_CONTACT_REPLAY and not historical:
+        raise ValueError("Rebuild historical contact replay to check support for contact kinds")
+    replay = stream.producer != AUTO_SOURCE
+    if replay and (
+        stream.provenance.get("adapter_version") != stream.producer
+        or stream.provenance.get("selection_sha256")
+        != digest_json([(row.contact.frame, row.contact.kind) for row in stream.events])
+        or stream.producer_version != digest_json(stream.provenance)
+    ):
+        raise ValueError("Contact replay selection disagrees with its stream provenance")
     events = []
     for record in stream.events:
         contact, evidence = record.contact, record.evidence
         if (
             evidence.keys() != {"features", "flags"}
-            or record.confidence is None
+            or (record.confidence is None and not replay)
             or contact.source_event_id != f"rule:{contact.frame}:{contact.kind}"
             or contact.kind not in ("shot", "bounce", "net")
-            or record.statistical_eligible != ("spans_ball_gap" not in evidence["flags"])
+            or record.statistical_eligible != UNSUPPORTED_CONTACT.isdisjoint(evidence["flags"])
         ):
             raise ValueError(
                 f"Rule stream event {contact.source_event_id} lacks its detector evidence"
@@ -196,7 +281,7 @@ def rule_contacts(stream: EventStream, fps: float) -> tuple[BallEvent, ...]:
                 contact.kind,
                 contact.frame,
                 contact.frame / fps,
-                record.confidence,
+                record.confidence if record.confidence is not None else 0.0,
                 dict(evidence["features"]),
                 tuple(evidence["flags"]),
             )
@@ -240,8 +325,9 @@ def stored_rule_contact_sha256(
         stream["input_sha256"], frames,
         tuple((start, end) for start, end in stream["coverage"]),
         tuple(events),
+        provenance=stream["provenance_json"] if stream["producer"] != AUTO_SOURCE else {},
     )
-    return _contact_sha256(rule_contacts(rebuilt, fps))
+    return _contact_sha256(rule_contacts(rebuilt, fps, historical=True))
 
 
 def segment_points(
@@ -287,7 +373,7 @@ def segment_points(
 
 def _service_court(contact: BallEvent) -> int:
     """Sign of the contact's court x: the service court for a serve."""
-    x = float(contact.features["ball_position_m"][0])
+    x = cast(list[float], contact.features["ball_position_m"])[0]
     return (x > 0) - (x < 0)
 
 

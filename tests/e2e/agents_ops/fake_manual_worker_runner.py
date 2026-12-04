@@ -113,7 +113,10 @@ def main() -> int:
             connection.connect(os.environ["MANUAL_REPAIR_SOCKET"])
             connection.sendall(b"started")
             assert connection.recv(1) == b"x"
-    code = int(os.environ.get("MANUAL_RUNNER_EXIT", "0"))
+    capacity_refused = os.environ.get("MANUAL_CAPACITY_RUN") == str(
+        len(task["worker_runs"])
+    )
+    code = 75 if capacity_refused else int(os.environ.get("MANUAL_RUNNER_EXIT", "0"))
     contract = {
         "task_id": opt("--task-id"),
         "cwd": opt("--cwd"),
@@ -135,7 +138,13 @@ def main() -> int:
         "schema_version": 1,
         "run_id": directory.name,
         "result": "failed" if code else "completed",
-        "turn_end_reason": "cli_error" if code else "completed",
+        "turn_end_reason": (
+            "capacity_blocked"
+            if capacity_refused
+            else "cli_error"
+            if code
+            else "completed"
+        ),
         "exit_code": code,
         "task_success": None,
     }
@@ -146,12 +155,19 @@ def main() -> int:
             {
                 **summary,
                 "run_dir": str(directory),
+                "previous_run": opt("--resume-from") if previous is not None else None,
                 "session_root": str(session_root),
                 "contract": contract,
                 "prompt_sha256": hashlib.sha256(raw).hexdigest(),
                 "cleanup_complete": True,
                 "runner": None,
                 "process": None,
+                "agent_spawned": not capacity_refused,
+                "cli_exit_code": None if capacity_refused else code,
+                "cli_exit_signal": None,
+                "error": "fixture launch capacity unavailable"
+                if capacity_refused
+                else None,
                 "started_at": 1794013200,
                 "finished_at": 1794013201,
                 "runtime": {
@@ -169,6 +185,9 @@ def main() -> int:
             }
         )
     )
+    if capacity_refused:
+        print(json.dumps(summary))
+        return code
     (directory / "invocation.json").write_text(
         json.dumps({"schema_version": 1, "contract": contract})
     )

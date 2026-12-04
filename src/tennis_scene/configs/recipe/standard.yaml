@@ -1,0 +1,5 @@
+# @package _global_
+defaults:
+  - /body_placement@player_reconstruction.placement: gvhmr
+  - _self_
+recipe: standard

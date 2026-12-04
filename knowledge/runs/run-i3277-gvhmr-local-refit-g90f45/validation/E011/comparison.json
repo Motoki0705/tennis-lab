@@ -1,0 +1,111 @@
+{
+  "report_sha256": {
+    "e011": "455645127c3ff7cd7003ec2ba1b88fca64d66cff6ebb0dc8b3d2e420dae61484",
+    "e008": "b3965a4051247092b5c9d35e989743c255ad69d32e1b27a54a0528b2c5a13eaf"
+  },
+  "report_differences": [
+    {
+      "path": "/baseline/commit",
+      "e011": "9bdf7f649946b5942475cb6eb52db7cb39ac7c28",
+      "e008": "0bc1cec7d843ad0b8a50dd12adebf127dd4b0989"
+    },
+    {
+      "path": "/baseline/directory",
+      "e011": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-issue-3308-e011/e011/validation.iick6Y/baseline",
+      "e008": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-issue-3308-e004/e004/validation-fc8411715/baseline"
+    },
+    {
+      "path": "/baseline/receipt_sha256",
+      "e011": "a66579c82324f28b0364f7ec5a7b4e76ded99ef8525a944afee71a77a0229e4c",
+      "e008": "3bba51998ad74f34e02424a009af30f817f6e9066efe5e4857bb9b4debd0306c"
+    },
+    {
+      "path": "/candidate/directory",
+      "e011": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-issue-3308-e011/e011/validation.iick6Y/candidate",
+      "e008": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-issue-3308-e008/e008/validation.gxtvym/candidate"
+    },
+    {
+      "path": "/reference/commit",
+      "e011": "9bdf7f649946b5942475cb6eb52db7cb39ac7c28",
+      "e008": "0bc1cec7d843ad0b8a50dd12adebf127dd4b0989"
+    },
+    {
+      "path": "/reference/directory",
+      "e011": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-issue-3308-e011/e011/validation.iick6Y/reference",
+      "e008": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3277-issue-3308-e004/e004/validation-fc8411715/reference"
+    },
+    {
+      "path": "/reference/receipt_sha256",
+      "e011": "0fc43ab5cf86765b2711bd2fe5caaf63d925fe28f28e06a7f4cd974d82e66fb5",
+      "e008": "acdbacba67a521d29d47a3830adf180d9199d869d5afafd4b63e9266d682708c"
+    }
+  ],
+  "npz": [
+    {
+      "bundle": "candidate",
+      "comparison": "E008",
+      "matched": 11,
+      "total": 11
+    },
+    {
+      "bundle": "baseline",
+      "comparison": "E002",
+      "matched": 11,
+      "total": 11
+    },
+    {
+      "bundle": "reference",
+      "comparison": "E002",
+      "matched": 11,
+      "total": 11
+    },
+    {
+      "bundle": "baseline",
+      "comparison": "E008 scoring input",
+      "matched": 11,
+      "total": 11
+    },
+    {
+      "bundle": "reference",
+      "comparison": "E008 scoring input",
+      "matched": 11,
+      "total": 11
+    },
+    {
+      "bundle": "candidate-default",
+      "comparison": "E011 baseline",
+      "matched": 11,
+      "total": 11
+    }
+  ],
+  "recovered_frames": {
+    "e011_rows": 90,
+    "e008_rows": 90,
+    "matched_rows": 90,
+    "e011_only": [],
+    "e008_only": [],
+    "recovery_origin_differences": [],
+    "camera_residuals_available_on_both": 344,
+    "camera_residual_availability_differences": [],
+    "max_assembled_vs_gate_residual_difference_px": [
+      0.0837627758155719,
+      [
+        "clip_024",
+        7,
+        364
+      ],
+      "cam3"
+    ],
+    "cutoff_side_differences": [
+      {
+        "clip_id": "clip_012",
+        "raw_player_id": 1,
+        "frame": 338,
+        "camera": "cam1",
+        "e011_assembled_px": 39.98717105426998,
+        "e008_gate_px": 40.00403467078261,
+        "gate_cutoff_px": 40.0
+      }
+    ]
+  }
+}

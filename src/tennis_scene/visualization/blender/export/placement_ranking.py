@@ -590,6 +590,7 @@ def rank_placement_candidates(
             player=player,
             body=body,
             fps=inputs.source.fps,
+            reprojection_px=inputs.reprojection_px,
             placement_config=inputs.placement_config,
         )
         verification[str(identity)] = _verify_identity(

@@ -8,7 +8,7 @@ from typing import Any, TypeVar
 
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.input_policy import InputPolicy
-from src.tennis_scene.analytics.metrics import MatchPointId
+from src.tennis_scene.analytics.metrics import MATCH_SEQUENCE_SOURCE, MatchPointId
 from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.statistics_attribution import (
     AttributionReader,
@@ -201,6 +201,7 @@ class CanonicalPoint:
     rally_contact_ids: tuple[int, ...] | None = None
     rally_completed_ids: tuple[int, ...] | None = None
     score_hold_reason: str | None = None
+    sequence: Row | None = None
 
     @property
     def id(self) -> int | None:
@@ -210,7 +211,9 @@ class CanonicalPoint:
     def inferred(self) -> bool:
         """Whether the point state machine, not a score ledger, produced it."""
         return any(
-            point.row["outcome_prediction_id"] is not None for point in self.local
+            point.row["outcome_prediction_id"] is not None
+            or point.row.get("score_source") == MATCH_SEQUENCE_SOURCE
+            for point in self.local
         )
 
     @property
@@ -452,7 +455,11 @@ def _contact(
 
 
 def _point_reason(local: Sequence[PointFacts], key: MatchPointId | None) -> str | None:
-    inferred = all(point.row["outcome_prediction_id"] is not None for point in local)
+    inferred = all(
+        point.row["outcome_prediction_id"] is not None
+        or point.row.get("score_source") == MATCH_SEQUENCE_SOURCE
+        for point in local
+    )
     if not inferred and not any(
         point.confirmed_outcome for point in local
     ):
@@ -497,6 +504,7 @@ def _canonical(
     geometry: dict[int, Row],
     line_sources: tuple[str, ...] | None,
     geometry_reference: bool,
+    sequence: Row | None = None,
 ) -> CanonicalPoint:
     local.sort(
         key=lambda point: (
@@ -592,6 +600,7 @@ def _canonical(
             point.row.get("evidence_json", {}).get(SCORE_EVIDENCE, {}).get("hold_reason")
             for point in local
         ),
+        sequence=sequence,
     )
 
 
@@ -629,6 +638,8 @@ def statistics_input(
         tables["serve_attempts"], serve_gt
     )
     attempts, attempts_by_event = serve_views({**tables, "serve_attempts": overlaid})
+    sequence_rows = tables.get("match_sequence_points", [])
+    sequence_by_point = {row["point_id"]: row for row in sequence_rows if row["point_id"] is not None}
     points = group_rows(tables["points"], "clip_id")
     groups: dict[MatchPointId | int, list[PointFacts]] = {}
     placeholders = []
@@ -649,6 +660,7 @@ def statistics_input(
                 diagnostic_geometry,
                 terminal_gt.get(point["id"]),
                 confirmed_outcome=point["id"] in confirmed_outcomes,
+                sequence=sequence_by_point.get(point["id"]),
             )
             if (
                 outcome_gt is not None
@@ -673,7 +685,7 @@ def statistics_input(
                 else point["id"]
             )
             groups.setdefault(identity, []).append(bound)
-        if not in_clip:
+        if not in_clip and not sequence_rows:
             status = (clip["metadata_json"].get("clip_studio_score") or {}).get(
                 "status"
             )
@@ -691,11 +703,18 @@ def statistics_input(
     canonical = [
         _canonical(
             local, key if isinstance(key, MatchPointId) else None,
-            clips, geometry, line_sources, geometry_reference,
+            clips, geometry, line_sources, geometry_reference, sequence_by_point.get(local[0].id),
         )
         for key, local in groups.items()
     ]
     canonical.extend(placeholders)
+    canonical.extend(
+        CanonicalPoint(
+            (), None, row["clip_id"], row["evidence"]["hold_reason"],
+            score_hold_reason=row["evidence"]["hold_reason"], sequence=row,
+        )
+        for row in sequence_rows if row["point_id"] is None
+    )
     canonical.sort(
         key=lambda point: (
             _clip_key(clips[point.clip_id]),
@@ -704,12 +723,20 @@ def statistics_input(
         )
     )
     contacts = [shot for point in canonical for shot in point.shots]
+    sequence_candidates = {
+        (option["clip_id"], source_id)
+        for option in tables.get("match_sequence_options", [])
+        if option["status"] == "supported" and option["evidence"]["point"]
+        for source_id in option["evidence"]["source_event_ids"]
+    }
     orphans: dict[int, list[Contact]] = {}
     for event in tables["ball_events"]:
         if event["kind"] == "shot" and event["id"] not in linked_ids:
             shot = unassigned_shot(event, reader.shot(event))
             if event["point_id"] is not None:
                 shot = replace(shot, excluded="outside_point_bounds")
+            elif (event["clip_id"], event["source_event_id"]) in sequence_candidates:
+                shot = replace(shot, excluded=None, context_hold="point_correspondence_unresolved")
             contact = _contact(
                 [shot],
                 clips,

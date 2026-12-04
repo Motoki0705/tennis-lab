@@ -22,7 +22,7 @@ from src.tennis_scene.analytics.input_policy import (
     snapshot_policy,
     validate_input_scope,
 )
-from src.tennis_scene.analytics.metrics import MetricRecord
+from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, MetricRecord
 
 Record = dict[str, Any]
 DOMAIN_TABLES = {
@@ -34,6 +34,12 @@ OUTCOME_GT_TABLES = (
     "point_outcome_gt_releases",
     "point_outcome_gt_labels",
     "point_outcome_gt_serve_attempts",
+)
+MATCH_SEQUENCE_TABLES = (
+    "match_sequence_runs",
+    "match_sequence_points",
+    "match_sequence_options",
+    "match_sequence_transitions",
 )
 
 
@@ -200,6 +206,7 @@ def export_records(
     if mode is not None:
         validate_input_scope(ingest, mode)
     auto_scope = ingest["summary_json"].get("input_mode") == "auto"
+    sequence_scope = ingest["summary_json"].get("input_mode") == ANNOTATED_SEQUENCE
     match_scope = (
         matches.c.ingest_run_id == run_id
         if match_context_id is None
@@ -253,6 +260,10 @@ def export_records(
         "metric_snapshots": tables["metric_snapshots"].c.match_context_id.in_(
             match_ids
         ),
+        **{
+            name: tables[name].c.match_context_id.in_(match_ids)
+            for name in MATCH_SEQUENCE_TABLES
+        },
     }
     records = {
         name: root_rows
@@ -269,8 +280,9 @@ def export_records(
         if (include_metric_snapshots or name != "metric_snapshots")
         and (mode is None or name != "point_score_predictions")
         and name not in OUTCOME_GT_TABLES
+        and (sequence_scope or name not in MATCH_SEQUENCE_TABLES)
     }
-    if include_outcome_gt and not auto_scope:
+    if include_outcome_gt and not (auto_scope or sequence_scope):
         records.update(outcome_gt_records(
             connection, owner_team_id=owner_team_id, ingest_run_id=ingest["id"],
             point_ids=point_ids,

@@ -1,0 +1,5 @@
+初回の BF16 計測を独立 job に登録しました。#3388 の GPU ジョブと、#3478 の名前付き準備ジョブが稼働中のため、LSF にはまだ投入していません。優先ジョブと他利用者の GPU 待ちが解消したら、HEAD `38022b9d39c583a2115ff92f8e03e9ab80aae66b` で micro-batch 1、SDPA、全層 gradient checkpointing の最初の 3 更新を計測します。LSF は `-n 1 -W 45` です。 [計測条件](https://github.com/Motoki0705/tennis-lab/issues/3445#issuecomment-7400246718)
+
+#3477 の `render_contact_chat` を train 全 3,349 件で確認しました。評価用と学習用のプロンプトが一致し、監督範囲は tool call とターン終端に一致しました。監督 token は **51,765 → 172,329**（各例 +36）、全入力 token は **8,687,200 → 9,829,209**（+13.15%）です。既存の視覚テンソルを再利用できます。 [描画 PR](https://github.com/Motoki0705/tennis-lab/pull/3477) [検証記録](https://github.com/Motoki0705/tennis-lab/issues/3445#issuecomment-7400246718)
+
+PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"local","job_ids":["20261204T033217Z_a5c180b33382_i3445-bf16-base"]}}

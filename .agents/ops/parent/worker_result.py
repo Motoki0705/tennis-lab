@@ -21,6 +21,7 @@ PUBLIC_REASONS = frozenset(
         "automatic_resume_refused",
         "capacity_blocked",
         "event_already_consumed",
+        "followup_controller_lost",
         "monitor_exited_before_terminal",
         "monitor_start_failed",
         "rejected_before_start",

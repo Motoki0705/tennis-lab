@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Set
 from dataclasses import asdict
 from typing import Any
 
@@ -23,6 +24,7 @@ from src.tennis_scene.analytics.ingest.audit import (
     audit_report,
 )
 from src.tennis_scene.analytics.ingest.score_adapter import POINT_KEY
+from src.tennis_scene.analytics.ingest.v4_reader import V4Clip
 from src.tennis_scene.clip_studio.project import count_to_dict
 
 _TABLES = Base.metadata.tables
@@ -34,6 +36,38 @@ def _insert(connection: Connection, table: Table, values: dict[str, Any]) -> int
             insert(table).values(values).returning(table.c.id)
         ).scalar_one()
     )
+
+
+def annotation_clip_fields(clip: V4Clip, scene_schema_version: int) -> dict[str, Any]:
+    return {
+        "clip_id": clip.clip_id,
+        "clip_name": clip.clip.clip_name,
+        "split": clip.split,
+        "global_start_sec": clip.global_start_sec,
+        "global_end_sec": clip.global_end_sec,
+        "fps": clip.clip.fps,
+        "num_frames": clip.clip.num_frames,
+        "scene_schema_version": scene_schema_version,
+        "scene_npz_sha256": clip.provenance["scene_npz"]["sha256"],
+        "annotation_sha256": clip.provenance["annotation_provenance"]["annotation_sha256"],
+    }
+
+
+def annotation_clip_metadata(clip: V4Clip) -> dict[str, Any]:
+    return {
+        **clip.provenance,
+        "camera_origins": [
+            {
+                key: camera[key]
+                for key in (
+                    "camera_id", "offset_sec", "source_fps",
+                    "source_frame_start", "source_frame_end",
+                )
+                if key in camera
+            }
+            for camera in clip.clip.cameras
+        ],
+    }
 
 
 def _store_clip(
@@ -50,21 +84,7 @@ def _store_clip(
     score = scored.confirmed
     local_review = item.manual_attempts
     metadata = {
-        **clip.provenance,
-        "camera_origins": [
-            {
-                key: camera[key]
-                for key in (
-                    "camera_id",
-                    "offset_sec",
-                    "source_fps",
-                    "source_frame_start",
-                    "source_frame_end",
-                )
-                if key in camera
-            }
-            for camera in clip.clip.cameras
-        ],
+        **annotation_clip_metadata(clip),
         "clip_studio_score": scored.recorded_score.to_dict()
         if scored.recorded_score is not None
         else None,
@@ -92,20 +112,9 @@ def _store_clip(
         connection,
         _TABLES["clips"],
         {
+            **annotation_clip_fields(clip, scene_schema_version),
             "owner_team_id": owner,
             "match_context_id": match_id,
-            "clip_id": clip.clip_id,
-            "clip_name": clip.clip.clip_name,
-            "split": clip.split,
-            "global_start_sec": clip.global_start_sec,
-            "global_end_sec": clip.global_end_sec,
-            "fps": clip.clip.fps,
-            "num_frames": clip.clip.num_frames,
-            "scene_schema_version": scene_schema_version,
-            "scene_npz_sha256": clip.provenance["scene_npz"]["sha256"],
-            "annotation_sha256": clip.provenance["annotation_provenance"][
-                "annotation_sha256"
-            ],
             "metadata_json": metadata,
         },
     )
@@ -141,79 +150,16 @@ def _store_clip(
                 "note": score.note,
             },
         )
-    annotation_pin = clip.provenance["event_detection"]["sha256"]
-    stream = EventStream(
-        "annotation", "v4_detailed_annotation", "2", annotation_pin,
-        clip.clip.num_frames, coverage_intervals(clip.coverage),
-        tuple(
-            StreamEvent(
-                GeometryEvent(
-                    event.source_event_id, event.frame, event.kind,
-                    event.subtype, event.frame_uncertainty, event.court_side or 0,
-                    event.status, in_point=event.in_point,
-                    excluded_reason=event.excluded_reason,
-                ),
-                statistical_eligible=event.adopted_in_v4,
-                adopted_in_v4=event.adopted_in_v4,
-            )
-            for event in clip.events
-        ),
-        provenance={
-            "manifest_sha256": manifest_sha256,
-            "annotation_sha256": metadata["annotation_provenance"]["annotation_sha256"],
-        },
+    point_events = {
+        event.source_event_id for event in clip.events
+        if event.in_point and scored.score_status != "not_point"
+    }
+    event_ids = store_annotation_events(
+        connection, owner, clip_pk, clip, point_events,
+        dict.fromkeys(point_events, point_pk),
+        manifest_sha256=manifest_sha256, scene_schema_version=scene_schema_version,
+        not_point=scored.score_status == "not_point",
     )
-    stream_id = insert_stream(connection, owner_team_id=owner, clip_id=clip_pk, stream=stream)
-    event_values = []
-    for event, normalized in zip(clip.events, stream.events, strict=True):
-        in_point = event.in_point and scored.score_status != "not_point"
-        event_values.append(
-            {
-                "owner_team_id": owner,
-                "clip_id": clip_pk,
-                "point_id": point_pk if in_point else None,
-                "source_event_id": event.source_event_id,
-                "frame": event.frame,
-                "time_s": event.frame / clip.clip.fps,
-                "frame_uncertainty": event.frame_uncertainty,
-                "kind": event.kind,
-                "subtype": event.subtype,
-                "status": event.status,
-                "court_side": event.court_side,
-                "event_source": stream.source_kind,
-                "event_stream_id": stream_id,
-                "statistical_eligible": normalized.statistical_eligible,
-                "adopted_in_v4": event.adopted_in_v4,
-                "in_point": in_point,
-                "excluded_reason": event.excluded_reason,
-                "provenance_json": {
-                    "manifest_sha256": manifest_sha256,
-                    "scene_schema_version": scene_schema_version,
-                    "scene_npz_sha256": clip.provenance["scene_npz"]["sha256"],
-                    "event_component_sha256": clip.provenance["event_detection"][
-                        "sha256"
-                    ],
-                    "event_evidence": event.evidence,
-                    "v4_point_eligibility": event.in_point,
-                    "outside_point_reason": (
-                        "projects_not_point"
-                        if event.adopted_in_v4 and scored.score_status == "not_point"
-                        else event.outside_point_reason
-                    ),
-                },
-            }
-        )
-    event_ids = {}
-    if event_values:
-        events = _TABLES["ball_events"]
-        event_ids = dict(
-            connection.execute(
-                insert(events).returning(events.c.source_event_id, events.c.id),
-                event_values,
-            )
-            .tuples()
-            .all()
-        )
     manual = item.manual_attempts
     if manual is not None and manual.serve_attempts:
         assert point_pk is not None
@@ -240,6 +186,94 @@ def _store_clip(
                 }
             )
         connection.execute(insert(_TABLES["serve_attempts"]), values)
+
+
+def store_annotation_events(
+    connection: Connection,
+    owner: int,
+    clip_pk: int,
+    clip: V4Clip,
+    point_events: Set[str],
+    points_by_event: Mapping[str, int | None],
+    *,
+    manifest_sha256: str,
+    scene_schema_version: int,
+    not_point: bool = False,
+) -> dict[str, int]:
+    annotation_pin = clip.provenance["event_detection"]["sha256"]
+    stream = EventStream(
+        "annotation", "v4_detailed_annotation", "2", annotation_pin,
+        clip.clip.num_frames, coverage_intervals(clip.coverage),
+        tuple(
+            StreamEvent(
+                GeometryEvent(
+                    event.source_event_id, event.frame, event.kind,
+                    event.subtype, event.frame_uncertainty, event.court_side or 0,
+                    event.status, in_point=event.in_point,
+                    excluded_reason=event.excluded_reason,
+                ),
+                statistical_eligible=event.adopted_in_v4,
+                adopted_in_v4=event.adopted_in_v4,
+            )
+            for event in clip.events
+        ),
+        provenance={
+            "manifest_sha256": manifest_sha256,
+            "annotation_sha256": clip.provenance["annotation_provenance"]["annotation_sha256"],
+        },
+    )
+    stream_id = insert_stream(connection, owner_team_id=owner, clip_id=clip_pk, stream=stream)
+    event_values = []
+    for event, normalized in zip(clip.events, stream.events, strict=True):
+        in_point = event.source_event_id in point_events
+        event_values.append(
+            {
+                "owner_team_id": owner,
+                "clip_id": clip_pk,
+                "point_id": points_by_event.get(event.source_event_id),
+                "source_event_id": event.source_event_id,
+                "frame": event.frame,
+                "time_s": event.frame / clip.clip.fps,
+                "frame_uncertainty": event.frame_uncertainty,
+                "kind": event.kind,
+                "subtype": event.subtype,
+                "status": event.status,
+                "court_side": event.court_side,
+                "event_source": stream.source_kind,
+                "event_stream_id": stream_id,
+                "statistical_eligible": normalized.statistical_eligible,
+                "adopted_in_v4": event.adopted_in_v4,
+                "in_point": in_point,
+                "excluded_reason": event.excluded_reason,
+                "provenance_json": {
+                    "manifest_sha256": manifest_sha256,
+                    "scene_schema_version": scene_schema_version,
+                    "scene_npz_sha256": clip.provenance["scene_npz"]["sha256"],
+                    "event_component_sha256": clip.provenance["event_detection"][
+                        "sha256"
+                    ],
+                    "event_evidence": event.evidence,
+                    "v4_point_eligibility": event.in_point,
+                    "outside_point_reason": (
+                        "projects_not_point"
+                        if event.adopted_in_v4 and not_point
+                        else event.outside_point_reason
+                    ),
+                },
+            }
+        )
+    event_ids = {}
+    if event_values:
+        events = _TABLES["ball_events"]
+        event_ids = dict(
+            connection.execute(
+                insert(events).returning(events.c.source_event_id, events.c.id),
+                event_values,
+            )
+            .tuples()
+            .all()
+        )
+    return event_ids
 
 
 def ensure_ingest_run(

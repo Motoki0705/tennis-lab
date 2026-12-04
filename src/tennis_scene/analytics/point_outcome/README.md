@@ -17,6 +17,10 @@ Run from the repository root. `--opening unknown` starts the match at 0–0 with
 
 To evaluate another estimator, pass a callable taking `MatchInput` and returning `MatchPrediction` to `evaluate_sequence`. Return one clip prediction per input clip, including empty clips, and retain candidate edges with their before and after states. The evaluator reads the reference callback after inference. A point matches the segment containing its reference opening frame, or its reference terminal frame when the opening is missing. Serve attempts are paired one to one across all segments in the clip, nearest first within 0.425 s, as in C3. The evaluator counts connected score paths and computes the same metrics for the full match and the original splits. The [V6 run record](../../../../knowledge/runs/run-meiji-v6-annotated-sequence/README.md) documents reference provenance and the results.
 
+### Joint match sequence comparison
+
+`sequence.joint.build_graph` combines the annotated observations and C16 player candidates in a sparse lattice of legal C12 states. `sequence.lattice.reachability` returns the minimum-rejection prefixes and the candidates connected across the match. `sequence.joint_evaluation.score_candidates` projects a clip and frame to candidate facts, score bounds and confirmation status. `weighted_paths` returns a best path and arc weights for the connected support. The Meiji evaluation uses the published clip sequence as a continuous match and treats unobserved points within reported observation gaps as hypotheses. See the fixed inputs, commands and adoption decision in the [comparison record](../../../../knowledge/runs/run-i3353-match-sequence/README.md).
+
 ## Inputs and rule evidence
 
 - `oracle_v4` feeds the adopted V4 contact types, time windows, court sides and statuses into S4 geometry. Out-of-point and excluded contacts bound the usable flight. A unique, gapless 3D rule contact within the annotation window can corroborate a probable contact. Measured shot and bounce candidates narrow the spatial check to their intersection with the annotation window and a one-frame guard. The output retains the original V4 event ID and time.

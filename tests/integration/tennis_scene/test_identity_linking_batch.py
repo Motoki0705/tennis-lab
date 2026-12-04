@@ -318,15 +318,8 @@ def test_kpr_checkpoint_content_is_bound_to_the_publication_identity(linked_batc
     assert pipeline.publication_identity() != first
 
 
-def test_row_join_error_preserves_previously_published_video(linked_batch, monkeypatch: pytest.MonkeyPatch) -> None:
-    pipeline, dataset, clips, _ = linked_batch
-    assert execute(pipeline, dataset).exit_code == 0
-    original_paths = [_published(clip) for clip in clips]
-    original_markers = [_marker(clip) for clip in clips]
-    pipeline.config = replace(pipeline.config, player_identity_linking=PlayerIdentityLinkingConfig())
-    process = CachedClipIdentityFeatures.process
-
-    def feature_join(self: CachedClipIdentityFeatures, inputs: IdentityFeaturesInput):
+class InvalidIdentityRows(CachedClipIdentityFeatures):
+    def process(self, inputs: IdentityFeaturesInput):
         if inputs.source.clip_id.endswith("clip_001"):
             camera, *other_cameras = inputs.cameras
             tracks = camera.selection.tracks
@@ -336,9 +329,18 @@ def test_row_join_error_preserves_previously_published_video(linked_batch, monke
             tracks = replace(tracks, evidence=replace(tracks.evidence, detection_rows=rows))
             camera = replace(camera, selection=replace(camera.selection, tracks=tracks))
             inputs = replace(inputs, cameras=(camera, *other_cameras))
-        return process(self, inputs)
+        return super().process(inputs)
 
-    monkeypatch.setattr(CachedClipIdentityFeatures, "process", feature_join)
+
+def test_row_join_error_preserves_previously_published_video(linked_batch, monkeypatch: pytest.MonkeyPatch) -> None:
+    pipeline, dataset, clips, _ = linked_batch
+    assert execute(pipeline, dataset).exit_code == 0
+    original_paths = [_published(clip) for clip in clips]
+    original_markers = [_marker(clip) for clip in clips]
+    pipeline.config = replace(pipeline.config, player_identity_linking=PlayerIdentityLinkingConfig())
+    from src.tennis_scene.pipeline.components.people import player_identity_features
+
+    monkeypatch.setattr(player_identity_features, "CachedClipIdentityFeatures", InvalidIdentityRows)
     with pytest.raises(ValueError, match="source detection row is missing, out of frame or reused"):
         execute(pipeline, dataset, continue_on_error=False)
     assert [_marker(clip) for clip in clips] == original_markers

@@ -131,7 +131,8 @@ class PersonTrackingModule:
                  pose_preprocessing: Mapping[str, Any] | None = None, appearance_preprocessing: Mapping[str, Any] | None = None,
                  enabled: bool = True, show_progress: bool = True) -> None:
         self.config = config
-        self.expected_pose, self.expected_encoder = expected_pose, expected_encoder
+        self.expected_pose = None if expected_pose is None else expected_pose.declaration
+        self.expected_encoder = None if expected_encoder is None else expected_encoder.declaration
         self.pose_preprocessing = dict(pose_feature_settings(config.features) if pose_preprocessing is None else pose_preprocessing)
         self.appearance_preprocessing = dict(appearance_feature_settings(config.features) if appearance_preprocessing is None else appearance_preprocessing)
         self.aflink_checkpoint, self.enabled = aflink_checkpoint, enabled

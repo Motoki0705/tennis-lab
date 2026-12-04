@@ -1,0 +1,29 @@
+{
+  "schema": "meiji_v6_error_propagation.v1",
+  "prereg_commit": "c154bac33f7fe6c041ff51eae94d94016b792bc2",
+  "prereg_sha256": "22bd09e66420cc0b0d2fe45fe69fe3b6258e4f04039e7cc2ca952bcf27bd23c5",
+  "development_split_counts": {"train": 47, "val": 11},
+  "confirmation_split_counts": {"train": 47, "val": 11, "test": 11},
+  "seeds": [42, 43, 44],
+  "levels": {
+    "B1": [1, 2, 5, 10],
+    "B2": [0.001, 0.0025, 0.005, 0.01],
+    "B4": [0.01, 0.025, 0.05, 0.1],
+    "B5": [0.001, 0.0025, 0.005, 0.01],
+    "E1": [0.01, 0.02, 0.05, 0.1],
+    "E2": [0.05, 0.1, 0.2, 0.3],
+    "E4": [1, 2, 3, 5]
+  },
+  "e1_population": "stage",
+  "boundary_kinds": ["oracle_clip", "observed"],
+  "primary_boundary": "observed",
+  "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+  "terminal_gt_policy": {
+    "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+    "min_confidence": "high",
+    "sources": ["ai_draft", "human_reviewed", "human_corrected"]
+  },
+  "max_wall_seconds": 10800,
+  "max_database_bytes": 4294967296,
+  "max_conditions": 138
+}

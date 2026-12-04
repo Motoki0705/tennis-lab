@@ -5,11 +5,13 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import dataclass
 from math import ceil, floor, isfinite
+from typing import Literal
 
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.identity.pairs import (
     Partition,
     auto_link_spans,
+    sidecar_identity_spans,
     stable_court_spans,
 )
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Event
@@ -28,6 +30,17 @@ class CourtRoster:
     members: Partition
 
 
+OutcomeObservationKind = Literal[
+    "winner_missing", "cause_missing", "terminal_time_missing", "winner_flipped"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class OutcomeObservationEdit:
+    terminal_event_id: str
+    kind: OutcomeObservationKind
+
+
 @dataclass(frozen=True, slots=True)
 class ClipObservation:
     clip_id: str
@@ -36,6 +49,8 @@ class ClipObservation:
     track: BallTrajectory
     events: tuple[GeometryEvent, ...]
     rosters: tuple[CourtRoster, ...] = ()
+    added_point_boundary: int | None = None
+    outcome_edit: OutcomeObservationEdit | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -52,6 +67,14 @@ class ClipObservation:
             or any(frame >= len(self.track.valid) for frame in frames)
         ):
             raise ValueError(f"{self.clip_id}: invalid annotated event timeline")
+        cut = self.added_point_boundary
+        if cut is not None and not 0 < cut < len(self.track.valid):
+            raise ValueError(f"{self.clip_id}: added point boundary outside the clip")
+        if (
+            self.outcome_edit is not None
+            and self.outcome_edit.terminal_event_id not in keys
+        ):
+            raise ValueError(f"{self.clip_id}: outcome edit has no matching event")
 
     def roster(self, frame: int) -> CourtRoster | None:
         return next(
@@ -90,8 +113,15 @@ def court_rosters(
     scene: SceneResult,
     sidecars: PlayerIdentitySidecars,
 ) -> tuple[CourtRoster, ...]:
-    """Read the existing S3 court pair assignments from automatic player links."""
-    identities = auto_link_spans(clip_id, scene, sidecars)
+    """Read the existing S3 court pair assignments from scoped player links."""
+    if sidecars.links["source"] == "auto_link":
+        identities = auto_link_spans(clip_id, scene, sidecars)
+    else:
+        if scene.player_track_ids is None:
+            raise ValueError(f"{clip_id}: missing observed track IDs")
+        identities = sidecar_identity_spans(
+            clip_id, scene.num_frames, scene.player_track_ids.tolist(), sidecars
+        )
     return tuple(
         CourtRoster(span.start, span.end, span.members(identities))
         for span in stable_court_spans(scene, identities)

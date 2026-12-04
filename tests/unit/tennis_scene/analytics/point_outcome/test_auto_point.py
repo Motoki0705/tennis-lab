@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -13,8 +13,10 @@ from src.tennis_scene.analytics.point_outcome import auto_point
 from src.tennis_scene.analytics.point_outcome.auto_point import (
     POINT_OPENING_GAP_S,
     AutoPointInference,
+    BoundaryKind,
     PointSegment,
     infer_points,
+    replay_contacts,
     rule_contacts,
     rule_stream,
     segment_points,
@@ -26,9 +28,11 @@ from src.tennis_scene.analytics.point_outcome.inputs import (
 )
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
 from src.tennis_scene.analytics.profiles import resolve_profile
+from src.tennis_scene.ball_events.rules import EventKind
 from tests.support.tennis_scene.auto_scene import (
     FPS,
     FRAMES,
+    LANDING,
     SECOND_BOUNCE,
     SERVE,
     ace_arrays,
@@ -83,6 +87,102 @@ def test_stored_rule_stream_replays_the_detector_output() -> None:
     ):
         with pytest.raises(ValueError, match="lacks its detector evidence"):
             rule_contacts(replace(stream, events=(broken, *stream.events[1:])), FPS)
+
+
+def _infer_replayed(
+    clip: ObservationClip,
+    selection: list[tuple[int, EventKind]],
+    boundaries: BoundaryKind = "oracle_clip",
+) -> AutoPointInference:
+    stream = replay_contacts(clip, selection)
+    [inference] = infer_points(
+        clip.hitter_scene(),
+        clip.trajectory(stream_coverage(stream)),
+        stream,
+        profile=_PROFILE,
+        match_format="singles",
+        boundaries=boundaries,
+    )
+    return inference
+
+
+def test_replay_does_not_restore_a_removed_serve_from_labels_or_score() -> None:
+    clip = _clip()
+    native = rule_stream(clip)
+    assert replay_contacts(clip, None) == native
+    kept = [
+        (row.contact.frame, cast(EventKind, row.contact.kind))
+        for row in native.events
+        if row.contact.frame != SERVE
+    ]
+    inferred = _infer_replayed(clip, kept)
+    assert inferred.outcome.winner_side is None
+    assert not inferred.outcome.serve_attempts
+    evaluated = replace(
+        clip,
+        arrays={
+            **clip.arrays,
+            "ball_events": [{"frame": SERVE, "subtype": "serve_overhead", "side": 1}],
+            "projects": {"score": [1, 0], "winner": "A"},
+        },
+    )
+    assert _infer_replayed(evaluated, kept) == inferred
+
+
+def test_replay_remeasures_motion_at_shifted_frames_and_preserves_gaps() -> None:
+    clip = _clip()
+    target = SERVE + 1
+    alternate = replay_contacts(clip, [(target, "shot")])
+    [event] = alternate.events
+    assert event.contact.source_event_id == f"rule:{target}:shot"
+    assert event.contact.subtype is None and event.contact.court_side == 0
+    assert event.statistical_eligible
+    assert event.confidence is None
+    assert event.evidence["features"]["ball_position_m"] == pytest.approx(
+        clip.arrays["ball_3d"][target].tolist()
+    )
+    assert event.evidence["features"]["ball_position_m"] != clip.arrays["ball_3d"][SERVE].tolist()
+    with pytest.raises(ValueError, match="selection disagrees"):
+        rule_contacts(replace(alternate, events=()), FPS)
+
+    clip.arrays["ball_3d_valid"][target] = False
+    unsupported = replay_contacts(clip, [(target, "shot")]).events[0]
+    assert unsupported.evidence == {"features": {}, "flags": ["motion_unobserved"]}
+    assert not unsupported.statistical_eligible
+    outcome = _infer_replayed(clip, [(target, "shot")]).outcome
+    assert not outcome.serve_attempts and outcome.winner_side is None
+
+
+@pytest.mark.parametrize("boundaries", ["oracle_clip", "observed"])
+def test_replay_cannot_decide_with_an_airborne_bounce(boundaries: BoundaryKind) -> None:
+    clip = _clip()
+    airborne = 60
+    ball = clip.arrays["ball_3d"]
+    assert ball[airborne, 2] == pytest.approx(0.47, abs=0.01)
+    assert ball[airborne - 1, 2] < ball[airborne, 2] < ball[airborne + 1, 2]
+    first_landing: list[tuple[int, EventKind]] = [(SERVE, "shot"), (LANDING, "bounce")]
+    baseline = _infer_replayed(clip, first_landing, boundaries).outcome
+    assert baseline.winner_side is None and baseline.terminal_frame is None
+
+    selected = [*first_landing, (airborne, "bounce")]
+    rejected = _infer_replayed(clip, selected, boundaries)
+    assert (rejected.outcome.winner_side, rejected.outcome.terminal_frame) == (None, None)
+    assert rejected.outcome.terminal_cause == "unknown"
+    assert rejected.outcome.hold_reason == "unknown_contact"
+    [contact] = [event for event in rejected.events if event.frame == airborne]
+    assert contact.status == "uncertain" and not contact.in_point
+    [row] = [
+        event for event in replay_contacts(clip, selected).events
+        if event.contact.frame == airborne
+    ]
+    assert not row.statistical_eligible
+
+    observed = _infer_replayed(
+        clip, [*first_landing, (SECOND_BOUNCE, "bounce")], boundaries
+    )
+    assert observed.outcome.winner_side == 1
+    assert observed.outcome.terminal_frame == SECOND_BOUNCE
+    assert observed.outcome.terminal_cause == "unreturned"
 
 
 @pytest.mark.parametrize(

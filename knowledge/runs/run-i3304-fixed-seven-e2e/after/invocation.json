@@ -1,0 +1,49 @@
+{
+  "command": [
+    "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3226-issue-3304-primary/.venv/bin/python",
+    "-B",
+    "-m",
+    "src.tennis_scene.scripts.run_video_batch",
+    "paths.data_root=/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab",
+    "paths.output_root=/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3226-issue-3304-primary/i3304-retry/after",
+    "paths.artifact_root=/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2278-issue-2363-primary",
+    "paths.checkpoint_root=/home/kamimura/projects/tennis-lab/ckpt",
+    "paths.external_asset_root=/home/kamimura/projects/tennis-lab/third_party",
+    "paths.cache_root=/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3226-issue-3304-primary/i3304-retry/after/cache",
+    "dataset_directory=.worktree-outputs/parent-3226-issue-3304-primary/i3304-retry/after/dataset",
+    "video_id=video_000",
+    "clip_ids=[video_000/clip_027,video_000/clip_037,video_000/clip_007,video_000/clip_030,video_000/clip_041,video_000/clip_022,video_000/clip_035]",
+    "batching.enabled=true",
+    "continue_on_error=false",
+    "record_cuda=true",
+    "record_cuda_synchronize=false",
+    "record_sample_interval=0.5",
+    "progress_directory=progress",
+    "pipeline_overrides=[\"device=cuda:0\", \"court_kp.mode=video_shared\", \"court_kp.video_shared.action=load\", \"court_kp.video_shared.directory=i2363/court\", \"court_kp.video_shared.dataset_id=meiji_4cam\", \"court_kp.video_shared.video_id=video_000\", \"court_kp.video_shared.artifact_digest=4ac8e386763687fcb6c81f46abf0774e38fc118af4f79b31cdb6e3c2283e3f75\", \"court_kp.video_shared.drift_directory=i2363/court-drift\", \"court_kp.video_shared.drift_digest=7a4be8bf20397552a7b287131c3cb0e5fa57ba0dedc16e4a05fa23287c81a7f6\", \"court_kp.video_shared.unobservable_policy=warn\", \"court_side.mode=clip\", \"court_side.evidence=player\", \"player_association.players_per_side=2\", \"ball_detection.enabled=false\", \"ball_reconstruction.enabled=false\", \"people_models.runtime.vitpose.backend=tensorrt\", \"people_models.runtime.vitpose.precision=fp16\", \"people_models.runtime.vitpose.batch_size=8\", \"people_models.runtime.vitpose.engines=[tensorrt/vitpose/256x192/i2363-qualification-v1]\", \"people_models.runtime.hmr2.backend=tensorrt\", \"people_models.runtime.hmr2.precision=fp16\", \"people_models.runtime.hmr2.batch_size=16\", \"people_models.runtime.hmr2.engines=[tensorrt/hmr2/256x256/i2363-qualification-v1]\", \"people_models.runtime.dino_detector.backend=tensorrt\", \"people_models.runtime.dino_detector.precision=fp16\", \"people_models.runtime.dino_detector.batch_size=1\", \"people_models.runtime.dino_detector.engines=[tensorrt/dino/750x1333/i2363-qualification-v1]\", \"people_models.runtime.clip_reid.backend=tensorrt\", \"people_models.runtime.clip_reid.precision=fp16\", \"people_models.runtime.clip_reid.batch_size=16\", \"people_models.runtime.clip_reid.engines=[tensorrt/clip/256x128/i2363-qualification-v1]\", \"people_models.runtime.gvhmr.backend=tensorrt\", \"people_models.runtime.gvhmr.precision=fp16\", \"people_models.runtime.gvhmr.batch_size=4\", \"people_models.runtime.gvhmr.engines=[tensorrt/gvhmr/l2-177-1055/i2363-qualification-v1]\", \"output_directory=scene-output\", \"event_detection.method=rule\", \"player_identity_linking.enabled=false\", \"player_association.reuse_clip_embeddings=false\", \"player_reconstruction.placement.max_nfev=800\", \"player_reconstruction.placement.orientation_mode=correction_yaw\", \"player_reconstruction.placement.solver_method=whole\", \"player_reconstruction.placement.exclude_single_outlier_view=false\", \"player_reconstruction.placement.outlier_view_heading_window_frames=null\", \"player_reconstruction.placement.outlier_view_heading_max_deg=null\", \"player_reconstruction.placement.gvhmr_boundary_hold=false\", \"player_reconstruction.placement.gvhmr_flip_refit_seed_deg=null\", \"player_reconstruction.placement.gvhmr_flip_refit_grow_deg=null\", \"player_reconstruction.placement.gvhmr_flip_refit_max_deg=null\", \"player_reconstruction.placement.gvhmr_flip_refit_sigma_deg=null\"]"
+  ],
+  "cwd": "/home/kamimura/projects/tennis-lab/.claude/worktrees/parent-3226-issue-3304-primary",
+  "environment": {
+    "MKL_NUM_THREADS": "2",
+    "OMP_NUM_THREADS": "2",
+    "OPENBLAS_NUM_THREADS": "2"
+  },
+  "head": "fa8baeb78aa6550ba4e279cf3d661f33d3961cbc",
+  "overrides": [
+    "paths.data_root=/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab",
+    "paths.output_root=/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3226-issue-3304-primary/i3304-retry/after",
+    "paths.artifact_root=/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2278-issue-2363-primary",
+    "paths.checkpoint_root=/home/kamimura/projects/tennis-lab/ckpt",
+    "paths.external_asset_root=/home/kamimura/projects/tennis-lab/third_party",
+    "paths.cache_root=/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3226-issue-3304-primary/i3304-retry/after/cache",
+    "dataset_directory=.worktree-outputs/parent-3226-issue-3304-primary/i3304-retry/after/dataset",
+    "video_id=video_000",
+    "clip_ids=[video_000/clip_027,video_000/clip_037,video_000/clip_007,video_000/clip_030,video_000/clip_041,video_000/clip_022,video_000/clip_035]",
+    "batching.enabled=true",
+    "continue_on_error=false",
+    "record_cuda=true",
+    "record_cuda_synchronize=false",
+    "record_sample_interval=0.5",
+    "progress_directory=progress",
+    "pipeline_overrides=[\"device=cuda:0\", \"court_kp.mode=video_shared\", \"court_kp.video_shared.action=load\", \"court_kp.video_shared.directory=i2363/court\", \"court_kp.video_shared.dataset_id=meiji_4cam\", \"court_kp.video_shared.video_id=video_000\", \"court_kp.video_shared.artifact_digest=4ac8e386763687fcb6c81f46abf0774e38fc118af4f79b31cdb6e3c2283e3f75\", \"court_kp.video_shared.drift_directory=i2363/court-drift\", \"court_kp.video_shared.drift_digest=7a4be8bf20397552a7b287131c3cb0e5fa57ba0dedc16e4a05fa23287c81a7f6\", \"court_kp.video_shared.unobservable_policy=warn\", \"court_side.mode=clip\", \"court_side.evidence=player\", \"player_association.players_per_side=2\", \"ball_detection.enabled=false\", \"ball_reconstruction.enabled=false\", \"people_models.runtime.vitpose.backend=tensorrt\", \"people_models.runtime.vitpose.precision=fp16\", \"people_models.runtime.vitpose.batch_size=8\", \"people_models.runtime.vitpose.engines=[tensorrt/vitpose/256x192/i2363-qualification-v1]\", \"people_models.runtime.hmr2.backend=tensorrt\", \"people_models.runtime.hmr2.precision=fp16\", \"people_models.runtime.hmr2.batch_size=16\", \"people_models.runtime.hmr2.engines=[tensorrt/hmr2/256x256/i2363-qualification-v1]\", \"people_models.runtime.dino_detector.backend=tensorrt\", \"people_models.runtime.dino_detector.precision=fp16\", \"people_models.runtime.dino_detector.batch_size=1\", \"people_models.runtime.dino_detector.engines=[tensorrt/dino/750x1333/i2363-qualification-v1]\", \"people_models.runtime.clip_reid.backend=tensorrt\", \"people_models.runtime.clip_reid.precision=fp16\", \"people_models.runtime.clip_reid.batch_size=16\", \"people_models.runtime.clip_reid.engines=[tensorrt/clip/256x128/i2363-qualification-v1]\", \"people_models.runtime.gvhmr.backend=tensorrt\", \"people_models.runtime.gvhmr.precision=fp16\", \"people_models.runtime.gvhmr.batch_size=4\", \"people_models.runtime.gvhmr.engines=[tensorrt/gvhmr/l2-177-1055/i2363-qualification-v1]\", \"output_directory=scene-output\", \"event_detection.method=rule\", \"player_identity_linking.enabled=false\", \"player_association.reuse_clip_embeddings=false\", \"player_reconstruction.placement.max_nfev=800\", \"player_reconstruction.placement.orientation_mode=correction_yaw\", \"player_reconstruction.placement.solver_method=whole\", \"player_reconstruction.placement.exclude_single_outlier_view=false\", \"player_reconstruction.placement.outlier_view_heading_window_frames=null\", \"player_reconstruction.placement.outlier_view_heading_max_deg=null\", \"player_reconstruction.placement.gvhmr_boundary_hold=false\", \"player_reconstruction.placement.gvhmr_flip_refit_seed_deg=null\", \"player_reconstruction.placement.gvhmr_flip_refit_grow_deg=null\", \"player_reconstruction.placement.gvhmr_flip_refit_max_deg=null\", \"player_reconstruction.placement.gvhmr_flip_refit_sigma_deg=null\"]"
+  ]
+}

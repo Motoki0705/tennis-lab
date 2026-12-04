@@ -1,0 +1,3 @@
+診断スクリプトの回転角配列を修正し、同じ固定入力で再実行を開始しました。`clip_002` で事前確認し、E008 の保存残差との最大差は共通35行で 0 px、回収4行で 0.000013 px 未満でした。確認画像の生成計画も検証しました。 [再実行ディレクトリ](https://github.com/Motoki0705/tennis-lab/blob/849cdea7e6d973dab28ce6278d59cf8aaeead43b/outputs/e014/validation.preflight.O0rTpj)
+
+PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"local","job_ids":["20261203T071200Z_f2300599ef54_e014-preflight-v2"]}}

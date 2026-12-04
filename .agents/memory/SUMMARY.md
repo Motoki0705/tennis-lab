@@ -10,9 +10,10 @@
 
 - 判断を仰ぐのは未決の事項だけにし、各選択肢に具体的な説明を添える。
 - 人物の向きのように人間が判断しにくい手動注釈を評価の前提にせず、代替指標と動画確認を使う。
-- 2026-06-21のPLCSローカル整理では、指標記録済みでbackfill不能な旧ckptの手動削除を人間が認めた。通常のpruneは検証済み予測を要求する。
+- 指標記録済みでbackfill不能な旧ckptの手動削除は認められた（2026-06-21 PLCS）。通常のpruneは検証済み予測を要求する。
 - Colabの複数条件の学習は1セッションで順に実行し、VMを作り直しても保存済みの段階とcheckpointから再開できるようにする。
 - 独立した目的の変更は別PRに分ける。同じ目的を成立させる実装・テスト・文書はまとめる。
+- 評価・学習には、条件を変えない最速化（連続バッチ、前処理の並行など）を常に入れる。
 - 人間が確定した得点側・スコア記録（Clip Studio の projects.json など）は正解とし、映像からのAI判断と食い違ったらAI判断の誤りとして直す。
 - PR CI成功後にmainが進んでも、コンフリクトが無ければmainを取り込まず既存の成功でマージする。コンフリクト時だけ修正後にCIをやり直し、マージ後のmain CIは待たない。
 - 非商用研究限定の外部手法コードは研究用途として使ってよい。改変はMotoki0705配下の公開forkにcommitし、tennis-labには接続コード・固定commit・ライセンス情報だけを置く。
@@ -34,9 +35,9 @@
 - 親CLIのE2Eで識別子の曖昧さが出たら、pytestから実セッションIDを外して同じテストを比べる。
 - 合意改訂でレビュー進行の権限が古くなる。同じPR集合のmerge-confirmが古い確認runを返したら、未確認の別の関連マージ済みPRも指定すると新しいrunを作れる。
 - 実行中のbashスクリプトを同じinodeに上書きすると、途中から変更後の処理を実行する場合がある。一時ファイルから置き換える。
-- run-workerは担当子Issueの本文（review-requestの証拠が入る「成果物・関連PR」を含む）を指示に同梱し、main公開済みのworkerログにも結果が残るため、独立判定は結果を書いていない新しい子Issueで委任し、実行記録で読んだファイルを監査する。
+- run-workerは子Issue本文（review-requestの証拠を含む）を指示に同梱し、workerログもmainに残る。独立判定は結果のない新しい子Issueで委任する。
 - boardは「回復/悪化」や「腰/肩」を受理する。「回復/悪化/coverage」は私的パスとして拒否されるため、中黒で区切る。
-- S1身体配置の成果物の診断に solver の wall_seconds が入り、artifact IDが実行ごとに変わる。下流の scene_assembly・event_detection のIDとexecution keyにも伝わる。成果物のバイト一致を比べるときは、この計時値を正規化するか、配列単位で比べる。
+- S1身体配置の診断に solver の wall_seconds が入り、artifact IDと下流のID・execution keyが実行ごとに変わる。バイト一致は計時値を正規化するか配列単位で比べる。
 - 別PRで互換表の対象ファイルが変わると表が適用されなくなる。実ソースの識別を固定するテストがある場合はマージ後のCIにも影響する。
 - Claude Codeの会話を再開したら監視プロセスの生存とjobの状態を確かめる。以前の会話が終わると監視も止まった例がある。
 - Codexワーカーのeventsに429の再接続エラーが1件でも残ると、最終報告まで完了したターンもruntime_errorになり、宣言した待機の結果が渡らない。final.mdとjob状態を照合して手動で再開する。
@@ -47,6 +48,7 @@
 - 汎用のignore規則で新しいlib・runs・JSONが一括stageから抜けることがある。git check-ignoreで確認する。
 - 記録専用PRを開き直しても同じbaseのtest merge SHAがずれる場合がある。比較の修復が必要ならmainを取り込み、新HEADで実行証拠を更新する。
 - NHTのgitlinkと実checkoutのずれは実行版に影響する。submodule内の未追跡設定を整理する前にsceneの参照を確かめる。
+- 親CLIが「registry changed during GitHub retrieval」で終了値2なら同じ操作を再実行する。run-worker起動中は台帳を書く別操作を避ける。
 - pre-commitのmypyは対象のstagedファイルをfollow-imports=skipで検査する。全体検査と違う型エラーは同じ対象で再現する。
 - record-result の後に同じ子のworkerを再開すると、release --ended が子の検証不足で拒否される。最新turnの結果で record-result をやり直す。
 - kg_repro_paths は行頭の PYTHONPATH="$PWD..." \ をrepo rootと解釈せずERRORにする。export PYTHONPATH=... の独立した行にする。

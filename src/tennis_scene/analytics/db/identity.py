@@ -19,6 +19,7 @@ from sqlalchemy import (
     update,
 )
 
+from src.tennis_scene.analytics.ball_observation import assembly_observation_pins
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
@@ -54,7 +55,11 @@ from src.tennis_scene.analytics.ingest.v4_reader import (
     SERVE_SUBTYPES,
     validate_annotation_coverage,
 )
-from src.tennis_scene.analytics.metrics import MatchPointId
+from src.tennis_scene.analytics.metrics import (
+    ANNOTATED_SEQUENCE,
+    MATCH_SEQUENCE_SOURCE,
+    MatchPointId,
+)
 from src.tennis_scene.clip_studio.project import count_from_dict
 from src.tennis_scene.generate_dataset.manifest import split_clip_id
 from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
@@ -74,6 +79,41 @@ class _Clip:
     events: dict[int, list[RowMapping]]
     points: list[RowMapping]
     outside_events: tuple[RowMapping, ...] = ()
+
+
+def _native_identity_source(
+    row: Mapping[str, Any], clip: IdentityClip, benchmark: IdentityBenchmark
+) -> dict[str, Any]:
+    links = benchmark.sidecars.links
+    hitter_sources = [
+        {
+            "scene_npz_sha256": clip.scene.sha256,
+            "event_component_sha256": clip.component.sha256,
+        }
+    ]
+    # The identity-only promotion shares the adopted V4 event component.
+    if row["scene_schema_version"] == 4:
+        hitter_sources.append(
+            {
+                "scene_npz_sha256": row["scene_npz_sha256"],
+                "event_component_sha256": clip.component.sha256,
+            }
+        )
+    return {
+        "benchmark_manifest_sha256": benchmark.manifest_sha256,
+        "base_manifest_sha256": links["base_manifest_sha256"],
+        "identity_scope": links["identity_scope"],
+        "registry_version": links["registry_version"],
+        "source": links["source"],
+        "method": links["method"],
+        "margin_kind": links["margin_kind"],
+        "links_sha256": benchmark.sidecars.links_sha256,
+        "registry_sha256": links["identity_registry_sha256"],
+        "scene_index_sha256": clip.scene_index.sha256,
+        "scene_npz_sha256": clip.scene.sha256,
+        "scene_metadata_sha256": clip.metadata.sha256,
+        "compatible_hitter_sources": hitter_sources,
+    }
 
 
 def _load_clip(
@@ -118,38 +158,7 @@ def _load_clip(
             f"{clip.clip_id}: adopted event IDs or labels differ from the V4 ingest"
         )
 
-    links = benchmark.sidecars.links
-    hitter_sources = [
-        {
-            "scene_npz_sha256": clip.scene.sha256,
-            "event_component_sha256": clip.component.sha256,
-        }
-    ]
-    # The identity-only promotion shares the adopted V4 event component
-    # (including its player, ball and pose inputs). Rebuilt components require
-    # hitter estimates produced from the new export.
-    if row["scene_schema_version"] == 4:
-        hitter_sources.append(
-            {
-                "scene_npz_sha256": row["scene_npz_sha256"],
-                "event_component_sha256": clip.component.sha256,
-            }
-        )
-    source = {
-        "benchmark_manifest_sha256": benchmark.manifest_sha256,
-        "base_manifest_sha256": links["base_manifest_sha256"],
-        "identity_scope": links["identity_scope"],
-        "registry_version": links["registry_version"],
-        "source": links["source"],
-        "method": links["method"],
-        "margin_kind": links["margin_kind"],
-        "links_sha256": benchmark.sidecars.links_sha256,
-        "registry_sha256": links["identity_registry_sha256"],
-        "scene_index_sha256": clip.scene_index.sha256,
-        "scene_npz_sha256": clip.scene.sha256,
-        "scene_metadata_sha256": clip.metadata.sha256,
-        "compatible_hitter_sources": hitter_sources,
-    }
+    source = _native_identity_source(row, clip, benchmark)
     by_point = defaultdict(list)
     for event in events:
         if (
@@ -716,7 +725,7 @@ def store_auto_linked_clips(
     for row, scene in scenes:
         clip_id = row["clip_id"]
         identities = auto_link_spans(clip_id, scene, sidecars)
-        assembly_pin = row["metadata_json"]["scene_assembly"]["sha256"]
+        observation_pins = assembly_observation_pins(row["metadata_json"])
         source = {
             "benchmark_manifest_sha256": manifest_sha256,
             "base_manifest_sha256": sidecars.links["base_manifest_sha256"],
@@ -727,7 +736,7 @@ def store_auto_linked_clips(
             "margin_kind": sidecars.links["margin_kind"],
             "links_sha256": sidecars.links_sha256,
             "registry_sha256": sidecars.links["identity_registry_sha256"],
-            "compatible_hitter_sources": [{"scene_assembly_sha256": assembly_pin}],
+            "compatible_hitter_sources": [observation_pins],
         }
         loaded.append(
             _Clip(row, scene, source, identities, stable_court_spans(scene, identities), {}, [])
@@ -776,6 +785,7 @@ def store_identity(
         )
     if run["summary_json"].get("input_mode") == "auto":
         raise ValueError("Auto identities are supplied by the pinned auto_link sidecars at ingest")
+    sequence = run["summary_json"].get("input_mode") == ANNOTATED_SEQUENCE
     ingest_pin = run["v4_manifest_sha256"]
     if external_sidecars is not None and (
         external_sidecars.links["source"] != "auto_link"
@@ -785,9 +795,21 @@ def store_identity(
         raise ValueError("Hybrid identity links must use auto_link and the native ingest manifest")
     selected_links = run["summary_json"].get("identity_links_sha256")
     supplied_links = external_sidecars.links_sha256 if external_sidecars is not None else None
-    if selected_links != supplied_links:
+    if sequence:
+        condition = run["summary_json"]["identity_condition"]
+        if condition not in ("match_default", "gt_id") or (
+            (condition == "match_default") != (external_sidecars is not None)
+        ):
+            raise ValueError("Identity source differs from the annotated sequence condition")
+        if external_sidecars is not None and selected_links != supplied_links:
+            raise ValueError("Auto links differ from the annotated sequence digest")
+    elif selected_links != supplied_links:
         raise ValueError("Supply the auto_link sidecars selected by this ingest run")
     benchmark = IdentityBenchmark.load(root, manifest_sha256, sidecars=external_sidecars)
+    if sequence and (
+        ingest_pin != benchmark.manifest_sha256 or selected_links != benchmark.sidecars.links_sha256
+    ):
+        raise ValueError("Identity benchmark differs from the annotated sequence ingest")
     native_scene = ingest_pin == benchmark.manifest_sha256
     if (
         not native_scene
@@ -868,10 +890,11 @@ def store_identity(
     )
     anchors = []
     anchor_holds = {}
-    for clip in loaded:
-        observations, holds = _scoring_anchors(clip, match, run, hitters, manual)
-        anchors.extend(observations)
-        anchor_holds[clip.row["id"]] = holds
+    if not sequence:
+        for clip in loaded:
+            observations, holds = _scoring_anchors(clip, match, run, hitters, manual)
+            anchors.extend(observations)
+            anchor_holds[clip.row["id"]] = holds
     partitions = {
         span.partition(clip.identities)
         for clip in loaded
@@ -909,7 +932,10 @@ def store_identity(
         ],
         "point_id",
     )
-    requested, serve_holds = _serve_rows(loaded, manual, run)
+    requested, serve_holds = ({}, {}) if sequence else _serve_rows(loaded, manual, run)
+    sequence_attempts = _group_rows(
+        [row for row in attempt_rows if row["source_kind"] == MATCH_SEQUENCE_SOURCE], "point_id",
+    )
 
     reports = []
     for clip in loaded:
@@ -918,12 +944,14 @@ def store_identity(
         current_attempts: list[RowMapping | dict[str, Any]] = []
         for point in clip.points:
             pid = point["id"]
-            rows = requested.get(pid, [])
-            current_attempts.extend(
-                _write_attempts(connection, derived[pid], manual[pid], rows)
-            )
+            if sequence:
+                current_attempts.extend(sequence_attempts[pid])
+            else:
+                current_attempts.extend(
+                    _write_attempts(connection, derived[pid], manual[pid], requested.get(pid, []))
+                )
         reports.append(
-            _clip_report(clip, pairs, current_attempts, anchor_holds[cid], serve_holds)
+            _clip_report(clip, pairs, current_attempts, anchor_holds.get(cid, Counter()), serve_holds)
         )
     return {
         "ingest_run_id": ingest_run_id,

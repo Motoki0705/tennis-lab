@@ -22,8 +22,20 @@ from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     ReferenceAttempt,
     ReferencePoint,
     References,
+    SourceWindow,
+    evaluate_prediction,
     evaluate_sequence,
     fact_metrics,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.hypotheses import PointOption
+from src.tennis_scene.analytics.point_outcome.sequence.joint import JointGraph
+from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
+    evaluate_joint,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
+    Arc,
+    EvidenceCost,
+    Lattice,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     ClipObservation,
@@ -221,6 +233,77 @@ def test_serve_attempts_match_across_both_segments_of_an_oversplit_point() -> No
     assert group["serve_detections"]["matched"] == 2
     assert group["serve_detections"]["predicted"] == 2
     assert group["serve_attempts"]["number"]["wrong"] == 1
+
+
+def test_one_merged_candidate_cannot_score_as_two_source_points() -> None:
+    setup = _setup()
+    observed = _observed(setup, "combined")
+    state = initial_states(setup)[0]
+    score = _edge(setup, SequenceState(state, 1), "A")
+    first = _point()
+    second = _point(frame=62).serves[0]
+    point = replace(
+        first,
+        end=90,
+        serves=(
+            first.serves[0],
+            replace(second, attempt=replace(second.attempt, source_event_id="second")),
+        ),
+    )
+    baseline = MatchPrediction(
+        (ClipPrediction("combined", (point,), (CandidateStep((score,)),)),)
+    )
+    support = ((Arc(0, 1, 1, 0, EvidenceCost()),), ())
+    graph = JointGraph(
+        Lattice((0,), support),
+        (score.before, score.after),
+        (point_context(setup, state), point_context(setup, score.after.match)),
+        (PointOption(1, point, start_frame=0, stop_frame=90),),
+        ((0, 1),),
+        0,
+        0,
+    )
+    source = (SourceWindow("a", 0, 0, 35), SourceWindow("b", 0, 60, 90))
+    refs = References(
+        (
+            ReferencePoint(
+                "a",
+                "train",
+                20,
+                winner_side=1,
+                winner="A",
+                server="A",
+                before=state.count,
+                after=score.after.match.count,
+                game_ended=False,
+                attempts=(ReferenceAttempt(20, 1, 0, "in", None, 1, "visual"),),
+            ),
+            ReferencePoint(
+                "b",
+                "val",
+                2,
+                winner_side=1,
+                winner="A",
+                server="A",
+                before=state.count,
+                after=score.after.match.count,
+                game_ended=False,
+                attempts=(ReferenceAttempt(2, 1, 0, "in", None, 1, "visual"),),
+            ),
+        ),
+        {},
+    )
+    for report in (
+        evaluate_prediction(observed, baseline, refs, source_windows=source),
+        evaluate_joint(graph, support, support, observed, refs, source_windows=source),
+    ):
+        overall = report["groups"]["overall"]
+        assert overall["point_detection"]["matched"] == 1
+        assert overall["point_detection"]["predicted"] == 1
+        assert overall["serve_detections"]["matched"] == 2
+        assert overall["facts"]["score_after"]["included"] == 1
+        assert report["groups"]["val"]["facts"]["winner_side"]["decided"] == 0
+        assert report["whole_score_path_included"] is False
 
 
 def test_nearby_serve_does_not_match_a_point_outside_its_segment() -> None:

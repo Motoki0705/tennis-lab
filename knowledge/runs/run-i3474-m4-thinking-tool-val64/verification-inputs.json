@@ -1,0 +1,174 @@
+{
+  "schema_version": 1,
+  "archive": "outputs/event_vlm/evaluate/a0-submit-contact-comparison/20261204-val64",
+  "archive_manifest_sha256": "46d15a73a6be94fc38eadc8ff77199b0b026df4624f48b57cde94676bfe49a1a",
+  "runs": {
+    "m1-free": {
+      "lsf_job_id": 3516,
+      "head": "35fe95529db7c31462418cdcbab268bacdcda430",
+      "drive_artifacts": "outputs/event_vlm/evaluate/a0-submit-contact-m1-free-64/20261204T073748Z-8d52/M1-free",
+      "drive_record": "operations/meiji-ia/event-vlm-3474/20261204T073748Z-8d52",
+      "sha256": {
+        "metrics.json": "0572f69c138b8cec1d8f20d6c92a0decf5e156c373c19ec5922c86ccb9d0b84f",
+        "raw.jsonl": "09f0a1276223a56d1c24f1c98d96ed6ae93e22f0d1ba67941058d5a14dff4b0f",
+        "run.json": "57f0038349713f750be0f4555f2d0799e00241cf9ea1ad668ad1fbcba828d047",
+        "run_request.json": "8cf72b4059d6670586e1f49c7f26e631661d3645715e8f8352d5566a77366a48"
+      }
+    },
+    "m1-tool": {
+      "lsf_job_id": 3517,
+      "head": "35fe95529db7c31462418cdcbab268bacdcda430",
+      "drive_artifacts": "outputs/event_vlm/evaluate/a0-submit-contact-m1-tool_call-64/20261204T074110Z-407a/M1-tool_call",
+      "drive_record": "operations/meiji-ia/event-vlm-3474/20261204T074110Z-407a",
+      "sha256": {
+        "metrics.json": "6c8cb0640bb86630563d2c6fea70b78773bb991b22bc19ce1c54e503b53076af",
+        "raw.jsonl": "2796efe89ff589fa66799560a7266deca35eaec082cf244d0ab9e8b05fe310f5",
+        "run.json": "798e1ad814b8e86d4f42338ed0d7ddcb78f1c284633e47dbd3952a57ca22a4ea",
+        "run_request.json": "53a6549e97a7598879b2adafc94d724f5a81f964e571bd30ffd87113d547ecb5"
+      }
+    },
+    "m2-free": {
+      "lsf_job_id": 3518,
+      "head": "35fe95529db7c31462418cdcbab268bacdcda430",
+      "drive_artifacts": "outputs/event_vlm/evaluate/a0-submit-contact-m2-free-64/20261204T074607Z-a69c/M2-free",
+      "drive_record": "operations/meiji-ia/event-vlm-3474/20261204T074607Z-a69c",
+      "sha256": {
+        "metrics.json": "f7089042e9dd6d86c0bed470f46bda7ecdd3a8273fb655aecff9f0ea04758f52",
+        "raw.jsonl": "fba6b7c3a68d4bba0800e0552014fbc9b160ca0c29a44120bb0cded459546b8d",
+        "run.json": "fbb1d8aa3e549b7c3c7855a3d0af0181913fe5d42cfb5c50697face3e3cb6cd9",
+        "run_request.json": "9d6b6255f7452d7ce690178645d0fe50a152f7de0a5a0d6644c55145f1754ad0"
+      }
+    },
+    "m2-clarified": {
+      "lsf_job_id": 3520,
+      "head": "35fe95529db7c31462418cdcbab268bacdcda430",
+      "drive_artifacts": "outputs/event_vlm/evaluate/a0-submit-contact-m2-clarified-64/20261204T075547Z-ff71/M2-clarified",
+      "drive_record": "operations/meiji-ia/event-vlm-3474/20261204T075547Z-ff71",
+      "sha256": {
+        "metrics.json": "c4540ee0007f598920765ec5486568f1d929ad5aee8b4e70f1861c2278bea595",
+        "raw.jsonl": "e25022db248875ff24bde9c694be1144aefd78f861519cea0f1ddc30a05e60df",
+        "run.json": "ce7bcf22cc1ce4d5627605e351e8f350ede95fd4b5110ccbfce4dad8dcc948bd",
+        "run_request.json": "962be75da2d6370c5a6f284c13da1555e18228cbcf4a5507d18ec82fca89985a"
+      }
+    },
+    "m2-tool": {
+      "lsf_job_id": 3519,
+      "head": "35fe95529db7c31462418cdcbab268bacdcda430",
+      "drive_artifacts": "outputs/event_vlm/evaluate/a0-submit-contact-m2-tool_call-64/20261204T075231Z-2277/M2-tool_call",
+      "drive_record": "operations/meiji-ia/event-vlm-3474/20261204T075231Z-2277",
+      "sha256": {
+        "metrics.json": "8fadfa9cdb722b2bb1fd157bcf3a8341ebc3b15a7a22094f1e7a72ce06c17a68",
+        "raw.jsonl": "56cfe4820b962c6974ae97ce86f2b19a4c84e253459e0ddd5effceed0287fafd",
+        "run.json": "eb58704279685742c6000660b687f28bce2965099109ed2121ce032a7a35c660",
+        "run_request.json": "5047c0813a1f14f76dfb7199cc2b05ebded445dfd85d9dff4584b74ef6dcf736"
+      }
+    },
+    "m3-free": {
+      "lsf_job_id": 3521,
+      "head": "35fe95529db7c31462418cdcbab268bacdcda430",
+      "drive_artifacts": "outputs/event_vlm/evaluate/a0-submit-contact-m3-free-64/20261204T075858Z-d76f/M3-free",
+      "drive_record": "operations/meiji-ia/event-vlm-3474/20261204T075858Z-d76f",
+      "sha256": {
+        "metrics.json": "b50884da062876abf3e9e44f546a7ef4b8e563e60e51b745baeee2b4e802da9a",
+        "raw.jsonl": "ef1d095a5a13b82a8e6b182cb9c7082fefe895a2991fb7b83413404fc339c18d",
+        "run.json": "0ba0d5621021cfe90806d444fc4bcc1e180df3136958fc4bbaffe1e35453a7e4",
+        "run_request.json": "274e98aee535467339a971db6eb324b7fa96e0683bd8863cf3057fff207c0df5"
+      }
+    },
+    "m3-tool": {
+      "lsf_job_id": 3526,
+      "head": "b08ef053a23f77a69593830315a3a765dcf7e228",
+      "drive_artifacts": "outputs/event_vlm/evaluate/a0-submit-contact-m3-tool_call-64-expandable/20261204T082129Z-8c04/M3-tool_call",
+      "drive_record": "operations/meiji-ia/event-vlm-3474/20261204T082129Z-8c04",
+      "sha256": {
+        "metrics.json": "718b8b2d5163872bfabb34004355dbafc88180892fc7857b24ac51471b3316c0",
+        "raw.jsonl": "6a26ac4fbb8c67e41592242258e73eff5343a743310ed7ff05f0a76ef67350b9",
+        "run.json": "d6d7c362af53f11a096751c1dec636a0e8281aa63a74efcca54524a92d8a0354",
+        "run_request.json": "efe33fa4c526abe54ecc6f24110e0584cab4fb31b03decc22e726fa134a80dd9"
+      }
+    },
+    "m4-free": {
+      "lsf_job_id": 3493,
+      "head": "47702d3ea4e618e195abc7dd2b4bbe1ffaf9b1f9",
+      "drive_artifacts": "outputs/event_vlm/evaluate/a0-submit-contact-comparison/20261204-val64/m4-free-lsf3493",
+      "drive_record": null,
+      "sha256": {
+        "metrics.json": "07bc646cca09a37f16c5c892c775477918b4e42f13386a25679910c9a1e37165",
+        "raw.jsonl": "34e82680f992f792906ec5118a274279cea8542689f3b90d2884017fb5f8473a",
+        "run.json": "36a48eae5113c637fb4ff0ad59326d0c688894dd59b3b985af236094dbd91e66",
+        "run_request.json": "3bc77b9189b66b45c80228d2fb540e383bd87f86f8529a4123395f84805d1e91"
+      }
+    },
+    "m4-clarified": {
+      "lsf_job_id": 3515,
+      "head": "35fe95529db7c31462418cdcbab268bacdcda430",
+      "drive_artifacts": "outputs/event_vlm/evaluate/a0-submit-contact-m4-clarified-64/20261204T054511Z-c844/M4-clarified",
+      "drive_record": "operations/meiji-ia/event-vlm-3474/20261204T054511Z-c844",
+      "sha256": {
+        "metrics.json": "48f793dbec5abe5c0adb8d48763992622f56b9a0253b59e7eaebae7f0bab70c5",
+        "raw.jsonl": "9ac9f4a2f022e583e9b7d08a818b15db391bbd4b57a208389e04bf6ace790df0",
+        "run.json": "e5468cd8af4307eabf5936134cd7b1f100ec5f30d05e6cf57d67a4f4f283ef9f",
+        "run_request.json": "630e23a14f22233eabbf6993de2813b35d467bb2bb784e2fd2468cdb3963a49d"
+      }
+    },
+    "m4-tool": {
+      "lsf_job_id": 3512,
+      "head": "35fe95529db7c31462418cdcbab268bacdcda430",
+      "drive_artifacts": "outputs/event_vlm/evaluate/a0-submit-contact-m4-tool_call-64/20261204T050507Z-73bb/M4-tool_call",
+      "drive_record": "operations/meiji-ia/event-vlm-3474/20261204T050507Z-73bb",
+      "sha256": {
+        "metrics.json": "ba872669f500ef559d3e67722ecb24552a516c2a4d3757bc1986f08e30a5e2ca",
+        "raw.jsonl": "17576a9d7e10fb72854ee94974c2d516a91a7ce57638e2ba20c61dc50a3d6505",
+        "run.json": "f7d09eb6573b3b86f20caa6527eb7571df5354cff0bae3213291f6850fb711f7",
+        "run_request.json": "56b6280219e1401b94b10e3fea593c66671337608eaaf49b3dc14dde3344b6da"
+      }
+    },
+    "m4-thinking-free": {
+      "lsf_job_id": 3501,
+      "head": "47702d3ea4e618e195abc7dd2b4bbe1ffaf9b1f9",
+      "drive_artifacts": "outputs/event_vlm/evaluate/a0/20261204T032149Z-8e76/M4-thinking-pilot",
+      "drive_record": "operations/meiji-ia/event-vlm-a0/20261204T032149Z-8e76",
+      "sha256": {
+        "metrics.json": "011495bc4592020d69f1137bac2c2d458e8be07e857e5c2129f0c0944598befd",
+        "raw.jsonl": "a34bc8cd0f9980c3b4ad31fca2c7bbb39dec25830ed212ae7006ce6b58c092c1",
+        "run.json": "0ba30181858d85c67c55e787264ee92f62c19fad34d9e93cb3aaff82a80c6739",
+        "run_request.json": "972a12d93d3b68729632c5eae00b32573d1a059db465bd49ffd90d02ddf275fb"
+      }
+    },
+    "m4-thinking-tool": {
+      "lsf_job_id": 3529,
+      "head": "81d10af716db1dfbcdce83185a507ea939d96f89",
+      "drive_artifacts": "outputs/event_vlm/evaluate/a0-submit-contact-m4-thinking-tool_call-64-parser-fix/20261204T084147Z-2c9f/M4-tool_call",
+      "drive_record": "operations/meiji-ia/event-vlm-3474/20261204T084147Z-2c9f",
+      "sha256": {
+        "metrics.json": "8bc8e44cd86590b611374a6122584d1d31905c96f1b03c64b83cfd72a770cb04",
+        "raw.jsonl": "ee7768ce8a5b746d664a6dea1dd883a0b0307d4f3bbd7444a78c02430a5416b3",
+        "run.json": "50a1d910e896ba4eb93023a236771d90148e18be8c3521e5c5c5dd9b05103ec2",
+        "run_request.json": "d6496c3a899a8520aab0e4f35d2adcbf4b3750b384b020f441c22d3e1a527171"
+      }
+    }
+  },
+  "attempts": {
+    "m3-tool_call-64": {
+      "lsf_job_id": "3523",
+      "run_id": "20261204T080601Z-7c59",
+      "drive_record": "operations/meiji-ia/event-vlm-3474/20261204T080601Z-7c59"
+    },
+    "m4-thinking-tool_call-64": {
+      "lsf_job_id": "3524",
+      "run_id": "20261204T080818Z-0225",
+      "drive_record": "operations/meiji-ia/event-vlm-3474/20261204T080818Z-0225"
+    },
+    "smoke-py311": {
+      "lsf_job_id": "3503",
+      "run_id": "20261204T033956Z-27fe",
+      "drive_record": "operations/meiji-ia/event-vlm-3474/20261204T033956Z-27fe"
+    },
+    "smoke": {
+      "lsf_job_id": "3499",
+      "run_id": "20261204T032712Z-793d",
+      "drive_record": "operations/meiji-ia/event-vlm-3474/20261204T032712Z-793d"
+    }
+  },
+  "extraction_sha256": "edad465068dddc03058b91e29ba05c2a3653de29f16ac55522be7df713afff00"
+}

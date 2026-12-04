@@ -1,0 +1,10 @@
+config,interval,clip,player,start,end,max_shift_deg,verdict,E008_correct_E014_wrong_confirmed,evidence,sheets
+G90F45,G90-01,clip_002,1,395,406,166.6589004465885,中央が改善,0,f400–401 の cam3 で胸の文字が続く。E014 は正面側、E008 は背面側。f395・406 は両者の前方が近く、端には食い違いが残る。,visual/G90F45-G90-01-p01/sheet.png visual/G90F45-G90-01-p02/sheet.png
+G90F45,G90-03,clip_012,1,219,235,179.76452826090463,中央が改善,0,f227 の cam0 の斜め背面と cam1 の左向きのつばに E014 が整合する。f219・235 は両者が近く、cam1 の違いが残る。,visual/G90F45-G90-03-p01/sheet.png visual/G90F45-G90-03-p02/sheet.png
+G90F45,G90-04,clip_012,1,323,341,179.98088188059015,中央が改善,0,f332 の cam0 の斜め背面、cam1 の左向きのつばと、E014 の向きが合う。f323・341 は両者に近い向きが残る。,visual/G90F45-G90-04-p01/sheet.png visual/G90F45-G90-04-p02/sheet.png
+G60F45,G60-03,clip_012,1,216,238,179.2574959980579,中央が改善,0,f227 の cam0 の斜め背面、cam1 の左向きのつばに E014 が整合する。f216・238 は両者が近い。,visual/G60F45-G60-03-p01/sheet.png visual/G60F45-G60-03-p02/sheet.png
+G60F45,G60-04,clip_012,1,319,344,175.79267454096436,中央が改善,0,f331–332 で cam0 の斜め背面と cam1 の左向きに E014 が合う。f319・344 は矢印が重なる。,visual/G60F45-G60-04-p01/sheet.png visual/G60F45-G60-04-p02/sheet.png
+G90F45,G90-06,clip_022,2,0,0,0.46904958087228565,実質同じ,0,f0 の最大差は0.47°。cam2 でつばの右側を確認できるが、E008 と E014 の矢印は同じ左側を向く。,visual/G90F45-G90-06-p01/sheet.png
+G60F45,G60-06,clip_022,2,0,8,47.07890251482128,先頭が改善,0,f0 の cam2 ではつばと身体の前側が画像右。E014 は E008 より右寄り。f8 では差が2.3°まで小さくなり、cam2 で矢印が近づく。,visual/G60F45-G60-06-p01/sheet.png visual/G60F45-G60-06-p02/sheet.png
+G90F45,G90-09,clip_063,3,305,320,167.11859608339245,中央が改善,0,f312–313 は cam2 の背面と cam3 の左向きに E014 が合う。E008 は cam2 の手前と cam3 の右へ向く。,visual/G90F45-G90-09-p01/sheet.png visual/G90F45-G90-09-p02/sheet.png
+G60F45,G60-09,clip_063,3,302,323,170.42808228345208,中央が改善,0,f312–313 は cam2 の背面、cam3 の左向きと E014 が整合。f323（R29）は両者が近く、胴体の前方を区別できない。,visual/G60F45-G60-09-p01/sheet.png visual/G60F45-G60-09-p02/sheet.png
