@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import ctypes
 import json
 import os
 import subprocess
@@ -12,8 +13,19 @@ from time import perf_counter
 
 import psutil
 
+from src.utils.inference_resources import NvmlSampler, _NvmlMemory
+
 GIB = 1024**3
-SAMPLE_SECONDS = 2
+SAMPLE_SECONDS = 5
+
+
+class GpuMemory(NvmlSampler):
+    def used_bytes(self) -> int:
+        memory = _NvmlMemory()
+        self._call(
+            "nvmlDeviceGetMemoryInfo", self._handles["gpu"], ctypes.byref(memory)
+        )
+        return int(memory.used)
 
 
 def scope_path() -> Path:
@@ -26,14 +38,14 @@ def scope_path() -> Path:
     raise RuntimeError("Run the queue command within its capped systemd user scope.")
 
 
-def gpu_used() -> tuple[str, int]:
+def first_gpu_sample() -> tuple[str, int]:
     value = subprocess.check_output(
         ["nvidia-smi", "--query-gpu=uuid,memory.used", "--format=csv,noheader,nounits"],
         text=True,
         timeout=8,
     )
     uuid, used_mib = value.strip().split(",")
-    return uuid, int(used_mib) * 1024**2
+    return uuid.strip(), int(used_mib) * 1024**2
 
 
 def memory_usage(scope: Path) -> tuple[int, int]:
@@ -52,9 +64,7 @@ def memory_usage(scope: Path) -> tuple[int, int]:
                 if row.startswith("VmHWM:"):
                     highest_rss = max(highest_rss, int(row.split()[1]) * 1024)
                     break
-        except ProcessLookupError:
-            continue
-        except FileNotFoundError:
+        except (ProcessLookupError, FileNotFoundError):
             continue
     return counts["anon"] + counts["file_mapped"], highest_rss
 
@@ -69,7 +79,8 @@ def stop_child(child: subprocess.Popen) -> None:
     for process in children:
         with contextlib.suppress(psutil.NoSuchProcess):
             process.terminate()
-    child.terminate()
+    with contextlib.suppress(ProcessLookupError):
+        child.terminate()
     try:
         child.wait(timeout=5)
     except subprocess.TimeoutExpired:
@@ -88,15 +99,19 @@ def run(report: Path, command: list[str]) -> int:
         samples = 0
         gpu_peak = anon_mapped_peak = process_rss_peak = 0
         gpu_uuid = None
+        gpu_start = None
+        sampler = None
         try:
+            gpu_uuid, gpu_start = first_gpu_sample()
+            gpu_peak = gpu_start
+            if gpu_start <= 13 * GIB:
+                # Avoid launching GPU management subprocesses during training.
+                sampler = GpuMemory({"gpu": gpu_uuid})
             while True:
-                uuid, gpu_usage = gpu_used()
-                if gpu_uuid is not None and gpu_uuid != uuid:
-                    raise RuntimeError("GPU identity changed while sampling")
-                gpu_uuid = uuid
                 anon_mapped, process_rss = memory_usage(scope)
                 samples += 1
-                gpu_peak = max(gpu_peak, gpu_usage)
+                if sampler is not None:
+                    gpu_peak = max(gpu_peak, sampler.used_bytes())
                 anon_mapped_peak = max(anon_mapped_peak, anon_mapped)
                 process_rss_peak = max(process_rss_peak, process_rss)
                 if (
@@ -126,6 +141,8 @@ def run(report: Path, command: list[str]) -> int:
                     "error": error,
                     "seconds": perf_counter() - start,
                     "gpu_uuid": gpu_uuid,
+                    "nvidia_smi_start_used_bytes": gpu_start,
+                    "gpu_memory_sampler": "nvmlDeviceGetMemoryInfo",
                     "sample_period_seconds": SAMPLE_SECONDS,
                     "samples": samples,
                     "peak_sampled_gpu_used_bytes": gpu_peak,
@@ -139,6 +156,8 @@ def run(report: Path, command: list[str]) -> int:
                 indent=2,
             )
             stream.write("\n")
+            if sampler is not None:
+                sampler.close()
 
 
 def main() -> None:

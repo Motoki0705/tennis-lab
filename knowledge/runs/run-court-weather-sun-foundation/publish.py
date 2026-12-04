@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -123,6 +124,8 @@ def publish(
     condition: str,
     edited_jpegs: Path,
     provenance_path: Path,
+    *,
+    no_edit_qa: Path | None = None,
 ) -> Path:
     manifest_path = inputs / "view-manifest.json"
     if file_sha256(manifest_path) != expected_sha:
@@ -130,6 +133,14 @@ def publish(
     manifest = read_json(manifest_path)
     if manifest["schema"] != "court_weather_sun_view_manifest_v1":
         raise ValueError("Expected the frozen B00 view manifest schema.")
+    qa_payload = None
+    if no_edit_qa is not None:
+        from readiness import QA_NAME, QA_SHA_FIELD, check_geometry_qa
+
+        qa_payload = no_edit_qa.read_bytes()
+        check_geometry_qa(
+            json.loads(qa_payload), manifest["samples"]["calibration"], expected_sha
+        )
     provenance = read_json(provenance_path)
     if (
         set(provenance)
@@ -195,6 +206,10 @@ def publish(
         )
         if replacements.keys() != original.keys():
             raise ValueError("Published replacements do not match the frozen edit IDs.")
+        qa_pin = {}
+        if qa_payload is not None:
+            (stage / QA_NAME).write_bytes(qa_payload)
+            qa_pin[QA_SHA_FIELD] = hashlib.sha256(qa_payload).hexdigest()
         (stage / "publication.json").write_bytes(
             canonical_bytes(
                 {
@@ -217,6 +232,7 @@ def publish(
                     "edits": len(replacements),
                     "unchanged_images": len(rows) - len(replacements),
                     "provenance": provenance,
+                    **qa_pin,
                 }
             )
         )
@@ -231,6 +247,7 @@ def main() -> None:
     parser.add_argument("--condition", choices=("W1", "W2", "S1", "S2"), required=True)
     parser.add_argument("--edited-jpegs", type=Path, required=True)
     parser.add_argument("--provenance", type=Path, required=True)
+    parser.add_argument("--no-edit-qa", type=Path)
     args = parser.parse_args()
     print(
         publish(
@@ -239,6 +256,7 @@ def main() -> None:
             args.condition,
             args.edited_jpegs,
             args.provenance,
+            no_edit_qa=args.no_edit_qa,
         )
     )
 

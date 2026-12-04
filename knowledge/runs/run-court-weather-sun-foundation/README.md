@@ -8,6 +8,8 @@
 
 B00の実データでは、元のscale publication、全選択ID、軌道の排他、全選択JPEGのハッシュ、変換条件の件数を照合する。A0 JPEGを指定編集IDへ渡した試験では、全2,048件のJPEGと教師がA0に一致することを確認する。大量描画を伴わないCPU検証と、設定を固定したGPU速度確認を使う。
 
+本番投入のCPUテストは有効な公開物に加え、欠損・改変・不合格・別視点のQA、variantの改変、同じ件数での編集ID誤り、JPEGの改変を検出する。fitのjob IDをvalへ渡し、fit失敗時はCUDAを初期化せず終了することも確かめる。
+
 ## 共通の視点とデータ公開
 
 元プールの `scene-1.train.subset.json` の順序を保ち、B00の2面のうち `court-000` を教師対象とする最初の2,048件を使用する。元プールで保留した3軌道はseed 42の安定ハッシュ順に、校正・生成QA 32枚、合成stress 32枚、fit時の共通合成val 16枚に1軌道ずつ割り当てる。各軌道では元のval subset順の接頭部を使う。これにより合成stressは下流のfit入力からも分かれる。 [元プールの記録](../../nodes/synthetic_data_generation/000028-run-court-scene-diversity-6000-v1.md)
@@ -32,16 +34,17 @@ tl parent-local-jobs start --name court-weather-sun-inputs --cpu-slots 1 --memor
 - `foundation.json` は凍結ハッシュ、A0公開・ID照合の結果、分布、実画像照合の記録。 `pool/A0.train.subset.json` と `pool/common.val.subset.json` を `train_data_scaling` の `data/source=synthetic_court_dataset_subset` で指定する。 `paths.data_root` と `paths.artifact_root` はともに `$CAMPAIGN/inputs`。実画像のrootは `tcd`、registryはartifact rootに対する `registry.json`、 `paths.output_root` は `$CAMPAIGN`。
 - 校正で確定する粒子数、強度対応、共通HDR、日輪幅、天空光、色温度、露出、白色点、tone mapping、および各生成器のcommit・依存・重みは `pending`／`null`。これらとW/Sの画像ハッシュは、凍結したview manifestを参照する各条件の公開receiptに保存する。
 
-W/Sの生成器は `samples.train` の `edit` がある各IDについて、 `<base_sample_id>.jpg` を959×539のRGBとして出力する。入力JPEGの版、生成設定、依存・重みハッシュは条件ごとのJSONに `generator_commit`、 `dependencies`、 `weights`、 `settings` と `failed_sample_ids` で渡す。 `publish.py` は編集対象1,024件との一致、全A0 JPEG、全疎教師のハッシュを検証し、生成時の失敗、同一JPEG、欠損、余分な画像を拒否する。各条件のreceiptには新旧を含む学習順の画像ハッシュが入る。
+W/Sの生成器は `samples.train` の `edit` がある各IDについて、 `<base_sample_id>.jpg` を959×539のRGBとして出力する。入力JPEGの版、生成設定、依存・重みハッシュは条件ごとのJSONに `generator_commit`、 `dependencies`、 `weights`、 `settings` と `failed_sample_ids` で渡す。 `publish.py` は編集対象1,024件との一致、全A0 JPEG、全疎教師のハッシュを検証し、生成時の失敗、同一JPEG、欠損、余分な画像を拒否する。下流学習に使う公開では、同じ方式の32視点no-edit出力から共通 `qa_metrics.py` が作った合格レポートを `NO_EDIT_QA` に渡す。`publication.json` に学習順の全画像のハッシュと `no-edit-qa.json` のSHA-256を保存する。
 
 ```bash
 export PYTHONPATH=.
 .venv/bin/python knowledge/runs/run-court-weather-sun-foundation/publish.py \
   --inputs "$CAMPAIGN/inputs" --view-manifest-sha256 "$VIEW_SHA" \
-  --condition "$CONDITION" --edited-jpegs "$EDITED_JPEGS" --provenance "$PROVENANCE"
+  --condition "$CONDITION" --edited-jpegs "$EDITED_JPEGS" --provenance "$PROVENANCE" \
+  --no-edit-qa "$NO_EDIT_QA"
 ```
 
-W/Sの学習はA0と同じtrain/val subsetに加え、 `data.source.appearance_manifest=pool/appearance/$CONDITION/variant.json` を指定する。残り1,024件のバイト列は同じA0 storeから読み、教師と順序も元のsubsetに従う。4手法の画像をそろえた段階で、32視点のno-editの交点変位と露出、および雨・霧や影の強度を別途照合する。 [下流の入力契約](../../../src/tasks/court_detection/scaling/README.md#appearance-variants-of-ordered-subsets)
+W/Sの学習はA0と同じtrain/val subsetに加え、 `data.source.appearance_manifest=pool/appearance/$CONDITION/variant.json` を指定する。残り1,024件のバイト列は同じA0 storeから読み、教師と順序も元のsubsetに従う。各方式で32視点のno-editの交点変位と露出、および雨・霧や影の強度を確認する。 [下流の入力契約](../../../src/tasks/court_detection/scaling/README.md#appearance-variants-of-ordered-subsets)
 
 ### 公開した入力の照合
 
@@ -92,39 +95,28 @@ timeout --foreground --signal=TERM --kill-after=20s 19m \
 
 100更新の実測値と予算計算は速度確認ノードに記録した。 [A0速度確認](../../nodes/court_detection/000085-run-court-weather-sun-a0-speed-20261202.md)
 
-### 本番の学習・評価コマンド案
+### 本番の学習と実val
 
-5条件の画像公開とQAがそろってから、親が各コマンドを共有queueへ登録する。 `CONDITION` にA0/W1/W2/S1/S2、 `U` と `WARMUP` に親が確定した共通値を指定する。以下は速度を測った構成で、GPU予約は `all`。fitのvalidationとexact checkpointは最終更新で1回ずつ。5条件の実行時は初期weightとdraw順を記録し、条件間で照合する。初期stateのハッシュ化は `speed.py` の `initial_state_sha256` を再利用できる。
+A0の入力と設定は他条件の生成結果から独立して凍結済みのため、共有GPUの空き時間を抑える目的で、親の判断によりA0のfitと実valを先に投入する。本番5条件の設定は1,200更新、warmup 120、seed 42、compile無効。fitでは最終更新に共通合成val 16枚と実val 4,468枚を1回検証し、checkpointを1件保存する。元の生成6 GPU時間、下流6 GPU時間の上限は2026-12-04の合意で撤廃された。消費GPU時間は各段階で記録する。 [合意記録](https://github.com/Motoki0705/tennis-lab/issues/3179#issuecomment-7411562936)
+
+W1/W2/S1/S2は方式ごとの公開後に、fitと依存する実valを次の1コマンドで共有queueへ登録する。CPUで `variant.json` のSHA-256、学習順の編集ID 1,024件、JPEGのサイズとハッシュ、凍結した32視点のno-edit QAを検証する。QAは長辺512で交点の追加変位p95が2 px以下、欠損4点以下、全32枚の有限画像が条件。登録時のvariantとQAのSHA-256を両jobに渡して実行入口で再照合する。fitは成功したA0の初期weightとdraw順を各更新の前に照合する。valは同じ条件のfitが成功し、最終checkpointのSHA-256が一致した場合に実行する。
 
 ```bash
-appearance=()
-if [[ "$CONDITION" != A0 ]]; then
-  appearance=("data.source.appearance_manifest=pool/appearance/$CONDITION/variant.json")
-fi
-.venv/bin/python -m src.tasks.court_detection.scripts.train \
-  --config-name train_data_scaling \
-  data/source=synthetic_court_dataset_subset \
-  data.source.manifest=pool/A0.train.subset.json \
-  data.source.validation_manifest=pool/common.val.subset.json \
-  mixed.sources.tennis_court_detector.root=tcd \
-  mixed.sources.tennis_court_detector.registry=registry.json \
-  paths.data_root="$CAMPAIGN/inputs" paths.artifact_root="$CAMPAIGN/inputs" \
-  paths.output_root="$CAMPAIGN" paths.checkpoint_root="$CHECKPOINT_ROOT" \
-  paths.external_asset_root="$EXTERNAL_ASSET_ROOT" \
-  training.step_schedule.max_steps="$U" \
-  training.step_schedule.validation_every_n_steps="$U" \
-  training.step_schedule.checkpoint_every_n_steps="$U" \
-  training.warmup_steps="$WARMUP" training.checkpoint.save_top_k=0 \
-  training.compile.enabled=false run.seed=42 run.output_dir="runs/$CONDITION-s42" \
-  "${appearance[@]}"
+export TRAINING_QUEUE_DIR=/home/kamimura/projects/tennis-lab/.training_queue
+PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
+  .venv/bin/python -B knowledge/runs/run-court-weather-sun-foundation/enqueue.py \
+  --campaign "$CAMPAIGN" --condition "$CONDITION" --session "$SESSION" \
+  --checkpoint-root "$CHECKPOINT_ROOT" --external-asset-root "$EXTERNAL_ASSET_ROOT"
 ```
 
-実画像の集計は、 `FIT_CHECKPOINT` に該当条件の `update-XXXXXXXX.ckpt`、 `SPLIT` に `val` または `test` を指定する。下記のscaling評価に加え、原画像座標のKP誤差とH成立率に使う後処理を条件間で共通にする。
+`production.py` は標準の `train_data_scaling` で実行した初期weightと9,600 drawのSHA-256を `runs/$CONDITION-s42/fit-receipt.json` に記録する。独立したvalのreceiptは `evaluation/$CONDITION-s42/val/val-receipt.json` に保存する。queueは `resource=all`、各jobは59分の実行枠。10 GiBのsystemdメモリ上限を設け、ホストRSS・scopeの匿名ページとマップ済みページ・GPU全体のピークを `telemetry/` に記録する。GPU全体の使用量は開始時に `nvidia-smi`、実行中にNVMLのメモリカウンターを5秒間隔で確認する。PyTorchの割当と予約のピークはfitとvalのreceiptに記録する。
+
+実testは5条件がそろった時点で同じ条件で評価する。 `FIT_CHECKPOINT` は該当条件の `update-00001200.ckpt`。以下のscaling評価に加え、原画像座標のKP誤差とH成立率に使う後処理を条件間で共通にする。
 
 ```bash
 .venv/bin/python -m src.tasks.court_detection.scripts.evaluate_ablation \
-  --checkpoint "$FIT_CHECKPOINT" --expected-step "$U" --split "$SPLIT" \
+  --checkpoint "$FIT_CHECKPOINT" --expected-step 1200 --split test \
   --series weather-sun-ablation-v1 --data-root "$CAMPAIGN/inputs" \
   --artifact-root "$CAMPAIGN/inputs" \
-  --output "$CAMPAIGN/evaluation/$CONDITION-s42/$SPLIT"
+  --output "$CAMPAIGN/evaluation/$CONDITION-s42/test"
 ```

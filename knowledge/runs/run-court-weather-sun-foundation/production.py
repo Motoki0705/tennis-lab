@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 from time import perf_counter
@@ -19,6 +20,7 @@ from src.synthetic_data_generation.dataset.court.scale.publication import read_j
 from src.tasks.court_detection.ablation.evaluation import evaluate_checkpoint
 from src.tasks.court_detection.training.runner import resolve_training_config
 from src.utils.data.image_record_store import file_sha256
+from src.utils.io import save_json_atomic
 from src.utils.training_queue import read_completion
 
 SERIES = "weather-sun-ablation-v1"
@@ -32,11 +34,30 @@ CHECKPOINT = f"update-{UPDATES:08d}.ckpt"
 
 
 class FitAudit(Timings):
-    def __init__(self, started: float, allowed: set[str]) -> None:
+    def __init__(
+        self,
+        started: float,
+        allowed: set[str],
+        baseline: tuple[dict[str, str], list[str]] | None,
+    ) -> None:
         super().__init__(started)
         self.allowed = allowed
+        self.baseline = baseline
         self.synthetic_val_ids: list[str] = []
         self.train_finished = 0.0
+
+    def on_train_start(self, trainer, pl_module):
+        super().on_train_start(trainer, pl_module)
+        if trainer.global_step != 0:
+            raise ValueError("Production must start at update zero.")
+        if self.baseline is not None and self.initial_weights != self.baseline[0]:
+            raise ValueError("Initial model state differs from A0.")
+
+    def on_train_batch_start(self, trainer, pl_module, batch, batch_idx):
+        if self.baseline is not None:
+            offset = len(self.train_draws)
+            if batch["sample_id"] != self.baseline[1][offset : offset + BATCH_SIZE]:
+                raise ValueError(f"Draw order differs from A0 at offset {offset}.")
 
     def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx):
         if not self.allowed.issuperset(batch["sample_id"]):
@@ -99,7 +120,14 @@ def check_inputs(args: argparse.Namespace) -> tuple[dict, list[str], Any]:
     if args.condition != "A0":
         from readiness import check_ready
 
-        check_ready(args, views, foundation)
+        check_ready(
+            inputs,
+            args.condition,
+            views,
+            foundation,
+            args.variant_sha256,
+            args.qa_sha256,
+        )
         config.data.source.appearance_manifest = (
             f"pool/appearance/{args.condition}/variant.json"
         )
@@ -117,10 +145,12 @@ def check_environment(args: argparse.Namespace) -> None:
     args.campaign = args.campaign.resolve(strict=True)
     if not os.access(args.campaign, os.W_OK):
         raise PermissionError(args.campaign)
+    queue_dir = os.environ.get("TRAINING_QUEUE_DIR")
     if (
         not args.queue.is_absolute()
         or not (args.queue / "control/completions").is_dir()
-        or args.queue.resolve() != Path(os.environ["TRAINING_QUEUE_DIR"]).resolve()
+        or not queue_dir
+        or args.queue.resolve() != Path(queue_dir).resolve()
     ):
         raise ValueError("The shared training queue must be configured explicitly.")
 
@@ -151,12 +181,42 @@ def input_identity(args: argparse.Namespace) -> dict:
     }
 
 
-def fit(args: argparse.Namespace, run: Path, views: dict, real_val: list, config: Any):
+def read_baseline(campaign: Path, queue: Path) -> tuple[dict[str, str], list[str]]:
+    directory = campaign / "runs" / f"A0-s{SEED}"
+    receipt = read_json(directory / "fit-receipt.json")
+    completion = read_completion(queue, receipt["job"])
+    if (
+        completion is None
+        or completion["state"] != "done"
+        or receipt["condition"] != "A0"
+        or receipt["schema"] != "court_weather_sun_fit_v1"
+        or receipt["updates"] != UPDATES
+        or receipt["warmup"] != WARMUP
+        or receipt["seed"] != SEED
+        or receipt["view_manifest_sha256"] != VIEW_SHA
+        or receipt["foundation_sha256"] != FOUNDATION_SHA
+        or receipt["variant_sha256"] is not None
+    ):
+        raise ValueError("The frozen A0 fit must have succeeded before a variant fit.")
+    draw_path = directory / "train-draws.json"
+    check_sha(draw_path, receipt["ordered_train_draws_sha256"])
+    draws = json.loads(draw_path.read_bytes())
+    if len(draws) != receipt["train_draws"] or len(draws) != UPDATES * BATCH_SIZE:
+        raise ValueError("A0 draw sequence is incomplete.")
+    return receipt["initial_weight_sha256"], draws
+
+
+def fit(
+    args: argparse.Namespace, run: Path, views: dict, real_val: list, config: Any
+) -> None:
     if run.exists():
         raise FileExistsError(run)
+    baseline = (
+        None if args.condition == "A0" else read_baseline(args.campaign, args.queue)
+    )
     started = perf_counter()
     cuda_init()
-    audit = FitAudit(started, {row["sample_id"] for row in views["train"]})
+    audit = FitAudit(started, {row["sample_id"] for row in views["train"]}, baseline)
     SpeedRunner(audit, None).run(config)
     elapsed = cuda_time() - started
     if (
@@ -204,11 +264,7 @@ def fit(args: argparse.Namespace, run: Path, views: dict, real_val: list, config
         },
         **memory_counters(),
     }
-    if args.condition != "A0":
-        from readiness import match_baseline
-
-        match_baseline(args.campaign, receipt)
-    (run / "fit-receipt.json").write_bytes(canonical_bytes(receipt))
+    save_json_atomic(receipt, run / "fit-receipt.json")
 
 
 def evaluate(args: argparse.Namespace, run: Path, output: Path, real_val: list) -> None:
@@ -222,6 +278,7 @@ def evaluate(args: argparse.Namespace, run: Path, output: Path, real_val: list) 
         or receipt["condition"] != args.condition
         or receipt["seed"] != SEED
         or receipt["updates"] != UPDATES
+        or receipt["warmup"] != WARMUP
         or any(receipt[key] != value for key, value in input_identity(args).items())
     ):
         raise ValueError(
@@ -276,15 +333,12 @@ def main() -> None:
     parser.add_argument("--queue", required=True, type=Path)
     parser.add_argument("--condition", required=True, choices=CONDITIONS)
     parser.add_argument("--variant-sha256")
-    parser.add_argument("--qa-receipt", type=Path)
     parser.add_argument("--qa-sha256")
     parser.add_argument("--after-fit")
     args = parser.parse_args()
     if bool(args.after_fit) != (args.stage == "val"):
         parser.error("Exactly the val stage requires --after-fit.")
-    if args.condition == "A0" and any(
-        (args.variant_sha256, args.qa_receipt, args.qa_sha256)
-    ):
+    if args.condition == "A0" and any((args.variant_sha256, args.qa_sha256)):
         parser.error("A0 uses the original published JPEGs.")
     check_environment(args)
     views, real_val, config = check_inputs(args)
