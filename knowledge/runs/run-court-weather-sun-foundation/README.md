@@ -109,11 +109,17 @@ PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
   --checkpoint-root "$CHECKPOINT_ROOT" --external-asset-root "$EXTERNAL_ASSET_ROOT"
 ```
 
-`production.py` は標準の `train_data_scaling` で実行した初期weightと9,600 drawのSHA-256を `runs/$CONDITION-s42/fit-receipt.json` に記録する。独立したvalのreceiptは `evaluation/$CONDITION-s42/val/val-receipt.json` に保存する。queueは `resource=all`、各jobは59分の実行枠。10 GiBのsystemdメモリ上限を設け、ホストRSS・scopeの匿名ページとマップ済みページ・GPU全体のピークを `telemetry/` に記録する。GPU全体の使用量は開始時に `nvidia-smi`、実行中にNVMLのメモリカウンターを5秒間隔で確認する。PyTorchの割当と予約のピークはfitとvalのreceiptに記録する。
+`production.py` は標準の `train_data_scaling` を使い、学習開始時に初期weightのSHA-256を `fit-start.json` に書く。最終checkpointを書き終えた直後に、初期weight、実際の9,600 draw、checkpointの各SHA-256を `fit-checkpoint.json` に記録する。最終validation完了後に両方の記録を照合できる `fit-receipt.json` を書く。学習のworkerは4のまま、fit中のvalidationだけを0 workerで実行する。validationのgeometryと画像変換は評価設定で決まり、同じDataLoaderのbatch・padding・順序・集計を使う。独立した実valは標準の評価入口を使う。
+
+queueは `resource=all`、各本番jobは59分の実行枠。10 GiBのsystemdメモリ上限を設け、ホストRSS、scopeの匿名ページ・マップ済みページ、GPU全体のピークを `telemetry/` に記録する。scopeの匿名ページとマップ済みページの合計が最大になった時点の各プロセスのRSSも残す。GPU全体の使用量は開始時に `nvidia-smi`、実行中にNVMLのメモリカウンターを5秒間隔で確認する。PyTorchの割当と予約のピークはfitとvalのreceiptに記録する。
 
 2026-12-05のA0初回は、両jobともqueueサービスの `PATH` に `nvidia-smi` がなく、資源計測の起動時点で終了値1になった。fitのqueue占有は0.74秒、valは0.47秒で、学習・評価プロセスの起動前だった。初回の計測receiptは `telemetry/A0-s42-fit.json` と `telemetry/A0-s42-val.json` に保存した。修正後はWSLのドライバーディレクトリも明示的に探索する。
 
 同日の再投入は1,200更新とcheckpoint保存まで進んだ。続くvalidation中にjob全体の匿名メモリとマップ済みページが8.16 GiBに達し、運用上限の8 GiBで停止した。GPU全体のサンプルピークは11.65 GiB。fitのqueue占有は31分09秒で、依存する実valはfitの失敗を検出して採点前に終了した。保存済み `update-00001200.ckpt` はCPUで読み込めた。初期weightとdraw順の実行時ハッシュ、およびvalの結果は欠測。 [再投入の記録](../../nodes/court_detection/000086-run-court-weather-sun-a0-fit-20261205.md)
+
+A0の3回目は `enqueue.py --condition A0 --after-probes "$CONTROL_JOB" "$SERIAL_JOB"` を使う。依存する2件の短いGPU計測は、ともに同じ設定で学習を10更新だけ行い、validationの10 batchを処理する。 `control` はvalidation worker 4、 `serial` は0。両計測の成功、初期weightとdraw順、画像・各教師・IDを含む全10 batchのSHA-256の一致、validation中のホストメモリ低下を確認した場合に本番fitへ進む。各計測のメモリ内訳と指標は `diagnostics/a0-validation-memory-*/probe.json` に残る。
+
+本番の出力先はA0が `runs/A0-s42-r3`、W/Sが `runs/$CONDITION-s42`。種別ごとの実valは `evaluation/$RUN_NAME/val/val-receipt.json` に保存する。新しいA0の評価時に、旧 `runs/A0-s42` のcheckpointと新しいcheckpointのファイル・モデル状態のSHA-256を比較して記録する。差が観測された場合も評価を続ける。
 
 実testは5条件がそろった時点で同じ条件で評価する。 `FIT_CHECKPOINT` は該当条件の `update-00001200.ckpt`。以下のscaling評価に加え、原画像座標のKP誤差とH成立率に使う後処理を条件間で共通にする。
 
@@ -122,5 +128,5 @@ PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
   --checkpoint "$FIT_CHECKPOINT" --expected-step 1200 --split test \
   --series weather-sun-ablation-v1 --data-root "$CAMPAIGN/inputs" \
   --artifact-root "$CAMPAIGN/inputs" \
-  --output "$CAMPAIGN/evaluation/$CONDITION-s42/test"
+  --output "$CAMPAIGN/evaluation/$RUN_NAME/test"
 ```

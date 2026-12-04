@@ -227,10 +227,10 @@ def test_val_aborts_before_cuda_for_unsuccessful_fit(tmp_path, monkeypatch):
         production.evaluate(args, tmp_path, tmp_path, [])
 
 
-def test_compare_draws_with_a0_before_the_update():
+def test_compare_draws_with_a0_before_the_update(tmp_path):
     sample = "B00:" + A0_SHA
     batch = {"sample_id": [sample] * production.BATCH_SIZE}
-    audit = production.FitAudit(0.0, {sample}, ({}, batch["sample_id"]))
+    audit = production.FitAudit(0.0, {sample}, ({}, batch["sample_id"]), tmp_path, {})
     audit.on_train_batch_start(None, None, batch, 0)
     batch["sample_id"] = ["B00:" + TRAIN_SHA, *batch["sample_id"][1:]]
     with pytest.raises(ValueError, match="Draw order differs from A0"):

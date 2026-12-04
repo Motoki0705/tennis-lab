@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import math
 import statistics
+from collections.abc import Mapping
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -32,8 +33,12 @@ WARMUP = 10
 
 
 def initial_state_sha256(model: torch.nn.Module) -> dict[str, str]:
+    return model_state_sha256(model.state_dict())
+
+
+def model_state_sha256(state: Mapping[str, torch.Tensor]) -> dict[str, str]:
     hashes = {"backbone": hashlib.sha256(), "downstream": hashlib.sha256()}
-    for name, value in sorted(model.state_dict().items()):
+    for name, value in sorted(state.items()):
         target = hashes[
             "backbone" if name.startswith("encoder.backbone.") else "downstream"
         ]
@@ -125,6 +130,9 @@ class Timings(pl.Callback):
     def on_validation_end(self, trainer: Any, pl_module: Any) -> None:
         self.val_finished = cuda_time()
 
+    def checkpoint_written(self, checkpoint: dict[str, Any]) -> None:
+        self.checkpoints.append(checkpoint)
+
 
 class SpeedRunner(CourtDetectionTrainingRunner):
     def __init__(self, timings: Timings, val_batches: int | None) -> None:
@@ -142,7 +150,7 @@ class SpeedRunner(CourtDetectionTrainingRunner):
         def timed_save(filepath: Any, *args: Any, **kwargs: Any) -> None:
             started = perf_counter()
             save(filepath, *args, **kwargs)
-            self.timings.checkpoints.append(
+            self.timings.checkpoint_written(
                 {
                     "path": str(filepath),
                     "seconds": perf_counter() - started,

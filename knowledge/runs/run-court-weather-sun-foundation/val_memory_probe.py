@@ -9,7 +9,7 @@ from pathlib import Path
 from time import perf_counter
 
 import torch
-from fit_validation import VALIDATION_WORKERS, FitRunner
+from fit_validation import PROBE_BATCHES, PROBE_SCHEMA, VALIDATION_WORKERS, FitRunner
 from production import check_environment, check_inputs, cuda_init, job_filename
 from resource_guard import host_snapshot, scope_path
 from speed import Timings
@@ -22,7 +22,6 @@ from src.utils.io import save_json_atomic
 
 UPDATES = 10
 WARMUP = 1
-VAL_BATCHES = 10
 
 
 def batch_sha256(batch: Mapping) -> str:
@@ -54,7 +53,7 @@ class ProbeAudit(Timings):
         self.output = output
         self.scope = scope_path()
         self.report = {
-            "schema": "court_weather_sun_validation_memory_probe_v1",
+            "schema": PROBE_SCHEMA,
             "job": job_filename(),
             "validation_workers": workers,
             "snapshots": {},
@@ -80,7 +79,7 @@ class ProbeAudit(Timings):
         self, trainer, pl_module, outputs, batch, batch_idx, dataloader_idx=0
     ):
         self.report["validation_batch_sha256"].append(batch_sha256(batch))
-        if batch_idx in (0, VAL_BATCHES - 1):
+        if batch_idx in (0, PROBE_BATCHES - 1):
             self.snapshot(f"validation_batch_{batch_idx}")
 
     def on_validation_end(self, trainer, pl_module):
@@ -119,9 +118,9 @@ def main() -> None:
     serial = args.mode == "serial"
     workers = VALIDATION_WORKERS if serial else config.data.num_workers
     audit = ProbeAudit(scope / "probe.json", workers)
-    FitRunner(audit, VAL_BATCHES, serial_validation=serial).run(config)
+    FitRunner(audit, PROBE_BATCHES, serial_validation=serial).run(config)
     if (
-        len(audit.report["validation_batch_sha256"]) != VAL_BATCHES
+        len(audit.report["validation_batch_sha256"]) != PROBE_BATCHES
         or not audit.val_finished
     ):
         raise ValueError("Short validation did not complete.")

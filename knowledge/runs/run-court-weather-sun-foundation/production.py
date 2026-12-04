@@ -10,7 +10,14 @@ from time import perf_counter
 from typing import Any
 
 import torch
-from speed import BATCH_SIZE, SpeedRunner, Timings, compose_speed_config, cuda_time
+from fit_validation import VALIDATION_WORKERS, FitRunner, check_memory_probes
+from speed import (
+    BATCH_SIZE,
+    Timings,
+    compose_speed_config,
+    cuda_time,
+    model_state_sha256,
+)
 
 from src.synthetic_data_generation.dataset.court.scale.core import (
     canonical_bytes,
@@ -31,6 +38,12 @@ CONDITIONS = ("A0", "W1", "W2", "S1", "S2")
 VIEW_SHA = "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b"
 FOUNDATION_SHA = "3cdf7b274b9fbbe68f391c8e41ea994504d617b419b0beb5dc51dbc374881b8d"
 CHECKPOINT = f"update-{UPDATES:08d}.ckpt"
+A0_PREVIOUS_SHA = "7b98a5ce21a12fc337efbb953f6062ef50bf4d684b64b67767f79c9ba24e41df"
+
+
+def run_name(condition: str) -> str:
+    # The original A0 run and its checkpoint remain available for comparison.
+    return f"A0-s{SEED}-r3" if condition == "A0" else f"{condition}-s{SEED}"
 
 
 class FitAudit(Timings):
@@ -39,10 +52,15 @@ class FitAudit(Timings):
         started: float,
         allowed: set[str],
         baseline: tuple[dict[str, str], list[str]] | None,
+        run: Path,
+        identity: dict[str, Any],
     ) -> None:
         super().__init__(started)
         self.allowed = allowed
         self.baseline = baseline
+        self.run = run
+        self.identity = identity
+        self.checkpoint_audit: dict[str, Any] | None = None
         self.synthetic_val_ids: list[str] = []
         self.train_finished = 0.0
 
@@ -52,6 +70,16 @@ class FitAudit(Timings):
             raise ValueError("Production must start at update zero.")
         if self.baseline is not None and self.initial_weights != self.baseline[0]:
             raise ValueError("Initial model state differs from A0.")
+        save_json_atomic(
+            {
+                "schema": "court_weather_sun_fit_start_v1",
+                **self.identity,
+                "initial_weight_sha256": self.initial_weights,
+                "train_draws": 0,
+                "ordered_train_draws_sha256": digest([]),
+            },
+            self.run / "fit-start.json",
+        )
 
     def on_train_batch_start(self, trainer, pl_module, batch, batch_idx):
         if self.baseline is not None:
@@ -65,8 +93,8 @@ class FitAudit(Timings):
         super().on_train_batch_end(trainer, pl_module, outputs, batch, batch_idx)
 
     def on_validation_start(self, trainer, pl_module):
-        if trainer.global_step != UPDATES:
-            raise ValueError("Fit validation must run at the final update.")
+        if trainer.global_step != UPDATES or self.checkpoint_audit is None:
+            raise ValueError("Fit validation requires the recorded final checkpoint.")
         self.train_finished = cuda_time()
         super().on_validation_start(trainer, pl_module)
 
@@ -80,6 +108,32 @@ class FitAudit(Timings):
                 self.synthetic_val_ids.append(key)
             else:
                 self.val_ids.append(key)
+
+    def checkpoint_written(self, checkpoint: dict[str, Any]) -> None:
+        super().checkpoint_written(checkpoint)
+        path = Path(checkpoint["path"]).resolve(strict=True)
+        if (
+            len(self.checkpoints) != 1
+            or checkpoint["step"] != UPDATES
+            or len(self.train_draws) != UPDATES * BATCH_SIZE
+            or path.name != CHECKPOINT
+            or not path.is_relative_to(self.run)
+        ):
+            raise ValueError(
+                "Unexpected final checkpoint or incomplete training draws."
+            )
+        checkpoint["path"] = str(path)
+        checkpoint["sha256"] = file_sha256(path)
+        (self.run / "train-draws.json").write_bytes(canonical_bytes(self.train_draws))
+        self.checkpoint_audit = {
+            "schema": "court_weather_sun_fit_checkpoint_v1",
+            **self.identity,
+            "initial_weight_sha256": self.initial_weights,
+            "train_draws": len(self.train_draws),
+            "ordered_train_draws_sha256": digest(self.train_draws),
+            "checkpoint": checkpoint,
+        }
+        save_json_atomic(self.checkpoint_audit, self.run / "fit-checkpoint.json")
 
 
 def check_sha(path: Path, expected: str) -> None:
@@ -108,7 +162,7 @@ def check_inputs(args: argparse.Namespace) -> tuple[dict, list[str], Any]:
             raise FileNotFoundError(path)
     config = compose_speed_config(
         args.campaign,
-        f"{args.condition}-s{SEED}",
+        run_name(args.condition),
         args.checkpoint_root,
         args.external_asset_root,
     )
@@ -182,7 +236,7 @@ def input_identity(args: argparse.Namespace) -> dict:
 
 
 def read_baseline(campaign: Path, queue: Path) -> tuple[dict[str, str], list[str]]:
-    directory = campaign / "runs" / f"A0-s{SEED}"
+    directory = campaign / "runs" / run_name("A0")
     receipt = read_json(directory / "fit-receipt.json")
     completion = read_completion(queue, receipt["job"])
     if (
@@ -198,6 +252,7 @@ def read_baseline(campaign: Path, queue: Path) -> tuple[dict[str, str], list[str
         or receipt["variant_sha256"] is not None
     ):
         raise ValueError("The frozen A0 fit must have succeeded before a variant fit.")
+    check_fit_audit(directory, receipt)
     draw_path = directory / "train-draws.json"
     check_sha(draw_path, receipt["ordered_train_draws_sha256"])
     draws = json.loads(draw_path.read_bytes())
@@ -206,57 +261,106 @@ def read_baseline(campaign: Path, queue: Path) -> tuple[dict[str, str], list[str
     return receipt["initial_weight_sha256"], draws
 
 
+def check_fit_audit(run: Path, receipt: dict) -> None:
+    start = run / "fit-start.json"
+    checkpoint = run / "fit-checkpoint.json"
+    check_sha(start, receipt["fit_start_sha256"])
+    check_sha(checkpoint, receipt["fit_checkpoint_sha256"])
+    for path in (start, checkpoint):
+        observed = read_json(path)
+        if (
+            observed["job"] != receipt["job"]
+            or observed["condition"] != receipt["condition"]
+            or observed["initial_weight_sha256"] != receipt["initial_weight_sha256"]
+        ):
+            raise ValueError("The fit audit does not identify the requested run.")
+    checkpoint_audit = read_json(checkpoint)
+    for key in ("checkpoint", "ordered_train_draws_sha256", "train_draws"):
+        if checkpoint_audit[key] != receipt[key]:
+            raise ValueError("The saved checkpoint audit and fit receipt disagree.")
+
+
+def checkpoint_weights(path: Path) -> dict[str, str]:
+    payload = torch.load(path, map_location="cpu", weights_only=False, mmap=True)
+    if payload["global_step"] != UPDATES:
+        raise ValueError("Checkpoint global step differs from the fixed update count.")
+    return model_state_sha256(
+        {
+            name.removeprefix("model."): tensor
+            for name, tensor in payload["state_dict"].items()
+            if name.startswith("model.")
+        }
+    )
+
+
+def compare_a0_checkpoints(campaign: Path, checkpoint: dict) -> dict:
+    earlier = campaign / f"runs/A0-s{SEED}/logs/version_0/checkpoints" / CHECKPOINT
+    check_sha(earlier, A0_PREVIOUS_SHA)
+    earlier_weights = checkpoint_weights(earlier)
+    current_weights = checkpoint_weights(Path(checkpoint["path"]))
+    return {
+        "earlier_checkpoint_sha256": A0_PREVIOUS_SHA,
+        "current_checkpoint_sha256": checkpoint["sha256"],
+        "checkpoint_bytes_match": checkpoint["sha256"] == A0_PREVIOUS_SHA,
+        "earlier_weight_sha256": earlier_weights,
+        "current_weight_sha256": current_weights,
+        "weight_hashes_match": {
+            part: earlier_weights[part] == current_weights[part]
+            for part in earlier_weights
+        },
+    }
+
+
 def fit(
     args: argparse.Namespace, run: Path, views: dict, real_val: list, config: Any
 ) -> None:
     if run.exists():
         raise FileExistsError(run)
+    memory_probe = (
+        check_memory_probes(args.campaign, args.queue, args.after_probes)
+        if args.condition == "A0"
+        else None
+    )
     baseline = (
         None if args.condition == "A0" else read_baseline(args.campaign, args.queue)
     )
     started = perf_counter()
     cuda_init()
-    audit = FitAudit(started, {row["sample_id"] for row in views["train"]}, baseline)
-    SpeedRunner(audit, None).run(config)
+    identity = {
+        "job": job_filename(),
+        "condition": args.condition,
+        "seed": SEED,
+        "updates": UPDATES,
+        "warmup": WARMUP,
+        "train_workers": config.data.num_workers,
+        "fit_validation_workers": VALIDATION_WORKERS,
+        "validation_memory_probe": memory_probe,
+        **input_identity(args),
+    }
+    audit = FitAudit(
+        started, {row["sample_id"] for row in views["train"]}, baseline, run, identity
+    )
+    FitRunner(audit, None).run(config)
     elapsed = cuda_time() - started
     if (
         len(audit.train_draws) != UPDATES * BATCH_SIZE
         or audit.synthetic_val_ids != [row["sample_id"] for row in views["fit_val"]]
         or audit.val_ids != real_val
         or not audit.val_finished
-        or len(audit.checkpoints) != 1
-        or audit.checkpoints[0]["step"] != UPDATES
+        or audit.checkpoint_audit is None
     ):
         raise ValueError("Fit did not cover the fixed draws, validation or checkpoint.")
-    checkpoint = audit.checkpoints[0]
-    path = Path(checkpoint["path"]).resolve()
-    if path.name != CHECKPOINT or not path.is_relative_to(run):
-        raise ValueError("Unexpected checkpoint path.")
-    payload = torch.load(path, map_location="cpu", weights_only=False, mmap=True)
-    if payload["global_step"] != UPDATES:
-        raise ValueError("Checkpoint global step differs from the fixed update count.")
-    del payload
-    checkpoint["path"] = str(path)
-    checkpoint["sha256"] = file_sha256(path)
-    (run / "train-draws.json").write_bytes(canonical_bytes(audit.train_draws))
     receipt = {
+        **audit.checkpoint_audit,
         "schema": "court_weather_sun_fit_v1",
-        "job": job_filename(),
-        "condition": args.condition,
-        "seed": SEED,
-        "updates": UPDATES,
-        "warmup": WARMUP,
-        **input_identity(args),
-        "initial_weight_sha256": audit.initial_weights,
-        "train_draws": len(audit.train_draws),
-        "ordered_train_draws_sha256": digest(audit.train_draws),
+        "fit_start_sha256": file_sha256(run / "fit-start.json"),
+        "fit_checkpoint_sha256": file_sha256(run / "fit-checkpoint.json"),
         "validation": {
             "synthetic": len(audit.synthetic_val_ids),
             "real": len(real_val),
             "seconds": audit.val_finished - audit.val_started,
             "ordered_real_ids_sha256": digest(real_val),
         },
-        "checkpoint": checkpoint,
         "seconds": {
             "fit": elapsed,
             "startup": audit.train_started - started,
@@ -279,11 +383,13 @@ def evaluate(args: argparse.Namespace, run: Path, output: Path, real_val: list) 
         or receipt["seed"] != SEED
         or receipt["updates"] != UPDATES
         or receipt["warmup"] != WARMUP
+        or receipt["fit_validation_workers"] != VALIDATION_WORKERS
         or any(receipt[key] != value for key, value in input_identity(args).items())
     ):
         raise ValueError(
             "Fit receipt does not identify the requested same-condition run."
         )
+    check_fit_audit(run, receipt)
     checkpoint = Path(receipt["checkpoint"]["path"]).resolve(strict=True)
     if checkpoint.name != CHECKPOINT or not checkpoint.is_relative_to(run):
         raise ValueError("Invalid fit checkpoint path.")
@@ -291,6 +397,11 @@ def evaluate(args: argparse.Namespace, run: Path, output: Path, real_val: list) 
     if output.exists():
         raise FileExistsError(output)
     started = perf_counter()
+    comparison = (
+        compare_a0_checkpoints(args.campaign, receipt["checkpoint"])
+        if args.condition == "A0"
+        else None
+    )
     cuda_init()
     evaluation = evaluate_checkpoint(
         checkpoint,
@@ -313,6 +424,7 @@ def evaluate(args: argparse.Namespace, run: Path, output: Path, real_val: list) 
                 "updates": UPDATES,
                 **input_identity(args),
                 "checkpoint_sha256": receipt["checkpoint"]["sha256"],
+                "checkpoint_comparison": comparison,
                 "evaluation_sha256": file_sha256(output / "evaluation.json"),
                 "val_count": scored["count"],
                 "ordered_val_ids_sha256": scored["ordered_sample_ids_sha256"],
@@ -335,14 +447,17 @@ def main() -> None:
     parser.add_argument("--variant-sha256")
     parser.add_argument("--qa-sha256")
     parser.add_argument("--after-fit")
+    parser.add_argument("--after-probes", nargs=2)
     args = parser.parse_args()
     if bool(args.after_fit) != (args.stage == "val"):
         parser.error("Exactly the val stage requires --after-fit.")
+    if bool(args.after_probes) != (args.condition == "A0" and args.stage == "fit"):
+        parser.error("Exactly the A0 fit stage requires --after-probes CONTROL SERIAL.")
     if args.condition == "A0" and any((args.variant_sha256, args.qa_sha256)):
         parser.error("A0 uses the original published JPEGs.")
     check_environment(args)
     views, real_val, config = check_inputs(args)
-    name = f"{args.condition}-s{SEED}"
+    name = run_name(args.condition)
     run = args.campaign / "runs" / name
     output = args.campaign / "evaluation" / name / "val"
     if args.stage == "preflight":
