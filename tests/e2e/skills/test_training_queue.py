@@ -205,7 +205,9 @@ def test_capacity_change_after_gpu_wait_preserves_fifo_and_running_job(
     first = _add(
         queue,
         lock,
-        f"touch {shlex.quote(str(ready))}; read -r _ < {shlex.quote(str(release))}"
+        # Open the FIFO before publishing readiness so the writer has a reader.
+        f"exec {{release_fd}}<> {shlex.quote(str(release))}"
+        f" && touch {shlex.quote(str(ready))} && read -r _ <&\"$release_fd\""
         f" && echo first >> {shlex.quote(str(order))}",
         cwd=tmp_path,
         name="active",

@@ -27,6 +27,7 @@ from src.utils.configuration import (
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
+from .format_comparison import compare_formats
 from .inference import (
     VLLM_MODELS,
     Backend,
@@ -42,7 +43,8 @@ from .runner import (
     read_completed_predictions,
     validation_rows,
 )
-from .scoring import Engine, compare, read_raw, score
+from .scoring import AnswerFormat, Engine, GenerationSettings, compare, read_raw, score
+from .tool_generation import M4_THINKING_TOOL_PREFIX
 from .val_bundle import pack_val, unpack_val
 
 PATH_BOUNDARY = NonHydraPathBoundary(
@@ -199,6 +201,7 @@ def _run(args: argparse.Namespace) -> None:
         max_length=args.max_length,
         enable_thinking=args.enable_thinking,
         seed=args.seed,
+        answer_format=args.answer_format,
     )
     release = Release.load(
         args.dataset, args.inputs or args.dataset.parent, args.sha256
@@ -207,15 +210,30 @@ def _run(args: argparse.Namespace) -> None:
     engine: Engine = args.engine or (
         "vllm" if args.model in VLLM_MODELS else "transformers"
     )
-    batch_size = args.batch_size
-    if batch_size is None:
-        batch_size = (
-            {"M2": 8, "M3": 8, "M4": 4}.get(args.model, 1) if engine == "vllm" else 1
+    if args.answer_format == "tool_call" and (engine == "transformers") != (
+        args.model == "M1"
+    ):
+        raise ValueError(
+            "Contact tool evaluation uses Transformers for M1 and vLLM for M2–M4"
         )
+    default_batch = 1
+    default_batched_tokens = None
+    if engine == "vllm":
+        default_batch = {"M2": 8, "M3": 8, "M4": 4}.get(args.model, 1)
+        if args.model == "M4" and generation.enable_thinking:
+            default_batch, default_batched_tokens = 32, 8192
+        elif args.model == "M4" and generation.answer_format == "tool_call":
+            default_batch, default_batched_tokens = 8, 16384
+    batch_size = args.batch_size if args.batch_size is not None else default_batch
+    max_num_batched_tokens = (
+        args.max_num_batched_tokens
+        if args.max_num_batched_tokens is not None
+        else default_batched_tokens
+    )
     if batch_size < 1:
         raise ValueError("Require a positive batch size")
-    if args.max_num_batched_tokens is not None and (
-        engine != "vllm" or args.max_num_batched_tokens < 1
+    if max_num_batched_tokens is not None and (
+        engine != "vllm" or max_num_batched_tokens < 1
     ):
         raise ValueError("The batched token budget requires vLLM and a positive value")
     if args.mtp_tokens is not None and (
@@ -245,9 +263,15 @@ def _run(args: argparse.Namespace) -> None:
         "inputs": settings.model_dump(mode="json"),
         "generation": generation.model_dump(mode="json"),
         "batch_size": batch_size,
-        "max_num_batched_tokens": args.max_num_batched_tokens,
+        "max_num_batched_tokens": max_num_batched_tokens,
         "mtp_tokens": args.mtp_tokens,
     }
+    if (
+        args.model == "M4"
+        and generation.enable_thinking
+        and generation.answer_format == "tool_call"
+    ):
+        run_request["tool_call_answer_prefix"] = M4_THINKING_TOOL_PREFIX
     request_path = output / "run_request.json"
     with (output / "raw.jsonl").open("a+b") as handle:
         flock(handle, LOCK_EX | LOCK_NB)
@@ -258,6 +282,9 @@ def _run(args: argparse.Namespace) -> None:
                 or saved_request.get("model_files_sha256") != model_identity
             ):
                 raise ValueError("The saved model file identity is missing or differs")
+            saved_request["generation"] = GenerationSettings.model_validate(
+                saved_request["generation"]
+            ).model_dump(mode="json")
             if saved_request != run_request:
                 raise ValueError(
                     "The saved evaluation settings differ from this request"
@@ -291,7 +318,7 @@ def _run(args: argparse.Namespace) -> None:
                             len(settings.for_sport(row.sport).camera_ids)
                             for row in rows
                         ),
-                        max_num_batched_tokens=args.max_num_batched_tokens,
+                        max_num_batched_tokens=max_num_batched_tokens,
                         mtp_tokens=args.mtp_tokens,
                     )
                 run = {
@@ -396,6 +423,7 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--batch-size", type=int)
     run.add_argument("--max-num-batched-tokens", type=int)
     run.add_argument("--mtp-tokens", type=int)
+    run.add_argument("--answer-format", choices=get_args(AnswerFormat), default="free")
     run.add_argument("--resume", action="store_true")
     run.add_argument("--max-length", type=int)
     run.add_argument("--max-new-tokens", type=int)
@@ -414,6 +442,11 @@ def main(argv: list[str] | None = None) -> None:
     parity.add_argument("--reference", type=_project_path, required=True)
     parity.add_argument("--optimized", type=_project_path, required=True)
     parity.add_argument("--output", type=_project_path, required=True)
+    parity.add_argument(
+        "--answer-formats",
+        action="store_true",
+        help="compare a free reference with a clarified or tool-call run",
+    )
     pack = commands.add_parser("pack-val")
     pack.add_argument("--data-root", dest="inputs", type=_project_path, required=True)
     pack.add_argument("--release-sha256", required=True)
@@ -463,8 +496,9 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "compare":
         if args.output in {args.reference, args.optimized}:
             parser.error("The comparison output must differ from both raw inputs")
+        comparison = compare_formats if args.answer_formats else compare
         write_json_atomic(
-            args.output, compare(read_raw(args.reference), read_raw(args.optimized))
+            args.output, comparison(read_raw(args.reference), read_raw(args.optimized))
         )
     elif args.command == "pack-val":
         print(

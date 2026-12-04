@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Set
 from dataclasses import dataclass
 
+from .evidence import FEEDBACK_LABEL, is_feedback_issue
 from .format import (
     CHILD_LABEL,
     PARENT_LABEL,
@@ -113,21 +114,35 @@ def check_consistency(issues: Mapping[int, Issue]) -> tuple[Problem, ...]:
             or bool(title_hint and title_hint.parent)
             or has_reference
         )
-        if STANDALONE_LABEL in issue.labels and (is_parent or is_child):
+        feedback = is_feedback_issue({"labels": issue.labels, "body": issue.body})
+        has_work_relationship = (
+            issue.parent is not None
+            or bool(issue.children)
+            or has_checklist
+            or has_reference
+            or bool(title_hint and title_hint.parent)
+        )
+        if feedback:
+            if issue.labels - {FEEDBACK_LABEL}:
+                add(
+                    "label.feedback",
+                    "feedback issue may only have the parent-feedback label",
+                )
+            if has_work_relationship:
+                add(
+                    "relationship.feedback",
+                    "feedback issue cannot have parent/children or work-role hints",
+                )
+            is_parent = is_child = False
+        elif STANDALONE_LABEL in issue.labels and (is_parent or is_child):
             add(
                 "label.standalone",
                 f"{STANDALONE_LABEL} conflicts with parent/child roles or relationships",
             )
-        if PROPOSAL_LABEL in issue.labels:
+        if not feedback and PROPOSAL_LABEL in issue.labels:
             if {PARENT_LABEL, CHILD_LABEL, STANDALONE_LABEL} & issue.labels:
                 add("label.proposal", "proposal conflicts with another role label")
-            if (
-                issue.parent is not None
-                or issue.children
-                or has_checklist
-                or has_reference
-                or bool(title_hint and title_hint.parent)
-            ):
+            if has_work_relationship:
                 add(
                     "relationship.proposal",
                     "proposal cannot have parent/children or work-role hints",
@@ -160,7 +175,7 @@ def check_consistency(issues: Mapping[int, Issue]) -> tuple[Problem, ...]:
                     add("body.parent", "body parent differs from GitHub parent")
             except ValueError:
                 pass  # Already reported by validate_body.
-        elif STANDALONE_LABEL in issue.labels:
+        elif not feedback and STANDALONE_LABEL in issue.labels:
             # Report standalone parse errors without requiring parent/child
             # sections. Legacy bodies without role hints keep their format.
             try:

@@ -29,6 +29,7 @@ TOPICS = {
         "記録と終了",
         "note notify sync decide release improvement improvement-propose improvement-decide improvement-extract improvement-expire project-setup project-sync",
     ),
+    "feedback": ("親運用の改善点", "feedback feedback-rotate"),
     "recovery": (
         "照合と復旧",
         "reconcile stop-worker cancel-worker-launch refresh-worker-plan record-worker-run record-worker-ended evidence evidence-close worker-log-status publish-worker-log decision-log-status retry-decision-capture publish-decision-log state-migrate",
@@ -76,6 +77,8 @@ EXAMPLES = {
     "improvement": "improvement --purpose 結果の発見を早める --evidence 検証結果の探索に毎回3操作 --scope 結果の表示\n返されたkeyで提案時に詳細化する（improvement --key KEY --spec idea.json）。詳細specはschema_version=1。purpose, observation, evidence, judgment, scope, out_of_scope, behavior, stop_conditions, unknowns, expected_effect は文章。acceptanceとunmet_acceptanceは配列。",
     "improvement-decide": 'improvement-decide --candidate I-1216-result-access --action approve --spec decision.json\n{"schema_version":1,"request_key":"decision-1","revision":1,"previous_decision":null,"human_confirmation":{"quote":"元発言","source":"出典"},"reason":"判断の根拠"}\n複数候補ではrevisionとprevious_decisionを候補ID別のcandidatesオブジェクトにまとめる。',
     "improvement-extract": "improvement-extract --candidates I-1216-result-access\n人間が取り出しを指示した承認済み候補を、新しい親Issueにまとめる。",
+    "feedback": "feedback periods\n  feedback list --issue 1200\n  feedback add --snapshot SNAPSHOT --spec -\n  feedback empathize --issue 1200 --item 3456 --spec -\n  feedback take --issue 1200 --items 3456,7890\n書き込みでは共通引数 --parent に担当中の親番号を指定する。入力JSONは .agents/ops/parent/README.md の「親運用フィードバック」を参照。",
+    "feedback-rotate": "feedback-rotate --dry-run\n共通引数 --repo で対象リポジトリを指定できる。",
 }
 
 
@@ -99,6 +102,8 @@ DESCRIPTIONS = {
     "decide": "観測結果に親の判断と次の操作を結び付け、判断IDを返す。",
     "improvement-propose": "この親の記録済み候補を一つの改善提案Issueに掲載する。",
     "improvement-expire": "期限が過ぎた未取り出し提案を整理する。--dry-run で対象を確認する。",
+    "feedback": "親運用の集約Issueを読み取り、観測・共感・取り組み先を記録する。書き込みには担当中の --parent が必要。",
+    "feedback-rotate": "3日周期の集約Issueを生成し、期限が過ぎた集約Issueを閉じる。--parent は省略する。",
     "project-setup": "Projectの構成変更をプレビューする。--apply で適用する。",
     "project-sync": "指定した節目のProject変更をプレビューする。--apply で適用する。",
     "reconcile": "既存PR・委任予約・依存を照合し、現在の作業対象を返す。",

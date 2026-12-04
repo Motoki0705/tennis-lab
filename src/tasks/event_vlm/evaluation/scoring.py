@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import ceil
 from pathlib import Path
 from statistics import median
@@ -26,8 +26,17 @@ from src.tasks.event_vlm.schema import (
 )
 from src.tennis_scene.ball_event_labels import EVENT_CLASSES_V4, EVENT_SUBTYPES_V4
 
+from ..contact_tool import (
+    ARGUMENTS,
+    THINK_END,
+    TOOL_OPEN,
+    ContactToolError,
+    parse_contact_tool,
+)
+
 Engine = Literal["transformers", "vllm"]
 FinishReason = Literal["stop", "length"]
+AnswerFormat = Literal["free", "clarified", "tool_call"]
 Status = Literal[
     "resolved", "no_event", "unresolved", "parse_error", "invalid_label", "truncated"
 ]
@@ -49,6 +58,7 @@ class GenerationSettings(Record):
     enable_thinking: bool = False
     sampling: SamplingSettings | None = None
     seed: NonNegativeInt | None = None
+    answer_format: AnswerFormat = "free"
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_sampling(self) -> Self:
@@ -93,6 +103,7 @@ class RawPrediction(Record):
     generated_tokens: NonNegativeInt
     finish_reason: FinishReason | None = None
     stop_token_id: NonNegativeInt | None = None
+    tool_parser_mismatch: bool = False
     batch_size: PositiveInt
     prepare_seconds: Seconds
     prepare_work_seconds: Seconds | None = None
@@ -117,6 +128,7 @@ class RawPrediction(Record):
 class Prediction:
     status: Status
     label: ContactLabel | None = None
+    parse_error_reason: str | None = field(default=None, compare=False)
 
 
 def _unique_keys(items: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -132,17 +144,18 @@ def parse_prediction(text: str) -> Prediction:
     try:
         value = json.loads(text, object_pairs_hook=_unique_keys)
     except (ValueError, RecursionError):
-        return Prediction("parse_error")
+        return Prediction("parse_error", parse_error_reason="invalid_json")
+    if not isinstance(value, dict):
+        return Prediction("parse_error", parse_error_reason="not_an_object")
     if (
-        not isinstance(value, dict)
-        or value.keys() != {"status", "kind", "subtype"}
+        value.keys() != set(ARGUMENTS)
         or not isinstance(value["status"], str)
         or any(
             value[key] is not None and not isinstance(value[key], str)
             for key in ("kind", "subtype")
         )
     ):
-        return Prediction("parse_error")
+        return Prediction("parse_error", parse_error_reason="wrong_keys_or_types")
     try:
         label = ContactLabel.model_validate(value)
     except ValidationError:
@@ -150,17 +163,67 @@ def parse_prediction(text: str) -> Prediction:
     return Prediction(label.status, label)
 
 
-def _parse_row(row: RawPrediction) -> Prediction:
+def _answer_text(row: RawPrediction) -> str | None:
     if not row.generation.enable_thinking:
-        return parse_prediction(row.text)
-    if row.final_answer is None:
-        return Prediction(
-            "truncated" if row.finish_reason == "length" else "parse_error"
+        return row.text
+    answer = row.final_answer
+    if answer is None:
+        if row.thinking_end_token_id is not None or row.thinking_text != row.text:
+            raise ValueError(
+                f"Saved thinking split differs from raw output: {row.candidate_id}"
+            )
+        # Records that predate the token ID cannot disambiguate a literal marker.
+        if (
+            THINK_END in row.text
+            and "thinking_end_token_id" not in row.model_fields_set
+        ):
+            raise ValueError(
+                f"Saved thinking boundary is ambiguous: {row.candidate_id}"
+            )
+        return None
+    if row.thinking_end_token_id is None and row.text.count(THINK_END) != 1:
+        raise ValueError(
+            f"Saved thinking boundary is ambiguous or missing: {row.candidate_id}"
         )
-    # Older runs could split at a literal marker in the reasoning.
-    if row.thinking_end_token_id is None and row.text.count("</think>") > 1:
-        raise ValueError(f"Saved thinking boundary is ambiguous: {row.candidate_id}")
-    return parse_prediction(row.final_answer)
+    if row.thinking_text is None or row.text != row.thinking_text + THINK_END + answer:
+        raise ValueError(
+            f"Saved thinking split differs from raw output: {row.candidate_id}"
+        )
+    return answer
+
+
+def _parse_row(row: RawPrediction) -> Prediction:
+    answer = _answer_text(row)
+    if answer is None:
+        if row.finish_reason == "length":
+            return Prediction("truncated")
+        reason = (
+            "missing_call"
+            if row.generation.answer_format == "tool_call"
+            else "missing_final_answer"
+        )
+        return Prediction("parse_error", parse_error_reason=reason)
+    if row.generation.answer_format == "tool_call":
+        if row.tool_parser_mismatch:
+            return Prediction("parse_error", parse_error_reason="parser_mismatch")
+        try:
+            return parse_prediction(parse_contact_tool(answer))
+        except ContactToolError as error:
+            return Prediction("parse_error", parse_error_reason=error.reason)
+    return parse_prediction(answer)
+
+
+def _tool_limit_stage(row: RawPrediction) -> str:
+    answer = _answer_text(row)
+    if answer is None:
+        return "reasoning"
+    if TOOL_OPEN not in answer:
+        return "before_tool_call"
+    if "</tool_call>" in answer:
+        return "after_tool_call"
+    if "<parameter" in answer and answer.count("</parameter>") < len(ARGUMENTS):
+        return "tool_arguments"
+    return "tool_envelope"
 
 
 def read_raw(path: Path) -> list[RawPrediction]:
@@ -254,7 +317,9 @@ def _classification(
 
 
 def _summarize(
-    rows: Sequence[tuple[RawPrediction, Prediction]], statuses: Sequence[Status]
+    rows: Sequence[tuple[RawPrediction, Prediction]],
+    statuses: Sequence[Status],
+    answer_format: AnswerFormat,
 ) -> dict[str, Any]:
     counts = Counter(prediction.status for _, prediction in rows)
     status_pairs: Counter[tuple[str, str]] = Counter(
@@ -276,6 +341,18 @@ def _summarize(
         "status_confusion": _confusion(status_pairs, get_args(ContactStatus), statuses),
         "rejection_rate": _ratio(counts["no_event"] + counts["unresolved"], count),
         "parse_error_rate": _ratio(counts["parse_error"], count),
+        "parse_error_reasons": dict(
+            sorted(
+                Counter(
+                    prediction.parse_error_reason
+                    for _, prediction in rows
+                    if prediction.parse_error_reason is not None
+                ).items()
+            )
+        ),
+        "format_completion_rate": _ratio(
+            count - counts["parse_error"] - counts["truncated"], count
+        ),
         "invalid_label_rate": _ratio(counts["invalid_label"], count),
         "kind": _classification(rows, "kind", EVENT_CLASSES_V4, statuses),
         "subtype": _classification(rows, "subtype", EVENT_SUBTYPES_V4, statuses),
@@ -314,6 +391,7 @@ def _summarize(
             "token_limit_rate": _ratio(reached_limit, count),
             "seconds_per_sample": _ratio(prepared + generated, count),
         }
+        metrics["performance"]["thinking_tokens"] = sum(thinking_tokens)
     finish_reasons = Counter(
         r.finish_reason for r, _ in rows if r.finish_reason is not None
     )
@@ -321,6 +399,11 @@ def _summarize(
         metrics["finish_reason_counts"] = {
             reason: finish_reasons[reason] for reason in get_args(FinishReason)
         }
+    if answer_format == "tool_call":
+        limits = Counter(
+            _tool_limit_stage(r) for r, _ in rows if r.finish_reason == "length"
+        )
+        metrics["tool_token_limit_stages"] = dict(sorted(limits.items()))
     preparation = [
         r.prepare_work_seconds for r, _ in rows if r.prepare_work_seconds is not None
     ]
@@ -335,9 +418,10 @@ def score(rows: Sequence[RawPrediction]) -> dict[str, Any]:
         rows = sorted(rows, key=lambda row: row.sample_index or 0)
     parsed = [(row, _parse_row(row)) for row in rows]
     statuses = STATUSES if rows[0].generation.enable_thinking else STATUSES[:-1]
+    answer_format = rows[0].generation.answer_format
     return {
         "schema_version": "event_vlm.eval_metrics.v1",
-        "overall": _summarize(parsed, statuses),
+        "overall": _summarize(parsed, statuses, answer_format),
         "by_source": {
             source: _summarize(
                 [
@@ -346,6 +430,7 @@ def score(rows: Sequence[RawPrediction]) -> dict[str, Any]:
                     if row.source == source
                 ],
                 statuses,
+                answer_format,
             )
             for source in get_args(Source)
         },

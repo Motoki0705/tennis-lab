@@ -28,3 +28,4 @@
 - [共有venvのpython -m srcは起動したcheckoutのソースを読む](src-imported-from-cwd.md)
 - [積み上げた子のワーカーは、依存先PRのheadが動くと再開を拒否される](stacked-worker-resume-ancestor-check.md)
 - [共有venvで import tests は外部の同名パッケージを指すことがある](tests-dir-not-a-package.md)
+- [training queueのworkerは最小のPATHでjobを実行する](training-queue-service-minimal-path.md)

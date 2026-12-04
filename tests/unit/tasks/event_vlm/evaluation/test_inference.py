@@ -28,7 +28,15 @@ from src.tasks.event_vlm.evaluation.inference import (
     collate_chats,
     generation_settings,
 )
-from src.tasks.event_vlm.evaluation.scoring import GenerationSettings, SamplingSettings
+from src.tasks.event_vlm.evaluation.scoring import (
+    AnswerFormat,
+    GenerationSettings,
+    SamplingSettings,
+)
+from src.tasks.event_vlm.evaluation.tool_generation import (
+    OneVisionContactTool,
+    VllmContactTool,
+)
 from src.tasks.event_vlm.evaluation.vllm_video import PresampledVideoLoader
 from src.tasks.event_vlm.inputs import InputPlan
 from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat, ModelAdapter
@@ -163,21 +171,17 @@ def test_only_m4_can_sample_and_requires_settings_from_the_pinned_snapshot(
         json.dumps({"do_sample": True, **sampling}), encoding="utf-8"
     )
     settings = thinking("M4")
-    assert settings.max_new_tokens == 16384
+    assert settings.max_new_tokens == 65536
+    assert settings.max_length == 73728
     assert settings.seed == 0
     assert settings.sampling is not None
     assert settings.sampling.model_dump() == sampling
 
 
 @pytest.mark.parametrize(
-    ("reasoning", "rendered_end"),
-    [
-        ("reason", ""),
-        ("reason quotes </think> and continues", "</think>"),
-        ("reason quotes </think> and continues", ""),
-    ],
+    "reasoning", ["reason", "reason quotes </think> and continues"]
 )
-def test_thinking_split_uses_delimiter_id(reasoning: str, rendered_end: str) -> None:
+def test_thinking_split_uses_delimiter_id(reasoning: str) -> None:
     class Tokenizer:
         def batch_decode(
             self,
@@ -187,10 +191,10 @@ def test_thinking_split_uses_delimiter_id(reasoning: str, rendered_end: str) -> 
             clean_up_tokenization_spaces: bool,
         ) -> list[str]:
             assert ids == [[13, 23], [47]]
-            assert skip_special_tokens and not clean_up_tokenization_spaces
+            assert not skip_special_tokens and not clean_up_tokenization_spaces
             return [reasoning, "\nanswer"]
 
-    raw = f"{reasoning}{rendered_end}\nanswer"
+    raw = f"{reasoning}</think>\nanswer"
     completion = Completion(raw, 30, 20, 5, "stop", stop_token_id=10)
     result = _finish_completion(completion, Tokenizer(), [13, 23, 42, 47], 42)
     assert result.text == raw
@@ -200,6 +204,119 @@ def test_thinking_split_uses_delimiter_id(reasoning: str, rendered_end: str) -> 
         "\nanswer",
         2,
     )
+
+
+@pytest.mark.parametrize(
+    ("prompt_tokens", "max_length", "fits"),
+    [(8192, 73728, True), (8193, 73728, False), (4151, 69632, False)],
+)
+def test_vllm_reserves_the_full_generation_budget_after_video_expansion(
+    prompt_tokens: int, max_length: int, fits: bool
+) -> None:
+    backend = VllmBackend.__new__(VllmBackend)
+    engine_input = {"prompt_token_ids": [1] * prompt_tokens}
+    backend.model = SimpleNamespace(
+        _preprocess_chat_one=lambda *args, **kwargs: engine_input
+    )
+    backend.tool_chat_template = "pinned"
+    backend.chat_template_kwargs = {}
+    backend.tools = None
+    backend.settings = GenerationSettings(
+        max_new_tokens=65536,
+        max_length=max_length,
+        enable_thinking=True,
+        do_sample=True,
+        seed=0,
+        sampling=SamplingSettings(temperature=1.0, top_p=0.95, top_k=20),
+    )
+    decoded: Future[tuple[list[dict[str, Any]], float]] = Future()
+    decoded.set_result(([], 0.0))
+    prompt = _prompt("expanded")
+    if fits:
+        assert backend._render_chat(prompt, decoded).engine_input == engine_input
+    else:
+        with pytest.raises(
+            ValueError,
+            match=rf"Candidate expanded requires {prompt_tokens + 65536} context tokens.*--max-length {max_length}",
+        ):
+            backend._render_chat(prompt, decoded)
+
+
+@pytest.mark.parametrize("ended", (True, False), ids=("delimiter_id", "literal_only"))
+@pytest.mark.parametrize("answer_format", ("free", "tool_call"))
+def test_vllm_thinking_preserves_the_raw_output_and_uses_the_explicit_boundary_id(
+    ended: bool,
+    answer_format: AnswerFormat,
+) -> None:
+    reasoning = "Spelling: </think>"
+    answer = "<tool_call>" if answer_format == "tool_call" else "{}"
+    tokens = [13, 23, 42, 47] if ended else [13, 23]
+    text = f"{reasoning}</think>{answer}" if ended else reasoning
+
+    class Tokenizer:
+        def decode(
+            self,
+            ids: list[int],
+            *,
+            skip_special_tokens: bool,
+            clean_up_tokenization_spaces: bool,
+        ) -> str:
+            assert ids == tokens
+            assert not skip_special_tokens and not clean_up_tokenization_spaces
+            return text
+
+        def batch_decode(
+            self,
+            ids: list[list[int]],
+            *,
+            skip_special_tokens: bool,
+            clean_up_tokenization_spaces: bool,
+        ) -> list[str]:
+            assert ids == [[13, 23], [47]]
+            assert not skip_special_tokens and not clean_up_tokenization_spaces
+            return [reasoning, answer]
+
+    parsed: list[str] = []
+
+    def agrees_with_protocol(call: str) -> bool:
+        parsed.append(call)
+        return True
+
+    backend = VllmBackend.__new__(VllmBackend)
+    backend.tokenizer = Tokenizer()
+    backend.thinking_end_id = 42
+    backend.eos_ids = [99]
+    backend.contact_tool = (
+        cast(
+            VllmContactTool, SimpleNamespace(agrees_with_protocol=agrees_with_protocol)
+        )
+        if answer_format == "tool_call"
+        else None
+    )
+    backend.adapter = ModelAdapter(
+        cast(VlmInputs, SimpleNamespace(video_token_id=10, image_token_id=11))
+    )
+    backend.settings = GenerationSettings(
+        answer_format=answer_format,
+        do_sample=True,
+        enable_thinking=True,
+        seed=0,
+        sampling=SamplingSettings(temperature=1.0, top_p=0.95, top_k=20),
+    )
+    result = backend._completion(
+        SimpleNamespace(
+            prompt_token_ids=[10, 20],
+            outputs=[
+                SimpleNamespace(token_ids=tokens, finish_reason="length", text="unused")
+            ],
+        )
+    )
+    assert result.text == text
+    assert result.thinking_text == reasoning
+    assert result.thinking_tokens == 2
+    assert result.thinking_end_token_id == (42 if ended else None)
+    assert result.final_answer == (answer if ended else None)
+    assert parsed == ([answer] if ended and answer_format == "tool_call" else [])
 
 
 def test_transformers_stops_at_the_chat_delimiter_missing_from_model_eos(
@@ -240,15 +357,22 @@ def test_transformers_stops_at_the_chat_delimiter_missing_from_model_eos(
     assert _stop_index([51, 52, 248046, 248046, 248044], eos_ids) == 2
 
 
+@pytest.mark.parametrize("answer_format", ("free", "tool_call"))
 def test_transformers_prepares_the_next_batch_while_generating_in_order(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, answer_format: AnswerFormat
 ) -> None:
     generating = Event()
     next_inputs_encoded = Event()
     tokens = {"first": [7], "second": [8, 9], "third": [12]}
-    batches = []
+    batches: list[list[list[int]]] = []
+    use_contact_tool = answer_format == "tool_call"
+    processors = [object(), object()]
+    remaining_processors = iter(processors)
 
-    def encode(chat: Chat, _videos: object, *, max_length: int) -> EncodedChat:
+    def encode(
+        chat: Chat, _videos: object, *, max_length: int, contact_tool: bool
+    ) -> EncodedChat:
+        assert contact_tool == use_contact_tool
         name = chat.plan.window.candidate_id
         ids = tokens[name]
         if name == "third":
@@ -262,7 +386,13 @@ def test_transformers_prepares_the_next_batch_while_generating_in_order(
             ChatTokens(len(ids), 0, 1, len(ids) - 1, 0),
         )
 
-    def generate(input_ids: torch.Tensor, *, generation_config: object) -> torch.Tensor:
+    def generate(
+        input_ids: torch.Tensor, *, generation_config: object, **kwargs: object
+    ) -> torch.Tensor:
+        expected = (
+            {"logits_processor": [processors[len(batches)]]} if use_contact_tool else {}
+        )
+        assert kwargs == expected
         batches.append(input_ids.tolist())
         if len(batches) == 1:
             generating.set()
@@ -274,12 +404,30 @@ def test_transformers_prepares_the_next_batch_while_generating_in_order(
             dim=1,
         )
 
+    def decode(
+        ids: list[list[int]],
+        *,
+        skip_special_tokens: bool,
+        clean_up_tokenization_spaces: bool,
+    ) -> list[str]:
+        assert skip_special_tokens == (not use_contact_tool)
+        assert not clean_up_tokenization_spaces
+        return [str(row[0]) for row in ids]
+
     backend = TransformersBackend.__new__(TransformersBackend)
     backend.batch_size = 2
-    backend.settings = GenerationSettings()
+    backend.settings = GenerationSettings(answer_format=answer_format)
     backend.pad_id = 99
     backend.eos_ids = (42,)
     backend.config = None
+    backend.contact_tool = (
+        cast(
+            OneVisionContactTool,
+            SimpleNamespace(logits_processor=lambda: next(remaining_processors)),
+        )
+        if use_contact_tool
+        else None
+    )
     backend._processor_lock = Lock()
     backend.adapter = cast(
         ModelAdapter,
@@ -287,9 +435,7 @@ def test_transformers_prepares_the_next_batch_while_generating_in_order(
             encode_payloads=encode,
             inputs=SimpleNamespace(
                 context_length=8192,
-                processor=SimpleNamespace(
-                    batch_decode=lambda ids, **_: [str(row[0]) for row in ids]
-                ),
+                processor=SimpleNamespace(batch_decode=decode),
             ),
         ),
     )

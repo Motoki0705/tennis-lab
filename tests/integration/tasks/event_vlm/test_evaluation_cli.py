@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Iterator
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,12 @@ import pytest
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.evaluation import __main__ as cli
 from src.tasks.event_vlm.evaluation.inference import CompletedPrompt, Completion, Prompt
-from src.tasks.event_vlm.evaluation.scoring import read_raw, score
+from src.tasks.event_vlm.evaluation.scoring import (
+    AnswerFormat,
+    GenerationSettings,
+    read_raw,
+    score,
+)
 from src.tasks.event_vlm.schema import (
     Asset,
     Candidate,
@@ -169,19 +175,93 @@ def test_cli_rejects_test_before_opening_the_release(
     assert not output.exists()
 
 
+@pytest.mark.parametrize("answer_format", ("free", "tool_call"))
 def test_cli_rejects_transformers_thinking_before_opening_the_release(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], answer_format: AnswerFormat
 ) -> None:
     output = tmp_path / "output"
     args = _args(tmp_path / "absent", "a" * 64, output, model="M4")
     with pytest.raises(SystemExit) as error:
-        cli.main([*args, "--engine", "transformers", "--enable-thinking"])
+        cli.main(
+            [
+                *args,
+                "--engine",
+                "transformers",
+                "--enable-thinking",
+                "--answer-format",
+                answer_format,
+            ]
+        )
     assert error.value.code == 2
     assert (
         "--enable-thinking requires vLLM for candidate-specific seeds"
         in capsys.readouterr().err
     )
     assert not output.exists()
+
+
+@pytest.mark.parametrize("thinking", [False, True], ids=["nonthinking", "thinking"])
+def test_cli_selects_m4_tool_run_defaults(
+    tmp_path: Path,
+    release: tuple[Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    thinking: bool,
+) -> None:
+    dataset, sha = release
+    output = tmp_path / "m4"
+    spec = MODEL_SPECS["M4"]
+    snapshot = (
+        tmp_path
+        / "hf"
+        / ("models--" + spec.repo_id.replace("/", "--"))
+        / "snapshots"
+        / spec.revision
+    )
+    snapshot.mkdir(parents=True)
+    (snapshot / "config.json").write_text("{}", encoding="utf-8")
+    (snapshot / "generation_config.json").write_text(
+        json.dumps({"do_sample": True, "temperature": 1.0, "top_p": 0.95, "top_k": 20}),
+        encoding="utf-8",
+    )
+
+    class BackendReached(Exception):
+        pass
+
+    def backend(
+        model: str,
+        cache: Path,
+        checkpoint: Path | None,
+        generation: GenerationSettings,
+        **options: object,
+    ) -> None:
+        assert model == "M4"
+        assert (generation.max_new_tokens, generation.max_length, generation.seed) == (
+            (65536, 73728, 0) if thinking else (1024, 8192, None)
+        )
+        assert (options["concurrency"], options["max_num_batched_tokens"]) == (
+            (32, 8192) if thinking else (8, 16384)
+        )
+        assert options["mtp_tokens"] is None
+        raise BackendReached
+
+    monkeypatch.setattr(cli, "model_files_sha256", lambda *_: "a" * 64)
+    monkeypatch.setattr(cli, "GpuMemory", nullcontext)
+    monkeypatch.setattr(cli, "VllmBackend", backend)
+    args = [*_args(dataset, sha, output, model="M4"), "--answer-format", "tool_call"]
+    if thinking:
+        args.append("--enable-thinking")
+    with pytest.raises(BackendReached):
+        cli.main(args)
+    request_path = output / "run_request.json"
+    request = json.loads(request_path.read_text())
+    assert (request["batch_size"], request["max_num_batched_tokens"]) == (
+        (32, 8192) if thinking else (8, 16384)
+    )
+    if thinking:
+        assert request.pop("tool_call_answer_prefix") == "\n\n"
+        request_path.write_text(json.dumps(request), encoding="utf-8")
+        with pytest.raises(ValueError, match="saved evaluation settings differ"):
+            cli.main([*args, "--resume"])
 
 
 @pytest.mark.parametrize("engine", ["transformers", "vllm"])
@@ -252,15 +332,24 @@ def test_val_export_preserves_pins_and_copies_only_referenced_val_assets(
     }
 
 
+@pytest.mark.parametrize("answer_format", ("free", "clarified", "tool_call"))
 def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     tmp_path: Path,
     release: tuple[Path, str],
     checkpoint: Path,
     monkeypatch: pytest.MonkeyPatch,
+    answer_format: AnswerFormat,
 ) -> None:
     dataset, sha = release
     malformed = "\n I saw a bounce.\n"
     correct = '{"status":"resolved","kind":"bounce","subtype":"bounce"}'
+    if answer_format == "tool_call":
+        correct = (
+            "<tool_call>\n<function=submit_contact>\n"
+            "<parameter=status>\nresolved\n</parameter>\n"
+            "<parameter=kind>\nbounce\n</parameter>\n"
+            "<parameter=subtype>\nbounce\n</parameter>\n</function>\n</tool_call>"
+        )
     output = tmp_path / "predictions"
     raw = output / "raw.jsonl"
 
@@ -275,7 +364,10 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
         def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]:
             meiji, *remaining = prompts
             assert meiji.media_root == tmp_path / V4_VERSION
-            assert meiji.chat.question.endswith("The upstream detector proposed shot.")
+            expected_end = "The upstream detector proposed shot."
+            if answer_format == "clarified":
+                expected_end += " Output exactly one JSON object with the keys status, kind, and subtype. Output only the object."
+            assert meiji.chat.question.endswith(expected_end)
             assert meiji.chat.plan.settings.camera_ids == ("cam3",)
             assert meiji.chat.plan.source_frames == (0, 2, 4, 6, 8, 10, 12, 14)
             assert meiji.chat.assistant_text is None
@@ -334,6 +426,8 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
         "--show-upstream-kind",
         "--batch-size",
         "2",
+        "--answer-format",
+        answer_format,
     ]
     with pytest.raises(RuntimeError, match="interrupted after the first completion"):
         cli.main(flags)
@@ -342,6 +436,15 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     before_resume = raw.read_bytes()
     with pytest.raises(ValueError, match="saved evaluation settings differ"):
         cli.main([*flags, "--resume", "--fps", "8"])
+    with pytest.raises(ValueError, match="saved evaluation settings differ"):
+        cli.main(
+            [
+                *flags,
+                "--resume",
+                "--answer-format",
+                "clarified" if answer_format == "free" else "free",
+            ]
+        )
     assert raw.read_bytes() == before_resume
 
     shard = checkpoint / "model.safetensors"
@@ -352,12 +455,17 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     assert raw.read_bytes() == before_resume
     shard.write_bytes(original)
 
+    request_path = output / "run_request.json"
+    request = json.loads(request_path.read_bytes())
+    if answer_format == "free":
+        # The base branch's free runs lack the answer_format key.
+        del request["generation"]["answer_format"]
+        request_path.write_text(json.dumps(request), encoding="utf-8")
     cli.main([*flags, "--resume"])
     rows = read_raw(raw)
     assert [row.text for row in rows] == [correct, malformed]
     assert [row.engine for row in rows] == ["vllm", "vllm"]
     assert [row.sample_index for row in rows] == [1, 0]
-    request = json.loads((output / "run_request.json").read_bytes())
     assert rows[0].model_files_sha256 is not None
     assert [row.model_files_sha256 for row in rows] == [
         request["model_files_sha256"]
@@ -374,7 +482,12 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     rescored = tmp_path / "rescored.json"
     cli.main(["rescore", "--raw", str(raw), "--output", str(rescored)])
     assert rescored.read_bytes() == (output / "metrics.json").read_bytes()
-    performance = json.loads(rescored.read_text())["overall"]["performance"]
+    overall = json.loads(rescored.read_text())["overall"]
+    assert overall["status_counts"]["resolved"] == 1
+    assert overall["parse_error_reasons"] == {
+        "missing_call" if answer_format == "tool_call" else "invalid_json": 1
+    }
+    performance = overall["performance"]
     assert performance["peak_vram_mib"] is None
     assert performance["peak_vram_unavailable_reasons"] == [FakeMemory.unavailable]
     run = json.loads((output / "run.json").read_text())
