@@ -421,7 +421,48 @@ The volume for the common statistics includes centres from 0.5 to 5 m in height 
 | S2 | 513,473 | 451,503 | 158,214 | 128,646.35 |
 | W2 static | 410,638 | 75,184 | 4,404 | 292.11 |
 
-The CPU preflight read the three pinned inputs directly and produced the table. Transmittance, the shared-calibration and nadir RGB comparison, holdout PSNR and the floor-layer acceptance result are attached after the respective GPU receipts arrive. The floor-layer and comparison jobs were both submitted with `resource=all`, a 14-minute command limit and a 10 GiB host memory scope.
+The CPU preflight and the common GPU comparison agreed on the counts. The floor-layer and comparison jobs ran with `resource=all`, a 14-minute command limit and a 10 GiB host memory scope. Both completed at `07d7a8ad3c711be6796c5bbcc1deb0d30da4edce`. [Receipts, input and output hashes, and per-view measurements](floor-layer-and-geometry-evidence.json)
+
+#### Floor-layer direct-sun result
+
+**All eight lights failed v2 after separating the floor layer.** The 70,930 receivers within the alignment band were composited with visibility from the unchanged 451,503 casters. The nadir false-shadow fraction was 80.78%–94.34% of the full aligned floor ROI. Elevated centres dominated 1,079,475 of the false floor measurements across the eight lights and near-floor centres dominated 24,327. Every measured dark floor point was attributed to a caster group. The median visibility was zero for all eight nadir ROIs. [Floor-layer visibility across eight lights](figures/floor-layer-visibility.png)
+
+| Azimuth / elevation | Floor ROI points | Nadir measured | Nadir false | Nadir real groups | Fixed camera measured / false | Complete post profiles |
+|---|---:|---:|---:|---:|---:|---:|
+| 0° / 45° | 156,672 | 96.59% | 87.55% | 8.26% | 81.78% / 81.78% | 3/6 |
+| 0° / 75° | 156,672 | 97.44% | 91.64% | 5.79% | 71.36% / 71.35% | 3/6 |
+| 90° / 45° | 140,800 | 95.28% | 93.20% | 2.08% | 100.00% / 85.00% | 3/6 |
+| 90° / 75° | 152,064 | 96.96% | 93.84% | 3.12% | 100.00% / 92.65% | 6/6 |
+| 180° / 45° | 156,672 | 96.74% | 80.78% | 15.96% | 83.92% / 79.93% | 6/6 |
+| 180° / 75° | 156,672 | 97.96% | 93.64% | 4.32% | 99.64% / 99.64% | 6/6 |
+| 270° / 45° | 140,800 | 98.05% | 94.34% | 2.80% | 85.88% / 83.40% | 6/6 |
+| 270° / 75° | 152,064 | 98.97% | 94.06% | 4.91% | 68.70% / 66.89% | 6/6 |
+
+The widened nadir frame included all 48 post-profile candidates. Thirty-nine yielded finite floor visibility over all 161 samples. Their connected dark intervals reached the end of the probe, 0.60 m past the predicted endpoint in each case. Nine positive-X profiles lacked floor irradiance coverage with the receiver layer. The four previously applied perpendicular conditions and the four additional parallel conditions all failed the post check. The ground alignment tolerance is 0.188 m. [Per-profile visibility coverage and intervals](floor-layer-and-geometry-evidence.json)
+
+Among assigned real caster groups, positive maximum pixel weights in the 429 source captures were found for 37/38 centres at or above 5 m, 2,666/2,784 beyond the play rectangle's 0.5 m margin, and 336/340 within 0.3 m of the net or posts. The largest capture weights in those groups were 0.983, 0.990 and 0.990. The corresponding largest weights and distributions are also recorded per light. The centre rules describe the v2 classification and keep physical object identities unresolved. [Capture contribution measurements](floor-layer-and-geometry-evidence.json)
+
+#### Shared geometry results and stop condition
+
+| Azimuth / elevation | S1 mean transmittance | S2 mean transmittance | W2 static mean transmittance |
+|---|---:|---:|---:|
+| 0° / 45° | 0.9803 | 0.0000 | 0.8303 |
+| 0° / 75° | 0.9844 | 0.0000 | 0.8832 |
+| 90° / 45° | 0.9736 | 0.0000 | 0.8031 |
+| 90° / 75° | 0.9815 | 0.0000 | 0.8801 |
+| 180° / 45° | 0.9771 | 0.0000 | 0.9060 |
+| 180° / 75° | 0.9827 | 0.0000 | 0.9138 |
+| 270° / 45° | 0.9737 | 0.0000 | 0.9092 |
+| 270° / 75° | 0.9830 | 0.0000 | 0.9162 |
+
+The common airborne-volume trace uses R3DG's native rule that returns zero when cumulative transmittance falls below 0.9. S2 produced zero disk-weighted transmittance at every sampled floor point in every condition under this rule. Mean holdout PSNR was **27.23 dB for S1, 15.16 dB for S2, and 27.41 dB for W2 static**, on the same 62 captures. The five unrelit views for S2 show that the problems extend to novel-view reconstruction. The experiment used one scene and one trained checkpoint per method. The results leave the individual contributions of the geometry losses and density rules unresolved. [Four matched calibration cameras and nadir](figures/geometry-comparison.png) · [Capture-level PSNR and solar measurement counts](floor-layer-and-geometry-evidence.json)
+
+| Shared queue stage | Stage wall time | Queue occupancy | Device peak via CUDA | nvidia-smi peak | Torch allocated / reserved | Host RSS | Output bytes at receipt |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Aligned floor layer | 23.51 s | 48.07 s | 4.83 GiB | 3,888 MiB | 0.65 / 3.63 GiB | 2.01 GiB | 91,419,405 |
+| Common RGB and transmittance | 10.92 s | 20.63 s | 3.01 GiB | 804 MiB | 0.64 / 1.81 GiB | 2.05 GiB | 6,586,976 |
+
+The two jobs used 68.69 s of local queue time, bringing the S2 ledger to **3,129.42 s (0.8693 local GPU hours)**. A100 consumption is zero. The failed direct-sun gate pauses A100 material fitting, 32-view QA and 1,024-image generation. The supported choices are to record the current S2 configuration as unqualified for B00, to rerun all 30,000 geometry updates with approved standard 3DGS density settings, or to first isolate the normal-gradient criterion over 3,000 updates. The last option has a matched reference run of 324.64 s of queue time and 4.23 GiB device peak. A new setting and the associated rerun require a parent decision. [Existing real-scene timing and density controls](tnt-geometry-evidence.json)
 
 ### Airborne geometry during the S2 fit
 
