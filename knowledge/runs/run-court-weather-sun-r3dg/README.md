@@ -279,6 +279,9 @@ stage="$vendor/b00-production-tnt-v2"
 .venv/bin/python knowledge/runs/run-court-weather-sun-r3dg/qualify_direct_sun.py \
   --request "$vendor/requests/b00-production-v1.json" --trace-dir "$stage/direct-sun-v2" \
   --checkpoint "$stage/geometry-030000/geometry-030000.pt" --output "$stage/direct-sun-v2/direct-sun.json"
+.venv/bin/python knowledge/runs/run-court-weather-sun-r3dg/analyze_first_hits.py \
+  --request "$vendor/requests/b00-production-v1.json" --trace-dir "$stage/direct-sun-v2" \
+  --checkpoint "$stage/geometry-030000/geometry-030000.pt" --output "$stage/direct-sun-v2/first-hit-analysis.json"
 ```
 
 These commands use separate pinned fork checkouts. Geometry and hemisphere baking use `482692609ab88843c725cdf2f5465ae249884be7`. The sunlight trace uses `d6d5c46f103a6e20f760afc10d484fb4109ded76` in `direct-sun-v2/source` and the two native wheels built from `784baa74f348c130d2d2d492afb3f3d0db9f9833`. Build them with [build_direct_sun.sh](build_direct_sun.sh) from the verified native source. The diagnostic site directory carries independent wheel and binary SHA-256 pins. Local imports and native sm_120 ELF verification passed with the existing CUDA 13.0 and Torch 2.9.1+cu130 environment. The queued trace starts with fixed CUDA fixtures for the nearest contributing hit and pixel weight before processing B00. [Source and binary pins](vendor.json)
@@ -286,6 +289,47 @@ These commands use separate pinned fork checkouts. Geometry and hemisphere bakin
 The trace keeps the aligned floor ROI, 16-sample solar disk, weather box, and 5 mm ray offset and near distance. For each floor point with disk-averaged visibility below 0.5, it records the nearest contributing Gaussian on the centre ray. The diagnostic traversal finds the first hit by distance and preserves the original visibility computation. An unassigned dark point is recorded separately and prevents a passing receipt until the attribution is resolved. For each implicated Gaussian, the scan records the maximum pixel weight `alpha × transmittance` over the same 429 capture cameras and the index of the capture that supplied it. This diagnostics-only output uses the same accumulation convention as the S1 observation. [S1 capture contribution](../run-court-weather-sun-gsir/README.md#最近傍カメラと撮影画像への寄与)
 
 The v2 rule counts real blockers at or above 5 m, more than 0.5 m horizontally outside the playable rectangle, or within 0.3 m of the net or posts. Other attributed blockers count as false. The aligned floor uncertainty splits false blockers into near-floor and elevated components for diagnosis. Height and captured-view evidence alone do not identify elevated components as people. Each light requires no more than 5% of its floor ROI to be falsely blocked. Both post profiles must pass for the four nonparallel light cases. The trace also retains net midpoint checks and the area attributed to real blockers. The weather box clips the +X crown at 10.14 m and the top at 9.5 m.
+
+### Completed geometry and bake
+
+All eleven local jobs completed at tennis-lab `3213024975978337c7960539a1d5ff19a3ff4b03`. CPU verification checked the nine terminal checkpoints, their input SHA-256 chain, all 27,000 resumed camera draws, fixed geometry hashes, the final PLY, the four hemisphere cache files and the direct-sun receipts. The final geometry contains 513,473 Gaussians and its checkpoint SHA-256 is `8d56394da5cabfbbce0ab50f593b741c48f22ffbb248f2184f9ac6bf88c400a5`. The largest count observed at a density event was 1,110,105. Pruning after the later opacity resets reduced the count to 826,112 at update 6,100 and 523,268 at update 9,100. The count stabilized at 513,473 after the final density event at update 9,900. [Terminal receipts, density and file hashes](production-v2-evidence.json)
+
+| Completed stage | Gaussians | Stage time (s) | Queue occupancy (s) | Peak sampled device VRAM (GiB) |
+|---|---:|---:|---:|---:|
+| Geometry 6,000 | 1,048,445 | 335.35 | 353.21 | 4.02 |
+| Geometry 9,000 | 692,515 | 240.68 | 262.61 | 3.57 |
+| Geometry 12,000 | 513,473 | 206.00 | 223.41 | 3.84 |
+| Geometry 15,000 | 513,473 | 190.34 | 208.56 | 4.42 |
+| Geometry 18,000 | 513,473 | 167.33 | 180.13 | 4.26 |
+| Geometry 21,000 | 513,473 | 159.12 | 166.77 | 4.59 |
+| Geometry 24,000 | 513,473 | 169.43 | 179.76 | 4.81 |
+| Geometry 27,000 | 513,473 | 162.40 | 172.89 | 4.38 |
+| Geometry 30,000 | 513,473 | 168.56 | 177.77 | 4.24 |
+| 64-direction bake | 513,473 | 13.19 | 20.78 | 1.52 |
+| Eight-light trace and captured-view scan | 513,473 | 16.57 | 23.09 | 4.83 |
+
+The nine geometry stage medians ranged from 0.0425 to 0.0736 s/update. Their recorded outputs totalled 25.03 GB, including 54 checkpoints and the final PLY. The hemisphere cache used 657,246,810 bytes and 451,503 in-box casters. Its 32,862,272 ray samples included 30,589,428 with zero visibility (93.08%). This batch occupied the local GPU queue for 1,968.99 s (0.5469 GPU hours), bringing cumulative S2 occupancy to **2,948.37 s (0.8190 GPU hours)**. The batch peaks were 2.63 GiB Torch allocated, 3.63 GiB reserved, 3,944 MiB sampled by nvidia-smi, and 4.04 GiB host RSS.
+
+### Direct-sun v2 result
+
+**All eight conditions failed.** Floor visibility had a median of zero in each condition. Every blocked point had a recorded centre-ray hit. Near-floor and elevated blockers together account for 95.38%–97.65% of the floor ROI, with a 5% allowance. Both post profiles were fully blocked across the test interval in all four perpendicular light cases. Their intervals extended 0.60 m beyond both ends of the expected 1.07 m or 0.287 m shadow, exceeding the 0.188 m tolerance. The native fixture found the nearer of the two eligible hits and returned bit-identical RGB in both raster weight modes. [Raw artifact hashes, post profiles and GPU fixture result](production-v2-evidence.json)
+
+| Azimuth / elevation | Floor ROI points | Blocked points | Near-floor false | Elevated false | Total false | Assigned real | Post gate |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 0° / 45° | 156,672 | 156,504 | 19,575 | 130,116 | 95.54% | 4.35% | — |
+| 0° / 75° | 156,672 | 156,651 | 33,976 | 116,351 | 95.95% | 4.04% | — |
+| 90° / 45° | 140,800 | 140,800 | 19,535 | 117,955 | 97.65% | 2.35% | Failed |
+| 90° / 75° | 152,064 | 152,064 | 36,649 | 111,298 | 97.29% | 2.71% | Failed |
+| 180° / 45° | 156,672 | 156,672 | 25,472 | 124,738 | 95.88% | 4.12% | — |
+| 180° / 75° | 156,672 | 156,672 | 39,600 | 109,839 | 95.38% | 4.62% | — |
+| 270° / 45° | 140,800 | 140,800 | 24,710 | 110,918 | 96.33% | 3.67% | Failed |
+| 270° / 75° | 152,064 | 152,064 | 40,117 | 107,113 | 96.82% | 3.18% | Failed |
+
+Near-floor hits account for 12.49%–26.38% of each ROI. Their 1,037 unique Gaussian centres have median height 0.094 m. Elevated hits account for 70.11%–83.77% of each ROI. Their 8,019 unique centres have median height 0.930 m and median maximum scale 0.373 m. The largest recorded pixel contribution across the 429 captures is positive for 921 near-floor and 7,596 elevated Gaussians. Among the 595 Gaussians assigned to real-blocker groups, 572 have positive capture contribution. These statistics establish where the recorded Gaussian centres and ray contributions occur. Attribution to individual people in the source captures remains unresolved.
+
+The CPU analysis reconstructed each attributed Gaussian's peak along its centre ray. Even for elevated centres, the median peak was only 0.030–0.044 m from the shifted ray origin across the eight conditions. The individual alpha at that peak exceeded 0.1 for 7.46%–9.21% of elevated hits and 23.69%–30.66% of near-floor hits. First-hit labels describe the nearest contributing Gaussian. The disk visibility used by the gate reflects all contributions up to the native cutoff. The gate outcome therefore leaves the separate cumulative effects of surface overlap and higher floaters unresolved. [First-hit calculation and contribution breakdown](production-v2-evidence.json)
+
+The failed gate stops the production chain before material fitting, 32-view formal QA and the 1,024 training edits. Scaling the early local timings by the measured final count gives 4.33–4.92 GPU hours for the remaining warm material and render stages as a reference. Cold solar caches, QA and I/O add costs, and A100 throughput remains unmeasured.
 
 ### meiji-ia material fitting and rendering
 

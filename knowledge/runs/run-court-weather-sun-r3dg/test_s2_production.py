@@ -11,6 +11,7 @@ from types import ModuleType
 import numpy as np
 import pytest
 import torch
+from analyze_first_hits import first_hit_geometry, inverse_axes
 from prepare_run import b00_request, shadow_comparison_ids
 from production_jobs import command, plan
 from qualify_direct_sun import caster_groups, light_result
@@ -206,3 +207,16 @@ def test_v2_caster_boundary_and_shadow_fraction() -> None:
     hits[10] = 10
     light["shadow_checks"]["positive_x_post"] = False
     assert not light_result(light, visibility, hits, ids, groups, weights)["passed"]
+
+
+def test_first_hit_opacity_uses_rotated_anisotropic_axes() -> None:
+    quaternion = np.array([[np.cos(np.pi / 8), 0, 0, np.sin(np.pi / 8)]] * 2)
+    axes = inverse_axes(quaternion, np.array([[1.0, 0.2, 0.3]] * 2))
+    xy = 0.5 / np.sqrt(2)
+    centers = np.array([[xy, xy, 2.0], [-xy, xy, 2.0]])
+    distance, opacity = first_hit_geometry(
+        np.zeros((2, 3)), np.array([0.0, 0.0, 1.0]), centers, axes,
+        np.array([0.8, 0.8], dtype=np.float32),
+    )
+    np.testing.assert_allclose(distance, [2.0, 2.0])
+    np.testing.assert_allclose(opacity, 0.8 * np.exp([-0.125, -3.125]), rtol=1e-6)
