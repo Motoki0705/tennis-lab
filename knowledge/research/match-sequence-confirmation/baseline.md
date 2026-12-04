@@ -11,7 +11,7 @@
 | 終了原因参照 v2 | `897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654` |
 | 終了原因参照 v1 | `6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02` |
 
-実行時はリポジトリのルートで `c16_candidates` に固定 C16 候補、`analytics_overlay` に `uv.lock` と同版の依存を展開したパスを指定する。Python 3.11.15 を使い、各回で同じコマンドを実行した。 [C16 の再現](../../runs/run-meiji-v6-player-observations/README.md#再現)・[参照 v2 の作成](reference-v2/README.md)
+実行時はリポジトリのルートで `c16_candidates` に固定 C16 候補、`analytics_overlay` に `uv.lock` と同版の依存を展開したパスを指定する。Python 3.11.15 を使い、各回で同じコマンドを実行した。 [C16 の再現](../../runs/run-meiji-v6-player-observations/README.md#再現)・[参照 v2 の作成](../../runs/run-i3494-terminal-cause-gt-v2/README.md)
 
 ```bash
 test "$(git rev-parse HEAD)" = 906711369f44eda5b7daba2f8cab1c4dfb644f0b
