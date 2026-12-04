@@ -179,6 +179,31 @@ def test_thinking_split_uses_delimiter_id_when_standard_decode_hides_it() -> Non
     )
 
 
+def test_tool_answer_uses_the_explicit_boundary_id_and_keeps_call_tokens() -> None:
+    class Tokenizer:
+        def batch_decode(
+            self,
+            ids: list[list[int]],
+            *,
+            skip_special_tokens: bool,
+            clean_up_tokenization_spaces: bool,
+        ) -> list[str]:
+            assert ids == [[13, 23], [47]]
+            assert not skip_special_tokens and not clean_up_tokenization_spaces
+            return ["Spelling: </think>", "<tool_call>"]
+
+    result = _finish_completion(
+        Completion("Spelling: </think></think><tool_call>", 30, 20, 4, "length"),
+        Tokenizer(),
+        [13, 23, 42, 47],
+        42,
+        preserve_control_tokens=True,
+    )
+    assert result.thinking_text == "Spelling: </think>"
+    assert result.final_answer == "<tool_call>"
+    assert result.thinking_tokens == 2
+
+
 def test_transformers_stops_at_the_chat_delimiter_missing_from_model_eos(
     tmp_path: Path,
 ) -> None:

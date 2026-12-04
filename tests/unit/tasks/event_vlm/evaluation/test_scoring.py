@@ -1,5 +1,6 @@
 import pytest
 
+from src.tasks.event_vlm.evaluation.format_comparison import compare_formats
 from src.tasks.event_vlm.evaluation.scoring import (
     GenerationSettings,
     RawPrediction,
@@ -14,6 +15,19 @@ from src.tasks.event_vlm.sft.chat import WEB_SETTINGS
 
 BOUNCE = '{"status":"resolved","kind":"bounce","subtype":"bounce"}'
 SHOT = '{"status":"resolved","kind":"shot","subtype":"volley_center"}'
+TOOL_BOUNCE = """<tool_call>
+<function=submit_contact>
+<parameter=status>
+resolved
+</parameter>
+<parameter=kind>
+bounce
+</parameter>
+<parameter=subtype>
+bounce
+</parameter>
+</function>
+</tool_call>"""
 
 
 @pytest.mark.parametrize(
@@ -170,3 +184,103 @@ def test_thinking_scores_only_the_answer_and_counts_unfinished_thought_separatel
         "token_limit_rate": 0.5,
         "seconds_per_sample": 1.0,
     }
+
+
+def test_tool_format_errors_and_illegal_labels_keep_distinct_scored_outcomes() -> None:
+    inputs = [
+        TOOL_BOUNCE,
+        TOOL_BOUNCE.replace("\nbounce\n", "\nunknown kind\n"),
+        BOUNCE,
+        TOOL_BOUNCE + "\n" + TOOL_BOUNCE,
+        TOOL_BOUNCE.replace("submit_contact", "inspect_contact"),
+        TOOL_BOUNCE.replace("<parameter=kind>", "<parameter=status>"),
+        TOOL_BOUNCE.replace("<parameter=kind>", "<parameter=color>"),
+        "Explanation.\n" + TOOL_BOUNCE,
+        TOOL_BOUNCE,
+    ]
+    generation = GenerationSettings(answer_format="tool_call")
+    rows = [
+        _row(i, "web_annotation", BOUNCE, text).model_copy(
+            update={
+                "generation": generation,
+                "tool_parser_mismatch": i == 8,
+            }
+        )
+        for i, text in enumerate(inputs)
+    ]
+    metrics = score(rows)["by_source"]["web_annotation"]
+    assert metrics["parse_error_reasons"] == {
+        "missing_call": 1,
+        "multiple_calls": 1,
+        "wrong_name": 1,
+        "invalid_arguments": 2,
+        "malformed_call": 1,
+        "parser_mismatch": 1,
+    }
+    assert metrics["status_counts"]["invalid_label"] == 1
+    assert metrics["kind"]["accuracy"] == 1 / 9
+    assert metrics["format_completion_rate"] == 2 / 9
+
+
+def test_thinking_tool_counts_where_the_generation_limit_is_reached() -> None:
+    generation = GenerationSettings(
+        answer_format="tool_call",
+        do_sample=True,
+        enable_thinking=True,
+        seed=0,
+        sampling=SamplingSettings(temperature=1.0, top_p=0.95, top_k=20),
+    )
+    partial_arguments = TOOL_BOUNCE[: TOOL_BOUNCE.index("<parameter=subtype>") + 19]
+    rows = [
+        RawPrediction.model_validate(
+            {
+                **_row(i, "oracle_gt", BOUNCE, TOOL_BOUNCE).model_dump(),
+                "generation": generation,
+                "text": TOOL_BOUNCE if final is None else f"Thinking</think>{final}",
+                "final_answer": final,
+                "thinking_text": "Thinking",
+                "thinking_tokens": 4,
+                "finish_reason": "length",
+            }
+        )
+        for i, final in enumerate((None, "\n<tool_", partial_arguments, TOOL_BOUNCE))
+    ]
+    metrics = score(rows)["overall"]
+    assert metrics["tool_token_limit_stages"] == {
+        "reasoning": 1,
+        "before_tool_call": 1,
+        "tool_arguments": 1,
+        "after_tool_call": 1,
+    }
+    assert metrics["parse_error_reasons"] == {"missing_call": 2, "malformed_call": 1}
+    assert metrics["performance"]["thinking_tokens"] == 16
+    assert metrics["status_counts"]["resolved"] == 1
+
+
+def test_format_comparison_links_candidates_and_rejects_different_visual_inputs() -> (
+    None
+):
+    base = [
+        _row(0, "oracle_gt", BOUNCE, f"[{BOUNCE}]"),
+        _row(1, "web_annotation", BOUNCE, SHOT),
+    ]
+    tool = [
+        row.model_copy(
+            update={
+                "text": TOOL_BOUNCE,
+                "generation": GenerationSettings(answer_format="tool_call"),
+            }
+        )
+        for row in base
+    ]
+    result = compare_formats(base, tool[::-1], count=2)
+    assert result["transitions"]["parse_error"]["resolved"] == 1
+    assert (
+        result["by_source_transitions"]["web_annotation"]["resolved"]["resolved"] == 1
+    )
+    assert result["candidates"][1]["candidate_id"] == "1"
+    assert result["candidates"][1]["reference"]["label"]["subtype"] == "volley_center"
+    assert result["candidates"][1]["alternative"]["label"]["subtype"] == "bounce"
+    tool[1] = tool[1].model_copy(update={"visual_tokens": 13})
+    with pytest.raises(ValueError, match="input differs for 1"):
+        compare_formats(base, tool, count=2)

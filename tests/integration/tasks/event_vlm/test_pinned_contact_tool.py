@@ -1,0 +1,246 @@
+"""Exercise the published tokenizer, template and grammar without model weights."""
+
+import json
+import os
+from collections.abc import Callable
+from functools import cache
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+
+import numpy as np
+import pytest
+import torch
+from numpy.typing import NDArray
+
+from src.tasks.event_vlm.contact_tool import (
+    contact_template_options,
+    parse_contact_tool,
+    render_contact_chat,
+)
+from src.tasks.event_vlm.evaluation.tool_generation import (
+    OneVisionContactTool,
+    VllmContactTool,
+    structured_output_config,
+)
+from src.tasks.event_vlm.inputs import InputPlan
+from src.tasks.event_vlm.schema import ContactLabel
+from src.tasks.event_vlm.sft.adapters import ModelAdapter
+from src.tasks.event_vlm.sft.chat import Chat
+from src.tasks.event_vlm.vlm_inputs import VideoFrames
+
+pytestmark = pytest.mark.local_data
+
+QUESTION = "Classify the contact at 0.5 s in camera cam0."
+
+
+@pytest.fixture(scope="module")
+def adapter_for() -> Callable[[str], ModelAdapter]:
+    if "TENNIS_VLM_HUB_CACHE" not in os.environ:
+        pytest.skip("Set TENNIS_VLM_HUB_CACHE to the pinned processor cache")
+    root = Path(os.environ["TENNIS_VLM_HUB_CACHE"])
+
+    @cache
+    def load(model: str) -> ModelAdapter:
+        return ModelAdapter.load(model, root, contact_tool=True)
+
+    return load
+
+
+@pytest.fixture(scope="module")
+def video() -> tuple[VideoFrames, ...]:
+    frames: NDArray[np.uint8] = np.zeros((4, 112, 112, 3), dtype=np.uint8)
+    frames[:, 11:32, 38:78, 2] = np.array([32, 64, 96, 128])[:, None, None]
+    return (VideoFrames(frames, 8.0, (0, 1, 3, 5)),)
+
+
+def _encoded_target(
+    adapter: ModelAdapter,
+    video: tuple[VideoFrames, ...],
+    label: ContactLabel,
+    *,
+    reasoning: str | None = None,
+) -> tuple[str, str]:
+    plan = cast(
+        InputPlan,
+        SimpleNamespace(views=("cam0",), window=SimpleNamespace(candidate_id="sample")),
+    )
+    prompt = adapter.encode_payloads(
+        Chat(plan, QUESTION, None),
+        video,
+        contact_tool=True,
+        enable_thinking=reasoning is not None,
+    )
+    sft = adapter.encode_payloads(
+        Chat(plan, QUESTION, label.model_dump_json()),
+        video,
+        contact_tool=True,
+        enable_thinking=reasoning is not None,
+        reasoning=reasoning,
+    )
+    prompt_ids = prompt.batch["input_ids"][0]
+    ids = sft.batch["input_ids"][0]
+    labels = sft.batch["labels"][0]
+    assert prompt.tokens.video + prompt.tokens.image > 0
+    assert (prompt.tokens.video, prompt.tokens.image) == (
+        sft.tokens.video,
+        sft.tokens.image,
+    )
+    assert torch.equal(ids[: prompt.length], prompt_ids)
+    assert torch.all(labels[: prompt.length] == -100)
+    supervised = labels[labels != -100].tolist()
+    tokenizer = adapter.inputs.tokenizer
+    assert supervised[-1] == adapter.inputs.turn_end_token_id()
+    assert supervised.count(supervised[-1]) == 1
+    return tokenizer.decode(
+        prompt_ids.tolist(), skip_special_tokens=False
+    ), tokenizer.decode(supervised[:-1], skip_special_tokens=False)
+
+
+@pytest.mark.parametrize("model", ("M1", "M2", "M3", "M4"))
+def test_pinned_multimodal_prompt_tokens_and_nullable_arguments_match_training(
+    model: str,
+    adapter_for: Callable[[str], ModelAdapter],
+    video: tuple[VideoFrames, ...],
+) -> None:
+    label = ContactLabel(status="no_event")
+    prompt, target = _encoded_target(adapter_for(model), video, label)
+    assert QUESTION in prompt
+    assert "<tools>" in prompt and "submit_contact" in prompt
+    assert target.startswith("<tool_call>\n")
+    assert json.loads(parse_contact_tool(target)) == {
+        "status": "no_event",
+        "kind": None,
+        "subtype": None,
+    }
+    if model == "M4":
+        assert prompt.endswith("<think>\n\n</think>\n\n")
+
+
+@pytest.mark.parametrize("model", ("M2", "M3", "M4"))
+def test_vllm_named_grammar_accepts_training_target_and_blocks_wrong_calls(
+    model: str,
+    adapter_for: Callable[[str], ModelAdapter],
+    video: tuple[VideoFrames, ...],
+) -> None:
+    pytest.importorskip("vllm")
+    from vllm.renderers.hf import (  # type: ignore[import-not-found]
+        safe_apply_chat_template,
+    )
+
+    xgr: Any = pytest.importorskip("xgrammar")
+    adapter = adapter_for(model)
+    label = ContactLabel(status="unresolved")
+    _, valid = _encoded_target(adapter, video, label)
+    tokenizer = adapter.inputs.tokenizer
+    messages = [
+        {
+            "role": "user",
+            "content": [{"type": "video"}, {"type": "text", "text": QUESTION}],
+        }
+    ]
+    sft_prompt = render_contact_chat(
+        adapter.inputs.processor.apply_chat_template, messages, label=label
+    ).prompt
+    vllm_prompt = safe_apply_chat_template(
+        None,
+        tokenizer,
+        messages,
+        chat_template=adapter.inputs.processor.chat_template,
+        add_generation_prompt=True,
+        tokenize=True,
+        **contact_template_options(enable_thinking=False),
+    )
+    assert vllm_prompt == tokenizer.encode(sft_prompt, add_special_tokens=False)
+    native = VllmContactTool(tokenizer, model)
+    (tool_call,) = native.parser.extract_tool_calls(valid, native.request).tool_calls
+    assert tool_call.function.name == "submit_contact"
+    assert json.loads(tool_call.function.arguments) == label.model_dump()
+    compiled = xgr.GrammarCompiler(
+        xgr.TokenizerInfo.from_huggingface(tokenizer)
+    ).compile_structural_tag(native.params.structural_tag)
+
+    def accepts(text: str) -> bool:
+        matcher = xgr.GrammarMatcher(compiled)
+        return all(
+            matcher.accept_token(token)
+            for token in tokenizer.encode(text, add_special_tokens=False)
+        ) and bool(matcher.is_completed())
+
+    assert accepts(valid)
+    assert accepts(valid.replace("\nunresolved\n", "\nNEW LABEL\n"))
+    assert not accepts(valid.replace("submit_contact", "classify"))
+    assert not accepts(valid.replace("<parameter=kind>", "<parameter=other>"))
+    assert not accepts(valid.replace("<parameter=kind>\nnull\n</parameter>\n", ""))
+    assert not accepts(valid + "\n" + valid)
+    assert not accepts('{"status":"unresolved","kind":null,"subtype":null}')
+
+
+def test_m4_thinking_uses_only_the_explicit_token_as_grammar_boundary(
+    adapter_for: Callable[[str], ModelAdapter],
+    video: tuple[VideoFrames, ...],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("vllm")
+    from vllm.reasoning import ReasoningParserManager  # type: ignore[import-not-found]
+
+    adapter = adapter_for("M4")
+    rationale = "The ball changes direction immediately after touching the surface."
+    label = ContactLabel(status="resolved", kind="bounce", subtype="bounce")
+    prompt, target = _encoded_target(adapter, video, label, reasoning=rationale)
+    assert prompt.endswith("<think>\n")
+    reasoning, answer = target.split("</think>", maxsplit=1)
+    assert reasoning.strip() == rationale
+    assert json.loads(parse_contact_tool(answer)) == label.model_dump()
+
+    options = structured_output_config(True)
+    assert options["backend"] == "xgrammar" and not options["enable_in_reasoning"]
+    monkeypatch.setattr(
+        ReasoningParserManager,
+        "reasoning_parsers",
+        ReasoningParserManager.reasoning_parsers.copy(),
+    )
+    ReasoningParserManager.import_reasoning_parser(options["reasoning_parser_plugin"])
+    tokenizer = adapter.inputs.tokenizer
+    parser = ReasoningParserManager.get_reasoning_parser(options["reasoning_parser"])(
+        tokenizer
+    )
+    think, end, tool = (
+        tokenizer.convert_tokens_to_ids(t)
+        for t in ("<think>", "</think>", "<tool_call>")
+    )
+    assert not parser.is_reasoning_end([think, tool])
+    assert parser.reasoning_end_token_ids == {end}
+    boundary = parser.find_reasoning_end([tool, end, tool])
+    assert boundary is not None and (boundary.offset, boundary.implicit) == (1, False)
+
+
+def test_m1_token_mask_accepts_the_native_call_after_a_left_padded_prompt(
+    adapter_for: Callable[[str], ModelAdapter],
+    video: tuple[VideoFrames, ...],
+) -> None:
+    pytest.importorskip("outlines")
+    adapter = adapter_for("M1")
+    tokenizer = adapter.inputs.tokenizer
+    _, target = _encoded_target(adapter, video, ContactLabel(status="no_event"))
+    processor = OneVisionContactTool(tokenizer).logits_processor()
+    words = tokenizer.encode(QUESTION, add_special_tokens=False)
+    batch = [[tokenizer.pad_token_id, *words], [*words, words[-1]]]
+    eos = tokenizer.eos_token_id
+    longer = target.replace("\nno_event\n", "\na new status with several words\n")
+    outputs = [
+        tokenizer.encode(text, add_special_tokens=False) for text in (target, longer)
+    ]
+    for i in range(max(map(len, outputs)) + 1):
+        scores = processor(torch.tensor(batch), torch.zeros((2, len(tokenizer))))
+        for row, tokens in enumerate(outputs):
+            if i < len(tokens):
+                token = tokens[i]
+                assert torch.isfinite(scores[row, token])
+                assert torch.isneginf(scores[row, eos])
+            else:
+                token = eos
+                assert torch.isfinite(scores[row]).nonzero(as_tuple=True)[
+                    0
+                ].tolist() == [eos]
+            batch[row].append(token)

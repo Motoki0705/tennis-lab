@@ -9,7 +9,7 @@ import pytest
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.evaluation import __main__ as cli
 from src.tasks.event_vlm.evaluation.inference import CompletedPrompt, Completion, Prompt
-from src.tasks.event_vlm.evaluation.scoring import read_raw, score
+from src.tasks.event_vlm.evaluation.scoring import AnswerFormat, read_raw, score
 from src.tasks.event_vlm.schema import (
     Asset,
     Candidate,
@@ -195,12 +195,23 @@ def test_val_export_preserves_pins_and_copies_only_referenced_val_assets(
     }
 
 
+@pytest.mark.parametrize("answer_format", ("free", "clarified", "tool_call"))
 def test_cli_preserves_raw_text_for_rescoring_and_comparison(
-    tmp_path: Path, release: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    release: tuple[Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    answer_format: AnswerFormat,
 ) -> None:
     dataset, sha = release
     malformed = "\n I saw a bounce.\n"
     correct = '{"status":"resolved","kind":"bounce","subtype":"bounce"}'
+    if answer_format == "tool_call":
+        correct = (
+            "<tool_call>\n<function=submit_contact>\n"
+            "<parameter=status>\nresolved\n</parameter>\n"
+            "<parameter=kind>\nbounce\n</parameter>\n"
+            "<parameter=subtype>\nbounce\n</parameter>\n</function>\n</tool_call>"
+        )
     output = tmp_path / "predictions"
     raw = output / "raw.jsonl"
 
@@ -215,7 +226,10 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
         def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]:
             meiji, *remaining = prompts
             assert meiji.media_root == tmp_path / V4_VERSION
-            assert meiji.chat.question.endswith("The upstream detector proposed shot.")
+            expected_end = "The upstream detector proposed shot."
+            if answer_format == "clarified":
+                expected_end += " Output exactly one JSON object with the keys status, kind, and subtype. Output only the object."
+            assert meiji.chat.question.endswith(expected_end)
             assert meiji.chat.plan.settings.camera_ids == ("cam3",)
             assert meiji.chat.plan.source_frames == (0, 2, 4, 6, 8, 10, 12, 14)
             assert meiji.chat.assistant_text is None
@@ -272,6 +286,8 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
         "--show-upstream-kind",
         "--batch-size",
         "2",
+        "--answer-format",
+        answer_format,
     ]
     with pytest.raises(RuntimeError, match="interrupted after the first completion"):
         cli.main(flags)
@@ -280,6 +296,15 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     before_resume = raw.read_bytes()
     with pytest.raises(ValueError, match="saved evaluation settings differ"):
         cli.main([*flags, "--resume", "--fps", "8"])
+    with pytest.raises(ValueError, match="saved evaluation settings differ"):
+        cli.main(
+            [
+                *flags,
+                "--resume",
+                "--answer-format",
+                "clarified" if answer_format == "free" else "free",
+            ]
+        )
     assert raw.read_bytes() == before_resume
     cli.main([*flags, "--resume"])
     rows = read_raw(raw)
@@ -298,7 +323,12 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     rescored = tmp_path / "rescored.json"
     cli.main(["rescore", "--raw", str(raw), "--output", str(rescored)])
     assert rescored.read_bytes() == (output / "metrics.json").read_bytes()
-    performance = json.loads(rescored.read_text())["overall"]["performance"]
+    overall = json.loads(rescored.read_text())["overall"]
+    assert overall["status_counts"]["resolved"] == 1
+    assert overall["parse_error_reasons"] == {
+        "missing_call" if answer_format == "tool_call" else "invalid_json": 1
+    }
+    performance = overall["performance"]
     assert performance["peak_vram_mib"] is None
     assert performance["peak_vram_unavailable_reasons"] == [FakeMemory.unavailable]
     run = json.loads((output / "run.json").read_text())

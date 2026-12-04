@@ -6,6 +6,7 @@ import hashlib
 import os
 import subprocess
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 from threading import Event, Lock, Thread
 from typing import BinaryIO
@@ -18,7 +19,9 @@ from src.tasks.event_vlm.teacher.planning import PILOT_SHARED
 from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
 
 from .inference import Backend, Prompt, candidate_seed
-from .scoring import Engine, GenerationSettings, RawPrediction
+from .scoring import AnswerFormat, Engine, GenerationSettings, RawPrediction
+
+CLARIFICATION = "Output exactly one JSON object with the keys status, kind, and subtype. Output only the object."
 
 
 class EvaluationInputs(Record):
@@ -64,6 +67,24 @@ def validation_rows(release: Release, split: str, limit: int | None) -> list[Exa
     return [*first, *(row for row in ranked if row.candidate.candidate_id not in seen)][
         :limit
     ]
+
+
+def _prompt(
+    release: Release,
+    row: Example,
+    inputs: EvaluationInputs,
+    answer_format: AnswerFormat,
+) -> Prompt:
+    chat = prepare_chat(
+        row,
+        "a1",
+        for_training=False,
+        show_upstream_kind=inputs.show_upstream_kind,
+        settings=inputs.for_sport(row.sport),
+    )
+    if answer_format == "clarified":
+        chat = replace(chat, question=f"{chat.question} {CLARIFICATION}")
+    return Prompt(chat, release.media_root(row, for_training=False))
 
 
 def evaluate(
@@ -128,16 +149,7 @@ def evaluate(
     if backend is None:
         raise ValueError("The remaining candidates require an inference backend")
     prompts = (
-        Prompt(
-            prepare_chat(
-                row,
-                "a1",
-                for_training=False,
-                show_upstream_kind=inputs.show_upstream_kind,
-                settings=inputs.for_sport(row.sport),
-            ),
-            release.media_root(row, for_training=False),
-        )
+        _prompt(release, row, inputs, generation.answer_format)
         for _, row in tuple(pending.values())
     )
     for result in backend.generate(prompts):
@@ -175,6 +187,7 @@ def evaluate(
             generated_tokens=completion.generated_tokens,
             finish_reason=completion.finish_reason,
             stop_token_id=completion.stop_token_id,
+            tool_parser_mismatch=completion.tool_parser_mismatch,
             batch_size=result.batch_size,
             prepare_seconds=result.prepare_seconds,
             prepare_work_seconds=result.prepare_work_seconds,

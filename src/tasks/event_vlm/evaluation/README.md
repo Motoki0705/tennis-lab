@@ -69,6 +69,37 @@ python -m src.tasks.event_vlm.evaluation compare \
 
 ## Saved output and scoring
 
+`--answer-format free` uses the A1 question as written. `--answer-format clarified`
+appends the following instruction to the same question.
+
+> Output exactly one JSON object with the keys status, kind, and subtype. Output only the object.
+
+`--answer-format tool_call` keeps the A1 question and offers the shared
+[`submit_contact`](../contact_tool.py) tool. Its three fields are required.
+`status` is a string and `kind` and `subtype` are strings or null. The strict
+scorer checks the label values after decoding the call.
+
+On M2–M4, the offline vLLM runner uses the same `qwen3_coder` named-call
+structural tag as Chat Completions. The request selects `submit_contact` by
+name with `strict: true` and `parallel_tool_calls: false`. XGrammar applies
+the tag through `SamplingParams.structured_outputs`. This path shares the
+video renderer, prefetch and continuous batching with free generation. In
+M4 thinking mode `qwen3` activates the mask at `</think>`. The packaged
+parser plugin removes the implicit end on `<tool_call>` in vLLM 0.34.0.
+For the optimized 64-candidate thinking conditions, use `--enable-thinking
+--seed 0 --max-new-tokens 65536 --max-length 69632 --batch-size 8
+--max-num-batched-tokens 16384` with `xhigh` and the pinned sampling config.
+
+M1 retains the OneVision video template. Its native template ignores `tools`,
+so the evaluator renders the system tool definition and call format with
+the fixed [Qwen3.5 template](https://huggingface.co/Qwen/Qwen3.5-4B/blob/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/chat_template.jinja).
+Install Outlines in the M1 inference environment. Its batched logits mask
+applies the same XML structure with the named function and all three arguments.
+
+```bash
+python -m pip install 'outlines==1.3.3'
+```
+
 `raw.jsonl` preserves decoded generation text, finish reason, stop token ID,
 reference labels, input pins, generation settings and token counts.
 Each completed request is flushed immediately. After interruption, repeat
@@ -103,6 +134,26 @@ combinations as `invalid_label`. The rejection rate counts `no_event` and
 resolved reference, with every failed or rejected prediction counted as a
 miss. Macro-F1 averages classes with reference support in the reported group.
 The status confusion matrix includes every row.
+
+For a tool call, the scorer validates the complete XML envelope and submits
+the decoded argument JSON to the same scorer. The raw record preserves all
+generated markup and the separate stop token ID. The result counts missing,
+multiple, wrong-name and malformed calls, invalid arguments, and any
+disagreement with the native vLLM parser. Tool token-limit counts identify
+unfinished reasoning, the boundary before the call, an incomplete call
+envelope or argument list, and a complete call that reached the limit.
+`run.json` records the decoding constraint and loading and wall times.
+
+Use the same `--limit 64` and matching model, inputs, visual tokens, and
+generation settings when comparing answer formats. The comparison includes
+strict metrics, candidate-level outcomes, and outcome transitions by origin
+and overall. Use both `run.json` files for startup and wall-clock speed.
+
+```bash
+python -m src.tasks.event_vlm.evaluation compare --answer-formats \
+  --reference "$free/raw.jsonl" --optimized "$tool/raw.jsonl" \
+  --output "$comparison"
+```
 
 ## Val-only transport
 

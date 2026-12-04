@@ -27,6 +27,7 @@ from src.utils.configuration import (
 from src.utils.io import write_json_atomic
 from src.utils.paths import PROJECT_ROOT
 
+from .format_comparison import compare_formats
 from .inference import (
     VLLM_MODELS,
     Backend,
@@ -41,7 +42,7 @@ from .runner import (
     read_completed_predictions,
     validation_rows,
 )
-from .scoring import Engine, compare, read_raw, score
+from .scoring import AnswerFormat, Engine, GenerationSettings, compare, read_raw, score
 from .val_bundle import pack_val, unpack_val
 
 PATH_BOUNDARY = NonHydraPathBoundary(
@@ -196,6 +197,7 @@ def _run(args: argparse.Namespace) -> None:
         max_length=args.max_length,
         enable_thinking=args.enable_thinking,
         seed=args.seed,
+        answer_format=args.answer_format,
     )
     release = Release.load(
         args.dataset, args.inputs or args.dataset.parent, args.sha256
@@ -204,6 +206,12 @@ def _run(args: argparse.Namespace) -> None:
     engine: Engine = args.engine or (
         "vllm" if args.model in VLLM_MODELS else "transformers"
     )
+    if args.answer_format == "tool_call" and (engine == "transformers") != (
+        args.model == "M1"
+    ):
+        raise ValueError(
+            "Contact tool evaluation uses Transformers for M1 and vLLM for M2–M4"
+        )
     batch_size = args.batch_size
     if batch_size is None:
         batch_size = (
@@ -248,8 +256,13 @@ def _run(args: argparse.Namespace) -> None:
         "mtp_tokens": args.mtp_tokens,
     }
     request_path = output / "run_request.json"
-    if args.resume and json.loads(request_path.read_text()) != run_request:
-        raise ValueError("The saved evaluation settings differ from this request")
+    if args.resume:
+        previous = json.loads(request_path.read_text())
+        previous["generation"] = GenerationSettings.model_validate(
+            previous["generation"]
+        ).model_dump(mode="json")
+        if previous != run_request:
+            raise ValueError("The saved evaluation settings differ from this request")
     with (output / "raw.jsonl").open("a+b") as handle:
         flock(handle, LOCK_EX | LOCK_NB)
         if not args.resume:
@@ -386,6 +399,7 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--batch-size", type=int)
     run.add_argument("--max-num-batched-tokens", type=int)
     run.add_argument("--mtp-tokens", type=int)
+    run.add_argument("--answer-format", choices=get_args(AnswerFormat), default="free")
     run.add_argument("--resume", action="store_true")
     run.add_argument("--max-length", type=int)
     run.add_argument("--max-new-tokens", type=int)
@@ -404,6 +418,11 @@ def main(argv: list[str] | None = None) -> None:
     parity.add_argument("--reference", type=_project_path, required=True)
     parity.add_argument("--optimized", type=_project_path, required=True)
     parity.add_argument("--output", type=_project_path, required=True)
+    parity.add_argument(
+        "--answer-formats",
+        action="store_true",
+        help="compare a free reference with a clarified or tool-call run",
+    )
     pack = commands.add_parser("pack-val")
     pack.add_argument("--data-root", dest="inputs", type=_project_path, required=True)
     pack.add_argument("--release-sha256", required=True)
@@ -451,8 +470,9 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "compare":
         if args.output in {args.reference, args.optimized}:
             parser.error("The comparison output must differ from both raw inputs")
+        comparison = compare_formats if args.answer_formats else compare
         write_json_atomic(
-            args.output, compare(read_raw(args.reference), read_raw(args.optimized))
+            args.output, comparison(read_raw(args.reference), read_raw(args.optimized))
         )
     elif args.command == "pack-val":
         print(
