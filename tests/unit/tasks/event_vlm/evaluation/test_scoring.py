@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from src.tasks.event_vlm.evaluation.scoring import (
@@ -7,6 +9,7 @@ from src.tasks.event_vlm.evaluation.scoring import (
     Status,
     compare,
     parse_prediction,
+    read_raw,
     score,
 )
 from src.tasks.event_vlm.schema import ContactLabel, Source
@@ -120,6 +123,14 @@ def test_parity_compares_parsed_outcomes_and_original_text_on_the_same_input() -
     other[0] = other[0].model_copy(update={"input_sha256": "e" * 64})
     with pytest.raises(ValueError, match="Parity input differs"):
         compare(base, other)
+    first_weights = [
+        row.model_copy(update={"model_files_sha256": "1" * 64}) for row in base
+    ]
+    changed_weights = [
+        row.model_copy(update={"model_files_sha256": "2" * 64}) for row in base
+    ]
+    with pytest.raises(ValueError, match="Parity model files differ"):
+        compare(first_weights, changed_weights)
 
 
 def test_thinking_scores_only_the_answer_and_counts_unfinished_thought_separately() -> (
@@ -170,3 +181,40 @@ def test_thinking_scores_only_the_answer_and_counts_unfinished_thought_separatel
         "token_limit_rate": 0.5,
         "seconds_per_sample": 1.0,
     }
+
+
+def test_rescore_reads_token_delimited_answer_after_literal_marker(
+    tmp_path: Path,
+) -> None:
+    reasoning = "reasoning about the literal </think> marker"
+    row = RawPrediction.model_validate(
+        {
+            **_row(
+                0, "oracle_gt", BOUNCE, f"{reasoning}</think>\n{BOUNCE}"
+            ).model_dump(),
+            "generation": GenerationSettings(
+                do_sample=True,
+                enable_thinking=True,
+                seed=0,
+                max_length=32768,
+                max_new_tokens=16384,
+                sampling=SamplingSettings(temperature=1.0, top_p=0.95, top_k=20),
+            ),
+            "thinking_text": reasoning,
+            "final_answer": "\n" + BOUNCE,
+            "thinking_tokens": 4,
+            "thinking_end_token_id": 42,
+            "generated_tokens": 20,
+            "finish_reason": "stop",
+        }
+    )
+    path = tmp_path / "raw.jsonl"
+    path.write_text(row.model_dump_json() + "\n", encoding="utf-8")
+    overall = score(read_raw(path))["overall"]
+    assert overall["kind"]["accuracy"] == 1
+    assert overall["status_counts"]["resolved"] == 1
+
+    # Without the token boundary, the old raw format cannot disambiguate this row.
+    legacy = row.model_copy(update={"thinking_end_token_id": None})
+    with pytest.raises(ValueError, match="Saved thinking boundary is ambiguous"):
+        score([legacy])

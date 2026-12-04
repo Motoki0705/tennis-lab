@@ -24,6 +24,7 @@ from src.tasks.event_vlm.schema import (
 from src.tasks.event_vlm.sft import INPUT_PINS, V4_VERSION, VERSION
 from src.tasks.event_vlm.sft.chat import Example, make_example
 from src.tasks.event_vlm.sft.release import SCHEMA, Release
+from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
 from src.tasks.event_vlm.web_events import SPLIT_USES
 
 
@@ -87,7 +88,6 @@ def _example(root: Path, source: Source) -> Example:
 @pytest.fixture
 def release(tmp_path: Path) -> tuple[Path, str]:
     root = tmp_path / VERSION
-    (tmp_path / "hf").mkdir()
     rows = [
         _example(tmp_path / V4_VERSION, "upstream_pred"),
         _example(root / "val/web", "web_annotation"),
@@ -122,7 +122,27 @@ def release(tmp_path: Path) -> tuple[Path, str]:
     return root, sha256_file(manifest)
 
 
-def _args(dataset: Path, sha: str, output: Path) -> list[str]:
+@pytest.fixture
+def checkpoint(tmp_path: Path) -> Path:
+    spec = MODEL_SPECS["M2"]
+    snapshot = (
+        tmp_path
+        / "hf"
+        / ("models--" + spec.repo_id.replace("/", "--"))
+        / "snapshots"
+        / spec.revision
+    )
+    snapshot.mkdir(parents=True)
+    config = '{"model_type":"qwen3_5"}'
+    (snapshot / "config.json").write_text(config, encoding="utf-8")
+    weights = tmp_path / "trained"
+    weights.mkdir()
+    (weights / "config.json").write_text(config, encoding="utf-8")
+    (weights / "model.safetensors").write_bytes(b"original model weights")
+    return weights
+
+
+def _args(dataset: Path, sha: str, output: Path, *, model: str = "M2") -> list[str]:
     return [
         "run",
         "--dataset",
@@ -130,7 +150,7 @@ def _args(dataset: Path, sha: str, output: Path) -> list[str]:
         "--sha256",
         sha,
         "--model",
-        "M2",
+        model,
         "--cache",
         str(output.parent / "hf"),
         "--output",
@@ -146,6 +166,43 @@ def test_cli_rejects_test_before_opening_the_release(
         cli.main([*_args(tmp_path / "absent", "a" * 64, output), "--split", "test"])
     assert error.value.code == 2
     assert "invalid choice: 'test'" in capsys.readouterr().err
+    assert not output.exists()
+
+
+def test_cli_rejects_transformers_thinking_before_opening_the_release(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    output = tmp_path / "output"
+    args = _args(tmp_path / "absent", "a" * 64, output, model="M4")
+    with pytest.raises(SystemExit) as error:
+        cli.main([*args, "--engine", "transformers", "--enable-thinking"])
+    assert error.value.code == 2
+    assert (
+        "--enable-thinking requires vLLM for candidate-specific seeds"
+        in capsys.readouterr().err
+    )
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("engine", ["transformers", "vllm"])
+def test_cli_requires_merged_weights_for_a_peft_adapter(
+    tmp_path: Path, release: tuple[Path, str], checkpoint: Path, engine: str
+) -> None:
+    dataset, sha = release
+    (checkpoint / "adapter_config.json").write_text("{}", encoding="utf-8")
+    output = tmp_path / "output"
+    with pytest.raises(
+        ValueError, match="Merge the PEFT adapter into full Hugging Face weights"
+    ):
+        cli.main(
+            [
+                *_args(dataset, sha, output),
+                "--engine",
+                engine,
+                "--checkpoint",
+                str(checkpoint),
+            ]
+        )
     assert not output.exists()
 
 
@@ -196,7 +253,10 @@ def test_val_export_preserves_pins_and_copies_only_referenced_val_assets(
 
 
 def test_cli_preserves_raw_text_for_rescoring_and_comparison(
-    tmp_path: Path, release: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    release: tuple[Path, str],
+    checkpoint: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     dataset, sha = release
     malformed = "\n I saw a bounce.\n"
@@ -261,6 +321,8 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     config.write_text('{"fps":[10,1],"after_s":0.25,"size":[90,60]}', encoding="utf-8")
     flags = [
         *_args(dataset, sha, output),
+        "--checkpoint",
+        str(checkpoint),
         "--config",
         config.name,
         "--before-s",
@@ -281,11 +343,25 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     with pytest.raises(ValueError, match="saved evaluation settings differ"):
         cli.main([*flags, "--resume", "--fps", "8"])
     assert raw.read_bytes() == before_resume
+
+    shard = checkpoint / "model.safetensors"
+    original = shard.read_bytes()
+    shard.write_bytes(b"changed model weights!")
+    with pytest.raises(ValueError, match="saved model file identity.*differs"):
+        cli.main([*flags, "--resume"])
+    assert raw.read_bytes() == before_resume
+    shard.write_bytes(original)
+
     cli.main([*flags, "--resume"])
     rows = read_raw(raw)
     assert [row.text for row in rows] == [correct, malformed]
     assert [row.engine for row in rows] == ["vllm", "vllm"]
     assert [row.sample_index for row in rows] == [1, 0]
+    request = json.loads((output / "run_request.json").read_bytes())
+    assert rows[0].model_files_sha256 is not None
+    assert [row.model_files_sha256 for row in rows] == [
+        request["model_files_sha256"]
+    ] * 2
     assert [row.finish_reason for row in rows] == ["stop", "length"]
     assert [row.stop_token_id for row in rows] == [248046, None]
     assert [row.reference.subtype for row in rows] == ["bounce", "bounce"]

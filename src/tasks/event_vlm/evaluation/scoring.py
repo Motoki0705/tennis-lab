@@ -74,6 +74,7 @@ class RawPrediction(Record):
     label_disputed: bool
     model: Nonempty
     revision: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{40}$")]
+    model_files_sha256: Sha256 | None = None
     checkpoint: Nonempty | None
     engine: Engine
     input: InputSettings
@@ -86,6 +87,7 @@ class RawPrediction(Record):
     thinking_text: str | None = None
     final_answer: str | None = None
     thinking_tokens: NonNegativeInt | None = None
+    thinking_end_token_id: NonNegativeInt | None = None
     prompt_tokens: PositiveInt
     visual_tokens: PositiveInt
     generated_tokens: NonNegativeInt
@@ -155,6 +157,9 @@ def _parse_row(row: RawPrediction) -> Prediction:
         return Prediction(
             "truncated" if row.finish_reason == "length" else "parse_error"
         )
+    # Older runs could split at a literal marker in the reasoning.
+    if row.thinking_end_token_id is None and row.text.count("</think>") > 1:
+        raise ValueError(f"Saved thinking boundary is ambiguous: {row.candidate_id}")
     return parse_prediction(row.final_answer)
 
 
@@ -175,6 +180,7 @@ def _index(rows: Sequence[RawPrediction]) -> dict[str, RawPrediction]:
                 (
                     r.model,
                     r.revision,
+                    r.model_files_sha256,
                     r.checkpoint,
                     r.engine,
                     r.dataset_sha256,
@@ -369,7 +375,14 @@ def compare(
         "generation",
     }
     for candidate, a in left.items():
-        if a.model_dump(include=keys) != right[candidate].model_dump(include=keys):
+        b = right[candidate]
+        if (
+            a.model_files_sha256
+            and b.model_files_sha256
+            and a.model_files_sha256 != b.model_files_sha256
+        ):
+            raise ValueError(f"Parity model files differ for {candidate}")
+        if a.model_dump(include=keys) != b.model_dump(include=keys):
             raise ValueError(f"Parity input differs for {candidate}")
     pairs = [
         (_parse_row(a), _parse_row(right[candidate])) for candidate, a in left.items()
