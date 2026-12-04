@@ -319,7 +319,7 @@ def _reference_frame(ref: ReferencePoint) -> int | None:
 def _row(
     graph: JointGraph,
     support: Layers,
-    rules: Layers,
+    rules: Layers | None,
     index: int,
     ref: ReferencePoint,
     fps: float,
@@ -362,7 +362,7 @@ def _row(
             if all(graph.score_edge(arc).game_ended for arc in at_opening):
                 game_ends.add(start)
     matched_start = next(iter(opening.candidates)) if opening.confirmed else None
-    rules_after = {
+    rules_after = set() if rules is None else {
         graph.score_after(arc).match.count
         for arc in _covering(
             graph, (arc for row in rules[first:stop] for arc in row), frame
@@ -427,11 +427,15 @@ def _whole_path(
     layers: Layers,
     refs: tuple[ReferencePoint, ...],
     source_windows: tuple[SourceWindow, ...] | None = None,
+    *,
+    splits: frozenset[str] | None = None,
 ) -> bool:
     per_window: list[list[tuple[ReferencePoint, SourceWindow | None]]] = [
         [] for _ in graph.window_layers
     ]
     for index, ref in enumerate(refs):
+        if splits is not None and ref.split not in splits:
+            continue
         source = None if source_windows is None else source_windows[index]
         per_window[index if source is None else source.window].append(
             (ref if source is None else source.shift_reference(ref), source)
@@ -452,7 +456,7 @@ def _whole_path(
                 for matched in range(len(targets) + 1):
                     if (arc.before, matched) not in current:
                         continue
-                    if choice.point is None:
+                    if choice.point is None or (splits is not None and not targets):
                         following.add((arc.after, matched))
                     elif matched < len(targets):
                         target, frame, source = targets[matched]
@@ -574,7 +578,7 @@ def _progress(
 def evaluate_joint(
     graph: JointGraph,
     layers: Layers,
-    rules: Layers,
+    rules: Layers | None,
     observed: MatchInput,
     references: References,
     *,
@@ -582,6 +586,8 @@ def evaluate_joint(
     source_windows: tuple[SourceWindow, ...] | None = None,
     include_attempt_errors: bool = False,
     include_fact_status: bool = False,
+    include_winner_values: bool = False,
+    include_split_paths: bool = False,
 ) -> dict[str, Any]:
     if source_windows is not None:
         check_source_windows(observed, references, source_windows)
@@ -614,6 +620,12 @@ def evaluate_joint(
     }
     groups["overall"] = _groups(rows, stops)
     for row in rows:
+        if include_winner_values:
+            row["confirmed_winners"] = {
+                name: next(iter(fact.candidates)) if fact.confirmed else None
+                for name in ("winner_team", "winner_side")
+                for fact in (row["facts"][name],)
+            }
         if include_fact_status:
             facts = {
                 **row["facts"],
@@ -655,6 +667,22 @@ def evaluate_joint(
                 )
             }
             if splits is None
+            else {}
+        ),
+        **(
+            {
+                "score_path_by_split": {
+                    split: _whole_path(
+                        graph, layers, references.points, source_windows,
+                        splits=frozenset((split,)),
+                    )
+                    for split in groups if split != "overall"
+                },
+                "requested_score_path_included": (
+                    _whole_path(graph, layers, references.points, source_windows, splits=splits)
+                ),
+            }
+            if include_split_paths
             else {}
         ),
     }

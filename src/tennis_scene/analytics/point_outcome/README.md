@@ -21,6 +21,27 @@ To evaluate another estimator, pass a callable taking `MatchInput` and returning
 
 `sequence.joint.build_graph` combines the annotated observations and C16 player candidates in a sparse lattice of legal C12 states. `sequence.lattice.reachability` returns the minimum-rejection prefixes and the candidates connected across the match. `sequence.joint_evaluation.score_candidates` projects a clip and frame to candidate facts, score bounds and confirmation status. `weighted_paths` returns a best path and arc weights for the connected support. The Meiji evaluation uses the published clip sequence as a continuous match and treats unobserved points within reported observation gaps as hypotheses. See the fixed inputs, commands and adoption decision in the [comparison record](../../../../knowledge/runs/run-i3353-match-sequence/README.md).
 
+### Whole-match confirmation evaluation
+
+Team A serves first. The first clip's observed opening serve determines A's starting court end. If the opening or its end is unobserved, the estimator keeps both possible ends and reports the reason. Select `unconstrained` to accept any final score or `match_complete` to require a legal match-ending state after the final point. Both modes use the same C12 rules and the same observations.
+
+The evaluator infers the full 69-clip match for each input and scores the requested splits after inference. Supply the frozen C16 `match-default.json`, a terminal-cause reference and its SHA-256. The `evaluate` command writes JSON to stdout.
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics.point_outcome.sequence.evaluate_confirmation evaluate \
+  --terminal-mode unconstrained --terminal-mode match_complete \
+  --split train --split val --candidate baseline \
+  --players "$c16_candidates" \
+  --terminal-reference "$terminal_reference" --terminal-reference-sha256 "$terminal_sha256" \
+  > "$report"
+```
+
+M1–M3 count correct confirmations on the original observations. M4 records unchanged winner-team confirmations for each C23 condition and seed, with winner-end retention as a diagnostic. B5 uses the original observations as its control. E4 uses the unshifted C23 contact alignment. A split with zero control confirmations has an undefined retention rate. Each condition runs in a separate process for peak RSS measurement. Wall time covers the condition's preparation, inference and scoring. The initial load of observations and references is shared across the batch.
+
+Use `compare --baseline "$baseline_report" --candidate "$candidate_report"` on reports with the same pins and splits and both modes. It reports changes per split, checks whether the candidate retains the baseline's correct points for M1–M3, and tests M4 across the three seeds at each degradation level. The secondary checks report excess wrong confirmations, missing reference scores, disconnected reference transitions and resource overruns. Paths for a scored split constrain that split's references and traverse the remaining clips freely along the same connected graph.
+
+Scoring `--split test` requires `--preregistration` with JSON fields `schema_version` (`1`), `candidate` (the exact `--candidate` value), `commit` (the full checked-out commit SHA) and `adoption_rule` (`match-sequence-confirmation.v1`). Request both modes in the registered batch to score them from one reference read.
+
 ## Inputs and rule evidence
 
 - `oracle_v4` feeds the adopted V4 contact types, time windows, court sides and statuses into S4 geometry. Out-of-point and excluded contacts bound the usable flight. A unique, gapless 3D rule contact within the annotation window can corroborate a probable contact. Measured shot and bounce candidates narrow the spatial check to their intersection with the annotation window and a one-frame guard. The output retains the original V4 event ID and time.

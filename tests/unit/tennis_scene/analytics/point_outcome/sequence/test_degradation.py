@@ -4,6 +4,7 @@ import io
 import json
 import sys
 from dataclasses import replace
+from functools import partial
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -184,7 +185,7 @@ def test_double_fault_keeps_observed_winner_and_terminal_time(hide_cause: bool) 
             clip, outcome_edit=OutcomeObservationEdit("net-2", "cause_missing")
         )
     observed = _match(clip)
-    graph = build_graph(observed, PlayerEvidence({}, {}, {}))
+    graph = build_graph(observed, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
     support = reachability(graph.lattice)
     assert support.rejected == 0
     surviving = [
@@ -281,7 +282,7 @@ def test_deleted_service_cannot_be_recreated_as_an_observed_contact(
         runner.Condition("serve_missing", 0, 42), plan, observed, evidence
     )
     baseline = infer_baseline(inputs.match)
-    graph = build_graph(inputs.match, inputs.players)
+    graph = build_graph(inputs.match, inputs.players, terminal_mode="unconstrained")
     assert not inputs.players.attempts and not inputs.players.slots
     assert all(not point.serves for point in baseline.clips[0].points)
     assert all(not option.point or not option.point.serves for option in graph.choices)
@@ -332,6 +333,7 @@ def test_eligibility_draw_and_both_methods_finish_before_reference_read(
 
         return call
 
+    monkeypatch.setattr(runner, "build_graph", partial(build_graph, terminal_mode="unconstrained"))
     for name in ("degrade", "infer_baseline", "build_graph", "predict"):
         monkeypatch.setattr(runner, name, track(name))
 

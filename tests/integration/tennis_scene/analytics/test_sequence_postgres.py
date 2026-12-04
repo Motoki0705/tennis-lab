@@ -206,7 +206,7 @@ def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
     observed = _observations(tmp_path)
-    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}))
+    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
     indexes = []
     generations = []
     match_ids = []
@@ -309,7 +309,7 @@ def test_comparison_replay_and_statistics_ignore_replaced_scoring_references(
         assert not np.array_equal(obs.match.clips[0].track.positions, clip.track.positions)
         results = []
         for estimator, projection in (
-            (ESTIMATOR, project_sequence(obs.match, PlayerEvidence({}, {}, {}))),
+            (ESTIMATOR, project_sequence(obs.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")),
             (BASELINE_VERSION, project_score_prefix(obs.match, infer_baseline(obs.match))),
         ):
             receipt = persist_annotated_sequence(
@@ -439,7 +439,7 @@ def test_assessment_refuses_changed_db_transition_with_original_generation(
     with postgres_db.begin() as db:
         team = _access_rows(db)["teams"]
     observed = _observations(tmp_path)
-    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}))
+    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
     scope = persist_annotated_sequence(
         postgres_db, team, observed, projection,
         identity_condition="match_default", source_head="f" * 40,
@@ -581,7 +581,7 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         assert unchanged["metric_snapshots"][0]["id"] == gt["metric_snapshots"]
 
     observed = _observations(tmp_path)
-    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}))
+    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
     result = persist_annotated_sequence(
         postgres_db, team, observed, projection,
         identity_condition="match_default", source_head="f" * 40,
@@ -609,8 +609,14 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         assert set(by_anchor) == {20, 40}
         assert by_anchor[20]["facts"]["score_after"]["bounds"]["points"] == [0, 1, 0, 1]
         assert set(by_anchor[20]["facts"]["winner_team"]["candidates"]) == {"A", "B"}
-        assert set(by_anchor[20]["facts"]["server_team"]["candidates"]) == {"A", "B"}
+        assert by_anchor[20]["facts"]["server_team"]["candidates"] == ["A"]
+        assert by_anchor[20]["facts"]["server_team"]["confirmed"] == "A"
         assert by_anchor[20]["facts"]["winner_team"]["confirmed"] is None
+        [sequence] = db["match_sequence_runs"]
+        assert sequence["settings"]["terminal_mode"] == "unconstrained"
+        assert sequence["settings"]["opening_observation"] == {
+            "end": 1, "source_event_id": "opening", "hold_reason": None,
+        }
         assert by_anchor[40]["point_id"] is None
         assert by_anchor[40]["facts"]["game_boundary"]["candidates"] == [False]
         assert by_anchor[40]["facts"]["game_boundary"]["confirmed"] is None
@@ -675,18 +681,18 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
             "serve.point_win_rate",
             "return.point_win_rate",
         ):
-            assert (
-                row["lower_bound"],
-                row["upper_bound"],
-                row["value"],
-                row["denominator"],
-            ) == (0.0, 1.0, None, 0)
-            units = row["filters"]["confirmation_evidence"]["excluded_units"]
-            assert units[str(point["id"])]["score_candidate_outcomes"] == [
-                "lost",
-                "outside",
-                "won",
-            ]
+            assert (row["value"], row["denominator"]) == (None, 0)
+            confirmation = row["filters"]["confirmation_evidence"]
+            if (row["subject_id"], row["metric_id"]) in (
+                ("A", "serve.point_win_rate"), ("B", "return.point_win_rate"),
+            ):
+                assert (row["lower_bound"], row["upper_bound"]) == (0.0, 1.0)
+                assert confirmation["excluded_units"][str(point["id"])]["score_candidate_outcomes"] == [
+                    "lost", "won",
+                ]
+            else:
+                assert (row["lower_bound"], row["upper_bound"]) == (None, None)
+                assert "excluded_units" not in confirmation
     unreturned = team_a["shot.unreturned_point_count"]
     holds = unreturned["filters"]["confirmation_evidence"]["by_route"]["unconfirmed"][
         "unknown_by_reason"
@@ -782,7 +788,7 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
         for serves in (replay, second_serve)
     )
     monkeypatch.setattr(joint, "clip_options", lambda *_: (options,))
-    projected = project_sequence(match, PlayerEvidence({}, {}, {}))
+    projected = project_sequence(match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
     [point] = projected.points
     assert point["facts"]["terminal_cause"]["confirmed"] is None
     assert point["facts"]["terminal_event_id"]["confirmed"] == "terminal"
@@ -901,11 +907,12 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
             PLAYER_PINS["gt_id"],
             "digest disagrees",
         ),
+        (None, None, "requires --sequence-terminal-mode"),
     ],
 )
 def test_sequence_ingest_rejects_incompatible_inputs(
-    flag: str,
-    value: str,
+    flag: str | None,
+    value: str | None,
     message: str,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -928,7 +935,9 @@ def test_sequence_ingest_rejects_incompatible_inputs(
         "--sequence-player-observations-sha256",
         PLAYER_PINS["match_default"],
     ]
-    assert main([*args, flag, value]) == 1
+    if flag is not None and value is not None:
+        args.extend(("--sequence-terminal-mode", "unconstrained", flag, value))
+    assert main(args) == 1
     assert message in capsys.readouterr().err
 
 

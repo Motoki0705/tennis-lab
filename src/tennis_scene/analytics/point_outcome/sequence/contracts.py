@@ -22,6 +22,9 @@ from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.utils.tennis_match import MatchSetup, MatchState, ServiceCourt
 from src.utils.tennis_scoring import CourtEnd, Side
 
+TerminalMode = Literal["unconstrained", "match_complete"]
+TERMINAL_MODES: tuple[TerminalMode, ...] = ("unconstrained", "match_complete")
+
 
 @dataclass(frozen=True, slots=True)
 class MatchInput:

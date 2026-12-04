@@ -9,6 +9,9 @@ from itertools import pairwise
 from time import perf_counter
 from typing import Any
 
+from src.tennis_scene.analytics.geometry import SERVE_SUBTYPES
+from src.tennis_scene.analytics.point_outcome.evidence import FlightEvidence
+from src.tennis_scene.analytics.point_outcome.rules import court_side
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import opening_roster
 from src.tennis_scene.analytics.point_outcome.sequence.connections import (
     RelaxedConstraint,
@@ -16,9 +19,11 @@ from src.tennis_scene.analytics.point_outcome.sequence.connections import (
     connection_members,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    TERMINAL_MODES,
     MatchInput,
     SequenceEdge,
     SequenceState,
+    TerminalMode,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.hypotheses import (
     PointOption,
@@ -40,7 +45,7 @@ from src.utils.tennis_match import (
     point_context,
     transition,
 )
-from src.utils.tennis_scoring import Side, match_over, other_side
+from src.utils.tennis_scoring import CourtEnd, ScoreCount, Side, match_over, other_side
 from src.utils.tennis_service import ServiceState
 
 RosterVotes = tuple[tuple[RosterSpan, float], ...]
@@ -52,6 +57,37 @@ class DiagnosticArc(Arc):
 
     score_before: int
     score_after: int
+
+
+@dataclass(frozen=True, slots=True)
+class OpeningEnd:
+    end: CourtEnd | None
+    source_event_id: str | None = None
+    hold_reason: str | None = None
+
+
+def _opening_end(observed: MatchInput) -> OpeningEnd:
+    first = observed.clips[0]
+    shot = next(
+        (event for event in first.events if event.in_point and event.kind == "shot"),
+        None,
+    )
+    if shot is None or shot.subtype not in SERVE_SUBTYPES:
+        return OpeningEnd(None, hold_reason="opening_serve_unobserved")
+    coverage = first.track.event_coverage
+    if coverage is not None and not coverage[:shot.frame].all():
+        return OpeningEnd(None, shot.source_event_id, "opening_serve_lead_in_unobserved")
+    end = court_side(shot.court_side)
+    evidence = FlightEvidence(
+        first.track, (shot,), observed.profile, corroborate=shot.status == "probable"
+    )
+    if (
+        end is None
+        or not evidence.contact_is_supported(shot)
+        or not evidence.covers(*evidence.window(shot))
+    ):
+        return OpeningEnd(None, shot.source_event_id, "opening_serve_end_unobserved")
+    return OpeningEnd(end, shot.source_event_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +103,7 @@ class JointGraph:
     relaxed_constraint: RelaxedConstraint | None = None
     roster_history: tuple[RosterVotes, ...] = ()
     window_choices: tuple[tuple[int, int], ...] = ()
+    opening: OpeningEnd | None = None
 
     def point_context(self, arc: Arc) -> PointContext | None:
         return self.contexts[
@@ -258,11 +295,14 @@ def build_graph(
     observed: MatchInput,
     evidence: PlayerEvidence,
     *,
+    terminal_mode: TerminalMode,
     check_budget: Callable[[int, int], None] | None = None,
     relaxed_constraint: RelaxedConstraint | None = None,
     retain_roster_history: bool = False,
 ) -> JointGraph:
     """Use C12 for the canonical states and every scoring move."""
+    if terminal_mode not in TERMINAL_MODES:
+        raise ValueError("Choose an explicit terminal mode for whole-match DP")
     setup = observed.setup
     if setup.discipline != "doubles" or setup.rules.match_format != "game_match":
         raise ValueError("Joint inference requires a doubles game match")
@@ -275,6 +315,20 @@ def build_graph(
         raise ValueError("Joint inference requires nonoverlapping clip windows")
 
     started = perf_counter()
+    match_opening = (
+        _opening_end(observed)
+        if all(item.count == ScoreCount() for item in setup.initial)
+        else None
+    )
+    initial_setup = setup
+    if match_opening is not None:
+        initial_setup = replace(
+            setup,
+            initial=tuple(
+                replace(item, first_server="A", team_a_end=match_opening.end)
+                for item in setup.initial
+            ),
+        )
     opening = opening_roster(observed)
     windows = tuple(
         clip_options(clip, observed, opening, evidence) for clip in observed.clips
@@ -378,7 +432,7 @@ def build_graph(
     contact_costs: dict[tuple[object, ...], tuple[EvidenceCost, RosterVotes]] = {}
     initial = tuple(
         state_id(SequenceState(state, state.team_a_end))
-        for state in initial_states(setup)
+        for state in initial_states(initial_setup)
     )
     reached = [set[int]() for _ in range(len(indexed) + 1)]
     reached[0].update(initial)
@@ -459,8 +513,13 @@ def build_graph(
             check_budget(count, len(states))
         layers.append(tuple(arcs))
     layers.append(())
+    allowed_final = (
+        frozenset(state for state in reached[-1] if service_context(state) is None)
+        if terminal_mode == "match_complete"
+        else None
+    )
     return JointGraph(
-        Lattice(initial, tuple(layers)),
+        Lattice(initial, tuple(layers), allowed_final),
         tuple(states),
         tuple(service_context(state) for state in range(len(states))),
         tuple(choices),
@@ -470,4 +529,5 @@ def build_graph(
         relaxed_constraint=relaxed_constraint,
         roster_history=tuple(paid_rosters) if retain_roster_history else (),
         window_choices=tuple(choice_ranges) if retain_roster_history else (),
+        opening=match_opening,
     )
