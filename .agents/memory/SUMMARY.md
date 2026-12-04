@@ -27,7 +27,7 @@
 
 - WSL2のVMが動いたままdistroが再起動する場合がある。旧プロセスの回収はPID 1の開始時刻とプロセス一覧で確認する。
 - WSL2で学習がtracebackなしに複数回止まり、RAM上限への到達が疑われた。別件ではメモリ不足で親のbackground workerが終了した。
-- 1秒ごとのnvidia-smi照会がタイムアウトし、監視が生きたworkerを止めた例がある。
+- nvidia-smi照会のタイムアウトで監視が生きたworkerを止めた。0.17秒前にもheartbeatは更新されていた。
 - WSL2のPLCS multiview学習では16GB GPUのVRAM上限付近でWindowsホストが短周期に固まった。ピークVRAMに余裕を残す。
 
 ## [gotcha](gotcha/index.md) — 落とし穴

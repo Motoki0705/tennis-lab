@@ -1,6 +1,6 @@
 ---
 title: WSL2のDINO計測でnvidia-smiの照会がタイムアウトし、監視がworkerを停止した
-summary: 1秒ごとのnvidia-smi照会がタイムアウトし、監視が生きたworkerを止めた例がある。
+summary: nvidia-smi照会のタイムアウトで監視が生きたworkerを止めた。0.17秒前にもheartbeatは更新されていた。
 applies_to: all
 source: '#1757 DINO fp16のGPU停止の切り分け（2026-11-19の観測記録）'
 created: 2026-11-19
