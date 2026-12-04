@@ -1,5 +1,6 @@
 """vLLM reasoning plugin that requires the explicit Qwen3 thinking terminator."""
 
+from dataclasses import replace
 from typing import Any
 
 from vllm.parser.engine.parser_engine_config import (  # type: ignore[import-not-found]
@@ -18,10 +19,16 @@ from vllm.reasoning.qwen3_engine_reasoning_parser import (  # type: ignore[impor
 class ExplicitEndQwen3Parser(Qwen3Parser):
     def __init__(self, tokenizer: Any, *args: Any, **kwargs: Any) -> None:
         config = qwen3_config(turn_boundary_tokens=self.TURN_BOUNDARIES)
-        # Upstream also ends reasoning on <tool_call>. Contact evaluation
-        # requires </think> before the structured-output mask can activate.
-        del config.transitions[(ParserState.REASONING, "TOOL_START")]
-        super().__init__(tokenizer, *args, parser_engine_config=config, **kwargs)
+        # qwen3_config is cached. Give each request its own transitions so
+        # the structured-output mask starts only after </think>.
+        transitions = config.transitions.copy()
+        del transitions[(ParserState.REASONING, "TOOL_START")]
+        super().__init__(
+            tokenizer,
+            *args,
+            parser_engine_config=replace(config, transitions=transitions),
+            **kwargs,
+        )
 
 
 class ContactReasoningParser(Qwen3ParserReasoningAdapter):
