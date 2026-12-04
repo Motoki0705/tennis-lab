@@ -28,6 +28,26 @@
       }
     ]
   },
+  "observation": {
+    "fork": "https://github.com/Motoki0705/GS-IR",
+    "branch": "tennis-lab-i2710",
+    "production_parent_commit": "9e27b70b50e4b49b58b787ba2cbbad78f0fe102a",
+    "fork_commit": "45c30806bcc078f74e137cfff99e3daf28897fc7",
+    "capture_scan_commit": "0a4b9b01c4a570195df7bacbd04ff0fcedc96f61",
+    "native_build_commit": "5e4e275ee609928a2e208c13f17495828072a949",
+    "receipt_sha256": "138e18986f7fe580ca56a9174885ed9d3f7e87936b4e56f42caed04f4e444a06",
+    "wheel_sha256": "6ef8ce544a12ad33e33e20d5d9a373627747c14044cb280508966e8477fbe0e3",
+    "binary_sha256": "119b435a7c0718e009c2df98691d86141192775f12f8ac1ead5fb1ebb3b7be0d",
+    "uv_lock_sha256": "2910cade4f8fd7331dc2386b4c4f90b6bdf22ec8668f40fbea64e8a4938a4370",
+    "licenses": [
+      "MIT",
+      "Inria non-commercial research and evaluation terms"
+    ],
+    "paths": [
+      "tennis_s1/observe_blockers.py",
+      "submodules/diff-gaussian-rasterization/"
+    ]
+  },
   "nvdiffrast": {
     "identity": {
       "upstream": "https://github.com/NVlabs/nvdiffrast",
