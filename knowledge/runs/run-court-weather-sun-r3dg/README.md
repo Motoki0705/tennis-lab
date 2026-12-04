@@ -346,8 +346,38 @@ The comparison holds the 30,000-update B00 checkpoint, weather box, eight light 
 
 For measured dark floor pixels, the first contributing caster on each Gaussian receiver's centre ray supplies its v2 group. The rasterized irradiance deficit assigns the pixel to the group with the largest deficit. The two false groups combine for the real versus false comparison, then split by their relative deficits. Missing and unattributed floor samples are retained and prevent the full-ROI gate from passing. The experiment reports captured-view maximum pixel weights for implicated casters. If the upstream-distance receiver gate fails above 5% and most false points are near the floor, the next job tries 0, 0.02, 0.05, 0.10 and 0.20 m in that order with the upstream near distance fixed. The first passing candidate terminates the search. The baseline and conditional job each have a 14-minute command limit. [Comparison entry point](compare_sun_receivers.py)
 
+The B00 scale is 0.0698381065 scene units per metre. The two upstream distances are therefore about 0.716 m and 0.143 m. The queue job compares each distance pair in both receiver paths before considering a sweep. In the fixed-view result the denominator includes floor points outside the image as unmeasured, so report its coverage alongside the fraction. The nadir view supplies the common full-ROI decision. [Floor and caster figure entry point](plot_receiver_sun.py)
+
+```bash
+vendor=$(realpath "$vendor")
+run=$(realpath "$run")
+stage="$vendor/b00-receiver-sun-v1"
+request="$vendor/requests/b00-production-v1.json"
+checkpoint="$vendor/b00-production-tnt-v2/geometry-030000/geometry-030000.pt"
+for phase in baseline offsets; do
+  args=(/usr/bin/systemd-run --user --scope -p MemoryMax=10G -- /bin/bash "$run/gpu_stage.sh"
+    "$vendor" "$stage/$phase" receiver-sun --request "$request" --checkpoint "$checkpoint" --output "$stage/$phase")
+  if [[ "$phase" == offsets ]]; then
+    args+=(--baseline "$stage/baseline/receiver-sun.json")
+  fi
+  printf -v queue_command '%q ' "${args[@]}"
+  if [[ "$phase" == offsets ]]; then
+    printf -v queue_command 'test -s %q && %s' "$stage/baseline/receiver-sun-metrics.json" "$queue_command"
+  fi
+  TRAINING_QUEUE_DIR="$QUEUE" bash .agents/skills/training-queue/scripts/training_queue.sh \
+    add "$queue_command" --name "i2710-r3dg-receiver-sun-$phase" --provider codex --session "$SESSION" \
+    --issue 2710 --resource all --idempotency-key "i2710/r3dg/b00-receiver-sun-v1/$phase"
+done
+# After the baseline completes
+.venv/bin/python "$run/plot_receiver_sun.py" \
+  --request "$request" --measured "$stage/baseline" --anchored "$vendor/b00-production-tnt-v2/direct-sun-v2" \
+  --output "$stage/figures"
+```
+
+The contingent job checks the baseline metrics before launching and reads the baseline receipt to decide whether to sweep. The comparison validates the frozen request and checkpoint hashes before touching CUDA.
+
 ### meiji-ia material fitting and rendering
 
-The A100 environment preparation uses [prepare_meiji_r3dg.sh](prepare_meiji_r3dg.sh) in an LSF CPU job with the project's verified meiji-ia bootstrap. It creates an isolated environment from the same Python, Torch and torchvision lock and records the installed versions, GCC, CUDA toolkit, wheel SHA-256 and native sm_80 ELF entries. The platform recipe uses the meiji-ia CUDA 13.2 toolkit and compatibility libraries. An exclusive LSF fixture can verify material gradients and checkpoint reload before production. The connection diagnostic returned `vpn_unavailable` with DNS resolution unavailable, so the A100 build and fixture are pending. Remote GPU occupancy from this turn is zero.
+LSF CPU job **3554** completed the A100 environment preparation in 503 s of LSF run time. The isolated environment uses the same lock with Python 3.11.15, Torch 2.9.1+cu130 and torchvision 0.24.1+cu130. It compiled with nvcc 13.2.86 and GCC 11.2.1, compared with nvcc 13.0.88 and GCC 13.3.0 locally. The BVH, rasterizer and KNN wheel SHA-256 values and their native sm_80 cubins were checked on the server. The A100 fixture and material GPU measurements are pending. Remote GPU occupancy remains zero. [Environment script](prepare_meiji_r3dg.sh) · [Build and artifact pins](vendor.json)
 
 Production material fitting requires a passing v2 receipt for the geometry, the 64-direction visibility cache and the frozen captures. Run the full 10,000 updates in the A100 process and save resumable checkpoints. The A100 launcher may use the allocated memory with the same FP32 settings, scene, direction counts, BRDF computation and update order. Rendering requires the matching frozen geometry and the v2 receipt. Full generation is gated by the 32-view formal geometry QA. The end-to-end GPU-hour estimate remains scenario-based until geometry and the full-density A100 runtime are measured.

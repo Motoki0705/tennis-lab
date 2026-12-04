@@ -48,6 +48,25 @@
       "files": ["gaussian_renderer/neilf.py", "scene/cameras.py", "scene/dataset_readers.py", "scene/direct_light_map.py", "scene/envmap.py", "scene/gaussian_model.py", "tennis_s2/", "train.py", "utils/image_utils.py"]
     }
   ],
+  "meiji_ia_build": {
+    "lsf_cpu_job_id": 3554,
+    "tennis_lab_build_commit": "763e88aae74b25e2c4c0b34e7b012f14481c10f7",
+    "bootstrap_commit": "89f81256c7884cc55f2cf415456f6cd71c49502d",
+    "fork_commit": "d6d5c46f103a6e20f760afc10d484fb4109ded76",
+    "python": "3.11.15",
+    "torch": "2.9.1+cu130",
+    "torchvision": "0.24.1+cu130",
+    "nvcc": "13.2.86",
+    "cxx": "11.2.1",
+    "native_arch": "sm_80",
+    "uv_lock_sha256": "104c4eadfd8dcfcf72bd03dc7839b9c11ada555dca0c98ad76552f10b48bf33a",
+    "ready_receipt_sha256": "9499164ffe996b333f14d4850afcb8c1cc685311d3f41fae8698e408cc3ba984",
+    "wheel_sha256": {
+      "bvh_tracing": "fa92816415f44495eb3e1691e99082a10003820e7b36d4b97f33b90e0be1b6b5",
+      "r3dg_rasterization": "5137ae60aa82c7ee04d188c7e5d668629445aa8b214d8d206f158534f2588314",
+      "simple_knn": "98418587644ee782262cf21a00c37cbcb06a0c9f30783582fa86b3fd84f61f15"
+    }
+  },
   "build": {
     "wheel_build_commit": "f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f",
     "python": "3.11.15",
