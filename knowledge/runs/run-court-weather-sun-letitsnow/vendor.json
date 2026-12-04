@@ -7,6 +7,7 @@
       "fork_url": "https://github.com/Motoki0705/let-it-snow",
       "branch": "tennis-lab-i2710",
       "commit": "121dd332e68f4f4a9e4506edcc2a42bcf09df194",
+      "local_static_fit_commit": "924f6bc572766119c924e604c84a3b6300ad608b",
       "license": "MIT at root, Inria noncommercial research and evaluation terms for 3DGS extensions, original Taichi Elements MIT",
       "changed_paths": [
         "configs/rain.json",
@@ -22,6 +23,7 @@
         "scene/cameras.py",
         "scene/dataset_readers.py",
         "simulate.py",
+        "train.py",
         "submodules/diff-gaussian-rasterization/cuda_rasterizer/auxiliary.h",
         "submodules/diff-gaussian-rasterization/cuda_rasterizer/backward.cu",
         "submodules/diff-gaussian-rasterization/cuda_rasterizer/backward.h",
