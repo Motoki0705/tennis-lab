@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import cached_property
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -24,10 +26,11 @@ from issues.feedback import (
     render_issue,
 )
 from issues.format import PARENT_LABEL
-from worker_logs.journal import atomic, decode
+from lib.state_files import read_state_text, state_root
+from worker_logs.journal import atomic, decode, locked
 
 from .github import GitHubWriteError
-from .policy import digest, nonempty, number, object_value
+from .policy import digest, number, object_value
 
 if TYPE_CHECKING:
     from .github import GitHub
@@ -36,8 +39,14 @@ if TYPE_CHECKING:
 CLOSED_PREFIX = "<!-- parent-feedback-closed:v1 "
 
 
-def lock_key(repo: str) -> str:
-    return f"parent-feedback:{repo.casefold()}"
+class PublisherMismatch(ValueError):
+    """A feedback candidate did not come from the authenticated account."""
+
+
+def _from_publisher(row: dict[str, Any], publisher: str) -> bool:
+    user = row.get("user")
+    login = user.get("login") if isinstance(user, dict) else None
+    return isinstance(login, str) and login.casefold() == publisher
 
 
 def now() -> datetime:
@@ -51,7 +60,6 @@ class Aggregate:
     state: str
     body: str
     url: str
-    publisher: str
 
     def fields(self) -> dict[str, Any]:
         return {
@@ -63,49 +71,63 @@ class Aggregate:
 
 
 class Feedback:
-    def __init__(self, gh: GitHub, directory: Path) -> None:
+    def __init__(self, gh: GitHub) -> None:
         self.gh = gh
         self.endpoint = f"repos/{gh.repo}/issues"
-        self.receipts: Path = directory / FEEDBACK_LABEL / digest(gh.repo.casefold())
+        self.directory = state_root() / FEEDBACK_LABEL / digest(gh.repo.casefold())
 
-    def _aggregate(self, row: dict[str, Any]) -> Aggregate:
+    def operation(self) -> AbstractContextManager[None]:
+        return locked(self.directory / "operation.lock")
+
+    @cached_property
+    def publisher(self) -> str:
+        return self.gh.authenticated_login().casefold()
+
+    def _aggregate(self, row: dict[str, Any], publisher: str) -> Aggregate:
         issue = self.gh.identity(row)
+        if not is_feedback_issue(row):
+            raise ValueError(f"issue #{issue}: expected a parent feedback issue")
+        if not _from_publisher(row, publisher):
+            raise PublisherMismatch(
+                f"feedback issue #{issue} was published by a different account"
+            )
         try:
-            if not is_feedback_issue(row):
-                raise ValueError("expected a parent feedback issue")
             body = row.get("body")
             if not isinstance(body, str):
                 raise ValueError("feedback issue body must be text")
             period = parse_period(body)
             if row["state"] not in {"open", "closed"}:
                 raise ValueError("unknown feedback issue state")
-            publisher = nonempty(
-                object_value(row.get("user")).get("login"), "feedback publisher"
-            )
             return Aggregate(
                 period,
                 issue,
                 row["state"],
                 body,
                 f"https://github.com/{self.gh.repo.casefold()}/issues/{issue}",
-                publisher,
             )
         except ValueError as exc:
             raise ValueError(f"issue #{issue}: {exc}") from exc
 
     def _get(self, issue: int) -> Aggregate:
-        found = self._aggregate(object_value(self.gh.get(f"{self.endpoint}/{issue}")))
+        row = object_value(self.gh.get(f"{self.endpoint}/{issue}"))
+        found = self._aggregate(row, self.publisher)
         if found.number != issue:
             raise ValueError("feedback issue identity changed")
         return found
 
-    def _index(self) -> dict[Period, Aggregate]:
+    def _index(self) -> tuple[dict[Period, Aggregate], list[dict[str, Any]]]:
+        publisher = self.publisher
         index: dict[Period, Aggregate] = {}
+        problems = []
         # REST pagination covers closed issues and issues whose label was removed.
         for row in self.gh.rows(f"{self.endpoint}?state=all"):
             if "pull_request" in row or not is_feedback_issue(row):
                 continue
-            issue = self._aggregate(row)
+            try:
+                issue = self._aggregate(row, publisher)
+            except PublisherMismatch as exc:
+                problems.append({"issue": row["number"], "reason": str(exc)})
+                continue
             if issue.period in index:
                 other = index[issue.period]
                 raise ValueError(
@@ -113,19 +135,17 @@ class Feedback:
                     f"#{other.number} and #{issue.number}"
                 )
             index[issue.period] = issue
-        return index
+        return index, problems
 
     def _receipt_path(self, period: Period) -> Path:
-        return self.receipts / f"{period.start.date()}.json"
+        return self.directory / f"{period.start.date()}.json"
 
     def _current(
         self, index: dict[Period, Aggregate], period: Period
     ) -> tuple[Aggregate | None, dict[str, Any]]:
         path = self._receipt_path(period)
-        if path.is_symlink():
-            raise ValueError("feedback receipt must not be a symlink")
         try:
-            receipt = decode(path.read_bytes())
+            receipt = decode(read_state_text(path))
         except FileNotFoundError:
             receipt = {"draft": None, "attempted": False, "number": None}
         issue = index.get(period)
@@ -177,7 +197,7 @@ class Feedback:
             raise
         if existing is not None:
             return existing
-        created = self._aggregate(response)
+        created = self._aggregate(response, self.publisher)
         if (
             created.period != period
             or created.state != "open"
@@ -194,15 +214,35 @@ class Feedback:
         )
         return rows
 
-    @staticmethod
-    def _project(issue: Aggregate, comments: list[dict[str, Any]]) -> Projection:
-        return project(comments, issue_url=issue.url, publisher=issue.publisher)
+    def _project(self, issue: Aggregate, comments: list[dict[str, Any]]) -> Projection:
+        return project(comments, issue_url=issue.url, publisher=self.publisher)
 
-    @staticmethod
-    def _require_publisher(issue: Aggregate, login: str) -> None:
-        if issue.publisher.casefold() != login.casefold():
+    def _comment_receipt(self, issue: Aggregate) -> Path:
+        return self.directory / f"comments-{issue.number}.json"
+
+    def _acknowledged(self, issue: Aggregate) -> set[int]:
+        try:
+            receipt = decode(read_state_text(self._comment_receipt(issue)))
+        except FileNotFoundError:
+            return set()
+        ids = receipt.get("comment_ids")
+        if not isinstance(ids, list):
+            raise ValueError("invalid feedback comment receipt")
+        return {number(cid) for cid in ids}
+
+    def _missing_comments(
+        self, issue: Aggregate, comments: list[dict[str, Any]]
+    ) -> list[int]:
+        return sorted(self._acknowledged(issue) - {row.get("id") for row in comments})
+
+    def _require_visible(
+        self, issue: Aggregate, comments: list[dict[str, Any]]
+    ) -> None:
+        missing = self._missing_comments(issue, comments)
+        if missing:
             raise ValueError(
-                f"feedback issue #{issue.number} was published by a different account"
+                f"Feedback comments {missing} are missing from issue #{issue.number}'s listing. "
+                "Run feedback list again and compare the items before writing."
             )
 
     def _refresh(self, issue: Aggregate, view: Projection) -> None:
@@ -210,16 +250,20 @@ class Feedback:
         if body != issue.body:
             self.gh.write("PATCH", f"{self.endpoint}/{issue.number}", {"body": body})
 
-    def _close(self, issue: Aggregate, login: str) -> None:
-        self._require_publisher(issue, login)
+    def _close(self, issue: Aggregate, errors: list[dict[str, Any]]) -> None:
         base = f"{self.endpoint}/{issue.number}"
         comments = self._comments(issue)
-        self._refresh(issue, self._project(issue, comments))
+        try:
+            self._require_visible(issue, comments)
+            self._refresh(issue, self._project(issue, comments))
+        except (ValueError, OSError) as exc:
+            errors.append(
+                {"issue": issue.number, "operation": "refresh-body", "reason": str(exc)}
+            )
         line = marker(CLOSED_PREFIX, issue.period.fields())
         if not any(
             (c.get("body") or "").partition("\n")[0] == line
-            and ((c.get("user") or {}).get("login") or "").casefold()
-            == login.casefold()
+            and _from_publisher(c, self.publisher)
             for c in comments
         ):
             self.gh.write(
@@ -237,28 +281,26 @@ class Feedback:
         current: datetime,
         *,
         dry_run: bool,
-        close_expired: bool = True,
-        index: dict[Period, Aggregate] | None = None,
     ) -> dict[str, Any]:
         period = period_at(current)
-        index = self._index() if index is None else index
-        expired = (
-            [
-                issue
-                for _, issue in sorted(index.items())
-                if issue.state == "open" and issue.period.end <= current
-            ]
-            if close_expired
-            else []
-        )
+        index, problems = self._index()
+        expired = [
+            issue
+            for _, issue in sorted(index.items())
+            if issue.state == "open" and issue.period.end <= current
+        ]
         issue, receipt = self._current(index, period)
+        closed: list[int] = []
+        errors: list[dict[str, Any]] = []
         result: dict[str, Any] = {
-            "closed": [],
+            "closed": closed,
             "created": None,
             "skipped": None
             if issue is None
             else {"issue": issue.number, "state": issue.state},
             "dry_run": dry_run,
+            "problems": problems,
+            "errors": errors,
         }
         if dry_run:
             uncertain = issue is None and receipt["attempted"]
@@ -271,53 +313,71 @@ class Feedback:
                 if issue is None and not uncertain
                 else None,
             }
-        if expired:
-            login = self.gh.authenticated_login()
-            for old in expired:
-                self._close(old, login)
-                result["closed"].append(old.number)
-        if issue is None:
-            result["created"] = self._create(period, receipt).number
-        elif receipt["attempted"] and receipt["number"] is None:
-            self._create(period, receipt, issue)
+        for old in expired:
+            try:
+                self._close(old, errors)
+            except (ValueError, OSError) as exc:
+                errors.append(
+                    {"issue": old.number, "operation": "close", "reason": str(exc)}
+                )
+            else:
+                closed.append(old.number)
+        try:
+            if issue is None:
+                result["created"] = self._create(period, receipt).number
+            elif receipt["attempted"] and receipt["number"] is None:
+                self._create(period, receipt, issue)
+        except (ValueError, OSError) as exc:
+            errors.append(
+                {
+                    **period.fields(),
+                    "operation": "create" if issue is None else "reconcile-creation",
+                    "reason": str(exc),
+                }
+            )
         return result
 
     def periods(self) -> dict[str, Any]:
-        return {
-            "periods": [
-                {
-                    **issue.fields(),
-                    "item_count": len(
-                        self._project(issue, self._comments(issue)).items
-                    ),
-                }
-                for _, issue in sorted(self._index().items(), reverse=True)
-            ]
-        }
+        index, problems = self._index()
+        periods = []
+        for _, issue in sorted(index.items(), reverse=True):
+            view = self._project(issue, self._comments(issue))
+            periods.append({**issue.fields(), "item_count": len(view.items)})
+            problems.extend({"issue": issue.number, **p} for p in view.problems)
+        return {"periods": periods, "problems": problems}
 
     def listing(self, issue: int | None = None) -> dict[str, Any]:
         selected: Aggregate | None
+        problems: list[dict[str, Any]] = []
         if issue is not None:
-            selected = self._get(issue)
+            try:
+                selected = self._get(issue)
+            except PublisherMismatch as exc:
+                return {
+                    "issue": None,
+                    "snapshot": None,
+                    "items": [],
+                    "problems": [{"issue": issue, "reason": str(exc)}],
+                    "pending_comment_ids": [],
+                }
             period = selected.period
         else:
-            index = self._index()
+            index, problems = self._index()
             period = period_at(now())
             selected, _ = self._current(index, period)
             if selected is not None and selected.state != "open":
                 raise ValueError(
                     f"Current feedback issue #{selected.number} is closed. Use feedback list --issue {selected.number}."
                 )
-        view = (
-            self._project(selected, self._comments(selected))
-            if selected
-            else Projection({}, [])
-        )
+        comments = self._comments(selected) if selected else []
+        view = self._project(selected, comments) if selected else Projection({}, [])
+        pending = self._missing_comments(selected, comments) if selected else []
         return {
             **(selected.fields() if selected else {**period.fields(), "issue": None}),
-            "snapshot": view.snapshot(self.gh.repo, period),
+            "snapshot": None if pending else view.snapshot(self.gh.repo, period),
             "items": view.ranked(),
-            "problems": view.problems,
+            "problems": [*problems, *view.problems],
+            "pending_comment_ids": pending,
         }
 
     @staticmethod
@@ -334,9 +394,13 @@ class Feedback:
         return view.items[item]
 
     def _append(
-        self, session: ParentSession, issue: Aggregate, kind: str, data: dict[str, Any]
+        self,
+        session: ParentSession,
+        issue: Aggregate,
+        comments: list[dict[str, Any]],
+        kind: str,
+        data: dict[str, Any],
     ) -> dict[str, Any]:
-        self._require_publisher(issue, session.login)
         body = render_event(kind, session.parent, data)
         session.public(body)
         if kind != "take":
@@ -346,12 +410,12 @@ class Feedback:
             "POST", f"{self.endpoint}/{issue.number}/comments", {"body": body}
         )
         cid = number(posted.get("id"))
-        # Include the acknowledged comment even when the list has not caught up.
-        comments = [
-            comment for comment in self._comments(issue) if comment["id"] != cid
-        ]
-        comments.append(posted)
-        self._refresh(issue, self._project(issue, comments))
+        # Persist the acknowledgement before updating the derived body or unlocking.
+        atomic(
+            self._comment_receipt(issue),
+            {"comment_ids": sorted(self._acknowledged(issue) | {cid})},
+        )
+        self._refresh(issue, self._project(issue, [*comments, posted]))
         return {
             "issue": issue.number,
             "comment_id": cid,
@@ -363,16 +427,17 @@ class Feedback:
     ) -> dict[str, Any]:
         spec = item_spec(value)
         session.public(spec)
-        index = self._index()
+        index, _ = self._index()
         current = now()
         period = period_at(current)
-        issue, _ = self._current(index, period)
+        issue, receipt = self._current(index, period)
+        comments = []
         if issue:
             issue = self._get(issue.number)
             self._require_open(issue, current)
-        view = (
-            self._project(issue, self._comments(issue)) if issue else Projection({}, [])
-        )
+            comments = self._comments(issue)
+            self._require_visible(issue, comments)
+        view = self._project(issue, comments) if issue else Projection({}, [])
         if snapshot != view.snapshot(self.gh.repo, period):
             raise ValueError(
                 "feedback snapshot changed. Run feedback list and compare the items again."
@@ -381,11 +446,8 @@ class Feedback:
             if period != period_at(now()):
                 raise ValueError("Feedback period changed. Run feedback list again.")
             session.owner()
-            created = self.rotate(
-                current, dry_run=False, close_expired=False, index=index
-            )["created"]
-            issue = self._get(number(created))
-        return self._append(session, issue, "item", {"spec": spec})
+            issue = self._create(period, receipt)
+        return self._append(session, issue, comments, "item", {"spec": spec})
 
     def empathize(
         self, session: ParentSession, issue: int, item: int, value: object
@@ -393,7 +455,9 @@ class Feedback:
         spec = empathy_spec(value)
         selected = self._get(issue)
         self._require_open(selected, now())
-        target = self._item(self._project(selected, self._comments(selected)), item)
+        comments = self._comments(selected)
+        self._require_visible(selected, comments)
+        target = self._item(self._project(selected, comments), item)
         if session.parent == target["parent"]:
             raise ValueError(
                 f"the reporting parent cannot empathize with its own item: {target['url']}"
@@ -402,7 +466,7 @@ class Feedback:
             if empathy["parent"] == session.parent:
                 raise ValueError(f"this parent already empathized: {empathy['url']}")
         return self._append(
-            session, selected, "empathize", {"item": item, "spec": spec}
+            session, selected, comments, "empathize", {"item": item, "spec": spec}
         )
 
     def take(
@@ -412,14 +476,15 @@ class Feedback:
         if PARENT_LABEL not in {label["name"] for label in parent["labels"]}:
             raise ValueError(f"take requires {PARENT_LABEL} on the destination issue")
         selected = self._get(issue)
-        view = self._project(selected, self._comments(selected))
+        comments = self._comments(selected)
+        self._require_visible(selected, comments)
+        view = self._project(selected, comments)
         pending = [
             item
             for item in sorted(set(items))
             if session.parent not in self._item(view, item)["taken_by"]
         ]
         if not pending:
-            self._require_publisher(selected, session.login)
             session.owner()
             self._refresh(selected, view)
             return {
@@ -428,5 +493,5 @@ class Feedback:
                 "items": items,
                 "reused": True,
             }
-        result = self._append(session, selected, "take", {"items": pending})
+        result = self._append(session, selected, comments, "take", {"items": pending})
         return {**result, "taken_by": session.parent, "items": items}

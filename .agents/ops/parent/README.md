@@ -239,7 +239,7 @@ tl parent improvement-expire --help
 `2026-12-04T00:00:00+09:00` を起点とする3日間の半開区間ごとに、集約Issueを1件持つ。
 期間は本文先頭の `parent-feedback:v1` マーカーの `period_start` / `period_end` が識別する。
 項目・共感・取り組み先の正本は各Issueの `parent-feedback-event:v1` コメント。
-共通のGitHubアカウントで投稿し、親はマーカー中の親Issue番号で識別する。項目IDはGitHubのコメントID。
+親とタイマーは同じGitHubアカウントで動かす。CLIが認証しているアカウントのIssueとコメントを採用し、親はマーカー中の親Issue番号で識別する。項目IDはGitHubのコメントID。
 
 ```bash
 tl parent feedback periods
@@ -250,20 +250,22 @@ tl parent --parent 1217 feedback empathize --issue 1200 --item 3456 --spec -
 tl parent --parent 1218 feedback take --issue 1200 --items 3456,7890
 ```
 
-- `periods` はopen/closedを含め、期間・状態・項目数を返す。`list` は共感数の降順で、同数なら項目ID順。共感数は登録した親を除く異なる親の数で、`empathies` に共感の根拠とコメントURL、`observed_parents` に登録した親を含む観測者、`taken_by` に全取り組み先を記す。不正なマーカーや存在しない項目への参照は `problems` に出す。
+- `periods` はopen/closedを含め、期間・状態・項目数を返す。`list` は共感数の降順で、同数なら項目ID順。共感数は登録した親を除く異なる親の数で、`empathies` に共感の根拠とコメントURL、`observed_parents` に登録した親を含む観測者、`taken_by` に全取り組み先を記す。別アカウントによる候補やイベントの不備は `problems` に出す。
 - `add` のJSONは `summary`（1行）、`area`、`observation`、`evidence`、`impact` と任意の `proposal`。領域は `skill` / `parent-cli` / `board` / `dispatcher` / `workers` / `review` / `memory` / `other`。根拠は公開可能なURL、PR、ログなどの参照を1件以上含む文字列配列。現在期間の `list` が返す最新の `snapshot` が必要。期間のIssueがまだなければ `list` は空の一覧とsnapshotを返し、`add` がその期間を作成できる。
 - `empathize` のJSONは `evidence` と `note`。投稿済みの親からの共感や自己共感は、記録済みのコメントURL付きで拒否する。追加と共感は現在期間のopenなIssueに限る。
 - `take` は選んだ項目を担当中の `issue:parent` へ結び付ける。open/closedどちらにも書き込める。別の親による取り組み先も保持する。
 
-書き込みは担当中のセッションと `--parent` を照合し、リポジトリ単位の操作ロックで直列化する。
-書き込みごとに本文の一覧をコメントから再生成する。コメントの記録後に本文の更新が中断した場合は、次の書き込みで一覧が回復する。
+書き込みは担当中のセッションと `--parent` を照合する。タイマーと親CLIはリポジトリごとの操作ロック、Issue作成receipt、投稿済みコメントIDを `${XDG_STATE_HOME:-~/.local/state}/tennis-lab-agents/parent-feedback/` で共有する。
+投稿済みのコメントIDがGitHubの一覧にまだ現れない間、`list` は `pending_comment_ids` を返し、`snapshot` は `null` になる。追記・共感・取り組み先の記録は、一覧を再取得して照合できるまで保留する。
+書き込みごとにコメントから本文の一覧を再生成する。本文はUTF-8で48,000バイトを上限とし、共感数順に掲載できる項目を載せる。残りの件数と全項目を読むコマンドを本文に示す。
 
 ```bash
 tl parent --repo Motoki0705/tennis-lab feedback-rotate --dry-run
 ```
 
 `feedback-rotate` は期限を過ぎたopenの集約Issueを一覧更新・終了コメントの記録後に `completed` で閉じ、現在期間のIssueがなければ生成する。現在期間のIssueがclosedでも再作成しない。同一期間の重複はエラー。未処理項目は元のIssueに残る。
-結果の `closed` / `created` / `skipped` に実行結果を返す。`--dry-run` では `would_close` / `would_create` を確認できる。`--now` はUTCオフセット付きのISO 8601で指定する。
+本文の更新に失敗したときも終了と現在期間の生成を試みる。`closed` / `created` / `skipped` に結果、`errors` に操作の失敗、`problems` に別アカウントの候補を返す。`errors` があれば終了値は2になる。
+`--dry-run` では `would_close` / `would_create` を確認できる。`--now` はUTCオフセット付きのISO 8601で指定する。
 作成時は固定の期間マーカーとローカルのreceiptを照合する。作成結果が不明なときは、GitHubのIssueとreceiptを照合してから続ける。
 
 導入時は [ラベル同期](../issues/README.md#ラベル)で `parent-feedback` を用意し、[ops control](../ops_control/README.md) の `parent-feedback` を導入・有効化する。

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping, Set
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from html import escape
@@ -27,6 +27,7 @@ AREAS = (
 )
 EVENT_MARKER = "<!-- parent-feedback-event:"
 EVENT_PREFIX = EVENT_MARKER + "v1 "
+ISSUE_BODY_MAX_BYTES = 48_000
 
 
 @dataclass(frozen=True, order=True)
@@ -291,27 +292,36 @@ def project(
     return Projection(items, problems)
 
 
-def render_issue(repo: str, period: Period, items: Iterable[dict[str, Any]]) -> str:
-    rows = [
-        "| 項目ID | 要約 | 領域 | 共感数 | 観測した親 | 取り組み先 |",
-        "| --- | --- | --- | ---: | --- | --- |",
-    ]
-    for item in items:
-        summary = escape(item["summary"], quote=False).replace("|", "&#124;")
-        parents = ", ".join(f"#{parent}" for parent in item["observed_parents"])
-        targets = ", ".join(f"#{parent}" for parent in item["taken_by"]) or "—"
-        rows.append(
-            f"| [{item['id']}]({item['url']}) | {summary} | {item['area']} | "
-            f"{item['empathy_count']} | {parents} | {targets} |"
-        )
+def render_issue(repo: str, period: Period, items: Sequence[dict[str, Any]]) -> str:
     root = f"https://github.com/{repo}/blob/main/.agents/skills"
-    return (
+    header = (
         marker(FEEDBACK_PREFIX, period.fields())
         + "\n\n親が運用中に観測した改善点と根拠を集約します。"
         f"追記は [CLIの手順]({root}/parent-session/references/feedback.md) に従って行ってください。"
         f"項目に取り組む手順は [parent-feedbackスキル]({root}/parent-feedback/SKILL.md) を参照してください。"
-        "\n\n## 項目一覧（コメントから自動更新）\n\n" + "\n".join(rows) + "\n"
+        "\n\n## 項目一覧（コメントから自動更新）\n\n"
+        "| 項目ID | 要約 | 領域 | 共感数 | 観測した親 | 取り組み先 |\n"
+        "| --- | --- | --- | ---: | --- | --- |\n"
     )
+    notice = "\n残り{}件の項目は `tl parent feedback list --issue <集約Issue番号>` で確認できます。\n"
+    remaining = ISSUE_BODY_MAX_BYTES - len(
+        (header + notice.format(len(items))).encode("utf-8")
+    )
+    rows = []
+    for item in items:
+        summary = escape(item["summary"], quote=False).replace("|", "&#124;")
+        parents = ", ".join(f"#{parent}" for parent in item["observed_parents"])
+        targets = ", ".join(f"#{parent}" for parent in item["taken_by"]) or "—"
+        row = (
+            f"| [{item['id']}]({item['url']}) | {summary} | {item['area']} | "
+            f"{item['empathy_count']} | {parents} | {targets} |\n"
+        )
+        remaining -= len(row.encode("utf-8"))
+        if remaining < 0:
+            break
+        rows.append(row)
+    omitted = len(items) - len(rows)
+    return header + "".join(rows) + (notice.format(omitted) if omitted else "")
 
 
 def issue_draft(repo: str, period: Period) -> dict[str, Any]:

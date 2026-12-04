@@ -34,6 +34,12 @@ def is_proposal_issue(issue: Mapping[str, Any]) -> bool:
     return _container(issue, PROPOSAL_LABEL, "<!-- parent-improvement-proposal:")
 
 
+def is_non_work_issue(issue: Mapping[str, Any]) -> bool:
+    return (
+        is_evidence_issue(issue) or is_feedback_issue(issue) or is_proposal_issue(issue)
+    )
+
+
 def require_work_issue(
     issue: Mapping[str, Any], *, allow_proposal: bool = False
 ) -> None:

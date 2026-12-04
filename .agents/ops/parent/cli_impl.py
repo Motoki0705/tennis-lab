@@ -770,15 +770,11 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
         if args.command in {"feedback", "feedback-rotate"}:
             from datetime import datetime
 
-            from .feedback import Feedback, lock_key, now
+            from .feedback import Feedback, now
 
-            feedback = Feedback(gh, store.directory)
+            feedback = Feedback(gh)
             if args.command == "feedback-rotate":
-                with (
-                    nullcontext()
-                    if args.dry_run
-                    else store.operation(lock_key(gh.repo))
-                ):
+                with nullcontext() if args.dry_run else feedback.operation():
                     outcome = feedback.rotate(
                         now() if args.now is None else datetime.fromisoformat(args.now),
                         dry_run=args.dry_run,
@@ -792,7 +788,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
             else:
                 parent = issue_number(args.parent, gh.repo)
                 with (
-                    store.operation(lock_key(gh.repo)),
+                    feedback.operation(),
                     store.operation(f"{gh.repo.casefold()}#{parent}"),
                     store.locked(),
                     gh.fresh_reads(),
@@ -812,7 +808,7 @@ def _main(argv: argparse.Namespace | list[str] | None = None) -> int:
                                 session, number(args.issue), number(args.item), spec
                             )
             emit(outcome, indent=2)
-            return 0
+            return 2 if outcome.get("errors") else 0
         if args.command == "improvement-expire":
             from .improvement_proposals import expire
             from .improvements import lock_key
