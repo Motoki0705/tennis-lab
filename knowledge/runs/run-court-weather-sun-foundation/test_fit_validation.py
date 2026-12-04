@@ -112,54 +112,82 @@ def test_checkpoint_comparison_records_weight_mismatch(tmp_path, monkeypatch):
     assert result["weight_hashes_match"] == {"backbone": True, "downstream": False}
 
 
-@pytest.mark.parametrize("fault", [None, "inputs", "metrics", "memory"])
-def test_memory_probe_requires_equal_inputs_and_lower_host_peak(
-    tmp_path, monkeypatch, fault
-):
+@pytest.mark.parametrize(
+    ("fault", "selected"),
+    [
+        (None, 4),
+        ("control_limit", 0),
+        ("both_limits", None),
+        ("inputs", None),
+        ("metrics", None),
+        ("weights", None),
+        ("incomplete", None),
+    ],
+)
+def test_memory_probes_gate_selection(tmp_path, monkeypatch, fault, selected):
     monkeypatch.setattr(fit_validation, "read_completion", lambda *_: {"state": "done"})
     jobs = ["control.job", "serial.job"]
     for mode, job, workers, anon in (
         ("control", jobs[0], 4, 700),
         ("serial", jobs[1], 0, 500),
     ):
-        path = tmp_path / "diagnostics" / f"a0-validation-memory-{mode}" / "probe.json"
+        tag = fit_validation.probe_tag(mode)
+        path = tmp_path / "diagnostics" / tag / "probe.json"
         path.parent.mkdir(parents=True)
         trace = {
             "schema": fit_validation.PROBE_SCHEMA,
-            "completed": True,
+            "completed": not (fault == "incomplete" and mode == "control"),
             "job": job,
             "validation_workers": workers,
-            "initial_weight_sha256": {"backbone": "a" * 64, "downstream": "b" * 64},
-            "draw_order_sha256": "c" * 64,
+            "checkpoint_writer": fit_validation.CHECKPOINT_WRITER,
+            "source_checkpoint_sha256": fit_validation.PROBE_CHECKPOINT_SHA,
+            "model_weight_sha256": {
+                "backbone": "a" * 64,
+                "downstream": ("e" if fault == "weights" and mode == "serial" else "b")
+                * 64,
+            },
             "validation_batch_sha256": [
                 ("e" if fault == "inputs" and mode == "serial" else "d") * 64
             ]
             * fit_validation.PROBE_BATCHES,
             "snapshots": {
-                "validation_start": {
-                    "anon_bytes": 800
-                    if fault == "memory" and mode == "serial"
-                    else anon,
-                    "file_mapped_bytes": 200,
-                }
+                "validation_start": {"anon_bytes": anon, "file_mapped_bytes": 200}
             },
             "metrics": {
                 "val/loss": 0.2 if fault == "metrics" and mode == "serial" else 0.1
             },
         }
         path.write_text(json.dumps(trace))
-    if fault:
+        resources = tmp_path / "telemetry" / f"{tag}.json"
+        resources.parent.mkdir(exist_ok=True)
+        over = fault == "both_limits" or (
+            fault == "control_limit" and mode == "control"
+        )
+        resources.write_text(
+            json.dumps(
+                {
+                    "job": job,
+                    "exit_code": 0,
+                    "samples": 10,
+                    "peak_sampled_gpu_used_bytes": 1000,
+                    "peak_sampled_scope_anon_plus_mapped_bytes": 9 * 1024**3
+                    if over
+                    else 1000,
+                    "peak_sampled_process_high_water_rss_bytes": 1000,
+                }
+            )
+        )
+    if selected is None:
         message = {
             "inputs": "probes disagree on their inputs",
             "metrics": "probes disagree on measured metrics",
-            "memory": "did not lower host memory",
+            "weights": "probes disagree on their inputs",
+            "both_limits": "Neither validation worker setting",
+            "incomplete": "Incomplete validation memory probe",
         }[fault]
         with pytest.raises(ValueError, match=message):
             fit_validation.check_memory_probes(tmp_path, tmp_path, jobs)
     else:
-        assert (
-            fit_validation.check_memory_probes(tmp_path, tmp_path, jobs)[
-                "serial_validation_peak_host_bytes"
-            ]
-            == 700
-        )
+        result = fit_validation.check_memory_probes(tmp_path, tmp_path, jobs)
+        assert result["serial_validation_peak_host_bytes"] == 700
+        assert result["selected_validation_workers"] == selected

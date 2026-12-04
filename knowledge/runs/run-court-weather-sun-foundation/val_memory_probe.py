@@ -1,4 +1,4 @@
-"""Trace the final fit validation boundary on a short pair of fresh A0 fits."""
+"""Compare validation worker counts with identical frozen A0 model weights."""
 
 from __future__ import annotations
 
@@ -8,20 +8,37 @@ from collections.abc import Mapping
 from pathlib import Path
 from time import perf_counter
 
+import pytorch_lightning as pl
 import torch
-from fit_validation import PROBE_BATCHES, PROBE_SCHEMA, VALIDATION_WORKERS, FitRunner
-from production import check_environment, check_inputs, cuda_init, job_filename
+from checkpoint_io import CHECKPOINT_WRITER, DirectCheckpointIO
+from fit_validation import (
+    PROBE_BATCHES,
+    PROBE_CHECKPOINT,
+    PROBE_CHECKPOINT_SHA,
+    PROBE_SCHEMA,
+    STANDARD_VALIDATION_WORKERS,
+    VALIDATION_WORKERS,
+    FitValidationDataModule,
+    probe_tag,
+)
+from production import (
+    SEED,
+    check_environment,
+    check_inputs,
+    check_sha,
+    cuda_init,
+    job_filename,
+)
 from resource_guard import host_snapshot, scope_path
-from speed import Timings
+from speed import initial_state_sha256
 
-from src.synthetic_data_generation.dataset.court.scale.core import (
-    canonical_bytes,
-    digest,
+from src.synthetic_data_generation.dataset.court.scale.core import canonical_bytes
+from src.tasks.court_detection.data.datamodule import CourtDetectionDataModule
+from src.tasks.court_detection.scaling.provenance import data_condition
+from src.tasks.court_detection.training.lightning_module import (
+    CourtDetectionLightningModule,
 )
 from src.utils.io import save_json_atomic
-
-UPDATES = 10
-WARMUP = 1
 
 
 def batch_sha256(batch: Mapping) -> str:
@@ -47,32 +64,27 @@ def batch_sha256(batch: Mapping) -> str:
     return h.hexdigest()
 
 
-class ProbeAudit(Timings):
+class ProbeAudit(pl.Callback):
     def __init__(self, output: Path, workers: int) -> None:
-        super().__init__(perf_counter())
         self.output = output
         self.scope = scope_path()
         self.report = {
             "schema": PROBE_SCHEMA,
             "job": job_filename(),
             "validation_workers": workers,
+            "source_checkpoint_sha256": PROBE_CHECKPOINT_SHA,
+            "checkpoint_writer": CHECKPOINT_WRITER,
             "snapshots": {},
             "validation_batch_sha256": [],
         }
+        self.val_started = 0.0
 
     def snapshot(self, name: str) -> None:
         self.report["snapshots"][name] = host_snapshot(self.scope)
         save_json_atomic(self.report, self.output)
 
-    def on_train_batch_end(self, trainer, pl_module, outputs, batch, batch_idx):
-        super().on_train_batch_end(trainer, pl_module, outputs, batch, batch_idx)
-        if trainer.global_step == UPDATES:
-            self.report["initial_weight_sha256"] = self.initial_weights
-            self.report["draw_order_sha256"] = digest(self.train_draws)
-            self.snapshot("last_train_batch")
-
     def on_validation_start(self, trainer, pl_module):
-        super().on_validation_start(trainer, pl_module)
+        self.val_started = perf_counter()
         self.snapshot("validation_start")
 
     def on_validation_batch_end(
@@ -83,8 +95,7 @@ class ProbeAudit(Timings):
             self.snapshot(f"validation_batch_{batch_idx}")
 
     def on_validation_end(self, trainer, pl_module):
-        super().on_validation_end(trainer, pl_module)
-        self.report["val_seconds"] = self.val_finished - self.val_started
+        self.report["val_seconds"] = perf_counter() - self.val_started
         self.report["metrics"] = {
             key: float(value)
             for key, value in trainer.callback_metrics.items()
@@ -104,25 +115,65 @@ def main() -> None:
     args.condition = "A0"
     check_environment(args)
     _, _, config = check_inputs(args)
-    tag = f"a0-validation-memory-{args.mode}"
-    scope = args.campaign / "diagnostics" / tag
-    scope.mkdir(parents=True)
-    config.run.output_dir = f"diagnostics/{tag}/fit"
-    schedule = config.training.step_schedule
-    schedule.max_steps = UPDATES
-    schedule.validation_every_n_steps = UPDATES
-    schedule.checkpoint_every_n_steps = UPDATES
-    config.training.warmup_steps = WARMUP
+    source = args.campaign / PROBE_CHECKPOINT
+    check_sha(source, PROBE_CHECKPOINT_SHA)
+    directory = args.campaign / "diagnostics" / probe_tag(args.mode)
+    directory.mkdir(parents=True)
 
     cuda_init()
+    pl.seed_everything(SEED, workers=True)
+    torch.set_float32_matmul_precision(config.training.matmul_precision)
     serial = args.mode == "serial"
-    workers = VALIDATION_WORKERS if serial else config.data.num_workers
-    audit = ProbeAudit(scope / "probe.json", workers)
-    FitRunner(audit, PROBE_BATCHES, serial_validation=serial).run(config)
-    if (
-        len(audit.report["validation_batch_sha256"]) != PROBE_BATCHES
-        or not audit.val_finished
-    ):
+    if config.data.num_workers != STANDARD_VALIDATION_WORKERS:
+        raise ValueError("The standard Court worker count changed.")
+    workers = VALIDATION_WORKERS if serial else STANDARD_VALIDATION_WORKERS
+    audit = ProbeAudit(directory / "probe.json", workers)
+    data = (FitValidationDataModule if serial else CourtDetectionDataModule)(config)
+    data.setup("fit")
+
+    # Keep the training loader's workers and prefetch resident during validation,
+    # as in a fit. Both probes use the same model with no additional optimizer step.
+    training = iter(data.train_dataloader())
+    try:
+        audit.snapshot("before_checkpoint_write")
+        writer = DirectCheckpointIO()
+        payload = torch.load(source, map_location="cpu", weights_only=False, mmap=True)
+        if payload["global_step"] != 10 or payload["hyper_parameters"][
+            "data_condition"
+        ] != data_condition(data):
+            raise ValueError("The frozen probe checkpoint and Court inputs disagree.")
+        saved = directory / "diagnostic.ckpt"
+        writer.save_checkpoint(payload, saved)
+        del payload
+        audit.report["checkpoint_bytes"] = saved.stat().st_size
+        audit.snapshot("after_checkpoint_write")
+        payload = torch.load(saved, map_location="cpu", weights_only=False, mmap=True)
+        model = CourtDetectionLightningModule(
+            config,
+            target_bundle_state=payload["hyper_parameters"]["target_bundle_state"],
+        )
+        model.load_state_dict(payload["state_dict"], strict=True)
+        del payload
+        audit.report["model_weight_sha256"] = initial_state_sha256(model.model)
+        trainer = pl.Trainer(
+            accelerator="gpu",
+            devices=1,
+            precision=config.training.trainer.precision,
+            deterministic=config.training.trainer.deterministic,
+            benchmark=config.training.trainer.benchmark,
+            limit_val_batches=PROBE_BATCHES,
+            enable_checkpointing=False,
+            enable_progress_bar=False,
+            logger=False,
+            callbacks=[audit],
+            inference_mode=False,
+        )
+        trainer.validate(model, dataloaders=data.val_dataloader(), verbose=False)
+    finally:
+        del training
+    if len(
+        audit.report["validation_batch_sha256"]
+    ) != PROBE_BATCHES or not audit.report.get("metrics"):
         raise ValueError("Short validation did not complete.")
     audit.report["completed"] = True
     save_json_atomic(audit.report, audit.output)

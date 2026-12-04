@@ -10,7 +10,8 @@ from time import perf_counter
 from typing import Any
 
 import torch
-from fit_validation import VALIDATION_WORKERS, FitRunner, check_memory_probes
+from checkpoint_io import CHECKPOINT_WRITER
+from fit_validation import VALIDATION_WORKER_COUNTS, FitRunner, check_memory_probes
 from speed import (
     BATCH_SIZE,
     Timings,
@@ -34,6 +35,7 @@ SERIES = "weather-sun-ablation-v1"
 UPDATES = 1200
 WARMUP = 120
 SEED = 42
+A0_ATTEMPT = 4
 CONDITIONS = ("A0", "W1", "W2", "S1", "S2")
 VIEW_SHA = "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b"
 FOUNDATION_SHA = "3cdf7b274b9fbbe68f391c8e41ea994504d617b419b0beb5dc51dbc374881b8d"
@@ -43,7 +45,7 @@ A0_PREVIOUS_SHA = "7b98a5ce21a12fc337efbb953f6062ef50bf4d684b64b67767f79c9ba24e4
 
 def run_name(condition: str) -> str:
     # The original A0 run and its checkpoint remain available for comparison.
-    return f"A0-s{SEED}-r3" if condition == "A0" else f"{condition}-s{SEED}"
+    return f"A0-s{SEED}-r{A0_ATTEMPT}" if condition == "A0" else f"{condition}-s{SEED}"
 
 
 class FitAudit(Timings):
@@ -235,7 +237,9 @@ def input_identity(args: argparse.Namespace) -> dict:
     }
 
 
-def read_baseline(campaign: Path, queue: Path) -> tuple[dict[str, str], list[str]]:
+def read_baseline(
+    campaign: Path, queue: Path
+) -> tuple[tuple[dict[str, str], list[str]], int]:
     directory = campaign / "runs" / run_name("A0")
     receipt = read_json(directory / "fit-receipt.json")
     completion = read_completion(queue, receipt["job"])
@@ -250,6 +254,8 @@ def read_baseline(campaign: Path, queue: Path) -> tuple[dict[str, str], list[str
         or receipt["view_manifest_sha256"] != VIEW_SHA
         or receipt["foundation_sha256"] != FOUNDATION_SHA
         or receipt["variant_sha256"] is not None
+        or receipt["checkpoint_writer"] != CHECKPOINT_WRITER
+        or receipt["fit_validation_workers"] not in VALIDATION_WORKER_COUNTS
     ):
         raise ValueError("The frozen A0 fit must have succeeded before a variant fit.")
     check_fit_audit(directory, receipt)
@@ -258,7 +264,7 @@ def read_baseline(campaign: Path, queue: Path) -> tuple[dict[str, str], list[str
     draws = json.loads(draw_path.read_bytes())
     if len(draws) != receipt["train_draws"] or len(draws) != UPDATES * BATCH_SIZE:
         raise ValueError("A0 draw sequence is incomplete.")
-    return receipt["initial_weight_sha256"], draws
+    return (receipt["initial_weight_sha256"], draws), receipt["fit_validation_workers"]
 
 
 def check_fit_audit(run: Path, receipt: dict) -> None:
@@ -272,6 +278,8 @@ def check_fit_audit(run: Path, receipt: dict) -> None:
             observed["job"] != receipt["job"]
             or observed["condition"] != receipt["condition"]
             or observed["initial_weight_sha256"] != receipt["initial_weight_sha256"]
+            or observed["checkpoint_writer"] != receipt["checkpoint_writer"]
+            or observed["fit_validation_workers"] != receipt["fit_validation_workers"]
         ):
             raise ValueError("The fit audit does not identify the requested run.")
     checkpoint_audit = read_json(checkpoint)
@@ -316,14 +324,13 @@ def fit(
 ) -> None:
     if run.exists():
         raise FileExistsError(run)
-    memory_probe = (
-        check_memory_probes(args.campaign, args.queue, args.after_probes)
-        if args.condition == "A0"
-        else None
-    )
-    baseline = (
-        None if args.condition == "A0" else read_baseline(args.campaign, args.queue)
-    )
+    if args.condition == "A0":
+        memory_probe = check_memory_probes(args.campaign, args.queue, args.after_probes)
+        workers = memory_probe["selected_validation_workers"]
+        baseline = None
+    else:
+        memory_probe = None
+        baseline, workers = read_baseline(args.campaign, args.queue)
     started = perf_counter()
     cuda_init()
     identity = {
@@ -333,14 +340,15 @@ def fit(
         "updates": UPDATES,
         "warmup": WARMUP,
         "train_workers": config.data.num_workers,
-        "fit_validation_workers": VALIDATION_WORKERS,
+        "fit_validation_workers": workers,
+        "checkpoint_writer": CHECKPOINT_WRITER,
         "validation_memory_probe": memory_probe,
         **input_identity(args),
     }
     audit = FitAudit(
         started, {row["sample_id"] for row in views["train"]}, baseline, run, identity
     )
-    FitRunner(audit, None).run(config)
+    FitRunner(audit, None, validation_workers=workers).run(config)
     elapsed = cuda_time() - started
     if (
         len(audit.train_draws) != UPDATES * BATCH_SIZE
@@ -383,7 +391,8 @@ def evaluate(args: argparse.Namespace, run: Path, output: Path, real_val: list) 
         or receipt["seed"] != SEED
         or receipt["updates"] != UPDATES
         or receipt["warmup"] != WARMUP
-        or receipt["fit_validation_workers"] != VALIDATION_WORKERS
+        or receipt["fit_validation_workers"] not in VALIDATION_WORKER_COUNTS
+        or receipt["checkpoint_writer"] != CHECKPOINT_WRITER
         or any(receipt[key] != value for key, value in input_identity(args).items())
     ):
         raise ValueError(

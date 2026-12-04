@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 import production
+from fit_validation import check_memory_probes
 from readiness import QA_SHA_FIELD, load_publication
 
 from src.utils.training_queue import read_completion
@@ -83,7 +84,7 @@ def stage_command(
 
 
 def queue_add(args: argparse.Namespace, stage: str, command: str) -> str:
-    attempt = 3 if args.condition == "A0" else 1
+    attempt = production.A0_ATTEMPT if args.condition == "A0" else 1
     tag = f"i2710-court-weather-sun-{args.condition.lower()}-{stage}"
     if attempt > 1:
         tag += f"-r{attempt}"
@@ -141,15 +142,14 @@ def submit(args: argparse.Namespace) -> tuple[str, str]:
 def preflight_a0_retry(args: argparse.Namespace) -> None:
     if len(set(args.after_probes)) != 2:
         raise ValueError("Provide two distinct validation probe jobs.")
-    for job in args.after_probes:
-        completion = read_completion(args.queue, job)
-        if completion is not None:
-            if completion["state"] != "done":
-                raise ValueError(f"The prerequisite validation probe failed: {job}")
-        elif not any(
+    completions = [read_completion(args.queue, job) for job in args.after_probes]
+    for job, completion in zip(args.after_probes, completions, strict=True):
+        if completion is None and not any(
             (args.queue / state / job).is_file() for state in ("jobs", "running")
         ):
             raise FileNotFoundError(f"The validation probe was not registered: {job}")
+    if all(completion is not None for completion in completions):
+        check_memory_probes(args.campaign, args.queue, args.after_probes)
     earlier = (
         args.campaign
         / f"runs/A0-s{production.SEED}/logs/version_0/checkpoints"
