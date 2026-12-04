@@ -27,7 +27,7 @@
 
 - WSL2のVMが動いたままdistroが再起動する場合がある。旧プロセスの回収はPID 1の開始時刻とプロセス一覧で確認する。
 - WSL2で学習がtracebackなしに複数回止まり、RAM上限への到達が疑われた。別件ではメモリ不足で親のbackground workerが終了した。
-- DINO計測で1秒ごとのnvidia-smi照会がタイムアウトし、監視がworkerを停止した。停止判定の0.17秒前にもDINOのheartbeatが更新されていた。過去のGPU停止の原因は未特定。
+- 1秒ごとのnvidia-smi照会がタイムアウトし、監視が生きたworkerを止めた例がある。
 - WSL2のPLCS multiview学習では16GB GPUのVRAM上限付近でWindowsホストが短周期に固まった。ピークVRAMに余裕を残す。
 
 ## [gotcha](gotcha/index.md) — 落とし穴
@@ -58,3 +58,4 @@
 - 共有.venvで使われるsrcは実行時のカレントディレクトリで決まる。試すworktreeから実行・enqueueする。
 - 依存先がopenの子は、依存先PRのheadがbranchの祖先であることを再開時に検査する。依存先の修正後は、親がそのheadを子のbranchへmergeしてから再開する。
 - 共有venvのstandalone Pythonではimport testsがsite-packagesを指す場合がある。pytestと同じimport解決を前提にしない。
+- queue workerのPATHは最小で、nvidia-smi等が見つからない。jobでは絶対パスを使う。

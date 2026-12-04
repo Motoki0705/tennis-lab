@@ -1,15 +1,15 @@
 ---
-title: "WSL2のDINO計測でnvidia-smiの照会がタイムアウトし、監視がworkerを停止した"
-summary: "DINO計測で1秒ごとのnvidia-smi照会がタイムアウトし、監視がworkerを停止した。停止判定の0.17秒前にもDINOのheartbeatが更新されていた。過去のGPU停止の原因は未特定。"
+title: WSL2のDINO計測でnvidia-smiの照会がタイムアウトし、監視がworkerを停止した
+summary: 1秒ごとのnvidia-smi照会がタイムアウトし、監視が生きたworkerを止めた例がある。
 applies_to: all
-source: "#1757 DINO fp16のGPU停止の切り分け（2026-11-19の観測記録）"
+source: '#1757 DINO fp16のGPU停止の切り分け（2026-11-19の観測記録）'
 created: 2026-11-19
 last_verified: 2026-11-20
-evidence: "#1757のworker報告でclip_027/cam0の比較条件、照会タイムアウト、停止判定とheartbeatの時刻を確かめる"
+evidence: '#1757のworker報告でclip_027/cam0の比較条件、照会タイムアウト、停止判定とheartbeatの時刻を確かめる'
 citations:
-  - path: ".agents/logs/parents/parent-1734/child-1757/d-82bbbb8bf3064b758d944db5f7f9ab7b/0003-resume/final.md"
-    symbol: "停止判定の0.17秒前"
-    note: "比較条件と実測値を記録したworker報告"
+- path: .agents/logs/parents/parent-1734/child-1757/d-82bbbb8bf3064b758d944db5f7f9ab7b/0003-resume/final.md
+  symbol: 停止判定の0.17秒前
+  note: 比較条件と実測値を記録したworker報告
 ---
 
 #1757では、同じ `clip_027/cam0` をDINO fp16・batch size 1で各条件1回ずつ計測した。
