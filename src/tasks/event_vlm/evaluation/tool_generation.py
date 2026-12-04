@@ -19,7 +19,7 @@ from ..contact_tool import (
 TOOL_PARSER = "qwen3_coder"
 REASONING_PARSER = "qwen3"
 _REASONING_PLUGIN = Path(__file__).with_name("qwen3_contact_reasoning.py")
-_QWEN4_PARSER = "qwen4"
+QWEN4_PARSER = "qwen4"
 _QWEN4_REASONING_PLUGIN = Path(__file__).with_name("qwen4_contact_reasoning.py")
 
 
@@ -30,7 +30,7 @@ def structured_output_config(
     if enable_thinking:
         qwen4 = model == "M5"
         config.update(
-            reasoning_parser=_QWEN4_PARSER if qwen4 else REASONING_PARSER,
+            reasoning_parser=QWEN4_PARSER if qwen4 else REASONING_PARSER,
             reasoning_parser_plugin=str(
                 _QWEN4_REASONING_PLUGIN if qwen4 else _REASONING_PLUGIN
             ),
@@ -48,7 +48,7 @@ class VllmContactTool:
         *,
         chat_template_kwargs: dict[str, Any] | None = None,
     ) -> None:
-        self.parser_name = _QWEN4_PARSER if model == "M5" else TOOL_PARSER
+        self.parser_name = QWEN4_PARSER if model == "M5" else TOOL_PARSER
         if model != "M5" and version("vllm").partition("+")[0] != "0.34.0":
             raise ValueError("The contact tool requires vLLM 0.34.0")
         from vllm.entrypoints.openai.chat_completion.protocol import (  # type: ignore[import-not-found]

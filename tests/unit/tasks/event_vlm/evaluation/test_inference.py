@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+import sys
 from base64 import b64decode
 from collections.abc import Callable
 from concurrent.futures import Future
 from copy import copy
 from pathlib import Path
-from types import SimpleNamespace
+from threading import Event, Lock
+from types import ModuleType, SimpleNamespace
 from typing import Any, TypeVar, cast
 
 import numpy as np
@@ -17,16 +19,26 @@ from src.tasks.event_vlm.evaluation.inference import (
     Completion,
     PreparedPrompt,
     Prompt,
+    TransformersBackend,
     VllmBackend,
     _finish_completion,
     _stop_index,
     _stop_sources,
+    _thinking_end_token_id,
     _video_chat,
     candidate_seed,
     collate_chats,
     generation_settings,
 )
-from src.tasks.event_vlm.evaluation.scoring import GenerationSettings, SamplingSettings
+from src.tasks.event_vlm.evaluation.scoring import (
+    AnswerFormat,
+    GenerationSettings,
+    SamplingSettings,
+)
+from src.tasks.event_vlm.evaluation.tool_generation import (
+    OneVisionContactTool,
+    VllmContactTool,
+)
 from src.tasks.event_vlm.evaluation.vllm_video import PresampledVideoLoader
 from src.tasks.event_vlm.inputs import InputPlan
 from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat, ModelAdapter
@@ -36,6 +48,17 @@ from src.tasks.event_vlm.vlm_inputs import (
     VideoFrames,
     VlmInputs,
 )
+
+
+def _prompt(name: str) -> Prompt:
+    return Prompt(
+        Chat(
+            cast(InputPlan, SimpleNamespace(window=SimpleNamespace(candidate_id=name))),
+            "question",
+            None,
+        ),
+        Path("."),
+    )
 
 
 def test_batch_left_pads_tokens_and_keeps_each_views_patches_in_order() -> None:
@@ -165,7 +188,15 @@ def test_thinking_uses_sampling_from_the_pinned_snapshot(
     assert settings.sampling.model_dump() == sampling
 
 
-def test_thinking_split_uses_delimiter_id_when_standard_decode_hides_it() -> None:
+@pytest.mark.parametrize(
+    ("reasoning", "rendered_end"),
+    [
+        ("reason", ""),
+        ("reason quotes </think> and continues", "</think>"),
+        ("reason quotes </think> and continues", ""),
+    ],
+)
+def test_thinking_split_uses_delimiter_id(reasoning: str, rendered_end: str) -> None:
     class Tokenizer:
         def batch_decode(
             self,
@@ -176,20 +207,96 @@ def test_thinking_split_uses_delimiter_id_when_standard_decode_hides_it() -> Non
         ) -> list[str]:
             assert ids == [[13, 23], [47]]
             assert skip_special_tokens and not clean_up_tokenization_spaces
-            return ["reason", "\nanswer"]
+            return [reasoning, "\nanswer"]
 
-    completion = Completion("reason\nanswer", 30, 20, 5, "stop", stop_token_id=10)
+    raw = f"{reasoning}{rendered_end}\nanswer"
+    completion = Completion(raw, 30, 20, 5, "stop", stop_token_id=10)
     result = _finish_completion(completion, Tokenizer(), [13, 23, 42, 47], 42)
-    assert result.text == "reason\nanswer"
+    assert result.text == raw
+    assert result.thinking_end_token_id == 42
     assert (result.thinking_text, result.final_answer, result.thinking_tokens) == (
-        "reason",
+        reasoning,
         "\nanswer",
         2,
     )
 
 
-def test_tool_answer_uses_the_explicit_boundary_id_and_keeps_call_tokens() -> None:
+@pytest.mark.parametrize(
+    ("marker", "decoded_marker", "explicit_ids", "error"),
+    [
+        ("</think>", "</think>", {248069}, None),
+        (None, "</think>", {248069}, "must declare a thinking delimiter"),
+        ("</think>", "<unk>", {248069}, "tokenizer must define"),
+        ("</think>", "</think>", set(), "explicit thinking end ID differs"),
+        ("</think>", "</think>", {248069, 248070}, "explicit thinking end ID differs"),
+    ],
+)
+def test_m5_resolves_a_single_explicit_thinking_end_id(
+    monkeypatch: pytest.MonkeyPatch,
+    marker: str | None,
+    decoded_marker: str,
+    explicit_ids: set[int],
+    error: str | None,
+) -> None:
+    tokenizer = SimpleNamespace(
+        convert_tokens_to_ids={"</think>": 248069}.get,
+        convert_ids_to_tokens={248069: decoded_marker}.get,
+    )
+    options = {"enable_thinking": True, "reasoning_effort": "xhigh"}
+
+    def parser_for_tokenizer(
+        actual_tokenizer: object, *, chat_template_kwargs: dict[str, Any]
+    ) -> SimpleNamespace:
+        assert actual_tokenizer is tokenizer and chat_template_kwargs == options
+        return SimpleNamespace(
+            reasoning_end_str=marker,
+            reasoning_end_token_ids=explicit_ids | {248071},
+            implicit_reasoning_end_token_ids={248071},
+        )
+
+    def get_reasoning_parser(name: str) -> Callable[..., SimpleNamespace]:
+        assert name == "qwen4"
+        return parser_for_tokenizer
+
+    reasoning = ModuleType("vllm.reasoning")
+    monkeypatch.setattr(
+        reasoning,
+        "ReasoningParserManager",
+        SimpleNamespace(get_reasoning_parser=get_reasoning_parser),
+        raising=False,
+    )
+    monkeypatch.setitem(sys.modules, reasoning.__name__, reasoning)
+    if error is None:
+        assert _thinking_end_token_id(tokenizer, "M5", options) == 248069
+    else:
+        with pytest.raises(ValueError, match=error):
+            _thinking_end_token_id(tokenizer, "M5", options)
+
+
+@pytest.mark.parametrize("native_qwen4", (False, True), ids=("M4", "M5"))
+@pytest.mark.parametrize("ended", (True, False), ids=("delimiter_id", "literal_only"))
+def test_tool_answer_uses_the_explicit_boundary_id_and_keeps_call_tokens(
+    ended: bool, native_qwen4: bool
+) -> None:
+    reasoning = "Spelling: </think>"
+    answer = "<tool_call>"
+    tokens = [13, 23, 42, 47] if ended else [13, 23]
+    text = f"{reasoning}</think>{answer}" if ended else reasoning
+
     class Tokenizer:
+        def decode(self, ids: list[int], **kwargs: bool) -> str:
+            if native_qwen4:
+                assert not kwargs
+                return {(13, 23): reasoning, (47,): answer, tuple(tokens): text}[
+                    tuple(ids)
+                ]
+            assert ids == tokens
+            assert kwargs == {
+                "skip_special_tokens": False,
+                "clean_up_tokenization_spaces": False,
+            }
+            return text
+
         def batch_decode(
             self,
             ids: list[list[int]],
@@ -197,20 +304,49 @@ def test_tool_answer_uses_the_explicit_boundary_id_and_keeps_call_tokens() -> No
             skip_special_tokens: bool,
             clean_up_tokenization_spaces: bool,
         ) -> list[str]:
+            assert not native_qwen4
             assert ids == [[13, 23], [47]]
             assert not skip_special_tokens and not clean_up_tokenization_spaces
-            return ["Spelling: </think>", "<tool_call>"]
+            return [reasoning, answer]
 
-    result = _finish_completion(
-        Completion("Spelling: </think></think><tool_call>", 30, 20, 4, "length"),
-        Tokenizer(),
-        [13, 23, 42, 47],
-        42,
-        preserve_control_tokens=True,
+    parsed: list[str] = []
+
+    def agrees_with_protocol(call: str) -> bool:
+        parsed.append(call)
+        return True
+
+    backend = VllmBackend.__new__(VllmBackend)
+    backend.native_qwen4 = native_qwen4
+    backend.tokenizer = Tokenizer()
+    backend.thinking_end_id = 42
+    backend.eos_ids = [99]
+    backend.contact_tool = cast(
+        VllmContactTool, SimpleNamespace(agrees_with_protocol=agrees_with_protocol)
     )
-    assert result.thinking_text == "Spelling: </think>"
-    assert result.final_answer == "<tool_call>"
+    backend.adapter = ModelAdapter(
+        cast(VlmInputs, SimpleNamespace(video_token_id=10, image_token_id=11))
+    )
+    backend.settings = GenerationSettings(
+        answer_format="tool_call",
+        do_sample=True,
+        enable_thinking=True,
+        seed=0,
+        sampling=SamplingSettings(temperature=1.0, top_p=0.95, top_k=20),
+    )
+    result = backend._completion(
+        SimpleNamespace(
+            prompt_token_ids=[10, 20],
+            outputs=[
+                SimpleNamespace(token_ids=tokens, finish_reason="length", text="unused")
+            ],
+        )
+    )
+    assert result.text == text
+    assert result.thinking_text == reasoning
     assert result.thinking_tokens == 2
+    assert result.thinking_end_token_id == (42 if ended else None)
+    assert result.final_answer == (answer if ended else None)
+    assert parsed == ([answer] if ended else [])
 
 
 def test_transformers_stops_at_the_chat_delimiter_missing_from_model_eos(
@@ -249,6 +385,105 @@ def test_transformers_stops_at_the_chat_delimiter_missing_from_model_eos(
     }
     eos_ids = tuple({token for ids in sources.values() for token in ids})
     assert _stop_index([51, 52, 248046, 248046, 248044], eos_ids) == 2
+
+
+@pytest.mark.parametrize("answer_format", ("free", "tool_call"))
+def test_transformers_prepares_the_next_batch_while_generating_in_order(
+    monkeypatch: pytest.MonkeyPatch, answer_format: AnswerFormat
+) -> None:
+    generating = Event()
+    next_inputs_encoded = Event()
+    tokens = {"first": [7], "second": [8, 9], "third": [12]}
+    batches: list[list[list[int]]] = []
+    use_contact_tool = answer_format == "tool_call"
+    processors = [object(), object()]
+    remaining_processors = iter(processors)
+
+    def encode(
+        chat: Chat, _videos: object, *, max_length: int, contact_tool: bool
+    ) -> EncodedChat:
+        assert contact_tool == use_contact_tool
+        name = chat.plan.window.candidate_id
+        ids = tokens[name]
+        if name == "third":
+            assert generating.wait(2), "The first batch must be in generation"
+            next_inputs_encoded.set()
+        return EncodedChat(
+            name,
+            "revision",
+            max_length,
+            {"input_ids": torch.tensor([ids])},
+            ChatTokens(len(ids), 0, 1, len(ids) - 1, 0),
+        )
+
+    def generate(
+        input_ids: torch.Tensor, *, generation_config: object, **kwargs: object
+    ) -> torch.Tensor:
+        expected = (
+            {"logits_processor": [processors[len(batches)]]} if use_contact_tool else {}
+        )
+        assert kwargs == expected
+        batches.append(input_ids.tolist())
+        if len(batches) == 1:
+            generating.set()
+            assert next_inputs_encoded.wait(2), (
+                "The next batch must prepare during generation"
+            )
+        return torch.cat(
+            [input_ids, input_ids[:, -1:] + 10, torch.full_like(input_ids[:, -1:], 42)],
+            dim=1,
+        )
+
+    def decode(
+        ids: list[list[int]],
+        *,
+        skip_special_tokens: bool,
+        clean_up_tokenization_spaces: bool,
+    ) -> list[str]:
+        assert skip_special_tokens == (not use_contact_tool)
+        assert not clean_up_tokenization_spaces
+        return [str(row[0]) for row in ids]
+
+    backend = TransformersBackend.__new__(TransformersBackend)
+    backend.batch_size = 2
+    backend.settings = GenerationSettings(answer_format=answer_format)
+    backend.pad_id = 99
+    backend.eos_ids = (42,)
+    backend.config = None
+    backend.contact_tool = (
+        cast(
+            OneVisionContactTool,
+            SimpleNamespace(logits_processor=lambda: next(remaining_processors)),
+        )
+        if use_contact_tool
+        else None
+    )
+    backend._processor_lock = Lock()
+    backend.adapter = cast(
+        ModelAdapter,
+        SimpleNamespace(
+            encode_payloads=encode,
+            inputs=SimpleNamespace(
+                context_length=8192,
+                processor=SimpleNamespace(batch_decode=decode),
+            ),
+        ),
+    )
+    backend.model = SimpleNamespace(generate=generate)
+    monkeypatch.setattr(
+        "src.tasks.event_vlm.evaluation.inference.video_payloads", lambda *_: ()
+    )
+    monkeypatch.setattr(torch.Tensor, "to", lambda tensor, _device: tensor)
+    results = list(backend.generate(_prompt(name) for name in tokens))
+    assert batches == [[[99, 7], [8, 9]], [[12]]]
+    assert [
+        (r.prompt.candidate_id, r.completion.text, r.batch_size) for r in results
+    ] == [
+        ("first", "17", 2),
+        ("second", "19", 2),
+        ("third", "22", 1),
+    ]
+    assert [r.completion.stop_token_id for r in results] == [42, 42, 42]
 
 
 def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
@@ -317,20 +552,7 @@ def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
             "_completion",
             lambda output: Completion(str(output.seed), 30, 20, 5, "stop"),
         )
-        prompts = [
-            Prompt(
-                Chat(
-                    cast(
-                        InputPlan,
-                        SimpleNamespace(window=SimpleNamespace(candidate_id=name)),
-                    ),
-                    "question",
-                    None,
-                ),
-                Path("."),
-            )
-            for name in order
-        ]
+        prompts = [_prompt(name) for name in order]
         return [
             (item.prompt.candidate_id, item.request_seed, item.completion.text)
             for item in backend.generate(prompts)

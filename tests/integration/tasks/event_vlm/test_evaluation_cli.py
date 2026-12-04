@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Iterator
+from contextlib import nullcontext
+from hashlib import sha256
 from pathlib import Path
 
 import pytest
@@ -24,6 +26,7 @@ from src.tasks.event_vlm.schema import (
 from src.tasks.event_vlm.sft import INPUT_PINS, V4_VERSION, VERSION
 from src.tasks.event_vlm.sft.chat import Example, make_example
 from src.tasks.event_vlm.sft.release import SCHEMA, Release
+from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS, MODEL_SPECS
 from src.tasks.event_vlm.web_events import SPLIT_USES
 
 
@@ -87,7 +90,6 @@ def _example(root: Path, source: Source) -> Example:
 @pytest.fixture
 def release(tmp_path: Path) -> tuple[Path, str]:
     root = tmp_path / VERSION
-    (tmp_path / "hf").mkdir()
     rows = [
         _example(tmp_path / V4_VERSION, "upstream_pred"),
         _example(root / "val/web", "web_annotation"),
@@ -122,7 +124,27 @@ def release(tmp_path: Path) -> tuple[Path, str]:
     return root, sha256_file(manifest)
 
 
-def _args(dataset: Path, sha: str, output: Path) -> list[str]:
+@pytest.fixture
+def checkpoint(tmp_path: Path) -> Path:
+    spec = MODEL_SPECS["M2"]
+    snapshot = (
+        tmp_path
+        / "hf"
+        / ("models--" + spec.repo_id.replace("/", "--"))
+        / "snapshots"
+        / spec.revision
+    )
+    snapshot.mkdir(parents=True)
+    config = '{"model_type":"qwen3_5"}'
+    (snapshot / "config.json").write_text(config, encoding="utf-8")
+    weights = tmp_path / "trained"
+    weights.mkdir()
+    (weights / "config.json").write_text(config, encoding="utf-8")
+    (weights / "model.safetensors").write_bytes(b"original model weights")
+    return weights
+
+
+def _args(dataset: Path, sha: str, output: Path, *, model: str = "M2") -> list[str]:
     return [
         "run",
         "--dataset",
@@ -130,7 +152,7 @@ def _args(dataset: Path, sha: str, output: Path) -> list[str]:
         "--sha256",
         sha,
         "--model",
-        "M2",
+        model,
         "--cache",
         str(output.parent / "hf"),
         "--output",
@@ -147,6 +169,119 @@ def test_cli_rejects_test_before_opening_the_release(
     assert error.value.code == 2
     assert "invalid choice: 'test'" in capsys.readouterr().err
     assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    ("model", "answer_format"), (("M4", "free"), ("M4", "tool_call"), ("M5", "free"))
+)
+def test_cli_rejects_transformers_thinking_before_opening_the_release(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    model: str,
+    answer_format: AnswerFormat,
+) -> None:
+    output = tmp_path / "output"
+    args = _args(tmp_path / "absent", "a" * 64, output, model=model)
+    with pytest.raises(SystemExit) as error:
+        cli.main(
+            [
+                *args,
+                "--engine",
+                "transformers",
+                "--enable-thinking",
+                "--answer-format",
+                answer_format,
+            ]
+        )
+    assert error.value.code == 2
+    assert (
+        "--enable-thinking requires vLLM for candidate-specific seeds"
+        in capsys.readouterr().err
+    )
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("engine", ["transformers", "vllm"])
+def test_cli_requires_merged_weights_for_a_peft_adapter(
+    tmp_path: Path, release: tuple[Path, str], checkpoint: Path, engine: str
+) -> None:
+    dataset, sha = release
+    (checkpoint / "adapter_config.json").write_text("{}", encoding="utf-8")
+    output = tmp_path / "output"
+    with pytest.raises(
+        ValueError, match="Merge the PEFT adapter into full Hugging Face weights"
+    ):
+        cli.main(
+            [
+                *_args(dataset, sha, output),
+                "--engine",
+                engine,
+                "--checkpoint",
+                str(checkpoint),
+            ]
+        )
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("changed", ("model", "engram"))
+def test_m5_resume_checks_shard_contents_under_the_same_hub_links(
+    tmp_path: Path,
+    release: tuple[Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    changed: str,
+) -> None:
+    dataset, sha = release
+    spec = EVALUATION_MODEL_SPECS["M5"]
+    repository = tmp_path / "hf" / ("models--" + spec.repo_id.replace("/", "--"))
+    snapshot = repository / "snapshots" / spec.revision
+    snapshot.mkdir(parents=True)
+    blobs = repository / "blobs"
+    blobs.mkdir()
+    (snapshot / "config.json").write_text(
+        '{"model_type":"qwen4_moe"}', encoding="utf-8"
+    )
+    shards = {
+        "model": "model.language_model.layers.0.self_attn.q_proj.weight",
+        "engram": "model.language_model.layers.1.ple.ple_embedding.ngram_embedding.shard_0.weight",
+    }
+    weight_map = {}
+    blob_by_kind = {}
+    for index, (kind, tensor) in enumerate(shards.items(), 1):
+        filename = f"model-{index:05d}-of-00002.safetensors"
+        weight_map[tensor] = filename
+        original = kind.encode()
+        blob = blobs / sha256(original).hexdigest()
+        blob.write_bytes(original)
+        (snapshot / filename).symlink_to(blob)
+        blob_by_kind[kind] = blob
+    (snapshot / "model.safetensors.index.json").write_text(
+        json.dumps({"weight_map": weight_map}), encoding="utf-8"
+    )
+
+    started: list[str] = []
+
+    def interrupt(model: str, *_args: object, **_kwargs: object) -> None:
+        started.append(model)
+        raise RuntimeError("simulated interruption")
+
+    monkeypatch.setattr(cli, "GpuMemory", nullcontext)
+    monkeypatch.setattr(cli, "VllmBackend", interrupt)
+    output = tmp_path / "output"
+    flags = _args(dataset, sha, output, model="M5")
+    with pytest.raises(RuntimeError, match="simulated interruption"):
+        cli.main(flags)
+    run_request = (output / "run_request.json").read_bytes()
+    assert len(json.loads(run_request)["model_files_sha256"]) == 64
+    with pytest.raises(RuntimeError, match="simulated interruption"):
+        cli.main([*flags, "--resume"])
+
+    blob_by_kind[changed].write_bytes(changed.swapcase().encode())
+    with pytest.raises(
+        ValueError, match="saved model file identity is missing or differs"
+    ):
+        cli.main([*flags, "--resume"])
+    assert started == ["M5", "M5"]
+    assert (output / "run_request.json").read_bytes() == run_request
 
 
 def test_val_export_preserves_pins_and_copies_only_referenced_val_assets(
@@ -199,6 +334,7 @@ def test_val_export_preserves_pins_and_copies_only_referenced_val_assets(
 def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     tmp_path: Path,
     release: tuple[Path, str],
+    checkpoint: Path,
     monkeypatch: pytest.MonkeyPatch,
     answer_format: AnswerFormat,
 ) -> None:
@@ -275,6 +411,8 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     config.write_text('{"fps":[10,1],"after_s":0.25,"size":[90,60]}', encoding="utf-8")
     flags = [
         *_args(dataset, sha, output),
+        "--checkpoint",
+        str(checkpoint),
         "--config",
         config.name,
         "--before-s",
@@ -306,11 +444,30 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
             ]
         )
     assert raw.read_bytes() == before_resume
+
+    shard = checkpoint / "model.safetensors"
+    original = shard.read_bytes()
+    shard.write_bytes(b"changed model weights!")
+    with pytest.raises(ValueError, match="saved model file identity.*differs"):
+        cli.main([*flags, "--resume"])
+    assert raw.read_bytes() == before_resume
+    shard.write_bytes(original)
+
+    request_path = output / "run_request.json"
+    request = json.loads(request_path.read_bytes())
+    if answer_format == "free":
+        # The base branch's free runs lack the answer_format key.
+        del request["generation"]["answer_format"]
+        request_path.write_text(json.dumps(request), encoding="utf-8")
     cli.main([*flags, "--resume"])
     rows = read_raw(raw)
     assert [row.text for row in rows] == [correct, malformed]
     assert [row.engine for row in rows] == ["vllm", "vllm"]
     assert [row.sample_index for row in rows] == [1, 0]
+    assert rows[0].model_files_sha256 is not None
+    assert [row.model_files_sha256 for row in rows] == [
+        request["model_files_sha256"]
+    ] * 2
     assert [row.finish_reason for row in rows] == ["stop", "length"]
     assert [row.stop_token_id for row in rows] == [248046, None]
     assert [row.reference.subtype for row in rows] == ["bounce", "bounce"]

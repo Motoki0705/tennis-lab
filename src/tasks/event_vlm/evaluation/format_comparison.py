@@ -35,6 +35,14 @@ def compare_formats(
         raise ValueError(
             "Format comparison requires a free reference and an experimental format"
         )
+    reference_weights = reference[0].model_files_sha256
+    alternative_weights = alternative[0].model_files_sha256
+    if (
+        reference_weights is not None
+        and alternative_weights is not None
+        and reference_weights != alternative_weights
+    ):
+        raise ValueError("Format comparison model files differ")
     keys = {
         "dataset_sha256",
         "model",
