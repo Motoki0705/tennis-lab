@@ -246,3 +246,44 @@ systemd-run --user --scope --quiet -p MemoryMax=8G -p MemorySwapMax=0 -- \
 ```
 
 正式QA後の本番は親の判断を受け、共通 `shards.py` の64〜128視点単位で確定と再開を行う。`adapter.py --request` は `W1` の編集ID、K、pose、A0 hash、weather割当、NHT checkpoint、vendor buildとproxyのpinを照合する。`settings` に `inputs`、`scene_root`、`vendor_root`、`weatheredit_commit`、`weatheredit_build_sha256`、`proxy_manifest` のpin、`recipes[kind][strength]` を記録する。公開用のschemaは `court_weather_sun_weatheredit_settings_v1`、校正済みの `strength_status` は `frozen`。変化のないJPEGは失敗として扱い、共通runnerの同じIDで再試行する。
+
+### 共有proxy上での強度格子
+
+各効果6段を同じ32校正視点で描画する。全32視点で画像の完全性・幾何を判定し、W2との強度比較には天候割当が一致する16視点（元の弱・中各8視点）を使う。残り16視点の幾何検査では、その行の固定カメラ・A0・seed・tickを用いて試験する効果を描画する。学習キャッシュでは各行に凍結された天候を用いる。
+
+| 効果 | 弱い側からの粒子数と光学厚さの指数 k |
+| --- | --- |
+| 雨 | (10,000, 0.70)、(20,000, 0.85)、(30,000, 1.00)、(45,000, 1.10)、(60,000, 1.25)、(90,000, 1.45) |
+| 霧 | (1,000, 0.70)、(2,000, 0.75)、(6,000, 0.83)、(15,000, 0.90)、(25,000, 1.00)、(100,000, 1.00) |
+
+小型SDSでは各効果3更新を確認した。W2のB00 MPMの活動粒子ピークは雨36,544、霧629,496。雨ではその数を挟む30,000と45,000を含め、診断時に0〜0.23だった10–20 mの減衰中央値を強い側へ広げた。霧の診断は同じ区間で2,000粒が0.045、25,000粒が0.675、100,000粒が0.991だったため、さらに薄い1,000粒を追加した。方式間で粒子数と減衰の関係は異なる。弱・中の最終選択はW2本番の測定に基づく。 [W2のSDSとMPM実測](https://github.com/Motoki0705/tennis-lab/blob/e1b3c4a7cf4a7af8120f17a6aa13f30fa37f88b6/knowledge/runs/run-court-weather-sun-letitsnow/README.md)
+
+#### W1とW2で再利用する測定関数
+
+`calibration_metrics.measure_weather(a0, edited, transmittance, ray_distance_m, masks)` に、同じネイティブ画素のdisplay-linear sRGB（H×W×3）、遮蔽適用後の天候の透過率（H×W、0〜1）、共通proxyまでの光線距離（H×W、m）、凍結ROIを渡す。JPEGは共通 `qa_metrics.linear_rgb` で読み、距離はカメラZにZ成分1のレイのノルムを掛けてNHT単位/mで割る。非命中は `+inf` のまま渡す。必要なboolマスクは `court-000`、`court-001`、`line_core`、`line_band`、`court_near_line`。
+
+返り値はコートとラインの `1−T_w` p50・p95と0.02／0.10以上の面積率、距離binごとの同じ値、コート面と線のコントラスト保持率。コート面は `line_band` を外した輝度のp90とp10のMichelson比、線はコアと近傍面の輝度中央値のMichelson比を用いる。保持率は同一画素のedited/A0で、A0コントラストが1e-6以下または空支持なら欠測。距離binは非命中画素を外し、全コートの面積率ではその画素も数える。 `test_calibration_grid.py` で既知の透過率と手計算のコントラスト、入力不正、QA境界、CPU選択とハッシュ照合を検査する。
+
+#### 先行描画と選択
+
+`train_proxy.py` は天候の編集1,024 IDの深度・分類を共有PLYから作成し、PLYのpinを持つ `weather-shared-proxy-v1/train-edits/manifest.json` を出力した。SHA-256は `d852feaa34bd17dd9e5a68a9404abb5e631de5bb1377f917b52fae72b26532b9`。CPUで117.69秒、ピークRSS 0.91 GiBを計測した。雨512、霧512で、各効果の弱・中は256 IDずつ。
+
+| 順序 | training queue job |
+| --- | --- |
+| 32視点で各候補のQAと強度計測 | `0-8203603904436582994_2026-12-04T14-54-55-563417005Z_4100053_i2710-w1-shared-grid-qa.job` |
+| 雨の候補キャッシュ | `0-8203603488392587495_2026-12-04T15-01-51-607412504Z_61366_i2710-w1-shared-grid-rain-cache.job` |
+| 霧の候補キャッシュ | `0-8203603488046145979_2026-12-04T15-01-51-953854020Z_60706_i2710-w1-shared-grid-fog-cache.job` |
+
+`smoke.py --grid-proxy PROXY_MANIFEST` の出力は `weatheredit-shared-grid-v1/b00/calibration.json`。後続の `grid_cache.py render` はQAジョブの完了ファイル、buildとproxyのpin、全32視点のID、固定規則の判定を再照合する。変位p95≦2 px（長辺512）かつ採用交点の欠測≦5%の段だけを描画する。各段で同じ効果の512 IDを64枚単位で保存し、各JPEGのSHA、shardの時間・ピークメモリ、CUDAイベント時間、枚数とバイト数を記録する。失敗したIDと理由をshardの失敗記録に残す。完了shardは次回も同じpinとSHAで照合する。雨・霧のジョブは各45分のタイムアウト、GPUは13 GiB、ホストメモリは8 GiBで実行する。診断時の1,024枚あたり115〜147秒にshard起動の8.35秒×16を加え、雨・霧各6段へ外挿した目安は25〜28分。追加した強度と共有proxyでの実績は計測後に記録する。
+
+`ladder_report.py --cache` で各段のQAとキャッシュmanifestのSHA、時間、最大メモリを集計する。親が各効果の弱・中を指定したら、`grid_cache.py assemble` に `{"rain":{"weak":"候補ID","medium":"候補ID"},"fog":{"weak":"候補ID","medium":"候補ID"}}` 形式の選択JSONを渡す。CPUで凍結割当に従って1,024 JPEGとprovenanceを組み立て、共通publishへ渡す。
+
+```bash
+export PYTHONPATH="$w1:$shared:."
+grid="$campaign/weatheredit-shared-grid-v1"
+cache="$campaign/weatheredit-grid-cache-v1"
+.venv/bin/python -B "$w1/ladder_report.py" \
+  --calibration "$grid/b00/calibration.json" --cache "$cache" --output "$grid/report"
+.venv/bin/python -B "$w1/grid_cache.py" assemble \
+  --inputs "$INPUTS" --cache "$cache" --selection "$SELECTION_JSON" --output "$W1_PUBLICATION"
+```

@@ -7,21 +7,32 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
+from src.synthetic_data_generation.dataset.court.scale.core import digest
 from src.synthetic_data_generation.dataset.court.scale.publication import read_json
+from src.utils.data.image_record_store import file_sha256
 from src.utils.io import save_json_atomic
 
 BIN_LABELS = ("0–5 m", "5–10 m", "10–20 m", "20+ m")
 
 
 def summarize(calibration: dict[str, Any]) -> dict[str, Any]:
+    grid = calibration.get("schema") == "court_weather_sun_w1_grid_qa_v1"
     steps = {}
     for effect, recipes in calibration["candidate_settings"].items():
         for label, recipe in recipes.items():
-            views = [row for row in calibration["views"] if row["candidate"] == label]
-            if len(views) != 8 or len({view["base_sample_id"] for view in views}) != 8:
-                raise ValueError(
-                    f"Expected eight distinct calibration views for {label}."
-                )
+            all_views = [
+                row for row in calibration["views"] if row["candidate"] == label
+            ]
+            views = [
+                row for row in all_views if not grid or row["effect_matches_assignment"]
+            ]
+            count = 32 if grid else 8
+            if (
+                len(all_views) != count
+                or len({v["base_sample_id"] for v in all_views}) != count
+                or len(views) != (16 if grid else 8)
+            ):
+                raise ValueError(f"Wrong calibration view inventory for {label}.")
             attenuation = []
             contrast = []
             for index in range(len(BIN_LABELS)):
@@ -54,22 +65,38 @@ def summarize(calibration: dict[str, Any]) -> dict[str, Any]:
                 "attenuation": attenuation,
                 "contrast_retention_p50": median(contrast) if contrast else None,
                 "contrast_views": len(contrast),
-                "anchors": sum(v["geometry"]["a0_anchors"] for v in views),
-                "paired": sum(v["geometry"]["paired"] for v in views),
-                "tile_overlaps_max": max(v["tile_overlaps"] for v in views),
-                "gpu_used_mib_max_sampled": max(v["gpu_used_mib"] for v in views),
+                "anchors": sum(v["geometry"]["a0_anchors"] for v in all_views),
+                "paired": sum(v["geometry"]["paired"] for v in all_views),
+                "tile_overlaps_max": max(v["tile_overlaps"] for v in all_views),
+                "gpu_used_mib_max_sampled": max(v["gpu_used_mib"] for v in all_views),
                 "cuda_peak_allocated_bytes": max(
-                    v["peak_allocated_bytes"] for v in views
+                    v["peak_allocated_bytes"] for v in all_views
                 ),
                 "cuda_peak_reserved_bytes": max(
-                    v["peak_reserved_bytes"] for v in views
+                    v["peak_reserved_bytes"] for v in all_views
                 ),
-                "host_peak_rss_bytes": max(v["host_peak_rss_bytes"] for v in views),
-                "cuda_ms_p50": median(v["raster_cuda_ms"] for v in views),
+                "host_peak_rss_bytes": max(v["host_peak_rss_bytes"] for v in all_views),
+                "cuda_ms_p50": median(v["raster_cuda_ms"] for v in all_views),
                 "render_compose_ms_p50": 1000
-                * median(v["elapsed_seconds"] + v["compose_seconds"] for v in views),
-                "jpeg_bytes_p50": median(v["jpeg_bytes"] for v in views),
+                * median(
+                    v["elapsed_seconds"] + v["compose_seconds"] for v in all_views
+                ),
+                "jpeg_bytes_p50": median(v["jpeg_bytes"] for v in all_views),
             }
+            if grid:
+                steps[label].update(
+                    {
+                        "qa": calibration["gates"][label],
+                        "qa_jpegs_sha256": digest(
+                            {v["base_sample_id"]: v["jpeg_sha256"] for v in all_views}
+                        ),
+                        "qa_render_wall_seconds": sum(
+                            v["elapsed_seconds"] + v["compose_seconds"]
+                            for v in all_views
+                        ),
+                        "calibration_matched": matched_metrics(views),
+                    }
+                )
     return {
         "view_manifest_sha256": calibration["view_manifest_sha256"],
         "qa_anchors_sha256": calibration["qa_anchors_sha256"],
@@ -80,6 +107,62 @@ def summarize(calibration: dict[str, Any]) -> dict[str, Any]:
         "steps": steps,
         "forecast": calibration["forecast"],
     }
+
+
+def matched_metrics(views: list[dict[str, Any]]) -> dict[str, Any]:
+    fields = (
+        ("court", "coverage_10"),
+        ("line", "coverage_10"),
+        ("surface_contrast", "retention"),
+        ("line_contrast", "retention"),
+    )
+    summary = {}
+    for level in ("weak", "medium"):
+        group = [v["weather_metrics"] for v in views if v["assigned_strength"] == level]
+        if len(group) != 8:
+            raise ValueError(
+                "Expected eight assigned views in each weather strength group."
+            )
+        row = {}
+        for region, field in fields:
+            values = [v[region][field] for v in group if v[region][field] is not None]
+            row[region + "_" + field] = {
+                "n": len(values),
+                "p50": median(values) if values else None,
+            }
+        summary[level] = row
+    return summary
+
+
+def record_caches(summary: dict[str, Any], cache: Path, calibration_sha: str) -> None:
+    summary["calibration_sha256"] = calibration_sha
+    for name, step in summary["steps"].items():
+        path = cache / name / "manifest.json"
+        if not path.exists():
+            step["cache_status"] = (
+                "pending" if step["qa"]["passed"] else "rejected_by_qa"
+            )
+            continue
+        manifest = read_json(path)
+        if (
+            not step["qa"]["passed"]
+            or manifest["plan"]["name"] != name
+            or manifest["plan"]["calibration_sha256"] != calibration_sha
+            or len(manifest["images"]) != 512
+        ):
+            raise ValueError(f"Unexpected W1 candidate cache manifest for {name}.")
+        step["cache_status"] = "cached"
+        step["cache_manifest_sha256"] = file_sha256(path)
+        step["cache"] = {
+            k: manifest[k]
+            for k in (
+                "wall_seconds",
+                "raster_cuda_seconds",
+                "jpeg_bytes",
+                "job_ids",
+                "peaks",
+            )
+        }
 
 
 def draw(summary: dict[str, Any], output: Path) -> None:
@@ -198,8 +281,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--calibration", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument(
+        "--cache", type=Path, help="Read training cache receipts for the shared grid."
+    )
     args = parser.parse_args()
     summary = summarize(read_json(args.calibration))
+    if args.cache is not None:
+        record_caches(summary, args.cache, file_sha256(args.calibration))
     args.output.mkdir(parents=True, exist_ok=False)
     save_json_atomic(summary, args.output / "ladder-summary.json")
     draw(summary, args.output)
