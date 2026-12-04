@@ -492,6 +492,25 @@ The pinned upstream script directory provides DTU, NeRF Synthetic, Synthetic4Rel
 
 The corrected S2 geometry stages through 30,000 occupied 2,249.75 s (0.625 GPU hours). For a possible retrain with standard 3DGS density rules, W2's completed static path took about 0.35 GPU hours and the S1 geometry path took about 0.92 hours based on its 7,000-update stage time plus queue occupancy for the remaining stages. That gives a 0.35–0.92 hour observed reference range for analogous fits. The proposed R3DG rule change has unknown throughput and peak population. A controlled test of the normal-densification criterion would use the existing corrected 3,000-update trial as a comparison. [S1 stage timings](../run-court-weather-sun-gsir/README.md#30000更新での直射再判定)
 
+### Short density ablation and capture PSNR audit
+
+The diagnostic arms use the same B00 request, 429 training captures, seed 42, and 30,000-update learning-rate schedule as the archived corrected run. The cloned and split Gaussian candidate rules change as follows. Training ends at the diagnostic 6,000-update boundary for each arm, with 1,000-update checkpoints and a same-arm resume verified at 3,000. All arms keep the existing geometry losses, the 10,000-update densification limit, and the optimizer and RNG state contracts. [Isolated ablation fork](https://github.com/Motoki0705/Relightable3DGaussian/commit/65ee5a2721fe85754c65dc3f1db428c96870dcc2) · [Queue entry and checkpoint checks](run_b00_density_diagnostic.py)
+
+| Geometry fit | Candidate selection | `percent_dense` |
+|---|---|---:|
+| Archived official settings | Image-space gradients or normal gradients ≥ `1e-8` | 0.001 |
+| Screen gradients only | Image-space gradients | 0.001 |
+| `percent_dense` change | Image-space gradients or normal gradients ≥ `1e-8` | 0.01 |
+| Both changes | Image-space gradients | 0.01 |
+
+The ablation fork adds the three opt-in geometry arms and supports disabling the normal criterion in both cloning and splitting. The CPU preflight verified that each arm changes only the named settings and that a normal-only candidate is excluded by the screen-gradient condition. Training uses the original `f8bb9c0` native wheel build. The binary hashes and the archived geometry and display fork commits are pinned separately. [Runtime and licence pins](vendor.json)
+
+All 491 captured PNGs were verified as 959 × 539 8-bit RGB and had no orientation, ICC, or gamma metadata. The same capture camera loader supplies the target bytes divided by 255. The shared S1/S2/W2 PSNR path uses the same K, pose, black background, degree-3 SH rendering, and per-image mean squared error on the full RGB frame. It clamps the prediction to [0, 1] for scoring. The geometry path has no exposure adjustment, display transform, or evaluation mask. The diagnostic evaluation scores all 429 training captures and 62 holdout captures for each geometry checkpoint. Six representative views per checkpoint also compare raw RGB and PSNR from the native S2 training renderer with the shared renderer. The available S1 and W2 archives have no geometry checkpoint at exactly 3,000 or 6,000. [Capture pathway](https://github.com/Motoki0705/Relightable3DGaussian/blob/d6d5c46f103a6e20f760afc10d484fb4109ded76/tennis_s2/data.py#L54-L89) · [Reference evaluation entry](evaluate_b00_capture_psnr.py) · [Common RGB comparison](compare_b00_geometries.py)
+
+The first reference evaluation exited at the 6,000 checkpoint digest check. Its log contains the initial 3,000-update mean scores (7.7145 dB training and 7.6909 dB holdout) before the aggregate receipt was written. A subsequent CPU read found that all three source files still matched the archived SHA-256 values. A single new attempt reads the same 3,000, 6,000 and 30,000 checkpoints and publishes each result before starting the next. The initial failed job spent 66.70 s in the shared queue. The six fits are capped at eight minutes each, the common arm evaluation at six minutes and the reference retry at 200 seconds. The total command limits with termination grace and the measured failure are 59 minutes 7 seconds. [Comparison figure and score verification](plot_b00_density_diagnostic.py)
+
+Material fitting, formal geometry QA and production rendering remain paused at the B00 failed direct-sun gate. The density choice for any new production geometry requires the pending human decision.
+
 ### meiji-ia material fitting and rendering
 
 LSF CPU job **3554** completed the A100 environment preparation in 503 s of LSF run time. The isolated environment uses the same lock with Python 3.11.15, Torch 2.9.1+cu130 and torchvision 0.24.1+cu130. It compiled with nvcc 13.2.86 and GCC 11.2.1, compared with nvcc 13.0.88 and GCC 13.3.0 locally. The BVH, rasterizer and KNN wheel SHA-256 values and their native sm_80 cubins were checked on the server. The A100 fixture and material GPU measurements are pending. Remote GPU occupancy remains zero. [Environment script](prepare_meiji_r3dg.sh) · [Build and artifact pins](vendor.json)
