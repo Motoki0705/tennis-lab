@@ -10,14 +10,15 @@ This run uses the frozen B00 inputs from the [scene and lighting run](../run-cou
 | Explicit GPU renderer boundary | CPU tests verify matching camera/light orders, atomic publication, rejection of missing, corrupt and wrong-shaped linear arrays, and the shared display transform. The tests use no weights and take a few seconds each. |
 | Native CUDA and two real shadows | A small GPU fixture checks the real BVH with two directions, two occluders, analytic post shadow location, BRDF gradients, the actual rasterizer, and checkpoint reload. |
 | Frozen geometry and same-stage resume | Short GPU trials check geometry hashes across material steps and compare a resumed run against the uninterrupted step sequence. B00 then exercises four captured and four synthetic cameras. |
+| Production caster selection, direct-sun comparison and job order | CPU tests exercise all six faces of a rotated, scaled box, the sign and endpoint of an analytical shadow, the eight light assignments and the queue prerequisite check. The CUDA fixture compares the same panel and post before and after restricting casters. |
 
 ## Source and environment
 
 | Component | Upstream commit | Fork / branch / pinned commit | Licence and scope |
 |---|---|---|---|
-| R3DG | `a102f14c7e34b7bd5e421990e6f1593d39ebab83` | [Motoki0705/Relightable3DGaussian](https://github.com/Motoki0705/Relightable3DGaussian), `tennis-lab-i2710`, `f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f` | [Inria/MPII Gaussian-Splatting License](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/LICENSE.md), non-commercial research. The changed files and exact pin are also in [vendor.json](vendor.json). |
-| BVH | In-tree at the same upstream commit | Built from the pinned fork | [MIT](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/bvh/LICENCE). An explicit wheel supplies the extension. The opacity trace accepts an origin offset and a minimum ray distance. The AABB reduction declares its return type for CUDA 13 CCCL. |
-| Rasterizer and KNN | In-tree at the same upstream commit | Built from the pinned fork | The root Gaussian-Splatting License and the original Inria notices apply. GLM is bundled with [its own notices](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/r3dg-rasterization/third_party/glm/copying.txt). The Python rasterizer binding requires its built wheel. Its CUDA header includes `<cstdint>` for the fixed-width integer types. |
+| R3DG | `a102f14c7e34b7bd5e421990e6f1593d39ebab83` | [Motoki0705/Relightable3DGaussian](https://github.com/Motoki0705/Relightable3DGaussian), `tennis-lab-i2710`, `07f4f816c8f3c3261c7d50de200c75002270771b` | [Inria/MPII Gaussian-Splatting License](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/LICENSE.md), non-commercial research. The changed files and exact pin are also in [vendor.json](vendor.json). |
+| BVH | In-tree at the same upstream commit | Synchronized wheel at the build pin in `vendor.json` | [MIT](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/bvh/LICENCE). An explicit wheel supplies the extension. The opacity trace accepts an origin offset and a minimum ray distance. The AABB reduction declares its return type for CUDA 13 CCCL. |
+| Rasterizer and KNN | In-tree at the same upstream commit | Wheels at the build pin in `vendor.json` | The root Gaussian-Splatting License and the original Inria notices apply. GLM is bundled with [its own notices](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/r3dg-rasterization/third_party/glm/copying.txt). The Python rasterizer binding requires its built wheel. Its CUDA header includes `<cstdint>` for the fixed-width integer types. |
 
 The fork contains the modified loader, shader and native code. Its headless path uses PyTorch `grid_sample` for learned environment maps, so the unused `nvdiffrast` import is removed from the two environment modules. The EXR decoder comes from PyEXR and FreeImage is absent from initialization. The B00 path imports neither the GUI nor Vis-MVSNet. Torch Scatter is absent from the invoked code. Matplotlib loads only when the optional depth visualizer runs.
 
@@ -27,15 +28,17 @@ The isolated [uv environment](vendor-environment.toml) and [lock](uv-lock.toml) 
 run=knowledge/runs/run-court-weather-sun-r3dg
 vendor=outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/r3dg
 head=f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f
+production_head=07f4f816c8f3c3261c7d50de200c75002270771b
 mkdir -p "$vendor"
 git clone https://github.com/Motoki0705/Relightable3DGaussian.git "$vendor/source"
 git -C "$vendor/source" switch --detach "$head"
 bash "$run/build_vendor.sh" "$vendor"
+git -C "$vendor/source" switch --detach "$production_head"
 ```
 
 The first build produced a KNN wheel, then CUDA 13 CCCL rejected the BVH AABB reduction because its extended device lambda had a deduced return type. The fork declares the existing `aabb_type` result for that lambda. The second build produced the BVH wheel. It exposed a missing `<cstdint>` include in the rasterizer header for `uintptr_t`, `uint32_t` and `uint64_t`. The next build uses the same locked environment and surviving objects.
 
-The rebuilt environment passed all three extension imports and the headless CLI help with GPU visibility disabled. Compiler versions were g++ 13.3.0 and nvcc 13.0.88. The isolated environment used 4.8 GiB and the three wheel archives used 9.1 MiB. The original wheel build used fork commit `d4ac220d4b7fce20d617a5d82c736937e0096a68`. The benchmark wheel hashes are preserved in `benchmark_wheel_build` in [vendor.json](vendor.json). The current wheel build used the pinned synchronization commit `f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f`, with all three imports and native `sm_120` verified again.
+The rebuilt environment passed all three extension imports and the headless CLI help with GPU visibility disabled. Compiler versions were g++ 13.3.0 and nvcc 13.0.88. The isolated environment used 4.8 GiB and the three wheel archives used 9.1 MiB. The original wheel build used fork commit `d4ac220d4b7fce20d617a5d82c736937e0096a68`. The benchmark wheel hashes are preserved in `benchmark_wheel_build` in [vendor.json](vendor.json). The current wheels were built at synchronization commit `f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f`, with all three imports and native `sm_120` verified. The production fork changes only Python. All three wheel hashes and their native source directories were checked before reusing the build.
 
 | Artifact | SHA-256 | Native CUDA target |
 |---|---|---|
@@ -49,7 +52,8 @@ The rebuilt environment passed all three extension imports and the headless CLI 
 - Geometry uses the same B00 COLMAP text cameras, undistorted 959×539 captures, sparse seed PLY and fixed 429/62 split from #3193. The trainer decodes RGB into a CPU cache and moves one image to the GPU at a time. MVS depth, MVS normals and the object mask are explicitly absent. All pixels enter the color loss. Geometry uses self-rendered depth-normal consistency and the upstream normal-based densification criterion. The projection adapts the rasterizer's half-pixel viewport while keeping the full K in rays and depth backprojection.
 - The target schedule is geometry 30,000 steps and material extraction 10,000 steps with 64 fixed FP32 Fibonacci directions per Gaussian. The optimizer and losses come from the fork's R3DG path. The duration and direction count follow paper §5.1. The public Tanks and Temples recipe uses 20,000 additional steps and 32 directions. [Paper §5.1](https://arxiv.org/html/2311.16043#S5.SS1) · [Public TnT recipe](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/script/run_tnt.sh)
 - During material fitting, geometry, opacity, normal, RGB SH and the density schedule are frozen. The fit uses the public BRDF and learned local incident SH and global environment. Geometry and material checkpoints save both optimizers where applicable, the camera draw remainder and Python, NumPy and Torch RNGs. A stage transition has its own initialization path. Same-stage resume verifies the settings and frozen tensors.
-- Visibility, directions and weights are written sequentially as FP32 memory-mapped arrays. BRDF training transfers a chunk and recomputes its per-ray intermediates for backward. The solar cache keys include frozen tensor SHA-256, exact scene directions in order, direction count and metric ray distances. The trace retains upstream one-sided occlusion and its 0.9 transmittance cutoff. The initial ray offset and minimum hit distance are each 5 mm, expressed in the B00 scene frame through its pinned scale.
+- Visibility, directions and weights are written sequentially as FP32 memory-mapped arrays. BRDF training transfers a chunk and recomputes its per-ray intermediates for backward. The solar cache keys include frozen tensor SHA-256, exact scene directions in order, direction count and metric ray distances. Revision 3 of the cache identity includes the full-precision caster box and transform in both the 64-direction bake and the sun-disk cache. The trace retains upstream one-sided occlusion and its 0.9 transmittance cutoff. The initial ray offset and minimum hit distance are each 5 mm, expressed in the B00 scene frame through its pinned scale.
+- In production, the BVH accepts each Gaussian whose centre lies on or inside all six faces of the frozen weather box in court-000 metres. The approximate bounds are `(-23.408, -18.711, 0.000)` and `(10.140, 18.721, 9.500)`. The shared receiver plan supplies full-precision values. All Gaussians remain receivers and participate in rendering. This limits sunlight shadows to casters inside the box and excludes shadows from buildings outside it. The box predicate depends only on position.
 - Rendering uses the shared D65 sky and the prescribed 0.53° disk quadrature. The renderer adds the disk with the same R3DG BRDF and zero learned local incident SH. The no-edit PBR diagnostic retains the learned environment and local SH. Linear RGB includes alpha-premultiplied foreground and the common sky background. JPEG publication applies the common exposure and display transform once. Each successful linear view has a receipt and a digest for retry. The QA directory includes the original SH and PBR reconstructions, sky-only, base color and edited images.
 
 ## Smoke and cost measurement
@@ -93,9 +97,9 @@ The B00 retry resumed through geometry step 6 and ran four material steps on 217
 
 The standalone timing runs measure geometry on the complete fixed 429-capture split through step 620, covering the first scheduled densification. They measure a cold 64-direction bake and 64 warm material updates separately at the reused 217,407-Gaussian smoke geometry. The material timing preserves the four-capture smoke split. A fourth timing run measures the same four edit views with the solar caches already present and one edited RGB output per ID. Batch size, FP32, render resolution and the 30,000/10,000-step target schedule stay fixed in these short trials.
 
-## Measured cost and preparation decision
+## Measured cost before production
 
-The seed-density forecast is **3.01 GPU hours** remaining, with a p10–p90 extrapolation of **2.67–3.31 GPU hours**. A sensitivity calculation at the first densified count gives 3.28–4.01 hours. The combined planning range is **2.67–4.01 GPU hours**. The S2 allocation is 1.5 GPU hours. The 32-view acceptance run and 1,024 training edits remain pending a budget decision.
+The early-density forecast was **3.01 GPU hours** remaining, with a p10–p90 extrapolation of **2.67–3.31 GPU hours**. A sensitivity calculation at the first densified count gave 3.28–4.01 hours. The combined planning range was **2.67–4.01 GPU hours**. It exceeded the allocation in effect at the time. The December 4 decision removed the GPU-hour cap and retained the per-job resource limits. [Campaign agreement](https://github.com/Motoki0705/tennis-lab/issues/3179#issuecomment-7411562936)
 
 | Standalone stage | Input | Measured runtime | Peak Torch allocated / reserved | Peak CUDA device used / nvidia-smi | Output |
 |---|---|---:|---:|---:|---:|
@@ -110,8 +114,6 @@ The forecast multiplies steady p10/p50/p90 times by 30,000 geometry steps, 10,00
 
 Two cold bakes with the same geometry and recipe matched the 64 directions and weights byte for byte. The visibility arrays differed in 13,808 of 13,914,048 ray values, including 3,918 zero/nonzero changes. Warm-cache rendering reused the original values and matched exactly. The affected timings used fork `6e0ea156eb206065c9b8885d254c53ab7062f84f`. The rebuilt BVH correction adds release/acquire ordering when publishing child bounds, versions the cache key and prevents rendering a checkpoint with a different cache schema. Retain the old checkpoint and exact cache together for reproducibility. Two independent follow-up jobs used the same geometry-step-6 checkpoint in fresh cache directories. Both produced identical manifests, directions, weights and **13,914,048 visibility values**, matching the original visibility values used for the material timing. The synchronized build also passed the 950-Gaussian fixture again, including both blocker probes, 1.065–1.075 m post shadows, BRDF gradients and same-stage restore. B00 resumed from step 2, finished geometry step 6 and four material updates, and published 20 diagnostic JPEGs across four fixed views. Its maximum CUDA device usage was 2,451.75 MiB and the spot-check material median was 0.740 s/step. These four verification jobs occupied 102.22 s. Including all launch attempts, S2 occupied **453.75 s (0.12604 GPU hours)**. [Synchronized build verification](bvh-validation.json)
 
-If a revised allocation permits preparation, start with 2,000-step geometry segments and 300-step material segments, then adapt the segment length using the observed density and wall time. These sizes allow margin within the wrapper's 14-minute limit at the measured rates. Bake geometry visibility once. Reuse caches across views and irradiance levels. Start that preparation only if the measured estimate including all trials, the 32-view QA and 1,024 planned images fits S2's 1.5 GPU-hour share. Keep the 13 GiB total GPU limit. The run's current scope ends with 32-view QA and decision evidence. Production image generation belongs to the integration step.
-
 ```bash
 .venv/bin/python knowledge/runs/run-court-weather-sun-r3dg/publish_qa.py \
   --request "$vendor/requests/b00-smoke.json" --rendered "$vendor/b00-smoke-v3/rendered" \
@@ -123,3 +125,30 @@ If a revised allocation permits preparation, start with 2,000-step geometry segm
 ```
 
 The local CPU check passed eight tests in 4.35 s, including four new bridge tests. The slowest new call took 0.02 s. In a temporary copy, replacing the recipe's exposure with 1.0 caused the JPEG-bytes assertion to fail. The original check passed. Both B00 requests were generated from the actual pinned inputs and matched the expected 4/4 and 429/32 capture/render counts.
+
+## B00 production and direct-sun gate
+
+The production request uses the frozen S1 `receiver-plan-with-posts.json`. Its exact SHA-256 and the receiver, view and capture identities are checked in `prepare_run.py`. The plan was produced by `shadow_receivers.py` in the [S1 run](../run-court-weather-sun-gsir/README.md). The WeatherEdit `scene_geometry()` calculation produced exactly the same box and transform. Running the two fork predicates on the 217,407 B00 COLMAP seed centres yielded 81,557 casters and zero disagreements. The production request matched all eight B00 base IDs and light IDs from the S1 post probe in the same order. [CPU preflight evidence](caster-preflight.json)
+
+Set `RECEIVERS` to the pinned S1 receiver plan and `QUEUE` to the shared training queue directory. `SESSION` is the worker's queue session ID. Use the `SUN`, `INPUTS`, `run` and `vendor` paths above.
+
+```bash
+export PYTHONPATH=knowledge/runs/run-court-weather-sun-r3dg:knowledge/runs/run-court-weather-sun-scene:.
+export PYTHONDONTWRITEBYTECODE=1
+.venv/bin/python knowledge/runs/run-court-weather-sun-r3dg/prepare_run.py \
+  --output "$vendor/requests/b00-production-v1.json" b00 --profile production \
+  --scene "$SUN/scene" --lighting "$SUN/lighting" --views "$INPUTS/view-manifest.json" \
+  --receivers "$RECEIVERS"
+.venv/bin/python knowledge/runs/run-court-weather-sun-r3dg/production_jobs.py \
+  --vendor "$vendor" --root "$vendor/b00-production-v1" \
+  --request "$vendor/requests/b00-production-v1.json" \
+  --fixture-request "$vendor/requests/fixture.json" \
+  --bootstrap "$vendor/b00-bench-geometry/geometry-000620.pt" \
+  --queue-dir "$QUEUE" --session "$SESSION" --submit
+```
+
+Without the submit flag, the launcher checks the bootstrap SHA-256, loads the checkpoint on CPU and compares its capture split, optimizer schedule and seed to the production request. It prints the job plan. In the queue the analytic fixture is followed by geometry segments of up to 3,000 updates through step 30,000, one 64-direction bake, 500-update material segments through step 10,000 and the direct-sun probe. Geometry resumes at step 620 of the full-capture timing run. Fit checkpoints include optimizer and RNG state and are written every 500 geometry or 250 material steps and at each segment end. Each job requires the preceding completion metrics. The launch checks the request hash and uses the entire GPU slot, a 56-minute command limit, a 10 GiB systemd memory limit, an 8 GiB peak RSS guard and the 13 GiB total GPU guard. Registration IDs are written under the production root. Queue occupancy, phase time, peak memory, file size, checkpoint SHA-256 and the four bake-file digests are retained there.
+
+The probe uses the same 45° and 75° conditions at azimuths 0°, 90°, 180° and 270° as S1. It requires solar disk visibility p50 ≥ 0.9 independently in each condition, on the court plane with the outer metre and the projected net-shadow band omitted. Each disk ray uses the common solid-angle weight and R3DG's 5 mm trace offset and near distance. The net midpoint and both posts at azimuths 90° and 270° must cast a sub-0.5 segment toward the predicted side, with both endpoints within the measured alignment q95 (0.188 m) of the analytic segment. Both posts are tested at the nominal X and at the S1 offsets within that uncertainty. The probe records all nine profiles per light, including the two azimuths parallel to the net. On failure it records in-box caster height, position, opacity and scale distributions and re-traces a fixed subset of blocked floor probes against each height stratum. The height groups are used for diagnosis.
+
+The production renderer requires the passing direct-sun receipt for the exact material checkpoint and receiver plan. The next step after a pass is the formal 32-view QA against A0 on the shared frozen court anchors. The 1,024 edits require that QA to pass as well. The current timing forecast predates late densification, so the production schedule and its peak GPU and host memory will be assessed from the stage receipts.

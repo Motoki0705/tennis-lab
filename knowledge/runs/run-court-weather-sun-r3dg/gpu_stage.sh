@@ -39,6 +39,9 @@ cd "$source_dir"
 if [[ "$1" == b00-smoke ]]; then
     shift
     timeout --foreground --signal=TERM --kill-after=5s 14m bash "$run_dir/b00_smoke.sh" "$python" "$stage" "$@"
+elif [[ "$1" == production ]]; then
+    shift
+    timeout --foreground --signal=TERM --kill-after=5s 56m "$python" -m tennis_s2 "$@"
 else
     timeout --foreground --signal=TERM --kill-after=5s 14m "$python" -m tennis_s2 "$@"
 fi

@@ -20,6 +20,7 @@ Json = dict[str, Any]
 VIEW_SHA = "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b"
 SCENE_SHA = "a81e98d6c2284fea3ef1e8e720a2f521f1f6bf12c2389a3f27de26745bee8816"
 LIGHT_SHA = "b32df9b9cc5e6511bea9a44f649d5e3d56880f884ce92cb18c4be6b21806f96d"
+S1_RECEIVER_SHA = "117252dc185a91c4264e47c96b7e903b86aa93d951f0e8b73658e72c09f294ea"
 # Keep the public tracer's 0.9 transmittance cutoff. Distances are in physical metres.
 RAY_BIAS_M = 0.005
 RAY_NEAR_M = 0.005
@@ -39,9 +40,56 @@ def pinned_document(root: Path, files: Json, relative: str) -> Json:
     return document
 
 
+def production_receivers(path: Path, scene: Json) -> Json:
+    plan = read_pinned_json(path, S1_RECEIVER_SHA)
+    if (
+        plan["schema"] != "tennis_s1_shadow_receivers_v1"
+        or plan["scene_sha256"] != SCENE_SHA
+        or plan["view_manifest_sha256"] != VIEW_SHA
+        or plan["calibration_cameras_sha256"]
+        != scene["files"]["cameras/calibration.json"]
+        or plan["weather_box"]["reference_court"] != "court-000"
+    ):
+        raise ValueError(
+            "Direct sunlight must use the S1 receiver plan for these inputs"
+        )
+    keys = (
+        "weather_box",
+        "nht_from_reference_court",
+        "playable_half_extent_m",
+        "ground_alignment_q95_m",
+        "net",
+    )
+    return {key: plan[key] for key in keys}
+
+
+def shadow_comparison_ids(rows: list[Json]) -> list[str]:
+    previous = [rows[i * (len(rows) - 1) // 3] for i in range(4)]
+    angles = {(a, e) for a in (0, 90, 180, 270) for e in (45, 75)}
+    chosen: dict[tuple[int, int], str] = {}
+    for row in (*previous, *rows):
+        angle = row["light"]["azimuth_deg"], row["light"]["elevation_deg"]
+        if angle in angles:
+            chosen.setdefault(angle, row["camera"]["base_sample_id"])
+    if chosen.keys() != angles:
+        raise ValueError("The S1 direct-sun comparison requires all eight angle pairs")
+    ids = set(chosen.values())
+    return [
+        row["camera"]["base_sample_id"]
+        for row in rows
+        if row["camera"]["base_sample_id"] in ids
+    ]
+
+
 def b00_request(
-    scene_root: Path, lighting_root: Path, views_path: Path, profile: str
+    scene_root: Path,
+    lighting_root: Path,
+    views_path: Path,
+    profile: str,
+    receivers: Path | None = None,
 ) -> Json:
+    if (profile == "production") != (receivers is not None):
+        raise ValueError("Production requires the pinned S1 receiver plan")
     views = read_pinned_json(views_path, VIEW_SHA)
     scene = read_pinned_json(scene_root / "scene-manifest.json", SCENE_SHA)
     lighting = read_pinned_json(lighting_root / "lighting-manifest.json", LIGHT_SHA)
@@ -96,7 +144,7 @@ def b00_request(
         render.append(
             {"camera": camera, "light_id": light_id, "light": lights[light_id]}
         )
-    return {
+    request = {
         "schema": "r3dg_tennis_b00_v1",
         "profile": profile,
         "scene_root": str(scene_root.resolve()),
@@ -109,6 +157,13 @@ def b00_request(
         "ray_near_m": RAY_NEAR_M,
         "render": render,
     }
+    if receivers is not None:
+        request.update(
+            receiver_plan=production_receivers(receivers, scene),
+            receiver_plan_sha256=S1_RECEIVER_SHA,
+            direct_sun_ids=shadow_comparison_ids(render),
+        )
+    return request
 
 
 def fixture_request() -> Json:
@@ -148,7 +203,10 @@ def main() -> None:
     b00.add_argument("--scene", type=Path, required=True)
     b00.add_argument("--lighting", type=Path, required=True)
     b00.add_argument("--views", type=Path, required=True)
-    b00.add_argument("--profile", choices=("smoke", "full"), required=True)
+    b00.add_argument(
+        "--profile", choices=("smoke", "full", "production"), required=True
+    )
+    b00.add_argument("--receivers", type=Path)
     args = parser.parse_args()
     if args.output.exists():
         parser.error("Request output already exists")
@@ -161,7 +219,9 @@ def main() -> None:
             for path in (args.scene, args.lighting, args.views.parent)
         ):
             parser.error("Request output is inside a frozen input directory")
-        payload = b00_request(args.scene, args.lighting, args.views, args.profile)
+        payload = b00_request(
+            args.scene, args.lighting, args.views, args.profile, args.receivers
+        )
     save_json_atomic(payload, args.output, indent=2)
     print(f"{file_sha256(args.output)}  {args.output}")
 
