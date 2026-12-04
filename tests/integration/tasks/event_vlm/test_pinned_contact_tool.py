@@ -237,7 +237,17 @@ def test_m4_thinking_uses_only_the_explicit_token_as_grammar_boundary(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pytest.importorskip("vllm")
+    from vllm.parser.engine.parser_engine_config import (  # type: ignore[import-not-found]
+        ParserState,
+    )
+    from vllm.parser.qwen3 import (  # type: ignore[import-not-found]
+        Qwen3Parser,
+        qwen3_config,
+    )
     from vllm.reasoning import ReasoningParserManager  # type: ignore[import-not-found]
+    from vllm.v1.structured_output import (  # type: ignore[import-not-found]
+        StructuredOutputManager,
+    )
 
     adapter = adapter_for("M4")
     rationale = "The ball changes direction immediately after touching the surface."
@@ -257,17 +267,39 @@ def test_m4_thinking_uses_only_the_explicit_token_as_grammar_boundary(
     )
     ReasoningParserManager.import_reasoning_parser(options["reasoning_parser_plugin"])
     tokenizer = adapter.inputs.tokenizer
-    parser = ReasoningParserManager.get_reasoning_parser(options["reasoning_parser"])(
-        tokenizer
+    upstream = qwen3_config(turn_boundary_tokens=Qwen3Parser.TURN_BOUNDARIES)
+    manager = StructuredOutputManager.__new__(StructuredOutputManager)
+    manager.reasoner_cls = ReasoningParserManager.get_reasoning_parser(
+        options["reasoning_parser"]
     )
+    manager.tokenizer = tokenizer
+    manager.enable_in_reasoning = options["enable_in_reasoning"]
     think, end, tool = (
         tokenizer.convert_tokens_to_ids(t)
         for t in ("<think>", "</think>", "<tool_call>")
     )
-    assert not parser.is_reasoning_end([think, tool])
-    assert parser.reasoning_end_token_ids == {end}
-    boundary = parser.find_reasoning_end([tool, end, tool])
-    assert boundary is not None and (boundary.offset, boundary.implicit) == (1, False)
+    prompt_ids = tokenizer.encode(prompt, add_special_tokens=False)
+    requests = [
+        SimpleNamespace(
+            prompt_token_ids=prompt_ids,
+            structured_output_request=SimpleNamespace(
+                reasoner=None,
+                reasoning_parser_kwargs={
+                    "chat_template_kwargs": contact_template_options(enable_thinking=True)
+                },
+                reasoning_ended=None,
+            ),
+        )
+        for _ in range(2)
+    ]
+    for request in requests:
+        thinking = manager._get_constraint_bounds(request, [tool, think, tool])
+        answer = manager._get_constraint_bounds(request, [tool, end, tool])
+        assert tuple(thinking) == (4, 4)
+        assert tuple(answer) == (2, 2)
+    first, second = (request.structured_output_request.reasoner for request in requests)
+    assert first is not second
+    assert (ParserState.REASONING, "TOOL_START") in upstream.transitions
 
 
 def test_m1_token_mask_accepts_the_native_call_after_a_left_padded_prompt(
