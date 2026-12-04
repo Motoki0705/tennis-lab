@@ -427,7 +427,7 @@ def compare_controls(
         try:
             with budget.alarm():
                 projection = project_sequence(
-                    observed.match, evidence, check_budget=budget.check
+                    observed.match, evidence, terminal_mode="unconstrained", check_budget=budget.check
                 )
         finally:
             dp_usage = budget.receipt()

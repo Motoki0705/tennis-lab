@@ -243,6 +243,7 @@ def run_condition(
                         projection = project_sequence(
                             observed.match,
                             derived,
+                            terminal_mode="unconstrained",
                             check_budget=dp.check_layer
                             if recovery_pins is not None
                             else dp.check,
