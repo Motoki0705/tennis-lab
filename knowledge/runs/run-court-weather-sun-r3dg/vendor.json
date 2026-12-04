@@ -9,6 +9,23 @@
     "branch": "tennis-lab-i2710",
     "commit": "482692609ab88843c725cdf2f5465ae249884be7"
   },
+  "direct_sun_v2": {
+    "url": "https://github.com/Motoki0705/Relightable3DGaussian",
+    "branch": "tennis-lab-i2710",
+    "commit": "d6d5c46f103a6e20f760afc10d484fb4109ded76",
+    "native_build_commit": "784baa74f348c130d2d2d492afb3f3d0db9f9833",
+    "native_arch": "sm_120",
+    "wheel_sha256": {
+      "bvh_tracing": "05179f57caca55839df28c49580eca7adcfecb0bb3a9ca56e001360573965e20",
+      "r3dg_rasterization": "d4402d335eb4909e74511e3275f1cd1246dce82d5926afbc089fa73771a125b0"
+    },
+    "binary_sha256": {
+      "bvh_tracing": "98f75120fdafa891158a09228862caee41bf292fa5ff172a1b061655aaed31d5",
+      "r3dg_rasterization": "bf1cb0ae6fa2632d13e51351c0d1d7961581433a83def9820bb824bfe71d5272"
+    },
+    "licences": ["MIT (BVH)", "Inria/MPII Gaussian-Splatting License (rasterizer and R3DG)"],
+    "paths": ["bvh/", "r3dg-rasterization/", "gaussian_renderer/", "tennis_s2/"]
+  },
   "components": [
     {
       "path": "bvh/",

@@ -10,16 +10,42 @@ mkdir -p "$stage"
 source_dir="$vendor/source"
 python="$vendor/.venv/bin/python"
 test -x "$python"
+pin_key=fork
+native=''
+wheel_dir=''
+if [[ "$1" == direct-sun-v2 ]]; then
+    diagnostic="$vendor/direct-sun-v2"
+    source_dir="$diagnostic/source"
+    pin_key=direct_sun_v2
+    native=$(< "$diagnostic/native-ready.txt")
+    [[ "$native" =~ ^[0-9a-f]{40}$ ]]
+    wheel_dir="$diagnostic/wheels/$native"
+    (cd "$wheel_dir" && sha256sum --check --status SHA256SUMS)
+    (cd "$diagnostic/sites/$native" && sha256sum --check --status "$wheel_dir/binaries.sha256")
+    git -C "$source_dir" diff --quiet "$native" HEAD -- bvh r3dg-rasterization gaussian_renderer
+    export PYTHONPATH="$diagnostic/sites/$native"
+fi
 test -z "$(git -C "$source_dir" status --porcelain --untracked-files=normal)"
 S2_FORK_COMMIT=$(git -C "$source_dir" rev-parse HEAD)
 export S2_FORK_COMMIT
-"$python" - "$run_dir/vendor.json" "$S2_FORK_COMMIT" <<'PYTHON'
+"$python" - "$run_dir/vendor.json" "$S2_FORK_COMMIT" "$pin_key" "$native" "$wheel_dir" <<'PYTHON'
 import json
+from pathlib import Path
 import sys
 
 with open(sys.argv[1]) as spec:
-    if json.load(spec)["fork"]["commit"] != sys.argv[2]:
+    pin = json.load(spec)[sys.argv[3]]
+    if pin["commit"] != sys.argv[2] or pin.get("native_build_commit", "") != sys.argv[4]:
         raise SystemExit("R3DG checkout differs from the tennis-lab pin")
+if sys.argv[4]:
+    for receipt, key, separator in (
+        ("SHA256SUMS", "wheel_sha256", "-"),
+        ("binaries.sha256", "binary_sha256", "/"),
+    ):
+        entries = (line.split() for line in (Path(sys.argv[5]) / receipt).read_text().splitlines())
+        hashes = {name.removeprefix("./").split(separator, 1)[0]: digest for digest, name in entries}
+        if hashes != pin[key]:
+            raise SystemExit(f"R3DG diagnostic build differs from the pinned {receipt}")
 PYTHON
 printf '%s\n' "$S2_FORK_COMMIT" > "$stage/fork-head.txt"
 export TORCH_EXTENSIONS_DIR="$vendor/torch-extensions"
@@ -39,7 +65,7 @@ cd "$source_dir"
 if [[ "$1" == b00-smoke ]]; then
     shift
     timeout --foreground --signal=TERM --kill-after=5s 14m bash "$run_dir/b00_smoke.sh" "$python" "$stage" "$@"
-elif [[ "$1" == production ]]; then
+elif [[ "$1" == production || "$1" == direct-sun-v2 ]]; then
     shift
     timeout --foreground --signal=TERM --kill-after=5s 56m "$python" -m tennis_s2 "$@"
 else

@@ -131,7 +131,7 @@ The local CPU check passed eight tests in 4.35 s, including four new bridge test
 
 The production request uses the frozen S1 `receiver-plan-with-posts.json`. Its exact SHA-256 and the receiver, view and capture identities are checked in `prepare_run.py`. The plan was produced by `shadow_receivers.py` in the [S1 run](../run-court-weather-sun-gsir/README.md). The WeatherEdit `scene_geometry()` calculation produced exactly the same box and transform. Running the two fork predicates on the 217,407 B00 COLMAP seed centres yielded 81,557 casters and zero disagreements. The production request matched all eight B00 base IDs and light IDs from the S1 post probe in the same order. [CPU preflight evidence](caster-preflight.json)
 
-The launch below reproduces the December 4 attempt from tennis-lab `1bde5f43e31474221329076ddca6056b43b9e565` and fork `07f4f816c8f3c3261c7d50de200c75002270771b`. The subsequent qualification starts from the seed PLY with the corrected geometry recipe documented below.
+The launch below reproduces the first December 4 attempt from tennis-lab `1bde5f43e31474221329076ddca6056b43b9e565` and fork `07f4f816c8f3c3261c7d50de200c75002270771b`. Check out those commits to reproduce the archived command and its v1 sunlight test. The current launcher is documented below.
 
 Set `RECEIVERS` to the pinned S1 receiver plan and `QUEUE` to the shared training queue directory. `SESSION` is the worker's queue session ID. Use the `SUN`, `INPUTS`, `run` and `vendor` paths above.
 
@@ -264,4 +264,31 @@ The geometry figures use the change in sampled device peak from updates 1,500 to
 
 The GPU-hour figures scale the last-500 geometry p10 and p90 by the projected live point count per update. They similarly scale the seed-density bake, material p10/p90 and warm render p10/p90 for 1,024 edits. These scenarios omit cold solar caches, direct-sun and 32-view QA, checkpoint I/O and queue overhead. Material dominates at roughly 6.7–14.5 s per update across the scenarios. The previous 500-update material segments could exceed the per-job time allowance at this density. A production split requires a fresh timing measurement and shorter resumable segments if the measured throughput calls for them. [Seed-density benchmarks](cost-evidence.json) · [Projection inputs and calculations](tnt-geometry-evidence.json)
 
-The 13 GiB fit condition for a full local run remains unverified. The 2,000–3,000 growth rate projects 14.99 GiB during material fitting, and the faster earlier rate projects 13.96 GiB during geometry. Production jobs remain on hold at the step-3,000 checkpoint. A decision is needed on authorizing one bounded local geometry continuation through a second opacity reset, or using a larger-memory device with the same experimental settings. Visibility bake, material fit, the eight-condition B00 direct-sun gate, formal 32-view QA and the 1,024 training edits remain pending.
+The 2,000–3,000 growth rate projects 14.99 GiB during material fitting, and the earlier rate projects 13.96 GiB during geometry. The follow-up authorizes local geometry with the existing guard and places material fitting and rendering on the meiji-ia A100 80 GB after the direct-sun decision.
+
+## Production geometry and direct-sun v2
+
+The current launcher verifies the corrected step-3,000 checkpoint and the frozen B00 request on CPU. It plans nine 3,000-update geometry segments, the 64-direction hemisphere bake, and the eight-light direct-sun trace. Each stage requires its predecessor's terminal metrics. Geometry saves every 500 updates. All eleven jobs use `resource=all`, the 56-minute command limit, the existing 13 GiB GPU and 8 GiB RSS guards, and the 10 GiB systemd scope. A failed segment preserves its last checkpoint and blocks downstream stages. The terminal trace publishes the per-receiver measurements, per-Gaussian contributions and net and post profiles for CPU classification.
+
+```bash
+stage="$vendor/b00-production-tnt-v2"
+.venv/bin/python knowledge/runs/run-court-weather-sun-r3dg/production_jobs.py \
+  --vendor "$vendor" --root "$stage" --request "$vendor/requests/b00-production-v1.json" \
+  --bootstrap "$vendor/b00-tnt-geometry-3000-v1/geometry-003000.pt" \
+  --queue-dir "$QUEUE" --session "$SESSION" --submit
+.venv/bin/python knowledge/runs/run-court-weather-sun-r3dg/qualify_direct_sun.py \
+  --request "$vendor/requests/b00-production-v1.json" --trace-dir "$stage/direct-sun-v2" \
+  --checkpoint "$stage/geometry-030000/geometry-030000.pt" --output "$stage/direct-sun-v2/direct-sun.json"
+```
+
+These commands use separate pinned fork checkouts. Geometry and hemisphere baking use `482692609ab88843c725cdf2f5465ae249884be7`. The sunlight trace uses `d6d5c46f103a6e20f760afc10d484fb4109ded76` in `direct-sun-v2/source` and the two native wheels built from `784baa74f348c130d2d2d492afb3f3d0db9f9833`. Build them with [build_direct_sun.sh](build_direct_sun.sh) from the verified native source. The diagnostic site directory carries independent wheel and binary SHA-256 pins. Local imports and native sm_120 ELF verification passed with the existing CUDA 13.0 and Torch 2.9.1+cu130 environment. The queued trace starts with fixed CUDA fixtures for the nearest contributing hit and pixel weight before processing B00. [Source and binary pins](vendor.json)
+
+The trace keeps the aligned floor ROI, 16-sample solar disk, weather box, and 5 mm ray offset and near distance. For each floor point with disk-averaged visibility below 0.5, it records the nearest contributing Gaussian on the centre ray. The diagnostic traversal finds the first hit by distance and preserves the original visibility computation. An unassigned dark point is recorded separately and prevents a passing receipt until the attribution is resolved. For each implicated Gaussian, the scan records the maximum pixel weight `alpha × transmittance` over the same 429 capture cameras and the index of the capture that supplied it. This diagnostics-only output uses the same accumulation convention as the S1 observation. [S1 capture contribution](../run-court-weather-sun-gsir/README.md#最近傍カメラと撮影画像への寄与)
+
+The v2 rule counts real blockers at or above 5 m, more than 0.5 m horizontally outside the playable rectangle, or within 0.3 m of the net or posts. Other attributed blockers count as false. The aligned floor uncertainty splits false blockers into near-floor and elevated components for diagnosis. Height and captured-view evidence alone do not identify elevated components as people. Each light requires no more than 5% of its floor ROI to be falsely blocked. Both post profiles must pass for the four nonparallel light cases. The trace also retains net midpoint checks and the area attributed to real blockers. The weather box clips the +X crown at 10.14 m and the top at 9.5 m.
+
+### meiji-ia material fitting and rendering
+
+The A100 environment preparation uses [prepare_meiji_r3dg.sh](prepare_meiji_r3dg.sh) in an LSF CPU job with the project's verified meiji-ia bootstrap. It creates an isolated environment from the same Python, Torch and torchvision lock and records the installed versions, GCC, CUDA toolkit, wheel SHA-256 and native sm_80 ELF entries. The platform recipe uses the meiji-ia CUDA 13.2 toolkit and compatibility libraries. An exclusive LSF fixture can verify material gradients and checkpoint reload before production. The connection diagnostic returned `vpn_unavailable` with DNS resolution unavailable, so the A100 build and fixture are pending. Remote GPU occupancy from this turn is zero.
+
+Production material fitting requires a passing v2 receipt for the geometry, the 64-direction visibility cache and the frozen captures. Run the full 10,000 updates in the A100 process and save resumable checkpoints. The A100 launcher may use the allocated memory with the same FP32 settings, scene, direction counts, BRDF computation and update order. Rendering requires the matching frozen geometry and the v2 receipt. Full generation is gated by the 32-view formal geometry QA. The end-to-end GPU-hour estimate remains scenario-based until geometry and the full-density A100 runtime are measured.

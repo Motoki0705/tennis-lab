@@ -1,4 +1,4 @@
-"""Plan or submit the resumable production B00 geometry, material and sunlight jobs."""
+"""Plan or submit the B00 geometry, visibility and direct-sun trace jobs."""
 
 from __future__ import annotations
 
@@ -12,7 +12,9 @@ import subprocess
 from pathlib import Path
 from typing import TypedDict
 
-BOOTSTRAP_SHA = "5ffc81314cb8cd2dc2c9abe73aae9b41118c24309e3d265bf9da3b919496bb0f"
+BOOTSTRAP_SHA = "c27a70f5a048062bc0d139c6c22140e484bb446414936281e266354a831360bc"
+REQUEST_SHA = "0532fca735fa2ce7f6f40f2ab5b596c321b64f009ae3bed30a9a7fa3e639b814"
+BOOTSTRAP_STEP = 3000
 RUN_DIR = Path(__file__).resolve().parent
 ROOT = RUN_DIR.parents[2]
 QUEUE = ROOT / ".agents/skills/training-queue/scripts/training_queue.sh"
@@ -42,10 +44,10 @@ def plan(root: Path, bootstrap: Path) -> list[Job]:
         )
         return output
 
-    add("fixture", "fixture", ["fixture"], [])
     checkpoint = bootstrap
-    previous = 620
-    for stop in range(3000, 30001, 3000):
+    receipt = str(bootstrap.with_name("geometry-metrics.json"))
+    previous = BOOTSTRAP_STEP
+    for stop in range(BOOTSTRAP_STEP + 3000, 30001, 3000):
         name = f"geometry-{stop:06d}"
         output = add(
             "geometry",
@@ -62,9 +64,10 @@ def plan(root: Path, bootstrap: Path) -> list[Job]:
                 "--expected-start-step",
                 str(previous),
             ],
-            [jobs[-1]["receipt"]],
+            [receipt],
         )
         checkpoint = output / f"{name}.pt"
+        receipt = jobs[-1]["receipt"]
         previous = stop
     add(
         "visibility",
@@ -72,31 +75,9 @@ def plan(root: Path, bootstrap: Path) -> list[Job]:
         ["bake", "--checkpoint", str(checkpoint)],
         [jobs[-1]["receipt"]],
     )
-    previous = 0
-    for stop in range(500, 10001, 500):
-        name = f"material-{stop:06d}"
-        output = add(
-            "material",
-            name,
-            [
-                "fit",
-                "material",
-                "--stop-after",
-                str(stop),
-                "--save-every",
-                "250",
-                "--resume" if previous else "--initialize-from",
-                str(checkpoint),
-                "--expected-start-step",
-                str(previous),
-            ],
-            [jobs[-1]["receipt"]],
-        )
-        checkpoint = output / f"{name}.pt"
-        previous = stop
     add(
-        "direct-sun",
-        "direct-sun",
+        "direct-sun-trace",
+        "direct-sun-v2",
         ["probe", "--checkpoint", str(checkpoint)],
         [jobs[-1]["receipt"]],
     )
@@ -111,8 +92,15 @@ def sha(path: Path) -> str:
 def verify_bootstrap(vendor: Path, request: Path, bootstrap: Path) -> None:
     if sha(bootstrap) != BOOTSTRAP_SHA:
         raise ValueError(
-            "Resume must start with the measured B00 geometry checkpoint at step 620"
+            "Resume must start with the corrected B00 geometry checkpoint at step 3,000"
         )
+    if sha(request) != REQUEST_SHA:
+        raise ValueError("Production input request differs from the measured B00 request")
+    receipt = json.loads(bootstrap.with_name("geometry-metrics.json").read_text())
+    if (receipt["stage"], receipt["last_step"], receipt["checkpoint_sha256"]) != (
+        "geometry", BOOTSTRAP_STEP, BOOTSTRAP_SHA
+    ):
+        raise ValueError("The bootstrap checkpoint must have matching terminal metrics")
     code = """
 import json
 from pathlib import Path
@@ -128,8 +116,8 @@ expected = {
     "brdf_chunk": None, "hemisphere_key": None,
 }
 if (request["profile"] != "production" or len(request["train_ids"]) != 429
-        or saved["step"] != 620 or saved["stage"] != "geometry" or saved["identity"] != expected):
-    raise SystemExit("The 620-step checkpoint is incompatible with the production request")
+        or saved["step"] != int(sys.argv[3]) or saved["stage"] != "geometry" or saved["identity"] != expected):
+    raise SystemExit("The bootstrap checkpoint is incompatible with the production request")
 """
     subprocess.run(
         [
@@ -139,6 +127,7 @@ if (request["profile"] != "production" or len(request["train_ids"]) != 429
             code,
             str(request),
             str(bootstrap),
+            str(BOOTSTRAP_STEP),
         ],
         cwd=vendor / "source",
         env={**os.environ, "CUDA_VISIBLE_DEVICES": ""},
@@ -164,7 +153,7 @@ def command(job: Job, vendor: Path, root: Path, request: Path, request_sha: str)
             str(RUN_DIR / "gpu_stage.sh"),
             str(vendor),
             job["output"],
-            "production",
+            "direct-sun-v2" if job["name"] == "direct-sun-v2" else "production",
             "--request",
             str(request),
             "--output",
@@ -179,13 +168,14 @@ def command(job: Job, vendor: Path, root: Path, request: Path, request_sha: str)
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    for flag in ("root", "request", "vendor", "bootstrap", "fixture-request"):
+    for flag in ("root", "request", "vendor", "bootstrap"):
         parser.add_argument(
             f"--{flag}", type=lambda text: Path(text).resolve(), required=True
         )
     parser.add_argument("--queue-dir", type=lambda text: Path(text).resolve())
     parser.add_argument("--session")
     parser.add_argument("--submit", action="store_true")
+    parser.add_argument("--through", choices=("visibility", "direct-sun-v2"), default="direct-sun-v2")
     args = parser.parse_args()
     if args.submit and (not args.queue_dir or not args.session):
         parser.error(
@@ -197,24 +187,19 @@ def main() -> None:
         )
     verify_bootstrap(args.vendor, args.request, args.bootstrap)
     jobs = plan(args.root, args.bootstrap)
-    request_sha = sha(args.request)
-    fixture_sha = sha(args.fixture_request)
+    if args.through == "visibility":
+        jobs.pop()
+    else:
+        diagnostic = args.vendor / "direct-sun-v2"
+        native = json.loads((RUN_DIR / "vendor.json").read_text())["direct_sun_v2"]["native_build_commit"]
+        if (diagnostic / "native-ready.txt").read_text().strip() != native:
+            raise ValueError("Direct-sun native extensions must be built before submission")
     submission = [
-        (
-            job,
-            fixture_sha,
-            command(job, args.vendor, args.root, args.fixture_request, fixture_sha),
-        )
-        if job["name"] == "fixture"
-        else (
-            job,
-            request_sha,
-            command(job, args.vendor, args.root, args.request, request_sha),
-        )
+        (job, command(job, args.vendor, args.root, args.request, REQUEST_SHA))
         for job in jobs
     ]
     if not args.submit:
-        print(json.dumps({"request_sha256": request_sha, "jobs": jobs}, indent=2))
+        print(json.dumps({"request_sha256": REQUEST_SHA, "jobs": jobs}, indent=2))
         return
     args.root.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "TRAINING_QUEUE_DIR": str(args.queue_dir)}
@@ -223,8 +208,8 @@ def main() -> None:
     ).hexdigest()
     registration = args.root / f"registrations-{plan_sha[:12]}.jsonl"
     with registration.open("a") as stream:
-        for job, input_sha, shell in submission:
-            name = f"i2710-r3dg-b00-{job['name']}"
+        for job, shell in submission:
+            name = f"i2710-r3dg-b00-tnt-{job['name']}"
             result = subprocess.run(
                 [
                     "bash",
@@ -242,20 +227,22 @@ def main() -> None:
                     "--resource",
                     "all",
                     "--idempotency-key",
-                    f"i2710/r3dg/{plan_sha}/{job['name']}",
+                    f"i2710/r3dg/{hashlib.sha256(shell.encode()).hexdigest()}",
                 ],
                 cwd=ROOT,
                 env=env,
-                check=True,
+                check=False,
                 capture_output=True,
                 text=True,
             )
+            if result.returncode:
+                raise RuntimeError(f"Queue submission for {job['name']} failed: {result.stderr}")
             match = re.search(r"^queued: (\S+\.job)$", result.stdout, re.MULTILINE)
             if not match:
                 raise RuntimeError(
                     f"Queue submission did not return a job ID: {result.stdout}"
                 )
-            record = {"job_id": match[1], "request_sha256": input_sha, **job}
+            record = {"job_id": match[1], "request_sha256": REQUEST_SHA, **job}
             stream.write(json.dumps(record) + "\n")
             stream.flush()
             print(match[1], flush=True)

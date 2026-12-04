@@ -3,13 +3,22 @@ set -euo pipefail
 run_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 vendor=$(realpath "$1")
 source_dir="$vendor/source"
-test "$(findmnt -n -o FSTYPE -T "$vendor")" = ext4
-export CUDA_VISIBLE_DEVICES='' CUDA_HOME=/usr/local/cuda-13.0 TORCH_CUDA_ARCH_LIST=12.0
+architecture=${R3DG_BUILD_ARCH:-12.0}
+if [[ "$architecture" == 12.0 ]]; then
+    test "$(findmnt -n -o FSTYPE -T "$vendor")" = ext4
+else
+    test "$architecture" = 8.0
+    : "${TENNIS_MEIJI_IA_ROOT:?Use the meiji-ia environment for this build}"
+fi
+export CUDA_VISIBLE_DEVICES='' CUDA_HOME="${R3DG_BUILD_CUDA_HOME:-/usr/local/cuda-13.0}"
+export TORCH_CUDA_ARCH_LIST="$architecture"
+cuobjdump="${R3DG_BUILD_CUOBJDUMP:-$CUDA_HOME/bin/cuobjdump}"
+native_arch="sm_${architecture/./}"
 export TORCH_EXTENSIONS_DIR="$vendor/torch-extensions"
 export MAX_JOBS="${MAX_JOBS:-2}"
 cp "$run_dir/vendor-environment.toml" "$vendor/pyproject.toml"
 cp "$run_dir/uv-lock.toml" "$vendor/uv.lock"
-uv sync --project "$vendor" --locked --no-install-project --inexact --python 3.11.15
+uv sync --project "$vendor" --locked --no-install-project --inexact --python "${R3DG_BUILD_PYTHON:-3.11.15}"
 py="$vendor/.venv/bin/python"
 build_id=$(git -C "$source_dir" rev-parse HEAD)
 wheel_dir="$vendor/wheels/$build_id"
@@ -31,8 +40,8 @@ for name in ("r3dg_rasterization._C", "simple_knn._C", "bvh_tracing._C"):
 PY
 while IFS= read -r extension; do
     echo "$extension"
-    "$CUDA_HOME/bin/cuobjdump" -lelf "$extension" | tee "$wheel_dir/$(basename "$(dirname "$extension")").elf.txt"
-    grep -q 'sm_120' "$wheel_dir/$(basename "$(dirname "$extension")").elf.txt"
+    "$cuobjdump" -lelf "$extension" | tee "$wheel_dir/$(basename "$(dirname "$extension")").elf.txt"
+    grep -q "$native_arch" "$wheel_dir/$(basename "$(dirname "$extension")").elf.txt"
 done < "$wheel_dir/extensions.txt"
 (cd "$wheel_dir" && sha256sum ./*.whl > SHA256SUMS)
 sha256sum "$vendor/uv.lock"

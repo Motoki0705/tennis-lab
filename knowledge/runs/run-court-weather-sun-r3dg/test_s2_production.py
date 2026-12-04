@@ -13,6 +13,7 @@ import pytest
 import torch
 from prepare_run import b00_request, shadow_comparison_ids
 from production_jobs import command, plan
+from qualify_direct_sun import caster_groups, light_result
 
 FORK_SOURCE = (
     Path(__file__).resolve().parents[3]
@@ -134,12 +135,18 @@ def test_production_chain_blocks_before_gpu_if_a_predecessor_is_incomplete(
     tmp_path: Path,
 ) -> None:
     work = tmp_path / "production"
-    jobs = plan(work, tmp_path / "geometry-000620.pt")
-    assert jobs[0]["name"] == "fixture"
+    bootstrap = tmp_path / "probe/geometry-003000.pt"
+    jobs = plan(work, bootstrap)
+    assert len(jobs) == 11
+    assert jobs[0]["args"] == [
+        "fit", "geometry", "--stop-after", "6000", "--save-every", "500",
+        "--resume", str(bootstrap), "--expected-start-step", "3000",
+    ]
+    assert jobs[0]["depends_on"] == [str(bootstrap.with_name("geometry-metrics.json"))]
     assert jobs[-1]["args"] == [
         "probe",
         "--checkpoint",
-        str(work / "material-010000/material-010000.pt"),
+        str(work / "geometry-030000/geometry-030000.pt"),
     ]
     assert all(
         curr["depends_on"] == [prev["receipt"]]
@@ -151,10 +158,12 @@ def test_production_chain_blocks_before_gpu_if_a_predecessor_is_incomplete(
         "--checkpoint",
         str(work / "geometry-030000/geometry-030000.pt"),
     ]
-    material = next(j for j in jobs if j["name"] == "material-000500")
-    assert material["depends_on"] == [visibility["receipt"]]
+    trace = jobs[-1]
+    assert trace["name"] == "direct-sun-v2"
+    assert trace["depends_on"] == [visibility["receipt"]]
     # A missing successful bake receipt must short-circuit before systemd can launch.
-    shell = command(material, tmp_path, work, tmp_path / "request.json", "a" * 64)
+    shell = command(trace, tmp_path, work, tmp_path / "request.json", "a" * 64)
+    assert "gpu_stage.sh" in shell and " direct-sun-v2 --request " in shell
     result = subprocess.run(
         ["bash", "-xc", shell], capture_output=True, text=True, check=False, timeout=2
     )
@@ -163,3 +172,37 @@ def test_production_chain_blocks_before_gpu_if_a_predecessor_is_incomplete(
         "visibility-metrics.json" in result.stderr
         and "systemd-run" not in result.stderr
     )
+
+
+def test_v2_caster_boundary_and_shadow_fraction() -> None:
+    plan = {
+        "playable_half_extent_m": [5.0, 10.0],
+        "ground_alignment_q95_m": 0.188,
+        "net": {"post_x_m": 6.0},
+    }
+    centers = np.array([
+        [2.0, 2.0, 5.0], [5.51, 2.0, 0.1], [1.0, 0.3, 0.2],
+        [5.5, 2.0, 0.188], [2.0, 2.0, 0.19], [5.4, 10.4, 0.04],
+    ])
+    groups = caster_groups(centers, plan)
+    np.testing.assert_array_equal(groups, [0, 1, 2, 3, 4, 1])
+
+    light = {"azimuth_deg": 90, "shadow_checks": {"net_midpoint": False,
+             "negative_x_post": True, "positive_x_post": True}}
+    ids = np.array([10, 20, 30, 40, 50, 60])
+    weights = np.array([0.6, 0, 0.2, 0.1, 0.03, 0.3], dtype=np.float32)
+    visibility = np.array([0.4] * 12 + [0.5] + [1.0] * 7, dtype=np.float32)
+    hits = np.array([10] * 11 + [40] + [-1] * 8)
+    measured = light_result(light, visibility, hits, ids, groups, weights)
+    assert measured["passed"] and measured["real_blocked_fraction"] == 0.55
+    assert measured["fake_blocked_fraction"] == 0.05
+    assert measured["groups"]["height_at_least_5m"]["max_pixel_weight"] == pytest.approx(0.6)
+
+    hits[10] = 50
+    assert not light_result(light, visibility, hits, ids, groups, weights)["passed"]
+    hits[10] = -1
+    incomplete = light_result(light, visibility, hits, ids, groups, weights)
+    assert not incomplete["passed"] and incomplete["unattributed_blocked_floor_points"] == 1
+    hits[10] = 10
+    light["shadow_checks"]["positive_x_post"] = False
+    assert not light_result(light, visibility, hits, ids, groups, weights)["passed"]
