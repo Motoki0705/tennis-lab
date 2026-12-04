@@ -96,6 +96,7 @@ class RawPrediction(Record):
     prepare_work_seconds: Seconds | None = None
     inference_seconds: Seconds
     peak_vram_mib: NonNegativeInt | None
+    peak_vram_unavailable_reason: Nonempty | None = None
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_thinking_output(self) -> Self:
@@ -256,6 +257,13 @@ def _summarize(
     count = len(rows)
     prepared = sum(r.prepare_seconds for r, _ in rows)
     generated = sum(r.inference_seconds for r, _ in rows)
+    peak_unavailable = sorted(
+        {
+            r.peak_vram_unavailable_reason
+            for r, _ in rows
+            if r.peak_vram_unavailable_reason is not None
+        }
+    )
     metrics: dict[str, Any] = {
         "count": count,
         "status_counts": {status: counts[status] for status in statuses},
@@ -273,12 +281,16 @@ def _summarize(
             "inference_seconds": generated,
             "samples_per_inference_second": _ratio(count, generated),
             "samples_per_second": _ratio(count, prepared + generated),
-            "peak_vram_mib": max(
+            "peak_vram_mib": None
+            if peak_unavailable
+            else max(
                 (r.peak_vram_mib for r, _ in rows if r.peak_vram_mib is not None),
                 default=None,
             ),
         },
     }
+    if peak_unavailable:
+        metrics["performance"]["peak_vram_unavailable_reasons"] = peak_unavailable
     if "truncated" in statuses:
         thinking_tokens = sorted(
             r.thinking_tokens for r, _ in rows if r.thinking_tokens is not None

@@ -85,6 +85,8 @@ while the engine waits for inputs. Preparation work includes overlapping
 frame extraction and rendering. The sampled device peak is reported in MiB.
 For vLLM, the peak includes the KV-cache reservation. The vLLM startup log
 reports loaded model memory and the KV-cache allocation in GiB.
+If the memory query fails after a retry, evaluation continues and the
+affected peak measurements are null with the reason recorded.
 `run.json` includes effective stop IDs, generation parameters, load time,
 wall time and wall-clock throughput for the invocation. `SHA256SUMS`
 records artifact hashes.

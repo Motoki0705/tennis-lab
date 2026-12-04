@@ -240,17 +240,18 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
             )
 
     class FakeMemory:
-        peak = 100
-        sample_timeouts = 0
+        unavailable = "nvidia-smi failed after retry"
 
         def __enter__(self) -> FakeMemory:
+            self.resume = raw.stat().st_size > 0
+            self.sample_timeouts = 2 if self.resume else 0
             return self
 
         def __exit__(self, *_: object) -> None:
             pass
 
-        def observed_peak(self) -> int:
-            return self.peak
+        def observed_peak(self) -> tuple[int | None, str | None]:
+            return (None, self.unavailable) if self.resume else (100, None)
 
     monkeypatch.setattr(cli, "VllmBackend", FakeBackend)
     monkeypatch.setattr(cli, "GpuMemory", FakeMemory)
@@ -290,11 +291,19 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     assert [row.reference.subtype for row in rows] == ["bounce", "bounce"]
     assert [row.visual_tokens for row in rows] == [25, 22]
     assert [row.inference_seconds for row in rows] == [1.5, 1.5]
+    assert [row.peak_vram_mib for row in rows] == [100, None]
+    assert rows[1].peak_vram_unavailable_reason == FakeMemory.unavailable
     assert score(rows) == score(list(reversed(rows)))
     assert f"{sha256_file(raw)}  raw.jsonl" in (output / "SHA256SUMS").read_text()
     rescored = tmp_path / "rescored.json"
     cli.main(["rescore", "--raw", str(raw), "--output", str(rescored)])
     assert rescored.read_bytes() == (output / "metrics.json").read_bytes()
+    performance = json.loads(rescored.read_text())["overall"]["performance"]
+    assert performance["peak_vram_mib"] is None
+    assert performance["peak_vram_unavailable_reasons"] == [FakeMemory.unavailable]
+    run = json.loads((output / "run.json").read_text())
+    assert run["peak_vram_mib"] is None
+    assert run["peak_vram_unavailable_reasons"] == [FakeMemory.unavailable]
 
     reference = tmp_path / "reference.jsonl"
     optimized = tmp_path / "optimized.jsonl"

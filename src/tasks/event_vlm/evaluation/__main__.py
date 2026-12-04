@@ -311,6 +311,15 @@ def _run(args: argparse.Namespace) -> None:
                     peak_memory=memory.observed_peak,
                 )
             wall_seconds = perf_counter() - start
+            peak, peak_unavailable = memory.observed_peak()
+            missing_vram = {
+                row.peak_vram_unavailable_reason
+                for row in raw
+                if row.peak_vram_unavailable_reason is not None
+            }
+            if peak_unavailable is not None:
+                missing_vram.add(peak_unavailable)
+            peaks = (peak, *(row.peak_vram_mib for row in raw))
             run.update(
                 wall_seconds=wall_seconds,
                 samples_per_wall_second=(len(raw) - resumed) / wall_seconds,
@@ -320,9 +329,10 @@ def _run(args: argparse.Namespace) -> None:
                 / wall_seconds,
                 resumed_predictions=resumed,
                 gpu_memory_sample_timeouts=memory.sample_timeouts,
-                peak_vram_mib=max(
-                    memory.observed_peak(), *(row.peak_vram_mib or 0 for row in raw)
-                ),
+                peak_vram_mib=None
+                if missing_vram
+                else max((value for value in peaks if value is not None), default=None),
+                peak_vram_unavailable_reasons=sorted(missing_vram),
             )
         else:
             raw = evaluate(
@@ -337,7 +347,7 @@ def _run(args: argparse.Namespace) -> None:
                 inputs=settings,
                 generation=generation,
                 saved=saved,
-                peak_memory=lambda: None,
+                peak_memory=lambda: (None, None),
             )
             run = json.loads(record_path.read_text())
         run["count"] = len(raw)

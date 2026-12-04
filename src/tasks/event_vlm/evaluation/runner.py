@@ -78,7 +78,7 @@ def evaluate(
     checkpoint: Path | None,
     inputs: EvaluationInputs,
     generation: GenerationSettings,
-    peak_memory: Callable[[], int | None],
+    peak_memory: Callable[[], tuple[int | None, str | None]],
     saved: list[RawPrediction],
 ) -> list[RawPrediction]:
     if any(row.candidate.split != "val" for row in rows):
@@ -148,6 +148,7 @@ def evaluate(
                 f"Unexpected or repeated completion: {prompt.candidate_id}"
             )
         sample_index, row = entry
+        peak, peak_unavailable = peak_memory()
         raw = RawPrediction(
             dataset_sha256=dataset_sha256,
             candidate_id=prompt.candidate_id,
@@ -178,7 +179,8 @@ def evaluate(
             prepare_seconds=result.prepare_seconds,
             prepare_work_seconds=result.prepare_work_seconds,
             inference_seconds=result.inference_seconds,
-            peak_vram_mib=peak_memory(),
+            peak_vram_mib=peak,
+            peak_vram_unavailable_reason=peak_unavailable,
         )
         output.write((raw.model_dump_json() + "\n").encode())
         output.flush()
@@ -218,8 +220,8 @@ class GpuMemory:
             self.command.append(f"--id={visible}")
         self._stop = Event()
         self._lock = Lock()
-        self._error: Exception | None = None
-        self.peak = 0
+        self._unavailable: str | None = None
+        self._peak: int | None = None
         self.sample_timeouts = 0
         self._thread = Thread(target=self._sample_periodically)
 
@@ -229,21 +231,26 @@ class GpuMemory:
         )
         memory = int(result.stdout.strip())
         with self._lock:
-            self.peak = max(memory, self.peak)
+            self._peak = max(memory, self._peak or 0)
 
     def _sample_with_retry(self) -> None:
         try:
             self._sample()
-        except subprocess.TimeoutExpired:
-            self.sample_timeouts += 1
-            self._sample(timeout=15)
+        except (ValueError, subprocess.SubprocessError, OSError) as error:
+            self.sample_timeouts += isinstance(error, subprocess.TimeoutExpired)
+            try:
+                self._sample(timeout=15)
+            except (ValueError, subprocess.SubprocessError, OSError) as retry_error:
+                self.sample_timeouts += isinstance(
+                    retry_error, subprocess.TimeoutExpired
+                )
+                with self._lock:
+                    self._unavailable = f"nvidia-smi failed after retry: {retry_error}"
+                self._stop.set()
 
     def _sample_periodically(self) -> None:
-        try:
-            while not self._stop.wait(0.5):
-                self._sample_with_retry()
-        except (ValueError, subprocess.SubprocessError, OSError) as exc:
-            self._error = exc
+        while not self._stop.wait(0.5):
+            self._sample_with_retry()
 
     def __enter__(self) -> GpuMemory:
         self._sample_with_retry()
@@ -254,8 +261,10 @@ class GpuMemory:
         self._stop.set()
         self._thread.join()
 
-    def observed_peak(self) -> int:
-        if self._error is not None:
-            raise RuntimeError("GPU memory sampling failed") from self._error
+    def observed_peak(self) -> tuple[int | None, str | None]:
         with self._lock:
-            return self.peak
+            return (
+                (self._peak, None)
+                if self._unavailable is None
+                else (None, self._unavailable)
+            )
