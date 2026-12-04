@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any, Literal, ParamSpec, TextIO, TypeVar
 from src.utils.inference_timing import TimingClock, TimingSummary
 
 if TYPE_CHECKING:
-    from src.utils.inference_resources import NvmlSampler
+    from src.utils.inference_resources import ResourceSamplingProcess
 
 STAGES = (
     "node", "clip", "decode", "preprocess", "transfer", "inference",
@@ -110,13 +110,12 @@ class InferenceRecorder:
         self.events: list[dict[str, Any]] = []
         self.resources: dict[str, Any] = {"ram_rss_sampled_peak_bytes": 0, "temporary_disk_peak_bytes": 0}
         self.samples: list[dict[str, Any]] = []
-        self._nvml: NvmlSampler | None = None
+        self._resource_sampling: ResourceSamplingProcess | None = None
         self._roles: dict[int, str] = {}
         self._assets: dict[Path, tuple[tuple[int, ...], str]] = {}
         self._models: dict[str, dict[str, Any]] = {}
         self._temporary: set[Path] = set()
         self._lock = threading.RLock()
-        self._stop = threading.Event()
         self._sample_errors: list[str] = []
         self._span_errors: list[str] = []
         self._started_ns: int | None = None
@@ -135,7 +134,7 @@ class InferenceRecorder:
     def __enter__(self) -> InferenceRecorder:
         if _ACTIVE.get() is not None or self._started_ns is not None:
             raise RuntimeError("Recorders cannot be nested or reused")
-        from src.utils.inference_resources import NvmlSampler, ResourceSampler
+        from src.utils.inference_resources import ResourceSamplingProcess
 
         self._started_ns = time.perf_counter_ns()
         self._started_at = datetime.now(UTC).isoformat()
@@ -144,23 +143,25 @@ class InferenceRecorder:
         self._roles[threading.get_native_id()] = "main"
         try:
             with span("measurement", operation="resource_initialization"):
+                cuda_uuids = {}
                 if self.devices:
                     import torch
 
                     torch.cuda.init()
                     for device in self.devices:
                         torch.cuda.reset_peak_memory_stats(device)
-                    self._nvml = NvmlSampler({
+                    cuda_uuids = {
                         device: str(torch.cuda.get_device_properties(device).uuid) for device in self.devices
-                    })
-                self._sampler = ResourceSampler(self._started_ns, self._nvml)
-            self._sample()
-            self._thread = threading.Thread(target=self._sample_loop, daemon=True, name="inference-resources")
-            self._thread.start()
+                    }
+                self._resource_sampling = ResourceSamplingProcess(
+                    self._started_ns, self.sample_interval, self._roles, cuda_uuids,
+                )
         except BaseException as error:
             try:
                 self._sample_errors.append(f"{type(error).__name__}: {error}")
-                self._close_nvml()
+                if self._resource_sampling is not None:
+                    self._resource_sampling.close()
+                    self._resource_sampling = None
                 self._write_record(type(error), error)
             finally:
                 _STACK.reset(self._stack_token)
@@ -183,11 +184,14 @@ class InferenceRecorder:
                 _ACTIVE.reset(self._token)
 
     def _finish(self, kind: Any, error: Any) -> None:
-        self._stop.set()
-        self._thread.join()
+        with self._lock:
+            sampling, self._resource_sampling = self._resource_sampling, None
+        assert sampling is not None
         try:
-            if not self._sample_errors:
-                self._sample()
+            sampling.finish(self._record_sample)
+        except Exception as exc:
+            self._sample_errors.append(f"{type(exc).__name__}: {exc}")
+        try:
             if self.devices:
                 import torch
 
@@ -197,8 +201,6 @@ class InferenceRecorder:
                 } for device in self.devices}
         except Exception as exc:
             self._sample_errors.append(f"{type(exc).__name__}: {exc}")
-        finally:
-            self._close_nvml()
         with self._lock:
             self._events_sealed = True
             if self._open_spans:
@@ -209,13 +211,6 @@ class InferenceRecorder:
             raise RuntimeError(f"Inference span recording failed: {self._span_errors}")
         if self._sample_errors and error is None:
             raise RuntimeError(f"Inference resource sampling failed: {self._sample_errors}")
-
-    def _close_nvml(self) -> None:
-        if self._nvml is not None:
-            try:
-                self._nvml.close()
-            except Exception as exc:
-                self._sample_errors.append(f"{type(exc).__name__}: {exc}")
 
     def checkpoint_events(self, *, minimum_events: int = _SUMMARY_EVENTS,
                           consume_pending: Callable[[], None] | None = None) -> bool:
@@ -378,20 +373,12 @@ class InferenceRecorder:
             return "not_configured"
         return "synchronized_wall" if self.synchronize_cuda else "host_wall"
 
-    def _sample_loop(self) -> None:
-        with self._lock:
-            self._roles[threading.get_native_id()] = "resource_sampler"
-        while not self._stop.wait(self.sample_interval):
-            try:
-                self._sample()
-            except Exception as exc:
-                self._sample_errors.append(f"{type(exc).__name__}: {exc}")
-                return
+    def _update_sampling_state(self) -> None:
+        # Serialize the nonblocking control sends with thread and path updates.
+        if self._resource_sampling is not None:
+            self._resource_sampling.update(self._roles, tuple(self._temporary))
 
-    def _sample(self) -> None:
-        with self._lock:
-            roles = dict(self._roles)
-        sample = self._sampler.sample(roles)
+    def _record_sample(self, sample: dict[str, Any], temporary: int) -> None:
         self.samples.append(sample)
         self.resources["ram_rss_sampled_peak_bytes"] = max(
             self.resources["ram_rss_sampled_peak_bytes"], sample["rss_bytes"])
@@ -404,7 +391,8 @@ class InferenceRecorder:
             peak = self.resources.setdefault("nvml", {}).setdefault(device, {
                 "used_peak_bytes": 0, "total_bytes": gpu["total_bytes"]})
             peak["used_peak_bytes"] = max(peak["used_peak_bytes"], gpu["used_bytes"])
-        self._sample_temporary()
+        with self._lock:
+            self.resources["temporary_disk_peak_bytes"] = max(self.resources["temporary_disk_peak_bytes"], temporary)
 
     def _sample_temporary(self) -> None:
         from src.utils.inference_resources import temporary_bytes
@@ -536,6 +524,7 @@ def recording_thread(role: str) -> Iterator[None]:
     with recorder._lock:
         previous = recorder._roles.get(tid)
         recorder._roles[tid] = role
+        recorder._update_sampling_state()
     try:
         yield
     finally:
@@ -544,6 +533,7 @@ def recording_thread(role: str) -> Iterator[None]:
                 recorder._roles.pop(tid, None)
             else:
                 recorder._roles[tid] = previous
+            recorder._update_sampling_state()
 
 
 def recording_error(message: str) -> None:
@@ -687,8 +677,10 @@ def temporary_directory(path: Path) -> Iterator[None]:
     if recorder is None:
         yield
         return
+    path = path.absolute()
     with recorder._lock:
         recorder._temporary.add(path)
+        recorder._update_sampling_state()
     try:
         yield
     finally:
@@ -697,3 +689,4 @@ def temporary_directory(path: Path) -> Iterator[None]:
         finally:
             with recorder._lock:
                 recorder._temporary.remove(path)
+                recorder._update_sampling_state()

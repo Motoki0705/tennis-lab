@@ -1,0 +1,63 @@
+{
+  "c1_seconds": {
+    "after": 2949.5630759715073,
+    "before": 6203.627778003123,
+    "combined": 9153.190853974631
+  },
+  "clips": {
+    "video_000/clip_007": 401,
+    "video_000/clip_022": 1044,
+    "video_000/clip_027": 235,
+    "video_000/clip_030": 515,
+    "video_000/clip_035": 2108,
+    "video_000/clip_037": 292,
+    "video_000/clip_041": 781
+  },
+  "cold_overhead": {
+    "after_multiview": {
+      "explicit_cold_overhead_s": 68.67996792899999,
+      "path": "/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3226-issue-3300-primary/i3300-cpu-workers/review-cf3945930-v1/multiview-w4/store/recording-0-8203717058190131770_2026-12-03T07-29-01-809868229Z_2256931_i3300-review-c1-requalification.json"
+    },
+    "after_standard": {
+      "explicit_cold_overhead_s": 315.258149818,
+      "path": "/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3226-issue-3300-primary/i3300-cpu-workers/review-cf3945930-v1/standard-w4/progress/a67188d4e26147f0855e10f8135cfae4/recording.json"
+    },
+    "before_multiview": {
+      "explicit_cold_overhead_s": 71.905459842,
+      "path": "/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3226-issue-3300-primary/i3300-cpu-workers/review-cf3945930-v1/multiview-w1/store/recording-0-8203717058190131770_2026-12-03T07-29-01-809868229Z_2256931_i3300-review-c1-requalification.json"
+    },
+    "before_standard": {
+      "explicit_cold_overhead_s": 421.92140101999996,
+      "path": "/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-3226-issue-3301-primary/i3301/clip037-pair-v2/before/progress/0dee160e827744cbba52efe575795bd1/recording.json"
+    }
+  },
+  "fitted_model_seconds": {
+    "base": {
+      "dino": 2852.9883047679996,
+      "vitpose": 1470.1745886852757
+    },
+    "candidate": {
+      "dino": 1780.485592816,
+      "vitpose": 1172.1453851443648
+    }
+  },
+  "improved_service_seconds": 4355.525329890187,
+  "model_items": {
+    "dino": 21504,
+    "vitpose": 159201
+  },
+  "original_graph_model_seconds": {
+    "dino": 2131.180918886992,
+    "vitpose": 1365.8948614688693
+  },
+  "planning_seconds": {
+    "after": 4799.0500571748535,
+    "before": 6786.192919063541,
+    "combined": 11585.242976238394,
+    "combined_excluding_cpu_only_stages": 11226.561627336396,
+    "combined_with_old_warm_model_rates": 12382.178418675057,
+    "cpu_only_stages_seconds_per_arm": 179.34067445099936,
+    "warm_combined_excluding_cpu_only_stages": 12023.497069773059
+  },
+  "standard_startup_and_finish_seconds_per_arm": 59.58660953766697
+}

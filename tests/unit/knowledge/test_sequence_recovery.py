@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from hashlib import sha256
 from pathlib import Path
 from runpy import run_path
@@ -11,21 +12,17 @@ from typing import Any
 import pytest
 
 from src.utils.paths import PROJECT_ROOT
+from tests.support.knowledge_runs import c23_run_imports
 
 RUNS = PROJECT_ROOT / "knowledge/runs"
 BUNDLE = RUNS / "run-i3449-sequence-error-propagation"
 
 
 @pytest.fixture
-def replay(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+def replay() -> Iterator[dict[str, Any]]:
     pytest.importorskip("sqlalchemy")
-    for name in (
-        "run-meiji-v6-error-propagation-pilot",
-        "run-meiji-v6-error-propagation",
-        BUNDLE.name,
-    ):
-        monkeypatch.syspath_prepend(str(RUNS / name))
-    return run_path(str(BUNDLE / "replay_conditions.py"))
+    with c23_run_imports() as bundle:
+        yield run_path(str(bundle / "replay_conditions.py"))
 
 
 def test_recovery_reads_only_the_approved_missing_condition(

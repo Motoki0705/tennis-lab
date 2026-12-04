@@ -7,6 +7,7 @@
 - [2026-06-21のPLCS整理では、指標記録済みでbackfill不能な旧ckptの手動削除が認められた](ckpt-force-delete-policy.md)
 - [Colabで複数条件を学習するときは、1セッションで逐次に実行し、VMの消失から再開できるようにする](colab-single-session-sequential.md)
 - [独立した目的の変更は別PRに分ける](focused-pull-requests.md)
+- [GPU の評価と学習には、条件を変えずにできる最速化を標準で入れる](gpu-eval-and-training-run-fastest.md)
 - [人間が確定した試合の得点記録は絶対的な正解として扱う](manual-score-record-is-authoritative.md)
 - [コンフリクトが無ければ既存のPR CIでマージし、マージ後のmain CIは待たない](merge-on-existing-pr-ci.md)
 - [非商用研究ライセンスの外部手法コードは、Motoki0705配下の公開forkで改変を管理する](noncommercial-method-code-via-public-forks.md)

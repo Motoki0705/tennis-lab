@@ -1,28 +1,45 @@
 from __future__ import annotations
 
 import importlib
+import sys
+from collections.abc import Iterator
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import pytest
 
 from src.utils.paths import PROJECT_ROOT
+from tests.support.knowledge_runs import c23_run_imports
 
 RUNS = PROJECT_ROOT / "knowledge/runs"
 BUNDLE = "run-i3449-sequence-error-propagation"
 
 
 @pytest.fixture
-def assessment(monkeypatch: pytest.MonkeyPatch) -> Any:
+def assessment() -> Iterator[ModuleType]:
     pytest.importorskip("sqlalchemy")
-    for version in (
-        "run-meiji-v6-error-propagation-pilot",
-        "run-meiji-v6-error-propagation",
-        BUNDLE,
-    ):
-        monkeypatch.syspath_prepend(str(RUNS / version))
-    return importlib.import_module("assessment_compare")
+    with c23_run_imports():
+        yield importlib.import_module("assessment_compare")
+
+
+def test_assessment_imports_restore_other_runs_summarize(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pytest.importorskip("sqlalchemy")
+    other_run = ModuleType("summarize")
+    monkeypatch.setitem(sys.modules, "summarize", other_run)
+    previous_assessment = sys.modules.get("assessment_compare")
+    with c23_run_imports():
+        importlib.import_module("assessment_compare")
+        assert sys.modules["summarize"] is not other_run
+        source = sys.modules["summarize"].__file__
+        assert source is not None
+        assert Path(source).parent.name == (
+            "run-meiji-v6-error-propagation-pilot"
+        )
+    assert sys.modules["summarize"] is other_run
+    assert sys.modules.get("assessment_compare") is previous_assessment
 
 
 def test_sequence_grades_court_end_and_keeps_unconfirmed_team_inapplicable(

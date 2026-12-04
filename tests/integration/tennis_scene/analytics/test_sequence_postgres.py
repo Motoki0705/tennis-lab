@@ -87,19 +87,14 @@ from tests.integration.tennis_scene.analytics.test_postgres import (
     _insert,
     _point,
 )
+from tests.support.knowledge_runs import c23_run_imports
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
 
 
-def _assessment_script(name: str, monkeypatch: pytest.MonkeyPatch):
-    root = PROJECT_ROOT / "knowledge/runs"
-    for bundle in (
-        "run-meiji-v6-error-propagation-pilot",
-        "run-meiji-v6-error-propagation",
-        "run-i3449-sequence-error-propagation",
-    ):
-        monkeypatch.syspath_prepend(str(root / bundle))
-    return run_path(str(root / "run-i3449-sequence-error-propagation" / f"{name}.py"))
+def _assessment_script(name: str):
+    with c23_run_imports() as bundle:
+        return run_path(str(bundle / f"{name}.py"))
 
 
 def _observations(tmp_path: Path) -> MeijiObservations:
@@ -294,11 +289,7 @@ def test_comparison_replay_and_statistics_ignore_replaced_scoring_references(
         clips = tables["clips"]
         connection.execute(clips.update().where(clips.c.id == gt["clips"]).values(clip_id=clip.clip_id))
 
-    runs = PROJECT_ROOT / "knowledge/runs"
-    monkeypatch.syspath_prepend(str(runs / "run-meiji-v6-error-propagation-pilot"))
-    monkeypatch.syspath_prepend(str(runs / "run-meiji-v6-error-propagation"))
-    script = runs / "run-i3449-sequence-error-propagation/degraded.py"
-    replay_inputs = run_path(str(script))
+    replay_inputs = _assessment_script("degraded")
     inputs = replay_inputs["ObservationInputs"](
         original,
         {clip.clip_id: SimpleNamespace(observed=SimpleNamespace(assembly_sha256="a" * 64))},
@@ -389,10 +380,10 @@ def test_c15_rejects_incomplete_window_contacts_before_insert(
 
 
 def test_development_reader_cannot_select_held_out_reference(
-    postgres_db: Engine, monkeypatch: pytest.MonkeyPatch,
+    postgres_db: Engine,
 ) -> None:
     command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
-    script = _assessment_script("development_reference", monkeypatch)
+    script = _assessment_script("development_reference")
     with postgres_db.begin() as db:
         schema = db.exec_driver_sql("SELECT current_schema()").scalar_one()
         team = _access_rows(db)["teams"]
@@ -441,10 +432,10 @@ def test_development_reader_cannot_select_held_out_reference(
 
 
 def test_assessment_refuses_changed_db_transition_with_original_generation(
-    postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    postgres_db: Engine, tmp_path: Path,
 ) -> None:
     command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
-    read_scope = _assessment_script("assessment_scope", monkeypatch)["read_verified_scope"]
+    read_scope = _assessment_script("assessment_scope")["read_verified_scope"]
     with postgres_db.begin() as db:
         team = _access_rows(db)["teams"]
     observed = _observations(tmp_path)
@@ -487,7 +478,7 @@ def test_assessment_refuses_changed_db_transition_with_original_generation(
 
 
 def test_c15_held_window_contacts_survive_statistics_and_evidence(
-    postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    postgres_db: Engine, tmp_path: Path,
 ) -> None:
     command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
     with postgres_db.begin() as connection:
@@ -529,11 +520,7 @@ def test_c15_held_window_contacts_survive_statistics_and_evidence(
         identity_condition="match_default", source_head="f" * 40, comparison=comparison,
     )
     match_id = receipt["match_context_id"]
-    root = PROJECT_ROOT / "knowledge/runs"
-    for bundle in ("run-meiji-v6-error-propagation-pilot", "run-meiji-v6-error-propagation", "run-i3449-sequence-error-propagation"):
-        monkeypatch.syspath_prepend(str(root / bundle))
-    run = root / "run-i3449-sequence-error-propagation"
-    read_contacts = run_path(str(run / "scope_writer.py"))["_db_contacts"]
+    read_contacts = _assessment_script("scope_writer")["_db_contacts"]
     with postgres_db.begin() as connection:
         database = export_records(connection, owner_team_id=team, match_context_id=match_id)
         [stored_clip] = database["clips"]
@@ -566,7 +553,7 @@ def test_c15_held_window_contacts_survive_statistics_and_evidence(
     ]
     assert held["projection"]["point_id"] is None
     assert [item["event"]["source_event_id"] for item in held["events"]] == ["opening"]
-    audit = run_path(str(run / "resume_c15.py"))["read_back_c15"]
+    audit = _assessment_script("resume_c15")["read_back_c15"]
     assert audit(postgres_db, receipt, report) == (
         receipt["result_sha256"], report["generation"], [],
     )

@@ -1,0 +1,668 @@
+{
+  "c1": {
+    "standard_prefetch_shared_copy_wall_s": 2922.2798218922358,
+    "standard_async_wall_s": 2893.7980325036215,
+    "multiview_if_started_after_standard_wall_s": 250.46816987493017,
+    "original_chained_async_wall_s": 2949.5630759715073,
+    "chained_async_with_barrier_wall_s": 3144.2662023785515,
+    "barrier_added_s": 194.70312640704424,
+    "standard_async_kernel_estimate_by_model_s": {
+      "dino": 1571.640354816,
+      "vitpose": 1089.608240329875,
+      "clip": 62.15050086112499,
+      "hmr2": 35.573193127500005,
+      "gvhmr": 0.030040586822832647
+    },
+    "multiview_kernel_estimate_by_model_s": {
+      "hmr2": 35.64606186575,
+      "gvhmr": 0.03579950529109682
+    }
+  },
+  "after": {
+    "standard": {
+      "events": 1712091,
+      "recording_wall_s": 4317.924768484,
+      "cli_wall_s": 4422.983732013003,
+      "outside_recording_wall_s": 105.05896352900254,
+      "models": {
+        "dino": {
+          "span_count": 215098,
+          "span_inclusive_sum_s": 4129.260239108,
+          "span_union_s": 1820.937708726,
+          "inference_stage_union_s": 182.330146524
+        },
+        "vitpose": {
+          "span_count": 437878,
+          "span_inclusive_sum_s": 2024.035014648,
+          "span_union_s": 1177.576829208,
+          "inference_stage_union_s": 95.07174476
+        },
+        "clip": {
+          "span_count": 378799,
+          "span_inclusive_sum_s": 272.19888287,
+          "span_union_s": 192.198664074,
+          "inference_stage_union_s": 23.876067355
+        },
+        "hmr2": {
+          "span_count": 24192,
+          "span_inclusive_sum_s": 269.35586805,
+          "span_union_s": 200.071510887,
+          "inference_stage_union_s": 3.954794611
+        },
+        "gvhmr": {
+          "span_count": 79,
+          "span_inclusive_sum_s": 53.022000552,
+          "span_union_s": 28.697931974,
+          "inference_stage_union_s": 0.392671659
+        }
+      },
+      "span_inclusive_sum_s": 6747.872005227999,
+      "sum_of_individual_model_unions_s": 3419.482644869,
+      "all_model_span_union": {
+        "wall_s": 3419.482644869,
+        "nvml_observed_s": 3419.482644869,
+        "nvml_active_sample_s": 3178.953955756,
+        "nvml_zero_sample_s": 240.528689113,
+        "nvml_mean_pct_when_observed": 80.82513414325022
+      },
+      "all_inference_stage_union": {
+        "wall_s": 305.625424909,
+        "nvml_observed_s": 305.625424909,
+        "nvml_active_sample_s": 304.288449254,
+        "nvml_zero_sample_s": 1.336975655,
+        "nvml_mean_pct_when_observed": 86.59976239533272
+      },
+      "span_union_outside_inference_s": 3113.85721996,
+      "model_stage_unions_s": {
+        "preprocess": 917.539421088,
+        "batch_dispatch": 2962.516921962,
+        "model_load": 82.519203335,
+        "transfer": 840.645916604,
+        "inference": 305.625424909,
+        "postprocess": 1591.935172323,
+        "model_unload": 3.057559701,
+        "cuda_sync": 0.570742717
+      },
+      "no_model_span": {
+        "wall_s": 898.442123615,
+        "nvml_observed_s": 897.584004999,
+        "nvml_active_sample_s": 117.689019546,
+        "nvml_zero_sample_s": 779.894985453,
+        "nvml_mean_pct_when_observed": 3.22592331754199
+      },
+      "no_model_span_attribution": {
+        "postprocess/body_placement": {
+          "wall_s": 134.088399468,
+          "nvml_observed_s": 134.088399468,
+          "nvml_active_sample_s": 45.892963276,
+          "nvml_zero_sample_s": 88.195436192
+        },
+        "unattributed": {
+          "wall_s": 132.624572416,
+          "nvml_observed_s": 132.010627908,
+          "nvml_active_sample_s": 15.298397576,
+          "nvml_zero_sample_s": 116.712230332
+        },
+        "postprocess/player_triangulation": {
+          "wall_s": 98.766705339,
+          "nvml_observed_s": 98.766705339,
+          "nvml_active_sample_s": 0.343457639,
+          "nvml_zero_sample_s": 98.4232477
+        },
+        "measurement/publication_identity": {
+          "wall_s": 95.520643219,
+          "nvml_observed_s": 95.520643219,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 95.520643219
+        },
+        "save": {
+          "wall_s": 64.177137061,
+          "nvml_observed_s": 64.177137061,
+          "nvml_active_sample_s": 5.249756875,
+          "nvml_zero_sample_s": 58.927380186
+        },
+        "publication/ClipStore.publish": {
+          "wall_s": 38.146631938,
+          "nvml_observed_s": 38.146631938,
+          "nvml_active_sample_s": 10.554357956,
+          "nvml_zero_sample_s": 27.592273982
+        },
+        "progress_write": {
+          "wall_s": 37.919048257,
+          "nvml_observed_s": 37.919048257,
+          "nvml_active_sample_s": 0.81738804,
+          "nvml_zero_sample_s": 37.101660217
+        },
+        "decode": {
+          "wall_s": 36.321138688,
+          "nvml_observed_s": 36.321138688,
+          "nvml_active_sample_s": 17.887044598,
+          "nvml_zero_sample_s": 18.43409409
+        },
+        "postprocess/player_association": {
+          "wall_s": 35.706542042,
+          "nvml_observed_s": 35.706542042,
+          "nvml_active_sample_s": 1.316148119,
+          "nvml_zero_sample_s": 34.390393923
+        },
+        "publication": {
+          "wall_s": 35.320100367,
+          "nvml_observed_s": 35.320100367,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 35.320100367
+        },
+        "artifact_load": {
+          "wall_s": 34.09747607,
+          "nvml_observed_s": 34.09747607,
+          "nvml_active_sample_s": 1.806857213,
+          "nvml_zero_sample_s": 32.290618857
+        },
+        "measurement/checkpoint_events": {
+          "wall_s": 33.342262515,
+          "nvml_observed_s": 33.342262515,
+          "nvml_active_sample_s": 0.085211864,
+          "nvml_zero_sample_s": 33.257050651
+        },
+        "publication/ClipStore.adopt_artifact": {
+          "wall_s": 26.914959752,
+          "nvml_observed_s": 26.914959752,
+          "nvml_active_sample_s": 0.089694133,
+          "nvml_zero_sample_s": 26.825265619
+        },
+        "publication/ClipStore.record_export": {
+          "wall_s": 17.544825436,
+          "nvml_observed_s": 17.544825436,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 17.544825436
+        },
+        "postprocess/person_tracking": {
+          "wall_s": 17.354204141,
+          "nvml_observed_s": 17.354204141,
+          "nvml_active_sample_s": 2.341798769,
+          "nvml_zero_sample_s": 15.012405372
+        },
+        "inference/body_placement": {
+          "wall_s": 12.430316436,
+          "nvml_observed_s": 12.430316436,
+          "nvml_active_sample_s": 11.930931614,
+          "nvml_zero_sample_s": 0.499384822
+        },
+        "preprocess/prepare_video_court": {
+          "wall_s": 9.182268401,
+          "nvml_observed_s": 9.182268401,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 9.182268401
+        },
+        "preprocess/prepare_video_inputs": {
+          "wall_s": 8.136080561,
+          "nvml_observed_s": 8.136080561,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 8.136080561
+        },
+        "postprocess/player_selection": {
+          "wall_s": 7.351271459,
+          "nvml_observed_s": 7.351271459,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 7.351271459
+        },
+        "preprocess/court_detection": {
+          "wall_s": 6.592704297,
+          "nvml_observed_s": 6.592704297,
+          "nvml_active_sample_s": 0.525144729,
+          "nvml_zero_sample_s": 6.067559568
+        },
+        "model_load": {
+          "wall_s": 4.033073322,
+          "nvml_observed_s": 4.033073322,
+          "nvml_active_sample_s": 0.003130026,
+          "nvml_zero_sample_s": 4.029943296
+        },
+        "postprocess/gvhmr": {
+          "wall_s": 2.731260911,
+          "nvml_observed_s": 2.731260911,
+          "nvml_active_sample_s": 0.020613198,
+          "nvml_zero_sample_s": 2.710647713
+        },
+        "measurement/weight_sha256": {
+          "wall_s": 2.661040723,
+          "nvml_observed_s": 2.661040723,
+          "nvml_active_sample_s": 0.003738934,
+          "nvml_zero_sample_s": 2.657301789
+        },
+        "preprocess/person_pose_features": {
+          "wall_s": 1.989181194,
+          "nvml_observed_s": 1.989181194,
+          "nvml_active_sample_s": 1.987568908,
+          "nvml_zero_sample_s": 0.001612286
+        },
+        "video_read": {
+          "wall_s": 0.680422196,
+          "nvml_observed_s": 0.680422196,
+          "nvml_active_sample_s": 0.436724995,
+          "nvml_zero_sample_s": 0.243697201
+        },
+        "model_unload": {
+          "wall_s": 0.655223461,
+          "nvml_observed_s": 0.655223461,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.655223461
+        },
+        "planning/ExecutionPlan.decide": {
+          "wall_s": 0.645653217,
+          "nvml_observed_s": 0.645653217,
+          "nvml_active_sample_s": 0.177592816,
+          "nvml_zero_sample_s": 0.468060401
+        },
+        "postprocess/scene_assembly": {
+          "wall_s": 0.61010542,
+          "nvml_observed_s": 0.61010542,
+          "nvml_active_sample_s": 0.02373532,
+          "nvml_zero_sample_s": 0.5863701
+        },
+        "transfer": {
+          "wall_s": 0.5690211,
+          "nvml_observed_s": 0.5690211,
+          "nvml_active_sample_s": 0.55028864,
+          "nvml_zero_sample_s": 0.01873246
+        },
+        "preprocess/player_association": {
+          "wall_s": 0.485800665,
+          "nvml_observed_s": 0.485800665,
+          "nvml_active_sample_s": 0.314313544,
+          "nvml_zero_sample_s": 0.171487121
+        },
+        "postprocess/court_side": {
+          "wall_s": 0.457183193,
+          "nvml_observed_s": 0.457183193,
+          "nvml_active_sample_s": 0.00203018,
+          "nvml_zero_sample_s": 0.455153013
+        },
+        "measurement/resource_initialization": {
+          "wall_s": 0.258519268,
+          "nvml_observed_s": 0.01434516,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.01434516
+        },
+        "postprocess/camera_alignment": {
+          "wall_s": 0.248935558,
+          "nvml_observed_s": 0.248935558,
+          "nvml_active_sample_s": 4.1619e-05,
+          "nvml_zero_sample_s": 0.248893939
+        },
+        "planning/PlanExecutor._runtime": {
+          "wall_s": 0.202936764,
+          "nvml_observed_s": 0.202936764,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.202936764
+        },
+        "postprocess/pose_estimation": {
+          "wall_s": 0.161054734,
+          "nvml_observed_s": 0.161054734,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.161054734
+        },
+        "postprocess/court_calibration": {
+          "wall_s": 0.149819535,
+          "nvml_observed_s": 0.149819535,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.149819535
+        },
+        "postprocess/body_view_selection": {
+          "wall_s": 0.051360799,
+          "nvml_observed_s": 0.051360799,
+          "nvml_active_sample_s": 0.002938229,
+          "nvml_zero_sample_s": 0.04842257
+        },
+        "postprocess/event_detection": {
+          "wall_s": 0.050728866,
+          "nvml_observed_s": 0.050728866,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.050728866
+        },
+        "preprocess/body_placement": {
+          "wall_s": 0.048544799,
+          "nvml_observed_s": 0.048544799,
+          "nvml_active_sample_s": 0.016498334,
+          "nvml_zero_sample_s": 0.032046465
+        },
+        "preprocess/player_triangulation": {
+          "wall_s": 0.048464841,
+          "nvml_observed_s": 0.048464841,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.048464841
+        },
+        "preprocess/body_view_selection": {
+          "wall_s": 0.038734994,
+          "nvml_observed_s": 0.038734994,
+          "nvml_active_sample_s": 0.002211236,
+          "nvml_zero_sample_s": 0.036523758
+        },
+        "preprocess/camera_alignment": {
+          "wall_s": 0.034964142,
+          "nvml_observed_s": 0.034964142,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.034964142
+        },
+        "planning/select_ready": {
+          "wall_s": 0.031676078,
+          "nvml_observed_s": 0.031676078,
+          "nvml_active_sample_s": 0.001926682,
+          "nvml_zero_sample_s": 0.029749396
+        },
+        "inference/person_tracking": {
+          "wall_s": 0.026877064,
+          "nvml_observed_s": 0.026877064,
+          "nvml_active_sample_s": 0.002410782,
+          "nvml_zero_sample_s": 0.024466282
+        },
+        "preprocess/scene_assembly": {
+          "wall_s": 0.021217493,
+          "nvml_observed_s": 0.021217493,
+          "nvml_active_sample_s": 0.003467395,
+          "nvml_zero_sample_s": 0.017750098
+        },
+        "postprocess/court_detection": {
+          "wall_s": 0.004114716,
+          "nvml_observed_s": 0.004114716,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.004114716
+        },
+        "preprocess/person_tracking": {
+          "wall_s": 0.002492714,
+          "nvml_observed_s": 0.002492714,
+          "nvml_active_sample_s": 0.000153864,
+          "nvml_zero_sample_s": 0.00233885
+        },
+        "planning/build_execution_plan": {
+          "wall_s": 0.002130055,
+          "nvml_observed_s": 0.002130055,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.002130055
+        },
+        "preprocess/pose_estimation": {
+          "wall_s": 0.000968358,
+          "nvml_observed_s": 0.000968358,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.000968358
+        },
+        "preprocess/player_selection": {
+          "wall_s": 0.000739955,
+          "nvml_observed_s": 0.000739955,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.000739955
+        },
+        "preprocess/person_detection": {
+          "wall_s": 0.000644718,
+          "nvml_observed_s": 0.000644718,
+          "nvml_active_sample_s": 0.000276452,
+          "nvml_zero_sample_s": 0.000368266
+        },
+        "preprocess/person_appearance_features": {
+          "wall_s": 0.000578015,
+          "nvml_observed_s": 0.000578015,
+          "nvml_active_sample_s": 8.3338e-05,
+          "nvml_zero_sample_s": 0.000494677
+        },
+        "preprocess/court_side": {
+          "wall_s": 0.000559488,
+          "nvml_observed_s": 0.000559488,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.000559488
+        },
+        "preprocess/court_calibration": {
+          "wall_s": 0.000367644,
+          "nvml_observed_s": 0.000367644,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.000367644
+        },
+        "preprocess/event_detection": {
+          "wall_s": 0.000182656,
+          "nvml_observed_s": 0.000182656,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.000182656
+        },
+        "preprocess/gvhmr": {
+          "wall_s": 0.000124466,
+          "nvml_observed_s": 0.000124466,
+          "nvml_active_sample_s": 9.0101e-05,
+          "nvml_zero_sample_s": 3.4365e-05
+        },
+        "preprocess/hmr2_features": {
+          "wall_s": 0.000102634,
+          "nvml_observed_s": 0.000102634,
+          "nvml_active_sample_s": 3.2552e-05,
+          "nvml_zero_sample_s": 7.0082e-05
+        },
+        "preprocess/prepare_video_court_side": {
+          "wall_s": 2.9996e-05,
+          "nvml_observed_s": 2.9996e-05,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 2.9996e-05
+        }
+      }
+    },
+    "multiview-run": {
+      "events": 50677,
+      "recording_wall_s": 461.876808148,
+      "cli_wall_s": 470.35794145599357,
+      "outside_recording_wall_s": 8.48113330799356,
+      "models": {
+        "dino": {
+          "span_count": 0,
+          "span_inclusive_sum_s": 0.0,
+          "span_union_s": 0.0,
+          "inference_stage_union_s": 0.0
+        },
+        "vitpose": {
+          "span_count": 0,
+          "span_inclusive_sum_s": 0.0,
+          "span_union_s": 0.0,
+          "inference_stage_union_s": 0.0
+        },
+        "clip": {
+          "span_count": 0,
+          "span_inclusive_sum_s": 0.0,
+          "span_union_s": 0.0,
+          "inference_stage_union_s": 0.0
+        },
+        "hmr2": {
+          "span_count": 2069,
+          "span_inclusive_sum_s": 68.874871348,
+          "span_union_s": 68.874871348,
+          "inference_stage_union_s": 6.151656321
+        },
+        "gvhmr": {
+          "span_count": 109,
+          "span_inclusive_sum_s": 45.609117591,
+          "span_union_s": 24.989272079,
+          "inference_stage_union_s": 0.392638854
+        }
+      },
+      "span_inclusive_sum_s": 114.483988939,
+      "sum_of_individual_model_unions_s": 93.864143427,
+      "all_model_span_union": {
+        "wall_s": 93.864143427,
+        "nvml_observed_s": 93.864143427,
+        "nvml_active_sample_s": 59.203158162,
+        "nvml_zero_sample_s": 34.660985265,
+        "nvml_mean_pct_when_observed": 16.802053654477227
+      },
+      "all_inference_stage_union": {
+        "wall_s": 6.544295175,
+        "nvml_observed_s": 6.544295175,
+        "nvml_active_sample_s": 6.324613646,
+        "nvml_zero_sample_s": 0.219681529,
+        "nvml_mean_pct_when_observed": 32.31510159212829
+      },
+      "span_union_outside_inference_s": 87.319848252,
+      "model_stage_unions_s": {
+        "model_load": 33.279064402,
+        "transfer": 32.868767157,
+        "inference": 6.544295175,
+        "model_unload": 1.08134151,
+        "preprocess": 0.030716699,
+        "postprocess": 20.472952248,
+        "cuda_sync": 0.149105251
+      },
+      "no_model_span": {
+        "wall_s": 368.012664721,
+        "nvml_observed_s": 367.6933455,
+        "nvml_active_sample_s": 123.659213465,
+        "nvml_zero_sample_s": 244.034132035,
+        "nvml_mean_pct_when_observed": 7.467438721846545
+      },
+      "no_model_span_attribution": {
+        "postprocess/body_placement": {
+          "wall_s": 73.66093782,
+          "nvml_observed_s": 73.66093782,
+          "nvml_active_sample_s": 30.289908497,
+          "nvml_zero_sample_s": 43.371029323
+        },
+        "save": {
+          "wall_s": 64.6924012,
+          "nvml_observed_s": 64.6924012,
+          "nvml_active_sample_s": 13.854359579,
+          "nvml_zero_sample_s": 50.838041621
+        },
+        "unattributed": {
+          "wall_s": 50.758521356,
+          "nvml_observed_s": 50.700813787,
+          "nvml_active_sample_s": 0.013947444,
+          "nvml_zero_sample_s": 50.686866343
+        },
+        "decode": {
+          "wall_s": 40.674348434,
+          "nvml_observed_s": 40.674348434,
+          "nvml_active_sample_s": 40.147744674,
+          "nvml_zero_sample_s": 0.52660376
+        },
+        "postprocess/hmr2_features": {
+          "wall_s": 38.707467777,
+          "nvml_observed_s": 38.707467777,
+          "nvml_active_sample_s": 11.660540293,
+          "nvml_zero_sample_s": 27.046927484
+        },
+        "measurement/weight_sha256": {
+          "wall_s": 28.842156171,
+          "nvml_observed_s": 28.842156171,
+          "nvml_active_sample_s": 0.000706283,
+          "nvml_zero_sample_s": 28.841449888
+        },
+        "publication/ClipStore.record_export": {
+          "wall_s": 18.542810396,
+          "nvml_observed_s": 18.542810396,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 18.542810396
+        },
+        "inference/body_placement": {
+          "wall_s": 12.648110264,
+          "nvml_observed_s": 12.648110264,
+          "nvml_active_sample_s": 12.124812214,
+          "nvml_zero_sample_s": 0.52329805
+        },
+        "preprocess/hmr2_features": {
+          "wall_s": 10.542929494,
+          "nvml_observed_s": 10.542929494,
+          "nvml_active_sample_s": 10.423301969,
+          "nvml_zero_sample_s": 0.119627525
+        },
+        "publication/ClipStore.adopt_artifact": {
+          "wall_s": 8.041440055,
+          "nvml_observed_s": 8.041440055,
+          "nvml_active_sample_s": 0.005161392,
+          "nvml_zero_sample_s": 8.036278663
+        },
+        "publication/ClipStore.publish": {
+          "wall_s": 7.260270267,
+          "nvml_observed_s": 7.260270267,
+          "nvml_active_sample_s": 1.241611189,
+          "nvml_zero_sample_s": 6.018659078
+        },
+        "model_load": {
+          "wall_s": 4.382970937,
+          "nvml_observed_s": 4.382970937,
+          "nvml_active_sample_s": 0.508635897,
+          "nvml_zero_sample_s": 3.87433504
+        },
+        "artifact_load": {
+          "wall_s": 3.986945252,
+          "nvml_observed_s": 3.986945252,
+          "nvml_active_sample_s": 1.169935638,
+          "nvml_zero_sample_s": 2.817009614
+        },
+        "postprocess/gvhmr": {
+          "wall_s": 2.252022601,
+          "nvml_observed_s": 2.252022601,
+          "nvml_active_sample_s": 0.028105164,
+          "nvml_zero_sample_s": 2.223917437
+        },
+        "postprocess/scene_assembly": {
+          "wall_s": 1.044783523,
+          "nvml_observed_s": 1.044783523,
+          "nvml_active_sample_s": 0.95429248,
+          "nvml_zero_sample_s": 0.090491043
+        },
+        "video_read": {
+          "wall_s": 0.736260876,
+          "nvml_observed_s": 0.736260876,
+          "nvml_active_sample_s": 0.632879121,
+          "nvml_zero_sample_s": 0.103381755
+        },
+        "transfer": {
+          "wall_s": 0.575650605,
+          "nvml_observed_s": 0.575650605,
+          "nvml_active_sample_s": 0.554193214,
+          "nvml_zero_sample_s": 0.021457391
+        },
+        "measurement/resource_initialization": {
+          "wall_s": 0.278074814,
+          "nvml_observed_s": 0.016463162,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.016463162
+        },
+        "model_unload": {
+          "wall_s": 0.276127341,
+          "nvml_observed_s": 0.276127341,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.276127341
+        },
+        "planning/ExecutionPlan.decide": {
+          "wall_s": 0.09219895,
+          "nvml_observed_s": 0.09219895,
+          "nvml_active_sample_s": 0.045655056,
+          "nvml_zero_sample_s": 0.046543894
+        },
+        "planning/select_ready": {
+          "wall_s": 0.008651711,
+          "nvml_observed_s": 0.008651711,
+          "nvml_active_sample_s": 0.003114226,
+          "nvml_zero_sample_s": 0.005537485
+        },
+        "planning/PlanExecutor._runtime": {
+          "wall_s": 0.0071478,
+          "nvml_observed_s": 0.0071478,
+          "nvml_active_sample_s": 0.0,
+          "nvml_zero_sample_s": 0.0071478
+        },
+        "preprocess/scene_assembly": {
+          "wall_s": 0.00017892,
+          "nvml_observed_s": 0.00017892,
+          "nvml_active_sample_s": 0.000108166,
+          "nvml_zero_sample_s": 7.0754e-05
+        },
+        "preprocess/body_placement": {
+          "wall_s": 0.000165783,
+          "nvml_observed_s": 0.000165783,
+          "nvml_active_sample_s": 0.000124896,
+          "nvml_zero_sample_s": 4.0887e-05
+        },
+        "preprocess/gvhmr": {
+          "wall_s": 9.2374e-05,
+          "nvml_observed_s": 9.2374e-05,
+          "nvml_active_sample_s": 7.6073e-05,
+          "nvml_zero_sample_s": 1.6301e-05
+        }
+      }
+    }
+  }
+}

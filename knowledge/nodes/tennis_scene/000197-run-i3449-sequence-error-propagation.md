@@ -2,7 +2,7 @@
 id: run-i3449-sequence-error-propagation
 type: run
 task: tennis_scene
-sequence: 196
+sequence: 197
 recorded_at: '2026-12-04'
 title: 明治V6の局所状態機械と全試合DPの誤差伝播比較
 issue: 3449

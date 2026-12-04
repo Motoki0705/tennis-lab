@@ -1,0 +1,800 @@
+{
+  "changed_valid_points": 19598,
+  "checks": [
+    {
+      "above_threshold_points": [],
+      "after_descriptor": "after/dataset/videos/video_000/clips/clip_027/annotations/tennis_scene/components/player_triangulation/8542cf20ddd0ead168ad9006505a7504e6db8efc5543c205d688a211fab0a6a7/player_triangulation.json",
+      "after_sha256": {
+        "inliers": "668f55148138c5f35664dd436d52e0f2e375155cbe49f8c35a67b7520596bedc",
+        "local_track_ids": "3fdfb71aa2a1ff0c87bca2ced61c6a26165d8973053049ecbe6e11a779c64e74",
+        "player_ids": "3021d3a8394202b4285329044e13dcadf8c8320585e38a155b6ebbbc61ee1126",
+        "positions": "06fb1cdecad3693bd3b9cf1c702b8f228a51686a85cdc89e316e81379442974d",
+        "reasons": "eba908dfe642d9dccbcebe20b2c276b3d84c24c7c1966561e0b502c0de9cf0c8",
+        "valid": "e24897765c87b30b53dc1b64d588e444d19932d836e8ef62338b55aaffa0f0ed"
+      },
+      "before_descriptor": "before/dataset/videos/video_000/clips/clip_027/annotations/tennis_scene/components/player_triangulation/d5e6321094cf6583937fef8d75033cbcdb89872cd7b60a956cd1f341bc810a60/player_triangulation.json",
+      "before_sha256": {
+        "inliers": "668f55148138c5f35664dd436d52e0f2e375155cbe49f8c35a67b7520596bedc",
+        "local_track_ids": "3fdfb71aa2a1ff0c87bca2ced61c6a26165d8973053049ecbe6e11a779c64e74",
+        "player_ids": "3021d3a8394202b4285329044e13dcadf8c8320585e38a155b6ebbbc61ee1126",
+        "positions": "d253e10ecb9c61451c37f33108e0cdcfc012e31b12e139eac9f3566423a7bea6",
+        "reasons": "eba908dfe642d9dccbcebe20b2c276b3d84c24c7c1966561e0b502c0de9cf0c8",
+        "valid": "e24897765c87b30b53dc1b64d588e444d19932d836e8ef62338b55aaffa0f0ed"
+      },
+      "byte_equal": {
+        "inliers": true,
+        "local_track_ids": true,
+        "player_ids": true,
+        "reasons": true,
+        "valid": true
+      },
+      "changed_valid_components": 1098,
+      "changed_valid_points": 1065,
+      "clip": "video_000/clip_027",
+      "max_abs_coordinate_m": 9.5367431640625e-07,
+      "max_abs_delta_xyz_m": [
+        4.76837158203125e-07,
+        9.5367431640625e-07,
+        1.1920928955078125e-07
+      ],
+      "max_changed_component_ulp_ratio": 3.0,
+      "max_euclidean_m": 9.5367431640625e-07,
+      "max_point": {
+        "after_inliers": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "after_reason": 0,
+        "after_xyz_m": [
+          4.337369441986084,
+          -12.156855583190918,
+          1.4977957010269165
+        ],
+        "before_inliers": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "before_reason": 0,
+        "before_xyz_m": [
+          4.337369441986084,
+          -12.156854629516602,
+          1.4977957010269165
+        ],
+        "coco17_zero_based": 6,
+        "frame_zero_based": 6,
+        "player_id": 0,
+        "player_row": 0,
+        "valid": true
+      },
+      "ulp_component_histogram": {
+        "1": 1089,
+        "128": 0,
+        "16": 0,
+        "2": 8,
+        "256": 0,
+        "3": 1,
+        "32": 0,
+        "4": 0,
+        "512": 0,
+        "64": 0,
+        "8": 0,
+        "overflow": 0
+      },
+      "valid_points": 15842,
+      "valid_points_over_1um_any_coordinate": 0,
+      "valid_points_over_1um_euclidean": 0
+    },
+    {
+      "above_threshold_points": [],
+      "after_descriptor": "after/dataset/videos/video_000/clips/clip_037/annotations/tennis_scene/components/player_triangulation/4f543249310e08565ad96798f82d6b7c0f0467e39e5a554e99431da71662f7df/player_triangulation.json",
+      "after_sha256": {
+        "inliers": "0d94ade505bbdd66062adfc391cb571939a55dea6ed1c7d0dbefe6734c0a20e5",
+        "local_track_ids": "db2c6b28ff924caeb7a01c5be29304b464fd56319c6ac157e2a25108861f12ba",
+        "player_ids": "0557bff9fa2aeb23cbcae58768910d3806551bef64fff7991ac87c5c53b56f8e",
+        "positions": "30a8e5b1fb2169d0dbdb4a79b82825b1c2142da1bf4b30011e4f03d66dbe8dde",
+        "reasons": "d7eb8b8ac4d5ab0d8dea741e19919541e90a8a644ba038bbe6987279c7be36f6",
+        "valid": "1918b74deef91b1a931695fc1dfb52a2b505dbb686e95493a86109d62aaca133"
+      },
+      "before_descriptor": "before/dataset/videos/video_000/clips/clip_037/annotations/tennis_scene/components/player_triangulation/f0d4edbdcf4cb9b27056489df6ed9ee089ada483cdf37a6989fb1440cf689328/player_triangulation.json",
+      "before_sha256": {
+        "inliers": "0d94ade505bbdd66062adfc391cb571939a55dea6ed1c7d0dbefe6734c0a20e5",
+        "local_track_ids": "db2c6b28ff924caeb7a01c5be29304b464fd56319c6ac157e2a25108861f12ba",
+        "player_ids": "0557bff9fa2aeb23cbcae58768910d3806551bef64fff7991ac87c5c53b56f8e",
+        "positions": "4df95a80128b38d88c52317943ae430c843f3867cfd5707c95e30c4eccad33be",
+        "reasons": "d7eb8b8ac4d5ab0d8dea741e19919541e90a8a644ba038bbe6987279c7be36f6",
+        "valid": "1918b74deef91b1a931695fc1dfb52a2b505dbb686e95493a86109d62aaca133"
+      },
+      "byte_equal": {
+        "inliers": true,
+        "local_track_ids": true,
+        "player_ids": true,
+        "reasons": true,
+        "valid": true
+      },
+      "changed_valid_components": 807,
+      "changed_valid_points": 798,
+      "clip": "video_000/clip_037",
+      "max_abs_coordinate_m": 9.5367431640625e-07,
+      "max_abs_delta_xyz_m": [
+        2.384185791015625e-07,
+        9.5367431640625e-07,
+        1.1920928955078125e-07
+      ],
+      "max_changed_component_ulp_ratio": 2.0,
+      "max_euclidean_m": 9.5367431640625e-07,
+      "max_point": {
+        "after_inliers": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "after_reason": 0,
+        "after_xyz_m": [
+          2.0866384506225586,
+          -9.986818313598633,
+          1.438024640083313
+        ],
+        "before_inliers": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "before_reason": 0,
+        "before_xyz_m": [
+          2.0866384506225586,
+          -9.986817359924316,
+          1.438024640083313
+        ],
+        "coco17_zero_based": 1,
+        "frame_zero_based": 198,
+        "player_id": 1,
+        "player_row": 1,
+        "valid": true
+      },
+      "ulp_component_histogram": {
+        "1": 805,
+        "128": 0,
+        "16": 0,
+        "2": 2,
+        "256": 0,
+        "3": 0,
+        "32": 0,
+        "4": 0,
+        "512": 0,
+        "64": 0,
+        "8": 0,
+        "overflow": 0
+      },
+      "valid_points": 19720,
+      "valid_points_over_1um_any_coordinate": 0,
+      "valid_points_over_1um_euclidean": 0
+    },
+    {
+      "above_threshold_points": [],
+      "after_descriptor": "after/dataset/videos/video_000/clips/clip_007/annotations/tennis_scene/components/player_triangulation/2e488f0830a0a673eff944793b94ad88e199cf1457bed875996ac4bfcc9a518e/player_triangulation.json",
+      "after_sha256": {
+        "inliers": "51867f8501b2f7d0ffbe7a777f67d55defd41201722d4a2f79659a6abe779a4d",
+        "local_track_ids": "3fdfb71aa2a1ff0c87bca2ced61c6a26165d8973053049ecbe6e11a779c64e74",
+        "player_ids": "09a9161659705d3e643bd511e9948c304983645b2f4c6ca23a9fd2877be5320c",
+        "positions": "96a40110dc38c48a05111087a8a94ccbfd964c5bfd6674eea5c7674cae5508b2",
+        "reasons": "c5ce6e79e91828719bd5d6f1a8427e870da5d61ec9bb181065d4b90864eb4c06",
+        "valid": "d5befb2457bb308e46171604c2112adfafee77e0a49833b56b32f23e5b876387"
+      },
+      "before_descriptor": "before/dataset/videos/video_000/clips/clip_007/annotations/tennis_scene/components/player_triangulation/01e1a86000b66db63703108ca42ce2e1304d85cbc16a35773e0d32e9f9393a3a/player_triangulation.json",
+      "before_sha256": {
+        "inliers": "51867f8501b2f7d0ffbe7a777f67d55defd41201722d4a2f79659a6abe779a4d",
+        "local_track_ids": "3fdfb71aa2a1ff0c87bca2ced61c6a26165d8973053049ecbe6e11a779c64e74",
+        "player_ids": "09a9161659705d3e643bd511e9948c304983645b2f4c6ca23a9fd2877be5320c",
+        "positions": "2a103b2737265bf928bddfaa0cef83438a211b38312e7cc96ee7c308195f7a8f",
+        "reasons": "c5ce6e79e91828719bd5d6f1a8427e870da5d61ec9bb181065d4b90864eb4c06",
+        "valid": "d5befb2457bb308e46171604c2112adfafee77e0a49833b56b32f23e5b876387"
+      },
+      "byte_equal": {
+        "inliers": true,
+        "local_track_ids": true,
+        "player_ids": true,
+        "reasons": true,
+        "valid": true
+      },
+      "changed_valid_components": 2854,
+      "changed_valid_points": 2686,
+      "clip": "video_000/clip_007",
+      "max_abs_coordinate_m": 9.5367431640625e-07,
+      "max_abs_delta_xyz_m": [
+        2.384185791015625e-07,
+        9.5367431640625e-07,
+        1.1920928955078125e-07
+      ],
+      "max_changed_component_ulp_ratio": 336.0,
+      "max_euclidean_m": 9.5367431640625e-07,
+      "max_point": {
+        "after_inliers": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "after_reason": 0,
+        "after_xyz_m": [
+          3.4765868186950684,
+          -12.567708015441895,
+          0.43049925565719604
+        ],
+        "before_inliers": [
+          true,
+          true,
+          true,
+          true
+        ],
+        "before_reason": 0,
+        "before_xyz_m": [
+          3.4765868186950684,
+          -12.567707061767578,
+          0.43049925565719604
+        ],
+        "coco17_zero_based": 14,
+        "frame_zero_based": 43,
+        "player_id": 1,
+        "player_row": 1,
+        "valid": true
+      },
+      "ulp_component_histogram": {
+        "1": 2399,
+        "128": 7,
+        "16": 36,
+        "2": 214,
+        "256": 1,
+        "3": 59,
+        "32": 15,
+        "4": 47,
+        "512": 2,
+        "64": 5,
+        "8": 69,
+        "overflow": 0
+      },
+      "valid_points": 27124,
+      "valid_points_over_1um_any_coordinate": 0,
+      "valid_points_over_1um_euclidean": 0
+    },
+    {
+      "above_threshold_points": [],
+      "after_descriptor": "after/dataset/videos/video_000/clips/clip_030/annotations/tennis_scene/components/player_triangulation/eb194224425b2a5e5b75772e841d47398755a0568dd12061fae5bb6aa7525fce/player_triangulation.json",
+      "after_sha256": {
+        "inliers": "0d627ba5efb09a6e66248cf1241d6521b181c24a52d91524c2cf5bf006d1e690",
+        "local_track_ids": "7cd1e5ddbed82a3b916e690410e3b7157af053c844539dca0b3e0bc088445319",
+        "player_ids": "88f9729d20579a8cc52fdb870d70aa5983bf00838c3a679538056789671c94b6",
+        "positions": "b04720c67402adbe6e1b0d64a9cf6f77c58cdca82062153ff13e5a12f243c72c",
+        "reasons": "c4c7388d88664054c55584f480c66876e3a5bb8873025ef935553a1ff61e72f1",
+        "valid": "68a5e3459ef28a945bd577d0458da543783150e5bc20e0df1dde24fc113661d6"
+      },
+      "before_descriptor": "before/dataset/videos/video_000/clips/clip_030/annotations/tennis_scene/components/player_triangulation/99be1b22d557d4ec211afbae5226d126e234750fa00ab6723012f2133c1cbd04/player_triangulation.json",
+      "before_sha256": {
+        "inliers": "0d627ba5efb09a6e66248cf1241d6521b181c24a52d91524c2cf5bf006d1e690",
+        "local_track_ids": "7cd1e5ddbed82a3b916e690410e3b7157af053c844539dca0b3e0bc088445319",
+        "player_ids": "88f9729d20579a8cc52fdb870d70aa5983bf00838c3a679538056789671c94b6",
+        "positions": "d8a8029aed6410e4a3990ffb216a3e26b1962fab8fda4ee2c91026f6ac45f776",
+        "reasons": "c4c7388d88664054c55584f480c66876e3a5bb8873025ef935553a1ff61e72f1",
+        "valid": "68a5e3459ef28a945bd577d0458da543783150e5bc20e0df1dde24fc113661d6"
+      },
+      "byte_equal": {
+        "inliers": true,
+        "local_track_ids": true,
+        "player_ids": true,
+        "reasons": true,
+        "valid": true
+      },
+      "changed_valid_components": 1919,
+      "changed_valid_points": 1854,
+      "clip": "video_000/clip_030",
+      "max_abs_coordinate_m": 9.5367431640625e-07,
+      "max_abs_delta_xyz_m": [
+        4.76837158203125e-07,
+        9.5367431640625e-07,
+        1.1920928955078125e-07
+      ],
+      "max_changed_component_ulp_ratio": 6.0,
+      "max_euclidean_m": 9.612115277570569e-07,
+      "max_point": {
+        "after_inliers": [
+          true,
+          true,
+          true,
+          false
+        ],
+        "after_reason": 0,
+        "after_xyz_m": [
+          -1.6669964790344238,
+          13.857932090759277,
+          0.14315162599086761
+        ],
+        "before_inliers": [
+          true,
+          true,
+          true,
+          false
+        ],
+        "before_reason": 0,
+        "before_xyz_m": [
+          -1.6669963598251343,
+          13.857931137084961,
+          0.14315161108970642
+        ],
+        "coco17_zero_based": 15,
+        "frame_zero_based": 133,
+        "player_id": 2,
+        "player_row": 2,
+        "valid": true
+      },
+      "ulp_component_histogram": {
+        "1": 1882,
+        "128": 0,
+        "16": 0,
+        "2": 27,
+        "256": 0,
+        "3": 6,
+        "32": 0,
+        "4": 2,
+        "512": 0,
+        "64": 0,
+        "8": 2,
+        "overflow": 0
+      },
+      "valid_points": 34880,
+      "valid_points_over_1um_any_coordinate": 0,
+      "valid_points_over_1um_euclidean": 0
+    },
+    {
+      "above_threshold_points": [],
+      "after_descriptor": "after/dataset/videos/video_000/clips/clip_041/annotations/tennis_scene/components/player_triangulation/e85fe88af0d2cb9442b25346e150b39af902c116e36b6d68f7f437734e4b48ea/player_triangulation.json",
+      "after_sha256": {
+        "inliers": "d48dd78ca5b425747cf5b5e63d780480459f428e758b32a394e18ee099b08a81",
+        "local_track_ids": "db2c6b28ff924caeb7a01c5be29304b464fd56319c6ac157e2a25108861f12ba",
+        "player_ids": "38275532c973bbc1ed96440c3dfb88ba45358ce12b33db376af97b307fd84e29",
+        "positions": "fdac476bfa3e008ae5f924d33199c08b38482fc780a81ba68a5dd70fccf90090",
+        "reasons": "2df50166ceb3f27ffc6c0759267ec187360cba40cea9cf44b9f15cd41f6df2bf",
+        "valid": "92144d36d7ad16ae10d6e3d1f960b55e65b016be6c8a9976747b02454d244e02"
+      },
+      "before_descriptor": "before/dataset/videos/video_000/clips/clip_041/annotations/tennis_scene/components/player_triangulation/75c605ccd94a25ea39d5ee54a9ac14041474ba0a10680ed6d83a1c752e52cf97/player_triangulation.json",
+      "before_sha256": {
+        "inliers": "d48dd78ca5b425747cf5b5e63d780480459f428e758b32a394e18ee099b08a81",
+        "local_track_ids": "db2c6b28ff924caeb7a01c5be29304b464fd56319c6ac157e2a25108861f12ba",
+        "player_ids": "38275532c973bbc1ed96440c3dfb88ba45358ce12b33db376af97b307fd84e29",
+        "positions": "853622b44ebabfc51299538207e158429a0a6c4724495ad0b49ea85f9de7c47c",
+        "reasons": "2df50166ceb3f27ffc6c0759267ec187360cba40cea9cf44b9f15cd41f6df2bf",
+        "valid": "92144d36d7ad16ae10d6e3d1f960b55e65b016be6c8a9976747b02454d244e02"
+      },
+      "byte_equal": {
+        "inliers": true,
+        "local_track_ids": true,
+        "player_ids": true,
+        "reasons": true,
+        "valid": true
+      },
+      "changed_valid_components": 2849,
+      "changed_valid_points": 2748,
+      "clip": "video_000/clip_041",
+      "max_abs_coordinate_m": 9.5367431640625e-07,
+      "max_abs_delta_xyz_m": [
+        2.384185791015625e-07,
+        9.5367431640625e-07,
+        1.1920928955078125e-07
+      ],
+      "max_changed_component_ulp_ratio": 87.0,
+      "max_euclidean_m": 9.629425061585611e-07,
+      "max_point": {
+        "after_inliers": [
+          true,
+          true,
+          true,
+          false
+        ],
+        "after_reason": 0,
+        "after_xyz_m": [
+          -1.406224012374878,
+          13.647994995117188,
+          0.9028924703598022
+        ],
+        "before_inliers": [
+          true,
+          true,
+          true,
+          false
+        ],
+        "before_reason": 0,
+        "before_xyz_m": [
+          -1.4062238931655884,
+          13.647994041442871,
+          0.9028924107551575
+        ],
+        "coco17_zero_based": 10,
+        "frame_zero_based": 775,
+        "player_id": 3,
+        "player_row": 3,
+        "valid": true
+      },
+      "ulp_component_histogram": {
+        "1": 2745,
+        "128": 1,
+        "16": 2,
+        "2": 63,
+        "256": 0,
+        "3": 18,
+        "32": 3,
+        "4": 7,
+        "512": 0,
+        "64": 1,
+        "8": 9,
+        "overflow": 0
+      },
+      "valid_points": 52963,
+      "valid_points_over_1um_any_coordinate": 0,
+      "valid_points_over_1um_euclidean": 0
+    },
+    {
+      "above_threshold_points": [
+        {
+          "absolute_delta_xyz_m": [
+            4.76837158203125e-07,
+            9.5367431640625e-07,
+            0.0
+          ],
+          "after_xyz_m": [
+            4.475530624389648,
+            8.774580955505371,
+            1.5838056802749634
+          ],
+          "before_xyz_m": [
+            4.47553014755249,
+            8.774580001831055,
+            1.5838056802749634
+          ],
+          "coco17_zero_based": 3,
+          "delta_in_baseline_ulps_xyz": [
+            1.0,
+            1.0,
+            0.0
+          ],
+          "euclidean_m": 1.066240299940009e-06,
+          "frame_zero_based": 582,
+          "player_id": 3,
+          "ulp_width_before_xyz_m": [
+            4.76837158203125e-07,
+            9.5367431640625e-07,
+            1.1920928955078125e-07
+          ]
+        },
+        {
+          "absolute_delta_xyz_m": [
+            4.76837158203125e-07,
+            9.5367431640625e-07,
+            0.0
+          ],
+          "after_xyz_m": [
+            4.4039740562438965,
+            8.45434856414795,
+            1.1220208406448364
+          ],
+          "before_xyz_m": [
+            4.403974533081055,
+            8.454349517822266,
+            1.1220208406448364
+          ],
+          "coco17_zero_based": 9,
+          "delta_in_baseline_ulps_xyz": [
+            1.0,
+            1.0,
+            0.0
+          ],
+          "euclidean_m": 1.066240299940009e-06,
+          "frame_zero_based": 600,
+          "player_id": 3,
+          "ulp_width_before_xyz_m": [
+            4.76837158203125e-07,
+            9.5367431640625e-07,
+            1.1920928955078125e-07
+          ]
+        },
+        {
+          "absolute_delta_xyz_m": [
+            4.76837158203125e-07,
+            9.5367431640625e-07,
+            1.1920928955078125e-07
+          ],
+          "after_xyz_m": [
+            3.189831018447876,
+            9.021218299865723,
+            0.5795071721076965
+          ],
+          "before_xyz_m": [
+            3.189831495285034,
+            9.021219253540039,
+            0.5795072913169861
+          ],
+          "coco17_zero_based": 14,
+          "delta_in_baseline_ulps_xyz": [
+            2.0,
+            1.0,
+            2.0
+          ],
+          "euclidean_m": 1.0728836059570312e-06,
+          "frame_zero_based": 675,
+          "player_id": 3,
+          "ulp_width_before_xyz_m": [
+            2.384185791015625e-07,
+            9.5367431640625e-07,
+            5.960464477539063e-08
+          ]
+        },
+        {
+          "absolute_delta_xyz_m": [
+            4.76837158203125e-07,
+            9.5367431640625e-07,
+            1.1920928955078125e-07
+          ],
+          "after_xyz_m": [
+            3.1729538440704346,
+            9.033734321594238,
+            0.5755921602249146
+          ],
+          "before_xyz_m": [
+            3.1729543209075928,
+            9.033735275268555,
+            0.5755922794342041
+          ],
+          "coco17_zero_based": 14,
+          "delta_in_baseline_ulps_xyz": [
+            2.0,
+            1.0,
+            2.0
+          ],
+          "euclidean_m": 1.0728836059570312e-06,
+          "frame_zero_based": 676,
+          "player_id": 3,
+          "ulp_width_before_xyz_m": [
+            2.384185791015625e-07,
+            9.5367431640625e-07,
+            5.960464477539063e-08
+          ]
+        },
+        {
+          "absolute_delta_xyz_m": [
+            4.76837158203125e-07,
+            9.5367431640625e-07,
+            8.940696716308594e-08
+          ],
+          "after_xyz_m": [
+            3.5479726791381836,
+            9.672822952270508,
+            0.38567617535591125
+          ],
+          "before_xyz_m": [
+            3.547973155975342,
+            9.672823905944824,
+            0.3856762647628784
+          ],
+          "coco17_zero_based": 16,
+          "delta_in_baseline_ulps_xyz": [
+            2.0,
+            1.0,
+            3.0
+          ],
+          "euclidean_m": 1.0699822348961973e-06,
+          "frame_zero_based": 680,
+          "player_id": 3,
+          "ulp_width_before_xyz_m": [
+            2.384185791015625e-07,
+            9.5367431640625e-07,
+            2.9802322387695312e-08
+          ]
+        }
+      ],
+      "after_descriptor": "after/dataset/videos/video_000/clips/clip_022/annotations/tennis_scene/components/player_triangulation/19af0a061bc656eb5ea4fcd8e67c15ca5a5ad3c4f9dcd62e7b9072a971f305f7/player_triangulation.json",
+      "after_sha256": {
+        "inliers": "0d5373e9ee30e5ce5bf94d8cc84371179556ab2b3127e4d80849fd76d397da74",
+        "local_track_ids": "c0013ef5f3fc55b55f1be3c67f2da2d689e23f33665a17af9bd4b9b06619fcfa",
+        "player_ids": "22f3cbffd6e62e9f439e41e346656cf23237f1a6f20789e113a158c3e01cf1e3",
+        "positions": "502c18970943940692debee7df41ebd10e395a1cb74dc23c9316ef4b5b387a3b",
+        "reasons": "b75e0c9d35184b154507b2330031c6ef021dfc8881ee7f0b8794a26532b0d008",
+        "valid": "163de5cad89d029aaf44c174de6af6eeff23d218b38068302646d10641cc8056"
+      },
+      "before_descriptor": "before/dataset/videos/video_000/clips/clip_022/annotations/tennis_scene/components/player_triangulation/72a4842c31b81e74cccd311b8d248e79a26450a04b6875625450c7626d44380f/player_triangulation.json",
+      "before_sha256": {
+        "inliers": "0d5373e9ee30e5ce5bf94d8cc84371179556ab2b3127e4d80849fd76d397da74",
+        "local_track_ids": "c0013ef5f3fc55b55f1be3c67f2da2d689e23f33665a17af9bd4b9b06619fcfa",
+        "player_ids": "22f3cbffd6e62e9f439e41e346656cf23237f1a6f20789e113a158c3e01cf1e3",
+        "positions": "f77284e19c2d4040b9ad1f7edfcb76ad0aee225c60d3db468cac5b1061bded98",
+        "reasons": "b75e0c9d35184b154507b2330031c6ef021dfc8881ee7f0b8794a26532b0d008",
+        "valid": "163de5cad89d029aaf44c174de6af6eeff23d218b38068302646d10641cc8056"
+      },
+      "byte_equal": {
+        "inliers": true,
+        "local_track_ids": true,
+        "player_ids": true,
+        "reasons": true,
+        "valid": true
+      },
+      "changed_valid_components": 2862,
+      "changed_valid_points": 2758,
+      "clip": "video_000/clip_022",
+      "max_abs_coordinate_m": 9.5367431640625e-07,
+      "max_abs_delta_xyz_m": [
+        4.76837158203125e-07,
+        9.5367431640625e-07,
+        1.1920928955078125e-07
+      ],
+      "max_changed_component_ulp_ratio": 59.0,
+      "max_euclidean_m": 1.0728836059570312e-06,
+      "max_point": {
+        "after_inliers": [
+          false,
+          true,
+          false,
+          true
+        ],
+        "after_reason": 0,
+        "after_xyz_m": [
+          3.189831018447876,
+          9.021218299865723,
+          0.5795071721076965
+        ],
+        "before_inliers": [
+          false,
+          true,
+          false,
+          true
+        ],
+        "before_reason": 0,
+        "before_xyz_m": [
+          3.189831495285034,
+          9.021219253540039,
+          0.5795072913169861
+        ],
+        "coco17_zero_based": 14,
+        "frame_zero_based": 675,
+        "player_id": 3,
+        "player_row": 3,
+        "valid": true
+      },
+      "ulp_component_histogram": {
+        "1": 2757,
+        "128": 0,
+        "16": 4,
+        "2": 62,
+        "256": 0,
+        "3": 15,
+        "32": 4,
+        "4": 10,
+        "512": 0,
+        "64": 1,
+        "8": 9,
+        "overflow": 0
+      },
+      "valid_points": 64451,
+      "valid_points_over_1um_any_coordinate": 0,
+      "valid_points_over_1um_euclidean": 5
+    },
+    {
+      "above_threshold_points": [],
+      "after_descriptor": "after/dataset/videos/video_000/clips/clip_035/annotations/tennis_scene/components/player_triangulation/91fbfe21bc989ae7f6f84a39c73ff4a63245806981a86c74875a0c74c1495b51/player_triangulation.json",
+      "after_sha256": {
+        "inliers": "8ae09346f524ee958af57b0a92db9164dfdf71c5683ad9868dd4e036352fdf21",
+        "local_track_ids": "9bf928e5bd958a9b781b3ae2040c97e46388ee63efaa7fdcb8eb7fcd0487fdc0",
+        "player_ids": "8923ef8ff09ccabc7547256f831cca21e55de1a6d28fa728dde13847970ad659",
+        "positions": "e257ffae30ee2ee88265eaa04e7fca0cdf5f66386b021c1c9a2b71e510286cb4",
+        "reasons": "d7d98ffc871db0e0662c83b741b9ffb43856c5bdb9792db8461d79a27750f45a",
+        "valid": "0f9b8f759a7ecc6dd183087469d34470ed2975952caecbae46eb115f9bcdfe9e"
+      },
+      "before_descriptor": "before/dataset/videos/video_000/clips/clip_035/annotations/tennis_scene/components/player_triangulation/a9c35478a0c4e686db70e5d8d82142f937253e5f38dca7037cb66a55c6832e71/player_triangulation.json",
+      "before_sha256": {
+        "inliers": "8ae09346f524ee958af57b0a92db9164dfdf71c5683ad9868dd4e036352fdf21",
+        "local_track_ids": "9bf928e5bd958a9b781b3ae2040c97e46388ee63efaa7fdcb8eb7fcd0487fdc0",
+        "player_ids": "8923ef8ff09ccabc7547256f831cca21e55de1a6d28fa728dde13847970ad659",
+        "positions": "8bba2ae6ccebdfd392f0f1f1fc2cda2dc819b1b2920b9ea922a560b8a27cff53",
+        "reasons": "d7d98ffc871db0e0662c83b741b9ffb43856c5bdb9792db8461d79a27750f45a",
+        "valid": "0f9b8f759a7ecc6dd183087469d34470ed2975952caecbae46eb115f9bcdfe9e"
+      },
+      "byte_equal": {
+        "inliers": true,
+        "local_track_ids": true,
+        "player_ids": true,
+        "reasons": true,
+        "valid": true
+      },
+      "changed_valid_components": 8095,
+      "changed_valid_points": 7689,
+      "clip": "video_000/clip_035",
+      "max_abs_coordinate_m": 9.5367431640625e-07,
+      "max_abs_delta_xyz_m": [
+        3.5762786865234375e-07,
+        9.5367431640625e-07,
+        1.1920928955078125e-07
+      ],
+      "max_changed_component_ulp_ratio": 78.0,
+      "max_euclidean_m": 9.53936214919011e-07,
+      "max_point": {
+        "after_inliers": [
+          false,
+          true,
+          true,
+          false
+        ],
+        "after_reason": 0,
+        "after_xyz_m": [
+          -3.963916778564453,
+          12.344254493713379,
+          0.11431338638067245
+        ],
+        "before_inliers": [
+          false,
+          true,
+          true,
+          false
+        ],
+        "before_reason": 0,
+        "before_xyz_m": [
+          -3.963916778564453,
+          12.344253540039062,
+          0.11431336402893066
+        ],
+        "coco17_zero_based": 14,
+        "frame_zero_based": 1903,
+        "player_id": 3,
+        "player_row": 3,
+        "valid": true
+      },
+      "ulp_component_histogram": {
+        "1": 7877,
+        "128": 1,
+        "16": 3,
+        "2": 143,
+        "256": 0,
+        "3": 41,
+        "32": 5,
+        "4": 8,
+        "512": 0,
+        "64": 0,
+        "8": 17,
+        "overflow": 0
+      },
+      "valid_points": 141810,
+      "valid_points_over_1um_any_coordinate": 0,
+      "valid_points_over_1um_euclidean": 0
+    }
+  ],
+  "execution_sha256": "69ba6ac8f984c8e4aafd09c52808f428c01fd3efe859b633d63670fd07ef7165",
+  "experiment_heads": {
+    "after": "fa8baeb78aa6550ba4e279cf3d661f33d3961cbc",
+    "before": "4642dcf62d02dac6e4693ba6ea69aac9a8f00283"
+  },
+  "max_abs_delta_xyz_m": [
+    4.76837158203125e-07,
+    9.5367431640625e-07,
+    1.1920928955078125e-07
+  ],
+  "max_changed_component_ulp_ratio": 336.0,
+  "threshold_m": 1e-06,
+  "ulp_component_histogram": {
+    "1": 19554,
+    "128": 9,
+    "16": 45,
+    "2": 519,
+    "256": 1,
+    "3": 140,
+    "32": 27,
+    "4": 74,
+    "512": 2,
+    "64": 7,
+    "8": 106,
+    "overflow": 0
+  },
+  "ulp_definition": "abs(after - before) / spacing(abs(before)) in float32; right-closed bins over changed valid components",
+  "valid_points": 356790,
+  "valid_points_over_1um_any_coordinate": 0,
+  "valid_points_over_1um_euclidean": 5
+}

@@ -15,8 +15,10 @@ from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     Fact,
     ReferencePoint,
     References,
+    SourceWindow,
     _edge_projection,
     _precision_recall,
+    check_source_windows,
     fact_metrics,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.joint import JointGraph
@@ -96,14 +98,23 @@ def _same_point(graph: JointGraph, arcs: Iterable[Arc]) -> bool:
     return len(openings) == 1 and None not in openings
 
 
+def _owns_point(graph: JointGraph, arc: Arc, source: SourceWindow | None) -> bool:
+    if source is None:
+        return True
+    opening = _point_opening(graph, arc)
+    frame = graph.choices[arc.choice].start_frame if opening is None else opening[0]
+    return bool(source.contains(frame))
+
+
 def _point_facts(
     graph: JointGraph,
     arcs: list[Arc],
     expected: dict[str, Hashable | None],
+    source: SourceWindow | None = None,
 ) -> dict[str, Fact]:
     values: dict[str, set[Hashable | None]] = {name: set() for name in expected}
     for arc in arcs:
-        projection = _projection(graph, arc)
+        projection = _projection(graph, arc) if _owns_point(graph, arc, source) else {}
         for name, field in values.items():
             field.add(projection.get(name))
     same_point = _same_point(graph, arcs)
@@ -191,13 +202,18 @@ def _attempt_projections(
     arcs: list[Arc],
     ref: ReferencePoint,
     window: int,
+    source: SourceWindow | None = None,
 ) -> tuple[list[dict[str, Fact]], int, int]:
     frames: dict[int, str] = {}
     for choice in {arc.choice for arc in arcs}:
         point = graph.choices[choice].point
         if point is not None:
             frames.update(
-                {serve.frame: serve.attempt.source_event_id for serve in point.serves}
+                {
+                    serve.frame: serve.attempt.source_event_id
+                    for serve in point.serves
+                    if source is None or source.contains(serve.frame)
+                }
             )
     fields = ("number", "replay_index", "result", "fault_cause", "server_side")
     attempts = {}
@@ -307,6 +323,7 @@ def _row(
     index: int,
     ref: ReferencePoint,
     fps: float,
+    source: SourceWindow | None = None,
 ) -> dict[str, Any]:
     first, stop = graph.window_layers[index]
     arcs = [arc for layer in support[first:stop] for arc in layer]
@@ -314,7 +331,7 @@ def _row(
     matching = _covering(graph, arcs, frame)
     expected = _expected(ref)
     window = round(SERVE_MATCH_WINDOW_S * fps)
-    facts = _point_facts(graph, matching, expected)
+    facts = _point_facts(graph, matching, expected, source)
     opening = facts["point_start"]
     for name, expected_frame in (
         ("point_start", ref.start_frame),
@@ -324,10 +341,15 @@ def _row(
             expected_frame, facts.pop(name), window
         )
     attempt_facts, matched_attempts, emitted_attempts = _attempt_projections(
-        graph, arcs, ref, window
+        graph, arcs, ref, window, source
     )
 
-    starts = {start for arc in arcs if (start := _start_frame(graph, arc)) is not None}
+    starts = {
+        start
+        for arc in arcs
+        if (start := _start_frame(graph, arc)) is not None
+        and (source is None or source.contains(start))
+    }
     point_openings = set()
     game_ends = set()
     for start in starts:
@@ -346,6 +368,7 @@ def _row(
             graph, (arc for row in rules[first:stop] for arc in row), frame
         )
         if graph.choices[arc.choice].point is not None
+        and _owns_point(graph, arc, source)
     }
     after = facts["score_after"]
     causes = {
@@ -371,7 +394,9 @@ def _row(
         "matched_game_end": matched_start in game_ends and ref.game_ended is True,
         "reference_game_end": ref.game_ended is True,
         "connected_score_edges": sum(
-            graph.choices[arc.choice].point is not None for arc in arcs
+            graph.choices[arc.choice].point is not None
+            and _owns_point(graph, arc, source)
+            for arc in arcs
         ),
         "score_after_candidates": len(after.candidates),
         "rule_only_score_after_candidates": len(rules_after),
@@ -398,33 +423,51 @@ def _row(
 
 
 def _whole_path(
-    graph: JointGraph, layers: Layers, refs: tuple[ReferencePoint, ...]
+    graph: JointGraph,
+    layers: Layers,
+    refs: tuple[ReferencePoint, ...],
+    source_windows: tuple[SourceWindow, ...] | None = None,
 ) -> bool:
+    per_window: list[list[tuple[ReferencePoint, SourceWindow | None]]] = [
+        [] for _ in graph.window_layers
+    ]
+    for index, ref in enumerate(refs):
+        source = None if source_windows is None else source_windows[index]
+        per_window[index if source is None else source.window].append(
+            (ref if source is None else source.shift_reference(ref), source)
+        )
     states = set(graph.lattice.initial)
-    for (first, stop), ref in zip(graph.window_layers, refs, strict=True):
-        target = ref.projection()
-        frame = _reference_frame(ref)
-        if target is None or frame is None:
-            return False
-        reached: dict[int, set[tuple[int, bool]]] = {
-            first: {(state, False) for state in states}
+    for (first, stop), window in zip(graph.window_layers, per_window, strict=True):
+        targets = [
+            (ref.projection(), _reference_frame(ref), source) for ref, source in window
+        ]
+        reached: dict[int, set[tuple[int, int]]] = {
+            first: {(state, 0) for state in states}
         }
         for start in range(first, stop):
             current = reached.get(start, set())
             for arc in layers[start]:
                 choice = graph.choices[arc.choice]
                 following = reached.setdefault(arc.stop, set())
-                if choice.point is None:
-                    for matched in (False, True):
-                        if (arc.before, matched) in current:
-                            following.add((arc.after, matched))
-                elif (
-                    (arc.before, False) in current
-                    and choice.start_frame <= frame < choice.stop_frame
-                    and _edge_projection(graph.score_edge(arc)) == target
-                ):
-                    following.add((arc.after, True))
-        states = {state for state, matched in reached.get(stop, set()) if matched}
+                for matched in range(len(targets) + 1):
+                    if (arc.before, matched) not in current:
+                        continue
+                    if choice.point is None:
+                        following.add((arc.after, matched))
+                    elif matched < len(targets):
+                        target, frame, source = targets[matched]
+                        if (
+                            frame is not None
+                            and choice.start_frame <= frame < choice.stop_frame
+                            and _owns_point(graph, arc, source)
+                            and _edge_projection(graph.score_edge(arc)) == target
+                        ):
+                            following.add((arc.after, matched + 1))
+        states = {
+            state
+            for state, matched in reached.get(stop, set())
+            if matched == len(targets)
+        }
         if not states:
             return False
     return True
@@ -498,15 +541,22 @@ def _groups(rows: list[dict[str, Any]], stops: dict[str, set[str]]) -> dict[str,
 
 
 def _progress(
-    graph: JointGraph, layers: Layers, observed: MatchInput
+    graph: JointGraph,
+    layers: Layers,
+    observed: MatchInput,
+    source_windows: tuple[SourceWindow, ...] | None = None,
 ) -> dict[str, set[str]]:
     stops: dict[str, set[str]] = {"stopped": set(), "eligible": set(), "resumed": set()}
     waiting = None
-    for i, ((first, stop), clip) in enumerate(
-        zip(graph.window_layers, observed.clips, strict=True)
-    ):
+    count = len(observed.clips) if source_windows is None else len(source_windows)
+    for i in range(count):
+        source = None if source_windows is None else source_windows[i]
+        index = i if source is None else source.window
+        clip_id = observed.clips[index].clip_id if source is None else source.clip_id
+        first, stop = graph.window_layers[index]
         advanced = any(
             graph.choices[arc.choice].point is not None
+            and _owns_point(graph, arc, source)
             for layer in layers[first:stop]
             for arc in layer
         )
@@ -514,9 +564,9 @@ def _progress(
             stops["resumed"].add(waiting)
             waiting = None
         if not advanced and waiting is None:
-            waiting = clip.clip_id
+            waiting = clip_id
             stops["stopped"].add(waiting)
-            if i + 1 < len(graph.window_layers):
+            if i + 1 < count:
                 stops["eligible"].add(waiting)
     return stops
 
@@ -529,20 +579,34 @@ def evaluate_joint(
     references: References,
     *,
     splits: frozenset[str] | None = None,
+    source_windows: tuple[SourceWindow, ...] | None = None,
+    include_attempt_errors: bool = False,
     include_fact_status: bool = False,
 ) -> dict[str, Any]:
-    if tuple(ref.clip_id for ref in references.points) != tuple(
+    if source_windows is not None:
+        check_source_windows(observed, references, source_windows)
+    elif tuple(ref.clip_id for ref in references.points) != tuple(
         clip.clip_id for clip in observed.clips
     ):
         raise ValueError("Reference clips must match the observed chronology")
-    rows = [
-        _row(graph, layers, rules, index, ref, clip.track.fps)
-        for index, (clip, ref) in enumerate(
-            zip(observed.clips, references.points, strict=True)
+    rows = []
+    for i, ref in enumerate(references.points):
+        if splits is not None and ref.split not in splits:
+            continue
+        source = None if source_windows is None else source_windows[i]
+        index = i if source is None else source.window
+        rows.append(
+            _row(
+                graph,
+                layers,
+                rules,
+                index,
+                ref if source is None else source.shift_reference(ref),
+                observed.clips[index].track.fps,
+                source,
+            )
         )
-        if splits is None or ref.split in splits
-    ]
-    stops = _progress(graph, layers, observed)
+    stops = _progress(graph, layers, observed, source_windows)
     groups = {
         split: _groups([row for row in rows if row["split"] == split], stops)
         for split in SPLITS
@@ -573,12 +637,23 @@ def evaluate_joint(
         row["wrong"] = [
             name for name, fact in row.pop("facts").items() if fact.incorrect
         ]
+        if include_attempt_errors:
+            row["wrong_attempt_rows"] = [
+                [i, name]
+                for i, attempt in enumerate(row["attempts"])
+                for name, fact in attempt.items()
+                if fact.incorrect
+            ]
         del row["attempts"]
     return {
         "groups": groups,
         "rows": rows,
         **(
-            {"whole_score_path_included": _whole_path(graph, layers, references.points)}
+            {
+                "whole_score_path_included": _whole_path(
+                    graph, layers, references.points, source_windows
+                )
+            }
             if splits is None
             else {}
         ),
