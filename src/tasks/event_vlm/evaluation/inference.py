@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from importlib.metadata import version
 from itertools import islice
 from pathlib import Path
+from threading import Lock
 from time import perf_counter
 from typing import Any, Protocol
 
@@ -24,6 +25,7 @@ from src.tasks.event_vlm.sft.adapters import EncodedChat, ModelAdapter, video_pa
 from src.tasks.event_vlm.sft.chat import Chat
 from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VideoFrames
 
+from .model_files import model_snapshot, model_source
 from .scoring import (
     DEFAULT_MAX_NEW_TOKENS,
     AnswerFormat,
@@ -73,12 +75,21 @@ class Completion:
     thinking_tokens: int | None = None
     stop_token_id: int | None = None
     tool_parser_mismatch: bool = False
+    thinking_end_token_id: int | None = None
+
+
+@dataclass(frozen=True)
+class PreparedBatch:
+    prompts: list[Prompt]
+    chats: list[EncodedChat]
+    tensors: dict[str, Tensor]
+    work_seconds: float
 
 
 @dataclass(frozen=True)
 class BatchResult:
     completions: list[Completion]
-    prepare_seconds: float
+    prepare_wait_seconds: float
     inference_seconds: float
 
 
@@ -143,52 +154,22 @@ def _finish_completion(
             completion, thinking_text=completion.text, thinking_tokens=len(ids)
         )
     boundary = ids.index(thinking_end_id)
-    reasoning, marker, answer = completion.text.partition("</think>")
-    if preserve_control_tokens or not marker:
-        # Use the boundary token for XML. Text can contain the same spelling
-        # before the model emits the delimiter that activates XGrammar.
-        reasoning, answer = tokenizer.batch_decode(
-            [ids[:boundary], ids[boundary + 1 :]],
-            skip_special_tokens=not preserve_control_tokens,
-            clean_up_tokenization_spaces=False,
-        )
+    reasoning, answer = tokenizer.batch_decode(
+        [ids[:boundary], ids[boundary + 1 :]],
+        skip_special_tokens=not preserve_control_tokens,
+        clean_up_tokenization_spaces=False,
+    )
     return replace(
         completion,
         thinking_text=reasoning,
         final_answer=answer,
         thinking_tokens=boundary,
+        thinking_end_token_id=thinking_end_id,
     )
 
 
 def _stop_index(ids: Sequence[int], eos_ids: Sequence[int]) -> int:
     return next((i for i, token in enumerate(ids) if token in eos_ids), len(ids))
-
-
-def _snapshot(cache: Path, model: str) -> Path:
-    spec = MODEL_SPECS[model]
-    repo_id: str = spec.repo_id
-    revision: str = spec.revision
-    path = cache / ("models--" + repo_id.replace("/", "--")) / "snapshots" / revision
-    if not (path / "config.json").is_file():
-        raise FileNotFoundError(f"Missing local {model} snapshot at {spec.revision}")
-    return path
-
-
-def _model_path(snapshot: Path, checkpoint: Path | None) -> Path:
-    if checkpoint is None:
-        return snapshot
-    if not checkpoint.is_dir():
-        raise ValueError(
-            "Checkpoint must be a local Hugging Face model or PEFT adapter directory"
-        )
-    if (checkpoint / "adapter_config.json").is_file():
-        return snapshot
-    with (checkpoint / "config.json").open(encoding="utf-8") as handle:
-        model_type = json.load(handle)["model_type"]
-    with (snapshot / "config.json").open(encoding="utf-8") as handle:
-        if model_type != json.load(handle)["model_type"]:
-            raise ValueError("Checkpoint architecture differs from the selected model")
-    return checkpoint
 
 
 def _generation_config(path: Path) -> dict[str, Any]:
@@ -217,7 +198,7 @@ def generation_settings(
     if enable_thinking:
         if model != "M4":
             raise ValueError("Thinking is enabled only for M4")
-        configuration = _generation_config(_snapshot(cache, model))
+        configuration = _generation_config(model_snapshot(cache, model))
         parameters = {
             key: configuration[key]
             for key in ("temperature", "top_p", "top_k")
@@ -284,10 +265,14 @@ class TransformersBackend:
         *,
         batch_size: int = 1,
     ):
+        if settings.do_sample:
+            raise ValueError("Thinking requires vLLM for candidate-specific seeds")
         if model == "M3":
             raise ValueError(
                 "M3 Transformers inference is unverified; use the vLLM backend"
             )
+        snapshot = model_snapshot(cache, model)
+        source = model_source(snapshot, checkpoint)
         from transformers import AutoModelForImageTextToText, GenerationConfig
 
         contact_tool = settings.answer_format == "tool_call"
@@ -301,8 +286,7 @@ class TransformersBackend:
         )
         self.settings = settings
         self.batch_size = batch_size
-        snapshot = _snapshot(cache, model)
-        source = _model_path(snapshot, checkpoint)
+        self._processor_lock = Lock()
         self.model = AutoModelForImageTextToText.from_pretrained(
             source,
             trust_remote_code=MODEL_SPECS[model].trust_remote_code,
@@ -311,35 +295,23 @@ class TransformersBackend:
             local_files_only=True,
             use_safetensors=True,
         )
-        if checkpoint is not None and source == snapshot:
-            from peft import PeftModel  # type: ignore[import-not-found]
-
-            self.model = PeftModel.from_pretrained(
-                self.model, checkpoint, is_trainable=False, local_files_only=True
-            )
         self.model.eval()
         tokenizer = self.adapter.inputs.tokenizer
         self.stop_sources = _stop_sources(source, self.adapter)
         self.eos_ids = tuple(
             dict.fromkeys(token for ids in self.stop_sources.values() for token in ids)
         )
-        self.thinking_end_id = (
-            _thinking_end_token_id(tokenizer) if settings.enable_thinking else None
-        )
         self.pad_id = tokenizer.pad_token_id
         if self.pad_id is None:
             self.pad_id = self.eos_ids[0]
         self.config = GenerationConfig(
-            do_sample=settings.do_sample,
+            do_sample=False,
             num_beams=1,
             max_new_tokens=settings.max_new_tokens,
             pad_token_id=self.pad_id,
             eos_token_id=list(self.eos_ids),
             use_cache=True,
-            **(settings.sampling.model_dump() if settings.sampling is not None else {}),
         )
-        if settings.seed is not None:
-            torch.manual_seed(settings.seed)
 
     @property
     def runtime(self) -> dict[str, Any]:
@@ -361,38 +333,61 @@ class TransformersBackend:
 
     def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]:
         remaining = iter(prompts)
-        while prompts_batch := list(islice(remaining, self.batch_size)):
-            result = self._generate_batch(prompts_batch)
-            size = len(prompts_batch)
-            for prompt, completion in zip(
-                prompts_batch, result.completions, strict=True
-            ):
-                yield CompletedPrompt(
-                    prompt,
-                    completion,
-                    result.prepare_seconds / size,
-                    result.inference_seconds / size,
-                    size,
+        prompts_batch = list(islice(remaining, self.batch_size))
+        with ThreadPoolExecutor(max_workers=1) as preparation:
+            pending = (
+                preparation.submit(self._prepare_batch, prompts_batch)
+                if prompts_batch
+                else None
+            )
+            while pending is not None:
+                start = perf_counter()
+                prepared = pending.result()
+                waited = perf_counter() - start
+                prompts_batch = list(islice(remaining, self.batch_size))
+                pending = (
+                    preparation.submit(self._prepare_batch, prompts_batch)
+                    if prompts_batch
+                    else None
                 )
+                result = self._generate_batch(prepared)
+                size = len(prepared.prompts)
+                for prompt, completion in zip(
+                    prepared.prompts, result.completions, strict=True
+                ):
+                    yield CompletedPrompt(
+                        prompt,
+                        completion,
+                        (waited + result.prepare_wait_seconds) / size,
+                        result.inference_seconds / size,
+                        size,
+                        prepare_work_seconds=prepared.work_seconds / size,
+                    )
 
-    def _generate_batch(self, prompts: Sequence[Prompt]) -> BatchResult:
+    def _prepare_batch(self, prompts: list[Prompt]) -> PreparedBatch:
         start = perf_counter()
         budget = (
             min(self.settings.max_length, self.adapter.inputs.context_length)
             - self.settings.max_new_tokens
         )
-        chats = [
-            self.adapter.encode(
-                p.chat,
-                p.media_root,
-                max_length=budget,
-                enable_thinking=self.settings.enable_thinking,
-                contact_tool=self.contact_tool is not None,
-            )
-            for p in prompts
-        ]
+        chats = []
+        for prompt in prompts:
+            videos = video_payloads(prompt.chat, prompt.media_root)
+            with self._processor_lock:
+                chats.append(
+                    self.adapter.encode_payloads(
+                        prompt.chat,
+                        videos,
+                        max_length=budget,
+                        contact_tool=self.contact_tool is not None,
+                    )
+                )
         batch = collate_chats(chats, self.pad_id)
-        prepared = perf_counter()
+        return PreparedBatch(prompts, chats, batch, perf_counter() - start)
+
+    def _generate_batch(self, prepared: PreparedBatch) -> BatchResult:
+        start = perf_counter()
+        batch = prepared.tensors
         constraint = (
             {"logits_processor": [self.contact_tool.logits_processor()]}
             if self.contact_tool is not None
@@ -408,31 +403,35 @@ class TransformersBackend:
         # Finished rows are padded to the longest continuation in the batch.
         ends = [_stop_index(tokens, self.eos_ids) for tokens in ids]
         continuations = [tokens[:end] for tokens, end in zip(ids, ends, strict=True)]
-        inputs = self.adapter.inputs
-        texts = inputs.processor.batch_decode(
-            continuations,
-            skip_special_tokens=self.contact_tool is None,
-            clean_up_tokenization_spaces=False,
-        )
+        generated = perf_counter()
+        # Input encoding and output decoding share the model processor.
+        with self._processor_lock:
+            decoding = perf_counter()
+            texts = self.adapter.inputs.processor.batch_decode(
+                continuations,
+                skip_special_tokens=self.contact_tool is None,
+                clean_up_tokenization_spaces=False,
+            )
         completions = []
-        for chat, tokens, end, continuation, answer in zip(
-            chats, ids, ends, continuations, texts, strict=True
+        for chat, tokens, end, answer in zip(
+            prepared.chats, ids, ends, texts, strict=True
         ):
             stopped = end < len(tokens)
-            completion = Completion(
-                answer,
-                chat.length,
-                chat.tokens.image + chat.tokens.video,
-                end + int(stopped),
-                "stop" if stopped else "length",
-                stop_token_id=tokens[end] if stopped else None,
-            )
             completions.append(
-                _finish_completion(
-                    completion, inputs.tokenizer, continuation, self.thinking_end_id
+                Completion(
+                    answer,
+                    chat.length,
+                    chat.tokens.image + chat.tokens.video,
+                    end + int(stopped),
+                    "stop" if stopped else "length",
+                    stop_token_id=tokens[end] if stopped else None,
                 )
             )
-        return BatchResult(completions, prepared - start, perf_counter() - prepared)
+        return BatchResult(
+            completions,
+            decoding - generated,
+            (generated - start) + (perf_counter() - decoding),
+        )
 
 
 def _video_chat(chat: Chat, videos: Sequence[VideoFrames]) -> list[dict[str, Any]]:
@@ -471,6 +470,8 @@ class VllmBackend:
     ):
         if model not in VLLM_MODELS:
             raise ValueError(f"The pinned vLLM video backend does not support {model}")
+        snapshot = model_snapshot(cache, model)
+        source = model_source(snapshot, checkpoint)
         from vllm import LLM, SamplingParams  # type: ignore[import-not-found]
         from vllm.multimodal.video import (  # type: ignore[import-not-found]
             VIDEO_LOADER_REGISTRY,
@@ -511,12 +512,6 @@ class VllmBackend:
         self.concurrency = concurrency
         self.available_cpus = len(os.sched_getaffinity(0))
         self.decode_workers = min(concurrency, max(1, self.available_cpus - 2))
-        snapshot = _snapshot(cache, model)
-        source = _model_path(snapshot, checkpoint)
-        if checkpoint is not None and source == snapshot:
-            raise ValueError(
-                "PEFT adapters require the Transformers backend or a merged checkpoint"
-            )
         VIDEO_LOADER_REGISTRY.register(VIDEO_LOADER)(PresampledVideoLoader)
         speculative_config = (
             {"method": "mtp", "num_speculative_tokens": mtp_tokens}

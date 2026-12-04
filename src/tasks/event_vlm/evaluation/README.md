@@ -26,6 +26,9 @@ scheduler's token budget. CUDA graph capture, prefix caching and chunked
 prefill are enabled. `--mtp-tokens` enables speculative decoding on the
 pinned M4 base model for measurement.
 
+The Transformers backend prepares one batch of frames and CPU tensors ahead
+while the current batch runs on the GPU. It emits completions in input order.
+
 ```bash
 python -m src.tasks.event_vlm.evaluation run \
   --dataset "$val_root/event-vlm-sft-v1" --inputs "$val_root" \
@@ -33,11 +36,11 @@ python -m src.tasks.event_vlm.evaluation run \
   --batch-size 4 --output "$output"
 ```
 
-`--checkpoint` accepts local, merged or full Hugging Face SFT/CPT weights.
-Use `--engine transformers` with a Transformers-compatible `peft` to load a
-local PEFT adapter for M1, M2 or M4. M3 requires vLLM after repetitive output
-was observed with Transformers. The model family selects the pinned tokenizer,
-processor and chat template.
+`--checkpoint` accepts a local directory with full Hugging Face weights,
+including merged weights. Merge PEFT adapters into the full weights before
+evaluation. M3 requires vLLM after repetitive output was observed with
+Transformers. The model family selects the pinned tokenizer, processor and
+chat template.
 
 The defaults are 8 fps, 1 s on either side, 640×360, cam0 for tennis and
 cam0 then cam3 for soft tennis. Use `--fps`, `--before-s`, `--after-s`,
@@ -49,8 +52,8 @@ Explicit flags override the file. The default output and total token budgets
 are 1,024 and 8,192. `--limit` selects a fixed subset ranked by candidate ID hash,
 with the first example from each source placed at the front.
 
-M4 additionally accepts `--enable-thinking`, which selects the thinking chat
-template and sampling parameters from the pinned `generation_config.json`.
+M4 on vLLM additionally accepts `--enable-thinking`, which selects the
+thinking chat template and sampling parameters from the pinned `generation_config.json`.
 This mode defaults to 16,384 generated tokens, a 32,768-token context, and
 `--seed 0`. It produces one sample per candidate. For vLLM, the per-request
 seed is the first 63 bits of the SHA-256 of the UTF-8 decimal base seed,
@@ -103,17 +106,24 @@ python -m pip install 'outlines==1.3.3'
 `raw.jsonl` preserves decoded generation text, finish reason, stop token ID,
 reference labels, input pins, generation settings and token counts.
 Each completed request is flushed immediately. After interruption, repeat
-the same command with `--resume`. The evaluator checks the saved run request,
-recovers complete records and continues with the remaining candidates.
+the same command with `--resume`. The evaluator checks the saved run request
+and the model files' SHA-256 before recovering records. The digest covers the
+weights and configuration files of the pinned snapshot and any supplied
+checkpoint. Pinned Hub weight links use their content-addressed LFS blob IDs.
+Resume requires a matching digest for every answer format and continues with
+the remaining candidates.
 The metrics use the original candidate order.
 Thinking mode also stores the reasoning text, final answer and reasoning
-token count. The scorer reads the final answer and reports `truncated` when
-the token limit ends an unfinished thought.
+token count. The inference backend slices the tokens at the thinking-end ID
+and saves both decoded parts along with that ID. Rescoring reads the saved final
+answer for both JSON and tool calls. For older records with an ambiguous boundary
+and no token ID, it raises an error. Free and clarified scoring report `truncated`
+when the token limit ends an unfinished thought.
 Visual tokens count the placeholders filled by the video encoder. Generation
 counts include a returned stop token. Shared engine time is apportioned to
-active requests. In continuous batching, preparation wait counts the delay
-while the engine waits for inputs. Preparation work includes overlapping
-frame extraction and rendering. The sampled device peak is reported in MiB.
+active requests. Preparation wait counts the delay while generation waits for
+inputs. Preparation work includes overlapping frame extraction and processing.
+The sampled device peak is reported in MiB.
 For vLLM, the peak includes the KV-cache reservation. The vLLM startup log
 reports loaded model memory and the KV-cache allocation in GiB.
 If the memory query fails after a retry, evaluation continues and the
@@ -145,9 +155,10 @@ envelope or argument list, and a complete call that reached the limit.
 `run.json` records the decoding constraint and loading and wall times.
 
 Use the same `--limit 64` and matching model, inputs, visual tokens, and
-generation settings when comparing answer formats. The comparison includes
-strict metrics, candidate-level outcomes, and outcome transitions by origin
-and overall. Use both `run.json` files for startup and wall-clock speed.
+generation settings when comparing answer formats. When both runs record
+model file digests, the digests must match. The comparison includes strict
+metrics, candidate-level outcomes, and outcome transitions by origin and
+overall. Use both `run.json` files for startup and wall-clock speed.
 
 ```bash
 python -m src.tasks.event_vlm.evaluation compare --answer-formats \

@@ -35,6 +35,7 @@ from .inference import (
     VllmBackend,
     generation_settings,
 )
+from .model_files import model_files_sha256
 from .runner import (
     EvaluationInputs,
     GpuMemory,
@@ -189,6 +190,8 @@ def _input_settings(args: argparse.Namespace) -> EvaluationInputs:
 
 
 def _run(args: argparse.Namespace) -> None:
+    start = perf_counter()
+    model_identity = model_files_sha256(args.cache, args.model, args.checkpoint)
     settings = _input_settings(args)
     generation = generation_settings(
         args.model,
@@ -235,7 +238,6 @@ def _run(args: argparse.Namespace) -> None:
     output: Path = args.output_dir
     if not args.resume:
         output.mkdir(parents=True, exist_ok=False)
-    start = perf_counter()
     spec = MODEL_SPECS[args.model]
     ordered_ids = [row.candidate.candidate_id for row in rows]
     ordered_ids_digest = hashlib.sha256(json.dumps(ordered_ids).encode()).hexdigest()
@@ -245,9 +247,8 @@ def _run(args: argparse.Namespace) -> None:
         "count": len(rows),
         "model": spec.repo_id,
         "revision": spec.revision,
-        "checkpoint": hashlib.sha256(str(args.checkpoint).encode()).hexdigest()
-        if args.checkpoint is not None
-        else None,
+        "model_files_sha256": model_identity,
+        "checkpoint": args.checkpoint.name if args.checkpoint is not None else None,
         "engine": engine,
         "inputs": settings.model_dump(mode="json"),
         "generation": generation.model_dump(mode="json"),
@@ -256,16 +257,23 @@ def _run(args: argparse.Namespace) -> None:
         "mtp_tokens": args.mtp_tokens,
     }
     request_path = output / "run_request.json"
-    if args.resume:
-        previous = json.loads(request_path.read_text())
-        previous["generation"] = GenerationSettings.model_validate(
-            previous["generation"]
-        ).model_dump(mode="json")
-        if previous != run_request:
-            raise ValueError("The saved evaluation settings differ from this request")
     with (output / "raw.jsonl").open("a+b") as handle:
         flock(handle, LOCK_EX | LOCK_NB)
-        if not args.resume:
+        if args.resume:
+            saved_request = json.loads(request_path.read_bytes())
+            if (
+                not isinstance(saved_request, dict)
+                or saved_request.get("model_files_sha256") != model_identity
+            ):
+                raise ValueError("The saved model file identity is missing or differs")
+            saved_request["generation"] = GenerationSettings.model_validate(
+                saved_request["generation"]
+            ).model_dump(mode="json")
+            if saved_request != run_request:
+                raise ValueError(
+                    "The saved evaluation settings differ from this request"
+                )
+        else:
             write_json_atomic(request_path, run_request)
         saved = read_completed_predictions(handle)
         resumed = len(saved)
@@ -273,6 +281,7 @@ def _run(args: argparse.Namespace) -> None:
         record_path = output / "run.json"
         if resumed < len(rows):
             with GpuMemory() as memory:
+                load_start = perf_counter()
                 backend: Backend
                 if engine == "transformers":
                     backend = TransformersBackend(
@@ -300,10 +309,7 @@ def _run(args: argparse.Namespace) -> None:
                     **run_request,
                     "schema_version": "event_vlm.eval_run.v1",
                     "split": args.split,
-                    "checkpoint": args.checkpoint.name
-                    if args.checkpoint is not None
-                    else None,
-                    "model_load_seconds": perf_counter() - start,
+                    "model_load_seconds": perf_counter() - load_start,
                     "runtime": backend.runtime,
                     "wall_seconds": None,
                     "count": resumed,
@@ -316,6 +322,7 @@ def _run(args: argparse.Namespace) -> None:
                     handle,
                     dataset_sha256=args.sha256,
                     model=args.model,
+                    model_files_sha256=model_identity,
                     engine=engine,
                     checkpoint=args.checkpoint,
                     inputs=settings,
@@ -355,6 +362,7 @@ def _run(args: argparse.Namespace) -> None:
                 handle,
                 dataset_sha256=args.sha256,
                 model=args.model,
+                model_files_sha256=model_identity,
                 engine=engine,
                 checkpoint=args.checkpoint,
                 inputs=settings,
@@ -438,6 +446,8 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "run":
         if args.enable_thinking and args.model != "M4":
             parser.error("Only M4 supports --enable-thinking in this evaluation")
+        if args.enable_thinking and args.engine == "transformers":
+            parser.error("--enable-thinking requires vLLM for candidate-specific seeds")
         if args.seed is not None and not args.enable_thinking:
             parser.error("--seed requires --enable-thinking")
     values = {
