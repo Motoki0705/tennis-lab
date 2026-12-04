@@ -5,6 +5,7 @@ import json
 import shlex
 import sys
 from io import BytesIO
+from types import SimpleNamespace
 
 import enqueue
 import production
@@ -32,6 +33,7 @@ VIEW_SHA = "2" * 64
 A0_SHA = "3" * 64
 FIT_JOB = "fixture-fit.job"
 VAL_JOB = "fixture-val.job"
+CONTROL_JOB = "fixture-control.job"
 
 
 @pytest.fixture
@@ -212,11 +214,62 @@ def test_submit_checks_first_and_chains_exact_fit_job(
     assert "--after-fit" not in calls[0][1]
     assert calls[1][1][-2:] == ["--after-fit", FIT_JOB]
     for stage, cmd in calls:
+        assert "--four-worker-validation-probe" not in cmd
         assert cmd[cmd.index("--variant-sha256") + 1] == file_sha256(
             root / "variant.json"
         )
         assert cmd[cmd.index("--qa-sha256") + 1] == file_sha256(qa)
         assert cmd[cmd.index("--report") + 1].endswith(f"W1-s42-{stage}.json")
+
+
+def test_submit_a0_reuses_serial_and_limits_the_exception_to_control(
+    tmp_path, monkeypatch
+):
+    (tmp_path / "control/completions").mkdir(parents=True)
+    monkeypatch.setenv("TRAINING_QUEUE_DIR", str(tmp_path))
+    verified = []
+    submitted = {}
+    monkeypatch.setattr(
+        enqueue, "read_memory_probe", lambda *args: verified.append(args[-2:])
+    )
+    monkeypatch.setattr(production, "check_sha", lambda *args: verified.append(args))
+    monkeypatch.setattr(production, "check_inputs", lambda _: verified.append("inputs"))
+
+    def add(args, stage, cmd):
+        assert verified[0] == ("serial", enqueue.SERIAL_PROBE_JOB)
+        assert verified[-1] == "inputs"
+        submitted[stage] = shlex.split(cmd)
+        return {"validation-control": CONTROL_JOB, "fit": FIT_JOB, "val": VAL_JOB}[
+            stage
+        ]
+
+    monkeypatch.setattr(enqueue, "queue_add", add)
+    args = argparse.Namespace(
+        campaign=tmp_path,
+        condition="A0",
+        checkpoint_root=tmp_path,
+        external_asset_root=tmp_path,
+        queue=tmp_path,
+        session="fixture",
+        after_probes=None,
+    )
+    assert enqueue.submit(args) == (FIT_JOB, VAL_JOB)
+    assert list(submitted) == ["validation-control", "fit", "val"]
+    control = submitted["validation-control"]
+    assert "--four-worker-validation-probe" in control
+    assert (
+        control[control.index(str(enqueue.SCRIPT / "val_memory_probe.py")) + 1]
+        == "control"
+    )
+    assert submitted["fit"][-3:] == [
+        "--after-probes",
+        CONTROL_JOB,
+        enqueue.SERIAL_PROBE_JOB,
+    ]
+    assert submitted["val"][-2:] == ["--after-fit", FIT_JOB]
+    for stage in ("fit", "val"):
+        assert "--four-worker-validation-probe" not in submitted[stage]
+        assert "MemoryMax=10G" in submitted[stage]
 
 
 def test_val_aborts_before_cuda_for_unsuccessful_fit(tmp_path, monkeypatch):
@@ -257,6 +310,62 @@ def test_resource_guard_stops_before_starting_over_vram(tmp_path, monkeypatch):
         )
     assert not unexpected.exists()
     assert json.loads(report.read_bytes())["job"] == FIT_JOB
+
+
+def test_only_control_probe_can_run_with_9_gib_of_host_memory(tmp_path, monkeypatch):
+    (tmp_path / "memory.peak").write_text("1\n")
+    monkeypatch.setattr(resource_guard, "scope_path", lambda: tmp_path)
+    monkeypatch.setattr(resource_guard, "first_gpu_sample", lambda: ("gpu", 0))
+    monkeypatch.setattr(
+        resource_guard,
+        "GpuMemory",
+        lambda _: SimpleNamespace(used_bytes=lambda: 0, close=lambda: None),
+    )
+    monkeypatch.setattr(
+        resource_guard,
+        "host_snapshot",
+        lambda _: {
+            "anon_bytes": 6 * resource_guard.GIB,
+            "file_mapped_bytes": 3 * resource_guard.GIB,
+            "processes": [],
+        },
+    )
+    started = []
+
+    def start(cmd):
+        started.append(cmd)
+        return SimpleNamespace(returncode=0, wait=lambda **_: 0)
+
+    monkeypatch.setattr(resource_guard.subprocess, "Popen", start)
+    monkeypatch.setenv("TENNIS_RUN_ID", CONTROL_JOB)
+    production_command = [
+        sys.executable,
+        "-B",
+        "-u",
+        str(enqueue.SCRIPT / "production.py"),
+        "fit",
+    ]
+    control = [
+        sys.executable,
+        "-B",
+        "-u",
+        str(enqueue.SCRIPT / "val_memory_probe.py"),
+        "control",
+    ]
+    with pytest.raises(ValueError, match="only for the 4-worker validation probe"):
+        resource_guard.run(
+            tmp_path / "invalid.json",
+            production_command,
+            four_worker_validation_probe=True,
+        )
+    with pytest.raises(RuntimeError, match="Shared resource limit exceeded"):
+        resource_guard.run(tmp_path / "production.json", production_command)
+    report = tmp_path / "control.json"
+    assert resource_guard.run(report, control, four_worker_validation_probe=True) == 0
+    assert started == [control]
+    assert (
+        json.loads(report.read_bytes())["host_limit_bytes"] == 10 * resource_guard.GIB
+    )
 
 
 def test_gpu_monitor_finds_wsl_binary_when_queue_path_omits_it(tmp_path, monkeypatch):

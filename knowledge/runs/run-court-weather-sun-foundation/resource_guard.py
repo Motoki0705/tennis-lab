@@ -17,6 +17,9 @@ import psutil
 from src.utils.inference_resources import NvmlSampler, _NvmlMemory
 
 GIB = 1024**3
+PRODUCTION_HOST_LIMIT = 8 * GIB
+CONTROL_PROBE_HOST_LIMIT = 10 * GIB
+GPU_LIMIT = 13 * GIB
 SAMPLE_SECONDS = 5
 WSL_DRIVER_BIN = "/usr/lib/wsl/lib"
 
@@ -115,7 +118,21 @@ def stop_child(child: subprocess.Popen) -> None:
         child.wait()
 
 
-def run(report: Path, command: list[str]) -> int:
+def run(
+    report: Path, command: list[str], *, four_worker_validation_probe: bool = False
+) -> int:
+    host_limit = PRODUCTION_HOST_LIMIT
+    if four_worker_validation_probe:
+        if (
+            command[1:3] != ["-B", "-u"]
+            or command[4:5] != ["control"]
+            or Path(command[3]).resolve()
+            != Path(__file__).resolve().with_name("val_memory_probe.py")
+        ):
+            raise ValueError(
+                "The larger host limit is only for the 4-worker validation probe."
+            )
+        host_limit = CONTROL_PROBE_HOST_LIMIT
     name = os.environ["TENNIS_RUN_ID"].removesuffix(".job")
     scope = scope_path()
     report.parent.mkdir(parents=True, exist_ok=True)
@@ -132,7 +149,7 @@ def run(report: Path, command: list[str]) -> int:
         try:
             gpu_uuid, gpu_start = first_gpu_sample()
             gpu_peak = gpu_start
-            if gpu_start <= 13 * GIB:
+            if gpu_start <= GPU_LIMIT:
                 # Avoid launching GPU management subprocesses during training.
                 sampler = GpuMemory({"gpu": gpu_uuid})
             while True:
@@ -151,8 +168,8 @@ def run(report: Path, command: list[str]) -> int:
                     scope_at_peak = usage
                 process_rss_peak = max(process_rss_peak, process_rss)
                 if (
-                    gpu_peak > 13 * GIB
-                    or max(anon_mapped_peak, process_rss_peak) > 8 * GIB
+                    gpu_peak > GPU_LIMIT
+                    or max(anon_mapped_peak, process_rss_peak) > host_limit
                 ):
                     raise RuntimeError(
                         f"Shared resource limit exceeded: GPU {gpu_peak}, "
@@ -181,6 +198,8 @@ def run(report: Path, command: list[str]) -> int:
                     "gpu_memory_sampler": "nvmlDeviceGetMemoryInfo",
                     "sample_period_seconds": SAMPLE_SECONDS,
                     "samples": samples,
+                    "host_limit_bytes": host_limit,
+                    "gpu_limit_bytes": GPU_LIMIT,
                     "peak_sampled_gpu_used_bytes": gpu_peak,
                     "peak_sampled_scope_anon_plus_mapped_bytes": anon_mapped_peak,
                     "peak_sampled_scope_anon_bytes": anon_peak,
@@ -202,11 +221,18 @@ def run(report: Path, command: list[str]) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--report", required=True, type=Path)
+    parser.add_argument("--four-worker-validation-probe", action="store_true")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     if args.command[:1] != ["--"] or len(args.command) < 2:
         parser.error("Provide the guarded command after --.")
-    raise SystemExit(run(args.report, args.command[1:]))
+    raise SystemExit(
+        run(
+            args.report,
+            args.command[1:],
+            four_worker_validation_probe=args.four_worker_validation_probe,
+        )
+    )
 
 
 if __name__ == "__main__":

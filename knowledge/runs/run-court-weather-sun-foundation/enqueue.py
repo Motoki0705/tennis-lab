@@ -9,7 +9,14 @@ import subprocess
 from pathlib import Path
 
 import production
-from fit_validation import check_memory_probes
+from fit_validation import (
+    PROBE_CHECKPOINT,
+    PROBE_CHECKPOINT_SHA,
+    SERIAL_PROBE_JOB,
+    check_memory_probes,
+    probe_tag,
+    read_memory_probe,
+)
 from readiness import QA_SHA_FIELD, load_publication
 
 from src.utils.training_queue import read_completion
@@ -27,16 +34,20 @@ ENV = (
 )
 
 
-def stage_command(
-    args: argparse.Namespace, stage: str, after_fit: str | None = None
+def guarded_command(
+    args: argparse.Namespace,
+    tag: str,
+    command: list[str],
+    *,
+    duration: str = "59m",
+    four_worker_validation_probe: bool = False,
 ) -> str:
-    stage_name = f"{production.run_name(args.condition)}-{stage}"
     cmd = [
         "/usr/bin/timeout",
         "--foreground",
         "--signal=TERM",
         "--kill-after=20s",
-        "59m",
+        duration,
         "/usr/bin/systemd-run",
         "--user",
         "--quiet",
@@ -54,11 +65,38 @@ def stage_command(
         "-u",
         str(SCRIPT / "resource_guard.py"),
         "--report",
-        str(args.campaign / "telemetry" / f"{stage_name}.json"),
-        "--",
-        PYTHON,
-        "-B",
-        "-u",
+        str(args.campaign / "telemetry" / f"{tag}.json"),
+    ]
+    if four_worker_validation_probe:
+        cmd.append("--four-worker-validation-probe")
+    return shlex.join([*cmd, "--", PYTHON, "-B", "-u", *command])
+
+
+def control_probe_command(args: argparse.Namespace) -> str:
+    return guarded_command(
+        args,
+        probe_tag("control"),
+        [
+            str(SCRIPT / "val_memory_probe.py"),
+            "control",
+            "--campaign",
+            str(args.campaign),
+            "--checkpoint-root",
+            str(args.checkpoint_root),
+            "--external-asset-root",
+            str(args.external_asset_root),
+            "--queue",
+            str(args.queue),
+        ],
+        duration="19m",
+        four_worker_validation_probe=True,
+    )
+
+
+def stage_command(
+    args: argparse.Namespace, stage: str, after_fit: str | None = None
+) -> str:
+    cmd = [
         str(SCRIPT / "production.py"),
         stage,
         "--condition",
@@ -80,7 +118,7 @@ def stage_command(
         cmd.extend(("--after-probes", *args.after_probes))
     if after_fit is not None:
         cmd.extend(("--after-fit", after_fit))
-    return shlex.join(cmd)
+    return guarded_command(args, f"{production.run_name(args.condition)}-{stage}", cmd)
 
 
 def queue_add(args: argparse.Namespace, stage: str, command: str) -> str:
@@ -132,6 +170,9 @@ def submit(args: argparse.Namespace) -> tuple[str, str]:
         args.qa_sha256 = publication.get(QA_SHA_FIELD)
     production.check_inputs(args)
 
+    if args.condition == "A0" and args.after_probes is None:
+        control_job = queue_add(args, "validation-control", control_probe_command(args))
+        args.after_probes = [control_job, SERIAL_PROBE_JOB]
     # Add fit first so FIFO runs it before the val job, which also checks its
     # terminal state, successful receipt and exact checkpoint at execution.
     fit_job = queue_add(args, "fit", stage_command(args, "fit"))
@@ -140,16 +181,21 @@ def submit(args: argparse.Namespace) -> tuple[str, str]:
 
 
 def preflight_a0_retry(args: argparse.Namespace) -> None:
-    if len(set(args.after_probes)) != 2:
-        raise ValueError("Provide two distinct validation probe jobs.")
-    completions = [read_completion(args.queue, job) for job in args.after_probes]
-    for job, completion in zip(args.after_probes, completions, strict=True):
+    read_memory_probe(args.campaign, args.queue, "serial", SERIAL_PROBE_JOB)
+    production.check_sha(args.campaign / PROBE_CHECKPOINT, PROBE_CHECKPOINT_SHA)
+    if args.after_probes is not None:
+        control, serial = args.after_probes
+        if control == serial or serial != SERIAL_PROBE_JOB:
+            raise ValueError("The comparison requires the frozen 0-worker probe job.")
+        completion = read_completion(args.queue, control)
         if completion is None and not any(
-            (args.queue / state / job).is_file() for state in ("jobs", "running")
+            (args.queue / state / control).is_file() for state in ("jobs", "running")
         ):
-            raise FileNotFoundError(f"The validation probe was not registered: {job}")
-    if all(completion is not None for completion in completions):
-        check_memory_probes(args.campaign, args.queue, args.after_probes)
+            raise FileNotFoundError(
+                f"The validation probe was not registered: {control}"
+            )
+        if completion is not None:
+            check_memory_probes(args.campaign, args.queue, args.after_probes)
     earlier = (
         args.campaign
         / f"runs/A0-s{production.SEED}/logs/version_0/checkpoints"
@@ -185,10 +231,8 @@ def main() -> None:
     args = parser.parse_args()
     if not args.session:
         parser.error("Provide the queue attribution with --session.")
-    if bool(args.after_probes) != (args.condition == "A0"):
-        parser.error(
-            "Exactly the A0 retry requires --after-probes CONTROL_JOB SERIAL_JOB."
-        )
+    if args.after_probes and args.condition != "A0":
+        parser.error("Only A0 accepts --after-probes CONTROL_JOB SERIAL_JOB.")
     args.queue = QUEUE
     submit(args)
 

@@ -111,7 +111,7 @@ PYTHONPATH=. OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
 
 `production.py` は標準の `train_data_scaling` を使い、学習開始時に初期weightのSHA-256を `fit-start.json` に書く。最終checkpointは5条件共通で、同一ファイルシステム上の一時ファイルへモデル・optimizer・step・乱数状態を含む全payloadを直接書き、flushとfsync後に原子的に置き換える。保存直後に初期weight、実際の9,600 draw、checkpointの各SHA-256を `fit-checkpoint.json` に記録する。最終validation完了後に両方の記録を照合できる `fit-receipt.json` を書く。
 
-学習用workerは4。fit中のvalidationは、同じ固定重みでの短縮比較で採択した4または0 workerを5条件で使う。validationのgeometryと画像変換は評価設定で決まり、同じDataLoaderのbatch・padding・順序・集計を使う。独立した実valは標準の評価入口を使う。
+学習用workerは4。5条件ともfit中のvalidationは0 worker。validationは評価用の画像変換と同じDataLoaderのbatch・padding・順序・集計を使う。独立した実valは標準の評価入口を使う。
 
 queueは `resource=all`、各本番jobは59分の実行枠。10 GiBのsystemdメモリ上限を設け、ホストRSS、scopeの匿名ページ・マップ済みページ、GPU全体のピークを `telemetry/` に記録する。scopeの匿名ページとマップ済みページの合計が最大になった時点の各プロセスのRSSも残す。GPU全体の使用量は開始時に `nvidia-smi`、実行中にNVMLのメモリカウンターを5秒間隔で確認する。PyTorchの割当と予約のピークはfitとvalのreceiptに記録する。
 
@@ -121,11 +121,11 @@ queueは `resource=all`、各本番jobは59分の実行枠。10 GiBのsystemdメ
 
 3回目の短縮計測では、対照がvalidation開始前のcheckpoint保存中に8.025 GiBに達して停止した。0 worker側は10 batchを完走したが、対照とのvalidation照合が成立せず、依存する本番fitと実valは処理開始前に終了した。CPUの小規模計測では、同じ値を保持する一時ファイルへの直接保存で、保存時に増えるRSSを132.24 MiBから3.24 MiBに抑えられた。 [比較計測と原因の記録](../../nodes/court_detection/000087-run-court-weather-sun-a0-validation-memory-20261205.md)
 
-4回目の短縮比較は、3回目に保存した10更新の診断用checkpointを4 workerと0 workerで共有する。両方を本番と同じ直接保存方式で保存し直し、学習用worker 4を稼働させた状態で同じvalidation 10 batchを採点する。GPUで追加更新を行わず、モデル状態・入力のSHA-256と指標の一致を照合する。計測結果は `diagnostics/a0-validation-memory-r4-*/probe.json` に残る。本番fitは `enqueue.py --condition A0 --after-probes "$CONTROL_JOB" "$SERIAL_JOB"` で登録する。2件の一致を確認し、ホスト8 GiB・GPU 13 GiB以下で完走したworker数を採択する。両方が通れば4 workerを使う。
+4回目の短縮比較では、同じ10更新checkpointを両方で直接保存した。0 worker側は10 batchを処理し、4 worker側はvalidationの最初のbatch前にホスト8 GiBの上限で停止した。本番fit・実valは依存確認で終了した。 [直接保存での再計測と終了状態](../../nodes/court_detection/000087-run-court-weather-sun-a0-validation-memory-20261205.md#直接保存での再計測)
 
-4回目は両方でcheckpointの直接保存を完了した。0 worker側は10 batchを処理し、4 worker側はvalidation開始後にホスト上限で停止した。入力と指標の一致は未確認で、本番fit・実valは依存確認で終了した。 [直接保存での再計測と終了状態](../../nodes/court_detection/000087-run-court-weather-sun-a0-validation-memory-20261205.md#直接保存での再計測)
+5回目は上のコマンドを `CONDITION=A0` で実行し、4 worker側の短縮比較、本番fit、実valの順に登録する。完走した0 worker側の2つの計測票はSHA-256で固定し、再利用する。4 worker側に限りホストのguardを10 GiBとし、同じ固定重み・10 batchを同じ直接保存方式で再計測する。学習用worker 4も比較中は稼働させる。本番fitは両計測の完走と資源上限、モデル重み、10 batchすべての入力ハッシュ、全validation指標の完全一致を検証する。差があればログに値を残してfitを開始しない。本番fit・実valのguardはホスト8 GiB、GPU 13 GiB。
 
-本番の出力先はA0が `runs/A0-s42-r4`、W/Sが `runs/$CONDITION-s42`。種別ごとの実valは `evaluation/$RUN_NAME/val/val-receipt.json` に保存する。新しいA0の評価時に、旧 `runs/A0-s42` のcheckpointと新しいcheckpointのファイル・モデル状態のSHA-256を比較して記録する。差が観測された場合も評価を続ける。
+本番の出力先はA0が `runs/A0-s42-r5`、W/Sが `runs/$CONDITION-s42`。種別ごとの実valは `evaluation/$RUN_NAME/val/val-receipt.json` に保存する。新しいA0の評価時に、旧 `runs/A0-s42` のcheckpointと新しいcheckpointのファイル・モデル状態のSHA-256を比較して記録する。差が観測された場合も評価を続ける。
 
 実testは5条件がそろった時点で同じ条件で評価する。 `FIT_CHECKPOINT` は該当条件の `update-00001200.ckpt`。以下のscaling評価に加え、原画像座標のKP誤差とH成立率に使う後処理を条件間で共通にする。
 

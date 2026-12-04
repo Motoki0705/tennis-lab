@@ -8,6 +8,7 @@ import production
 import pytest
 import torch
 from fit_validation import FitValidationDataModule
+from resource_guard import CONTROL_PROBE_HOST_LIMIT, GIB, GPU_LIMIT
 from val_memory_probe import batch_sha256
 
 from src.tasks.base.data.loader_state import LoaderRNGDataModule
@@ -113,20 +114,23 @@ def test_checkpoint_comparison_records_weight_mismatch(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("fault", "selected"),
+    ("fault", "error"),
     [
-        (None, 4),
-        ("control_limit", 0),
-        ("both_limits", None),
-        ("inputs", None),
-        ("metrics", None),
-        ("weights", None),
-        ("incomplete", None),
+        (None, None),
+        ("control_below_8_gib", None),
+        ("control_limit", "control validation probe is outside its resource limits"),
+        ("serial_limit", "serial validation probe is outside its resource limits"),
+        ("wrong_guard", "Resource receipt does not identify the expected probe"),
+        ("inputs", r'"validation_batch_sha256": \{"0":'),
+        ("metrics", r'"val/loss": \[0.1, 0.2\]'),
+        ("weights", '"model_weight_sha256"'),
+        ("incomplete", "Incomplete validation memory probe"),
+        ("serial_changed", "The frozen 0-worker probe receipts do not match"),
     ],
 )
-def test_memory_probes_gate_selection(tmp_path, monkeypatch, fault, selected):
+def test_memory_probes_gate_selection(tmp_path, monkeypatch, fault, error):
     monkeypatch.setattr(fit_validation, "read_completion", lambda *_: {"state": "done"})
-    jobs = ["control.job", "serial.job"]
+    jobs = ["control.job", fit_validation.SERIAL_PROBE_JOB]
     for mode, job, workers, anon in (
         ("control", jobs[0], 4, 700),
         ("serial", jobs[1], 0, 500),
@@ -160,34 +164,38 @@ def test_memory_probes_gate_selection(tmp_path, monkeypatch, fault, selected):
         path.write_text(json.dumps(trace))
         resources = tmp_path / "telemetry" / f"{tag}.json"
         resources.parent.mkdir(exist_ok=True)
-        over = fault == "both_limits" or (
-            fault == "control_limit" and mode == "control"
-        )
-        resources.write_text(
-            json.dumps(
-                {
-                    "job": job,
-                    "exit_code": 0,
-                    "samples": 10,
-                    "peak_sampled_gpu_used_bytes": 1000,
-                    "peak_sampled_scope_anon_plus_mapped_bytes": 9 * 1024**3
-                    if over
-                    else 1000,
-                    "peak_sampled_process_high_water_rss_bytes": 1000,
-                }
+        host_peak = 9 * GIB if mode == "control" else 7 * GIB
+        host_peak = {
+            ("control_limit", "control"): 11 * GIB,
+            ("serial_limit", "serial"): 9 * GIB,
+            ("control_below_8_gib", "control"): 7 * GIB,
+        }.get((fault, mode), host_peak)
+        telemetry = {
+            "job": job,
+            "exit_code": 0,
+            "samples": 10,
+            "peak_sampled_gpu_used_bytes": 1000,
+            "peak_sampled_scope_anon_plus_mapped_bytes": host_peak,
+            "peak_sampled_process_high_water_rss_bytes": 1000,
+        }
+        if mode == "control":
+            telemetry["host_limit_bytes"] = (
+                8 * GIB if fault == "wrong_guard" else CONTROL_PROBE_HOST_LIMIT
             )
-        )
-    if selected is None:
-        message = {
-            "inputs": "probes disagree on their inputs",
-            "metrics": "probes disagree on measured metrics",
-            "weights": "probes disagree on their inputs",
-            "both_limits": "Neither validation worker setting",
-            "incomplete": "Incomplete validation memory probe",
-        }[fault]
-        with pytest.raises(ValueError, match=message):
+            telemetry["gpu_limit_bytes"] = GPU_LIMIT
+        resources.write_text(json.dumps(telemetry))
+        if mode == "serial":
+            monkeypatch.setattr(fit_validation, "SERIAL_PROBE_SHA", file_sha256(path))
+            monkeypatch.setattr(
+                fit_validation, "SERIAL_TELEMETRY_SHA", file_sha256(resources)
+            )
+            if fault == "serial_changed":
+                path.write_text(path.read_text() + "\n")
+    if error is not None:
+        with pytest.raises(ValueError, match=error):
             fit_validation.check_memory_probes(tmp_path, tmp_path, jobs)
     else:
         result = fit_validation.check_memory_probes(tmp_path, tmp_path, jobs)
         assert result["serial_validation_peak_host_bytes"] == 700
-        assert result["selected_validation_workers"] == selected
+        assert result["selected_validation_workers"] == 0
+        assert result["serial_job"] == fit_validation.SERIAL_PROBE_JOB
