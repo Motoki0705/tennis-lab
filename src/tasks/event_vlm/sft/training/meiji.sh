@@ -15,8 +15,8 @@ case "${1:-}" in
             echo 'Run meiji.sh from the checkout at the requested commit' >&2
             exit 2
         fi
-        if [[ ! -s "$root/inputs/train-bundle/receipt.json" || ! -s "$root/inputs/train/event-vlm-sft-v1/manifest.json" ]]; then
-            echo 'Stage and verify the train bundle before submission' >&2
+        if [[ ! -s "$root/inputs/train-bundle/receipt.json" || ! -s "$root/inputs/train-prepared/receipt.json" ]]; then
+            echo 'Stage the train bundle and prepare the M4 input tensors before submission' >&2
             exit 2
         fi
         nvidia-smi
@@ -49,15 +49,25 @@ case "${1:-}" in
     run)
         shift
         : "${LSB_JOBID:?Run inside the submitted LSF job}"
-        export HF_HUB_OFFLINE=1 CUBLAS_WORKSPACE_CONFIG=:4096:8
+        export HF_HUB_OFFLINE=1 USE_HUB_KERNELS=0 CUBLAS_WORKSPACE_CONFIG=:4096:8
         export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
         export PYTHONPATH="$root/overlay${PYTHONPATH:+:$PYTHONPATH}"
+        linear_kernels="$root/linear-kernel:"
+        for option in "$@"; do
+            if [[ "$option" == --reference-kernels ]]; then
+                linear_kernels=''
+            fi
+        done
+        export PYTHONPATH="$linear_kernels$root/flash-attn:$PYTHONPATH"
         receipt="$root/inputs/train-bundle/receipt.json"
         sha256=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["train_manifest_sha256"])' "$receipt")
+        prepared="$root/inputs/train-prepared"
+        prepared_sha256=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifest_sha256"])' "$prepared/receipt.json")
         commit=$(git rev-parse HEAD)
         exec python -u -m src.tasks.event_vlm.sft train-m4 --config "$training/m4-a1.json" "$@" \
             --commit "$commit" \
             --cache "$root/cache/hf" --inputs "$root/inputs/train" --manifest-sha256 "$sha256" \
+            --prepared-inputs "$prepared" --prepared-sha256 "$prepared_sha256" \
             --output "${TENNIS_MEIJI_IA_OUTPUT_DIR:?}/training" \
             --drive-output "${TENNIS_MEIJI_IA_DRIVE_OUTPUTS:?}/training"
         ;;

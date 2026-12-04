@@ -132,6 +132,15 @@ PATH_BOUNDARY = NonHydraPathBoundary(
             allow_role_root=True,
         ),
         BoundaryPathField(
+            "prepared_inputs",
+            PathRole.ARTIFACT,
+            PathDirection.INPUT,
+            PathKind.DIRECTORY,
+            required=False,
+            must_exist=True,
+            allow_role_root=True,
+        ),
+        BoundaryPathField(
             "output",
             PathRole.OUTPUT,
             PathDirection.OUTPUT,
@@ -195,19 +204,27 @@ def _parser() -> argparse.ArgumentParser:
     unpack = commands.add_parser(
         "unpack-train", help="verify and unpack a train bundle"
     )
+    prepare = commands.add_parser(
+        "prepare-train", help="save the fixed M4 training tensors"
+    )
     trainer = commands.add_parser("train-m4", help="fine-tune the M4 A1 adapter")
-    for command in (pack, trainer):
+    for command in (pack, prepare, trainer):
         command.add_argument("--inputs", required=True, type=_project_path)
-    for command in (pack, unpack, trainer):
+    for command in (pack, unpack, prepare, trainer):
         command.add_argument("--output", required=True, type=_project_path)
-    for command in (unpack, trainer):
+    for command in (unpack, prepare, trainer):
         command.add_argument("--manifest-sha256", required=True)
+    for command in (prepare, trainer):
+        command.add_argument("--cache", required=True, type=_project_path)
     unpack.add_argument("--archive", required=True, type=_project_path)
     unpack.add_argument("--archive-sha256", required=True)
+    prepare.add_argument("--workers", type=int, default=4)
+    prepare.add_argument("--max-length", type=int, default=8192)
     trainer.add_argument(
         "--config", dest="training_config", required=True, type=_project_path
     )
-    trainer.add_argument("--cache", required=True, type=_project_path)
+    trainer.add_argument("--prepared-inputs", required=True, type=_project_path)
+    trainer.add_argument("--prepared-sha256", required=True)
     trainer.add_argument("--commit", required=True)
     trainer.add_argument("--precision", choices=("bf16", "nf4"), default="bf16")
     trainer.add_argument("--resume", type=_project_path)
@@ -218,6 +235,15 @@ def _parser() -> argparse.ArgumentParser:
     trainer.add_argument("--smoke-examples", type=int)
     trainer.add_argument("--checkpoint-at-step", type=int)
     trainer.add_argument("--stop-after-step", type=int)
+    trainer.add_argument("--micro-batch", type=int, default=1)
+    trainer.add_argument(
+        "--checkpointing", choices=("full", "alternate", "none"), default="full"
+    )
+    trainer.add_argument(
+        "--attention", choices=("sdpa", "flash_attention_2"), default="sdpa"
+    )
+    trainer.add_argument("--reference-kernels", action="store_true")
+    trainer.add_argument("--data-workers", type=int, default=2)
     return parser
 
 
@@ -280,6 +306,18 @@ def main(argv: list[str] | None = None) -> None:
                 pack_train(inputs, paths.declared("output").path), sort_keys=True
             )
         )
+    elif args.command == "prepare-train":
+        from .training.prepared import prepare_inputs
+
+        receipt = prepare_inputs(
+            inputs,
+            args.manifest_sha256,
+            paths.declared("cache").path,
+            paths.declared("output").path,
+            max_length=args.max_length,
+            workers=args.workers,
+        )
+        print(json.dumps(receipt, sort_keys=True))
     elif args.command == "train-m4":
         from .training.config import TrainingConfig
         from .training.runner import train_m4
@@ -288,6 +326,8 @@ def main(argv: list[str] | None = None) -> None:
         train_m4(
             cfg=TrainingConfig.model_validate_json(config.read_bytes()),
             data_root=inputs,
+            prepared_root=paths.declared("prepared_inputs").path,
+            prepared_sha256=args.prepared_sha256,
             cache=paths.declared("cache").path,
             output=paths.declared("output").path,
             manifest_sha256=args.manifest_sha256,
@@ -299,6 +339,11 @@ def main(argv: list[str] | None = None) -> None:
             smoke_examples=args.smoke_examples,
             checkpoint_at_step=args.checkpoint_at_step,
             stop_after_step=args.stop_after_step,
+            micro_batch=args.micro_batch,
+            checkpointing=args.checkpointing,
+            attention=args.attention,
+            reference_kernels=args.reference_kernels,
+            data_workers=args.data_workers,
         )
     elif args.command == "assemble":
         sources = FrozenInputs.load(inputs, paths.declared("campaign").path)

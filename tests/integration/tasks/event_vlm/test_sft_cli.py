@@ -105,8 +105,9 @@ def test_train_m4_passes_validated_paths_to_the_runner(
     project.mkdir()
     inputs = tmp_path / "train"
     cache = tmp_path / "hub"
+    prepared = tmp_path / "train-prepared"
     checkpoint = tmp_path / "previous" / "step-000003"
-    for directory in (inputs, cache, checkpoint):
+    for directory in (inputs, cache, checkpoint, prepared):
         directory.mkdir(parents=True)
     source = (
         Path(__file__).resolve().parents[4]
@@ -131,6 +132,10 @@ def test_train_m4_passes_validated_paths_to_the_runner(
             str(inputs),
             "--cache",
             str(cache),
+            "--prepared-inputs",
+            str(prepared),
+            "--prepared-sha256",
+            "c" * 64,
             "--resume",
             str(checkpoint),
             "--output",
@@ -147,6 +152,8 @@ def test_train_m4_passes_validated_paths_to_the_runner(
         {
             "cfg": TrainingConfig.model_validate_json(config.read_bytes()),
             "data_root": inputs,
+            "prepared_root": prepared,
+            "prepared_sha256": "c" * 64,
             "cache": cache,
             "resume": checkpoint,
             "output": project / "runs/attempt-2",
@@ -158,6 +165,11 @@ def test_train_m4_passes_validated_paths_to_the_runner(
             "smoke_examples": 16,
             "checkpoint_at_step": None,
             "stop_after_step": None,
+            "micro_batch": 1,
+            "checkpointing": "full",
+            "attention": "sdpa",
+            "reference_kernels": False,
+            "data_workers": 2,
         }
     ]
 

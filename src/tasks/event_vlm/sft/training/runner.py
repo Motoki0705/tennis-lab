@@ -7,18 +7,20 @@ import math
 import os
 import random
 from dataclasses import asdict, dataclass
+from functools import partial
 from importlib.metadata import version
+from itertools import chain, islice
 from pathlib import Path
 from time import monotonic
 
 import numpy as np
 import torch
+from torch.utils.data import DataLoader
 
-from src.tasks.event_vlm.sft.adapters import EncodedChat, ModelAdapter
-from src.tasks.event_vlm.sft.chat import prepare_chat
 from src.utils.artifact_store.rclone import RcloneArtifactStore
 from src.utils.io import write_json_atomic
 
+from .batches import collate_chats, micro_batches
 from .bundle import SOURCE_SHA256, load_train_release, training_rows
 from .checkpoint import (
     ADAPTER_CONFIG,
@@ -30,7 +32,8 @@ from .checkpoint import (
 )
 from .config import TrainingConfig
 from .loop import epoch_order, make_optimizer, train_update
-from .model import MODEL, load_model
+from .model import MODEL, linear_kernel_bindings, load_model
+from .prepared import PreparedInputs
 
 
 @dataclass
@@ -49,6 +52,8 @@ def train_m4(
     *,
     cfg: TrainingConfig,
     data_root: Path,
+    prepared_root: Path,
+    prepared_sha256: str,
     cache: Path,
     output: Path,
     manifest_sha256: str,
@@ -60,20 +65,37 @@ def train_m4(
     smoke_examples: int | None,
     checkpoint_at_step: int | None,
     stop_after_step: int | None,
+    micro_batch: int,
+    checkpointing: str,
+    attention: str,
+    reference_kernels: bool,
+    data_workers: int,
 ) -> None:
     started = monotonic()
     if not 1 <= segment_seconds <= 36000:
         raise ValueError("A training segment must allow at most 10 hours of updates")
     if torch.cuda.device_count() != 1 or not torch.cuda.is_bf16_supported():
         raise RuntimeError("Training requires one visible BF16-capable CUDA device")
+    if not 1 <= micro_batch <= cfg.gradient_accumulation or data_workers < 1:
+        raise ValueError(
+            "Use a positive micro-batch within the effective batch and at least one loader worker"
+        )
     release = load_train_release(data_root, manifest_sha256)
     rows = training_rows(release)
+    dataset = PreparedInputs(
+        prepared_root,
+        prepared_sha256,
+        manifest_sha256,
+        [row.candidate.candidate_id for row in rows],
+        cfg.max_length,
+    )
+    lengths = [entry.tokens.total for entry in dataset.entries]
+    population = list(range(len(dataset)))
     if smoke_examples is not None:
-        if not 1 <= smoke_examples < len(rows):
+        if not 1 <= smoke_examples < len(dataset):
             raise ValueError("Smoke size must be smaller than the full train partition")
-        indices = epoch_order(len(rows), cfg.seed, 0)[:smoke_examples]
-        rows = [rows[index] for index in indices]
-    updates_per_epoch = math.ceil(len(rows) / cfg.gradient_accumulation)
+        population = epoch_order(len(dataset), cfg.seed, 0)[:smoke_examples]
+    updates_per_epoch = math.ceil(len(population) / cfg.gradient_accumulation)
     total_steps = updates_per_epoch * cfg.epochs
     end_step = total_steps if stop_after_step is None else stop_after_step
     if not 1 <= end_step <= total_steps:
@@ -93,6 +115,21 @@ def train_m4(
     }
     if precision == "nf4":
         versions["bitsandbytes"] = version("bitsandbytes")
+    if not reference_kernels:
+        versions.update(
+            {
+                name: version(name)
+                for name in (
+                    "flash-linear-attention",
+                    "fla-core",
+                    "causal-conv1d",
+                    "triton",
+                )
+            }
+        )
+    if attention == "flash_attention_2":
+        versions["flash-attn"] = version("flash-attn")
+    kernels = linear_kernel_bindings(reference=reference_kernels)
     identity = {
         "git_commit": commit,
         "model": MODEL.repo_id,
@@ -102,8 +139,13 @@ def train_m4(
         "config": cfg.model_dump(),
         "source_manifest_sha256": SOURCE_SHA256,
         "train_manifest_sha256": manifest_sha256,
-        "examples_per_epoch": len(rows),
+        "prepared_manifest_sha256": prepared_sha256,
+        "examples_per_epoch": len(population),
         "total_steps": total_steps,
+        "micro_batch": micro_batch,
+        "checkpointing": checkpointing,
+        "attention": attention,
+        "linear_kernels": kernels,
         "versions": versions,
     }
     progress = Progress(**read_checkpoint(resume, identity)) if resume else Progress()
@@ -135,20 +177,15 @@ def train_m4(
     device = torch.device("cuda:0")
     torch.cuda.reset_peak_memory_stats(device)
 
-    adapter = ModelAdapter.load("M4", cache)
-    model, targets = load_model(cache, cfg, precision, resume)
+    model, targets = load_model(
+        cache, cfg, precision, resume, attention=attention, checkpointing=checkpointing
+    )
     model.train()
-    model.get_base_model().model.visual.eval()
+    base_model = model.get_base_model()
+    base_model.model.visual.eval()
     optimizer, scheduler = make_optimizer(model, cfg, total_steps)
     if resume is not None:
         restore_training_state(resume, optimizer, scheduler)
-
-    def encode(index: int) -> EncodedChat:
-        row = rows[index]
-        chat = prepare_chat(row, "a1", for_training=True)
-        return adapter.encode(
-            chat, release.media_root(row, for_training=True), max_length=cfg.max_length
-        )
 
     run_file = output / "run.json"
     metrics_file = output / "updates.jsonl"
@@ -163,20 +200,44 @@ def train_m4(
         ),
     }
     write_json_atomic(run_file, run)
+    print(
+        json.dumps(
+            {"linear_kernels": kernels, "attention": attention, "versions": versions}
+        ),
+        flush=True,
+    )
     if store is not None:
         store.publish_file(run_file)
 
     last_checkpoint = monotonic()
     longest_update = 0.0
     longest_save = 0.0
+    checkpoint_seconds = 0.0
     for epoch in range(progress.step // updates_per_epoch, cfg.epochs):
-        order = epoch_order(len(rows), cfg.seed, epoch)
-        for batch in range(progress.step % updates_per_epoch, updates_per_epoch):
-            offset = batch * cfg.gradient_accumulation
-            indices = order[offset : offset + cfg.gradient_accumulation]
+        order = [
+            population[index] for index in epoch_order(len(population), cfg.seed, epoch)
+        ]
+        groups = micro_batches(order, lengths, cfg.gradient_accumulation, micro_batch)
+        start = progress.step % updates_per_epoch
+        remaining = groups[start : start + end_step - progress.step]
+        loader = iter(
+            DataLoader(
+                dataset,
+                batch_sampler=list(chain.from_iterable(remaining)),
+                collate_fn=partial(collate_chats, pad_token_id=dataset.pad_token_id),
+                num_workers=data_workers,
+                multiprocessing_context="spawn",
+                pin_memory=True,
+                prefetch_factor=2,
+                generator=torch.Generator().manual_seed(cfg.seed + epoch),
+            )
+        )
+        for batch, group in enumerate(remaining, start=start):
             lr = float(optimizer.param_groups[0]["lr"])
             before_update = monotonic()
-            update = train_update(model, optimizer, scheduler, indices, encode, device)
+            update = train_update(
+                base_model, optimizer, scheduler, islice(loader, len(group)), device
+            )
             torch.cuda.synchronize(device)
             elapsed = monotonic() - before_update
             longest_update = max(longest_update, elapsed)
@@ -229,7 +290,13 @@ def train_m4(
                     store.publish_file(directory / path)
                 store.publish_file(metrics_file)
             saved_at = monotonic()
-            longest_save = max(longest_save, saved_at - now)
+            save_seconds = saved_at - now
+            checkpoint_seconds += save_seconds
+            longest_save = max(longest_save, save_seconds)
+            print(
+                json.dumps({"checkpoint": name, "save_seconds": save_seconds}),
+                flush=True,
+            )
             if saved_at - last_checkpoint > 1800:
                 raise RuntimeError(
                     "Checkpoint interval exceeded 30 minutes at the optimizer boundary"
@@ -241,6 +308,10 @@ def train_m4(
                     summary_file,
                     {
                         **asdict(progress),
+                        "examples_per_second": progress.examples
+                        / progress.update_seconds,
+                        "tokens_per_second": progress.tokens / progress.update_seconds,
+                        "attempt_checkpoint_seconds": checkpoint_seconds,
                         "attempt_seconds": monotonic() - started,
                         "schedule_completed": progress.step == total_steps,
                         "checkpoint": name,

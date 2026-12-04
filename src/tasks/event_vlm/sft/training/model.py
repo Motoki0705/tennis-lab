@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import re
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,9 @@ def load_model(
     config: TrainingConfig,
     precision: str,
     resume: Path | None,
+    *,
+    attention: str = "sdpa",
+    checkpointing: str = "full",
 ) -> tuple[Any, list[str]]:
     from transformers import AutoModelForImageTextToText, BitsAndBytesConfig
 
@@ -61,7 +65,7 @@ def load_model(
         device_map={"": "cuda:0"},
         dtype=torch.bfloat16,
         use_safetensors=True,
-        attn_implementation="sdpa",
+        attn_implementation=attention,
         **({"quantization_config": quantization} if quantization is not None else {}),
     )
     if model.config.model_type != "qwen3_5":
@@ -72,18 +76,24 @@ def load_model(
         model = peft.prepare_model_for_kbit_training(
             model, use_gradient_checkpointing=False
         )
-    return attach_adapters(model, config, resume)
+    return attach_adapters(model, config, resume, checkpointing=checkpointing)
 
 
 def attach_adapters(
-    model: Any, config: TrainingConfig, resume: Path | None
+    model: Any,
+    config: TrainingConfig,
+    resume: Path | None,
+    *,
+    checkpointing: str = "full",
 ) -> tuple[Any, list[str]]:
     from peft import LoraConfig, PeftModel, get_peft_model
 
     model.requires_grad_(False)
-    model.activation_checkpointing_enable(
-        activation_checkpointing_kwargs={"use_reentrant": False}
-    )
+    if checkpointing != "none":
+        model.model.language_model.activation_checkpointing_enable(
+            activation_checkpointing_kwargs={"use_reentrant": False},
+            every_n_layers={"full": 1, "alternate": 2}[checkpointing],
+        )
     targets = language_lora_targets(model)
     if resume is None:
         model = get_peft_model(
@@ -111,3 +121,23 @@ def attach_adapters(
             "Trainable parameters differ from the selected M4 language adapters"
         )
     return model, targets
+
+
+def linear_kernel_bindings(*, reference: bool) -> dict[str, str]:
+    """Examine the actual implementations resolved by the pinned Transformers wrappers."""
+    from transformers.models.qwen3_5 import modeling_qwen3_5
+
+    bindings = {}
+    for key, wrapper, fast_module in (
+        ("gated_delta_rule", modeling_qwen3_5.torch_chunk_gated_delta_rule, "fla."),
+        ("causal_conv1d", modeling_qwen3_5.causal_conv1d_fn, "causal_conv1d."),
+    ):
+        implementation = inspect.getclosurevars(wrapper).nonlocals.get("implementation")
+        module = getattr(implementation, "__module__", "")
+        expected = modeling_qwen3_5.__name__ if reference else fast_module
+        if not module.startswith(expected):
+            raise RuntimeError(
+                f"M4 {key} resolved to {module!r}, expected {expected!r}"
+            )
+        bindings[key] = module
+    return bindings

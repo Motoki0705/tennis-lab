@@ -4,13 +4,15 @@ The trainer uses all 3,349 train rows of `event-vlm-sft-v1`. It encodes the
 standard A1 question and video views with `prepare_chat` and `ModelAdapter`.
 The answer JSON and its turn-end token supply the causal loss. Selecting the
 corresponding hidden positions before the vocabulary projection reduces memory
-use with M4's 248,320-token vocabulary. Each forward takes one unpacked example.
+use with M4's 248,320-token vocabulary. A micro-batch right-pads separate
+sequences and preserves the order of their video tensors. Examples of similar
+length share a micro-batch within the same optimizer update. The frozen
+vision encoder and merger run under `no_grad`.
 
 [m4-a1.json](m4-a1.json) sets rank 16, alpha 32, dropout 0.05, AdamW at
 `1e-4`, 3% warmup, cosine decay, three epochs, and seed 0. Each optimizer
 update averages the supervised tokens of up to 16 examples and clips the
-gradient norm to 1.0. The trainer uses SDPA and non-reentrant gradient
-checkpointing. LoRA covers linears in the language model's full attention,
+gradient norm to 1.0. LoRA covers linears in the language model's full attention,
 linear attention, and MLPs. The vision encoder, its merger, and the language
 output head are frozen. Begin with BF16. The `--precision nf4` option uses a
 4-bit NF4 language backbone with BF16 computation and keeps the visual module
@@ -44,6 +46,18 @@ python -m "$module" unpack-train \
     --output "$TENNIS_MEIJI_IA_ROOT/inputs/train"
 ```
 
+Encode the staged videos in a CPU job with the pinned processor overlay on
+`PYTHONPATH`. The cache preserves the processor's tensors and their dtypes in
+individual safetensors files with SHA-256. Training checks their manifest and
+uses prefetched, pinned-memory batches.
+
+```bash
+HF_HUB_OFFLINE=1 python -m "$module" prepare-train \
+    --inputs "$TENNIS_MEIJI_IA_ROOT/inputs/train" --manifest-sha256 "$train_manifest_sha256" \
+    --cache "$TENNIS_MEIJI_IA_ROOT/cache/hf" --workers 4 \
+    --output "$TENNIS_MEIJI_IA_ROOT/inputs/train-prepared"
+```
+
 ## LSF job and checkpoint resume
 
 Use the private `/hpc_share/$USER/train-3445` root and the [locked meiji-ia
@@ -62,6 +76,11 @@ uv pip install --python "$TENNIS_MEIJI_IA_ROOT/venv/bin/python" --no-deps --requ
     --target "$TENNIS_MEIJI_IA_ROOT/overlay" -r "$training/peft-requirements.txt"
 ```
 
+In a CPU LSF job, run `bash "$training/install_meiji_kernels.sh"` to build and
+install the pinned `flash-linear-attention`, `causal-conv1d`, and FlashAttention
+2 packages. The trainer records the linear kernel implementations selected by
+Transformers and raises if the fast path resolves to its PyTorch reference.
+
 Once #3388 has closed and its GPU jobs have ended, submit from the checkout at
 the chosen training commit. The script uses one exclusive GPU and one LSF slot,
 with `-W 720`. The trainer stops at an optimizer boundary with time reserved
@@ -69,6 +88,19 @@ for checkpoint publication, aiming for segments of at most ten hours before
 LSF finalization. It targets a checkpoint every 20 minutes or sooner and
 measures the save interval at optimizer boundaries. It also saves at every
 epoch end and at the end of each segment.
+
+## Throughput and resume smoke tests
+
+Compare BF16 candidates with a fixed `--smoke-examples` count and
+`--stop-after-step` on the same training commit. Start with batch 1 and full
+activation checkpointing. Compare micro-batch sizes 1, 2 and 4, SDPA and
+FlashAttention 2, and full, alternate-layer and disabled activation
+checkpointing. The configuration always fixes the 16-example optimizer
+groups. `--reference-kernels` isolates the PyTorch reference for a short
+comparison. Use the measured update times after startup and the LSF GPU
+telemetry to select a configuration that fits the A100. `summary.json` also
+reports checkpoint time separately. The start configuration remains batch 1,
+SDPA and full activation checkpointing until the GPU results are available.
 
 ```bash
 commit=$(git rev-parse HEAD)

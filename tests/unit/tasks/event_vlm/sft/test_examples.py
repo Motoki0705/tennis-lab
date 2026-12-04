@@ -1,8 +1,10 @@
 import json
 import tarfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+import torch
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.inputs import InputSettings
@@ -18,10 +20,11 @@ from src.tasks.event_vlm.schema import (
     WindowView,
 )
 from src.tasks.event_vlm.sft import INPUT_PINS, V4_VERSION, VERSION
+from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat
 from src.tasks.event_vlm.sft.chat import Example, make_example, prepare_chat
 from src.tasks.event_vlm.sft.isolation import ClipOrigin, check_isolation
 from src.tasks.event_vlm.sft.release import SCHEMA, Release
-from src.tasks.event_vlm.sft.training import bundle
+from src.tasks.event_vlm.sft.training import bundle, prepared
 from src.tasks.event_vlm.sources import SourceSpan
 from src.tasks.event_vlm.web_events import SPLIT_USES
 from src.utils.io import write_json_atomic, write_jsonl
@@ -219,6 +222,62 @@ def test_bundle_transports_only_the_verified_train_partition(
     with pytest.raises(ValueError, match="SHA-256"):
         bundle.pack_train(source, failed)
     assert not failed.exists()
+
+
+def test_prepared_train_tensors_round_trip_without_reencoding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = _example()
+    release = SimpleNamespace(media_root=lambda example, *, for_training: tmp_path)
+    encoded = EncodedChat(
+        row.candidate.candidate_id,
+        "test",
+        32,
+        {
+            "input_ids": torch.tensor([[17, 21, 9]]),
+            "labels": torch.tensor([[-100, 21, 9]]),
+            "pixel_values_videos": torch.tensor([[0.125, -0.5]]),
+        },
+        ChatTokens(3, 0, 1, 0, 2),
+    )
+    calls = []
+
+    def encode(chat: object, media_root: Path, *, max_length: int) -> EncodedChat:
+        calls.append(media_root)
+        assert max_length == 32
+        return encoded
+
+    fake_adapter = SimpleNamespace(
+        encode=encode,
+        inputs=SimpleNamespace(
+            context_length=32, tokenizer=SimpleNamespace(pad_token_id=7)
+        ),
+    )
+    monkeypatch.setattr(prepared, "load_train_release", lambda root, sha: release)
+    monkeypatch.setattr(prepared, "training_rows", lambda release: [row])
+    monkeypatch.setattr(
+        prepared, "prepare_chat", lambda row, variant, *, for_training: object()
+    )
+    monkeypatch.setattr(
+        prepared.ModelAdapter, "load", lambda model, cache: fake_adapter
+    )
+
+    output = tmp_path / "prepared"
+    receipt = prepared.prepare_inputs(
+        tmp_path, "a" * 64, tmp_path, output, max_length=32, workers=0
+    )
+    dataset = prepared.PreparedInputs(
+        output, receipt["manifest_sha256"], "a" * 64, [row.candidate.candidate_id], 32
+    )
+    replay = dataset[0]
+    assert calls == [tmp_path]
+    assert dataset.pad_token_id == 7 and replay.tokens == ChatTokens(3, 0, 1, 0, 2)
+    torch.testing.assert_close(replay.batch, encoded.batch, atol=0, rtol=0)
+    path = output / "000000.safetensors"
+    payload = path.read_bytes()
+    path.write_bytes(payload[:-1] + bytes([payload[-1] ^ 1]))
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        dataset[0]
 
 
 def test_isolation_rejects_original_recording_aliases_and_web_split_overlap() -> None:
