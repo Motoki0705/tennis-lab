@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import json
+from argparse import Namespace
 from collections.abc import Iterator
 from hashlib import sha256
 from pathlib import Path
 from runpy import run_path
 from subprocess import run
 from sys import executable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -23,6 +25,89 @@ def replay() -> Iterator[dict[str, Any]]:
     pytest.importorskip("sqlalchemy")
     with c23_run_imports() as bundle:
         yield run_path(str(bundle / "replay_conditions.py"))
+
+
+def test_replay_trims_and_records_rss_after_each_completed_condition(
+    replay: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    execute = replay["replay"]
+    cases = tuple(replay["Condition"]("E4", 5, seed) for seed in (43, 44))
+    readings = iter(
+        ((2000, 1300, 700), (1500, 800, 700), (2100, 1350, 750), (2100, 1350, 750))
+    )
+    trim_results = iter((True, False))
+    calls: list[str | tuple[str, int]] = []
+
+    def run_condition(
+        _engine, _owner, case, _inputs, _players, _identities, _head, directory, _controls,
+        **_kwargs,
+    ):
+        directory.mkdir()
+        (directory / "condition.json").write_text("{}", encoding="ascii")
+        calls.append(case.label)
+        return {"observation_sha256": "a" * 64}
+
+    def read_status(**_kwargs: Any) -> str:
+        rss, anon, file = next(readings)
+        calls.append(("rss", rss))
+        return (
+            f"VmHWM:\t3800 kB\nVmRSS:\t{rss} kB\n"
+            f"RssAnon:\t{anon} kB\nRssFile:\t{file} kB\n"
+        )
+
+    def trim() -> bool:
+        calls.append("trim")
+        return next(trim_results)
+
+    replacements = {
+        "subprocess": SimpleNamespace(
+            check_output=lambda *a, **kw: "d" * 40, run=lambda *a, **kw: None
+        ),
+        "analytics_engine": lambda: SimpleNamespace(dispose=lambda: None),
+        "development_conditions": lambda: cases,
+        "database_space": lambda *_: {},
+        "check_space": lambda *_: None,
+        "open_scope": lambda _: 1,
+        "open_observations": lambda _: SimpleNamespace(original=object()),
+        "load_player_windows": lambda *_: object(),
+        "read_identity_inputs": lambda *_: object(),
+        "prepare_condition": lambda *_: object(),
+        "run_condition": run_condition,
+        "_PROCESS_STATUS": SimpleNamespace(read_text=read_status),
+        "release_unused_heap": trim,
+    }
+    for name, replacement in replacements.items():
+        monkeypatch.setitem(execute.__globals__, name, replacement)
+    output = tmp_path / "replay"
+    execute(
+        Namespace(
+            phase="development", prior_wall_seconds=0, retained_db_bytes=0,
+            output=output, meiji=tmp_path, players=tmp_path, compose_project="test",
+        )
+    )
+
+    assert calls == [
+        "E4-5-s43",
+        ("rss", 2000),
+        "trim",
+        ("rss", 1500),
+        "E4-5-s44",
+        ("rss", 2100),
+        "trim",
+        ("rss", 2100),
+    ]
+    recorded = json.loads((output / "replay.json").read_bytes())
+    [first, second] = [row["memory"] for row in recorded["conditions"]]
+    assert first == {
+        "before_trim_kib": {"VmRSS": 2000, "RssAnon": 1300, "RssFile": 700},
+        "after_trim_kib": {"VmRSS": 1500, "RssAnon": 800, "RssFile": 700},
+        "trimmed": True,
+    }
+    assert second == {
+        "before_trim_kib": {"VmRSS": 2100, "RssAnon": 1350, "RssFile": 750},
+        "after_trim_kib": {"VmRSS": 2100, "RssAnon": 1350, "RssFile": 750},
+        "trimmed": False,
+    }
 
 
 def test_recovery_reads_only_the_approved_missing_condition(

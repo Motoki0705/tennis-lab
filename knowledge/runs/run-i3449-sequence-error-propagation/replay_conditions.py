@@ -58,6 +58,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.baseline import (
     BASELINE_VERSION,
     infer_baseline,
 )
+from src.tennis_scene.analytics.point_outcome.sequence.memory import release_unused_heap
 from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     ESTIMATOR,
     PLAYER_PINS,
@@ -68,6 +69,26 @@ from src.utils.io import write_json_atomic
 Row = dict[str, Any]
 _TABLES = Base.metadata.tables
 RECOVERY_LABEL = "E4-5-s44"
+_PROCESS_STATUS = Path("/proc/self/status")
+
+
+def _current_rss_kib() -> dict[str, int]:
+    counters = {"VmRSS", "RssAnon", "RssFile"}
+    values = {}
+    status = _PROCESS_STATUS.read_text(encoding="utf-8", errors="surrogateescape")
+    for line in status.splitlines():
+        name, _, raw_value = line.partition(":")
+        if name in counters:
+            size, unit = raw_value.split()
+            if unit != "kB":
+                raise ValueError(f"Expected {name} in KiB")
+            values[name] = int(size)
+    missing = counters - values.keys()
+    if missing:
+        raise RuntimeError(
+            f"Missing process RSS counters: {', '.join(sorted(missing))}"
+        )
+    return values
 
 
 def read_recovery(
@@ -405,7 +426,7 @@ def replay(args: argparse.Namespace) -> None:
             condition = prepare_condition(inputs, case)
             preparation = monotonic() - before
             directory = output / case.label
-            result = run_condition(
+            observation_sha256 = run_condition(
                 engine,
                 owner,
                 case,
@@ -416,7 +437,11 @@ def replay(args: argparse.Namespace) -> None:
                 directory,
                 fixed_controls,
                 recovery_pins=recovery_pins,
-            )
+            )["observation_sha256"]
+            del condition
+            rss_before_trim = _current_rss_kib()
+            trimmed = release_unused_heap()
+            rss_after_trim = _current_rss_kib()
             space = database_space(engine, args.compose_project, output)
             elapsed = monotonic() - started
             receipt["conditions"].append(
@@ -428,7 +453,12 @@ def replay(args: argparse.Namespace) -> None:
                     "receipt_sha256": sha256(
                         (directory / "condition.json").read_bytes()
                     ).hexdigest(),
-                    "observation_sha256": result["observation_sha256"],
+                    "observation_sha256": observation_sha256,
+                    "memory": {
+                        "before_trim_kib": rss_before_trim,
+                        "after_trim_kib": rss_after_trim,
+                        "trimmed": trimmed,
+                    },
                 }
             )
             check_space(
