@@ -53,6 +53,7 @@ artifacts:
   log: .training_queue/logs/0-8203597316206187976_2026-12-04T16-44-43-793812023Z_2028330_i2710-a0-validation-memory-control.log
   output_dir: /mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2710-issue-2710-primary/court_detection/campaign/weather-sun-ablation-v1/diagnostics/a0-validation-memory-control/fit/logs/version_0
   paired_probe_receipts: knowledge/runs/run-court-weather-sun-a0-validation-memory-20261205/validation-memory.json
+  direct_checkpoint_probe_receipts: knowledge/runs/run-court-weather-sun-a0-validation-memory-20261205/direct-validation-memory.json
   cpu_checkpoint_probe: knowledge/runs/run-court-weather-sun-a0-validation-memory-20261205/checkpoint_writer_probe.py
 parents:
 - run-court-weather-sun-a0-fit-20261205
@@ -74,4 +75,17 @@ CUDA_VISIBLE_DEVICES='' OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 \
   .venv/bin/python -B knowledge/runs/run-court-weather-sun-a0-validation-memory-20261205/checkpoint_writer_probe.py
 ```
 
-再試行の候補は保存を同一ディレクトリ内の一時ファイルへの直接書込に変え、診断時は同じ固定重みを使って4 workerと0 workerのvalidationを比較すること。両計測でCUDA attentionのbackwardが非決定的だという警告が出たため、独立したfitの比較ではvalidation workerの影響を分離しにくい。今回の計測はメモリ障害の特定に用いる。実画像の本番精度は欠測。
+両計測でCUDA attentionのbackwardが非決定的だという警告が出たため、直接保存を試した再計測では、診断時に同じ保存済み重みを使用した。
+
+## 直接保存での再計測
+
+両jobとも同じ10更新checkpointを読み、モデル・optimizer・乱数状態を含む全payloadを一時ファイルへ直接保存して原子的に置き換えた。保存後のファイルはどちらも1,317,276,341 bytesで、ファイルSHA-256と読み込んだモデルのbackbone・後段のSHA-256が一致した。追加のoptimizer更新は0。両jobで学習用worker 4を稼働させながらvalidationを計測した。4 worker側の実行時HEADは `7805bd79e61dc0da1b49e3f741148ea5f10fd289`。実行時の未コミット差分はrun READMEだけで、0 worker側と後続2件のHEAD `0d510ac6c9d23bf8a134f9ebe90694088a66ed4f` までのコミット差分も同じREADMEだけだった。 [ログ・実行コマンド・ハッシュ・計測票](../../runs/run-court-weather-sun-a0-validation-memory-20261205/direct-validation-memory.json)
+
+| validation worker | validation処理 | ホストの匿名＋マップ済みのサンプルピーク | 最大プロセスRSS | GPU全体のサンプルピーク | queue占有 |
+|---:|---|---:|---:|---:|---:|
+| 4 | 0/10 batch、上限で停止 | 8.776 GiB | 6.798 GiB | 1.568 GiB | 398.01秒 |
+| 0 | 10/10 batch、validation 43.81秒 | 6.161 GiB | 6.128 GiB | 2.983 GiB | 371.52秒 |
+
+4 worker側は保存直後のホスト使用量が3.844 GiBだった。validation開始時に学習4・validation 4のworkerが存在し、最初のbatchの記録前に匿名4.869 GiBとマップ済み3.907 GiBの合計が8 GiBの上限に達して停止した。0 worker側はvalidation採取時点の最大6.072 GiBで10 batchの入力ハッシュと指標を記録した。4 worker側の入力ハッシュと指標は欠測のため、2条件の測定結果は照合できなかった。
+
+本番fitは対照の計測票が未完了であることを確認して更新前に終了し、実valはfitの失敗を確認して採点前に終了した。4件のqueue占有は合計788.74秒（0.219時間）。A0本番の実val指標と学習時のハッシュは欠測。旧1,200更新checkpointはファイルSHA-256が以前の値と一致した。新checkpointは未生成のため、旧・新の重み比較は未実施。 [旧checkpointの検証](000086-run-court-weather-sun-a0-fit-20261205.md)

@@ -123,6 +123,8 @@ queueは `resource=all`、各本番jobは59分の実行枠。10 GiBのsystemdメ
 
 4回目の短縮比較は、3回目に保存した10更新の診断用checkpointを4 workerと0 workerで共有する。両方を本番と同じ直接保存方式で保存し直し、学習用worker 4を稼働させた状態で同じvalidation 10 batchを採点する。GPUで追加更新を行わず、モデル状態・入力のSHA-256と指標の一致を照合する。計測結果は `diagnostics/a0-validation-memory-r4-*/probe.json` に残る。本番fitは `enqueue.py --condition A0 --after-probes "$CONTROL_JOB" "$SERIAL_JOB"` で登録する。2件の一致を確認し、ホスト8 GiB・GPU 13 GiB以下で完走したworker数を採択する。両方が通れば4 workerを使う。
 
+4回目は両方でcheckpointの直接保存を完了した。0 worker側は10 batchを処理し、4 worker側はvalidation開始後にホスト上限で停止した。入力と指標の一致は未確認で、本番fit・実valは依存確認で終了した。 [直接保存での再計測と終了状態](../../nodes/court_detection/000087-run-court-weather-sun-a0-validation-memory-20261205.md#直接保存での再計測)
+
 本番の出力先はA0が `runs/A0-s42-r4`、W/Sが `runs/$CONDITION-s42`。種別ごとの実valは `evaluation/$RUN_NAME/val/val-receipt.json` に保存する。新しいA0の評価時に、旧 `runs/A0-s42` のcheckpointと新しいcheckpointのファイル・モデル状態のSHA-256を比較して記録する。差が観測された場合も評価を続ける。
 
 実testは5条件がそろった時点で同じ条件で評価する。 `FIT_CHECKPOINT` は該当条件の `update-00001200.ckpt`。以下のscaling評価に加え、原画像座標のKP誤差とH成立率に使う後処理を条件間で共通にする。
