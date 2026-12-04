@@ -21,8 +21,8 @@ from torch import Tensor
 from torch.nn.functional import pad
 
 from src.tasks.event_vlm.contact_tool import (
+    THINK_END,
     contact_template_options,
-    thinking_template_options,
 )
 from src.tasks.event_vlm.sft.adapters import EncodedChat, ModelAdapter, video_payloads
 from src.tasks.event_vlm.sft.chat import Chat
@@ -46,6 +46,8 @@ from .vllm_video import VIDEO_LOADER, PresampledVideoLoader, video_part
 
 VLLM_MODELS = frozenset({"M2", "M3", "M4", "M5"})
 THINKING_MODELS = frozenset({"M4", "M5"})
+THINKING_MAX_NEW_TOKENS = 65536
+THINKING_CONTEXT = {"M4": 73728, "M5": 69632}
 _SEQUENCES = {"input_ids", "attention_mask", "mm_token_type_ids", "token_type_ids"}
 _MEDIA = {
     "pixel_values",
@@ -150,7 +152,6 @@ def _finish_completion(
     ids: Sequence[int],
     thinking_end_id: int | None,
     *,
-    preserve_control_tokens: bool = False,
     native_chat_tokens: bool = False,
 ) -> Completion:
     if thinking_end_id is None:
@@ -166,7 +167,7 @@ def _finish_completion(
     else:
         reasoning, answer = tokenizer.batch_decode(
             [ids[:boundary], ids[boundary + 1 :]],
-            skip_special_tokens=not preserve_control_tokens,
+            skip_special_tokens=False,
             clean_up_tokenization_spaces=False,
         )
     return replace(
@@ -208,6 +209,14 @@ def generation_settings(
     if enable_thinking:
         if model not in THINKING_MODELS:
             raise ValueError("Thinking is enabled only for M4 and M5")
+        if (
+            model == "M5"
+            and max_new_tokens is not None
+            and max_new_tokens < THINKING_MAX_NEW_TOKENS
+        ):
+            raise ValueError(
+                f"M5 thinking requires --max-new-tokens of at least {THINKING_MAX_NEW_TOKENS}"
+            )
         configuration = _generation_config(model_snapshot(cache, model))
         parameters = {
             key: configuration[key]
@@ -221,10 +230,7 @@ def generation_settings(
             )
         sampling = SamplingSettings.model_validate(parameters)
     default_tokens, default_context = (
-        {
-            "M4": (16384, 32768),
-            "M5": (65536, 69632),
-        }[model]
+        (THINKING_MAX_NEW_TOKENS, THINKING_CONTEXT[model])
         if enable_thinking
         else (DEFAULT_MAX_NEW_TOKENS, 8192)
     )
@@ -262,7 +268,6 @@ def _stop_sources(source: Path, adapter: ModelAdapter) -> dict[str, tuple[int, .
 def _thinking_end_token_id(
     tokenizer: Any, model: str, chat_template_kwargs: dict[str, Any]
 ) -> int:
-    marker = "</think>"
     parser = None
     if model == "M5":
         from vllm.reasoning import (  # type: ignore[import-not-found]
@@ -272,18 +277,19 @@ def _thinking_end_token_id(
         parser = ReasoningParserManager.get_reasoning_parser(QWEN4_PARSER)(
             tokenizer, chat_template_kwargs=chat_template_kwargs
         )
-        marker = parser.reasoning_end_str
-        if not isinstance(marker, str) or not marker:
+        if parser.reasoning_end_str != THINK_END:
             raise ValueError(
-                "The qwen4 reasoning parser must declare a thinking delimiter"
+                f"The qwen4 reasoning parser must declare a thinking delimiter of {THINK_END}"
             )
-    token_id = tokenizer.convert_tokens_to_ids(marker)
+    token_id = tokenizer.convert_tokens_to_ids(THINK_END)
     if (
         type(token_id) is not int
         or token_id < 0
-        or tokenizer.convert_ids_to_tokens(token_id) != marker
+        or tokenizer.convert_ids_to_tokens(token_id) != THINK_END
     ):
-        raise ValueError(f"The thinking tokenizer must define the {marker} delimiter")
+        raise ValueError(
+            f"The thinking tokenizer must define the {THINK_END} delimiter"
+        )
     if parser is not None and (
         parser.reasoning_end_token_ids - parser.implicit_reasoning_end_token_ids
         != {token_id}
@@ -525,23 +531,17 @@ class VllmBackend:
 
         self.adapter = ModelAdapter.load(model, cache)
         self.settings = settings
-        self.chat_template_kwargs: dict[str, Any] = {
-            "enable_thinking": settings.enable_thinking
-        }
-        if self.native_qwen4:
-            self.chat_template_kwargs = thinking_template_options(
-                enable_thinking=settings.enable_thinking
-            )
-        self.tools: list[dict[str, Any]] | None = None
-        if settings.answer_format == "tool_call":
-            options = contact_template_options(enable_thinking=settings.enable_thinking)
-            self.tools = options.pop("tools")
-            self.chat_template_kwargs = options
+        options = contact_template_options(enable_thinking=settings.enable_thinking)
+        tools = options.pop("tools")
+        self.tools: list[dict[str, Any]] | None = (
+            tools if settings.answer_format == "tool_call" else None
+        )
+        self.chat_template_kwargs = options
         self.contact_tool = (
             VllmContactTool(
                 self.adapter.inputs.tokenizer,
                 model,
-                chat_template_kwargs=self.chat_template_kwargs,
+                enable_thinking=settings.enable_thinking,
             )
             if self.tools is not None
             else None
@@ -729,6 +729,17 @@ class VllmBackend:
             chat_template_kwargs=self.chat_template_kwargs,
             tools=self.tools,
         )
+        if self.settings.enable_thinking:
+            prompt_ids = engine_input.get("prompt_token_ids")
+            if prompt_ids is None:
+                raise ValueError("Cannot validate the expanded vLLM thinking prompt")
+            required = len(prompt_ids) + self.settings.max_new_tokens
+            if required > self.settings.max_length:
+                raise ValueError(
+                    f"Candidate {prompt.candidate_id} requires {required} context tokens "
+                    f"({len(prompt_ids)} prompt + {self.settings.max_new_tokens} generation), "
+                    f"exceeding --max-length {self.settings.max_length}"
+                )
         return PreparedPrompt(
             prompt, engine_input, decode_seconds + perf_counter() - started
         )
@@ -753,7 +764,7 @@ class VllmBackend:
         text = output.text
         if self.native_qwen4:
             text = self.tokenizer.decode(list(tokens[:end]))
-        elif self.contact_tool is not None:
+        elif self.thinking_end_id is not None or self.contact_tool is not None:
             text = self.tokenizer.decode(
                 tokens[:end],
                 skip_special_tokens=False,
@@ -772,7 +783,6 @@ class VllmBackend:
             self.tokenizer,
             tokens[:end],
             self.thinking_end_id,
-            preserve_control_tokens=self.contact_tool is not None,
             native_chat_tokens=self.native_qwen4,
         )
         if self.contact_tool is not None:

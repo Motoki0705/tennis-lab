@@ -148,7 +148,7 @@ def test_greedy_generation_defaults_to_1024_output_tokens(
 
 @pytest.mark.parametrize(
     ("model", "max_new_tokens", "max_length"),
-    (("M4", 16384, 32768), ("M5", 65536, 69632)),
+    (("M4", 65536, 73728), ("M5", 65536, 69632)),
 )
 def test_thinking_uses_sampling_from_the_pinned_snapshot(
     model: str, max_new_tokens: int, max_length: int, tmp_path: Path
@@ -188,15 +188,22 @@ def test_thinking_uses_sampling_from_the_pinned_snapshot(
     assert settings.sampling.model_dump() == sampling
 
 
+def test_m5_thinking_rejects_a_smaller_generation_budget(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="requires --max-new-tokens of at least 65536"):
+        generation_settings(
+            "M5",
+            tmp_path,
+            enable_thinking=True,
+            max_new_tokens=65535,
+            max_length=69632,
+            seed=None,
+        )
+
+
 @pytest.mark.parametrize(
-    ("reasoning", "rendered_end"),
-    [
-        ("reason", ""),
-        ("reason quotes </think> and continues", "</think>"),
-        ("reason quotes </think> and continues", ""),
-    ],
+    "reasoning", ["reason", "reason quotes </think> and continues"]
 )
-def test_thinking_split_uses_delimiter_id(reasoning: str, rendered_end: str) -> None:
+def test_thinking_split_uses_delimiter_id(reasoning: str) -> None:
     class Tokenizer:
         def batch_decode(
             self,
@@ -206,10 +213,10 @@ def test_thinking_split_uses_delimiter_id(reasoning: str, rendered_end: str) -> 
             clean_up_tokenization_spaces: bool,
         ) -> list[str]:
             assert ids == [[13, 23], [47]]
-            assert skip_special_tokens and not clean_up_tokenization_spaces
+            assert not skip_special_tokens and not clean_up_tokenization_spaces
             return [reasoning, "\nanswer"]
 
-    raw = f"{reasoning}{rendered_end}\nanswer"
+    raw = f"{reasoning}</think>\nanswer"
     completion = Completion(raw, 30, 20, 5, "stop", stop_token_id=10)
     result = _finish_completion(completion, Tokenizer(), [13, 23, 42, 47], 42)
     assert result.text == raw
@@ -273,13 +280,60 @@ def test_m5_resolves_a_single_explicit_thinking_end_id(
             _thinking_end_token_id(tokenizer, "M5", options)
 
 
+@pytest.mark.parametrize(
+    ("prompt_tokens", "max_length", "fits"),
+    [
+        (8192, 73728, True),
+        (8193, 73728, False),
+        (4096, 69632, True),
+        (4151, 69632, False),
+    ],
+)
+def test_vllm_reserves_the_full_generation_budget_after_video_expansion(
+    prompt_tokens: int, max_length: int, fits: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = VllmBackend.__new__(VllmBackend)
+    engine_input = {"prompt_token_ids": [1] * prompt_tokens}
+    backend.model = SimpleNamespace(
+        _preprocess_chat_one=lambda *args, **kwargs: engine_input,
+        llm_engine=object(),
+    )
+    backend.tool_chat_template = "pinned"
+    backend.chat_template_kwargs = {}
+    backend.tools = None
+    backend.settings = GenerationSettings(
+        max_new_tokens=65536,
+        max_length=max_length,
+        enable_thinking=True,
+        do_sample=True,
+        seed=0,
+        sampling=SamplingSettings(temperature=1.0, top_p=0.95, top_k=20),
+    )
+    decoded: Future[tuple[list[dict[str, Any]], float]] = Future()
+    decoded.set_result(([], 0.0))
+    prompt = _prompt("expanded")
+    if fits:
+        assert backend._render_chat(prompt, decoded).engine_input == engine_input
+    else:
+        backend.concurrency = backend.decode_workers = 1
+        monkeypatch.setattr(backend, "_decode_video", lambda _: ([], 0.0))
+        with pytest.raises(
+            ValueError,
+            match=rf"Candidate expanded requires {prompt_tokens + 65536} context tokens.*--max-length {max_length}",
+        ):
+            next(backend.generate([prompt]))
+
+
 @pytest.mark.parametrize("native_qwen4", (False, True), ids=("M4", "M5"))
 @pytest.mark.parametrize("ended", (True, False), ids=("delimiter_id", "literal_only"))
-def test_tool_answer_uses_the_explicit_boundary_id_and_keeps_call_tokens(
-    ended: bool, native_qwen4: bool
+@pytest.mark.parametrize("answer_format", ("free", "tool_call"))
+def test_vllm_thinking_preserves_the_raw_output_and_uses_the_explicit_boundary_id(
+    ended: bool,
+    answer_format: AnswerFormat,
+    native_qwen4: bool,
 ) -> None:
     reasoning = "Spelling: </think>"
-    answer = "<tool_call>"
+    answer = "<tool_call>" if answer_format == "tool_call" else "{}"
     tokens = [13, 23, 42, 47] if ended else [13, 23]
     text = f"{reasoning}</think>{answer}" if ended else reasoning
 
@@ -320,14 +374,18 @@ def test_tool_answer_uses_the_explicit_boundary_id_and_keeps_call_tokens(
     backend.tokenizer = Tokenizer()
     backend.thinking_end_id = 42
     backend.eos_ids = [99]
-    backend.contact_tool = cast(
-        VllmContactTool, SimpleNamespace(agrees_with_protocol=agrees_with_protocol)
+    backend.contact_tool = (
+        cast(
+            VllmContactTool, SimpleNamespace(agrees_with_protocol=agrees_with_protocol)
+        )
+        if answer_format == "tool_call"
+        else None
     )
     backend.adapter = ModelAdapter(
         cast(VlmInputs, SimpleNamespace(video_token_id=10, image_token_id=11))
     )
     backend.settings = GenerationSettings(
-        answer_format="tool_call",
+        answer_format=answer_format,
         do_sample=True,
         enable_thinking=True,
         seed=0,
@@ -346,7 +404,7 @@ def test_tool_answer_uses_the_explicit_boundary_id_and_keeps_call_tokens(
     assert result.thinking_tokens == 2
     assert result.thinking_end_token_id == (42 if ended else None)
     assert result.final_answer == (answer if ended else None)
-    assert parsed == ([answer] if ended else [])
+    assert parsed == ([answer] if ended and answer_format == "tool_call" else [])
 
 
 def test_transformers_stops_at_the_chat_delimiter_missing_from_model_eos(

@@ -233,6 +233,8 @@ class IngestRun(_OwnedRecord, Base):
             "AND manual_supplement_sha256 IS NULL AND derived_inputs_sha256 IS NOT NULL "
             "WHEN 'gt' THEN projects_json_sha256 IS NOT NULL AND derived_inputs_sha256 IS NULL "
             "WHEN 'hybrid' THEN projects_json_sha256 IS NOT NULL "
+            "WHEN 'annotated_sequence' THEN projects_json_sha256 IS NULL "
+            "AND manual_supplement_sha256 IS NULL AND derived_inputs_sha256 IS NOT NULL "
             "ELSE false END",
             name="mode_inputs",
         ),
@@ -301,6 +303,7 @@ class Clip(_OwnedRecord, Base):
             "AND coalesce((metadata_json#>>'{scene_assembly,sha256}') ~ '^[a-f0-9]{64}$', false) "
             "WHEN 'gt' THEN annotation_sha256 IS NOT NULL AND scene_npz_sha256 IS NOT NULL "
             "WHEN 'hybrid' THEN annotation_sha256 IS NOT NULL AND scene_npz_sha256 IS NOT NULL "
+            "WHEN 'annotated_sequence' THEN annotation_sha256 IS NOT NULL AND scene_npz_sha256 IS NOT NULL "
             "ELSE false END",
             name="mode_inputs",
         ),
@@ -607,6 +610,113 @@ class BallEvent(_OwnedRecord, Base):
     provenance_json: Mapped[dict[str, Any]] = mapped_column(
         _JSON, server_default=_EMPTY_OBJECT
     )
+
+
+class MatchSequenceRun(_OwnedRecord, Base):
+    __tablename__ = "match_sequence_runs"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("match_context_id", "match_contexts"),
+        UniqueConstraint("owner_team_id", "match_context_id"),
+        UniqueConstraint("owner_team_id", "match_context_id", "id"),
+        _sha256("input_sha256"),
+        _sha256("result_sha256"),
+        CheckConstraint("rejected_groups >= 0 AND layer_count > 0", name="graph"),
+    )
+
+    match_context_id: Mapped[int] = mapped_column(BigInteger)
+    result_version: Mapped[str] = mapped_column(Text)
+    estimator: Mapped[str] = mapped_column(Text)
+    rule_version: Mapped[str] = mapped_column(Text)
+    source_head: Mapped[str] = mapped_column(Text)
+    input_sha256: Mapped[str] = mapped_column(Text)
+    result_sha256: Mapped[str] = mapped_column(Text)
+    rejected_groups: Mapped[int]
+    layer_count: Mapped[int]
+    settings: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    input_pins: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
+class MatchSequencePoint(_OwnedRecord, Base):
+    __tablename__ = "match_sequence_points"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("sequence_run_id", "match_sequence_runs", "match_context_id"),
+        _ref("clip_id", "clips", "match_context_id"),
+        _ref("point_id", "points", "clip_id"),
+        _ref("anchor_event_id", "ball_events", "clip_id"),
+        UniqueConstraint("owner_team_id", "sequence_run_id", "clip_id", "projection_key"),
+        UniqueConstraint("owner_team_id", "point_id"),
+        CheckConstraint("anchor_frame >= 0", name="anchor_frame"),
+        CheckConstraint(
+            "point_id IS NULL OR (anchor_event_id IS NOT NULL AND anchor_frame IS NOT NULL)",
+            name="projected_anchor",
+        ),
+    )
+
+    sequence_run_id: Mapped[int] = mapped_column(BigInteger)
+    match_context_id: Mapped[int] = mapped_column(BigInteger)
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    projection_key: Mapped[str] = mapped_column(Text)
+    anchor_event_id: Mapped[int | None] = mapped_column(BigInteger)
+    anchor_frame: Mapped[int | None]
+    point_id: Mapped[int | None] = mapped_column(BigInteger)
+    facts: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    attempts: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    evidence: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
+class MatchSequenceOption(_OwnedRecord, Base):
+    __tablename__ = "match_sequence_options"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("sequence_run_id", "match_sequence_runs", "match_context_id"),
+        _ref("clip_id", "clips", "match_context_id"),
+        UniqueConstraint("owner_team_id", "sequence_run_id", "option_index"),
+        UniqueConstraint("owner_team_id", "clip_id", "sequence_run_id", "id"),
+        _choices("status", ("supported", "no_legal_transition", "no_complete_minimum_path")),
+        CheckConstraint("option_index >= 0 AND start_frame >= 0 AND start_frame < stop_frame", name="window"),
+    )
+
+    sequence_run_id: Mapped[int] = mapped_column(BigInteger)
+    match_context_id: Mapped[int] = mapped_column(BigInteger)
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    option_index: Mapped[int]
+    start_frame: Mapped[int]
+    stop_frame: Mapped[int]
+    status: Mapped[str] = mapped_column(Text)
+    evidence: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
+class MatchSequenceTransition(_OwnedRecord, Base):
+    __tablename__ = "match_sequence_transitions"
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("sequence_run_id", "match_sequence_runs", "match_context_id"),
+        _ref("clip_id", "clips", "match_context_id"),
+        _ref("option_id", "match_sequence_options", "clip_id", "sequence_run_id"),
+        UniqueConstraint(
+            "owner_team_id", "sequence_run_id", "start_layer", "stop_layer",
+            "before_state", "after_state", "option_id",
+        ),
+        CheckConstraint(
+            "start_layer >= 0 AND start_layer < stop_layer AND before_state >= 0 AND after_state >= 0",
+            name="edge",
+        ),
+    )
+
+    sequence_run_id: Mapped[int] = mapped_column(BigInteger)
+    match_context_id: Mapped[int] = mapped_column(BigInteger)
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    option_id: Mapped[int] = mapped_column(BigInteger)
+    start_layer: Mapped[int]
+    stop_layer: Mapped[int]
+    before_state: Mapped[int]
+    after_state: Mapped[int]
+    before: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    after: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    facts: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    evidence: Mapped[dict[str, Any]] = mapped_column(_JSON)
 
 
 class ShotHitterEstimate(_OwnedRecord, Base):
@@ -1099,10 +1209,11 @@ class MetricSnapshot(_OwnedRecord, Base):
         ),
         CheckConstraint(
             "archived OR coalesce(jsonb_typeof(filters->'input_policy') = 'object' "
-            "AND filters->>'mode' IN ('gt', 'hybrid', 'auto') "
+            "AND filters->>'mode' IN ('gt', 'hybrid', 'auto', 'annotated_sequence') "
             "AND filters->>'mode' = filters#>>'{input_policy,mode}' "
             "AND jsonb_typeof(filters#>'{input_policy,outcome_gt}') IN ('null', 'object') "
-            "AND (filters->>'mode' <> 'auto' OR filters#>'{input_policy,outcome_gt}' = 'null'::jsonb), false)",
+            "AND (filters->>'mode' NOT IN ('auto', 'annotated_sequence') "
+            "OR filters#>'{input_policy,outcome_gt}' = 'null'::jsonb), false)",
             name="current_input_policy",
         ),
         CheckConstraint("NOT archived", name="new_snapshots_active"),

@@ -10,6 +10,8 @@ from typing import Any
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
 from src.tennis_scene.analytics.input_policy import InputPolicy, match_scoring_rules
 from src.tennis_scene.analytics.metrics import (
+    ANNOTATED_SEQUENCE,
+    MATCH_SEQUENCE_SOURCE,
     METRIC_DEFINITIONS,
     POINT_RULE_SOURCE,
     SCORE_METRICS,
@@ -36,6 +38,7 @@ from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
     PREDICTED_CONTACT_POLICIES,
     SCORE_CANDIDATE_OUTCOMES,
+    SEQUENCE_SERVICE_RATE_ROUTES,
     ConfirmationPolicy,
     ConfirmationRoute,
 )
@@ -60,6 +63,10 @@ from src.tennis_scene.analytics.statistics_scoring import (
     Game,
     ScoreOpportunity,
     score_populations,
+)
+from src.tennis_scene.analytics.statistics_sequence import (
+    SequenceRatePopulation,
+    pair_point,
 )
 from src.tennis_scene.analytics.statistics_serves import (
     OUTCOME_GT_NUMBERING,
@@ -112,6 +119,7 @@ class Sample:
     candidate_outcomes: tuple[ScoreRateOutcome, ...] = ()
     geometry_line_call: GeometryLineCall | None = None
     legal_serve_gt_label_ids: tuple[int, ...] = ()
+    sequence_points: tuple[int, ...] = ()
 
 
 def _with_outcome_gt(
@@ -175,13 +183,21 @@ def _geometry_unresolved(event_id: int, reason: str) -> Sample:
     return _unknown(event_id, reason)
 
 
-def _candidate_sample(unit: RateUnit, *, game: bool) -> Sample:
+def _candidate_sample(
+    unit: RateUnit, *, game: bool, route: ConfirmationRoute | None = None,
+) -> Sample:
     if unit.hold_reason is not None:
         return _unknown(unit.point_id, unit.hold_reason)
     assert unit.point_id is not None
     if unit.outcomes == {"outside"}:
-        return _excluded(unit.point_id, "outside_played_games" if game else "not_a_played_opportunity")
-    route = ConfirmationRoute.AUTO_GAME_LEDGER if game else ConfirmationRoute.AUTO_SCORE_OPPORTUNITY
+        return _excluded(
+            unit.point_id,
+            "outside_service_population" if route is not None
+            else "outside_played_games" if game else "not_a_played_opportunity",
+        )
+    route = route or (
+        ConfirmationRoute.AUTO_GAME_LEDGER if game else ConfirmationRoute.AUTO_SCORE_OPPORTUNITY
+    )
     return Sample(
         unit.point_id, route=route, points=unit.point_ids,
         candidate_outcomes=tuple(sorted(unit.outcomes)),
@@ -297,6 +313,8 @@ def _cell(
         keys["numerator"]: list(numerator),
         keys["denominator"]: list(denominator),
     }
+    if sequence_ids := sorted({item for sample in population for item in sample.sequence_points}):
+        source_ids["support_match_sequence_point_ids"] = list(sequence_ids)
     dependent = [
         sample
         for sample in population
@@ -643,7 +661,8 @@ def _numbered_point(
             ConfirmationRoute.SECOND_OPPORTUNITY
             if second
             and any(
-                attempt["serve_number"] == 2 and attempt["source_kind"] != POINT_RULE_SOURCE
+                attempt["serve_number"] == 2
+                and attempt["source_kind"] not in (POINT_RULE_SOURCE, MATCH_SEQUENCE_SOURCE)
                 for attempt, _, _ in accepted
             )
             else CONFIRMATION_POLICIES[metric_id].choose(
@@ -799,6 +818,15 @@ def _point_result(
             used=any(item in _GT_ROUTES for item in underlying),
         )
     if point.winner is None:
+        if point.sequence is not None and metric_id in (
+            "point.win_rate", "serve.point_win_rate", "return.point_win_rate",
+        ):
+            field = "winner_team" if subject.kind == "team" else "winner_pair"
+            if point.sequence["facts"][field]["candidates"]:
+                return Sample(
+                    event_id, pairs=pairs, route=ConfirmationRoute.RULE_WINNER,
+                    excluded=True, reason=OUTCOME_DEPENDENT_CONFIRMATION,
+                )
         return _unknown(event_id, "winner_unknown")
     if metric_id in ("point.win_rate", "serve.point_win_rate", "return.point_win_rate"):
         return _result(
@@ -1213,6 +1241,9 @@ def _shot_result(
 def _shot_point_sample(
     metric_id: str, subject: Subject, point: CanonicalPoint, filters: dict[str, Any]
 ) -> Sample | None:
+    if point.sequence is not None and point.id is None:
+        assert point.reason is not None
+        return _unknown(None, point.reason)
     conditional = metric_id.startswith("conditional.")
     if not point.shots:
         if not conditional or point.reason == "score_not_point":
@@ -1273,18 +1304,32 @@ def _shot_point_sample(
             refs,
             (legal_serve_gt_ref(view.attempt) for view in credit.views if view.excluded is None and view.context_hold is None),
         )
-    sides = {_shot_owner(shot, subject)[1] for shot in eligible} - {None}
+    def side(shot: Contact) -> Side | None:
+        if point.sequence is not None and subject.kind != "team":
+            pair = only_known(
+                view.attribution.pair for view in shot.views if view.excluded is None
+            )
+            return point.pairs.get(pair) if pair is not None else None
+        return _shot_owner(shot, subject)[1]
+
+    sides = {side(shot) for shot in eligible} - {None}
     if point.winner is None:
+        if point.sequence is not None and len(sides) == 1:
+            return Sample(
+                point.id, shots=tuple(shot.id for shot in eligible),
+                route=ConfirmationRoute.RULE_WINNER,
+                excluded=True, reason=OUTCOME_DEPENDENT_CONFIRMATION,
+            )
         return _unknown(point.id, "winner_unknown")
     if len(sides) != 1:
         return _unknown(point.id, "shot_scoring_team_unknown")
-    side = next(iter(sides))
+    credited = next(iter(sides))
     return _with_outcome_gt(
         _result(
             point.id,
-            point.winner == side,
+            point.winner == credited,
             shots=tuple(
-                shot.id for shot in eligible if _shot_owner(shot, subject)[1] == side
+                shot.id for shot in eligible if side(shot) == credited
             ),
             route=ConfirmationRoute.RULE_WINNER if point.inferred else None,
         ),
@@ -1352,8 +1397,13 @@ def aggregate_statistics(
     outcome_gt = input_policy.outcome_gt if input_policy is not None else None
     if input_policy is not None:
         scope.update(mode=mode, input_policy=input_policy.to_record())
+    if mode == ANNOTATED_SEQUENCE:
+        runs = tables.get("ingest_runs", ())
+        comparison = runs[0]["summary_json"].get("comparison_estimator") if runs else None
+        if comparison is not None:
+            scope["comparison_estimator"] = comparison
     return data, aggregate_cells(
-        tables, data, scope=scope, reference=mode == "auto",
+        tables, data, scope=scope, reference=mode in ("auto", ANNOTATED_SEQUENCE),
         reference_below_high=outcome_gt is not None and outcome_gt.reference_below_high,
     )
 
@@ -1362,8 +1412,16 @@ def aggregate_cells(
     tables: Tables, data: StatisticsInput, *, scope: Row, reference: bool,
     inferred_point_reference: bool = False,
     reference_below_high: bool = False,
+    clip_subset: frozenset[int] | None = None,
 ) -> list[Cell]:
-    """Evaluate the metric dictionary on a bound set of observations."""
+    """Evaluate cells, computing score context before any clip selection."""
+    sequence = scope.get("mode") == ANNOTATED_SEQUENCE
+    if sequence and clip_subset is not None:
+        comparison = scope.get("comparison_estimator")
+        if comparison is None or comparison != tables["ingest_runs"][0]["summary_json"].get(
+            "comparison_estimator"
+        ):
+            raise ValueError("Annotated sequence statistics require the whole match")
     auto_identity = any(
         row.get("evidence_json", {}).get("source") == "auto_link" for row in tables["player_identity_maps"]
     )
@@ -1371,6 +1429,14 @@ def aggregate_cells(
     match = tables["match_contexts"][0]
     runs = tables.get("ingest_runs", ())
     config = runs[0]["summary_json"].get(SCORE_EVIDENCE, {}) if runs else {}
+    sequence_population = None
+    if sequence:
+        rules = match_scoring_rules(match)
+        if rules is None:
+            raise ValueError("Annotated sequence statistics require valid scoring rules")
+        sequence_population = SequenceRatePopulation(
+            tables, data.points, rules, clip_subset=clip_subset,
+        )
     candidate_population = None
     if config.get("estimator_version") == AUTO_SCORE_VERSION:
         rules = match_scoring_rules(match)
@@ -1378,16 +1444,43 @@ def aggregate_cells(
             raise ValueError("Candidate score statistics require valid scoring rules")
         candidate_population = score_candidate_population(data.points, rules)
     games, opportunities = (
-        score_populations(data.points, match) if candidate_population is None else ([], {})
+        score_populations(data.points, match)
+        if candidate_population is None and sequence_population is None else ([], {})
     )
+    if clip_subset is not None:
+        all_clips = {clip["id"] for clip in tables["clips"]}
+        if not clip_subset or not clip_subset <= all_clips:
+            raise ValueError("Statistics require a non-empty subset of ingest clips")
+        for point in data.points:
+            origins = {view.row["clip_id"] for view in point.local}
+            if origins & clip_subset and origins - clip_subset:
+                raise ValueError("A canonical point spans the statistics subset boundary")
+        data = replace(
+            data,
+            points=tuple(point for point in data.points if point.clip_id in clip_subset),
+            contacts=tuple(
+                shot for shot in data.contacts if shot.views[0].event["clip_id"] in clip_subset
+            ),
+            orphan_shot_groups=tuple(
+                point for point in data.orphan_shot_groups if point.clip_id in clip_subset
+            ),
+        )
     points = {point.id: point for point in data.points if point.id is not None}
+    pair_points = tuple(pair_point(point) for point in data.points) if sequence else data.points
+    held_clips = {point.clip_id for point in data.points if point.sequence is not None and point.id is None}
+    orphan_groups = tuple(point for point in data.orphan_shot_groups if point.clip_id not in held_clips)
+    if clip_subset is not None:
+        games = [
+            game for game in games
+            if game.point_ids and all(key in points for key in game.point_ids)
+        ]
     subjects = (
         Subject("team", "A"),
         Subject("team", "B"),
         *(Subject("pair", pair) for pair in data.pairs),
         *(Subject("player", player) for player in data.players),
     )
-    predicted_coverage = _predicted_coverage(tables)
+    predicted_coverage = _predicted_coverage(tables, clip_subset)
     cells = []
     for definition in METRIC_DEFINITIONS.values():
         metric_id = definition.metric_id
@@ -1397,7 +1490,7 @@ def aggregate_cells(
                     _cell(
                         definition,
                         Subject("point", str(point_id)),
-                        [_rally_sample(metric_id, point)],
+                        [_trace_sequence(_rally_sample(metric_id, point), point)],
                         scope,
                         reference=reference or (inferred_point_reference and point.inferred),
                         reference_below_high=reference_below_high,
@@ -1419,10 +1512,30 @@ def aggregate_cells(
                 if subject.kind not in definition.subject_types:
                     continue
                 samples: Iterable[Sample]
-                if candidate_population is not None and metric_id in SCORE_METRICS:
+                subject_points = data.points if subject.kind == "team" else pair_points
+                if sequence_population is not None and metric_id in SCORE_METRICS:
                     samples = (
-                        _candidate_sample(unit, game=definition.unit == "game")
-                        for unit in candidate_population.units(metric_id, subject.kind, subject.id)
+                        _trace_sequence(_candidate_sample(unit, game=definition.unit == "game"), point)
+                        for point, unit in sequence_population.units(metric_id, subject.kind, subject.id)
+                    )
+                elif sequence_population is not None and (route := SEQUENCE_SERVICE_RATE_ROUTES.get(metric_id)) is not None:
+                    samples = (
+                        _trace_sequence(_candidate_sample(unit, game=False, route=route), point)
+                        for point, unit in sequence_population.service_units(metric_id, subject.kind, subject.id)
+                    )
+                elif candidate_population is not None and metric_id in SCORE_METRICS:
+                    is_game = definition.unit == "game"
+                    units = candidate_population.units(metric_id, subject.kind, subject.id)
+                    if clip_subset is not None:
+                        if is_game:
+                            units = (
+                                unit for unit in units
+                                if unit.point_ids and all(key in points for key in unit.point_ids)
+                            )
+                        else:
+                            units = (unit for unit in units if unit.point_id in points)
+                    samples = (
+                        _candidate_sample(unit, game=is_game) for unit in units
                     )
                 elif definition.unit == "shot_attempt":
                     samples = (
@@ -1434,11 +1547,13 @@ def aggregate_cells(
                         _game_sample(metric_id, subject, game, points) for game in games
                     )
                 elif definition.unit == "serve_attempt":
-                    samples = (_return_sample(subject, point) for point in data.points)
+                    samples = (
+                        _trace_sequence(_return_sample(subject, point), point) for point in subject_points
+                    )
                 elif metric_id in _SHOT_POINT_METRICS:
                     samples = (
-                        sample
-                        for point in (*data.points, *data.orphan_shot_groups)
+                        _trace_sequence(sample, point)
+                        for point in (*subject_points, *orphan_groups)
                         if (
                             sample := _shot_point_sample(
                                 metric_id, subject, point, filters
@@ -1448,11 +1563,11 @@ def aggregate_cells(
                     )
                 else:
                     samples = (
-                        _point_result(
+                        _trace_sequence(_point_result(
                             metric_id, subject, point, filters, opportunities,
                             reference_below_high=reference_below_high,
-                        )
-                        for point in data.points
+                        ), point)
+                        for point in subject_points
                     )
                 cells.append(
                     _cell(
@@ -1470,9 +1585,21 @@ def aggregate_cells(
     return cells
 
 
-def _predicted_coverage(tables: Tables) -> dict[str, Any] | None:
+def _trace_sequence(sample: Sample, point: CanonicalPoint) -> Sample:
+    return (
+        replace(sample, sequence_points=(point.sequence["id"],))
+        if point.sequence is not None else sample
+    )
+
+
+def _predicted_coverage(
+    tables: Tables,
+    clip_subset: frozenset[int] | None = None,
+) -> dict[str, Any] | None:
     streams = [
-        row for row in tables.get("event_streams", ()) if row["source_kind"] in ("rule", "model")
+        row for row in tables.get("event_streams", ())
+        if row["source_kind"] in ("rule", "model")
+        and (clip_subset is None or row["clip_id"] in clip_subset)
     ]
     if not streams:
         return None
@@ -1483,5 +1610,8 @@ def _predicted_coverage(tables: Tables) -> dict[str, Any] | None:
         "covered_frames": sum(
             end - start for row in streams for start, end in row["coverage"]
         ),
-        "total_frames": sum(clip["num_frames"] for clip in tables["clips"]),
+        "total_frames": sum(
+            clip["num_frames"] for clip in tables["clips"]
+            if clip_subset is None or clip["id"] in clip_subset
+        ),
     }

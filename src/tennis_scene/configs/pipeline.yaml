@@ -2,6 +2,7 @@
 # Person source/selection follow the 2026-09-30 decision in #964; full pipeline qualification is pending.
 defaults:
 - paths: default
+- recipe: standard
 - _self_
 video_paths:
 - samples/cam0.mp4
@@ -12,7 +13,6 @@ camera_ids:
 - cam1
 - cam2
 clip_id: null
-recipe: standard
 direct_annotation:
   request: null
   request_sha256: null

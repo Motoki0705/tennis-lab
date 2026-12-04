@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import multiprocessing
+import os
+import signal
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import fields, replace
@@ -15,7 +17,16 @@ import numpy as np
 import pytest
 
 from src.tennis_scene.archive import load_scene_result
-from src.tennis_scene.pipeline.orchestration.video_batch import run_video_batch
+from src.tennis_scene.pipeline.components.ball.ball_detection import BallDetectionInput
+from src.tennis_scene.pipeline.components.court.court_side import (
+    CourtSideInput,
+    CourtSideModule,
+    CourtSideOutput,
+)
+from src.tennis_scene.pipeline.orchestration.video_batch import (
+    VideoBatchProgress,
+    run_video_batch,
+)
 from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
 from src.tennis_scene.pipeline.runtime.batching import BatchConfig
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
@@ -61,6 +72,13 @@ class SharedStage(InferenceComponent[Any, Any]):
                 if self.failure is not None:
                     raise self.failure
         return self.stage.process(inputs)
+
+
+class SizeLimitedCourtSide(CourtSideModule):
+    def process(self, inputs: CourtSideInput) -> CourtSideOutput:
+        if inputs.source.clip_id.endswith("clip_001"):
+            raise ReconstructionUnavailable("clip_too_long", "2108 frames exceeds 1024")
+        return super().process(inputs)
 
 
 def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, count: int = 2):
@@ -285,15 +303,10 @@ def test_batch_keeps_the_single_entry_data_path_authority(tmp_path: Path, monkey
 
 def test_clip_too_long_isolated_and_other_clip_publishes_immediately(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import src.tennis_scene.pipeline.orchestration.video_batch as batch
-    from src.tennis_scene.pipeline.components.court.court_side import CourtSideModule
 
     pipeline, dataset, clips, _, _ = harness(tmp_path, monkeypatch, 3)
-    process = CourtSideModule.process
-
-    def fail_one(module, inputs):
-        if inputs.source.clip_id.endswith("clip_001"):
-            raise ReconstructionUnavailable("clip_too_long", "2108 frames exceeds 1024")
-        return process(module, inputs)
+    pipeline.components["court_side"] = SizeLimitedCourtSide(
+        ("cam0", "cam1", "cam2"), pipeline.config.court_side, max_frames=pipeline.config.sampling_max_frames)
 
     publish = batch.publish_annotation
     published = []
@@ -303,9 +316,8 @@ def test_clip_too_long_isolated_and_other_clip_publishes_immediately(tmp_path: P
         published.append(inputs.record.clip_id)
         return publish(inputs, *args, **kwargs)
 
-    monkeypatch.setattr(CourtSideModule, "process", fail_one)
     monkeypatch.setattr(batch, "publish_annotation", publish_one)
-    result = execute(pipeline, dataset)
+    result = execute(pipeline, dataset, batching=BatchConfig(cpu_workers=1))
     assert result.exit_code == 1 and [o.status for o in result.outcomes] == ["generated", "failed", "generated"]
     assert result.plan.statuses[("video_000/clip_001", "court_side")] == "failed"
     assert result.plan.statuses[("video_000/clip_001", "scene_assembly")] == "blocked"
@@ -338,24 +350,54 @@ def test_interruption_and_device_failure_stop_without_partial_markers_then_resum
                                                                                  failure: BaseException, continue_on_error: bool) -> None:
     pipeline, dataset, clips, stages, events = harness(tmp_path, monkeypatch)
     stages["ball_detection/cam1"].failure = failure
-    with pytest.raises(type(failure), match=str(failure)):
-        execute(pipeline, dataset, continue_on_error=continue_on_error)
+    interrupts: list[int] = []
+    flush = VideoBatchProgress.flush
+
+    def interrupt_final_flush(progress: VideoBatchProgress) -> None:
+        if progress.document["status"] == "interrupted" and "finished_at" in progress.document:
+            interrupts.append(os.getpid())
+            os.kill(os.getpid(), signal.SIGINT)
+        flush(progress)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(VideoBatchProgress, "flush", interrupt_final_flush)
+        with pytest.raises(type(failure), match=str(failure)):
+            execute(pipeline, dataset, continue_on_error=continue_on_error)
+    assert interrupts == ([os.getpid()] if isinstance(failure, KeyboardInterrupt) else [])
     assert not list(dataset.rglob("annotation.json"))
     assert events.count(("load", "fake_ball")) == events.count(("unload", "fake_ball")) == 1
     receipt = json.loads(next(dataset.rglob("progress.json")).read_text())
     assert receipt["status"] == ("interrupted" if isinstance(failure, KeyboardInterrupt) else "failed")
-    assert receipt["nodes"]["video_000/clip_000"]["ball_detection/cam1"]["status"] == "failed"
-    assert receipt["nodes"]["video_000/clip_001"]["scene_assembly"]["status"] == "blocked"
+    assert receipt["finished_at"] and receipt["active_cpu_nodes"] == []
+    nodes = receipt["nodes"]
+    attempts = {clip: row["ball_detection/cam1"]["status"] for clip, row in nodes.items()}
+    assert sorted(attempts.values()) == ["blocked", "failed"]
+    failed_clip, = (clip for clip, status in attempts.items() if status == "failed")
+    assert nodes[failed_clip]["scene_assembly"]["status"] == ("blocked" if continue_on_error else "pending")
+    assert all(nodes[clip]["scene_assembly"]["status"] == "blocked" for clip in nodes if clip != failed_clip)
+    committed = [(clip, "ball_detection/cam0") for clip, row in nodes.items()
+                 if row["ball_detection/cam0"]["status"] == "executed"]
+    assert committed
     stages["ball_detection/cam1"].failure = None
     events.clear()
     resumed = execute(pipeline, dataset)
     assert resumed.exit_code == 0
-    assert resumed.plan.statuses[("video_000/clip_000", "ball_detection/cam0")] == "cached"
-    assert resumed.plan.statuses[("video_000/clip_000", "ball_detection/cam1")] == "executed"
+    assert all(resumed.plan.statuses[key] == "cached" for key in committed)
+    assert resumed.plan.statuses[(failed_clip, "ball_detection/cam1")] == "executed"
     assert all(scene(clip).schema_version == 3 for clip in clips)
 
 
-def test_shared_model_load_failure_is_fatal_even_when_it_is_a_value_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("clip_ids", "batching"),
+    [(None, None), (("video_000/clip_001", "video_000/clip_000"), BatchConfig(cpu_workers=1))],
+    ids=("default", "reversed"),
+)
+def test_shared_model_load_failure_is_fatal_even_when_it_is_a_value_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    clip_ids: tuple[str, ...] | None,
+    batching: BatchConfig | None,
+) -> None:
     pipeline, dataset, _, stages, _ = harness(tmp_path, monkeypatch)
     def broken():
         raise ValueError("shared weights invalid")
@@ -363,46 +405,92 @@ def test_shared_model_load_failure_is_fatal_even_when_it_is_a_value_error(tmp_pa
         old = stages[f"ball_detection/cam{camera}"].spec
         stages[f"ball_detection/cam{camera}"].spec = replace(old, factory=broken)
     with pytest.raises(ValueError, match="shared weights invalid"):
-        execute(pipeline, dataset)
+        execute(pipeline, dataset, clip_ids=clip_ids, batching=batching)
     assert not list(dataset.rglob("annotation.json"))
     receipt = json.loads(next(dataset.rglob("progress.json")).read_text())
-    assert [c["status"] for c in receipt["clips"].values()] == ["failed", "blocked"]
+    assert receipt["status"] == "failed"
+    clip_statuses = {clip: row["status"] for clip, row in receipt["clips"].items()}
+    assert sorted(clip_statuses.values()) == ["blocked", "failed"]
+    [(failed_clip, failed_node)] = [
+        (clip, name)
+        for clip, nodes in receipt["nodes"].items()
+        for name, node in nodes.items()
+        if node["status"] == "failed"
+    ]
+    assert failed_node.startswith("ball_detection/")
+    assert clip_statuses[failed_clip] == "failed"
 
 
 @pytest.mark.parametrize("export_damage", ["archive", "coordinates"])
 def test_corrupt_cache_and_completed_export_cannot_be_reported_as_success(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, export_damage: str) -> None:
-    pipeline, dataset, clips, stages, events = harness(tmp_path, monkeypatch)
-    stages["ball_detection/cam1"].failure = KeyboardInterrupt("stop")
-    with pytest.raises(KeyboardInterrupt):
-        execute(pipeline, dataset)
-    stage_dir = clips[0] / "annotations/tennis_scene"
+    pipeline, dataset, clips, stages, _ = harness(tmp_path, monkeypatch)
+    started_clips: set[Path] = set()
+
+    def interrupt_after_first_detection(inputs: BallDetectionInput) -> None:
+        clip = inputs.video.path.parent
+        # The first detection for this clip publishes before its next camera runs.
+        if clip in started_clips:
+            raise KeyboardInterrupt("stop")
+        started_clips.add(clip)
+
+    with monkeypatch.context() as patch:
+        for name, stage in stages.items():
+            if name.startswith("ball_detection/"):
+                patch.setattr(stage, "before", interrupt_after_first_detection)
+        with pytest.raises(KeyboardInterrupt, match="stop"):
+            execute(pipeline, dataset)
+
+    receipt_path, = dataset.rglob("progress.json")
+    receipt = json.loads(receipt_path.read_text())
+    interrupted_id, = (
+        clip_id for clip_id, nodes in receipt["nodes"].items()
+        if any(name.startswith("ball_detection/") and node["status"] == "failed" for name, node in nodes.items())
+    )
+    interrupted_clip, = (clip for clip in clips if clip.name == Path(interrupted_id).name)
+    stage_dir = interrupted_clip / "annotations/tennis_scene"
     index = json.loads((stage_dir / "scene.json").read_text())
-    reference = index["artifacts"]["ball_detection/cam0"]
-    (stage_dir / reference["path"]).parent.joinpath("array_0000.npy").write_bytes(b"broken")
-    stages["ball_detection/cam1"].failure = None
-    events.clear()
+    references = [reference for name, reference in index["artifacts"].items() if name.startswith("ball_detection/")]
+    assert references, "The interrupted clip must have a published ball detection artifact"
+    descriptor = stage_dir / references[0]["path"]
+    arrays = json.loads(descriptor.read_text())["arrays"]
+    assert arrays, "The published ball detection artifact must contain arrays"
+    cached_array = descriptor.with_name(next(iter(arrays)))
+    assert cached_array.is_file()
+    cached_array.write_bytes(b"broken")
+
     result = execute(pipeline, dataset)
-    assert [o.status for o in result.outcomes] == ["failed", "generated"]
-    assert "checksum" in result.outcomes[0].error
+    assert result.exit_code == 1
+    assert sorted(outcome.status for outcome in result.outcomes) == ["failed", "generated"]
+    by_status = {outcome.status: outcome for outcome in result.outcomes}
+    failure = by_status["failed"]
+    assert failure.clip_id == interrupted_id
+    assert failure.error is not None and "checksum" in failure.error and str(cached_array) in failure.error
     assert not (stage_dir / "annotation.json").exists()
-    good = clips[1] / "annotations/tennis_scene"
-    marker = json.loads((good / "annotation.json").read_text())
-    archive = good / marker["scene_result"]
+
+    completed = by_status["generated"]
+    marker = completed.annotation_path
+    assert marker is not None and completed.clip_id != interrupted_id
+    index_path = marker.with_name("scene.json")
+    before_index = index_path.read_bytes()
+    before_marker = marker.read_bytes()
+    archive = annotation_scene_path(marker.parent, json.loads(before_marker))
     if export_damage == "archive":
         archive.write_bytes(b"broken export")
     else:
         with np.load(archive) as saved:
-            arrays = {name: saved[name] for name in saved.files}
-        arrays["player_kp_3d"][0, 0, 0, 0] += 1
-        np.savez_compressed(archive, **arrays)
-    before_index = (good / "scene.json").read_bytes()
-    before_marker = (good / "annotation.json").read_bytes()
-    forced = execute(pipeline, dataset, clip_ids=("video_000/clip_001",), overwrite=True)
-    assert forced.exit_code == 1 and forced.outcomes[0].status == "failed"
-    assert (good / "scene.json").read_bytes() == before_index
-    assert (good / "annotation.json").read_bytes() == before_marker
-    again = execute(pipeline, dataset, clip_ids=("video_000/clip_001",))
-    assert again.exit_code == 1 and again.outcomes[0].status == "failed"
+            exported = {name: saved[name] for name in saved.files}
+        keypoints = exported["player_kp_3d"]
+        finite = np.flatnonzero(np.isfinite(keypoints))
+        assert finite.size, "The published scene must have a coordinate to corrupt"
+        keypoints.flat[finite[0]] += 1
+        np.savez_compressed(archive, **exported)
+
+    for overwrite in (True, False):
+        retried = execute(pipeline, dataset, clip_ids=(completed.clip_id,), overwrite=overwrite)
+        outcome, = retried.outcomes
+        assert retried.exit_code == 1 and outcome.status == "failed" and outcome.clip_id == completed.clip_id
+        assert index_path.read_bytes() == before_index
+        assert marker.read_bytes() == before_marker
 
 
 @pytest.mark.parametrize("entry", ["batch", "single"])
@@ -418,7 +506,9 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
     start, done = context.Event(), context.Event()
 
     def single_writer():
-        assert start.wait(10)
+        # The caller signals after adopting its archive, including spawn and
+        # any preflight work. The finally block also wakes a waiting writer.
+        start.wait()
         pipeline.config = replace(pipeline.config, cache_overwrite=True)
         # Same numeric outputs, distinct component lineage. Array equality
         # alone cannot authorize a marker for the original writer's settings.
@@ -434,7 +524,7 @@ def test_single_entry_concurrent_export_cannot_mix_batch_publication(tmp_path: P
 
     def concurrent(*args, **kwargs):
         start.set()
-        assert done.wait(10)
+        assert done.wait(30)
         current = indexed_scene_path(clip / "annotations/tennis_scene/scene.json")
         assert kwargs["expected_scene"] != current
         validate_scene_export(args[1], current)
@@ -628,24 +718,16 @@ def test_same_generation_single_and_batch_exports_serialize_and_continue(tmp_pat
         assert first_finished.wait(10)
         return record(*args, **kwargs)
 
-    def second_save(*args, **kwargs):
-        result = save(*args, **kwargs)
-        second_requested.set()
-        assert first_finished.wait(10)
-        return result
-
     monkeypatch.setattr(ClipStore, "record_export", request_export)
-    monkeypatch.setattr(scene_export, "save_scene_result", second_save)
-    finalize = PlanExecutor.finalize_clip
-    def begin_export(executor, clip_id, *, memory):
-        assert memory is not None
+    submit_export = PlanExecutor._submit_export
+    def begin_export(executor, clip_id, pool):
         if clip_id == "video_000/clip_000":
             # Both plans/stores already exist. Synchronize their export phase,
             # without holding up a writer at store creation or cache lookup.
             start.set()
             assert first_saved.wait(10)
-        return finalize(executor, clip_id, memory=memory)
-    monkeypatch.setattr(PlanExecutor, "finalize_clip", begin_export)
+        return submit_export(executor, clip_id, pool)
+    monkeypatch.setattr(PlanExecutor, "_submit_export", begin_export)
     try:
         result = execute(pipeline, dataset, batching=BatchConfig(enabled=True))
         assert result.exit_code == 0
@@ -672,15 +754,15 @@ def test_shared_products_changed_after_last_node_cannot_be_exported(tmp_path, mo
         path = court.drift.directory / "objects" / f"{court.drift.digest}.json"
     else:
         path = side.directory / "objects" / f"{side.digest}.json"
-    execute_node = PlanExecutor._execute
+    adopt_reference = PlanExecutor._adopt_reference
     damaged: list[tuple[str, str]] = []
     def after_last_node(executor, key, *args, **kwargs):
-        result = execute_node(executor, key, *args, **kwargs)
+        result = adopt_reference(executor, key, *args, **kwargs)
         if key == (SHARED_CLIPS[0], "scene_assembly") and not damaged:
             path.write_text("{}")
             damaged.append(key)
         return result
-    monkeypatch.setattr(PlanExecutor, "_execute", after_last_node)
+    monkeypatch.setattr(PlanExecutor, "_adopt_reference", after_last_node)
     if entry == "batch":
         result = execute(pipeline, dataset, batching=BatchConfig(enabled=True))
         assert result.exit_code == 1 and result.outcomes[0].status == "failed"

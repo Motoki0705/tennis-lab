@@ -45,6 +45,7 @@ from .runner import (
     validation_rows,
 )
 from .scoring import AnswerFormat, Engine, GenerationSettings, compare, read_raw, score
+from .tool_generation import THINKING_TOOL_PREFIXES
 from .val_bundle import pack_val, unpack_val
 
 PATH_BOUNDARY = NonHydraPathBoundary(
@@ -205,15 +206,24 @@ def _run(args: argparse.Namespace) -> None:
         raise ValueError(
             "Contact tool evaluation uses Transformers for M1 and vLLM for M2–M5"
         )
-    batch_size = args.batch_size
-    if batch_size is None:
-        batch_size = (
-            {"M2": 8, "M3": 8, "M4": 4}.get(args.model, 1) if engine == "vllm" else 1
-        )
+    default_batch = 1
+    default_batched_tokens = None
+    if engine == "vllm":
+        default_batch = {"M2": 8, "M3": 8, "M4": 4}.get(args.model, 1)
+        if args.model == "M4" and args.enable_thinking:
+            default_batch, default_batched_tokens = 32, 8192
+        elif args.model == "M4" and args.answer_format == "tool_call":
+            default_batch, default_batched_tokens = 8, 16384
+    batch_size = args.batch_size if args.batch_size is not None else default_batch
+    max_num_batched_tokens = (
+        args.max_num_batched_tokens
+        if args.max_num_batched_tokens is not None
+        else default_batched_tokens
+    )
     if batch_size < 1:
         raise ValueError("Require a positive batch size")
-    if args.max_num_batched_tokens is not None and (
-        engine != "vllm" or args.max_num_batched_tokens < 1
+    if max_num_batched_tokens is not None and (
+        engine != "vllm" or max_num_batched_tokens < 1
     ):
         raise ValueError("The batched token budget requires vLLM and a positive value")
     if args.mtp_tokens is not None and (
@@ -258,9 +268,11 @@ def _run(args: argparse.Namespace) -> None:
         "inputs": settings.model_dump(mode="json"),
         "generation": generation.model_dump(mode="json"),
         "batch_size": batch_size,
-        "max_num_batched_tokens": args.max_num_batched_tokens,
+        "max_num_batched_tokens": max_num_batched_tokens,
         "mtp_tokens": args.mtp_tokens,
     }
+    if generation.enable_thinking and generation.answer_format == "tool_call":
+        run_request["tool_call_answer_prefix"] = THINKING_TOOL_PREFIXES[args.model]
     request_path = output / "run_request.json"
     with (output / "raw.jsonl").open("a+b") as handle:
         flock(handle, LOCK_EX | LOCK_NB)
@@ -307,7 +319,7 @@ def _run(args: argparse.Namespace) -> None:
                             len(settings.for_sport(row.sport).camera_ids)
                             for row in rows
                         ),
-                        max_num_batched_tokens=args.max_num_batched_tokens,
+                        max_num_batched_tokens=max_num_batched_tokens,
                         mtp_tokens=args.mtp_tokens,
                     )
                 run = {

@@ -11,7 +11,12 @@ import pytest
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.evaluation import __main__ as cli
 from src.tasks.event_vlm.evaluation.inference import CompletedPrompt, Completion, Prompt
-from src.tasks.event_vlm.evaluation.scoring import AnswerFormat, read_raw, score
+from src.tasks.event_vlm.evaluation.scoring import (
+    AnswerFormat,
+    GenerationSettings,
+    read_raw,
+    score,
+)
 from src.tasks.event_vlm.schema import (
     Asset,
     Candidate,
@@ -199,6 +204,89 @@ def test_cli_rejects_transformers_thinking_before_opening_the_release(
         in capsys.readouterr().err
     )
     assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    ("model", "thinking", "context", "concurrency", "batched_tokens", "tool_prefix"),
+    [
+        ("M4", False, 8192, 8, 16384, None),
+        ("M4", True, 73728, 32, 8192, "\n\n"),
+        ("M5", True, 69632, 1, None, ""),
+    ],
+    ids=["m4-nonthinking", "m4-thinking", "m5-thinking"],
+)
+def test_cli_selects_pinned_tool_run_defaults(
+    tmp_path: Path,
+    release: tuple[Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+    thinking: bool,
+    context: int,
+    concurrency: int,
+    batched_tokens: int | None,
+    tool_prefix: str | None,
+) -> None:
+    dataset, sha = release
+    output = tmp_path / "output"
+    spec = EVALUATION_MODEL_SPECS[model]
+    snapshot = (
+        tmp_path
+        / "hf"
+        / ("models--" + spec.repo_id.replace("/", "--"))
+        / "snapshots"
+        / spec.revision
+    )
+    snapshot.mkdir(parents=True)
+    (snapshot / "config.json").write_text("{}", encoding="utf-8")
+    (snapshot / "generation_config.json").write_text(
+        json.dumps({"do_sample": True, "temperature": 1.0, "top_p": 0.95, "top_k": 20}),
+        encoding="utf-8",
+    )
+
+    class BackendReached(Exception):
+        pass
+
+    def backend(
+        selected_model: str,
+        cache: Path,
+        checkpoint: Path | None,
+        generation: GenerationSettings,
+        **options: object,
+    ) -> None:
+        assert selected_model == model
+        assert (generation.max_new_tokens, generation.max_length, generation.seed) == (
+            65536 if thinking else 1024,
+            context,
+            0 if thinking else None,
+        )
+        assert (options["concurrency"], options["max_num_batched_tokens"]) == (
+            concurrency,
+            batched_tokens,
+        )
+        assert options["mtp_tokens"] is None
+        raise BackendReached
+
+    monkeypatch.setattr(cli, "model_files_sha256", lambda *_: "a" * 64)
+    monkeypatch.setattr(cli, "GpuMemory", nullcontext)
+    monkeypatch.setattr(cli, "VllmBackend", backend)
+    args = [*_args(dataset, sha, output, model=model), "--answer-format", "tool_call"]
+    if thinking:
+        args.append("--enable-thinking")
+    with pytest.raises(BackendReached):
+        cli.main(args)
+    request_path = output / "run_request.json"
+    request = json.loads(request_path.read_text())
+    assert (request["batch_size"], request["max_num_batched_tokens"]) == (
+        concurrency,
+        batched_tokens,
+    )
+    if thinking:
+        assert request.pop("tool_call_answer_prefix") == tool_prefix
+        request_path.write_text(json.dumps(request), encoding="utf-8")
+        with pytest.raises(ValueError, match="saved evaluation settings differ"):
+            cli.main([*args, "--resume"])
+    else:
+        assert "tool_call_answer_prefix" not in request
 
 
 @pytest.mark.parametrize("engine", ["transformers", "vllm"])

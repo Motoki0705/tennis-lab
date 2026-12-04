@@ -18,7 +18,11 @@ from src.tennis_scene.analytics.identity.pairs import (
     sidecar_identity_spans,
 )
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Release, read_v4
-from src.tennis_scene.analytics.point_outcome.inputs import read_unlabeled_observations
+from src.tennis_scene.analytics.point_outcome.inputs import (
+    read_observations,
+    read_unlabeled_observations,
+)
+from src.tennis_scene.ball_events.observations import PLAYER_LANDMARKS, PlayerEvidence
 from src.tennis_scene.player_identity.export import (
     LINKS_FILE,
     REGISTRY_FILE,
@@ -52,7 +56,7 @@ class FrozenWindow:
     timeline: V4Clip
     scene: HitterScene
     identities: list[IdentitySpan]
-    placed: NDArray[np.bool_]
+    placed: NDArray[np.bool_] | None
     pins: dict[str, str]
 
 
@@ -185,31 +189,63 @@ class FrozenInputs:
             },
         )
 
-    def windows(self, identity: IdentityInput) -> Iterator[FrozenWindow]:
+    def windows(
+        self, identity: IdentityInput, *, with_wrists: bool = True
+    ) -> Iterator[FrozenWindow]:
         rows = {row["clip_id"]: row for row in self.manifest["clips"]}
         clips = sorted(
             self.release.clips, key=lambda clip: (clip.global_start_sec, clip.clip_id)
         )
         for clip in clips:
             row = rows[clip.clip_id]
-            observed = read_unlabeled_observations(
-                self.root,
-                row,
-                extra_columns=("player_smpl_valid",),
-                required_scene_version=2,
-            )
-            scene = observed.hitter_scene()
-            ids = scene.players.track_ids
-            placed = observed.arrays["player_smpl_valid"]
-            if (
-                ids is None
-                or len(ids) != 4
-                or placed.shape != (4, observed.frames)
-                or placed.dtype != np.bool_
-            ):
-                raise ValueError(
-                    f"{clip.clip_id}: invalid doubles P axis or body-placement mask"
+            placed = None
+            if with_wrists:
+                observed = read_unlabeled_observations(
+                    self.root,
+                    row,
+                    extra_columns=("player_smpl_valid",),
+                    required_scene_version=2,
                 )
+                scene = observed.hitter_scene()
+                mask = observed.arrays["player_smpl_valid"]
+                if mask.shape != (4, observed.frames) or mask.dtype != np.bool_:
+                    raise ValueError(f"{clip.clip_id}: invalid body-placement mask")
+                placed = mask
+            else:
+                observed = read_observations(
+                    self.root,
+                    row,
+                    with_players=False,
+                    extra_columns=(
+                        "player_position",
+                        "player_valid",
+                        "player_track_ids",
+                    ),
+                )
+                arrays = observed.arrays
+                shape = (4, observed.frames, len(PLAYER_LANDMARKS))
+                positions = np.zeros((*shape, 3), dtype=np.float32)
+                valid = np.zeros(shape, dtype=np.bool_)
+                roots = arrays["player_position"]
+                root_mask = arrays["player_valid"]
+                if (
+                    roots.shape != (*shape[:2], 3)
+                    or roots.dtype != np.float32
+                    or root_mask.shape != shape[:2]
+                    or root_mask.dtype != np.bool_
+                ):
+                    raise ValueError(f"{clip.clip_id}: invalid player root arrays")
+                positions[:, :, 0] = roots
+                valid[:, :, 0] = root_mask
+                scene = HitterScene(
+                    arrays["ball_3d"],
+                    arrays["ball_3d_valid"],
+                    PlayerEvidence(positions, valid, arrays["player_track_ids"]),
+                    observed.fps,
+                )
+            ids = scene.players.track_ids
+            if ids is None or len(ids) != 4:
+                raise ValueError(f"{clip.clip_id}: invalid doubles P axis")
             yield FrozenWindow(
                 clip,
                 scene,

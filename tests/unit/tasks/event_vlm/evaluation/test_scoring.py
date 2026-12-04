@@ -162,7 +162,12 @@ def test_thinking_scores_only_the_answer_and_counts_unfinished_thought_separatel
     rows = [
         RawPrediction.model_validate(
             {
-                **_row(i, "oracle_gt", BOUNCE, "reasoning: " + BOUNCE).model_dump(),
+                **_row(
+                    i,
+                    "oracle_gt",
+                    BOUNCE,
+                    "reasoning" if answer is None else f"reasoning</think>{answer}",
+                ).model_dump(),
                 "model": "M4",
                 "generation": settings,
                 "thinking_text": "reasoning",
@@ -234,7 +239,12 @@ def test_tool_format_errors_and_illegal_labels_keep_distinct_scored_outcomes() -
     assert metrics["format_completion_rate"] == 2 / 9
 
 
-def test_thinking_tool_counts_where_the_generation_limit_is_reached() -> None:
+@pytest.mark.parametrize(
+    ("model", "prefix", "end_id"), [("M4", "\n\n", 42), ("M5", "", 248069)]
+)
+def test_thinking_tool_counts_where_the_generation_limit_is_reached(
+    model: str, prefix: str, end_id: int, tmp_path: Path
+) -> None:
     generation = GenerationSettings(
         answer_format="tool_call",
         do_sample=True,
@@ -243,30 +253,53 @@ def test_thinking_tool_counts_where_the_generation_limit_is_reached() -> None:
         sampling=SamplingSettings(temperature=1.0, top_p=0.95, top_k=20),
     )
     partial_arguments = TOOL_BOUNCE[: TOOL_BOUNCE.index("<parameter=subtype>") + 19]
+    reasoning = "Thinking about </think> as literal text."
     rows = [
         RawPrediction.model_validate(
             {
                 **_row(i, "oracle_gt", BOUNCE, TOOL_BOUNCE).model_dump(),
+                "model": model,
                 "generation": generation,
-                "text": TOOL_BOUNCE if final is None else f"Thinking</think>{final}",
+                "text": reasoning if final is None else f"{reasoning}</think>{final}",
                 "final_answer": final,
-                "thinking_text": "Thinking",
+                "thinking_text": reasoning,
                 "thinking_tokens": 4,
+                "thinking_end_token_id": None if final is None else end_id,
                 "finish_reason": "length",
             }
         )
-        for i, final in enumerate((None, "\n<tool_", partial_arguments, TOOL_BOUNCE))
+        for i, final in enumerate(
+            (None, "", prefix + partial_arguments, prefix + TOOL_BOUNCE)
+        )
     ]
-    metrics = score(rows)["overall"]
+    raw = tmp_path / "raw.jsonl"
+    raw.write_text(
+        "".join(row.model_dump_json() + "\n" for row in rows), encoding="utf-8"
+    )
+    metrics = score(read_raw(raw))["overall"]
     assert metrics["tool_token_limit_stages"] == {
         "reasoning": 1,
         "before_tool_call": 1,
         "tool_arguments": 1,
         "after_tool_call": 1,
     }
-    assert metrics["parse_error_reasons"] == {"missing_call": 2, "malformed_call": 1}
+    assert metrics["parse_error_reasons"] == {"missing_call": 1, "malformed_call": 1}
     assert metrics["performance"]["thinking_tokens"] == 16
     assert metrics["status_counts"]["resolved"] == 1
+    assert metrics["status_counts"]["truncated"] == 1
+
+    free = rows[0].model_copy(
+        update={"generation": generation.model_copy(update={"answer_format": "free"})}
+    )
+    comparison = compare_formats([free], [rows[0]], count=1)
+    assert comparison["transitions"]["truncated"]["truncated"] == 1
+    assert comparison["candidates"][0]["alternative"]["status"] == "truncated"
+
+    legacy = RawPrediction.model_validate_json(
+        rows[0].model_dump_json(exclude={"thinking_end_token_id"})
+    )
+    with pytest.raises(ValueError, match="Saved thinking boundary is ambiguous"):
+        score([legacy])
 
 
 def test_format_comparison_links_candidates_and_rejects_different_visual_inputs() -> (
@@ -309,15 +342,24 @@ def test_format_comparison_links_candidates_and_rejects_different_visual_inputs(
 @pytest.mark.parametrize(
     ("answer_format", "answer"), (("free", BOUNCE), ("tool_call", TOOL_BOUNCE))
 )
+@pytest.mark.parametrize(
+    ("model", "prefix", "end_id"), [("M4", "\n\n", 42), ("M5", "", 248069)]
+)
 def test_rescore_reads_token_delimited_answer_after_literal_marker(
-    tmp_path: Path, answer_format: AnswerFormat, answer: str
+    tmp_path: Path,
+    answer_format: AnswerFormat,
+    answer: str,
+    model: str,
+    prefix: str,
+    end_id: int,
 ) -> None:
     reasoning = "reasoning about the literal </think> marker"
     row = RawPrediction.model_validate(
         {
             **_row(
-                0, "oracle_gt", BOUNCE, f"{reasoning}</think>\n{answer}"
+                0, "oracle_gt", BOUNCE, f"{reasoning}</think>{prefix}{answer}"
             ).model_dump(),
+            "model": model,
             "generation": GenerationSettings(
                 answer_format=answer_format,
                 do_sample=True,
@@ -328,9 +370,9 @@ def test_rescore_reads_token_delimited_answer_after_literal_marker(
                 sampling=SamplingSettings(temperature=1.0, top_p=0.95, top_k=20),
             ),
             "thinking_text": reasoning,
-            "final_answer": "\n" + answer,
+            "final_answer": prefix + answer,
             "thinking_tokens": 4,
-            "thinking_end_token_id": 42,
+            "thinking_end_token_id": end_id,
             "generated_tokens": 20,
             "finish_reason": "stop",
         }
@@ -345,3 +387,43 @@ def test_rescore_reads_token_delimited_answer_after_literal_marker(
     legacy = row.model_copy(update={"thinking_end_token_id": None})
     with pytest.raises(ValueError, match="Saved thinking boundary is ambiguous"):
         score([legacy])
+
+
+@pytest.mark.parametrize(
+    ("has_end_id", "text", "error"),
+    [
+        (False, "reasoning" + TOOL_BOUNCE, "boundary is ambiguous or missing"),
+        (False, "reasoning</think>broken", "split differs from raw output"),
+        (True, "reasoning</think>broken", "split differs from raw output"),
+        (
+            True,
+            "different reasoning</think>" + TOOL_BOUNCE,
+            "split differs from raw output",
+        ),
+    ],
+)
+@pytest.mark.parametrize(("model", "end_id"), [("M4", 42), ("M5", 248069)])
+def test_rescore_rejects_unverifiable_or_inconsistent_thinking_splits(
+    has_end_id: bool, text: str, error: str, model: str, end_id: int
+) -> None:
+    generation = GenerationSettings(
+        answer_format="tool_call",
+        enable_thinking=True,
+        do_sample=True,
+        seed=0,
+        sampling=SamplingSettings(temperature=1.0, top_p=0.95, top_k=20),
+    )
+    row = RawPrediction.model_validate(
+        {
+            **_row(0, "oracle_gt", BOUNCE, text).model_dump(),
+            "model": model,
+            "generation": generation,
+            "thinking_text": "reasoning",
+            "thinking_tokens": 4,
+            "thinking_end_token_id": end_id if has_end_id else None,
+            "final_answer": TOOL_BOUNCE,
+            "finish_reason": "stop",
+        }
+    )
+    with pytest.raises(ValueError, match=error):
+        score([row])

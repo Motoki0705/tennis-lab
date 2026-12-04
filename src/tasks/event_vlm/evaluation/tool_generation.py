@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -10,14 +11,21 @@ from typing import Any
 from ..contact_tool import (
     ARGUMENTS,
     CONTACT_TOOL,
+    THINK_END,
     TOOL_CHOICE,
     TOOL_NAME,
+    TOOL_OPEN,
     ContactToolError,
+    contact_assistant_turn,
+    contact_template_options,
     parse_contact_tool,
+    thinking_template_options,
 )
+from ..schema import ContactLabel
 
 TOOL_PARSER = "qwen3_coder"
 REASONING_PARSER = "qwen3"
+THINKING_TOOL_PREFIXES = {"M4": "\n\n", "M5": ""}
 _REASONING_PLUGIN = Path(__file__).with_name("qwen3_contact_reasoning.py")
 QWEN4_PARSER = "qwen4"
 _QWEN4_REASONING_PLUGIN = Path(__file__).with_name("qwen4_contact_reasoning.py")
@@ -38,15 +46,74 @@ def structured_output_config(
     return config
 
 
+def _m5_thinking_tool_open_id(tokenizer: Any) -> int:
+    # Qwen4 renders and tokenizes protocol segments with its native chat encoder.
+    messages = [{"role": "user", "content": "Classify the contact."}]
+    assistant = contact_assistant_turn(
+        messages,
+        label=ContactLabel(status="no_event"),
+        enable_thinking=True,
+        reasoning="There is no visible contact.",
+    )
+    options = contact_template_options(enable_thinking=True)
+    prompt = tokenizer.apply_chat_template(
+        messages, tokenize=True, add_generation_prompt=True, **options
+    )
+    transcript = tokenizer.apply_chat_template(
+        [*messages, assistant], tokenize=True, add_generation_prompt=False, **options
+    )
+    think_end = tokenizer.convert_tokens_to_ids(THINK_END)
+    tool_open = tokenizer.convert_tokens_to_ids(TOOL_OPEN)
+    target = transcript[len(prompt) :]
+    if (
+        transcript[: len(prompt)] != prompt
+        or any(type(token) is not int or token < 0 for token in (think_end, tool_open))
+        or tokenizer.decode([think_end, tool_open]) != THINK_END + TOOL_OPEN
+        or target.count(think_end) != 1
+        or target.count(tool_open) != 1
+        or target.index(tool_open) != target.index(think_end) + 1
+    ):
+        raise ValueError(
+            "The pinned M5 template must place <tool_call> immediately after </think>"
+        )
+    return int(tool_open)
+
+
+def _thinking_tool_tag(structural_tag: str, tokenizer: Any, model: str) -> str:
+    tag = json.loads(structural_tag)
+    call = tag["format"]
+    if model == "M5":
+        begin = call.get("begin")
+        if (
+            call["type"] != "tag"
+            or not isinstance(begin, str)
+            or not begin.startswith(TOOL_OPEN)
+        ):
+            raise ValueError("The M5 named tool grammar must begin with <tool_call>")
+        # Fix the first answer token to the native opener. No separator is legal.
+        first_ids = [_m5_thinking_tool_open_id(tokenizer)]
+        call["begin"] = begin.removeprefix(TOOL_OPEN)
+    else:
+        first_ids = tokenizer.encode(
+            THINKING_TOOL_PREFIXES[model], add_special_tokens=False
+        )
+        if not first_ids:
+            raise ValueError("The contact answer prefix must encode to tokens")
+    tag["format"] = {
+        "type": "sequence",
+        "elements": [
+            *({"type": "token", "token": token_id} for token_id in first_ids),
+            call,
+        ],
+    }
+    return json.dumps(tag)
+
+
 class VllmContactTool:
     """Use the same named-call grammar builder and parser as Chat Completions."""
 
     def __init__(
-        self,
-        tokenizer: Any,
-        model: str,
-        *,
-        chat_template_kwargs: dict[str, Any] | None = None,
+        self, tokenizer: Any, model: str, *, enable_thinking: bool = False
     ) -> None:
         self.parser_name = QWEN4_PARSER if model == "M5" else TOOL_PARSER
         if model != "M5" and version("vllm").partition("+")[0] != "0.34.0":
@@ -57,8 +124,12 @@ class VllmContactTool:
         from vllm.parser import ParserManager  # type: ignore[import-not-found]
 
         template_options = (
-            {"chat_template_kwargs": chat_template_kwargs}
-            if model == "M5" and chat_template_kwargs is not None
+            {
+                "chat_template_kwargs": thinking_template_options(
+                    enable_thinking=enable_thinking
+                )
+            }
+            if model == "M5"
             else {}
         )
         request = ChatCompletionRequest(
@@ -84,6 +155,13 @@ class VllmContactTool:
         self.params = self.request.extract_structured_outputs()
         if self.params is None or not self.params.structural_tag:
             raise RuntimeError("vLLM did not activate the named contact tool grammar")
+        if enable_thinking:
+            self.params = replace(
+                self.params,
+                structural_tag=_thinking_tool_tag(
+                    self.params.structural_tag, tokenizer, model
+                ),
+            )
 
     @property
     def runtime(self) -> dict[str, Any]:

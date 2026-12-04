@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "e55dadaeef6642efb864cdc30c292c70",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=8187b39cbd48b83838cc81002619e554ab8610507db5978c2ade17275a9e3d7a; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=8187b39cbd48b83838cc81002619e554ab8610507db5978c2ade17275a9e3d7a; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3346]; 対象: PR #3346、HEAD ae4cad2951933d204881163356d6adce87a65505、Closes #3321。2ファイル（+71/-1）: `src/tasks/player_association/appearance/encoders.py`、`tests/unit/tasks/player_association/appearance/test_encoders.py`。",
+      "verifies": []
+    },
+    "id": "ff4f1d736cab48eb848e58d65c4a3dcd",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "2ab42cc45f7a49c78d2b183f7c5cfef0",
+      "delegation": null,
+      "issue": null,
+      "parent": 3226,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "79328f7549234858ae3295cee9d6d1fc"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-03T03:25:48.979234+00:00"
+      },
+      "recorded_at": "2026-12-03T03:25:48.979255+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

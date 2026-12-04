@@ -1,0 +1,172 @@
+{
+  "conditions": {
+    "ball": {
+      "configuration": {
+        "coarse_events": false,
+        "identity": null,
+        "players": "none",
+        "relaxed_constraint": null
+      },
+      "input_sha256": {
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      }
+    },
+    "coarse-events": {
+      "configuration": {
+        "coarse_events": true,
+        "identity": "match_default",
+        "players": "wrists",
+        "relaxed_constraint": null
+      },
+      "input_sha256": {
+        "c16": "e312369d358b456e0eeed0554476b564d44c824c69ecf15b1ecdc936d2155375",
+        "player_identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
+        "player_identity_registry_sha256": "7778e72263d5c2d400de14b7083a6cbb44a32a9fadcf71bd7e99c6e574c86264",
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      }
+    },
+    "roots-auto": {
+      "configuration": {
+        "coarse_events": false,
+        "identity": "match_default",
+        "players": "roots",
+        "relaxed_constraint": null
+      },
+      "input_sha256": {
+        "c16": "d22b3f8339605a1d070380399293f196782d8ce67d44e216b578d2df79ccf4fe",
+        "player_identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
+        "player_identity_registry_sha256": "7778e72263d5c2d400de14b7083a6cbb44a32a9fadcf71bd7e99c6e574c86264",
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      }
+    },
+    "roots-gt": {
+      "configuration": {
+        "coarse_events": false,
+        "identity": "gt_id",
+        "players": "roots",
+        "relaxed_constraint": null
+      },
+      "input_sha256": {
+        "c16": "0b2e92db50d5fdda8f041a2b3c5dc1e7f2585bf61371fc116a8b3870e18a79a5",
+        "player_identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+        "player_identity_registry_sha256": "5619345de5645505d5821e859364f42bd53e272644b6962f4f59f7605d516cf5",
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      }
+    },
+    "without-end-changes": {
+      "configuration": {
+        "coarse_events": false,
+        "identity": "match_default",
+        "players": "wrists",
+        "relaxed_constraint": "end_changes"
+      },
+      "input_sha256": {
+        "c16": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4",
+        "player_identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
+        "player_identity_registry_sha256": "7778e72263d5c2d400de14b7083a6cbb44a32a9fadcf71bd7e99c6e574c86264",
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      }
+    },
+    "without-game-boundary": {
+      "configuration": {
+        "coarse_events": false,
+        "identity": "match_default",
+        "players": "wrists",
+        "relaxed_constraint": "game_boundary"
+      },
+      "input_sha256": {
+        "c16": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4",
+        "player_identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
+        "player_identity_registry_sha256": "7778e72263d5c2d400de14b7083a6cbb44a32a9fadcf71bd7e99c6e574c86264",
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      }
+    },
+    "without-service-order": {
+      "configuration": {
+        "coarse_events": false,
+        "identity": "match_default",
+        "players": "wrists",
+        "relaxed_constraint": "service_order"
+      },
+      "input_sha256": {
+        "c16": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4",
+        "player_identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
+        "player_identity_registry_sha256": "7778e72263d5c2d400de14b7083a6cbb44a32a9fadcf71bd7e99c6e574c86264",
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      }
+    },
+    "wrists-auto": {
+      "configuration": {
+        "coarse_events": false,
+        "identity": "match_default",
+        "players": "wrists",
+        "relaxed_constraint": null
+      },
+      "input_sha256": {
+        "c16": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4",
+        "player_identity_links_sha256": "1c4ec231365bc6b39f23f4f884ec1c6c715449bfd3f04c2ef762647a23e35d10",
+        "player_identity_registry_sha256": "7778e72263d5c2d400de14b7083a6cbb44a32a9fadcf71bd7e99c6e574c86264",
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      }
+    },
+    "wrists-gt": {
+      "configuration": {
+        "coarse_events": false,
+        "identity": "gt_id",
+        "players": "wrists",
+        "relaxed_constraint": null
+      },
+      "input_sha256": {
+        "c16": "f624c730f559099b712fc5a06e25df08b5bf3834f4a2ba44a57d927b771f102c",
+        "player_identity_links_sha256": "13f502f9a906b9426777a368004a9a441815ce814eecd7ce57e2613795eff2e5",
+        "player_identity_registry_sha256": "5619345de5645505d5821e859364f42bd53e272644b6962f4f59f7605d516cf5",
+        "v6_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+        "v6_sums_sha256": "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
+      }
+    }
+  },
+  "development_batch_sha256": "eaef15a686f32a8c47c87b3b1717f2d39eae4bfbb4ce6aae57378271c9071eef",
+  "development_cpu_seconds": 344.765542437,
+  "development_head": "d3604c5cf6a66eb95131f00f0d445b4318b57a32",
+  "development_passed": {
+    "roots-auto": false,
+    "wrists-auto": false
+  },
+  "plan_commit": "101db767b6009834fd64e80ae1493e6d437afc8a",
+  "player_inputs": {
+    "roots-gt_id.json": "0b2e92db50d5fdda8f041a2b3c5dc1e7f2585bf61371fc116a8b3870e18a79a5",
+    "roots-match_default.json": "d22b3f8339605a1d070380399293f196782d8ce67d44e216b578d2df79ccf4fe",
+    "wrists-gt_id.json": "f624c730f559099b712fc5a06e25df08b5bf3834f4a2ba44a57d927b771f102c",
+    "wrists-match_default-coarse.json": "e312369d358b456e0eeed0554476b564d44c824c69ecf15b1ecdc936d2155375",
+    "wrists-match_default.json": "1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4"
+  },
+  "reference_pins": {
+    "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+    "serve_observations_sha256": "95e39faefa2e6b18fde183207805982e4cede751216139303ddc4848dbb177b1",
+    "terminal_gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+    "v4_manifest_sha256": "8e012944b1407d696a1ab1d325ae3c6b60cf26f071752510ea2fc688b031893c"
+  },
+  "schema_version": 1,
+  "sources": {
+    "run_sources": {
+      "ablate.py": "3d46abf5402a213da8f570540ee1a2258c917571c9addd0fadf10781972d016b",
+      "conditions.py": "12b6760dddc7a302d3b4088cf4513285ac02995d41899c0b5670d616c5dcf723",
+      "measure.py": "f4d5199792c91483fae7380151fa76ff84aab9350a8f42035e05b1f6113cadda",
+      "plan.md": "a3cdd36bdb2f0cd4709d2faf64f82783d246540f0420eab43d28c53b249b0a41",
+      "report.py": "c5b5c87c8c6056ad1e9f2a890e60acd143e2b7984de58403babe62b4d3298c5c"
+    },
+    "source_tree": "8f41094bf3309862ee2bb3923549a7b59d2016aa"
+  },
+  "weights": [
+    0.5,
+    2.0
+  ]
+}

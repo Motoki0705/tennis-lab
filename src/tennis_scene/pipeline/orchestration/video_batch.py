@@ -35,6 +35,7 @@ from src.tennis_scene.pipeline.recipes.standard import (
     standard_scene_node,
 )
 from src.tennis_scene.pipeline.runtime.batching import BatchConfig, SourceMemory
+from src.tennis_scene.pipeline.runtime.cpu_workers import finish_interrupt_cleanup
 from src.tennis_scene.pipeline.runtime.errors import (
     ReconstructionUnavailable,
     is_clip_failure,
@@ -97,7 +98,8 @@ class VideoBatchProgress:
         cross_source = batching.enabled and any(batching.sizes.for_model(name) > 1 for name in batching.sizes.__slots__)
         self.recorder = InferenceRecorder(self.path.with_name("recording.json") if record_preflight_failure else None,
             devices=recording_devices, sample_interval=recording_sample_interval, synchronize_cuda=synchronize_cuda,
-            model_aliases=_MODEL_ALIASES, metadata={"video_id": video_id, "batching": json_value(batching),
+            model_aliases=_MODEL_ALIASES, on_worker_event=self._collect_event,
+            metadata={"video_id": video_id, "batching": json_value(batching),
                       "condition": "model_reuse_and_batching" if cross_source else "model_reuse_only"})
         self.plan: ExecutionPlan | None = None
         self.outcomes: dict[str, VideoClipOutcome] = {}
@@ -105,6 +107,7 @@ class VideoBatchProgress:
         self.document: dict[str, Any] = {
             "schema": "tennis_scene_video_batch_v1", "dataset_id": None, "video_id": video_id,
             "status": "running", "started_at": utc_now_iso(), "active_node": None,
+            "active_cpu_nodes": [],
             "pipeline_config_yaml": pipeline_yaml, "publication_identity": {},
             "overwrite": overwrite, "continue_on_error": continue_on_error,
             "batching": json_value(batching), "passes": [],
@@ -122,19 +125,22 @@ class VideoBatchProgress:
         self.flush()
 
     def _collect_events(self) -> None:
-        # C1 records the actual model input, including tails and flip-test crops.
         events = self.recorder.events[self.cursor:]
         self.cursor += len(events)
         for event in events:
-            attributes = event["attributes"]
-            if event["stage"] in {"model_load", "model_unload"}:
-                self.document["models"].append(event)
-            if event["stage"] == "inference" and "batch_shape" in attributes:
-                name = str(attributes.get("model", attributes.get("node", "unknown")))
-                shape = json.dumps(attributes["batch_shape"])
-                counts = self.document["batch_shapes"].setdefault(name, {})
-                count = counts.setdefault(shape, {"succeeded": 0, "failed": 0, "items": attributes["batch_items"]})
-                count["succeeded" if event["status"] == "ok" else "failed"] += 1
+            self._collect_event(event)
+
+    def _collect_event(self, event: dict[str, Any]) -> None:
+        # Record actual inputs, including tail batches and flip-test crops.
+        attributes = event["attributes"]
+        if event["stage"] in {"model_load", "model_unload"}:
+            self.document["models"].append(event)
+        if event["stage"] == "inference" and "batch_shape" in attributes:
+            name = str(attributes.get("model", attributes.get("node", "unknown")))
+            shape = json.dumps(attributes["batch_shape"])
+            counts = self.document["batch_shapes"].setdefault(name, {})
+            count = counts.setdefault(shape, {"succeeded": 0, "failed": 0, "items": attributes["batch_items"]})
+            count["succeeded" if event["status"] == "ok" else "failed"] += 1
 
     @measured("progress_write")
     def flush(self) -> None:
@@ -145,6 +151,7 @@ class VideoBatchProgress:
                 key = clip_id, name
                 nodes[clip_id][name] = {"status": self.plan.statuses.get(key, "pending"), "seconds": self.plan.seconds.get(key)}
             self.document["nodes"] = nodes
+            self.document["active_cpu_nodes"] = [list(key) for key in sorted(self.plan.in_flight)]
         write_json_atomic(self.path, self.document)
 
     @contextmanager
@@ -348,13 +355,15 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
             progress.plan = plan
             executor = PlanExecutor(plan, model_event=orchestrator.model_event, node_event=progress.node_event, batching=batching)
 
-            def finalize(clip_id: str) -> tuple[SceneResult, Path]:
+            def verify_for_export(clip_id: str) -> None:
                 clip = bound[clip_id]
                 clip.inputs.snapshot.assert_unchanged()
+                orchestrator.verify_clip_inputs(clip.media.snapshot, video_court=video_court, video_court_side=video_court_side)
+
+            def finalize(clip_id: str) -> tuple[SceneResult, Path]:
                 memory = SourceMemory(executor.working_memory) if batching.enabled else None
                 try:
-                    return orchestrator.finalize_clip(executor, clip_id, clip.media.snapshot,
-                        video_court=video_court, video_court_side=video_court_side, memory=memory)
+                    return executor.finalize_clip(clip_id, memory=memory)
                 finally:
                     if memory is not None:
                         memory.close()
@@ -376,7 +385,8 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
                     targets = [key for key in plan.order if key in plan.required and key[0] in clip_group]
                     with recording_context(video_pass=pass_index), span("video_pass", clip_count=len(clip_group)):
                         executor.run(targets=targets, on_clip_complete=None if defer_publication else publish,
-                                     continue_on_error=continue_on_error, on_clip_error=failed)
+                                     continue_on_error=continue_on_error, on_clip_error=failed,
+                                     before_export=None if defer_publication else verify_for_export)
             finally:
                 budget = {"working_peak_bytes": executor.working_memory.peak, "store_cache_peak_bytes": store_cache.peak_bytes}
                 progress.recorder.metadata["budget"] = progress.document["budget"] = budget
@@ -427,8 +437,12 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
 
                 progress.document["active_stage"] = "replace_linked_publication"
                 progress.flush()
+                completed = {}
+                for key in bound:
+                    verify_for_export(key)
+                    completed[key] = finalize(key)
                 markers = publish_unlinked_video(
-                    publication_directory, executor, bound, {key: finalize(key) for key in bound},
+                    publication_directory, executor, bound, completed,
                     identity=identity, pipeline_yaml=pipeline_config_yaml,
                 )
                 for key, marker_path in markers.items():
@@ -436,24 +450,26 @@ def run_video_batch(dataset_directory: Path, video_id: str, orchestrator: Tennis
                 progress.document["active_stage"] = None
             progress.recorder.metadata["outcomes"] = json_value(progress.outcomes)
     except BaseException as error:
-        progress.document.update(status="interrupted" if not isinstance(error, Exception) else "failed",
-                                 error=str(error), error_type=type(error).__name__)
-        if linking is not None:
-            link_state.update(status="failed", error=str(error))
-        if progress.plan is not None:
-            for clip_id in progress.plan.clips:
+        with finish_interrupt_cleanup():
+            progress.document.update(status="interrupted" if not isinstance(error, Exception) else "failed",
+                                     error=str(error), error_type=type(error).__name__)
+            if linking is not None:
+                link_state.update(status="failed", error=str(error))
+            if progress.plan is not None:
+                for clip_id in progress.plan.clips:
+                    if clip_id not in progress.outcomes:
+                        progress.plan.block_clip(clip_id)
+            for clip_id in bound:
                 if clip_id not in progress.outcomes:
-                    progress.plan.block_clip(clip_id)
-        for clip_id in bound:
-            if clip_id not in progress.outcomes:
-                if linking is not None and clip_id in link_state["clips"]:
-                    link_state["clips"][clip_id] = {"status": "blocked"}
-                progress.outcome(VideoClipOutcome(clip_id, "blocked", error=str(error)))
+                    if linking is not None and clip_id in link_state["clips"]:
+                        link_state["clips"][clip_id] = {"status": "blocked"}
+                    progress.outcome(VideoClipOutcome(clip_id, "blocked", error=str(error)))
         raise
     else:
         progress.document["status"] = "failed" if any(o.status == "failed" for o in progress.outcomes.values()) else "complete"
     finally:
         if progress.recorder.destination is not None:
-            progress.document["finished_at"] = utc_now_iso()
-            progress.flush()
+            with finish_interrupt_cleanup():
+                progress.document["finished_at"] = utc_now_iso()
+                progress.flush()
     return VideoBatchResult(tuple(progress.outcomes[key] for key in bound), progress.path, plan)

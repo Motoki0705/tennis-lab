@@ -1,6 +1,6 @@
 ---
 title: 評価先を見せてはいけない目視判定は、結果を含まない別の子Issueで委任する
-summary: run-workerは担当子Issueの本文（review-requestの証拠が入る「成果物・関連PR」を含む）を指示に同梱し、main公開済みのworkerログにも結果が残るため、独立判定は結果を書いていない新しい子Issueで委任し、実行記録で読んだファイルを監査する。
+summary: run-workerは子Issue本文（review-requestの証拠を含む）を指示に同梱し、workerログもmainに残る。独立判定は結果のない新しい子Issueで委任する。
 applies_to: all
 source: '2026-12-02 #2882 の #3114 補助担当（visual）が、同梱された #3114 本文の自動連結結果を読んで判定を中止した。新しい子 #3157 で委任し直した。'
 created: &id001 2026-12-02

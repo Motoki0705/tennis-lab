@@ -1,0 +1,23 @@
+{
+  "methods": {
+    "development": {
+      "baseline": "7a88e20ae634cd31b8c4397da62b4040c84a5105e100ea14302ab0c514aec3fe",
+      "connected_dp": "4439267ee07a09452418738c417b4bdd9d79840927d28f624d6858984677a884"
+    },
+    "final": {
+      "baseline": "9d40f97e935ceda38d18e4b12d77d7dc3553a045f3cd6c2031deac9f1cc883cb",
+      "connected_dp": "c7c897eb72fe9248f5837374629e630b59db1a5237afee03a61757a643b7e980"
+    }
+  },
+  "schema_version": 1,
+  "sources": {
+    "development": {
+      "path": "development.json",
+      "sha256": "431a0d73cbd672cf21d0ed165df10d86d0ea8e57e838ead4f162da2d6c3d5e96"
+    },
+    "final": {
+      "path": "final/observed-unknown-match_default.json",
+      "sha256": "f809d6c4aee913c49b8e99c23fc4d8d21f91c68481d0b83d3964f66e71f89476"
+    }
+  }
+}

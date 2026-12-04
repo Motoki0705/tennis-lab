@@ -1,6 +1,6 @@
 """Strict, headless automatic pipeline configuration and independent data inputs."""
 
-from dataclasses import asdict
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -14,9 +14,15 @@ from src.tasks.court_side.hypothesis import CourtSideConfig
 from src.tennis_scene.configuration.pipeline import PipelineRuntimeConfig
 from src.tennis_scene.motion_alignment.temporal import TemporalPlacementConfig
 from src.tennis_scene.pipeline.frame_sampling import sampled_frame_indices
+from src.tennis_scene.pipeline.recipes.assets import body_placement_settings
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.utils.configuration import ConfigurationError, UnknownConfigurationKeyError
 from src.utils.configuration.errors import PathContractError
+
+_FASTHMR_OPTIONS = [
+    "recipe=fasthmr",
+    "+fasthmr={repository:FastHMR,assets:fasthmr,backend:pt32,feature_batch_size:2,seed:0}",
+]
 
 
 def _runtime(
@@ -189,9 +195,10 @@ def test_missing_model_selection_fails_instead_of_guessing_checkpoint() -> None:
         _runtime(["~ball_detection.model_type"])
 
 
-def test_default_pipeline_placement_uses_s1() -> None:
-    placement = _runtime([]).player_placement
-    assert asdict(placement) == {
+def test_default_pipeline_placement_records_gvhmr_recovery_settings() -> None:
+    runtime = _runtime([])
+    settings = runtime.player_placement.recorded_settings()
+    assert settings == {
         "data_sigma_m": 0.1,
         "root_acceleration_sigma": 10.0,
         "yaw_acceleration_sigma": 20.0,
@@ -209,8 +216,56 @@ def test_default_pipeline_placement_uses_s1() -> None:
         "window_seconds": 2.0,
         "window_overlap_seconds": 0.5,
         "window_max_nfev": 200,
+        "exclude_single_outlier_view": True,
+        "outlier_view_heading_window_frames": 8,
+        "outlier_view_heading_max_deg": 45,
+        "gvhmr_boundary_hold": "fixed_endpoint",
+        "gvhmr_flip_refit_seed_deg": 90,
+        "gvhmr_flip_refit_grow_deg": 90,
+        "gvhmr_flip_refit_max_deg": 45,
+        "gvhmr_flip_refit_sigma_deg": 10,
     }
-    assert placement == TemporalPlacementConfig()
+    without_gvhmr = replace(runtime, enabled={**runtime.enabled, "gvhmr": False})
+    assert body_placement_settings(without_gvhmr)["config"] == settings
+
+
+def test_fasthmr_defaults_record_the_shared_placement_settings() -> None:
+    runtime = _runtime(_FASTHMR_OPTIONS, bind_inputs=False)
+    shared = TemporalPlacementConfig()
+    assert runtime.player_placement == shared
+    assert body_placement_settings(runtime)["config"] == shared.recorded_settings()
+
+
+@pytest.mark.parametrize("override", [
+    "exclude_single_outlier_view=true",
+    "gvhmr_boundary_hold=fixed_endpoint",
+    "gvhmr_flip_refit_seed_deg=null",
+])
+def test_fasthmr_rejects_explicit_gvhmr_placement_settings(override: str) -> None:
+    field = override.split("=", 1)[0]
+    with pytest.raises(ValueError, match=rf"recipe=fasthmr.*{field}"):
+        _runtime([*_FASTHMR_OPTIONS, f"++player_reconstruction.placement.{override}"], bind_inputs=False)
+
+
+@pytest.mark.parametrize("options", [[], _FASTHMR_OPTIONS], ids=["standard", "fasthmr"])
+def test_invalid_boundary_hold_is_rejected_for_every_recipe(options: list[str]) -> None:
+    with pytest.raises(ValueError, match="gvhmr_boundary_hold.*fixed_endpoint"):
+        _runtime([*options, "++player_reconstruction.placement.gvhmr_boundary_hold=broken"], bind_inputs=False)
+
+
+def test_flip_refit_overrides_reach_the_placement_recipe() -> None:
+    angles = {
+        "gvhmr_flip_refit_seed_deg": 90,
+        "gvhmr_flip_refit_grow_deg": 60,
+        "gvhmr_flip_refit_max_deg": 45,
+        "gvhmr_flip_refit_sigma_deg": 10,
+    }
+    overrides = [
+        f"player_reconstruction.placement.{name}={value}" for name, value in angles.items()
+    ]
+    runtime = _runtime(["gvhmr.enabled=false", *overrides])
+    placement = body_placement_settings(runtime)["config"]
+    assert {name: placement[name] for name in angles} == angles
 
 
 def test_placement_override_is_typed_and_part_of_cache_settings() -> None:
@@ -233,6 +288,7 @@ def test_placement_comparison_overrides_reach_component_settings() -> None:
         f"{prefix}.solver_method=window_then_whole",
         f"{prefix}.max_nfev=200",
         f"{prefix}.window_overlap_seconds=0.25",
+        f"{prefix}.gvhmr_boundary_hold=false",
     ])
     assert runtime.player_placement.resolved_orientation_weight == 0
     assert runtime.player_placement.temporal_weight == 0.05
@@ -242,6 +298,7 @@ def test_placement_comparison_overrides_reach_component_settings() -> None:
     assert settings["max_nfev"] == 200
     assert settings["window_overlap_seconds"] == 0.25
     assert settings["window_max_nfev"] == 200
+    assert settings["gvhmr_boundary_hold"] is False
 
 
 @pytest.mark.parametrize(("overrides", "field"), [

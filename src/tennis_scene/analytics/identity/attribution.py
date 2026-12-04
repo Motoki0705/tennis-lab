@@ -49,10 +49,14 @@ def hitter_missing_reason(
     if hitter is None:
         return "hitter_estimate_missing"
     provenance = hitter["evidence_json"]
-    lineage_fields = (
-        ("scene_assembly_sha256",) if "scene_assembly_sha256" in provenance
-        else ("scene_npz_sha256", "event_component_sha256")
-    )
+    if "scene_assembly_sha256" in provenance:
+        lineage_fields = (
+            ("scene_assembly_sha256", "ball_observation_sha256")
+            if "ball_observation_sha256" in provenance
+            else ("scene_assembly_sha256",)
+        )
+    else:
+        lineage_fields = ("scene_npz_sha256", "event_component_sha256")
     source_ref = {field: provenance.get(field) for field in lineage_fields}
     if source_ref not in source["compatible_hitter_sources"]:
         return "hitter_scene_lineage_mismatch"
