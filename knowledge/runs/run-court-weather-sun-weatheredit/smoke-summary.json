@@ -1,0 +1,320 @@
+{
+  "recorded_from_commit": "677547fcb9544824d46e97d5845837e422dbde19",
+  "weatheredit_commit": "977ab8ec85ce98aa7a773f164a8c3ab6f328e914",
+  "view_manifest_sha256": "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b",
+  "qa_anchors_sha256": "b16ac69a66db63d2f4bcddfa5e180edfb5d6585263e3a56468bb8644a66e8984",
+  "proxy": "diagnostic_two_court_planes",
+  "strength_status": "pending",
+  "attempts": [
+    {
+      "job_id": "0-8203824293508843902_2026-12-02T01-41-46-491156097Z_2093930_i2710-w1-weatheredit-smoke.job",
+      "status": "failed",
+      "exit_code": 1,
+      "queue_wall_seconds": 61.481366,
+      "reason": "Non-C-contiguous fog quaternion array failed when hashing the particle state."
+    },
+    {
+      "job_id": "0-8203811815745165633_2026-12-02T05-09-44-254834366Z_2997655_i2710-w1-weatheredit-smoke-r2.job",
+      "status": "done",
+      "queue_wall_seconds": 48.730977
+    }
+  ],
+  "gpu_budget_seconds": 1800,
+  "gpu_queue_wall_seconds": 110.212343,
+  "gpu_budget_remaining_seconds": 1689.787657,
+  "fixture_wall_seconds": 16.716596441998263,
+  "fixture_max_projection_error_px": 0.0018376141692126187,
+  "calibration_wall_seconds": 24.357910919999995,
+  "command_wall_seconds": 42.04974339700129,
+  "native_layers_verified": 45,
+  "output_jpeg_count": 32,
+  "peak_host_rss_mib": 883.63671875,
+  "cuda_kernel_events_seconds": 0.7530326096117497,
+  "fixture_internal_seconds": 1.009228675007762,
+  "b00_frame_render_and_compose_seconds": 7.659962235004059,
+  "dense_fog": [
+    {
+      "id": "fog-upstream-c08f5c46fc93c31abe4cfb12d57ee53803d0a6c05649150efffb4ce51c0af772",
+      "gaussians": 700000,
+      "raster_cuda_ms": 93.68457794189453,
+      "elapsed_seconds": 0.7672469270037254,
+      "gpu_used_mib": 1663,
+      "peak_allocated_bytes": 1537915904,
+      "peak_reserved_bytes": 1566572544,
+      "tile_overlaps": 39305433
+    },
+    {
+      "id": "fog-upstream-67345bd7942d7a37c83d007c557cf01a1ca3c8d899e94f3faed49e5ca06c94fd",
+      "gaussians": 700000,
+      "raster_cuda_ms": 22.186880111694336,
+      "elapsed_seconds": 0.2660282049982925,
+      "gpu_used_mib": 1663,
+      "peak_allocated_bytes": 1245533184,
+      "peak_reserved_bytes": 1566572544,
+      "tile_overlaps": 31223587
+    }
+  ],
+  "raw_layer_bytes": 267873392,
+  "jpeg_bytes": 2911639,
+  "candidates": {
+    "fog-reduced": {
+      "gaussians": 150000,
+      "candidate_views": 8,
+      "raster_cuda_ms_median": 13.997583866119385,
+      "raster_cuda_ms_max": 21.553247451782227,
+      "e2e_wall_ms_median": 174.15100549624185,
+      "gpu_used_mib": 715,
+      "peak_allocated_mib": 294.4453125,
+      "peak_reserved_mib": 542.0,
+      "max_tile_overlaps": 7409545,
+      "jpeg_bytes_median": 30676.0,
+      "paired": 0,
+      "anchors": 20,
+      "p95_paired_px": null,
+      "contrast": {
+        "a0": 0.1652065367452875,
+        "vendor": 0.003022269413316398
+      },
+      "distance_bins_views_p50_coverage_10": [
+        [
+          8,
+          0.9430057108402252,
+          1.0
+        ],
+        [
+          8,
+          0.9657600820064545,
+          1.0
+        ],
+        [
+          8,
+          0.974774569272995,
+          1.0
+        ],
+        [
+          8,
+          0.9784018695354462,
+          1.0
+        ]
+      ],
+      "proxy_missing_pixels": 0
+    },
+    "fog-upstream": {
+      "gaussians": 700000,
+      "candidate_views": 8,
+      "raster_cuda_ms_median": 39.260398864746094,
+      "raster_cuda_ms_max": 93.68457794189453,
+      "e2e_wall_ms_median": 397.34468049937277,
+      "gpu_used_mib": 4929,
+      "peak_allocated_mib": 1586.80810546875,
+      "peak_reserved_mib": 4760.0,
+      "max_tile_overlaps": 42787475,
+      "jpeg_bytes_median": 14907.0,
+      "paired": 0,
+      "anchors": 20,
+      "p95_paired_px": null,
+      "contrast": {
+        "a0": 0.1652065367452875,
+        "vendor": 0.0
+      },
+      "distance_bins_views_p50_coverage_10": [
+        [
+          8,
+          0.9999005198478699,
+          1.0
+        ],
+        [
+          8,
+          0.9999005496501923,
+          1.0
+        ],
+        [
+          8,
+          0.9999005496501923,
+          1.0
+        ],
+        [
+          8,
+          0.9999005496501923,
+          1.0
+        ]
+      ],
+      "proxy_missing_pixels": 0
+    },
+    "rain-reduced": {
+      "gaussians": 10000,
+      "candidate_views": 8,
+      "raster_cuda_ms_median": 1.2823200225830078,
+      "raster_cuda_ms_max": 49.327552795410156,
+      "e2e_wall_ms_median": 179.9451759980002,
+      "gpu_used_mib": 200,
+      "peak_allocated_mib": 20.31884765625,
+      "peak_reserved_mib": 24.0,
+      "max_tile_overlaps": 35445,
+      "jpeg_bytes_median": 156123.5,
+      "paired": 22,
+      "anchors": 22,
+      "p95_paired_px": 0.16387215959912685,
+      "contrast": {
+        "a0": 0.1697998206596857,
+        "vendor": 0.1671090876014637
+      },
+      "distance_bins_views_p50_coverage_10": [
+        [
+          8,
+          0.0,
+          0.011149480869460236
+        ],
+        [
+          8,
+          0.0,
+          0.027653327359101542
+        ],
+        [
+          8,
+          0.0,
+          0.07945868162341914
+        ],
+        [
+          8,
+          0.007694825530052185,
+          0.1836315268968534
+        ]
+      ],
+      "proxy_missing_pixels": 0
+    },
+    "rain-upstream": {
+      "gaussians": 30000,
+      "candidate_views": 8,
+      "raster_cuda_ms_median": 1.04230397939682,
+      "raster_cuda_ms_max": 2.511552095413208,
+      "e2e_wall_ms_median": 120.42189100247924,
+      "gpu_used_mib": 213,
+      "peak_allocated_mib": 26.36376953125,
+      "peak_reserved_mib": 44.0,
+      "max_tile_overlaps": 133811,
+      "jpeg_bytes_median": 162171.0,
+      "paired": 20,
+      "anchors": 22,
+      "p95_paired_px": 3.699847220585782,
+      "contrast": {
+        "a0": 0.1697998206596857,
+        "vendor": 0.15126154686239043
+      },
+      "distance_bins_views_p50_coverage_10": [
+        [
+          8,
+          0.0,
+          0.07564283029591215
+        ],
+        [
+          8,
+          0.0,
+          0.17762687493950707
+        ],
+        [
+          8,
+          0.06174421310424805,
+          0.412363341505656
+        ],
+        [
+          8,
+          0.21805185079574585,
+          0.7407649097727192
+        ]
+      ],
+      "proxy_missing_pixels": 0
+    }
+  },
+  "distance_bins_m": [
+    [
+      0,
+      5
+    ],
+    [
+      5,
+      10
+    ],
+    [
+      10,
+      20
+    ],
+    [
+      20,
+      null
+    ]
+  ],
+  "candidate_settings": {
+    "rain": {
+      "rain-reduced": {
+        "count": 10000,
+        "scale_factor": 0.8,
+        "opacity_factor": 0.75
+      },
+      "rain-upstream": {
+        "count": 30000,
+        "scale_factor": 1.0,
+        "opacity_factor": 1.0
+      }
+    },
+    "fog": {
+      "fog-reduced": {
+        "count": 150000,
+        "scale_factor": 0.85,
+        "opacity_factor": 0.8
+      },
+      "fog-upstream": {
+        "count": 700000,
+        "scale_factor": 1.0,
+        "opacity_factor": 1.0
+      }
+    }
+  },
+  "forecast_for_1024_edits_excluding_startup": {
+    "rain": {
+      "frames": 512,
+      "gpu_queue_wall_seconds_before_startup": [
+        61.65600819326937,
+        92.1319301109761
+      ],
+      "raster_cuda_seconds": [
+        0.533659637451172,
+        0.6565478515625001
+      ],
+      "jpeg_bytes": [
+        79935232,
+        83031552
+      ],
+      "peak_sampled_gpu_mib": 213,
+      "peak_reserved_bytes": 46137344,
+      "peak_allocated_bytes": 27644416,
+      "max_tile_overlaps": 133811
+    },
+    "fog": {
+      "frames": 512,
+      "gpu_queue_wall_seconds_before_startup": [
+        89.16531481407583,
+        203.44047641567886
+      ],
+      "raster_cuda_seconds": [
+        7.166762939453125,
+        20.10132421875
+      ],
+      "jpeg_bytes": [
+        7632384,
+        15706112
+      ],
+      "peak_sampled_gpu_mib": 4929,
+      "peak_reserved_bytes": 4991221760,
+      "peak_allocated_bytes": 1663888896,
+      "max_tile_overlaps": 42787475
+    }
+  },
+  "local_artifacts_root": "outputs/court_detection/campaign/weather-sun-ablation-v1/weatheredit-smoke-977ab8e",
+  "artifact_sha256": {
+    "smoke.json": "5a5c25fa659e3f8408c6db7f8fe69466eba76a106731f6d1cf2441fda2e01c60",
+    "fixture/fixture.json": "2ac272487a8ba5e57ba5852009c0e965f8e4e36220c755195c06741534486bd7",
+    "b00/calibration.json": "9645ab82ccfcef228f2b017386f9be45cfc83b95fbbf9730c34ed13f239465d1",
+    "comparison.jpg": "6432fc5c2ea0864214c199ce42a5fa06e52503672b9a64de8e97900b1fa6775c"
+  }
+}
