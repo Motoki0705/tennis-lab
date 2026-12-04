@@ -54,8 +54,13 @@ with the first example from each source placed at the front.
 
 M4 on vLLM additionally accepts `--enable-thinking`, which selects the
 thinking chat template and sampling parameters from the pinned `generation_config.json`.
-This mode defaults to 16,384 generated tokens, a 32,768-token context, and
-`--seed 0`. It produces one sample per candidate. For vLLM, the per-request
+This mode uses `xhigh` and defaults to 65,536 generated tokens, a 73,728-token
+context, 32 concurrent requests, a batched token budget of 8,192, and
+`--seed 0`, with MTP disabled. The default context reserves 8,192 tokens for
+the expanded prompt. The runner checks the prompt after video expansion and
+raises an error before submitting a request if the context cannot fit the
+full requested generation budget. Use `--max-length` to raise the context
+limit for longer inputs. It produces one sample per candidate. For vLLM, the per-request
 seed is the first 63 bits of the SHA-256 of the UTF-8 decimal base seed,
 a NUL byte, and the candidate ID. It is recorded with the prediction.
 
@@ -89,9 +94,14 @@ the tag through `SamplingParams.structured_outputs`. This path shares the
 video renderer, prefetch and continuous batching with free generation. In
 M4 thinking mode `qwen3` activates the mask at `</think>`. The packaged
 parser plugin removes the implicit end on `<tool_call>` in vLLM 0.34.0.
-For the optimized 64-candidate thinking conditions, use `--enable-thinking
---seed 0 --max-new-tokens 65536 --max-length 69632 --batch-size 8
---max-num-batched-tokens 16384` with `xhigh` and the pinned sampling config.
+The grammar then requires the pinned template's two-newline token (ID 271)
+before the XML call. In non-thinking mode the template includes its
+separator in the prompt, and generation begins with the XML call.
+
+For the full M4 val tool-call evaluation, use `--model M4 --answer-format tool_call`
+with the dataset and output arguments shown above. The non-thinking defaults
+are 8 concurrent requests, a batched token budget of 16,384, and 1,024 generated
+tokens. Add `--enable-thinking` to use the thinking defaults described above.
 
 M1 retains the OneVision video template. Its native template ignores `tools`,
 so the evaluator renders the system tool definition and call format with
@@ -111,14 +121,16 @@ and the model files' SHA-256 before recovering records. The digest covers the
 weights and configuration files of the pinned snapshot and any supplied
 checkpoint. Pinned Hub weight links use their content-addressed LFS blob IDs.
 Resume requires a matching digest for every answer format and continues with
-the remaining candidates.
+the remaining candidates. M4 thinking tool calls also pin the answer prefix
+in the run request so that every row uses the same grammar.
 The metrics use the original candidate order.
 Thinking mode also stores the reasoning text, final answer and reasoning
 token count. The inference backend slices the tokens at the thinking-end ID
-and saves both decoded parts along with that ID. Rescoring reads the saved final
-answer for both JSON and tool calls. For older records with an ambiguous boundary
-and no token ID, it raises an error. Free and clarified scoring report `truncated`
-when the token limit ends an unfinished thought.
+and saves both decoded parts along with that ID. Rescoring verifies that the
+parts reconstruct the raw text around the delimiter before it scores the
+answer. Older completed answers without a token ID require one unambiguous
+delimiter and matching parts. When the token limit ends an unfinished thought,
+every answer format records `truncated`.
 Visual tokens count the placeholders filled by the video encoder. Generation
 counts include a returned stop token. Shared engine time is apportioned to
 active requests. Preparation wait counts the delay while generation waits for

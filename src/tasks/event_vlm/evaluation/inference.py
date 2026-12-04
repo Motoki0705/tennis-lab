@@ -20,7 +20,7 @@ import torch
 from torch import Tensor
 from torch.nn.functional import pad
 
-from src.tasks.event_vlm.contact_tool import contact_template_options
+from src.tasks.event_vlm.contact_tool import THINK_END, contact_template_options
 from src.tasks.event_vlm.sft.adapters import EncodedChat, ModelAdapter, video_payloads
 from src.tasks.event_vlm.sft.chat import Chat
 from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VideoFrames
@@ -41,6 +41,8 @@ from .tool_generation import (
 from .vllm_video import VIDEO_LOADER, PresampledVideoLoader, video_part
 
 VLLM_MODELS = frozenset({"M2", "M3", "M4"})
+M4_THINKING_MAX_NEW_TOKENS = 65536
+M4_THINKING_PROMPT_TOKENS = 8192
 _SEQUENCES = {"input_ids", "attention_mask", "mm_token_type_ids", "token_type_ids"}
 _MEDIA = {
     "pixel_values",
@@ -144,8 +146,6 @@ def _finish_completion(
     tokenizer: Any,
     ids: Sequence[int],
     thinking_end_id: int | None,
-    *,
-    preserve_control_tokens: bool = False,
 ) -> Completion:
     if thinking_end_id is None:
         return completion
@@ -156,7 +156,7 @@ def _finish_completion(
     boundary = ids.index(thinking_end_id)
     reasoning, answer = tokenizer.batch_decode(
         [ids[:boundary], ids[boundary + 1 :]],
-        skip_special_tokens=not preserve_control_tokens,
+        skip_special_tokens=False,
         clean_up_tokenization_spaces=False,
     )
     return replace(
@@ -212,10 +212,16 @@ def generation_settings(
     return GenerationSettings(
         max_new_tokens=max_new_tokens
         if max_new_tokens is not None
-        else (16384 if enable_thinking else DEFAULT_MAX_NEW_TOKENS),
+        else (
+            M4_THINKING_MAX_NEW_TOKENS if enable_thinking else DEFAULT_MAX_NEW_TOKENS
+        ),
         max_length=max_length
         if max_length is not None
-        else (32768 if enable_thinking else 8192),
+        else (
+            M4_THINKING_MAX_NEW_TOKENS + M4_THINKING_PROMPT_TOKENS
+            if enable_thinking
+            else 8192
+        ),
         do_sample=enable_thinking,
         enable_thinking=enable_thinking,
         sampling=sampling,
@@ -245,11 +251,10 @@ def _stop_sources(source: Path, adapter: ModelAdapter) -> dict[str, tuple[int, .
 
 
 def _thinking_end_token_id(tokenizer: Any) -> int:
-    marker = "</think>"
-    token_id = tokenizer.convert_tokens_to_ids(marker)
+    token_id = tokenizer.convert_tokens_to_ids(THINK_END)
     if (
         not isinstance(token_id, int)
-        or tokenizer.convert_ids_to_tokens(token_id) != marker
+        or tokenizer.convert_ids_to_tokens(token_id) != THINK_END
     ):
         raise ValueError("The M4 tokenizer must define the thinking delimiter")
     return token_id
@@ -482,16 +487,18 @@ class VllmBackend:
 
         self.adapter = ModelAdapter.load(model, cache)
         self.settings = settings
-        self.chat_template_kwargs: dict[str, Any] = {
-            "enable_thinking": settings.enable_thinking
-        }
-        self.tools: list[dict[str, Any]] | None = None
-        if settings.answer_format == "tool_call":
-            options = contact_template_options(enable_thinking=settings.enable_thinking)
-            self.tools = options.pop("tools")
-            self.chat_template_kwargs = options
+        options = contact_template_options(enable_thinking=settings.enable_thinking)
+        tools = options.pop("tools")
+        self.tools: list[dict[str, Any]] | None = (
+            tools if settings.answer_format == "tool_call" else None
+        )
+        self.chat_template_kwargs = options
         self.contact_tool = (
-            VllmContactTool(self.adapter.inputs.tokenizer, model)
+            VllmContactTool(
+                self.adapter.inputs.tokenizer,
+                model,
+                enable_thinking=settings.enable_thinking,
+            )
             if self.tools is not None
             else None
         )
@@ -641,6 +648,17 @@ class VllmBackend:
             chat_template_kwargs=self.chat_template_kwargs,
             tools=self.tools,
         )
+        if self.settings.enable_thinking:
+            prompt_ids = engine_input.get("prompt_token_ids")
+            if prompt_ids is None:
+                raise ValueError("Cannot validate the expanded vLLM thinking prompt")
+            required = len(prompt_ids) + self.settings.max_new_tokens
+            if required > self.settings.max_length:
+                raise ValueError(
+                    f"Candidate {prompt.candidate_id} requires {required} context tokens "
+                    f"({len(prompt_ids)} prompt + {self.settings.max_new_tokens} generation), "
+                    f"exceeding --max-length {self.settings.max_length}"
+                )
         return PreparedPrompt(
             prompt, engine_input, decode_seconds + perf_counter() - started
         )
@@ -663,7 +681,7 @@ class VllmBackend:
             tokens[end] if finish_reason == "stop" and end < len(tokens) else None
         )
         text = output.text
-        if self.contact_tool is not None:
+        if self.thinking_end_id is not None or self.contact_tool is not None:
             text = self.tokenizer.decode(
                 tokens[:end],
                 skip_special_tokens=False,
@@ -682,7 +700,6 @@ class VllmBackend:
             self.tokenizer,
             tokens[:end],
             self.thinking_end_id,
-            preserve_control_tokens=self.contact_tool is not None,
         )
         if self.contact_tool is not None:
             answer = completion.final_answer if self.settings.enable_thinking else text

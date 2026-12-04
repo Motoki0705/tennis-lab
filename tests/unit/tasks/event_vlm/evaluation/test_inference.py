@@ -171,21 +171,17 @@ def test_only_m4_can_sample_and_requires_settings_from_the_pinned_snapshot(
         json.dumps({"do_sample": True, **sampling}), encoding="utf-8"
     )
     settings = thinking("M4")
-    assert settings.max_new_tokens == 16384
+    assert settings.max_new_tokens == 65536
+    assert settings.max_length == 73728
     assert settings.seed == 0
     assert settings.sampling is not None
     assert settings.sampling.model_dump() == sampling
 
 
 @pytest.mark.parametrize(
-    ("reasoning", "rendered_end"),
-    [
-        ("reason", ""),
-        ("reason quotes </think> and continues", "</think>"),
-        ("reason quotes </think> and continues", ""),
-    ],
+    "reasoning", ["reason", "reason quotes </think> and continues"]
 )
-def test_thinking_split_uses_delimiter_id(reasoning: str, rendered_end: str) -> None:
+def test_thinking_split_uses_delimiter_id(reasoning: str) -> None:
     class Tokenizer:
         def batch_decode(
             self,
@@ -195,10 +191,10 @@ def test_thinking_split_uses_delimiter_id(reasoning: str, rendered_end: str) -> 
             clean_up_tokenization_spaces: bool,
         ) -> list[str]:
             assert ids == [[13, 23], [47]]
-            assert skip_special_tokens and not clean_up_tokenization_spaces
+            assert not skip_special_tokens and not clean_up_tokenization_spaces
             return [reasoning, "\nanswer"]
 
-    raw = f"{reasoning}{rendered_end}\nanswer"
+    raw = f"{reasoning}</think>\nanswer"
     completion = Completion(raw, 30, 20, 5, "stop", stop_token_id=10)
     result = _finish_completion(completion, Tokenizer(), [13, 23, 42, 47], 42)
     assert result.text == raw
@@ -210,12 +206,50 @@ def test_thinking_split_uses_delimiter_id(reasoning: str, rendered_end: str) -> 
     )
 
 
+@pytest.mark.parametrize(
+    ("prompt_tokens", "max_length", "fits"),
+    [(8192, 73728, True), (8193, 73728, False), (4151, 69632, False)],
+)
+def test_vllm_reserves_the_full_generation_budget_after_video_expansion(
+    prompt_tokens: int, max_length: int, fits: bool
+) -> None:
+    backend = VllmBackend.__new__(VllmBackend)
+    engine_input = {"prompt_token_ids": [1] * prompt_tokens}
+    backend.model = SimpleNamespace(
+        _preprocess_chat_one=lambda *args, **kwargs: engine_input
+    )
+    backend.tool_chat_template = "pinned"
+    backend.chat_template_kwargs = {}
+    backend.tools = None
+    backend.settings = GenerationSettings(
+        max_new_tokens=65536,
+        max_length=max_length,
+        enable_thinking=True,
+        do_sample=True,
+        seed=0,
+        sampling=SamplingSettings(temperature=1.0, top_p=0.95, top_k=20),
+    )
+    decoded: Future[tuple[list[dict[str, Any]], float]] = Future()
+    decoded.set_result(([], 0.0))
+    prompt = _prompt("expanded")
+    if fits:
+        assert backend._render_chat(prompt, decoded).engine_input == engine_input
+    else:
+        with pytest.raises(
+            ValueError,
+            match=rf"Candidate expanded requires {prompt_tokens + 65536} context tokens.*--max-length {max_length}",
+        ):
+            backend._render_chat(prompt, decoded)
+
+
 @pytest.mark.parametrize("ended", (True, False), ids=("delimiter_id", "literal_only"))
-def test_tool_answer_uses_the_explicit_boundary_id_and_keeps_call_tokens(
+@pytest.mark.parametrize("answer_format", ("free", "tool_call"))
+def test_vllm_thinking_preserves_the_raw_output_and_uses_the_explicit_boundary_id(
     ended: bool,
+    answer_format: AnswerFormat,
 ) -> None:
     reasoning = "Spelling: </think>"
-    answer = "<tool_call>"
+    answer = "<tool_call>" if answer_format == "tool_call" else "{}"
     tokens = [13, 23, 42, 47] if ended else [13, 23]
     text = f"{reasoning}</think>{answer}" if ended else reasoning
 
@@ -252,14 +286,18 @@ def test_tool_answer_uses_the_explicit_boundary_id_and_keeps_call_tokens(
     backend.tokenizer = Tokenizer()
     backend.thinking_end_id = 42
     backend.eos_ids = [99]
-    backend.contact_tool = cast(
-        VllmContactTool, SimpleNamespace(agrees_with_protocol=agrees_with_protocol)
+    backend.contact_tool = (
+        cast(
+            VllmContactTool, SimpleNamespace(agrees_with_protocol=agrees_with_protocol)
+        )
+        if answer_format == "tool_call"
+        else None
     )
     backend.adapter = ModelAdapter(
         cast(VlmInputs, SimpleNamespace(video_token_id=10, image_token_id=11))
     )
     backend.settings = GenerationSettings(
-        answer_format="tool_call",
+        answer_format=answer_format,
         do_sample=True,
         enable_thinking=True,
         seed=0,
@@ -278,7 +316,7 @@ def test_tool_answer_uses_the_explicit_boundary_id_and_keeps_call_tokens(
     assert result.thinking_tokens == 2
     assert result.thinking_end_token_id == (42 if ended else None)
     assert result.final_answer == (answer if ended else None)
-    assert parsed == ([answer] if ended else [])
+    assert parsed == ([answer] if ended and answer_format == "tool_call" else [])
 
 
 def test_transformers_stops_at_the_chat_delimiter_missing_from_model_eos(

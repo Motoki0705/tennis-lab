@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from ..contact_tool import (
 
 TOOL_PARSER = "qwen3_coder"
 REASONING_PARSER = "qwen3"
+M4_THINKING_TOOL_PREFIX = "\n\n"
 _REASONING_PLUGIN = Path(__file__).with_name("qwen3_contact_reasoning.py")
 
 
@@ -34,7 +36,9 @@ def structured_output_config(enable_thinking: bool) -> dict[str, Any]:
 class VllmContactTool:
     """Use the same named-call grammar builder and parser as Chat Completions."""
 
-    def __init__(self, tokenizer: Any, model: str) -> None:
+    def __init__(
+        self, tokenizer: Any, model: str, *, enable_thinking: bool = False
+    ) -> None:
         if version("vllm").partition("+")[0] != "0.34.0":
             raise ValueError("The contact tool requires vLLM 0.34.0")
         from vllm.entrypoints.openai.chat_completion.protocol import (  # type: ignore[import-not-found]
@@ -64,6 +68,23 @@ class VllmContactTool:
         self.params = self.request.extract_structured_outputs()
         if self.params is None or not self.params.structural_tag:
             raise RuntimeError("vLLM did not activate the named contact tool grammar")
+        if model == "M4" and enable_thinking:
+            # The pinned template places this separator after the reasoning end.
+            # A token sequence keeps the separator mandatory and fixes its encoding.
+            prefix_ids = tokenizer.encode(
+                M4_THINKING_TOOL_PREFIX, add_special_tokens=False
+            )
+            if not prefix_ids:
+                raise ValueError("The contact answer prefix must encode to tokens")
+            tag = json.loads(self.params.structural_tag)
+            tag["format"] = {
+                "type": "sequence",
+                "elements": [
+                    *({"type": "token", "token": token_id} for token_id in prefix_ids),
+                    tag["format"],
+                ],
+            }
+            self.params = replace(self.params, structural_tag=json.dumps(tag))
 
     @property
     def runtime(self) -> dict[str, Any]:

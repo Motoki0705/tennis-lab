@@ -26,7 +26,13 @@ from src.tasks.event_vlm.schema import (
 )
 from src.tennis_scene.ball_event_labels import EVENT_CLASSES_V4, EVENT_SUBTYPES_V4
 
-from ..contact_tool import ARGUMENTS, TOOL_OPEN, ContactToolError, parse_contact_tool
+from ..contact_tool import (
+    ARGUMENTS,
+    THINK_END,
+    TOOL_OPEN,
+    ContactToolError,
+    parse_contact_tool,
+)
 
 Engine = Literal["transformers", "vllm"]
 FinishReason = Literal["stop", "length"]
@@ -160,32 +166,50 @@ def parse_prediction(text: str) -> Prediction:
 def _answer_text(row: RawPrediction) -> str | None:
     if not row.generation.enable_thinking:
         return row.text
-    # Older runs could split at a literal marker in the reasoning.
-    if (
-        row.final_answer is not None
-        and row.thinking_end_token_id is None
-        and row.text.count("</think>") > 1
-    ):
-        raise ValueError(f"Saved thinking boundary is ambiguous: {row.candidate_id}")
-    return row.final_answer
+    answer = row.final_answer
+    if answer is None:
+        if row.thinking_end_token_id is not None or row.thinking_text != row.text:
+            raise ValueError(
+                f"Saved thinking split differs from raw output: {row.candidate_id}"
+            )
+        # Records that predate the token ID cannot disambiguate a literal marker.
+        if (
+            THINK_END in row.text
+            and "thinking_end_token_id" not in row.model_fields_set
+        ):
+            raise ValueError(
+                f"Saved thinking boundary is ambiguous: {row.candidate_id}"
+            )
+        return None
+    if row.thinking_end_token_id is None and row.text.count(THINK_END) != 1:
+        raise ValueError(
+            f"Saved thinking boundary is ambiguous or missing: {row.candidate_id}"
+        )
+    if row.thinking_text is None or row.text != row.thinking_text + THINK_END + answer:
+        raise ValueError(
+            f"Saved thinking split differs from raw output: {row.candidate_id}"
+        )
+    return answer
 
 
 def _parse_row(row: RawPrediction) -> Prediction:
     answer = _answer_text(row)
+    if answer is None:
+        if row.finish_reason == "length":
+            return Prediction("truncated")
+        reason = (
+            "missing_call"
+            if row.generation.answer_format == "tool_call"
+            else "missing_final_answer"
+        )
+        return Prediction("parse_error", parse_error_reason=reason)
     if row.generation.answer_format == "tool_call":
         if row.tool_parser_mismatch:
             return Prediction("parse_error", parse_error_reason="parser_mismatch")
         try:
-            return parse_prediction(parse_contact_tool(answer or ""))
+            return parse_prediction(parse_contact_tool(answer))
         except ContactToolError as error:
             return Prediction("parse_error", parse_error_reason=error.reason)
-    if answer is None:
-        return Prediction(
-            "truncated" if row.finish_reason == "length" else "parse_error",
-            parse_error_reason=None
-            if row.finish_reason == "length"
-            else "missing_final_answer",
-        )
     return parse_prediction(answer)
 
 

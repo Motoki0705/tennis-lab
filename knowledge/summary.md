@@ -129,4 +129,4 @@ runはpipelineのcheckpoint、固定split・metricのbenchmark、同一構造・
 | side | 現行のボール検出器での決定率と誤判定 |
 | 人物 | clip_000の全pipelineでの品質、ダブルスの実データ |
 | SLCS | v2 datasetの再生成、固定testと複数seed |
-| Event VLM | [自由生成A0](nodes/event_vlm/000014-group-i3388-event-vlm-a0.md)と[tool callの64件比較](nodes/event_vlm/000029-group-i3474-submit-contact-val64.md)を測定。全tool条件で形式完了64/64。次はval全件の方式判断と評価 |
+| Event VLM | [自由生成A0](nodes/event_vlm/000014-group-i3388-event-vlm-a0.md)と[tool callの64件比較](nodes/event_vlm/000029-group-i3474-submit-contact-val64.md)を測定。次はM4の非思考・思考tool callでval全件を評価 |

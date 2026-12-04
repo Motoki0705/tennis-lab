@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Iterator
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
@@ -9,7 +10,12 @@ import pytest
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.evaluation import __main__ as cli
 from src.tasks.event_vlm.evaluation.inference import CompletedPrompt, Completion, Prompt
-from src.tasks.event_vlm.evaluation.scoring import AnswerFormat, read_raw, score
+from src.tasks.event_vlm.evaluation.scoring import (
+    AnswerFormat,
+    GenerationSettings,
+    read_raw,
+    score,
+)
 from src.tasks.event_vlm.schema import (
     Asset,
     Candidate,
@@ -192,6 +198,70 @@ def test_cli_rejects_transformers_thinking_before_opening_the_release(
         in capsys.readouterr().err
     )
     assert not output.exists()
+
+
+@pytest.mark.parametrize("thinking", [False, True], ids=["nonthinking", "thinking"])
+def test_cli_selects_m4_tool_run_defaults(
+    tmp_path: Path,
+    release: tuple[Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    thinking: bool,
+) -> None:
+    dataset, sha = release
+    output = tmp_path / "m4"
+    spec = MODEL_SPECS["M4"]
+    snapshot = (
+        tmp_path
+        / "hf"
+        / ("models--" + spec.repo_id.replace("/", "--"))
+        / "snapshots"
+        / spec.revision
+    )
+    snapshot.mkdir(parents=True)
+    (snapshot / "config.json").write_text("{}", encoding="utf-8")
+    (snapshot / "generation_config.json").write_text(
+        json.dumps({"do_sample": True, "temperature": 1.0, "top_p": 0.95, "top_k": 20}),
+        encoding="utf-8",
+    )
+
+    class BackendReached(Exception):
+        pass
+
+    def backend(
+        model: str,
+        cache: Path,
+        checkpoint: Path | None,
+        generation: GenerationSettings,
+        **options: object,
+    ) -> None:
+        assert model == "M4"
+        assert (generation.max_new_tokens, generation.max_length, generation.seed) == (
+            (65536, 73728, 0) if thinking else (1024, 8192, None)
+        )
+        assert (options["concurrency"], options["max_num_batched_tokens"]) == (
+            (32, 8192) if thinking else (8, 16384)
+        )
+        assert options["mtp_tokens"] is None
+        raise BackendReached
+
+    monkeypatch.setattr(cli, "model_files_sha256", lambda *_: "a" * 64)
+    monkeypatch.setattr(cli, "GpuMemory", nullcontext)
+    monkeypatch.setattr(cli, "VllmBackend", backend)
+    args = [*_args(dataset, sha, output, model="M4"), "--answer-format", "tool_call"]
+    if thinking:
+        args.append("--enable-thinking")
+    with pytest.raises(BackendReached):
+        cli.main(args)
+    request_path = output / "run_request.json"
+    request = json.loads(request_path.read_text())
+    assert (request["batch_size"], request["max_num_batched_tokens"]) == (
+        (32, 8192) if thinking else (8, 16384)
+    )
+    if thinking:
+        assert request.pop("tool_call_answer_prefix") == "\n\n"
+        request_path.write_text(json.dumps(request), encoding="utf-8")
+        with pytest.raises(ValueError, match="saved evaluation settings differ"):
+            cli.main([*args, "--resume"])
 
 
 @pytest.mark.parametrize("engine", ["transformers", "vllm"])

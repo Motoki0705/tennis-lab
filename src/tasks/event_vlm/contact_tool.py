@@ -12,6 +12,7 @@ from .schema import ContactLabel
 
 TOOL_NAME = "submit_contact"
 TOOL_OPEN = "<tool_call>"
+THINK_END = "</think>"
 ARGUMENTS = ("status", "kind", "subtype")
 CONTACT_TOOL: dict[str, Any] = {
     "type": "function",
@@ -157,7 +158,7 @@ def render_contact_chat(
     target = transcript[len(prompt) : end]
     call = target.removesuffix(_TURN_END)
     if enable_thinking:
-        _, boundary, call = call.partition("</think>")
+        _, boundary, call = call.partition(THINK_END)
         if not boundary:
             raise ValueError("Thinking target is missing </think>")
     if not target.endswith(_TURN_END) or json.loads(parse_contact_tool(call)) != values:

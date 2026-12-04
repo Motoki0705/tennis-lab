@@ -60,7 +60,7 @@ def _encoded_target(
     label: ContactLabel,
     *,
     reasoning: str | None = None,
-) -> tuple[str, str]:
+) -> tuple[str, str, list[int]]:
     plan = cast(
         InputPlan,
         SimpleNamespace(views=("cam0",), window=SimpleNamespace(candidate_id="sample")),
@@ -92,9 +92,11 @@ def _encoded_target(
     tokenizer = adapter.inputs.tokenizer
     assert supervised[-1] == adapter.inputs.turn_end_token_id()
     assert supervised.count(supervised[-1]) == 1
-    return tokenizer.decode(
-        prompt_ids.tolist(), skip_special_tokens=False
-    ), tokenizer.decode(supervised[:-1], skip_special_tokens=False)
+    return (
+        tokenizer.decode(prompt_ids.tolist(), skip_special_tokens=False),
+        tokenizer.decode(supervised[:-1], skip_special_tokens=False),
+        supervised,
+    )
 
 
 @pytest.mark.parametrize("model", ("M1", "M2", "M3", "M4"))
@@ -104,7 +106,7 @@ def test_pinned_multimodal_prompt_tokens_and_nullable_arguments_match_training(
     video: tuple[VideoFrames, ...],
 ) -> None:
     label = ContactLabel(status="no_event")
-    prompt, target = _encoded_target(adapter_for(model), video, label)
+    prompt, target, _ = _encoded_target(adapter_for(model), video, label)
     assert QUESTION in prompt
     assert "<tools>" in prompt and "submit_contact" in prompt
     assert target.startswith("<tool_call>\n")
@@ -131,7 +133,7 @@ def test_vllm_named_grammar_accepts_training_target_and_blocks_wrong_calls(
     xgr: Any = pytest.importorskip("xgrammar")
     adapter = adapter_for(model)
     label = ContactLabel(status="unresolved")
-    _, valid = _encoded_target(adapter, video, label)
+    _, valid, target_ids = _encoded_target(adapter, video, label)
     tokenizer = adapter.inputs.tokenizer
     messages = [
         {
@@ -159,6 +161,10 @@ def test_vllm_named_grammar_accepts_training_target_and_blocks_wrong_calls(
     compiled = xgr.GrammarCompiler(
         xgr.TokenizerInfo.from_huggingface(tokenizer)
     ).compile_structural_tag(native.params.structural_tag)
+    teacher = xgr.GrammarMatcher(compiled, override_stop_tokens=[target_ids[-1]])
+    for token_id in target_ids:
+        assert teacher.accept_token(token_id), token_id
+    assert teacher.is_terminated()
 
     def accepts(text: str) -> bool:
         matcher = xgr.GrammarMatcher(compiled)
@@ -197,7 +203,9 @@ def test_m4_thinking_uses_only_the_explicit_token_as_grammar_boundary(
     adapter = adapter_for("M4")
     rationale = "The ball changes direction immediately after touching the surface."
     label = ContactLabel(status="resolved", kind="bounce", subtype="bounce")
-    prompt, target = _encoded_target(adapter, video, label, reasoning=rationale)
+    prompt, target, target_ids = _encoded_target(
+        adapter, video, label, reasoning=rationale
+    )
     assert prompt.endswith("<think>\n")
     reasoning, answer = target.split("</think>", maxsplit=1)
     assert reasoning.strip() == rationale
@@ -223,6 +231,21 @@ def test_m4_thinking_uses_only_the_explicit_token_as_grammar_boundary(
         tokenizer.convert_tokens_to_ids(t)
         for t in ("<think>", "</think>", "<tool_call>")
     )
+    answer_ids = target_ids[target_ids.index(end) + 1 :]
+    assert answer_ids[:2] == [271, tool]
+    xgr: Any = pytest.importorskip("xgrammar")
+    native = VllmContactTool(tokenizer, "M4", enable_thinking=True)
+    assert native.agrees_with_protocol(answer)
+    compiled = xgr.GrammarCompiler(
+        xgr.TokenizerInfo.from_huggingface(tokenizer)
+    ).compile_structural_tag(native.params.structural_tag)
+    teacher = xgr.GrammarMatcher(compiled, override_stop_tokens=[answer_ids[-1]])
+    assert not teacher.accept_token(tool)
+    (single_newline,) = tokenizer.encode("\n", add_special_tokens=False)
+    assert not teacher.accept_token(single_newline)
+    for token_id in answer_ids:
+        assert teacher.accept_token(token_id), token_id
+    assert teacher.is_terminated()
     prompt_ids = tokenizer.encode(prompt, add_special_tokens=False)
     requests = [
         SimpleNamespace(
@@ -230,7 +253,9 @@ def test_m4_thinking_uses_only_the_explicit_token_as_grammar_boundary(
             structured_output_request=SimpleNamespace(
                 reasoner=None,
                 reasoning_parser_kwargs={
-                    "chat_template_kwargs": contact_template_options(enable_thinking=True)
+                    "chat_template_kwargs": contact_template_options(
+                        enable_thinking=True
+                    )
                 },
                 reasoning_ended=None,
             ),
@@ -254,7 +279,7 @@ def test_m1_token_mask_accepts_the_native_call_after_a_left_padded_prompt(
     pytest.importorskip("outlines")
     adapter = adapter_for("M1")
     tokenizer = adapter.inputs.tokenizer
-    _, target = _encoded_target(adapter, video, ContactLabel(status="no_event"))
+    _, target, _ = _encoded_target(adapter, video, ContactLabel(status="no_event"))
     processor = OneVisionContactTool(tokenizer).logits_processor()
     words = tokenizer.encode(QUESTION, add_special_tokens=False)
     batch = [[tokenizer.pad_token_id, *words], [*words, words[-1]]]
