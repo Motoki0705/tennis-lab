@@ -1,0 +1,32 @@
+# worker&#95;logs.receive / 担当issue &#35;3321
+
+結果 → 親の判断と理由 → 実際の行動 → 次の結果を、参照で辿る表示です。
+
+反映範囲: このHEADの記録集合 3 件。記録時刻 2026-12-03T03:53:57.392306+00:00 〜 2026-12-03T03:53:57.957952+00:00。
+
+公開待ち: このHEADのmain反映と、まだGitに無い非公開記録は `decision-log-status` で照合してください。ここでは未公開件数や最新状態を推測しません。
+
+[上の階層](../README.md) · [親一覧](../../README.md)
+
+3 記録 / 判断 0 件。失敗・拒否の結果: 0 件。未判断の結果: 1 件。親の確認未記録: 1 件。判断済み未実行の計画: 0 件。記録不足の最終報告: 0 件（結果イベント単位）。最終報告の観測対象外: 0 件（結果イベント単位）。
+
+公開workerログ: 1 ターン（分母）。対応イベントあり: 1 ターン / 対応イベントなし: 0 ターン。イベントのみ: 0 ターン。和集合: 1 ターン。最終報告なし（終了・欠落の根拠あり）: 0 ターン。稼働中: 0 ターン。終了未確認: 0 ターン。最終報告あり・公開保留: 0 ターン。
+
+対応数は公開worker3ファイルのあるターンを分母にしたものです。イベントのみのターンを加えた和集合とは分けます。対応イベントの存在は、親判断の記録・受入・網羅性を保証しません。
+
+直近の観測（受入の判定とは別）: [結果 11969](README.md#record-e9daeb19d5ea456bbce275d7f2e2554a) partial / machine: worker&#95;logs.receive: delegation&#95;key=d-952e15f4f9d94818a15549234af8c935 / ターン: 8 / 状態: ready<br>[行動 11970](README.md#record-8365f46c66f44631bf9b147ea787285c) 記録 / 終了（成果受入とは別）
+
+## 全記録の詳細
+
+| 時刻・対象 | 結果 | 親の判断と理由 | 次の行動・実行状態 | 根拠 |
+| --- | --- | --- | --- | --- |
+| <a id="record-19d5a06fd7da4800b818dc16d32316bd"></a>[行動 11968](README.md#record-19d5a06fd7da4800b818dc16d32316bd)<br>2026-12-03T03:53:57.392306+00:00（記録時刻）<br>[親 &#35;3226](../README.md) / [担当 &#35;3321](../child-3321/README.md) / [ターン 8](../child-3321/d-952e15f4f9d94818a15549234af8c935/turn-0008/README.md) | [結果 11969](README.md#record-e9daeb19d5ea456bbce275d7f2e2554a) | 記録不足・判断: parent decision not recorded for this operation | worker&#95;logs.receive: requested<br>記録 / 要求済み・実行未確認 | [記録本文](event-19d5a06fd7da4800b818dc16d32316bd.json)<br>次の記録: [結果 11969](README.md#record-e9daeb19d5ea456bbce275d7f2e2554a)、[行動 11970](README.md#record-8365f46c66f44631bf9b147ea787285c) |
+| <a id="record-e9daeb19d5ea456bbce275d7f2e2554a"></a>[結果 11969](README.md#record-e9daeb19d5ea456bbce275d7f2e2554a)<br>2026-12-03T03:53:57.639096+00:00（記録時刻）<br>[親 &#35;3226](../README.md) / [担当 &#35;3321](../child-3321/README.md) / [ターン 8](../child-3321/d-952e15f4f9d94818a15549234af8c935/turn-0008/README.md) | worker&#95;logs.receive: delegation&#95;key=d-952e15f4f9d94818a15549234af8c935<br>ターン: 8<br>状態: ready<br>段階: receipt&#95;verified<br>main保存確認: いいえ<br>エラー: 記録値なし<br>partial / machine<br>親の確認未記録<br>最終報告あり: 根拠非公開・記録不足: capture&#95;source=worker&#95;logs.receive; artifact=fixed final receipt; content&#95;sha256=69051c30aca5b76b0413425cf6ae079d5fa0e2ab5974af3511467b68dc82c93f; private evidence<br>終了確認 / 最終報告あり / 公開保留（観測時点）<br>前回との差: コード: 未確認 / 実行条件: 未確認 / 指示: 未確認 / 要件: 未確認 / 確認済み範囲: 未確認 | 未判断 | 判断待ち | [記録本文](event-e9daeb19d5ea456bbce275d7f2e2554a.json)<br>根拠非公開・記録不足: capture&#95;source=worker&#95;logs.receive; artifact=worker-log journal publication view; content&#95;sha256=9cbb2c82a0adf495309ed93ea15a3e81e1d9d6b31427c1ea2d421e4a5e9eef31; private evidence<br>前の記録: [行動 11968](README.md#record-19d5a06fd7da4800b818dc16d32316bd)<br>次の記録: [行動 11970](README.md#record-8365f46c66f44631bf9b147ea787285c)、[結果 12149](../activity-977e3c420005446ab02c6e38a0611331/README.md#record-989846f43594475ab689aa27073bc994) |
+| <a id="record-8365f46c66f44631bf9b147ea787285c"></a>[行動 11970](README.md#record-8365f46c66f44631bf9b147ea787285c)<br>2026-12-03T03:53:57.957952+00:00（記録時刻）<br>[親 &#35;3226](../README.md) / [担当 &#35;3321](../child-3321/README.md) / [ターン 8](../child-3321/d-952e15f4f9d94818a15549234af8c935/turn-0008/README.md) | [結果 11969](README.md#record-e9daeb19d5ea456bbce275d7f2e2554a) | 記録不足・判断: parent decision not recorded for this operation | worker&#95;logs.receive: ended<br>記録 / 終了（成果受入とは別） | [記録本文](event-8365f46c66f44631bf9b147ea787285c.json)<br>前の記録: [行動 11968](README.md#record-19d5a06fd7da4800b818dc16d32316bd)、[結果 11969](README.md#record-e9daeb19d5ea456bbce275d7f2e2554a) |
+
+<details><summary>反映した記録と補助情報</summary>
+
+- [結果 11969](README.md#record-e9daeb19d5ea456bbce275d7f2e2554a)<br>時刻: 発生時刻: 未取得: source occurrence time unavailable / 受信時刻: 観測: 2026-12-03T03:53:57.639080+00:00 / 記録時刻: 2026-12-03T03:53:57.639096+00:00<br>補助情報（欠測と累積値を保持、加算なし）: 実効モデル: 未取得: not reported by this source / 実行秒数: 未取得: not reported by this source / 選択モデル: 未取得: not reported by this source / 使用量: 未取得: not reported by this source / 待機秒数: 未取得: not reported by this source
+
+</details>
+
