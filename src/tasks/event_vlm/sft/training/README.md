@@ -78,7 +78,9 @@ uv pip install --python "$TENNIS_MEIJI_IA_ROOT/venv/bin/python" --no-deps --requ
 
 In a CPU LSF job, run `bash "$training/install_meiji_kernels.sh"` to build and
 install the pinned `flash-linear-attention`, `causal-conv1d`, and FlashAttention
-2 packages. The trainer records the linear kernel implementations selected by
+2 packages. The FlashAttention build uses C++20 for compatibility with the
+locked PyTorch headers. Pass `flash-attn` to build that overlay separately.
+The trainer records the linear kernel implementations selected by
 Transformers and raises if the fast path resolves to its PyTorch reference.
 
 Once #3388 has closed and its GPU jobs have ended, submit from the checkout at
