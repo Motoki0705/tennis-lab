@@ -1,0 +1,148 @@
+"""Launch the capture observation diagnosis against the pinned 30k GS-IR run."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import resource
+import subprocess
+import sys
+from pathlib import Path
+from time import perf_counter
+from typing import Any
+
+from make_request import write_json
+from run_gsir import (
+    check_file,
+    check_native_sources,
+    check_request,
+    read_json,
+    sha256,
+    vendor_environment,
+    verify_checkout,
+    verify_runtime,
+)
+
+RUN_DIR = Path(__file__).resolve().parent
+
+
+def validate_inputs(
+    campaign: Path,
+) -> tuple[Path, Path, Path, dict[str, Any]]:
+    source = read_json(RUN_DIR / "production-evidence.json", "tennis_s1_production_geometry_evidence_v1")
+    production = campaign / "gsir/production-30k-v1"
+    shadow = production / "shadow-30000"
+    geometry = production / "geometry-30000"
+    by_stage = {run["stage"]: run for run in source["queue_runs"]}
+    for directory, artifact in ((shadow, "probe.json"), (geometry, "geometry.pt")):
+        evidence = by_stage[directory.name]
+        check_file(directory / "request.json", evidence["request_sha256"])
+        check_file(directory / "receipt.json", evidence["receipt_sha256"])
+        check_file(directory / artifact, evidence["output_sha256"])
+    request_path = shadow / "request.json"
+    request = read_json(request_path, "tennis_s1_request_v1")
+    scene, _ = check_request(request)
+    check_request(read_json(geometry / "request.json", "tennis_s1_request_v1"))
+    check_file(production / "runtime.json", source["runtime_pin_sha256"])
+    scene_root = Path(scene["inputs"]["scene_root"])
+    frames = read_json(campaign / "scene/captured-splits.json", "court_weather_sun_captured_splits_v1")
+    expected_ids = [row["camera_id"] for row in frames["images"] if row["split"] == "train"]
+    nht_files = {item["path"]: item["sha256"] for item in scene["inputs"]["scene_files"]}
+    selected = {"reconstruction/export/scene.json", "reconstruction/export/cameras.json"}
+    selected.update(name for name in nht_files if name.startswith("reconstruction/export/model/"))
+    for name in selected:
+        check_file(scene_root / name, nht_files[name])
+    nht_scene = scene_root / "reconstruction/export/scene.json"
+    cameras = json.loads(nht_scene.with_name("cameras.json").read_bytes())["cameras"]
+    sizes = {row["camera_id"]: (row["width"], row["height"]) for row in cameras}
+    if len(expected_ids) != 429 or any(sizes[key] != (959, 539) for key in expected_ids):
+        raise ValueError("The captured GS-IR and exported NHT camera inventories disagree")
+    return request_path, shadow / "probe.json", nht_scene, source
+
+
+def runtime(vendor: Path, original_pin: Path) -> tuple[Path, Path, dict[str, str]]:
+    _, _, python = verify_runtime(vendor, read_json(original_pin, "tennis_s1_runtime_v1"))
+    pins = read_json(RUN_DIR / "vendor.json", "tennis_s1_vendor_v1")["observation"]
+    checkout = vendor / "GS-IR-observation"
+    verify_checkout(checkout, pins["fork_commit"])
+    check_native_sources(checkout, pins["native_build_commit"], pins["fork_commit"])
+    build = vendor / "observation-wheels" / pins["native_build_commit"]
+    binary, = (build / "site/diff_gaussian_rasterization").glob("_C*.so")
+    wheel, = build.glob("*.whl")
+    check_file(build / "build-receipt.txt", pins["receipt_sha256"])
+    check_file(binary, pins["binary_sha256"])
+    check_file(wheel, pins["wheel_sha256"])
+    check_file(vendor / "environment/uv.lock", pins["uv_lock_sha256"])
+    environment = vendor_environment(vendor, os.environ)
+    environment["PYTHONPATH"] = str(build / "site")
+    return checkout, python, environment
+
+
+def render_nht(scene_path: Path, output: Path) -> None:
+    from src.synthetic_data_generation.rendering.nht.client import NHTRenderClient
+    from src.synthetic_data_generation.rendering.nht.contracts import (
+        NHTRenderCommandRequest,
+    )
+
+    observation = read_json(output / "observation.json", "tennis_s1_capture_observation_v1")
+    ids = tuple(observation["selected_captures"])
+    if len(ids) != 2 or not set(ids).issubset(observation["capture_ids"]):
+        raise ValueError("NHT references must match the two selected capture IDs")
+    request = NHTRenderCommandRequest(
+        scene_path=scene_path, output_directory=output / "nht", observed_camera_ids=ids,
+        batch_size=1, without_source_images=True,
+    )
+    started = perf_counter()
+    result = NHTRenderClient().render(request)
+    rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+    if rss > 8 * 1024**2:
+        raise RuntimeError(f"NHT host peak RSS exceeded 8 GiB: {rss} KiB")
+    previews = {record.camera_id: str(record.rgb_preview_path.relative_to(output)) for record in result.records}
+    write_json(output / "nht-receipt.json", {
+        "schema": "tennis_s1_nht_observation_v1", "argv": request.argv(),
+        "previews": previews, "sha256": {key: sha256(output / path) for key, path in previews.items()},
+        "host_peak_rss_kib": rss, "wall_s": perf_counter() - started,
+        "output_bytes": sum(path.stat().st_size for path in (output / "nht").rglob("*") if path.is_file()),
+    })
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", choices=("preflight", "observe", "nht-reference"))
+    parser.add_argument("--campaign", required=True, type=lambda value: Path(value).resolve())
+    parser.add_argument("--output", required=True, type=lambda value: Path(value).resolve())
+    parser.add_argument("--nht-scene", type=Path)
+    args = parser.parse_args()
+    if args.stage != "preflight" and not os.environ.get("TENNIS_RUN_ID"):
+        raise RuntimeError("Submit the diagnosis through the shared training queue")
+    if args.stage == "nht-reference":
+        if args.nht_scene is None:
+            parser.error("nht-reference requires --nht-scene")
+        render_nht(args.nht_scene, args.output)
+        return
+    request, probe, nht_scene, source = validate_inputs(args.campaign)
+    vendor = args.campaign / "vendor/gsir"
+    checkout, python, environment = runtime(vendor, args.campaign / "gsir/production-30k-v1/runtime.json")
+    if args.stage == "preflight":
+        print("Pinned 30,000-update geometry, 429 captures, 32 calibration cameras, and diagnostic wheel verified")
+        return
+    subprocess.run([
+        python, "-B", "-m", "tennis_s1.observe_blockers", "--request", request, "--probe", probe,
+        "--output", args.output, "--nht-reference-command", sys.executable, "-B",
+        RUN_DIR / "run_observation.py", "nht-reference",
+        "--campaign", args.campaign, "--output", args.output, "--nht-scene", nht_scene,
+    ], cwd=checkout, env=environment, check=True)
+    results = {str(path.relative_to(args.output)): sha256(path)
+               for path in sorted(args.output.rglob("*")) if path.is_file()}
+    write_json(args.output / "receipt.json", {
+        "schema": "tennis_s1_observation_receipt_v1", "run_id": os.environ["TENNIS_RUN_ID"],
+        "geometry_sha256": source["final_geometry_sha256"], "fork_commit": (
+            subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=checkout, text=True).strip()
+        ),
+        "files": results,
+    })
+
+
+if __name__ == "__main__":
+    main()
