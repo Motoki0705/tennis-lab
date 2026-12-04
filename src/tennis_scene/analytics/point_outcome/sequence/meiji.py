@@ -27,7 +27,10 @@ from src.tennis_scene.analytics.outcome_gt.serve_evidence import (
     classify_serve_attempts,
     read_serve_observations,
 )
-from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    GT_VERSION,
+    TERMINAL_GT_SHA256,
+)
 from src.tennis_scene.analytics.player_observations.inputs import FrozenInputs
 from src.tennis_scene.analytics.point_outcome.auto_point import BoundaryKind
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
@@ -348,7 +351,9 @@ def read_meiji_references(
     gt_root = root / "point_outcome_gt"
     original_path = gt_root / "terminal_cause_gt.v1.json"
     path, expected_sha256 = terminal_reference or (original_path, TERMINAL_GT_SHA256)
-    cause_reference = load_ground_truth(path, video, expected_sha256=expected_sha256)
+    cause_reference = load_ground_truth(
+        path, video, expected_sha256=expected_sha256, accepted_versions=(GT_VERSION, 2)
+    )
     gt = (
         cause_reference if cause_reference.sha256 == TERMINAL_GT_SHA256
         else load_ground_truth(original_path, video)
@@ -360,10 +365,23 @@ def read_meiji_references(
         video_id=v4.video_id,
     )
     assert serves is not None and serve_pin is not None
+    reviewed = cause_reference.version == 2
+    if reviewed:
+        # Only reviewed changes replace the C1 visual observations of service.
+        serves.update({
+            clip_id: {
+                attempt.source_event_id: (attempt.result, attempt.fault_cause)
+                for attempt in label.serve_attempts
+                if attempt.source_event_id is not None
+            }
+            for clip_id, label in cause_reference.points.items()
+            if label.serve_attempts != gt.points[clip_id].serve_attempts
+        })
     points = _reference_points(
-        video, gt, serves, loaded.match.setup, first_server_is_a=first_server_is_a
+        video, cause_reference if reviewed else gt, serves, loaded.match.setup,
+        first_server_is_a=first_server_is_a,
     )
-    if cause_reference is not gt:
+    if cause_reference is not gt and not reviewed:
         updated = []
         for point in points:
             label = cause_reference.points[point.clip_id]
@@ -404,6 +422,13 @@ def read_meiji_references(
             "known_terminal_causes": sum(
                 point.terminal_cause is not None for point in points
             ),
+            **({
+                "terminal_cause_exclusions": {
+                    clip_id: cause_reference.review_conflicts.get(clip_id, label.undetermined_reason)
+                    for clip_id, label in cause_reference.points.items()
+                    if label.terminal_cause == "unknown"
+                }
+            } if terminal_reference is not None else {}),
             "serve_attempts": len(attempts),
             "known_serve_numbers": sum(
                 attempt.number is not None for attempt in attempts

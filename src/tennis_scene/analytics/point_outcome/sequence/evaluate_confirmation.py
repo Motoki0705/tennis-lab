@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pickle
 import resource
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, replace
 from multiprocessing import get_context
 from pathlib import Path
@@ -12,13 +12,18 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 from typing import Any
 
+from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics import (
     ADOPTION_RULE,
     score_match,
     summarize,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.contracts import TerminalMode
+from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    MatchInput,
+    TerminalMode,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.evaluation import References
 from src.tennis_scene.analytics.point_outcome.sequence.joint import (
     JointGraph,
     build_graph,
@@ -102,26 +107,76 @@ def _infer_condition(
     support = reachability(graph.lattice)
     compact = _compact_graph(graph, support.connected)
     with destination.open("wb") as stream:
+        pickle.dump(compact, stream, protocol=pickle.HIGHEST_PROTOCOL)
         pickle.dump(
-            (
-                compact,
-                {
-                    "opening": asdict(graph.opening)
-                    if graph.opening is not None
-                    else None,
-                    "observation_sha256": digest_json(edited.edits),
-                    "player_evidence_sha256": digest_json(document),
-                    "resources": {
-                        "wall_seconds": perf_counter() - started,
-                        "peak_rss_kib": resource.getrusage(
-                            resource.RUSAGE_SELF
-                        ).ru_maxrss,
-                    },
+            {
+                "opening": asdict(graph.opening) if graph.opening is not None else None,
+                "observation_sha256": digest_json(edited.edits),
+                "player_evidence_sha256": digest_json(document),
+                "resources": {
+                    "wall_seconds": perf_counter() - started,
+                    "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                 },
-            ),
+            },
             stream,
             protocol=pickle.HIGHEST_PROTOCOL,
         )
+
+
+def _score_condition(
+    path: Path,
+    match: MatchInput,
+    references: References,
+    splits: frozenset[str],
+    reference_v1: References | None,
+) -> None:
+    started = perf_counter()
+    with path.open("rb") as stream:
+        graph = pickle.load(stream)
+        receipt = pickle.load(stream)
+    layers = graph.lattice.layers
+    receipt["splits"] = score_match(graph, layers, match, references, splits=splits)
+    if reference_v1 is not None:
+        prior = score_match(graph, layers, match, reference_v1, splits=splits)
+        receipt["M3_v1"] = {split: prior[split]["M3"] for split in splits}
+    resources = receipt["resources"]
+    resources["wall_seconds"] += perf_counter() - started
+    resources["peak_rss_kib"] = max(
+        resources["peak_rss_kib"], resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    )
+    with path.open("wb") as stream:
+        pickle.dump(receipt, stream, protocol=pickle.HIGHEST_PROTOCOL)
+
+
+def _run_isolated(
+    target: Callable[..., None], label: str, *args: Any,
+) -> None:
+    process = get_context("spawn").Process(target=target, args=args)
+    process.start()
+    try:
+        process.join()
+        if process.exitcode != 0:
+            raise ValueError(f"{label} failed: {process.exitcode}")
+    except KeyboardInterrupt:
+        process.terminate()
+        process.join()
+        raise
+    finally:
+        process.close()
+
+
+def _terminal_reference_summary(references: References, splits: frozenset[str]) -> Row:
+    excluded = references.audit["terminal_cause_exclusions"]
+    return {
+        "sha256": references.audit["terminal_gt_sha256"],
+        "whole_match_eligible": references.audit["known_terminal_causes"],
+        "whole_match_points": len(references.points),
+        "excluded": [
+            {"clip_id": point.clip_id, "split": point.split, "reason": excluded[point.clip_id]}
+            for point in references.points
+            if point.split in splits and point.clip_id in excluded
+        ],
+    }
 
 
 def run_evaluation(
@@ -144,29 +199,15 @@ def run_evaluation(
     splits = frozenset(requested_splits)
     modes = {}
     condition_pins: dict[str, Row] = {}
-    context = get_context("spawn")
     with TemporaryDirectory(prefix="tennis-confirmation-") as directory:
         for mode in terminal_modes:
             for case in CONDITIONS:
                 path = Path(directory) / f"{mode}-{case.label}.pickle"
-                process = context.Process(
-                    target=_infer_condition,
-                    args=(root, original, fixed, case, mode, path),
+                _run_isolated(
+                    _infer_condition, f"Inference for {mode}/{case.label}",
+                    root, original, fixed, case, mode, path,
                 )
-                process.start()
-                try:
-                    process.join()
-                    if process.exitcode != 0:
-                        raise ValueError(
-                            f"Inference failed for {mode}/{case.label}: {process.exitcode}"
-                        )
-                except KeyboardInterrupt:
-                    process.terminate()
-                    process.join()
-                    raise
-                finally:
-                    process.close()
-        # The pinned reference is opened once per registered batch, after inference.
+        # The pinned references are opened after all inference in the registered batch.
         references = read_meiji_references(
             root,
             original,
@@ -174,26 +215,22 @@ def run_evaluation(
             first_server_is_a=True,
             terminal_reference=terminal_reference,
         )
+        reference_v1 = None
+        if references.audit["terminal_gt_sha256"] != TERMINAL_GT_SHA256:
+            reference_v1 = read_meiji_references(
+                root, original, resolver=resolver, first_server_is_a=True,
+            )
         for mode in terminal_modes:
             conditions = {}
             for case in CONDITIONS:
                 path = Path(directory) / f"{mode}-{case.label}.pickle"
+                _run_isolated(
+                    _score_condition, f"Scoring for {mode}/{case.label}",
+                    path, original.match, references, splits,
+                    reference_v1 if case == CONTROL else None,
+                )
                 with path.open("rb") as stream:
-                    graph, receipt = pickle.load(stream)
-                start = perf_counter()
-                receipt["splits"] = score_match(
-                    graph,
-                    graph.lattice.layers,
-                    original.match,
-                    references,
-                    splits=splits,
-                )
-                resources = receipt["resources"]
-                resources["wall_seconds"] += perf_counter() - start
-                resources["peak_rss_kib"] = max(
-                    resources["peak_rss_kib"],
-                    resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
-                )
+                    receipt = pickle.load(stream)
                 conditions[case.label] = receipt
                 pins = {
                     name: receipt[name]
@@ -213,10 +250,12 @@ def run_evaluation(
         "candidate": candidate,
         "commit": head,
         "preregistration_sha256": registration,
+        "terminal_cause_reference": _terminal_reference_summary(references, splits),
         "inputs": {
             **original.pins,
             "c16": player_pin,
             "conditions": condition_pins,
+            **({"terminal_gt_v1_sha256": TERMINAL_GT_SHA256} if reference_v1 is not None else {}),
             **{
                 name: references.audit[name]
                 for name in (

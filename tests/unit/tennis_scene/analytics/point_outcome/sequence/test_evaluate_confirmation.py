@@ -12,6 +12,13 @@ from src.tennis_scene.analytics.point_outcome.sequence.confirmation import (
 from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics import (
     ADOPTION_RULE,
 )
+from src.tennis_scene.analytics.point_outcome.sequence.evaluate_confirmation import (
+    _terminal_reference_summary,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
+    ReferencePoint,
+    References,
+)
 
 HEAD = "feed" * 10
 REFERENCE_PIN = "a" * 64
@@ -34,6 +41,33 @@ def _test_args(players: Path, terminal: Path) -> list[str]:
 
 
 ARGS = _test_args(Path("unopened/players.json"), Path("unopened/gt.json"))
+
+
+def test_terminal_reference_reports_whole_match_eligibility_and_only_selected_exclusions() -> None:
+    references = References(
+        (
+            ReferencePoint("train-known", "train", terminal_cause="net_error"),
+            ReferencePoint("train-conflict", "train"),
+            ReferencePoint("test-unknown", "test"),
+        ),
+        {
+            "terminal_gt_sha256": REFERENCE_PIN,
+            "known_terminal_causes": 1,
+            "terminal_cause_exclusions": {
+                "train-conflict": "reviewed_winner_disagrees_with_ledger",
+                "test-unknown": "line_unclear",
+            },
+        },
+    )
+    assert _terminal_reference_summary(references, frozenset({"train", "val"})) == {
+        "sha256": REFERENCE_PIN,
+        "whole_match_eligible": 1,
+        "whole_match_points": 3,
+        "excluded": [{
+            "clip_id": "train-conflict", "split": "train",
+            "reason": "reviewed_winner_disagrees_with_ledger",
+        }],
+    }
 
 
 def test_missing_terminal_mode_is_rejected_at_the_cli(

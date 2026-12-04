@@ -36,11 +36,13 @@ The evaluator infers the full 69-clip match for each input and scores the reques
   > "$report"
 ```
 
-M1–M3 count correct confirmations on the original observations. M4 records unchanged winner-team confirmations for each C23 condition and seed, with winner-end retention as a diagnostic. B5 uses the original observations as its control. E4 uses the unshifted C23 contact alignment. A split with zero control confirmations has an undefined retention rate. Each condition runs in a separate process for peak RSS measurement. Wall time covers the condition's preparation, inference and scoring. The initial load of observations and references is shared across the batch.
+M1–M3 count correct confirmations on the original observations. `terminal_cause_reference` gives the reference digest, the whole-match M3 population and the exclusions in the requested splits. A reviewed reference also reports `M3_v1` against the original labels for the same control predictions. [Reviewed reference](../../../../knowledge/research/match-sequence-confirmation/reference-v2/README.md)
+
+M4 records unchanged winner-team confirmations for each C23 condition and seed, with winner-end retention as a diagnostic. B5 uses the original observations as its control. E4 uses the unshifted C23 contact alignment. A split with zero control confirmations has an undefined retention rate. Inference and scoring each use a fresh process per condition. Peak RSS is the larger of the two process peaks. Wall time covers condition preparation, inference and scoring. The initial load of observations and references is shared across the batch.
 
 Use `compare --baseline "$baseline_report" --candidate "$candidate_report"` on reports with the same pins and splits and both modes. It reports changes per split, checks whether the candidate retains the baseline's correct points for M1–M3, and tests M4 across the three seeds at each degradation level. The secondary checks report excess wrong confirmations, missing reference scores, disconnected reference transitions and resource overruns. Paths for a scored split constrain that split's references and traverse the remaining clips freely along the same connected graph.
 
-Scoring `--split test` requires `--preregistration` with JSON fields `schema_version` (`1`), `candidate` (the exact `--candidate` value), `commit` (the full checked-out commit SHA) and `adoption_rule` (`match-sequence-confirmation.v1`). Request both modes in the registered batch to score them from one reference read.
+Scoring `--split test` requires `--preregistration` with JSON fields `schema_version` (`1`), `candidate` (the exact `--candidate` value), `commit` (the full checked-out commit SHA) and `adoption_rule` (`match-sequence-confirmation.v1`). Request both modes together to score them in one registered batch.
 
 ## Inputs and rule evidence
 
