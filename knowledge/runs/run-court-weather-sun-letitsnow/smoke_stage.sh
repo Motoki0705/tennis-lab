@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One stage per exclusive training queue job. Run from the repository root.
 set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 stage=$1
 root=${2:-outputs/court_detection/campaign/weather-sun-ablation-v1}
 run_dir=$(realpath "$(dirname "${BASH_SOURCE[0]}")")

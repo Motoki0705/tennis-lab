@@ -565,7 +565,7 @@ W2 2DGS fit or TSDF extraction. [CPU plan and queue IDs](cost-evidence.json)
 | Preparation | Observed result or registered stage |
 | --- | --- |
 | 429-view B00 capture cache | Reused 48 verified RGB arrays, rendered 381, and raycast 429-depth maps with the shared PLY. Queue occupancy 237.065 s, sampled GPU peak 2.324 GiB, sampled process RSS 1.642 GiB. |
-| Capture transfer | Verified 860 files totaling 2,372,838,926 B. The 964,566,814 B archive was uploaded and verified with its sidecar. LSF CPU job `3548` retrieves and verifies the payload on meiji-ia. |
+| Capture transfer | Verified 860 files totaling 2,372,838,926 B. The 964,566,814 B archive and its sidecar were verified on Drive. LSF CPU job `3548` downloaded it and verified all 860 extracted files on meiji-ia in 119 s. |
 | Local static fit | Six exclusive queue stages at 5k intervals through 30k. The fit starts from the frozen 429-camera B00 input and checkpoints every 500 iterations. A successful predecessor checksum gates each continuation. |
 | Local MPM | Rain and fog each use 500 ticks and validate the final static point cloud checksum, frozen domain and shared PLY before launch. Both jobs follow the static fit in the queue. |
 
@@ -576,14 +576,15 @@ hours**. The in-flight static and MPM jobs are outside that observed total.
 Completed meiji-ia GPU occupancy is **0**. [Production evidence and archive pins](cost-evidence.json)
 
 The host reports A100 80 GB PCIe (81,920 MiB), driver 570.195.03. The isolated
-SDS runtime uses the same torch 2.9.1+cu130 and Diffusers 0.30.3 lock as the
-local experiments. The toolkit for the native `sm_80` wheels is nvcc 13.2.86.
-The model preparation checks the VAE, transformer and scheduler bytes against
-the local pinned CogVideoX-2B snapshot. T5 embeddings are transferred with the
-effect inputs. LSF CPU job `3545` built the extensions and stopped at the
-Taichi import check because its wheel requires GLIBC 2.32. Job `3547` checks
-the actual SDS CLI on this host. Taichi MPM remains in the local queue.
-[NVIDIA RHEL 8 package index](https://developer.download.nvidia.com/compute/cuda/repos/rhel8/x86_64/) · [Runtime preparation](prepare_meiji_sds.sh) · [Model SHA-256 pins](sds-model.sha256)
+SDS runtime verified Python 3.11.15, torch 2.9.1+cu130, torchvision
+0.24.1+cu130, cuDNN 9.13 and Diffusers 0.30.3. The local vendor uses
+Python 3.11.17, nvcc 13.0 and `sm_120`. On meiji-ia, nvcc 13.2.86
+built both wheels and cuobjdump found native `sm_80` code. LSF CPU job
+`3545` stopped at the Taichi import because its wheel requires GLIBC 2.32.
+Job `3547` verified the actual SDS CLI and checked the VAE, transformer
+and scheduler against the local CogVideoX-2B SHA-256 pins in 207 s. T5
+embeddings travel with the effect inputs. Taichi MPM runs locally.
+[NVIDIA RHEL 8 package index](https://developer.download.nvidia.com/compute/cuda/repos/rhel8/x86_64/) · [Runtime preparation](prepare_meiji_sds.sh) · [Model SHA-256 pins](sds-model.sha256.txt)
 
 After the local MPM manifests and remote assets verify, the pilot uses the
 exclusive LSF GPU wrapper for three 9-frame 720×480 updates per effect with

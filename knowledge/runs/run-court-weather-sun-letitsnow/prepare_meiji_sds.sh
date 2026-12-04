@@ -10,7 +10,7 @@ flock -n 9
 export TENNIS_MEIJI_IA_ROOT="$runtime"
 source "$runtime/checkout/.agents/skills/tennis-meiji-ia/scripts/remote/env.sh" --job
 unset UV_PROJECT_ENVIRONMENT PYTHONPATH HF_HUB_OFFLINE
-export CUDA_VISIBLE_DEVICES=''
+export CUDA_VISIBLE_DEVICES='' PYTHONDONTWRITEBYTECODE=1
 export UV_CACHE_DIR="$work/cache/uv" HF_HOME="$work/cache/huggingface"
 export HF_HUB_CACHE="$HF_HOME/hub" TMPDIR="$work/tmp"
 export W2_BUILD_CUDA_HOME="$CUDA_HOME" W2_BUILD_ARCH=8.0 W2_BUILD_JOBS=1
@@ -69,13 +69,13 @@ print(snapshot_download(
 ))
 PY
 )
-(cd "$snapshot" && sha256sum --check "$run_dir/sds-model.sha256")
+(cd "$snapshot" && sha256sum --check "$run_dir/sds-model.sha256.txt")
 {
   printf 'tennis-lab bootstrap commit %s\n' "$(cat "$runtime/cache/environment-commit")"
   printf 'Let it Snow! commit %s\n' "$fork_commit"
   "$python" --version
   "$python" -c 'import torch, diffusers; print(torch.__version__, torch.version.cuda, torch.backends.cudnn.version(), diffusers.__version__)'
   "$W2_BUILD_CUOBJDUMP" --version
-  sha256sum "$run_dir/letitsnow.requirements.lock.txt" "$run_dir/sds-model.sha256"
+  sha256sum "$run_dir/letitsnow.requirements.lock.txt" "$run_dir/sds-model.sha256.txt"
 } > "$work/environment-ready.txt.partial"
 mv "$work/environment-ready.txt.partial" "$work/environment-ready.txt"

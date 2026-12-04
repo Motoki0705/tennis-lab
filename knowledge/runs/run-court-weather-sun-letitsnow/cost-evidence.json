@@ -1639,7 +1639,9 @@
       "sidecar_sha256": "ba9b2e41c6461d0228258ece4db558da62c3933c5f7f0177dc0fb875ad18bcf1",
       "meiji_lsf_cpu_job": "3548",
       "stage_head": "eaf7a7a15d2f31c703d17d9c0765c264f6f6edbf",
-      "meiji_sha_verification": "submitted"
+      "meiji_sha_verification": "passed",
+      "meiji_lsf_seconds": 119,
+      "meiji_verified_capture_files": 860
     },
     "local_preparation": {
       "plan_sha256": "fc00714c5c629d25451da69373713e7ee330d4dcf85d81538bb34012d9d50000",
@@ -1700,10 +1702,11 @@
         },
         {
           "lsf_job": "3547",
-          "state": "submitted",
+          "state": "DONE",
           "source_head": "084b725f83d5db2ddd3b21ef489f17950b8bcd45",
           "input_tar_sha256": "a782a757fada3419a0e1f2a0d27925c093bb4b8707153f0d3c3cf56a102e06da",
-          "change": "Use the actual SDS CLI for the remote CPU import check. MPM remains local."
+          "change": "Use the actual SDS CLI for the remote CPU import check. MPM remains local.",
+          "seconds": 207
         }
       ],
       "pilot_shape": [
@@ -1714,7 +1717,27 @@
       "pilot_updates_per_effect": 3,
       "torch_limit_gib": 39,
       "gpu_jobs": [],
-      "gpu_occupancy_seconds": 0
+      "gpu_occupancy_seconds": 0,
+      "verified_environment": {
+        "python": "3.11.15",
+        "torch": "2.9.1+cu130",
+        "torchvision": "0.24.1+cu130",
+        "torch_cuda": "13.0",
+        "cudnn_version": 91300,
+        "diffusers": "0.30.3",
+        "cogvideox_files_verified": 6,
+        "cogvideox_pin_file_sha256": "65945dacbea07af1d7b3522d926d4605396e4d165784dbf09ef83029896dfda6",
+        "wheels": {
+          "diff_gaussian_rasterization-0.0.4-cp311-cp311-linux_x86_64.whl": {
+            "sha256": "3ab0edb5ed37d6661b98c35ffd08c8c7d21cbccab66e382134ac7f990869e430",
+            "native": "sm_80"
+          },
+          "simple_knn-0.0.0-cp311-cp311-linux_x86_64.whl": {
+            "sha256": "9e09382f545d41edcee2670d4025651e7306e76be1d10250b3da10bb58c58e9a",
+            "native": "sm_80"
+          }
+        }
+      }
     },
     "verified_at": "2026-12-04"
   }
