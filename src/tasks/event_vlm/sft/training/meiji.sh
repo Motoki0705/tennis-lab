@@ -6,7 +6,7 @@ export TENNIS_MEIJI_IA_ROOT="${TENNIS_MEIJI_IA_ROOT:-/hpc_share/$USER/train-3445
 root="$TENNIS_MEIJI_IA_ROOT"
 training=src/tasks/event_vlm/sft/training
 prepared="$root/inputs/train-prepared-split"
-answer_format="${SFT_ANSWER_FORMAT:-json}"
+answer_format="${SFT_ANSWER_FORMAT:-tool_call}"
 case "$answer_format" in
     json|tool_call) ;;
     *) echo 'SFT_ANSWER_FORMAT must be json or tool_call' >&2; exit 2 ;;

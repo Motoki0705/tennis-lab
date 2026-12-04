@@ -2,9 +2,9 @@
 
 The trainer uses all 3,349 train rows of `event-vlm-sft-v1`. The input plans
 come from `prepare_chat` and the fixed video processor from `ModelAdapter`.
-The current JSON chat is available for throughput and resume measurements.
-Full training requires the shared `submit_contact` rendering for evaluation
-and SFT. Its assistant tool call and turn-end token supply the causal loss.
+The shared `submit_contact` renderer supplies the training and evaluation
+prompt. The assistant tool call and turn-end token supply the causal loss.
+The JSON chat is also available for throughput measurements.
 Selecting the corresponding hidden positions before the vocabulary projection
 reduces memory use with M4's 248,320-token vocabulary. A micro-batch right-pads separate
 sequences and preserves the order of their video tensors. Examples of similar
@@ -68,12 +68,17 @@ the old tensors, copies the vision tensors at their original dtype, and
 checks that re-rendering the JSON text gives the original training tokens and
 labels. `json/receipt.json` pins both new manifests.
 
-When the shared tool-call renderer is available, pass it to
-`prepare_text_inputs` in [prepared.py](prepared.py) for `tool_call`.
-The renderer returns the prompt, supervised assistant span through turn-end,
-and any trailing whitespace. Tool definitions and role prefixes belong in
-the prompt. The text pass uses the existing grids and train input plans to
-write `tool_call/` without loading the pixels or reopening videos.
+Use the vision manifest SHA-256 from `json/receipt.json` to prepare the
+production text cache. The output path is the existing cache root. The command
+uses its video grids and writes `tool_call/`, including a receipt with the
+new text manifest SHA-256.
+
+```bash
+HF_HUB_OFFLINE=1 python -m "$module" prepare-train-text \
+    --inputs "$TENNIS_MEIJI_IA_ROOT/inputs/train" --manifest-sha256 "$train_manifest_sha256" \
+    --cache "$TENNIS_MEIJI_IA_ROOT/cache/hf" --vision-sha256 "$vision_manifest_sha256" \
+    --output "$TENNIS_MEIJI_IA_ROOT/inputs/train-prepared-split"
+```
 
 ## LSF job and checkpoint resume
 
@@ -100,8 +105,8 @@ locked PyTorch headers. Pass `flash-attn` to build that overlay separately.
 The trainer records the linear kernel implementations selected by
 Transformers and raises if the fast path resolves to its PyTorch reference.
 
-Once #3388 has closed and its GPU jobs have ended, submit from the checkout at
-the chosen training commit. The script uses one exclusive GPU and one LSF slot,
+Follow the evaluation job order for #3445 before submitting from the checkout
+at the chosen training commit. The script uses one exclusive GPU and one LSF slot,
 with `-W 720`. The trainer stops at an optimizer boundary with time reserved
 for checkpoint publication, aiming for segments of at most ten hours before
 LSF finalization. It targets a checkpoint every 20 minutes or sooner and
@@ -110,35 +115,30 @@ epoch end and at the end of each segment.
 
 ## Throughput and resume smoke tests
 
-Compare BF16 candidates with a fixed `--smoke-examples` count and
-`--stop-after-step` on the same training commit. Start with batch 1 and full
-activation checkpointing. Compare micro-batch sizes 1, 2 and 4, SDPA and
-FlashAttention 2, and full, alternate-layer and disabled activation
-checkpointing. The configuration always fixes the 16-example optimizer
-groups. `--reference-kernels` isolates the PyTorch reference for a short
-comparison. Use the measured update times after startup and the LSF GPU
-telemetry to select a configuration that fits the A100. `summary.json` also
-reports checkpoint time separately. The start configuration remains batch 1,
-SDPA and full activation checkpointing until the GPU results are available.
+The measured configuration uses BF16, micro-batch 1, FlashAttention 2 and full
+activation checkpointing with 16-example optimizer groups. The comparison
+uses JSON inputs and fixed sample order. The production smoke test uses the
+tool-call cache and saves a checkpoint before its final update.
+[A100 measurements](https://github.com/Motoki0705/tennis-lab/issues/3445#issuecomment-7409221512)
 
 ```bash
 commit=$(git rev-parse HEAD)
-bash "$training/meiji.sh" submit "$commit" --smoke-examples 16
+bash "$training/meiji.sh" submit "$commit" \
+    --smoke-examples 320 --checkpoint-at-step 1 --stop-after-step 3
 SFT_RESUME_OF="$previous_run_id" bash "$training/meiji.sh" submit "$commit" \
-    --smoke-examples 16 --resume "$verified_checkpoint"
+    --smoke-examples 320 --resume "$verified_checkpoint" --stop-after-step 3
 ```
 
-For the smoke resume comparison, use the uninterrupted run's epoch-two
-checkpoint and compare the next update's loss, optimizer, scheduler, RNG and
-adapter with epoch three from the uninterrupted run. For full training, set
-`SFT_ANSWER_FORMAT=tool_call` and omit `--smoke-examples` after preparing the
-shared tool-call text cache. Each resumed segment uses the same settings and pinned
+For the resume comparison, use the uninterrupted run's step-one checkpoint
+and compare the next update's loss and the adapter, optimizer, scheduler and
+RNG at step three. Full training uses the tool-call cache with no smoke
+limit. Each resumed segment uses the same settings and pinned
 training input. `checkpoint.json` records the optimizer boundary, cumulative
 token counts, and SHA-256 for the PEFT adapter and optimizer, scheduler and
 RNG state. The manifest is uploaded after those files. The wrapper records
 LSF timing and device telemetry. `updates.jsonl` and `summary.json` record loss,
 tokens, update time, and PyTorch's peak allocated and reserved device memory.
 
-The epoch adapters are intended for the shared #3388 val runner. For the
-agreed comparison, keep the A0 generation settings and select by overall
+Evaluate the epoch adapters on val with the M4 non-thinking tool-call settings
+from #3506. Select by overall
 detailed macro-F1, using coarse accuracy to break ties.

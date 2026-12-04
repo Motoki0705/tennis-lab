@@ -4,8 +4,9 @@ from pathlib import Path
 import pytest
 
 from src.tasks.event_vlm.sft import __main__ as cli
-from src.tasks.event_vlm.sft.training import runner
+from src.tasks.event_vlm.sft.training import prepared, runner
 from src.tasks.event_vlm.sft.training.config import TrainingConfig
+from src.tasks.event_vlm.sft.training.text import render_tool_chat
 
 
 def test_verify_resolves_project_relative_inputs_before_dispatch(
@@ -155,7 +156,7 @@ def test_train_m4_passes_validated_paths_to_the_runner(
             "data_root": inputs,
             "prepared_root": prepared,
             "prepared_sha256": "c" * 64,
-            "answer_format": "json",
+            "answer_format": "tool_call",
             "cache": cache,
             "resume": checkpoint,
             "output": project / "runs/attempt-2",
@@ -169,13 +170,51 @@ def test_train_m4_passes_validated_paths_to_the_runner(
             "stop_after_step": None,
             "micro_batch": 1,
             "checkpointing": "full",
-            "attention": "sdpa",
+            "attention": "flash_attention_2",
             "reference_kernels": False,
             "data_workers": 2,
         }
     ]
     with pytest.raises(ValueError, match="requires the shared tool-call format"):
-        run_training(**{**received[0], "smoke_examples": None})  # type: ignore[arg-type]
+        run_training(  # type: ignore[arg-type]
+            **{**received[0], "answer_format": "json", "smoke_examples": None}
+        )
+
+
+def test_prepare_train_text_reuses_pinned_vision_for_the_shared_renderer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inputs, cache, output = (tmp_path / name for name in ("train", "hub", "prepared"))
+    for directory in (inputs, cache, output):
+        directory.mkdir()
+    monkeypatch.setattr(cli, "PROJECT_ROOT", tmp_path)
+
+    def prepare_text_inputs(*args: object, **kwargs: object) -> dict[str, int]:
+        assert args == (inputs, "a" * 64, cache, output, "b" * 64)
+        assert kwargs == {
+            "max_length": 8192,
+            "answer_format": "tool_call",
+            "render": render_tool_chat,
+        }
+        return {"examples": 3349}
+
+    monkeypatch.setattr(prepared, "prepare_text_inputs", prepare_text_inputs)
+    cli.main(
+        [
+            "prepare-train-text",
+            "--inputs",
+            "train",
+            "--cache",
+            "hub",
+            "--output",
+            "prepared",
+            "--manifest-sha256",
+            "a" * 64,
+            "--vision-sha256",
+            "b" * 64,
+        ]
+    )
+    assert json.loads(capsys.readouterr().out) == {"examples": 3349}
 
 
 def test_unpack_requires_an_archive_file_before_dispatch(

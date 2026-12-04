@@ -207,15 +207,19 @@ def _parser() -> argparse.ArgumentParser:
     prepare = commands.add_parser(
         "prepare-train", help="save the fixed M4 training tensors"
     )
+    prepare_text = commands.add_parser(
+        "prepare-train-text", help="render A1 tool calls from the cached video grids"
+    )
     trainer = commands.add_parser("train-m4", help="fine-tune the M4 A1 adapter")
-    for command in (pack, prepare, trainer):
+    for command in (pack, prepare, prepare_text, trainer):
         command.add_argument("--inputs", required=True, type=_project_path)
-    for command in (pack, unpack, prepare, trainer):
+    for command in (pack, unpack, prepare, prepare_text, trainer):
         command.add_argument("--output", required=True, type=_project_path)
-    for command in (unpack, prepare, trainer):
+    for command in (unpack, prepare, prepare_text, trainer):
         command.add_argument("--manifest-sha256", required=True)
-    for command in (prepare, trainer):
+    for command in (prepare, prepare_text, trainer):
         command.add_argument("--cache", required=True, type=_project_path)
+    for command in (prepare, trainer):
         command.add_argument(
             "--prepared-inputs", required=command is trainer, type=_project_path
         )
@@ -223,12 +227,14 @@ def _parser() -> argparse.ArgumentParser:
     unpack.add_argument("--archive", required=True, type=_project_path)
     unpack.add_argument("--archive-sha256", required=True)
     prepare.add_argument("--workers", type=int, default=4)
-    prepare.add_argument("--max-length", type=int, default=8192)
+    for command in (prepare, prepare_text):
+        command.add_argument("--max-length", type=int, default=8192)
+    prepare_text.add_argument("--vision-sha256", required=True)
     trainer.add_argument(
         "--config", dest="training_config", required=True, type=_project_path
     )
     trainer.add_argument(
-        "--answer-format", choices=("json", "tool_call"), default="json"
+        "--answer-format", choices=("json", "tool_call"), default="tool_call"
     )
     trainer.add_argument("--commit", required=True)
     trainer.add_argument("--precision", choices=("bf16", "nf4"), default="bf16")
@@ -245,7 +251,9 @@ def _parser() -> argparse.ArgumentParser:
         "--checkpointing", choices=("full", "alternate", "none"), default="full"
     )
     trainer.add_argument(
-        "--attention", choices=("sdpa", "flash_attention_2"), default="sdpa"
+        "--attention",
+        choices=("sdpa", "flash_attention_2"),
+        default="flash_attention_2",
     )
     trainer.add_argument("--reference-kernels", action="store_true")
     trainer.add_argument("--data-workers", type=int, default=2)
@@ -331,6 +339,21 @@ def main(argv: list[str] | None = None) -> None:
             max_length=args.max_length,
             workers=args.workers,
             reuse_combined=reuse,
+        )
+        print(json.dumps(receipt, sort_keys=True))
+    elif args.command == "prepare-train-text":
+        from .training.prepared import prepare_text_inputs
+        from .training.text import render_tool_chat
+
+        receipt = prepare_text_inputs(
+            inputs,
+            args.manifest_sha256,
+            paths.declared("cache").path,
+            paths.declared("output").path,
+            args.vision_sha256,
+            max_length=args.max_length,
+            answer_format="tool_call",
+            render=render_tool_chat,
         )
         print(json.dumps(receipt, sort_keys=True))
     elif args.command == "train-m4":

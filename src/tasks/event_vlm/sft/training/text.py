@@ -11,6 +11,7 @@ import torch
 from torch import Tensor
 from transformers.video_utils import VideoMetadata
 
+from src.tasks.event_vlm.contact_tool import render_contact_chat
 from src.tasks.event_vlm.schema import PresentationClock
 from src.tasks.event_vlm.sft.adapters import ChatTokens, SequenceTooLong
 from src.tasks.event_vlm.sft.chat import Chat, Example
@@ -50,6 +51,23 @@ def render_json_chat(_row: Example, chat: Chat, inputs: VlmInputs) -> RenderedCh
     if completed not in (prompt + target, prompt + target + "\n"):
         raise ValueError("The template changed the JSON chat prompt or answer")
     return RenderedChat(prompt, target, completed[len(prompt) + len(target) :])
+
+
+def render_tool_chat(row: Example, chat: Chat, inputs: VlmInputs) -> RenderedChat:
+    """Use the shared non-thinking contact-chat template for A1 supervision."""
+    rendered = render_contact_chat(
+        inputs.processor.apply_chat_template,
+        chat.messages(),
+        label=row.label,
+        enable_thinking=False,
+    )
+    end = rendered.target_end
+    if end is None:
+        raise ValueError("The contact chat is missing its supervised turn")
+    start = len(rendered.prompt)
+    return RenderedChat(
+        rendered.prompt, rendered.transcript[start:end], rendered.transcript[end:]
+    )
 
 
 def _video_metadata(chat: Chat) -> VideoMetadata:
