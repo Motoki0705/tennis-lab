@@ -20,7 +20,7 @@ def _occlusion(t: np.ndarray) -> dict[str, Any]:
             "coverage_02": None,
             "coverage_10": None,
         }
-    attenuation = 1 - t
+    attenuation: np.ndarray = 1 - t
     return {
         "pixels": int(t.size),
         "attenuation_p50": float(np.median(attenuation)),
@@ -50,7 +50,8 @@ def measure_attenuation(
 def _surface_contrast(rgb: np.ndarray, mask: np.ndarray) -> float | None:
     if not mask.any():
         return None
-    low, high = np.percentile(rgb[mask] @ LUMINANCE, [10, 90])
+    quantiles: np.ndarray = np.asarray(np.percentile(rgb[mask] @ LUMINANCE, [10, 90]))
+    low, high = quantiles
     return float((high - low) / (high + low)) if high + low > 0 else None
 
 
