@@ -21,22 +21,38 @@
 | --- | --- |
 | `terminal_cause_gt.v1.json` | `6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02` |
 | `review_v2/terminal_cause_gt.review.v2.json` | `8e9fd0c67f5ce92e0a12d58b97bb4fb37a35eca5979da2099bccf78df681b06e` |
-| [`review_targets.json`](review_targets.json) | `cc0dd4ea44568a7e149be7de6a4b3033408b2c80c2cb33b7f86ff6676d0b1a49` |
-| [`make_review_v2.py`](make_review_v2.py) | `d81cc25b434b96ae83aebaf2a93283e8b2d4e3faf5aab6461f8706d8548fb2a7` |
-| [`review_v2.html`](review_v2.html) | `96a1ad2d95eec1159862c1036b204d97bd9b836d42f70b28cae6960555ffdad1` |
+| [`review_targets.json`](review_targets.json.md) | `cc0dd4ea44568a7e149be7de6a4b3033408b2c80c2cb33b7f86ff6676d0b1a49` |
+| [`make_review_v2.py`](make_review_v2.py.md) | `d81cc25b434b96ae83aebaf2a93283e8b2d4e3faf5aab6461f8706d8548fb2a7` |
+| [`review_v2.html`](review_v2.html.md) | `96a1ad2d95eec1159862c1036b204d97bd9b836d42f70b28cae6960555ffdad1` |
+| [`build_reference.py`](build_reference.py.md) | `f38f4ebb1390e3bfbf171a6f3385fe7547f998ca8a76bfad831f57ab64588755` |
 | `terminal_cause_gt.v2.json` | `897388b61f9dfcf609222979d429e2a6bf63e7973543ce8631ccbeab5723c654` |
 
 参照と人間の確認結果は `data/tennis_multiview/processed/meiji_4cam/point_outcome_gt/` に置く。v2 は v1 と同じ点ラベルの書式に `version: 2` と確認の出典を加える。
 
 ## 再現
 
-リポジトリのルートから実行する。確認画面の生成と参照の検証に C1 の `39353aec192b49430e4a88a6f1f92f7d2808bb1f` を使った。現在の `v4_reader` では C1 が使う `_validate_coverage` が削除されているため、この版の `src` と C1 の生成モジュールを展開する。
+リポジトリのルートから実行する。研究記録に収録した4ファイルを元のバイト列に復元する。確認画面の生成と参照の検証に C1 の `39353aec192b49430e4a88a6f1f92f7d2808bb1f` を使った。現在の `v4_reader` では C1 が使う `_validate_coverage` が削除されているため、この版の `src` と C1 の生成モジュールを展開する。
 
 ```bash
 project_root="$PWD"
-ref_scripts="$project_root/knowledge/research/match-sequence-confirmation/reference-v2"
+ref_records="$project_root/knowledge/research/match-sequence-confirmation/reference-v2"
 data_root="$(realpath data)"
 c1_root="$(mktemp -d)"
+ref_scripts="$c1_root/reference-v2"
+mkdir "$ref_scripts"
+.venv/bin/python - "$ref_records" "$ref_scripts" <<'PY'
+import sys
+from pathlib import Path
+
+records, output = map(Path, sys.argv[1:])
+for name in ("build_reference.py", "make_review_v2.py", "review_v2.html", "review_targets.json"):
+    record = (records / f"{name}.md").read_bytes()
+    source = record.split(b"````", 1)[1].split(b"\n", 1)[1]
+    payload, ending, remainder = source.rpartition(b"\n````\n")
+    if not ending or remainder:
+        raise ValueError(f"Invalid source record for {name}")
+    (output / name).write_bytes(payload)
+PY
 git archive 39353aec192b49430e4a88a6f1f92f7d2808bb1f \
   src knowledge/runs/run-i2753-terminal-cause-gt | tar -x -C "$c1_root"
 export PYTHONPATH="$c1_root:$c1_root/knowledge/runs/run-i2753-terminal-cause-gt"
@@ -46,4 +62,4 @@ cd "$c1_root"
   --review "$data_root/tennis_multiview/processed/meiji_4cam/point_outcome_gt/review_v2/terminal_cause_gt.review.v2.json"
 ```
 
-生成時に3つの入力ハッシュと参照先の V4・得点台帳を照合し、全69点に C1 の検証を適用する。同じバイト列が既に公開先にある場合は照合する。確認画面を再生成するには、同じ環境で `make_review_v2.py --data-root "$data_root" --targets "$ref_scripts/review_targets.json"` を使う。
+生成時に3つの入力ハッシュと参照先の V4・得点台帳を照合し、全69点に C1 の検証を適用する。同じバイト列が既に公開先にある場合は照合する。確認画面を再生成するには、同じ環境で `"$project_root/.venv/bin/python" -B "$ref_scripts/make_review_v2.py" --data-root "$data_root" --targets "$ref_scripts/review_targets.json"` を使う。

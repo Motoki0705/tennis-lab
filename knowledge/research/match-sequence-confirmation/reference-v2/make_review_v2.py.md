@@ -1,3 +1,6 @@
+# make_review_v2.py
+
+````python
 """Build the #3491 terminal-cause review page (v2) for the fixed target points.
 
 Run from the repository root:
@@ -107,3 +110,5 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+````
