@@ -166,3 +166,43 @@ test採点の入口で、凍結コミット、条件順、両DBの保存済み�
 test採点 `20261203T211721Z_6ef5558f4451_c23-test-assessment` は凍結コミット `715a0d41412711af3369e7b9aad23e525115b579` で終了値0、起動込み199.073秒だった。11本を1バッチで読み、48条件・96スコープを採点した。推論の再生は0回。凍結・参照の記録と48条件のSHA-256を照合した。開始時の累積壁時計は6,375秒、終了時は6,574.073秒。実験用DBの最大合計は1,906,321,458 Bだった。 [test実行記録](test-confirmation.json) · [参照の読込み記録](test-reference-receipt.json)
 
 testでは、B1・B2・B4で確認した水準が両方式ともすべて通過した。B5・E1・E4は最弱の確認水準から両方式とも未達だった。B対照の勝者エンドはDPで8/11件、C15で7/11件を確定し、E対照ではDPで6/11件、C15で4/11件を確定した。対照も含めて、採点できた勝者エンドと得点後スコアの誤確定は0件だった。勝者チームの対照確定は0件でN。testのスコアはC15で確定0件、DPの確定は各条件で最大1件だった。
+
+[比較図、方式別の限界、判定表と編集台帳](results.md)
+
+## レビューで見つかった実装の誤りの訂正による再集計（事前計画からの逸脱）
+
+正式レビューの対象は [PR #3461](https://github.com/Motoki0705/tennis-lab/pull/3461) の `7c503c2ed7b63f21885639d65a926762375ff70d` と [記録 PR #3462](https://github.com/Motoki0705/tennis-lab/pull/3462) の `9d86aead7c36f20258a8c6f0efcf6a559ac94139`。上の節、[凍結ファイル](freeze.json)、[当初の結果](results.md) は、事前計画の手順で得た記録である。
+
+測定後の監査では、2つの再生DBを読み取り専用で開き、採点に使う行から各スコープの世代指紋を計算する。C15の候補窓は、保存した採用済み観測から接触IDの集合を組み立てて照合する。旧版で収録セルと基準の値を再現してから、得点を支持する辺のクリップでゲームの所属を決める新版でセルを再集計する。各集計でセルの値、分母、保留理由と判定を照合する。点の独立参照に基づく判定には、保存済みの採点を使う。
+
+当時の開発採点の境界はSQLのsplit条件だった。測定後に、train・valだけを公開するPostgreSQLのビューと専用ログインを追加した。読み取り接続で元の参照表のSELECTが拒否されることを確認する。当時の実行HEADのSQLをこの接続で再現し、47本と11本の参照ハッシュを当時の記録と照合する。当時のジョブログにはSQLトレースがなく、実行HEAD、SQLのsplit条件、採点時に保存した参照ハッシュを証拠とする。
+
+`C23_ARCHIVE` に元の `outputs/c23`、`C14_REFERENCE` に当時の `--reference-archive`、`DEVELOPMENT_JOB` に当時のローカルジョブの記録ディレクトリを指定する。新しい出力先 `OUT` と、当初の測定と事前照合に使った壁時計 `SPENT_WALL_SECONDS` を指定する。
+
+```bash
+export PYTHONPATH="$PWD:$C23_OVERLAY:$PWD/knowledge/runs/run-meiji-v6-error-propagation:$PWD/knowledge/runs/run-meiji-v6-error-propagation-pilot"
+export PYTHONHASHSEED=0 CUDA_VISIBLE_DEVICES="" OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1
+.venv/bin/python -B -u knowledge/runs/run-i3449-sequence-error-propagation/review_audit.py \
+  --archive "$C23_ARCHIVE" --reference-archive "$C14_REFERENCE" \
+  --development-job "$DEVELOPMENT_JOB" --output "$OUT" \
+  --prior-wall-seconds "$SPENT_WALL_SECONDS"
+```
+
+監査は、開発で読み込んだSQLとハッシュ、スコープごとの世代指紋、セル・分母・保留理由・判定の差分を出力する。判定か開発の選択水準に差があれば、差分一覧を保存して親の判断を待つ。
+
+### 監査結果
+
+ジョブ `20261203T222132Z_691a92607596_c23-review-archive-audit` は、実行HEAD `6e8d0ac5e19768d00f641743d8ca3895809e466a` で終了値0、起動込み2,819.578秒だった。照合の枠を含む起動前の計上6,695秒を足し、累積は9,514.578秒となった。保存済みの2 DBを利用し、測定で作ったDBの最大合計は1,906,321,458 Bだった。test参照の読込みは0バッチ、推論の再生は0回。 [監査の集計と出力のSHA-256](review-audit/summary.json)
+
+- **候補窓の接触参照**。開発78スコープの5,718窓で、保存IDと観測から求めたIDの差は0件だった。そのうち確認に使った48スコープは3,529窓だった。 [スコープ別監査](review-audit/scope-audit.jsonl)
+- **ゲーム率の帰属保留**。開発の727,240セルと確認の145,082セルを照合した。差が出たのは全試合DPの12条件で、サービスゲーム取得率とリターンゲーム取得率の各60セルだった。trainが24セル、開発合算が96セルで、valとtestは0セル。候補数と保留数が増え、追加の保留理由は `game_boundaries_unresolved` と `pair_participation_unknown` だった。120セルの確定分母は訂正前後とも0。適用基準の値、P・F・U・Nの判定、開発で選んだ水準の変更は0件だった。 [変更セルの値・分母・保留理由](review-audit/changed-cells.csv) · [判定と水準選択の差分](review-audit/changed-decisions.json)
+- **開発の参照隔離**。開発採点ジョブ `20261203T204607Z_8559f18bc23d_c23-development-assessment` の実行HEAD `2dc03609dc03331b5a1bb721e44e6bfa07155e55` から6文を再現した。参照行を返した4文はtrain・valに限定され、58本の参照のSHA-256は当時の値 `5b104b3d3a9580e21f313b5b4d3523a82cd7299f7d316e9f528f75a293907710` と一致した。測定後に作成した開発用接続で同じハッシュを得た。元の参照表からtest行を選択するSQLは `42501` で拒否された。 [実行SQLとハッシュ](review-audit/development-reference-audit.json)
+- **採点データの指紋**。開発の156スコープは、開発DBの154件と再実行用DBの2件。再計算した156個の指紋は凍結時の値と一致した。このうち確認に用いた96スコープも全件一致した。 [スコープ別の世代指紋](review-audit/scope-audit.jsonl)
+
+変更セルの完全なJSONは、ジョブ出力の `changed-cells.json` に保存した。リポジトリのCSVには、セルを特定する項目と訂正前後の値・分母・候補数・保留数・保留理由を収録した。元の出力を `OUT` に指定すると、収録した7ファイルを照合できる。
+
+```bash
+.venv/bin/python -B knowledge/runs/run-i3449-sequence-error-propagation/record_review_audit.py \
+  --source "$OUT" --check
+```
