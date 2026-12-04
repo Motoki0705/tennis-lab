@@ -26,6 +26,20 @@
     "licences": ["MIT (BVH)", "Inria/MPII Gaussian-Splatting License (rasterizer and R3DG)"],
     "paths": ["bvh/", "r3dg-rasterization/", "gaussian_renderer/", "tennis_s2/"]
   },
+  "density_diagnostic": {
+    "url": "https://github.com/Motoki0705/Relightable3DGaussian",
+    "branch": "tennis-lab-i2710",
+    "commit": "65ee5a2721fe85754c65dc3f1db428c96870dcc2",
+    "base_commit": "d6d5c46f103a6e20f760afc10d484fb4109ded76",
+    "training_wheel_build_commit": "f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f",
+    "training_binary_sha256": {
+      "r3dg_rasterization": "7012014b1531138d1dde3cb5db79693b4f3c27b311762b286b62f61a59556351",
+      "simple_knn": "98d187dcaad9d6867e62b3e5e14e0d6bd603b19dcc9b395bcbb8751eab9df86d",
+      "bvh_tracing": "f2034115410d10e982129284c8a24cd6d32a2308f08e664b35ec5045fbdf9069"
+    },
+    "licences": ["Inria/MPII Gaussian-Splatting License (R3DG training)", "MIT (BVH)"],
+    "paths": ["scene/gaussian_model.py", "tennis_s2/__main__.py", "tennis_s2/fit.py", "tennis_s2/settings.py"]
+  },
   "components": [
     {
       "path": "bvh/",

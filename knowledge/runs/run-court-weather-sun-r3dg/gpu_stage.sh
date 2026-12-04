@@ -13,7 +13,11 @@ test -x "$python"
 pin_key=fork
 native=''
 wheel_dir=''
-if [[ "$1" == direct-sun-v2 || "$1" == receiver-sun || "$1" == geometry-comparison || "$1" == capture-psnr ]]; then
+if [[ "$1" == density-fit ]]; then
+    source_dir="$vendor/density-diagnostic/source"
+    pin_key=density_diagnostic
+    export PYTHONPATH="$source_dir"
+elif [[ "$1" == direct-sun-v2 || "$1" == receiver-sun || "$1" == geometry-comparison || "$1" == capture-psnr || "$1" == density-psnr ]]; then
     diagnostic="$vendor/direct-sun-v2"
     source_dir="$diagnostic/source"
     pin_key=direct_sun_v2
@@ -29,14 +33,26 @@ test -z "$(git -C "$source_dir" status --porcelain --untracked-files=normal)"
 S2_FORK_COMMIT=$(git -C "$source_dir" rev-parse HEAD)
 export S2_FORK_COMMIT
 "$python" - "$run_dir/vendor.json" "$S2_FORK_COMMIT" "$pin_key" "$native" "$wheel_dir" <<'PYTHON'
+import hashlib
 import json
 from pathlib import Path
 import sys
+import sysconfig
 
 with open(sys.argv[1]) as spec:
-    pin = json.load(spec)[sys.argv[3]]
+    manifest = json.load(spec)
+    pin = manifest[sys.argv[3]]
     if pin["commit"] != sys.argv[2] or pin.get("native_build_commit", "") != sys.argv[4]:
         raise SystemExit("R3DG checkout differs from the tennis-lab pin")
+if sys.argv[3] == "density_diagnostic":
+    if pin["training_wheel_build_commit"] != manifest["build"]["wheel_build_commit"]:
+        raise SystemExit("R3DG density diagnostics require the original training wheel build")
+    site = Path(sysconfig.get_path("platlib"))
+    for name, digest in pin["training_binary_sha256"].items():
+        path, = (site / name).glob("_C*.so")
+        with path.open("rb") as binary:
+            if hashlib.file_digest(binary, "sha256").hexdigest() != digest:
+                raise SystemExit(f"Original training binary differs for {name}")
 if sys.argv[4]:
     for receipt, key, separator in (
         ("SHA256SUMS", "wheel_sha256", "-"),
@@ -62,7 +78,11 @@ cleanup() {
 }
 trap cleanup EXIT
 cd "$source_dir"
-if [[ "$1" == capture-psnr ]]; then
+if [[ "$1" == density-fit || "$1" == density-psnr ]]; then
+    shift
+    export PYTHONPATH="$source_dir${PYTHONPATH:+:$PYTHONPATH}"
+    "$python" -B "$run_dir/run_b00_density_diagnostic.py" "$@"
+elif [[ "$1" == capture-psnr ]]; then
     shift
     export PYTHONPATH="$source_dir:$PYTHONPATH"
     /usr/bin/timeout --foreground --signal=TERM --kill-after=5s 4m \
