@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from check_relighting import match_intersection, run_qa, validate_arrays
 from numpy.typing import NDArray
+from production_geometry import geometry_receipt
 from run_gsir import (
     check_native_sources,
     check_request,
@@ -23,6 +24,34 @@ def _json(path: Path, data: object) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data), encoding="utf-8")
     return sha256(path)
+
+
+def test_production_geometry_predecessor_needs_completed_step_and_receipt(tmp_path: Path) -> None:
+    request_sha = _json(tmp_path / "request.json", {})
+    metrics = {
+        "status": "completed", "last_step": 10000, "checkpoint_sha256": "a" * 64,
+        "captures_available": 429,
+    }
+    metrics_path = tmp_path / "metrics.jsonl"
+    pin_sha, view_sha = "b" * 64, "c" * 64
+    receipt = {
+        "schema": "tennis_s1_stage_receipt_v1", "stage": "geometry",
+        "request_sha256": request_sha, "metrics_sha256": _json(metrics_path, metrics),
+        "runtime_lock_sha256": pin_sha, "view_manifest_sha256": view_sha,
+        "output_files": {"geometry.pt": "a" * 64},
+    }
+    receipt_path = tmp_path / "receipt.json"
+    with pytest.raises(FileNotFoundError, match="receipt.json"):
+        geometry_receipt(tmp_path, 10000, pin_sha, view_sha)
+    _json(receipt_path, receipt)
+    assert geometry_receipt(tmp_path, 10000, pin_sha, view_sha) == receipt
+    with pytest.raises(ValueError, match="completed geometry at step 12500"):
+        geometry_receipt(tmp_path, 12500, pin_sha, view_sha)
+    with pytest.raises(ValueError, match="pinned inputs"):
+        geometry_receipt(tmp_path, 10000, pin_sha, "d" * 64)
+    _json(metrics_path, {**metrics, "checkpoint_sha256": "e" * 64})
+    with pytest.raises(ValueError, match="SHA-256 mismatch"):
+        geometry_receipt(tmp_path, 10000, pin_sha, view_sha)
 
 
 def test_queue_environment_resolves_wsl_driver_tools(tmp_path: Path) -> None:

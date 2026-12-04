@@ -6,7 +6,7 @@ GS-IRを使い、B00の撮影校正、合成視点、太陽の割当、露出を
 
 | 入力・部品 | 上流・固定版 | ライセンスと対象 |
 |---|---|---|
-| GS-IR | 上流 [e5a030b3957c11bb70d893cbb74835065d87ee72](https://github.com/lzhnb/GS-IR/tree/e5a030b3957c11bb70d893cbb74835065d87ee72)。fork [Motoki0705/GS-IR](https://github.com/Motoki0705/GS-IR) の作業branch `tennis-lab-i2710`、[b5f4034a8eb8b8a7ee30d02e73c600d4c5fffc1a](https://github.com/Motoki0705/GS-IR/tree/b5f4034a8eb8b8a7ee30d02e73c600d4c5fffc1a) | ルートMIT。Inria由来のrasterizer・KNNとcamera/renderの非商用通知、PBR pluginのNVIDIA通知を保持。対象ファイルの機械可読一覧は [vendor.json](vendor.json)。 |
+| GS-IR | 上流 [e5a030b3957c11bb70d893cbb74835065d87ee72](https://github.com/lzhnb/GS-IR/tree/e5a030b3957c11bb70d893cbb74835065d87ee72)。fork [Motoki0705/GS-IR](https://github.com/Motoki0705/GS-IR) の作業branch `tennis-lab-i2710`、[9e27b70b50e4b49b58b787ba2cbbad78f0fe102a](https://github.com/Motoki0705/GS-IR/tree/9e27b70b50e4b49b58b787ba2cbbad78f0fe102a) | ルートMIT。Inria由来のrasterizer・KNNとcamera/renderの非商用通知、PBR pluginのNVIDIA通知を保持。対象ファイルの機械可読一覧は [vendor.json](vendor.json)。 |
 | nvdiffrast | 上流v0.4.0 [253ac4fcea7de5f396371124af597e6cc957bfae](https://github.com/NVlabs/nvdiffrast/tree/253ac4fcea7de5f396371124af597e6cc957bfae)。上流版を固定 | NVIDIA Source Code License (1-Way Commercial)。CUDAのtorch pluginとcubemap textureを使う。 |
 
 - `scene/cameras.py`、`gaussian_renderer/__init__.py`、`tennis_s1/inputs.py` は、SfM exportのCOLMAP PINHOLE完全Kと明示splitを読む。取得順序は `captured-splits.json`、合成視点は `cameras/*.json` を使う。学習はNHT world座標のままで、撮影camera半径はGaussianの学習率とdensificationだけに使う。
@@ -160,7 +160,13 @@ AOは640セルずつ実行し、離れた5区間の先頭8セルを除いた。�
 
 新規geometryの見積もりは7,000更新までの段階壁時間1,062.60秒と、残り23,000更新に4,501〜7,000更新の定常p10/p50/p90を掛けた値の和。後半の段階平均0.172秒/更新を将来区間へ当てた場合、他工程を中央値で据え置いた新規の合計は2.13時間。AOは2,000更新で実測した単位時間を、7,000更新のcheckpointからCPUで求めた37,128占有セルへ掛けた。CPUのセル数は2,000更新でGPUの38,816セルと一致した。材質10,000更新、編集1,024枚、QA32枚と各12方向群のmap費用は2,000更新時点の計時を使った。7,000更新以降のdensification、native AOでの材質、865,620 Gaussianでの本番描画、起動・再開・JPEGの待ちは外挿に残る。再利用行は既存checkpointを本番に承認できた場合の費用で、その接続は未検証。暫定配分1.5時間から既消費0.788時間を引いた枠は0.712時間だった。
 
-承認後の分割案はgeometryを最大4,000更新ずつ保存し、AOをoccupied indexで最大4,000セルずつ分けて結合し、材質を最大2,000更新ずつ保存する。実測の壁時間とVRAMを確認して次の分割長を決める。32視点QAと学習画像の描画は別のjobとし、各方向のmapを使い回す。
+### 30,000更新での直射再判定
+
+2026-12-04のGPU時間上限撤廃を受け、既存の7,000更新checkpointから本番geometryを再開する。上の費用表は更新前の見積もり。画像・カメラ順・seed・スケジュール・optimizer・乱数を引き継ぐ。再開時に切り替えるAOの格子・cubemap・SH解像度はgeometryの更新には使われない。旧runtimeと現runtimeのnativeソース・wheel・nvdiffrastは一致する。
+
+`production_geometry.py` の `preflight` は履歴のreceipt・凍結入力・最初の再開要求を照合し、前回と同じ8つのカメラと光源設定で影probeの要求を組み立てる。geometryは10,000、12,500、15,000、18,000、21,000、24,000、27,000、30,000更新で保存する。各jobは前段の更新数・設定・成果物SHAをreceiptと照合する。30,000更新の保存後、同じ8光条件で天候箱あり・なしを測る。
+
+天候箱ありの8条件すべてでコート床面の太陽可視率中央値が0.9以上で、支柱またはネットの影の方向と長さが光源定義に合う場合に、native AO bakeと材質分解へ進む。AOはoccupied indexで最大4,000セルずつ分けて結合し、材質は最大2,000更新ずつ保存する。実測の壁時間とVRAMを確認して分割長を決める。凍結条件の32視点QAを通過後、各方向のmapを使い回して割当済み1,024枚を描画する。
 
 CPUテストはS1の13件、共通exportの14件、既存契約の4件。S1には地平線をまたぐ視錐台、天候箱、透過率の累積、画像外と前方遮蔽の区別、AO格子境界の検査を含む。
 

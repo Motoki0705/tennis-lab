@@ -137,8 +137,11 @@ def request(args: argparse.Namespace) -> None:
         if args.resume:
             value["resume"] = reference(args.resume)
     if args.extend_from_request or args.extend_from_pin:
-        if not (benchmark and stage == "geometry" and args.resume and args.extend_from_request and args.extend_from_pin):
-            raise ValueError("Geometry extension requires a benchmark resume, prior request and prior pin")
+        if not (
+            (benchmark or production) and stage == "geometry"
+            and args.resume and args.extend_from_request and args.extend_from_pin
+        ):
+            raise ValueError("Extending a geometry benchmark requires a resume, prior request and prior pin")
         value["extend_resume"] = {
             "request": reference(args.extend_from_request),
             "runtime": reference(args.extend_from_pin),
@@ -197,8 +200,8 @@ def request(args: argparse.Namespace) -> None:
             value["shadow"]["receiver_plan"] = reference(args.shadow_receivers)
         if (benchmark or production) and not args.shadow_receivers:
             raise ValueError("Provide the frozen calibration receiver footprint")
-    if stage == "shadow_probe" and not benchmark:
-        raise ValueError("Shadow hypothesis probes use benchmark mode")
+    if stage == "shadow_probe" and not (benchmark or production):
+        raise ValueError("Court shadow probes require full-capture mode")
     write_json(args.request, value)
 
 
