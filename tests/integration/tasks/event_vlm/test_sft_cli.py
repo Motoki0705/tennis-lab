@@ -118,6 +118,7 @@ def test_train_m4_passes_validated_paths_to_the_runner(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cli, "PROJECT_ROOT", project)
     received: list[dict[str, object]] = []
+    run_training = runner.train_m4
 
     def train_m4(**kwargs: object) -> None:
         received.append(kwargs)
@@ -154,6 +155,7 @@ def test_train_m4_passes_validated_paths_to_the_runner(
             "data_root": inputs,
             "prepared_root": prepared,
             "prepared_sha256": "c" * 64,
+            "answer_format": "json",
             "cache": cache,
             "resume": checkpoint,
             "output": project / "runs/attempt-2",
@@ -172,6 +174,8 @@ def test_train_m4_passes_validated_paths_to_the_runner(
             "data_workers": 2,
         }
     ]
+    with pytest.raises(ValueError, match="requires the shared tool-call format"):
+        run_training(**{**received[0], "smoke_examples": None})  # type: ignore[arg-type]
 
 
 def test_unpack_requires_an_archive_file_before_dispatch(

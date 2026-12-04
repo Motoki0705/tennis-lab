@@ -1,10 +1,13 @@
 import json
+import re
 import tarfile
+from dataclasses import asdict, replace
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 import torch
+from safetensors.torch import load_file, save_file
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.inputs import InputSettings
@@ -20,12 +23,13 @@ from src.tasks.event_vlm.schema import (
     WindowView,
 )
 from src.tasks.event_vlm.sft import INPUT_PINS, V4_VERSION, VERSION
-from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat
+from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat, ModelAdapter
 from src.tasks.event_vlm.sft.chat import Example, make_example, prepare_chat
 from src.tasks.event_vlm.sft.isolation import ClipOrigin, check_isolation
 from src.tasks.event_vlm.sft.release import SCHEMA, Release
-from src.tasks.event_vlm.sft.training import bundle, prepared
+from src.tasks.event_vlm.sft.training import bundle, prepared, text
 from src.tasks.event_vlm.sources import SourceSpan
+from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VlmInputs
 from src.tasks.event_vlm.web_events import SPLIT_USES
 from src.utils.io import write_json_atomic, write_jsonl
 
@@ -236,7 +240,10 @@ def test_prepared_train_tensors_round_trip_without_reencoding(
         {
             "input_ids": torch.tensor([[17, 21, 9]]),
             "labels": torch.tensor([[-100, 21, 9]]),
+            "attention_mask": torch.ones(1, 3, dtype=torch.long),
+            "mm_token_type_ids": torch.tensor([[2, 0, 0]]),
             "pixel_values_videos": torch.tensor([[0.125, -0.5]]),
+            "video_grid_thw": torch.tensor([[1, 2, 2]]),
         },
         ChatTokens(3, 0, 1, 0, 2),
     )
@@ -273,11 +280,186 @@ def test_prepared_train_tensors_round_trip_without_reencoding(
     assert calls == [tmp_path]
     assert dataset.pad_token_id == 7 and replay.tokens == ChatTokens(3, 0, 1, 0, 2)
     torch.testing.assert_close(replay.batch, encoded.batch, atol=0, rtol=0)
-    path = output / "000000.safetensors"
+    path = output / "vision" / "000000.safetensors"
+    assert set(load_file(path)) == {"pixel_values_videos", "video_grid_thw"}
+    assert set(load_file(output / "json" / path.name)) == {
+        "input_ids",
+        "attention_mask",
+        "mm_token_type_ids",
+        "labels",
+    }
     payload = path.read_bytes()
     path.write_bytes(payload[:-1] + bytes([payload[-1] ^ 1]))
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         dataset[0]
+
+
+def test_reuse_combined_cache_and_supervise_only_the_new_assistant_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    row = _example()
+    candidate_id = row.candidate.candidate_id
+    chat = replace(
+        prepare_chat(
+            row,
+            "a1",
+            for_training=True,
+            settings=InputSettings(
+                before_s=0.5, after_s=0.5, sample_fps=(4, 1), camera_ids=("cam0",)
+            ),
+        ),
+        assistant_text="A",
+    )
+    controls = {
+        "<|im_start|>": 1,
+        "<video>": 2,
+        "<eos>": 3,
+        "<tool_call>": 4,
+        "</tool_call>": 5,
+    }
+
+    class Tokenizer:
+        eos_token = "<eos>"
+        eos_token_id = 3
+        pad_token_id = 0
+        all_special_ids = list(controls.values())
+        added_tokens_decoder: dict[int, str] = {}
+
+        def convert_tokens_to_ids(self, token: str) -> int:
+            return controls[token]
+
+        def __call__(
+            self, value: str, *, add_special_tokens: bool, return_offsets_mapping: bool
+        ) -> dict[str, object]:
+            assert not add_special_tokens and return_offsets_mapping
+            pieces = list(re.finditer(r"<[^>]+>|.", value, flags=re.DOTALL))
+            return {
+                "input_ids": [controls.get(m[0], ord(m[0][0])) for m in pieces],
+                "attention_mask": [1] * len(pieces),
+                "offset_mapping": [m.span() for m in pieces],
+            }
+
+    def template(
+        messages: list[dict[str, object]], *, add_generation_prompt: bool, **_: object
+    ) -> str:
+        prompt = "<video>Q\n"
+        return (
+            prompt
+            if add_generation_prompt
+            else prompt + f"{messages[-1]['content']}<eos>\n"
+        )
+
+    tokenizer = Tokenizer()
+    processor = SimpleNamespace(
+        tokenizer=tokenizer,
+        video_token="<video>",
+        video_processor=SimpleNamespace(merge_size=1),
+        apply_chat_template=template,
+        replace_video_token=lambda *_: "<video><video>",
+        get_text_with_replacements=lambda prompts, *, videos_replacements: (
+            [prompts[0].replace("<video>", videos_replacements[0])],
+            None,
+        ),
+        create_mm_token_type_ids=lambda rows: [
+            [2 if token == 2 else 0 for token in rows[0]]
+        ],
+    )
+    inputs = VlmInputs(
+        MODEL_SPECS["M4"],
+        processor,
+        {
+            "video_token_id": 2,
+            "image_token_id": 8,
+            "text_config": {"max_position_embeddings": 128, "eos_token_id": 7},
+        },
+    )
+    monkeypatch.setattr(prepared, "load_train_release", lambda *_: object())
+    monkeypatch.setattr(prepared, "training_rows", lambda *_: [row])
+    monkeypatch.setattr(prepared, "prepare_chat", lambda *_, **__: chat)
+    monkeypatch.setattr(prepared.ModelAdapter, "load", lambda *_: ModelAdapter(inputs))
+
+    legacy = tmp_path / "combined"
+    legacy.mkdir()
+    file = legacy / "000000.safetensors"
+    batch = {
+        "input_ids": torch.tensor([[2, 2, 81, 10, 65, 3, 10]]),
+        "attention_mask": torch.ones(1, 7, dtype=torch.long),
+        "labels": torch.tensor([[-100, -100, -100, -100, 65, 3, -100]]),
+        "mm_token_type_ids": torch.tensor([[2, 2, 0, 0, 0, 0, 0]]),
+        "pixel_values_videos": torch.tensor([[0.125], [-0.5]]),
+        "video_grid_thw": torch.tensor([[2, 1, 1]]),
+    }
+    save_file(batch, file)
+    train_sha256 = "a" * 64
+    write_json_atomic(
+        legacy / "manifest.json",
+        {
+            **prepared._identity(train_sha256),
+            "schema_version": 1,
+            "context_length": 128,
+            "max_length": 128,
+            "pad_token_id": 0,
+            "examples": [
+                {
+                    "candidate_id": candidate_id,
+                    "sha256": sha256_file(file),
+                    "bytes": file.stat().st_size,
+                    "tokens": asdict(ChatTokens(7, 0, 2, 3, 2)),
+                }
+            ],
+        },
+    )
+    root = tmp_path / "split"
+    receipt = prepared.prepare_inputs(
+        tmp_path,
+        train_sha256,
+        tmp_path,
+        root,
+        max_length=128,
+        workers=0,
+        reuse_combined=(legacy, sha256_file(legacy / "manifest.json")),
+    )
+    dataset = prepared.PreparedInputs(
+        root,
+        receipt["manifest_sha256"],
+        train_sha256,
+        [candidate_id],
+        128,
+    )
+    torch.testing.assert_close(dataset[0].batch, batch, rtol=0, atol=0)
+    assert receipt["json_examples_verified"] == 1
+
+    pixels = root / "vision" / file.name
+    before = sha256_file(pixels)
+    moved = pixels.rename(tmp_path / "untouched.safetensors")
+    tool_prompt = "<video>schema submit_contact\nassistant\n"
+    call = "<tool_call>submit_contact A</tool_call><eos>"
+    tool_receipt = prepared.prepare_text_inputs(
+        tmp_path,
+        train_sha256,
+        tmp_path,
+        root,
+        receipt["vision_manifest_sha256"],
+        max_length=128,
+        answer_format="tool_call",
+        render=lambda *_: text.RenderedChat(tool_prompt, call, "\n"),
+    )
+    moved.rename(pixels)
+    assert sha256_file(pixels) == before
+    assert tool_receipt["vision_manifest_sha256"] == receipt["vision_manifest_sha256"]
+    tool_data = prepared.PreparedInputs(
+        root,
+        tool_receipt["manifest_sha256"],
+        train_sha256,
+        [candidate_id],
+        128,
+        answer_format="tool_call",
+    )[0].batch
+    target_ids = [4, *map(ord, "submit_contact A"), 5, 3]
+    ids = tool_data["input_ids"][0].tolist()
+    labels = tool_data["labels"][0].tolist()
+    assert labels == [-100] * (len(ids) - len(target_ids) - 1) + target_ids + [-100]
+    assert ids[-len(target_ids) - 1 :] == target_ids + [ord("\n")]
 
 
 def test_isolation_rejects_original_recording_aliases_and_web_split_overlap() -> None:

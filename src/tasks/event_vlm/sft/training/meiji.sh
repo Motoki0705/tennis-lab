@@ -5,6 +5,13 @@ umask 077
 export TENNIS_MEIJI_IA_ROOT="${TENNIS_MEIJI_IA_ROOT:-/hpc_share/$USER/train-3445}"
 root="$TENNIS_MEIJI_IA_ROOT"
 training=src/tasks/event_vlm/sft/training
+prepared="$root/inputs/train-prepared-split"
+answer_format="${SFT_ANSWER_FORMAT:-json}"
+case "$answer_format" in
+    json|tool_call) ;;
+    *) echo 'SFT_ANSWER_FORMAT must be json or tool_call' >&2; exit 2 ;;
+esac
+text_receipt="$prepared/$answer_format/receipt.json"
 
 case "${1:-}" in
     submit)
@@ -15,8 +22,18 @@ case "${1:-}" in
             echo 'Run meiji.sh from the checkout at the requested commit' >&2
             exit 2
         fi
-        if [[ ! -s "$root/inputs/train-bundle/receipt.json" || ! -s "$root/inputs/train-prepared/receipt.json" ]]; then
+        if [[ ! -s "$root/inputs/train-bundle/receipt.json" || ! -s "$text_receipt" ]]; then
             echo 'Stage the train bundle and prepare the M4 input tensors before submission' >&2
+            exit 2
+        fi
+        smoke=false
+        for option in "$@"; do
+            case "$option" in
+                --smoke-examples|--smoke-examples=*) smoke=true ;;
+            esac
+        done
+        if [[ "$answer_format" == json && "$smoke" == false ]]; then
+            echo 'Full A1 training requires the shared tool-call format' >&2
             exit 2
         fi
         nvidia-smi
@@ -44,7 +61,7 @@ case "${1:-}" in
             --session event-vlm-sft --commit "$commit" --provider codex --issue 3445 \
             --cpus 1 --wall-minutes 720 --gpu-wait 0s \
             --outputs outputs/event_vlm/sft/m4-a1 "${resume[@]}" \
-            -- bash "$training/meiji.sh" run "$@"
+            -- env SFT_ANSWER_FORMAT="$answer_format" bash "$training/meiji.sh" run "$@"
         ;;
     run)
         shift
@@ -61,13 +78,13 @@ case "${1:-}" in
         export PYTHONPATH="$linear_kernels$root/flash-attn:$PYTHONPATH"
         receipt="$root/inputs/train-bundle/receipt.json"
         sha256=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["train_manifest_sha256"])' "$receipt")
-        prepared="$root/inputs/train-prepared"
-        prepared_sha256=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifest_sha256"])' "$prepared/receipt.json")
+        prepared_sha256=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["manifest_sha256"])' "$text_receipt")
         commit=$(git rev-parse HEAD)
         exec python -u -m src.tasks.event_vlm.sft train-m4 --config "$training/m4-a1.json" "$@" \
             --commit "$commit" \
             --cache "$root/cache/hf" --inputs "$root/inputs/train" --manifest-sha256 "$sha256" \
             --prepared-inputs "$prepared" --prepared-sha256 "$prepared_sha256" \
+            --answer-format "$answer_format" \
             --output "${TENNIS_MEIJI_IA_OUTPUT_DIR:?}/training" \
             --drive-output "${TENNIS_MEIJI_IA_DRIVE_OUTPUTS:?}/training"
         ;;

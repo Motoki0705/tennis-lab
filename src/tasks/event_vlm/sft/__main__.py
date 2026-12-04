@@ -216,6 +216,10 @@ def _parser() -> argparse.ArgumentParser:
         command.add_argument("--manifest-sha256", required=True)
     for command in (prepare, trainer):
         command.add_argument("--cache", required=True, type=_project_path)
+        command.add_argument(
+            "--prepared-inputs", required=command is trainer, type=_project_path
+        )
+        command.add_argument("--prepared-sha256", required=command is trainer)
     unpack.add_argument("--archive", required=True, type=_project_path)
     unpack.add_argument("--archive-sha256", required=True)
     prepare.add_argument("--workers", type=int, default=4)
@@ -223,8 +227,9 @@ def _parser() -> argparse.ArgumentParser:
     trainer.add_argument(
         "--config", dest="training_config", required=True, type=_project_path
     )
-    trainer.add_argument("--prepared-inputs", required=True, type=_project_path)
-    trainer.add_argument("--prepared-sha256", required=True)
+    trainer.add_argument(
+        "--answer-format", choices=("json", "tool_call"), default="json"
+    )
     trainer.add_argument("--commit", required=True)
     trainer.add_argument("--precision", choices=("bf16", "nf4"), default="bf16")
     trainer.add_argument("--resume", type=_project_path)
@@ -309,6 +314,15 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "prepare-train":
         from .training.prepared import prepare_inputs
 
+        if ("prepared_inputs" in paths) != (args.prepared_sha256 is not None):
+            parser.error(
+                "Pass --prepared-inputs and --prepared-sha256 together to split a combined cache"
+            )
+        reuse = (
+            (paths.declared("prepared_inputs").path, args.prepared_sha256)
+            if "prepared_inputs" in paths
+            else None
+        )
         receipt = prepare_inputs(
             inputs,
             args.manifest_sha256,
@@ -316,6 +330,7 @@ def main(argv: list[str] | None = None) -> None:
             paths.declared("output").path,
             max_length=args.max_length,
             workers=args.workers,
+            reuse_combined=reuse,
         )
         print(json.dumps(receipt, sort_keys=True))
     elif args.command == "train-m4":
@@ -328,6 +343,7 @@ def main(argv: list[str] | None = None) -> None:
             data_root=inputs,
             prepared_root=paths.declared("prepared_inputs").path,
             prepared_sha256=args.prepared_sha256,
+            answer_format=args.answer_format,
             cache=paths.declared("cache").path,
             output=paths.declared("output").path,
             manifest_sha256=args.manifest_sha256,

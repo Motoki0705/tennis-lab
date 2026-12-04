@@ -1,4 +1,4 @@
-"""Materialize the fixed M4 chat tensors once on the CPU."""
+"""Cache the fixed videos separately from the rendered A1 training text."""
 
 from __future__ import annotations
 
@@ -10,42 +10,168 @@ from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import Any
 
+import torch
 from safetensors.torch import load, save
+from torch import Tensor
 from torch.utils.data import DataLoader, Dataset
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat, ModelAdapter
 from src.tasks.event_vlm.sft.chat import Example, prepare_chat
 from src.tasks.event_vlm.sft.release import Release
-from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
-from src.utils.inference_benchmark_inputs import read_pinned_json
+from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS, VlmInputs
+from src.utils.inference_benchmark_inputs import read_pinned_bytes, read_pinned_json
 from src.utils.io import write_json_atomic
 
 from .bundle import load_train_release, training_rows
+from .text import AnswerFormat, ChatRenderer, encode_text, render_json_chat
 
 _REVISION = MODEL_SPECS["M4"].revision
-
-
-def _processor_versions() -> dict[str, str]:
-    return {
-        name: version(name)
-        for name in ("transformers", "huggingface-hub", "tokenizers", "numpy", "av")
-    }
+_VISION_SCHEMA = "m4_a1.vision.v1"
+_TEXT_SCHEMA = "m4_a1.text.v1"
+_VISION_KEYS = {"pixel_values_videos", "video_grid_thw"}
+_TEXT_KEYS = {"input_ids", "attention_mask", "mm_token_type_ids", "labels"}
 
 
 @dataclass(frozen=True)
-class PreparedExample:
+class TensorFile:
     candidate_id: str
     sha256: str
     bytes: int
+
+
+@dataclass(frozen=True)
+class VisionExample(TensorFile):
+    video_grid_thw: list[list[int]]
+
+
+@dataclass(frozen=True)
+class PreparedExample(TensorFile):
     tokens: ChatTokens
+
+
+def _identity(train_sha256: str) -> dict[str, Any]:
+    return {
+        "train_manifest_sha256": train_sha256,
+        "model_revision": _REVISION,
+        "variant": "a1",
+        "processor_versions": {
+            name: version(name)
+            for name in ("transformers", "huggingface-hub", "tokenizers", "numpy", "av")
+        },
+    }
+
+
+def _manifest(
+    root: Path,
+    sha256: str,
+    train_sha256: str,
+    candidate_ids: list[str],
+    **requirements: Any,
+) -> dict[str, Any]:
+    manifest: dict[str, Any] = read_pinned_json(root / "manifest.json", sha256)
+    identity = {**_identity(train_sha256), **requirements}
+    if any(manifest.get(key) != value for key, value in identity.items()):
+        raise ValueError("Prepared inputs do not match the train release and processor")
+    if [entry["candidate_id"] for entry in manifest["examples"]] != candidate_ids:
+        raise ValueError("Prepared input order differs from the train release")
+    return manifest
+
+
+def _text_entries(manifest: dict[str, Any]) -> list[PreparedExample]:
+    return [
+        PreparedExample(
+            row["candidate_id"],
+            row["sha256"],
+            row["bytes"],
+            ChatTokens(**row["tokens"]),
+        )
+        for row in manifest["examples"]
+    ]
 
 
 def _example_path(root: Path, index: int) -> Path:
     return root / f"{index:06d}.safetensors"
 
 
-class _Encoder(Dataset[PreparedExample]):
+def _read_tensors(root: Path, index: int, entry: TensorFile) -> dict[str, Tensor]:
+    payload = read_pinned_bytes(_example_path(root, index), entry.sha256)
+    if len(payload) != entry.bytes:
+        raise ValueError(f"Prepared tensor size mismatch for {entry.candidate_id}")
+    tensors: dict[str, Tensor] = load(payload)
+    return tensors
+
+
+def _write_tensors(
+    root: Path, index: int, tensors: dict[str, Tensor]
+) -> tuple[str, int]:
+    payload = save({name: tensor.contiguous() for name, tensor in tensors.items()})
+    _example_path(root, index).write_bytes(payload)
+    return hashlib.sha256(payload).hexdigest(), len(payload)
+
+
+def _pad_id(inputs: VlmInputs, max_length: int) -> int:
+    pad_id = inputs.tokenizer.pad_token_id
+    if type(pad_id) is not int or not 1 <= max_length <= inputs.context_length:
+        raise ValueError(
+            "M4 preprocessing requires a padding token and a usable context cap"
+        )
+    return pad_id
+
+
+def _vision_entries(
+    root: Path, sha256: str, train_sha256: str, candidate_ids: list[str]
+) -> list[VisionExample]:
+    manifest = _manifest(
+        root, sha256, train_sha256, candidate_ids, schema_version=_VISION_SCHEMA
+    )
+    return [VisionExample(**entry) for entry in manifest["examples"]]
+
+
+def _text_path(root: Path, answer_format: AnswerFormat) -> Path:
+    if answer_format not in ("json", "tool_call"):
+        raise ValueError(f"Unsupported A1 answer format: {answer_format}")
+    return root / answer_format
+
+
+def _save_text_manifest(
+    root: Path,
+    train_sha256: str,
+    vision_sha256: str,
+    entries: list[PreparedExample],
+    inputs: VlmInputs,
+    max_length: int,
+    answer_format: AnswerFormat,
+    started: float,
+) -> dict[str, Any]:
+    manifest = root / "manifest.json"
+    write_json_atomic(
+        manifest,
+        {
+            **_identity(train_sha256),
+            "schema_version": _TEXT_SCHEMA,
+            "vision_manifest_sha256": vision_sha256,
+            "answer_format": answer_format,
+            "context_length": inputs.context_length,
+            "pad_token_id": _pad_id(inputs, max_length),
+            "max_length": max_length,
+            "examples": [asdict(entry) for entry in entries],
+        },
+    )
+    return {
+        "manifest_sha256": sha256_file(manifest),
+        "vision_manifest_sha256": vision_sha256,
+        "examples": len(entries),
+        "text_bytes": sum(entry.bytes for entry in entries),
+        "tokens": sum(entry.tokens.total for entry in entries),
+        "visual_tokens": sum(entry.tokens.video for entry in entries),
+        "supervised_tokens": sum(entry.tokens.output for entry in entries),
+        "max_tokens": max(entry.tokens.total for entry in entries),
+        "elapsed_seconds": monotonic() - started,
+    }
+
+
+class _Encoder(Dataset[tuple[VisionExample, PreparedExample]]):
     def __init__(
         self,
         release: Release,
@@ -53,37 +179,60 @@ class _Encoder(Dataset[PreparedExample]):
         cache: Path,
         output: Path,
         max_length: int,
+        legacy: tuple[Path, list[PreparedExample]] | None,
     ) -> None:
         self.release = release
         self.rows = rows
         self.cache = cache
         self.output = output
         self.max_length = max_length
+        self.legacy = legacy
         self.adapter: ModelAdapter | None = None
 
     def __len__(self) -> int:
         return len(self.rows)
 
-    def __getitem__(self, index: int) -> PreparedExample:
+    def __getitem__(self, index: int) -> tuple[VisionExample, PreparedExample]:
         if self.adapter is None:
             self.adapter = ModelAdapter.load("M4", self.cache)
         row = self.rows[index]
+        candidate_id = row.candidate.candidate_id
         chat = prepare_chat(row, "a1", for_training=True)
-        encoded = self.adapter.encode(
-            chat,
-            self.release.media_root(row, for_training=True),
-            max_length=self.max_length,
-        )
-        payload = save(
-            {name: tensor.contiguous() for name, tensor in encoded.batch.items()}
-        )
-        _example_path(self.output, index).write_bytes(payload)
-        return PreparedExample(
-            encoded.candidate_id,
-            hashlib.sha256(payload).hexdigest(),
-            len(payload),
-            encoded.tokens,
-        )
+        if self.legacy is None:
+            encoded = self.adapter.encode(
+                chat,
+                self.release.media_root(row, for_training=True),
+                max_length=self.max_length,
+            )
+            batch, tokens = encoded.batch, encoded.tokens
+        else:
+            root, entries = self.legacy
+            entry = entries[index]
+            batch, tokens = _read_tensors(root, index, entry), entry.tokens
+        if batch.keys() != _VISION_KEYS | _TEXT_KEYS:
+            raise ValueError(
+                f"Unexpected M4 processor tensor fields for {candidate_id}"
+            )
+
+        vision = {name: batch[name] for name in _VISION_KEYS}
+        text = {name: batch[name] for name in _TEXT_KEYS}
+        grid = vision["video_grid_thw"]
+        if self.legacy is not None:
+            inputs = self.adapter.inputs
+            replay, counts = encode_text(
+                render_json_chat(row, chat, inputs), chat, inputs, grid, self.max_length
+            )
+            if counts != tokens or any(
+                replay[name].dtype != text[name].dtype
+                or not torch.equal(replay[name], text[name])
+                for name in _TEXT_KEYS
+            ):
+                raise ValueError(f"Re-rendered JSON tokens differ for {candidate_id}")
+
+        sha256, size = _write_tensors(self.output / "vision", index, vision)
+        visual = VisionExample(candidate_id, sha256, size, grid.tolist())
+        sha256, size = _write_tensors(self.output / "json", index, text)
+        return visual, PreparedExample(candidate_id, sha256, size, tokens)
 
 
 def prepare_inputs(
@@ -94,63 +243,129 @@ def prepare_inputs(
     *,
     max_length: int,
     workers: int,
+    reuse_combined: tuple[Path, str] | None = None,
 ) -> dict[str, Any]:
-    if workers < 0 or max_length < 1:
-        raise ValueError("Expected nonnegative workers and a positive token limit")
+    """Materialize JSON and vision caches, optionally splitting verified old tensors."""
+    if workers < 0:
+        raise ValueError("Expected nonnegative workers")
     if output.exists():
         raise FileExistsError(output)
     started = monotonic()
     release = load_train_release(data_root, manifest_sha256)
     rows = training_rows(release)
-    adapter = ModelAdapter.load("M4", cache)
-    pad_id = adapter.inputs.tokenizer.pad_token_id
-    if type(pad_id) is not int or not 1 <= max_length <= adapter.inputs.context_length:
-        raise ValueError(
-            "M4 preprocessing requires a padding token and a usable context cap"
+    candidate_ids = [row.candidate.candidate_id for row in rows]
+    inputs = ModelAdapter.load("M4", cache).inputs
+    pad_id = _pad_id(inputs, max_length)
+    legacy = None
+    if reuse_combined is not None:
+        root, sha256 = reuse_combined
+        manifest = _manifest(
+            root,
+            sha256,
+            manifest_sha256,
+            candidate_ids,
+            schema_version=1,
+            max_length=max_length,
+            context_length=inputs.context_length,
+            pad_token_id=pad_id,
         )
+        legacy = root, _text_entries(manifest)
+
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as temporary:
-        stage = Path(temporary) / "input"
-        stage.mkdir(mode=0o700)
-        encoder = _Encoder(release, rows, cache, stage, max_length)
+        stage = Path(temporary) / "inputs"
+        for folder in ("vision", "json"):
+            (stage / folder).mkdir(parents=True, mode=0o700)
+        encoder = _Encoder(release, rows, cache, stage, max_length, legacy)
         loader = DataLoader(
             encoder,
             batch_size=None,
             num_workers=workers,
             multiprocessing_context="spawn" if workers else None,
         )
-        entries: list[PreparedExample] = list(loader)
-        if [entry.candidate_id for entry in entries] != [
-            row.candidate.candidate_id for row in rows
-        ]:
+        vision, text = zip(*loader, strict=True)
+        if [entry.candidate_id for entry in text] != candidate_ids:
             raise ValueError(
                 "Prepared chats do not cover the published train rows in order"
             )
-        manifest = stage / "manifest.json"
+        vision_manifest = stage / "vision" / "manifest.json"
         write_json_atomic(
-            manifest,
+            vision_manifest,
             {
-                "schema_version": 1,
-                "train_manifest_sha256": manifest_sha256,
-                "model_revision": _REVISION,
-                "variant": "a1",
-                "processor_versions": _processor_versions(),
-                "context_length": adapter.inputs.context_length,
-                "pad_token_id": pad_id,
-                "max_length": max_length,
-                "examples": [asdict(entry) for entry in entries],
+                **_identity(manifest_sha256),
+                "schema_version": _VISION_SCHEMA,
+                "examples": [asdict(entry) for entry in vision],
             },
         )
-        receipt = {
-            "manifest_sha256": sha256_file(manifest),
-            "examples": len(entries),
-            "bytes": sum(entry.bytes for entry in entries),
-            "tokens": sum(entry.tokens.total for entry in entries),
-            "visual_tokens": sum(entry.tokens.video for entry in entries),
-            "supervised_tokens": sum(entry.tokens.output for entry in entries),
-            "max_tokens": max(entry.tokens.total for entry in entries),
-            "elapsed_seconds": monotonic() - started,
-        }
+        receipt = _save_text_manifest(
+            stage / "json",
+            manifest_sha256,
+            sha256_file(vision_manifest),
+            list(text),
+            inputs,
+            max_length,
+            "json",
+            started,
+        )
+        receipt["vision_bytes"] = sum(entry.bytes for entry in vision)
+        if reuse_combined is not None:
+            receipt["combined_manifest_sha256"] = reuse_combined[1]
+            receipt["json_examples_verified"] = len(text)
+        write_json_atomic(stage / "json" / "receipt.json", receipt)
+        stage.rename(output)
+    return receipt
+
+
+def prepare_text_inputs(
+    data_root: Path,
+    manifest_sha256: str,
+    cache: Path,
+    root: Path,
+    vision_sha256: str,
+    *,
+    max_length: int,
+    answer_format: AnswerFormat,
+    render: ChatRenderer,
+) -> dict[str, Any]:
+    """Publish a new chat format from the pinned grids without reading pixels."""
+    started = monotonic()
+    output = _text_path(root, answer_format)
+    if output.exists():
+        raise FileExistsError(output)
+    rows = training_rows(load_train_release(data_root, manifest_sha256))
+    vision = _vision_entries(
+        root / "vision",
+        vision_sha256,
+        manifest_sha256,
+        [row.candidate.candidate_id for row in rows],
+    )
+    inputs = ModelAdapter.load("M4", cache).inputs
+    _pad_id(inputs, max_length)
+    with TemporaryDirectory(dir=root) as temporary:
+        stage = Path(temporary) / answer_format
+        stage.mkdir(mode=0o700)
+        entries = []
+        for index, (row, visual) in enumerate(zip(rows, vision, strict=True)):
+            chat = prepare_chat(row, "a1", for_training=True)
+            batch, tokens = encode_text(
+                render(row, chat, inputs),
+                chat,
+                inputs,
+                torch.tensor(visual.video_grid_thw),
+                max_length,
+            )
+            sha256, size = _write_tensors(stage, index, batch)
+            entries.append(PreparedExample(visual.candidate_id, sha256, size, tokens))
+        receipt = _save_text_manifest(
+            stage,
+            manifest_sha256,
+            vision_sha256,
+            entries,
+            inputs,
+            max_length,
+            answer_format,
+            started,
+        )
         write_json_atomic(stage / "receipt.json", receipt)
         stage.rename(output)
     return receipt
@@ -164,51 +379,38 @@ class PreparedInputs(Dataset[EncodedChat]):
         train_sha256: str,
         candidate_ids: list[str],
         max_length: int,
+        *,
+        answer_format: AnswerFormat = "json",
     ) -> None:
-        manifest = read_pinned_json(root / "manifest.json", sha256)
-        if (
-            manifest["schema_version"] != 1
-            or manifest["train_manifest_sha256"] != train_sha256
-            or manifest["model_revision"] != _REVISION
-            or manifest["variant"] != "a1"
-            or manifest["max_length"] != max_length
-            or manifest["processor_versions"] != _processor_versions()
-        ):
-            raise ValueError(
-                "Prepared inputs do not match the train release and processor"
-            )
-        self.root = root
+        self.text = _text_path(root, answer_format)
+        manifest = _manifest(
+            self.text,
+            sha256,
+            train_sha256,
+            candidate_ids,
+            schema_version=_TEXT_SCHEMA,
+            max_length=max_length,
+            answer_format=answer_format,
+        )
+        self.vision = root / "vision"
+        self.visual_entries = _vision_entries(
+            self.vision, manifest["vision_manifest_sha256"], train_sha256, candidate_ids
+        )
         self.context_length: int = manifest["context_length"]
         self.pad_token_id: int = manifest["pad_token_id"]
-        self.entries = [
-            PreparedExample(
-                row["candidate_id"],
-                row["sha256"],
-                row["bytes"],
-                ChatTokens(**row["tokens"]),
-            )
-            for row in manifest["examples"]
-        ]
-        if [row.candidate_id for row in self.entries] != candidate_ids:
-            raise ValueError("Prepared input order differs from the train release")
+        self.entries = _text_entries(manifest)
 
     def __len__(self) -> int:
         return len(self.entries)
 
     def __getitem__(self, index: int) -> EncodedChat:
         entry = self.entries[index]
-        payload = _example_path(self.root, index).read_bytes()
-        if (
-            len(payload) != entry.bytes
-            or hashlib.sha256(payload).hexdigest() != entry.sha256
-        ):
-            raise ValueError(
-                f"Prepared tensor SHA-256 mismatch for {entry.candidate_id}"
-            )
+        text = _read_tensors(self.text, index, entry)
+        vision = _read_tensors(self.vision, index, self.visual_entries[index])
         return EncodedChat(
             entry.candidate_id,
             _REVISION,
             self.context_length,
-            load(payload),
+            {**text, **vision},
             entry.tokens,
         )

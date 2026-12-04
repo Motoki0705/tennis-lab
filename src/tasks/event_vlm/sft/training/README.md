@@ -1,10 +1,12 @@
 # M4 label-only supervised fine-tuning
 
-The trainer uses all 3,349 train rows of `event-vlm-sft-v1`. It encodes the
-standard A1 question and video views with `prepare_chat` and `ModelAdapter`.
-The answer JSON and its turn-end token supply the causal loss. Selecting the
-corresponding hidden positions before the vocabulary projection reduces memory
-use with M4's 248,320-token vocabulary. A micro-batch right-pads separate
+The trainer uses all 3,349 train rows of `event-vlm-sft-v1`. The input plans
+come from `prepare_chat` and the fixed video processor from `ModelAdapter`.
+The current JSON chat is available for throughput and resume measurements.
+Full training requires the shared `submit_contact` rendering for evaluation
+and SFT. Its assistant tool call and turn-end token supply the causal loss.
+Selecting the corresponding hidden positions before the vocabulary projection
+reduces memory use with M4's 248,320-token vocabulary. A micro-batch right-pads separate
 sequences and preserves the order of their video tensors. Examples of similar
 length share a micro-batch within the same optimizer update. The frozen
 vision encoder and merger run under `no_grad`.
@@ -47,16 +49,31 @@ python -m "$module" unpack-train \
 ```
 
 Encode the staged videos in a CPU job with the pinned processor overlay on
-`PYTHONPATH`. The cache preserves the processor's tensors and their dtypes in
-individual safetensors files with SHA-256. Training checks their manifest and
-uses prefetched, pinned-memory batches.
+`PYTHONPATH`. The `vision/` cache holds pixels and video grids. The `json/`
+cache holds input IDs, modality IDs, attention masks and labels. Each manifest
+pins the files' SHA-256 and order. The text manifest pins the vision manifest.
+Training reads the pair in prefetched, pinned-memory batches.
 
 ```bash
 HF_HUB_OFFLINE=1 python -m "$module" prepare-train \
     --inputs "$TENNIS_MEIJI_IA_ROOT/inputs/train" --manifest-sha256 "$train_manifest_sha256" \
     --cache "$TENNIS_MEIJI_IA_ROOT/cache/hf" --workers 4 \
-    --output "$TENNIS_MEIJI_IA_ROOT/inputs/train-prepared"
+    --output "$TENNIS_MEIJI_IA_ROOT/inputs/train-prepared-split"
 ```
+
+For the existing combined cache, add
+`--prepared-inputs "$TENNIS_MEIJI_IA_ROOT/inputs/train-prepared"
+--prepared-sha256 "$combined_manifest_sha256"` to that command. It verifies
+the old tensors, copies the vision tensors at their original dtype, and
+checks that re-rendering the JSON text gives the original training tokens and
+labels. `json/receipt.json` pins both new manifests.
+
+When the shared tool-call renderer is available, pass it to
+`prepare_text_inputs` in [prepared.py](prepared.py) for `tool_call`.
+The renderer returns the prompt, supervised assistant span through turn-end,
+and any trailing whitespace. Tool definitions and role prefixes belong in
+the prompt. The text pass uses the existing grids and train input plans to
+write `tool_call/` without loading the pixels or reopening videos.
 
 ## LSF job and checkpoint resume
 
@@ -113,8 +130,9 @@ SFT_RESUME_OF="$previous_run_id" bash "$training/meiji.sh" submit "$commit" \
 
 For the smoke resume comparison, use the uninterrupted run's epoch-two
 checkpoint and compare the next update's loss, optimizer, scheduler, RNG and
-adapter with epoch three from the uninterrupted run. For full training, omit
-`--smoke-examples`. Each resumed segment uses the same settings and pinned
+adapter with epoch three from the uninterrupted run. For full training, set
+`SFT_ANSWER_FORMAT=tool_call` and omit `--smoke-examples` after preparing the
+shared tool-call text cache. Each resumed segment uses the same settings and pinned
 training input. `checkpoint.json` records the optimizer boundary, cumulative
 token counts, and SHA-256 for the PEFT adapter and optimizer, scheduler and
 RNG state. The manifest is uploaded after those files. The wrapper records

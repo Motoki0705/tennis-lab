@@ -34,6 +34,7 @@ from .config import TrainingConfig
 from .loop import epoch_order, make_optimizer, train_update
 from .model import MODEL, linear_kernel_bindings, load_model
 from .prepared import PreparedInputs
+from .text import AnswerFormat
 
 
 @dataclass
@@ -54,6 +55,7 @@ def train_m4(
     data_root: Path,
     prepared_root: Path,
     prepared_sha256: str,
+    answer_format: AnswerFormat,
     cache: Path,
     output: Path,
     manifest_sha256: str,
@@ -72,6 +74,8 @@ def train_m4(
     data_workers: int,
 ) -> None:
     started = monotonic()
+    if smoke_examples is None and answer_format != "tool_call":
+        raise ValueError("Full A1 training requires the shared tool-call format")
     if not 1 <= segment_seconds <= 36000:
         raise ValueError("A training segment must allow at most 10 hours of updates")
     if torch.cuda.device_count() != 1 or not torch.cuda.is_bf16_supported():
@@ -88,6 +92,7 @@ def train_m4(
         manifest_sha256,
         [row.candidate.candidate_id for row in rows],
         cfg.max_length,
+        answer_format=answer_format,
     )
     lengths = [entry.tokens.total for entry in dataset.entries]
     population = list(range(len(dataset)))
@@ -135,6 +140,7 @@ def train_m4(
         "model": MODEL.repo_id,
         "revision": MODEL.revision,
         "variant": "a1",
+        "answer_format": answer_format,
         "precision": precision,
         "config": cfg.model_dump(),
         "source_manifest_sha256": SOURCE_SHA256,
