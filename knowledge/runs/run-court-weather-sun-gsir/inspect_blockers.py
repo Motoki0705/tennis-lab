@@ -150,9 +150,11 @@ def camera_coverage(
         normalized * focal + center, z, jac @ (rot @ axes[~behind]),
         opacity[~behind], np.flatnonzero(~behind),
     )
+    sample_pixels = np.floor(pixels[on_screen] + 0.5)
+    view = view.within_pixels(sample_pixels)
     before = []
-    for pixel, depth in zip(pixels[on_screen], tests[on_screen, 2], strict=True):
-        _, alpha = view.forward_hits(np.floor(pixel + 0.5), depth)
+    for pixel, depth in zip(sample_pixels, tests[on_screen, 2], strict=True):
+        _, alpha = view.forward_hits(pixel, depth)
         before.append(float(np.prod(1.0 - alpha)))
     return {
         "centres_in_frustum": len(before),
@@ -263,18 +265,20 @@ def supplement(campaign: Path) -> dict[str, Any]:
     }
 
 
-def run(campaign: Path) -> dict[str, Any]:
-    root = campaign / "gsir/benchmark-box-v1"
-    directory = root / "shadow-box-7000"
+def run(campaign: Path, shadow_directory: Path | None = None) -> dict[str, Any]:
+    directory = shadow_directory or campaign / "gsir/benchmark-box-v1/shadow-box-7000"
     receipt = read_json(directory / "receipt.json", "tennis_s1_stage_receipt_v1")
     request_path = directory / "request.json"
     check_file(request_path, receipt["request_sha256"])
     request = read_json(request_path, "tennis_s1_request_v1")
+    probe_path = Path(request["output"])
+    check_file(probe_path, receipt["output_files"][probe_path.name])
+    probe = read_json(probe_path, "tennis_s1_shadow_box_probe_v1")
     geometry, receiver = request["geometry"], request["shadow"]["receiver_plan"]
     receiver_path = Path(receiver["path"])
     check_file(receiver_path, receiver["sha256"])
     plan = read_json(receiver_path, "tennis_s1_shadow_receivers_v1")
-    xyz, axes, opacity = frozen_model(geometry, 7000)
+    xyz, axes, opacity = frozen_model(geometry, probe["geometry_step"])
 
     light_file = f"lights/{LIGHT}.json"
     lighting_path = campaign / "lighting/lighting-manifest.json"
@@ -306,13 +310,16 @@ def run(campaign: Path) -> dict[str, Any]:
     return {
         "schema": "tennis_s1_blocker_camera_evidence_v1",
         "method": "CPU Gaussian alpha approximation at nearest centre pixel, without CUDA tile clipping",
+        "geometry_step": probe["geometry_step"],
         "geometry_sha256": geometry["sha256"],
+        "shadow_probe_sha256": receipt["output_files"][probe_path.name],
         "receiver_sha256": receiver["sha256"],
         "light_sha256": sha256(light_path),
         "light_id": LIGHT,
         "court_probe_count": probes,
         "court_probes_crossing_half_opacity": len(hit_ids),
         "distinct_blocker_centres": len(distinct),
+        "ao_cells_native": native_ao_cells(xyz),
         "positions_m_p10_p50_p90": np.quantile(
             court_points(xyz[hit_ids], np.linalg.inv(np.asarray(plan["nht_from_reference_court"]))),
             [0.1, 0.5, 0.9], axis=0,
@@ -326,5 +333,9 @@ if __name__ == "__main__":
     parser.add_argument("--campaign", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--supplement", action="store_true")
+    parser.add_argument("--shadow-directory", type=Path, help="Read a completed shadow probe by its receipt")
     args = parser.parse_args()
-    write_json(args.output, (supplement if args.supplement else run)(args.campaign))
+    if args.supplement and args.shadow_directory is not None:
+        parser.error("--supplement already selects its own probe directories")
+    result = supplement(args.campaign) if args.supplement else run(args.campaign, args.shadow_directory)
+    write_json(args.output, result)
