@@ -1,0 +1,887 @@
+{
+  "budget": {
+    "database_limit_bytes": 8589934592,
+    "dp_limit_seconds": 120,
+    "dp_peak_rss_kib": 3145728,
+    "estimate_test_wall_seconds": 1023,
+    "gpu": 0,
+    "prior_wall_seconds": 6337,
+    "read_only_database_bytes": 1906321458,
+    "retained_database_bytes": 102791884,
+    "wall_limit_seconds": 21600
+  },
+  "c22_conditions_sha256": "d37d84a2c5e4022e7d8dc47ec47359daf7dc816c48f6861b5d4b23e884390237",
+  "code_head": "873956395ac8ba7bb1465ba3e34670fd73b4376c",
+  "conditions": [
+    {
+      "axis": "B-control",
+      "seed": 42,
+      "strength": 0.0
+    },
+    {
+      "axis": "B-control",
+      "seed": 43,
+      "strength": 0.0
+    },
+    {
+      "axis": "B-control",
+      "seed": 44,
+      "strength": 0.0
+    },
+    {
+      "axis": "B1",
+      "seed": 42,
+      "strength": 5
+    },
+    {
+      "axis": "B1",
+      "seed": 43,
+      "strength": 5
+    },
+    {
+      "axis": "B2",
+      "seed": 42,
+      "strength": 0.01
+    },
+    {
+      "axis": "B2",
+      "seed": 43,
+      "strength": 0.01
+    },
+    {
+      "axis": "B4",
+      "seed": 42,
+      "strength": 0.05
+    },
+    {
+      "axis": "B4",
+      "seed": 43,
+      "strength": 0.05
+    },
+    {
+      "axis": "E-control",
+      "seed": 42,
+      "strength": 0.0
+    },
+    {
+      "axis": "E-control",
+      "seed": 43,
+      "strength": 0.0
+    },
+    {
+      "axis": "E-control",
+      "seed": 44,
+      "strength": 0.0
+    },
+    {
+      "axis": "B1",
+      "seed": 42,
+      "strength": 1
+    },
+    {
+      "axis": "B1",
+      "seed": 43,
+      "strength": 1
+    },
+    {
+      "axis": "B1",
+      "seed": 44,
+      "strength": 1
+    },
+    {
+      "axis": "B1",
+      "seed": 42,
+      "strength": 2
+    },
+    {
+      "axis": "B1",
+      "seed": 43,
+      "strength": 2
+    },
+    {
+      "axis": "B1",
+      "seed": 44,
+      "strength": 2
+    },
+    {
+      "axis": "B1",
+      "seed": 44,
+      "strength": 5
+    },
+    {
+      "axis": "B1",
+      "seed": 42,
+      "strength": 10
+    },
+    {
+      "axis": "B1",
+      "seed": 43,
+      "strength": 10
+    },
+    {
+      "axis": "B1",
+      "seed": 44,
+      "strength": 10
+    },
+    {
+      "axis": "B2",
+      "seed": 42,
+      "strength": 0.005
+    },
+    {
+      "axis": "B2",
+      "seed": 43,
+      "strength": 0.005
+    },
+    {
+      "axis": "B2",
+      "seed": 44,
+      "strength": 0.005
+    },
+    {
+      "axis": "B2",
+      "seed": 44,
+      "strength": 0.01
+    },
+    {
+      "axis": "B4",
+      "seed": 44,
+      "strength": 0.05
+    },
+    {
+      "axis": "B4",
+      "seed": 42,
+      "strength": 0.1
+    },
+    {
+      "axis": "B4",
+      "seed": 43,
+      "strength": 0.1
+    },
+    {
+      "axis": "B4",
+      "seed": 44,
+      "strength": 0.1
+    },
+    {
+      "axis": "B5",
+      "seed": 42,
+      "strength": 0.001
+    },
+    {
+      "axis": "B5",
+      "seed": 43,
+      "strength": 0.001
+    },
+    {
+      "axis": "B5",
+      "seed": 44,
+      "strength": 0.001
+    },
+    {
+      "axis": "B5",
+      "seed": 42,
+      "strength": 0.0025
+    },
+    {
+      "axis": "B5",
+      "seed": 43,
+      "strength": 0.0025
+    },
+    {
+      "axis": "B5",
+      "seed": 44,
+      "strength": 0.0025
+    },
+    {
+      "axis": "E1",
+      "seed": 42,
+      "strength": 0.01
+    },
+    {
+      "axis": "E1",
+      "seed": 43,
+      "strength": 0.01
+    },
+    {
+      "axis": "E1",
+      "seed": 44,
+      "strength": 0.01
+    },
+    {
+      "axis": "E1",
+      "seed": 42,
+      "strength": 0.02
+    },
+    {
+      "axis": "E1",
+      "seed": 43,
+      "strength": 0.02
+    },
+    {
+      "axis": "E1",
+      "seed": 44,
+      "strength": 0.02
+    },
+    {
+      "axis": "E4",
+      "seed": 42,
+      "strength": 1
+    },
+    {
+      "axis": "E4",
+      "seed": 43,
+      "strength": 1
+    },
+    {
+      "axis": "E4",
+      "seed": 44,
+      "strength": 1
+    },
+    {
+      "axis": "E4",
+      "seed": 42,
+      "strength": 2
+    },
+    {
+      "axis": "E4",
+      "seed": 43,
+      "strength": 2
+    },
+    {
+      "axis": "E4",
+      "seed": 44,
+      "strength": 2
+    }
+  ],
+  "conditions_sha256": "987835bd8bfb8824cbd72374a469d043456dfaa7f7a6897b54fef7fa6d722f44",
+  "dependency_versions": {
+    "SQLAlchemy": "2.1.9",
+    "alembic": "1.20.1",
+    "psycopg": "3.3.9"
+  },
+  "development": {
+    "head": "2dc03609dc03331b5a1bb721e44e6bfa07155e55",
+    "job_id": "20261203T204607Z_8559f18bc23d_c23-development-assessment",
+    "job_wall_seconds": 1294.961,
+    "outputs": {
+      "B-control-0-s42.json": "150c5a92f8940438b830e89e1c323d68124df11817001f7754095efc4519afe4",
+      "B-control-0-s43.json": "ab93374d8b434a57d5047c6d24fcaa406ef9c0f5c1f7fd78c30eedad798b0287",
+      "B-control-0-s44.json": "f701eb9dbc540a46d1a1a7f60bf2d67b5238461b59b4c8672300ac8bed4e598a",
+      "B1-1-s42.json": "13d060332a89a4c5bcefb9c9275d811207fb30d04b7a73d78f06eb4ca86e79c1",
+      "B1-1-s43.json": "da27017ef1b40990a919c60ddd46e3c018512084da27e32068b4144b4de7714d",
+      "B1-1-s44.json": "bd2bd887f27e90c2efc2268268d56bfbc087ad6141952a80089597d46de81381",
+      "B1-10-s42.json": "8d2f30c4a1a007a24085d55727fb8c34f17ec417e4ada3e12b9cdec16fd5a3b9",
+      "B1-10-s43.json": "b3b2b8ce80ed1d7c7e2837d2e3675ae620da861ef9103773a9bc861c30242d71",
+      "B1-10-s44.json": "45e81ab6bacab2c5e546a8418686878660461ec70ddd70ce8046689d8fb2d552",
+      "B1-2-s42.json": "903833f9e82508f9665dfc19e5b5383b8aeff97190d473c73fff98b3334acd7f",
+      "B1-2-s43.json": "60f9ea9fb915c8463409b28bcfa59391b13fd3d4849627e492cc5eb610079b1b",
+      "B1-2-s44.json": "e96081ebc8c2d06c3a1858077b8bf5138ace3168d15052dc5f96cefcffc4f8ae",
+      "B1-5-s42.json": "cec44255854764bc138ceaddb5d61ae7e445eeeaf7024361201dac3a11b4e105",
+      "B1-5-s43.json": "7dd9e728ee5b753c6e3c65d8f42606d42e6880f781cff1ca09b29f94d5d5198c",
+      "B1-5-s44.json": "aa5f58c49e3bc0e076620f6c7500423f738ffa20d533956be4c8dec0850bcca9",
+      "B2-0.001-s42.json": "63e781de6a2f495d53eb34c5441c7ddfbc9153fc1b10c2eaa392d58a426e4473",
+      "B2-0.001-s43.json": "e19553ba917f537cd5650fbfe93601ec516f0febaaec5b968d1d5262f51864f4",
+      "B2-0.001-s44.json": "3face6b3ffd2bf7271d242e7b3d052d53dedbf72836e4fd4563c1570f9bdf668",
+      "B2-0.0025-s42.json": "847e52fba1065bee3f6a7145c26794af809a22b3c7e7f4cedaae0eddcdedff68",
+      "B2-0.0025-s43.json": "7b9195baa454e0a36e36ebcf9a8eedd451ec210423e693d29efaa169c007758d",
+      "B2-0.0025-s44.json": "19177d1e90258c54551a08cb2b1a2feee3a69282f311669a0bcbce15c7905650",
+      "B2-0.005-s42.json": "2ab6ebff8a45f7cae96cee6fba6523c92991cd335b9c3033f5fed97ceb1d22b1",
+      "B2-0.005-s43.json": "474f1c7fd56f64cd46bbff33dcc8f745241ca7427860fa4ca78178365fcdf9aa",
+      "B2-0.005-s44.json": "0086d89b8174322edb55ce6bc286f4edd4bddd212f9b797970f28e0a788cb50f",
+      "B2-0.01-s42.json": "34f0c544f136127d1df03de1d9708a7e6206a7f94912fed9cbbcbd750255e7ec",
+      "B2-0.01-s43.json": "8c883097cdef70904335645c9d3d89c67771060dffe6395ca099acd12d157acb",
+      "B2-0.01-s44.json": "a7d178595905c49452289c346a60be8a8fa8d2fb9ca2f055f5a8d0e3dab73d67",
+      "B4-0.01-s42.json": "c32956c639d7803f973b7f5fd1d49085021fe728598554da38c4a60adf43cae3",
+      "B4-0.01-s43.json": "f16d8e8078ccb628498fbecaf4f332b738feefe7759c54c126c2f351e02c80b1",
+      "B4-0.01-s44.json": "f9fd72c1b26003716a01908606b85817366f8cd6c4e5926ac63eea16a362b4fb",
+      "B4-0.025-s42.json": "2a401cd75783810ebdb7ac81c830deb49cd1fc97408069d458e99cd8fdd982a4",
+      "B4-0.025-s43.json": "f67c92d9044b177aa2a657cc247404fdcc1f7d3849cc8bfec9d4ec3233dac0cc",
+      "B4-0.025-s44.json": "4962d88bb2c42f968b7dfbbe255359839455e262dc8de58b072fdf5307d84a19",
+      "B4-0.05-s42.json": "bd2294f11c9abbc1f4f1562151cb17e49d1e91bb24936525d0a52149576da271",
+      "B4-0.05-s43.json": "cea870919bf4a785abba59f22eb90a437c7b36b2cf19157587664547f9967965",
+      "B4-0.05-s44.json": "04c1c69fccf6cb6699638d9c2041122406b81e741450e41793cbce61b95315a5",
+      "B4-0.1-s42.json": "24c4a6ed2d9e8ea575f22905cee91c05c5d600425de4c006357f5643dc920afc",
+      "B4-0.1-s43.json": "29c9ff5fa084fcbe19be8f364df30e65d5df13ead9847e72058a9159da28fc56",
+      "B4-0.1-s44.json": "3ea6c522992c7ef30c213e726e80c186e05bf9b4fb9ad9be195688617562490d",
+      "B5-0.001-s42.json": "037cb45a549a36e039f6aff5582c853e8e394fd8ee2ce023fef5ea05350d5afd",
+      "B5-0.001-s43.json": "3371ceb15c587279ae3e404f235a8c5044b3d3d0efb8d819edf73ba472a3d332",
+      "B5-0.001-s44.json": "53b13f212bfd4b6ee3e2a4006779cb82febae794a9af4087de82778ee964f97c",
+      "B5-0.0025-s42.json": "13fd5d358f03361c9915eba4a369fdfab9f1ffb0492e1d4964b463f78120610b",
+      "B5-0.0025-s43.json": "26123282ed81afc4a9d02fb0a4be964bbc1db0475dc9d3da08c7c3d921e8010c",
+      "B5-0.0025-s44.json": "6338cf654f033aa0ef6cac70acd745649402c51c272db83cf1109e9d9dc45a55",
+      "B5-0.005-s42.json": "1298f8012535011124ae2966940c7e9ed4c685bddefa0b67fece60a004b9a953",
+      "B5-0.005-s43.json": "6adeeb5c775e6ef55501bb4ef3050edbdf9dcb373e9e961c796deffe4c42aa4e",
+      "B5-0.005-s44.json": "53655a6b066a09245d833d9d9acb9516a9d4617cd73d50ae5c4ccf08cdc1fa53",
+      "B5-0.01-s42.json": "795e931f292cc0cb111010f152896453d557d1a63025bb6da836bffb4ba8ae81",
+      "B5-0.01-s43.json": "585dfd115bb27f644e954b7b2b45fca44afa1da60abab1636e2596e05acd62f6",
+      "B5-0.01-s44.json": "1ff50a1edee9e81663998fadafbb6b7fda30958b2368247f8e2cdf2cc7033393",
+      "E-control-0-s42.json": "fac639a035581fc619794a56f7b941f8b500ccad5343ebfc14a1f996417e5250",
+      "E-control-0-s43.json": "c2d583da3ec4cff4095059bc8ad5dd52c8ea4b2e6588374f2b2a34489bc243bc",
+      "E-control-0-s44.json": "c7adeba6a7b46d67f259ab823267bc1773e84ca82a9df96c1c824ceab9aae4e4",
+      "E1-0.01-s42.json": "22e2446f10954e973a9d9e48bc550cd8b5ddd0a7096f64f3494f374a4b43d592",
+      "E1-0.01-s43.json": "dccafdf63c62c391fd26a2d2eb5e7b1f33352a324b9a6b6b37c05c9eb1c95e9d",
+      "E1-0.01-s44.json": "f303b7b96faac4bb054a73a493195cfb4d8edd6b6a7e2c66e06b4c4258b53782",
+      "E1-0.02-s42.json": "516ca63254c7c73625396ba612ba8f3fe3d0c5e259e3cb48d726f50787233728",
+      "E1-0.02-s43.json": "e19782f1281a806b278c13554a5fa7b396c38bb3957a3757c8c8d7c04a1fc55a",
+      "E1-0.02-s44.json": "3275a4216bf3229686721f645bd4aa4cc96b34a866f29720aac969f046443254",
+      "E1-0.05-s42.json": "1ef6cb22b4f4ec2e13467f5907e163f9c68d20e4b676498ebe91e1fa77beb65b",
+      "E1-0.05-s43.json": "699ea4291f80e694461b4d634af78922bd6ea0977cea8e4fa0de9c297242c5ac",
+      "E1-0.05-s44.json": "84760bf8001391235c8b599bdd54215c2851ed498b1995dabd2c4a9d5740c514",
+      "E1-0.1-s42.json": "58bb23627e0553ee758699b9665e5f716550d3422ca9fb4f8139499e200cb9a9",
+      "E1-0.1-s43.json": "ae2b23227b7c613e780a3833f5d48c00a78f33df8573227421ce2063c9a090a9",
+      "E1-0.1-s44.json": "60ca7c972b57a9554aa54b7588b617fdc33a3366e0b95d8a3d700807d1334553",
+      "E4-1-s42.json": "da1c54113f7ee554c0b5893fac7f9e58d2e5fa859415a52e8a496038e74dc3b2",
+      "E4-1-s43.json": "686e824b8a7f51c9a8f71148f354301c9497a59e9d1c0289338218d0a7a9a1dd",
+      "E4-1-s44.json": "d5ccdec1e732f3fa84d4427c87b9e20e2aece9fd1cda94296baf6a2eb6c43f97",
+      "E4-2-s42.json": "faa99af9fb60dd434431ed9e3cbfd40367f03c0f5b145281551a98e8ab0a10df",
+      "E4-2-s43.json": "01e9de67b403cf1bc3b677dc68a8836ff45c746f2513ba1bf731d4fea35ec2c9",
+      "E4-2-s44.json": "7dce219d14e273d4a2bf43a8dede808a9e43152eb9373dff23ffdc046667a3c2",
+      "E4-3-s42.json": "03172082d1f1b65741770fec2f7299f01f8874d10fa8d8b997d51e25391c5397",
+      "E4-3-s43.json": "8944595b1506ac90f70f626eb5d43ad961b8cd821c1b5c8a102b73c002482069",
+      "E4-3-s44.json": "617ff2f5f05e68f972822a1b4720703c3055c6f5b4f825540afdcbbee5f597bc",
+      "E4-5-s42.json": "5b40793f0db0cfc9c1deee1f8259f889fcee344df997c23534036b92cbac92a2",
+      "E4-5-s43.json": "54fba380dd52a42f1915781a37150f9778e27cc99f196a4d129185e0c76e980c",
+      "E4-5-s44.json": "be3ac1f94dd3e232a70c9b1865cf83abe1a95edf3d90cd7af9d6ffbfe2d5d274",
+      "assessment.json": "faf39fdb04dec3057729074b6d22c449dc2bf2e6dbf05049bb86f2279450e0a2",
+      "budget.json": "cd2e7cd5151543f4c1644e42d17154efec3047d6ecf67d5969307a9b96acf278",
+      "inventory.json": "808b96243ce26bf81d37137152ad9281db6dda3141e71282eed2ffab9884f988",
+      "selection.json": "aadfe24f7455f50f6c23b2e7967e7a41b11c807b0723b757e426e8e9c0608f74"
+    },
+    "reference_audit_wall_seconds": 1.883901193010388,
+    "selection": {
+      "annotation_point_rules_score_prefix.v2": {
+        "B1": {
+          "continuous_pass": [
+            1
+          ],
+          "first_fail": 2,
+          "first_nonpass": 2,
+          "first_nonpass_status": "fail",
+          "last_contiguous_pass": 1,
+          "other_passing_levels": [],
+          "reason": "last_contiguous_pass_and_next_nonpass",
+          "selected": [
+            1,
+            2
+          ]
+        },
+        "B2": {
+          "continuous_pass": [
+            0.001,
+            0.0025,
+            0.005
+          ],
+          "first_fail": 0.01,
+          "first_nonpass": 0.01,
+          "first_nonpass_status": "fail",
+          "last_contiguous_pass": 0.005,
+          "other_passing_levels": [],
+          "reason": "last_contiguous_pass_and_next_nonpass",
+          "selected": [
+            0.005,
+            0.01
+          ]
+        },
+        "B4": {
+          "continuous_pass": [
+            0.01,
+            0.025,
+            0.05
+          ],
+          "first_fail": 0.1,
+          "first_nonpass": 0.1,
+          "first_nonpass_status": "fail",
+          "last_contiguous_pass": 0.05,
+          "other_passing_levels": [],
+          "reason": "last_contiguous_pass_and_next_nonpass",
+          "selected": [
+            0.05,
+            0.1
+          ]
+        },
+        "B5": {
+          "continuous_pass": [],
+          "first_fail": 0.001,
+          "first_nonpass": 0.001,
+          "first_nonpass_status": "fail",
+          "last_contiguous_pass": null,
+          "other_passing_levels": [],
+          "reason": "no_pass_from_weakest",
+          "selected": [
+            0.001,
+            0.0025
+          ]
+        },
+        "E1": {
+          "continuous_pass": [],
+          "first_fail": 0.01,
+          "first_nonpass": 0.01,
+          "first_nonpass_status": "fail",
+          "last_contiguous_pass": null,
+          "other_passing_levels": [],
+          "reason": "no_pass_from_weakest",
+          "selected": [
+            0.01,
+            0.02
+          ]
+        },
+        "E4": {
+          "continuous_pass": [],
+          "first_fail": 1,
+          "first_nonpass": 1,
+          "first_nonpass_status": "fail",
+          "last_contiguous_pass": null,
+          "other_passing_levels": [],
+          "reason": "no_pass_from_weakest",
+          "selected": [
+            1,
+            2
+          ]
+        }
+      },
+      "connected_dp": {
+        "B1": {
+          "continuous_pass": [
+            1,
+            2,
+            5,
+            10
+          ],
+          "first_fail": null,
+          "first_nonpass": null,
+          "first_nonpass_status": null,
+          "last_contiguous_pass": 10,
+          "other_passing_levels": [],
+          "reason": "all_levels_pass",
+          "selected": [
+            5,
+            10
+          ]
+        },
+        "B2": {
+          "continuous_pass": [
+            0.001,
+            0.0025,
+            0.005,
+            0.01
+          ],
+          "first_fail": null,
+          "first_nonpass": null,
+          "first_nonpass_status": null,
+          "last_contiguous_pass": 0.01,
+          "other_passing_levels": [],
+          "reason": "all_levels_pass",
+          "selected": [
+            0.005,
+            0.01
+          ]
+        },
+        "B4": {
+          "continuous_pass": [
+            0.01,
+            0.025,
+            0.05
+          ],
+          "first_fail": 0.1,
+          "first_nonpass": 0.1,
+          "first_nonpass_status": "fail",
+          "last_contiguous_pass": 0.05,
+          "other_passing_levels": [],
+          "reason": "last_contiguous_pass_and_next_nonpass",
+          "selected": [
+            0.05,
+            0.1
+          ]
+        },
+        "B5": {
+          "continuous_pass": [],
+          "first_fail": 0.001,
+          "first_nonpass": 0.001,
+          "first_nonpass_status": "fail",
+          "last_contiguous_pass": null,
+          "other_passing_levels": [],
+          "reason": "no_pass_from_weakest",
+          "selected": [
+            0.001,
+            0.0025
+          ]
+        },
+        "E1": {
+          "continuous_pass": [],
+          "first_fail": 0.01,
+          "first_nonpass": 0.01,
+          "first_nonpass_status": "fail",
+          "last_contiguous_pass": null,
+          "other_passing_levels": [],
+          "reason": "no_pass_from_weakest",
+          "selected": [
+            0.01,
+            0.02
+          ]
+        },
+        "E4": {
+          "continuous_pass": [],
+          "first_fail": 1,
+          "first_nonpass": 1,
+          "first_nonpass_status": "fail",
+          "last_contiguous_pass": null,
+          "other_passing_levels": [],
+          "reason": "no_pass_from_weakest",
+          "selected": [
+            1,
+            2
+          ]
+        }
+      }
+    }
+  },
+  "development_reference_sha256": "5b104b3d3a9580e21f313b5b4d3523a82cd7299f7d316e9f528f75a293907710",
+  "inapplicable": {
+    "E2": {
+      "reason": "An inserted contact has no observed detailed subtype.",
+      "status": "N"
+    }
+  },
+  "inventory_sha256": "b0414dfeece276eb72b8b4d36041dcca47f66ffd2f33893ba3a3f1ac80b0b4be",
+  "methods": [
+    "connected_dp",
+    "annotation_point_rules_score_prefix.v2"
+  ],
+  "observed_splits": {
+    "test": 11,
+    "train": 47,
+    "val": 11
+  },
+  "plan_commit": "fd8c1ae193e9b788597085f4cea6e9608b41f77a",
+  "reference_archive_sha256": "938d87bdc47f6dd5e7aa211f4468032ff75433dacdd088d4c75224f01174fe2f",
+  "reference_database": {
+    "migration": "0008",
+    "postgres_version": "17.12 (Debian 17.12-1.pgdg13+1)"
+  },
+  "reference_policy": {
+    "ingest_run_id": 3,
+    "match_context_id": 3,
+    "projects_sha256": "950cf57ec383aec1899898c01b43f3fb549732c1becc0383441d24f7a73a94d0",
+    "release_manifest_sha256": "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955",
+    "terminal_gt_policy": {
+      "gt_sha256": "6e95776e4fb5aefbc3faa105898d2a65d32497842e59e87beb099c15d8abca02",
+      "min_confidence": "high",
+      "sources": [
+        "ai_draft",
+        "human_reviewed",
+        "human_corrected"
+      ]
+    }
+  },
+  "replay_databases": {
+    "development": {
+      "conditions": 77,
+      "database_bytes": 1711797939,
+      "head": "b82aad0c9acde476c09407442d994cee51b37e05",
+      "migration": "0009",
+      "postgres_version": "17.12 (Debian 17.12-1.pgdg13+1)",
+      "replay_sha256": "820fe2ce0ba21e1e99178e359af8cab12d0b544657280f0bc7e9c73b98961d1a",
+      "scopes": 154,
+      "statistics_cells": 249612
+    },
+    "development-e4-recovery": {
+      "conditions": 1,
+      "database_bytes": 91731635,
+      "head": "d28d422497f51b1c0289500759b0a1826465d392",
+      "migration": "0009",
+      "postgres_version": "17.12 (Debian 17.12-1.pgdg13+1)",
+      "replay_sha256": "1c1ceeb247a0097006b8c1a0ca07cacce18664a4e2c5e38a5c4ef31b50be4de9",
+      "scopes": 2,
+      "statistics_cells": 2596
+    }
+  },
+  "rules": {
+    "c22": {
+      "cells": {
+        "conditional.landing_geometry_out_rate": {
+          "coverage_pct": null,
+          "family": "landing",
+          "max_difference": 5,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "conditional.landing_out_rate": {
+          "coverage_pct": null,
+          "family": "landing",
+          "max_difference": 5,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "conditional.landing_point_win_rate": {
+          "coverage_pct": null,
+          "family": "landing",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "conditional.point_win_rate": {
+          "coverage_pct": null,
+          "family": "conditional_point_results",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "conditional.shot_error_rate": {
+          "coverage_pct": null,
+          "family": "conditional_shots",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "game.return_win_rate": {
+          "coverage_pct": 95,
+          "family": "score_rates",
+          "max_difference": 10,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "game.service_win_rate": {
+          "coverage_pct": 95,
+          "family": "score_rates",
+          "max_difference": 10,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "point.forced_error_count": {
+          "coverage_pct": null,
+          "family": "point_results",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "point.played_count": {
+          "coverage_pct": null,
+          "family": "point_results",
+          "max_difference": 1,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "point.terminal_cause_count": {
+          "coverage_pct": null,
+          "family": "point_results",
+          "max_difference": 1,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "point.unforced_error_count": {
+          "coverage_pct": null,
+          "family": "point_results",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "point.win_rate": {
+          "coverage_pct": null,
+          "family": "point_results",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "rally.completed_shot_count": {
+          "coverage_pct": null,
+          "family": "shots",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "rally.contact_count": {
+          "coverage_pct": null,
+          "family": "shots",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "return.in_play_rate": {
+          "coverage_pct": 95,
+          "family": "return_rates",
+          "max_difference": 10,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "return.point_win_rate": {
+          "coverage_pct": 95,
+          "family": "return_rates",
+          "max_difference": 10,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "score.break_point_conversion_rate": {
+          "coverage_pct": 95,
+          "family": "score_rates",
+          "max_difference": 10,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "score.break_point_saved_rate": {
+          "coverage_pct": 95,
+          "family": "score_rates",
+          "max_difference": 10,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "score.game_point_conversion_rate": {
+          "coverage_pct": 95,
+          "family": "score_rates",
+          "max_difference": 10,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "score.match_point_conversion_rate": {
+          "coverage_pct": 95,
+          "family": "score_rates",
+          "max_difference": 10,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "serve.ace_count": {
+          "coverage_pct": null,
+          "family": "service_counts",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "serve.ace_rate": {
+          "coverage_pct": 95,
+          "family": "service_rates",
+          "max_difference": 10,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "serve.double_fault_count": {
+          "coverage_pct": null,
+          "family": "service_counts",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "serve.double_fault_rate": {
+          "coverage_pct": 95,
+          "family": "service_rates",
+          "max_difference": 10,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "serve.first_in_rate": {
+          "coverage_pct": 95,
+          "family": "service_rates",
+          "max_difference": 10,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "serve.first_point_win_rate": {
+          "coverage_pct": 95,
+          "family": "service_rates",
+          "max_difference": 10,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "serve.point_win_rate": {
+          "coverage_pct": 95,
+          "family": "service_rates",
+          "max_difference": 10,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "serve.second_point_win_rate": {
+          "coverage_pct": 95,
+          "family": "service_rates",
+          "max_difference": 10,
+          "minimum_denominator": 20,
+          "wrong_pct": null
+        },
+        "shot.count": {
+          "coverage_pct": 95,
+          "family": "shots",
+          "max_difference": 5,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "shot.terminal_error_rate": {
+          "coverage_pct": null,
+          "family": "shots",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "shot.type_share": {
+          "coverage_pct": null,
+          "family": "shots",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "shot.unreturned_point_count": {
+          "coverage_pct": null,
+          "family": "point_results",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        }
+      },
+      "units": {
+        "landing_depth": {
+          "coverage_pct": 90,
+          "family": "landing",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": null
+        },
+        "score_after": {
+          "coverage_pct": null,
+          "family": "score_confirmation",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": 1
+        },
+        "winner": {
+          "coverage_pct": 95,
+          "family": "point_results",
+          "max_difference": null,
+          "minimum_denominator": null,
+          "wrong_pct": 1
+        }
+      }
+    },
+    "winner": "winner_side",
+    "winner_team": "only_if_control_confirms"
+  },
+  "schema": "c23_frozen_confirmation.v1",
+  "scoring_split": {
+    "test": 11
+  },
+  "union_by_axis": {
+    "B1": [
+      1,
+      2,
+      5,
+      10
+    ],
+    "B2": [
+      0.005,
+      0.01
+    ],
+    "B4": [
+      0.05,
+      0.1
+    ],
+    "B5": [
+      0.001,
+      0.0025
+    ],
+    "E1": [
+      0.01,
+      0.02
+    ],
+    "E4": [
+      1,
+      2
+    ]
+  },
+  "uv_lock_sha256": "e42947a25bd9530fdadd60f9e5146f6506e3aca8e75bd5441085500e1c81b958"
+}

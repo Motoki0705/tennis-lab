@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Iterable
+from collections.abc import Callable, Hashable, Iterable
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -312,9 +312,14 @@ def _option(
 
 
 def project_sequence(
-    observed: MatchInput, evidence: PlayerEvidence
+    observed: MatchInput,
+    evidence: PlayerEvidence,
+    *,
+    check_budget: Callable[[int, int], None] | None = None,
 ) -> SequenceProjection:
-    graph = build_graph(observed, evidence, retain_roster_history=True)
+    graph = build_graph(
+        observed, evidence, check_budget=check_budget, retain_roster_history=True,
+    )
     support = reachability(graph.lattice)
     points, options, transitions = [], [], []
     for clip, (start, stop), (first_choice, stop_choice) in zip(

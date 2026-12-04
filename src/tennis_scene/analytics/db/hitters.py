@@ -33,8 +33,6 @@ def _make_clip_rows(
     manifest_sha256: str,
 ) -> list[dict[str, Any]]:
     if isinstance(clip, IdentityClip):
-        source_version = "v5"
-        component_sha256 = clip.component.sha256
         with clip.open_archive() as archive:
             shots = [
                 V4Shot(event_id, frame, subtype, status, uncertainty, side)
@@ -45,11 +43,26 @@ def _make_clip_rows(
             ]
             scene = HitterScene.from_archive(archive)
     else:
-        source_version = "V4"
-        component_sha256 = clip.event_component.sha256
         with np.load(clip.scene.verify(), allow_pickle=False) as archive:
             shots = clip.shots(archive)
             scene = HitterScene.from_archive(archive)
+    return _rows_from_scene(clip, scene, shots, events, owner_team_id, manifest_sha256)
+
+
+def _rows_from_scene(
+    clip: V4Clip | IdentityClip,
+    scene: HitterScene,
+    shots: list[V4Shot],
+    events: dict[str, RowMapping],
+    owner_team_id: int,
+    manifest_sha256: str,
+) -> list[dict[str, Any]]:
+    if isinstance(clip, IdentityClip):
+        source_version = "v5"
+        component_sha256 = clip.component.sha256
+    else:
+        source_version = "V4"
+        component_sha256 = clip.event_component.sha256
     if len(scene.ball) != clip.frames or events.keys() != {
         shot.source_event_id for shot in shots
     }:

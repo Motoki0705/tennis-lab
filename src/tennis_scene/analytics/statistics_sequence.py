@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import replace
 
 from src.tennis_scene.analytics.metrics import ScoreRateOutcome
@@ -96,9 +96,14 @@ def pair_point(point: CanonicalPoint) -> CanonicalPoint:
 
 class SequenceRatePopulation:
     def __init__(
-        self, tables: Tables, points: tuple[CanonicalPoint, ...], rules: ScoringRules
+        self, tables: Tables, points: tuple[CanonicalPoint, ...], rules: ScoringRules,
+        *, clip_subset: frozenset[int] | None = None,
     ):
-        self.points = points
+        self.points = (
+            points if clip_subset is None
+            else tuple(point for point in points if point.clip_id in clip_subset)
+        )
+        self.clip_subset = clip_subset
         self.rules = rules
         transitions = tables["match_sequence_transitions"]
         self.options = {row["id"]: row for row in tables["match_sequence_options"]}
@@ -116,11 +121,11 @@ class SequenceRatePopulation:
             if point.sequence is not None and point.id is not None
         }
 
-    def _path_game_points(self, closing: Row) -> tuple[CanonicalPoint, ...]:
-        """Collect the preceding point rows on every prefix of this closing edge."""
+    def _path_game_edges(self, closing: Row) -> list[Row]:
+        """Collect the scoring edges on every path to the end of this game."""
         pending = [closing]
         seen: set[int] = set()
-        points: dict[int, CanonicalPoint] = {}
+        scoring = []
         while pending:
             edge = pending.pop()
             if edge["id"] in seen:
@@ -128,19 +133,25 @@ class SequenceRatePopulation:
             seen.add(edge["id"])
             option = self.options[edge["option_id"]]
             if option["evidence"]["point"]:
-                serves = option["evidence"]["serves"]
-                if not serves:
-                    return ()
-                source = serves[0]["attempt"]["source_event_id"]
-                point = self.by_opening.get((edge["clip_id"], f"event/{source}"))
-                if point is None or point.id is None:
-                    return ()
-                points[point.id] = point
+                scoring.append(edge)
                 if count_from_dict(edge["facts"]["score_before"]).points == ZERO:
                     continue
             pending.extend(
                 self.incoming.get((edge["start_layer"], edge["before_state"]), ())
             )
+        return scoring
+
+    def _path_game_points(self, edges: Sequence[Row]) -> tuple[CanonicalPoint, ...]:
+        points: dict[int, CanonicalPoint] = {}
+        for edge in edges:
+            serves = self.options[edge["option_id"]]["evidence"]["serves"]
+            if not serves:
+                return ()
+            source = serves[0]["attempt"]["source_event_id"]
+            point = self.by_opening.get((edge["clip_id"], f"event/{source}"))
+            if point is None or point.id is None:
+                return ()
+            points[point.id] = point
         return tuple(points[key] for key in sorted(points))
 
     def units(
@@ -156,9 +167,20 @@ class SequenceRatePopulation:
             if point.id is None:
                 yield point, RateUnit(None, hold_reason=point.reason)
             elif not game or any(edge["facts"].get("game_boundary") for edge in edges):
+                game_edges = {
+                    edge["id"]: self._path_game_edges(edge)
+                    for edge in edges
+                    if game and edge["facts"].get("game_boundary")
+                }
+                subset = self.clip_subset
+                if subset is not None and any(
+                    step["clip_id"] not in subset
+                    for path in game_edges.values() for step in path
+                ):
+                    continue
                 yield (
                     point,
-                    self._unit(point, edges, metric, subject_type, subject_id, game),
+                    self._unit(point, edges, metric, subject_type, subject_id, game, game_edges),
                 )
 
     def _point_edges(self, projection: Row) -> list[Row]:
@@ -249,6 +271,7 @@ class SequenceRatePopulation:
         subject_type: str,
         subject: str,
         game: bool,
+        game_edges: dict[int, list[Row]],
     ) -> RateUnit:
         if not edges:
             return RateUnit(point.id, hold_reason="sequence_transitions_unavailable")
@@ -275,7 +298,7 @@ class SequenceRatePopulation:
             else:
                 return RateUnit(point.id, hold_reason="pair_participation_unknown")
             if game:
-                game_points = self._path_game_points(edge)
+                game_points = self._path_game_points(game_edges[edge["id"]])
                 if not game_points or (
                     subject_type == "pair"
                     and any(subject not in item.pairs for item in game_points)

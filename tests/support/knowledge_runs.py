@@ -1,10 +1,35 @@
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
 
 import pytest
 
 RUNS = Path(__file__).resolve().parents[2] / "knowledge/runs"
+
+
+@contextmanager
+def c23_run_imports() -> Iterator[Path]:
+    """Keep standalone run imports from shadowing sibling runs in the same worker."""
+    bundle = RUNS / "run-i3449-sequence-error-propagation"
+    directories = (
+        RUNS / "run-meiji-v6-error-propagation-pilot",
+        RUNS / "run-meiji-v6-error-propagation",
+        bundle,
+    )
+    names = {source.stem for directory in directories for source in directory.glob("*.py")}
+    previous = {name: sys.modules.pop(name) for name in names if name in sys.modules}
+    try:
+        with pytest.MonkeyPatch.context() as imports:
+            imports.setattr(sys, "dont_write_bytecode", True)
+            for directory in directories:
+                imports.syspath_prepend(str(directory))
+            yield bundle
+    finally:
+        for name in names:
+            sys.modules.pop(name, None)
+        sys.modules.update(previous)
 
 
 def _load_run_module(
