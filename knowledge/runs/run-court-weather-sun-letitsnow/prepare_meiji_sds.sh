@@ -15,6 +15,7 @@ export UV_CACHE_DIR="$work/cache/uv" HF_HOME="$work/cache/huggingface"
 export HF_HUB_CACHE="$HF_HOME/hub" TMPDIR="$work/tmp"
 export W2_BUILD_CUDA_HOME="$CUDA_HOME" W2_BUILD_ARCH=8.0 W2_BUILD_JOBS=1
 export W2_BUILD_PYTHON="$runtime/venv/bin/python"
+export W2_BUILD_CHECK_MPM=0
 mkdir -p "$work/vendor/letitsnow" "$TMPDIR"
 
 rpm=cuda-cuobjdump-13-2-13.2.86-1.x86_64.rpm

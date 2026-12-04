@@ -55,5 +55,10 @@ uv pip install --python "$python" --no-deps --reinstall "$wheels"/*.whl
   rm "$wheels/extension.so"
 ) | tee "$wheels/build.txt"
 if [[ "$method" == letitsnow ]]; then
-  "$python" -c 'import torch, taichi; from diffusers import CogVideoXVideoToVideoPipeline; from transformers import T5EncoderModel; import diffusers, transformers; print(torch.__version__, taichi.__version__, diffusers.__version__, transformers.__version__)'
+  "$python" -c 'import torch; from diffusers import CogVideoXVideoToVideoPipeline; from transformers import T5EncoderModel; import diffusers, transformers; print(torch.__version__, diffusers.__version__, transformers.__version__)'
+  if [[ ${W2_BUILD_CHECK_MPM:-1} == 1 ]]; then
+    "$python" -c 'import taichi; print(taichi.__version__)'
+  else
+    "$python" "$source/optimize.py" --fixed-weather --help > "$wheels/sds-cli.txt"
+  fi
 fi
