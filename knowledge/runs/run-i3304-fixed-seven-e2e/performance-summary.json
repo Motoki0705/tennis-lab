@@ -1,0 +1,1518 @@
+{
+  "arms": {
+    "after": {
+      "e2e_wall_seconds": 5102.807537454006,
+      "measured_minus_c1_seconds": 2153.2444614824985,
+      "multiview-prefix": {
+        "exit_code": 0,
+        "gpu_active_seconds_estimate": 0.0,
+        "gpu_observed_active_fraction": null,
+        "gpu_observed_mean_utilization_percent": null,
+        "gpu_observed_seconds": 0.0,
+        "measurement_errors": [],
+        "models": {},
+        "nodes": {
+          "fixed_ball_input": {
+            "gpu_active_fraction": null,
+            "gpu_mean_utilization_percent": null,
+            "gpu_observed_wall_seconds": 0.0,
+            "process_cpu_seconds": 2.766631523,
+            "thread_cpu_seconds": 2.766627656,
+            "wall_seconds": 7.832076035
+          },
+          "multiview_pose": {
+            "gpu_active_fraction": null,
+            "gpu_mean_utilization_percent": null,
+            "gpu_observed_wall_seconds": 0.0,
+            "process_cpu_seconds": 214.201402952,
+            "thread_cpu_seconds": 143.906426314,
+            "wall_seconds": 146.273288348
+          },
+          "multiview_tracking": {
+            "gpu_active_fraction": null,
+            "gpu_mean_utilization_percent": null,
+            "gpu_observed_wall_seconds": 0.0,
+            "process_cpu_seconds": 10.49230733,
+            "thread_cpu_seconds": 10.492307772,
+            "wall_seconds": 12.237796905
+          }
+        },
+        "peak_nvml_vram_bytes": null,
+        "progress": "after/prefix/prefix-progress.json",
+        "progress_sha256": "a8f03d63e476b7d5b23c9d23c60aee71336ade7a841ab274ad8d9fc87a9c0a16",
+        "recording": "after/prefix-recording.json",
+        "resources": {
+          "ram_process_lifetime_peak_bytes": 1078759424,
+          "ram_process_tree_rss_sampled_peak_bytes": 1096716288,
+          "ram_rss_sampled_peak_bytes": 1076047872,
+          "system_memory_available_min_bytes": 34266406912,
+          "system_memory_total_bytes": 42061250560,
+          "temporary_disk_peak_bytes": 11609585
+        },
+        "rss_external_peak_kib": 1092916,
+        "sampling_count": 348,
+        "stage_wall_seconds": {
+          "measurement": 0.055877976,
+          "postprocess": 158.171522163,
+          "publication": 7.730520686,
+          "save": 0.441118439,
+          "unattributed": 9.132642209
+        },
+        "wall_seconds": 182.10842732500168
+      },
+      "multiview-prepare": {
+        "exit_code": 0,
+        "gpu_active_seconds_estimate": 0.0,
+        "gpu_observed_active_fraction": null,
+        "gpu_observed_mean_utilization_percent": null,
+        "gpu_observed_seconds": 0.0,
+        "measurement_errors": [],
+        "models": {},
+        "nodes": {
+          "body_view_selection": {
+            "gpu_active_fraction": null,
+            "gpu_mean_utilization_percent": null,
+            "gpu_observed_wall_seconds": 0.0,
+            "process_cpu_seconds": 0.374381887,
+            "thread_cpu_seconds": 0.374371739,
+            "wall_seconds": 0.455826261
+          },
+          "multiview_scene_inputs": {
+            "gpu_active_fraction": null,
+            "gpu_mean_utilization_percent": null,
+            "gpu_observed_wall_seconds": 0.0,
+            "process_cpu_seconds": 0.193897768,
+            "thread_cpu_seconds": 0.193204628,
+            "wall_seconds": 0.193790288
+          }
+        },
+        "peak_nvml_vram_bytes": null,
+        "progress": "after/multiview/prepare.json",
+        "progress_sha256": "4ae4cd630b7e555d949d4a0269ae44c1d4f0383e910b777599fcd603985bfb9b",
+        "recording": "after/prepare-recording.json",
+        "resources": {
+          "ram_process_lifetime_peak_bytes": 940019712,
+          "ram_process_tree_rss_sampled_peak_bytes": 4436004864,
+          "ram_rss_sampled_peak_bytes": 909144064,
+          "system_memory_available_min_bytes": 32269373440,
+          "system_memory_total_bytes": 42061250560,
+          "temporary_disk_peak_bytes": 21928072
+        },
+        "rss_external_peak_kib": 1000040,
+        "sampling_count": 43,
+        "stage_wall_seconds": {
+          "artifact_load": 0.261474368,
+          "measurement": 0.059493177,
+          "planning": 0.03359567,
+          "postprocess": 0.030746706,
+          "preprocess": 0.000121819,
+          "publication": 2.535028277,
+          "save": 0.516724863,
+          "unattributed": 17.721730418
+        },
+        "wall_seconds": 27.357436660007806
+      },
+      "multiview-run": {
+        "exit_code": 0,
+        "gpu_active_seconds_estimate": 182.86237162700013,
+        "gpu_observed_active_fraction": 0.39618547204619525,
+        "gpu_observed_mean_utilization_percent": 9.36576267041719,
+        "gpu_observed_seconds": 461.55748892700024,
+        "measurement_errors": [],
+        "models": {
+          "GVHMR": {
+            "gpu_active_fraction": 0.9136435122532233,
+            "gpu_mean_utilization_percent": 7.966206038593619,
+            "gpu_observed_wall_seconds": 20.511819809,
+            "process_cpu_seconds": 20.512911801,
+            "thread_cpu_seconds": 20.312637575,
+            "wall_seconds": 20.511819809
+          },
+          "GVHMR-network": {
+            "gpu_active_fraction": 1.0,
+            "gpu_mean_utilization_percent": 9.841422777278176,
+            "gpu_observed_wall_seconds": 0.392638854,
+            "process_cpu_seconds": 0.473263254,
+            "thread_cpu_seconds": 0.37703435,
+            "wall_seconds": 0.392638854
+          },
+          "HMR2": {
+            "gpu_active_fraction": 0.9887155414535487,
+            "gpu_mean_utilization_percent": 36.06470928390915,
+            "gpu_observed_wall_seconds": 38.991917706,
+            "process_cpu_seconds": 48.525601141,
+            "thread_cpu_seconds": 38.898938857,
+            "wall_seconds": 38.991917706
+          },
+          "SMPL-COCO17": {
+            "gpu_active_fraction": 0.9587638297118294,
+            "gpu_mean_utilization_percent": 7.139847568187888,
+            "gpu_observed_wall_seconds": 6.205698449,
+            "process_cpu_seconds": 6.172395462,
+            "thread_cpu_seconds": 6.1645342,
+            "wall_seconds": 6.205698449
+          },
+          "SMPL-vertices": {
+            "gpu_active_fraction": 0.9588410325082289,
+            "gpu_mean_utilization_percent": 7.564097971075042,
+            "gpu_observed_wall_seconds": 7.01806242,
+            "process_cpu_seconds": 6.997146134,
+            "thread_cpu_seconds": 6.986357165,
+            "wall_seconds": 7.01806242
+          },
+          "body_geometry": {
+            "gpu_active_fraction": 0.10917045888509158,
+            "gpu_mean_utilization_percent": 1.310045506621099,
+            "gpu_observed_wall_seconds": 4.659098278,
+            "process_cpu_seconds": 4.889085447,
+            "thread_cpu_seconds": 4.65075088,
+            "wall_seconds": 4.659098278
+          },
+          "gvhmr": {
+            "gpu_active_fraction": 0.19988231119658592,
+            "gpu_mean_utilization_percent": 1.2161071345155847,
+            "gpu_observed_wall_seconds": 4.47745227,
+            "process_cpu_seconds": 4.656411716,
+            "thread_cpu_seconds": 4.465750748,
+            "wall_seconds": 4.47745227
+          },
+          "hmr2": {
+            "gpu_active_fraction": 0.03399224006332245,
+            "gpu_mean_utilization_percent": 0.06799037177986329,
+            "gpu_observed_wall_seconds": 29.882953642,
+            "process_cpu_seconds": 29.737594797,
+            "thread_cpu_seconds": 29.729797303,
+            "wall_seconds": 29.882953642
+          }
+        },
+        "nodes": {
+          "body_placement": {
+            "gpu_active_fraction": 0.39352469452563993,
+            "gpu_mean_utilization_percent": 3.04109782789656,
+            "gpu_observed_wall_seconds": 149.978461502,
+            "process_cpu_seconds": 163.900991599,
+            "thread_cpu_seconds": 142.811687488,
+            "wall_seconds": 149.978461502
+          },
+          "body_view_selection": {
+            "gpu_active_fraction": 0.45367687523540584,
+            "gpu_mean_utilization_percent": 12.85378712055057,
+            "gpu_observed_wall_seconds": 0.033097098,
+            "process_cpu_seconds": 0.03308763,
+            "thread_cpu_seconds": 0.03304022,
+            "wall_seconds": 0.033097098
+          },
+          "gvhmr": {
+            "gpu_active_fraction": 0.6660453428332742,
+            "gpu_mean_utilization_percent": 5.710271517423252,
+            "gpu_observed_wall_seconds": 30.734899109,
+            "process_cpu_seconds": 29.833262617,
+            "thread_cpu_seconds": 29.420196391,
+            "wall_seconds": 30.734899109
+          },
+          "hmr2_features": {
+            "gpu_active_fraction": 0.5489089437117537,
+            "gpu_mean_utilization_percent": 19.617116488201614,
+            "gpu_observed_wall_seconds": 187.840993043,
+            "process_cpu_seconds": 557.028600657,
+            "thread_cpu_seconds": 161.100912595,
+            "wall_seconds": 187.840993043
+          },
+          "multiview_scene_inputs": {
+            "gpu_active_fraction": 0.3887690923507378,
+            "gpu_mean_utilization_percent": 11.040529757662926,
+            "gpu_observed_wall_seconds": 0.204092338,
+            "process_cpu_seconds": 0.202956484,
+            "thread_cpu_seconds": 0.202789276,
+            "wall_seconds": 0.204092338
+          },
+          "scene_assembly": {
+            "gpu_active_fraction": 0.30995279477248533,
+            "gpu_mean_utilization_percent": 2.4532146336897616,
+            "gpu_observed_wall_seconds": 87.571980004,
+            "process_cpu_seconds": 116.918872536,
+            "thread_cpu_seconds": 116.91883261,
+            "wall_seconds": 87.571980004
+          }
+        },
+        "peak_nvml_vram_bytes": 2024116224,
+        "progress": "after/multiview/run.json",
+        "progress_sha256": "4a2fce4a6b008022e68463cb80b90100a8237883cced371ce230210cb8bdd3d8",
+        "recording": "after/multiview/recording-0-8203670573853308146_2026-12-03T20-23-46-146691853Z_1308369_i3304-fixed-seven-e2e.json",
+        "resources": {
+          "cuda": {
+            "cuda:0": {
+              "allocated_peak_bytes": 155129344,
+              "reserved_peak_bytes": 167772160
+            }
+          },
+          "nvml": {
+            "cuda:0": {
+              "total_bytes": 17103323136,
+              "used_peak_bytes": 2024116224
+            }
+          },
+          "ram_process_lifetime_peak_bytes": 4132913152,
+          "ram_process_tree_rss_sampled_peak_bytes": 6667038720,
+          "ram_rss_sampled_peak_bytes": 4133875712,
+          "system_memory_available_min_bytes": 31569887232,
+          "system_memory_total_bytes": 42061250560,
+          "temporary_disk_peak_bytes": 699587744
+        },
+        "rss_external_peak_kib": 4036048,
+        "sampling_count": 907,
+        "stage_wall_seconds": {
+          "artifact_load": 3.986945252,
+          "cuda_sync": 0.149105251,
+          "decode": 40.674348434,
+          "inference": 19.043300188,
+          "measurement": 29.120230985,
+          "model_load": 37.662035339,
+          "model_unload": 1.357468851,
+          "planning": 0.107998461,
+          "postprocess": 135.725170205,
+          "preprocess": 10.57408327,
+          "publication": 33.844520718,
+          "save": 64.6924012,
+          "transfer": 33.444417762,
+          "unattributed": 50.758521356,
+          "video_read": 0.736260876
+        },
+        "wall_seconds": 470.35794145599357
+      },
+      "multiview_wall_seconds": 679.8238054410031,
+      "standard": {
+        "exit_code": 0,
+        "gpu_active_seconds_estimate": 3296.6429753019966,
+        "gpu_observed_active_fraction": 0.763630317220791,
+        "gpu_observed_mean_utilization_percent": 64.69107458690087,
+        "gpu_observed_seconds": 4317.0666498679975,
+        "measurement_errors": [],
+        "models": {
+          "AFLink": {
+            "gpu_active_fraction": 0.4529810373389996,
+            "gpu_mean_utilization_percent": 14.239193358828492,
+            "gpu_observed_wall_seconds": 1.408827221,
+            "process_cpu_seconds": 1.636332014,
+            "thread_cpu_seconds": 1.510040928,
+            "wall_seconds": 1.408827221
+          },
+          "SMPL-COCO17": {
+            "gpu_active_fraction": 0.9618123496485782,
+            "gpu_mean_utilization_percent": 6.8479455258416,
+            "gpu_observed_wall_seconds": 6.120359484,
+            "process_cpu_seconds": 6.098210318,
+            "thread_cpu_seconds": 6.089792653,
+            "wall_seconds": 6.120359484
+          },
+          "SMPL-vertices": {
+            "gpu_active_fraction": 0.9586573569721865,
+            "gpu_mean_utilization_percent": 7.305733068793341,
+            "gpu_observed_wall_seconds": 6.878978052,
+            "process_cpu_seconds": 6.832992544,
+            "thread_cpu_seconds": 6.824691101,
+            "wall_seconds": 6.878978052
+          },
+          "appearance": {
+            "gpu_active_fraction": 0.12420609836308137,
+            "gpu_mean_utilization_percent": 6.506824146212081,
+            "gpu_observed_wall_seconds": 5.284495654,
+            "process_cpu_seconds": 5.256510783,
+            "thread_cpu_seconds": 5.246051885,
+            "wall_seconds": 5.284495654
+          },
+          "body_geometry": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 3.651873485,
+            "process_cpu_seconds": 3.897001674,
+            "thread_cpu_seconds": 3.648621331,
+            "wall_seconds": 3.651873485
+          },
+          "clip": {
+            "gpu_active_fraction": 0.9240382875742631,
+            "gpu_mean_utilization_percent": 30.71641840596241,
+            "gpu_observed_wall_seconds": 192.198664074,
+            "process_cpu_seconds": 446.845233158,
+            "thread_cpu_seconds": 171.995597474,
+            "wall_seconds": 192.198664074
+          },
+          "dino": {
+            "gpu_active_fraction": 0.9668392805186913,
+            "gpu_mean_utilization_percent": 86.96682466026954,
+            "gpu_observed_wall_seconds": 1820.937708726,
+            "process_cpu_seconds": 3385.258673312,
+            "thread_cpu_seconds": 2366.862356885,
+            "wall_seconds": 1820.937708726
+          },
+          "gvhmr": {
+            "gpu_active_fraction": 0.7529073143171289,
+            "gpu_mean_utilization_percent": 5.563996408126687,
+            "gpu_observed_wall_seconds": 28.697931974,
+            "process_cpu_seconds": 28.258456739,
+            "thread_cpu_seconds": 27.907061094,
+            "wall_seconds": 28.697931974
+          },
+          "hmr2": {
+            "gpu_active_fraction": 0.49274611488129516,
+            "gpu_mean_utilization_percent": 18.26810979275953,
+            "gpu_observed_wall_seconds": 200.071510887,
+            "process_cpu_seconds": 585.245286134,
+            "thread_cpu_seconds": 165.890837867,
+            "wall_seconds": 200.071510887
+          },
+          "vitpose": {
+            "gpu_active_fraction": 0.9516233308816765,
+            "gpu_mean_utilization_percent": 91.96912868298415,
+            "gpu_observed_wall_seconds": 1177.576829208,
+            "process_cpu_seconds": 3687.169948211,
+            "thread_cpu_seconds": 986.636626546,
+            "wall_seconds": 1177.576829208
+          }
+        },
+        "nodes": {
+          "body_placement": {
+            "gpu_active_fraction": 0.3586677086533939,
+            "gpu_mean_utilization_percent": 2.6274063688696105,
+            "gpu_observed_wall_seconds": 170.670029359,
+            "process_cpu_seconds": 191.642883653,
+            "thread_cpu_seconds": 165.796640217,
+            "wall_seconds": 170.670029359
+          },
+          "body_view_selection": {
+            "gpu_active_fraction": 0.05344707080849969,
+            "gpu_mean_utilization_percent": 2.244776973956987,
+            "gpu_observed_wall_seconds": 2.479904062,
+            "process_cpu_seconds": 0.365050568,
+            "thread_cpu_seconds": 0.365030499,
+            "wall_seconds": 2.479904062
+          },
+          "camera_alignment": {
+            "gpu_active_fraction": 0.0635464899954237,
+            "gpu_mean_utilization_percent": 2.6689525798077955,
+            "gpu_observed_wall_seconds": 3.55857499,
+            "process_cpu_seconds": 0.841692266,
+            "thread_cpu_seconds": 0.84167847,
+            "wall_seconds": 3.55857499
+          },
+          "court_calibration": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 2.010715032,
+            "process_cpu_seconds": 0.523370467,
+            "thread_cpu_seconds": 0.523358284,
+            "wall_seconds": 2.010715032
+          },
+          "court_detection/cam0": {
+            "gpu_active_fraction": 0.39073988800544673,
+            "gpu_mean_utilization_percent": 35.465082979788036,
+            "gpu_observed_wall_seconds": 5.662206076,
+            "process_cpu_seconds": 14.839828096,
+            "thread_cpu_seconds": 14.839815715,
+            "wall_seconds": 5.662206076
+          },
+          "court_detection/cam1": {
+            "gpu_active_fraction": 0.7589138717175496,
+            "gpu_mean_utilization_percent": 52.561783646428616,
+            "gpu_observed_wall_seconds": 5.915764375,
+            "process_cpu_seconds": 16.142618053,
+            "thread_cpu_seconds": 16.142606652,
+            "wall_seconds": 5.915764375
+          },
+          "court_detection/cam2": {
+            "gpu_active_fraction": 0.7352147577356951,
+            "gpu_mean_utilization_percent": 60.59826033198442,
+            "gpu_observed_wall_seconds": 5.794170445,
+            "process_cpu_seconds": 15.706791081,
+            "thread_cpu_seconds": 15.706783507,
+            "wall_seconds": 5.794170445
+          },
+          "court_detection/cam3": {
+            "gpu_active_fraction": 0.4554498226888764,
+            "gpu_mean_utilization_percent": 40.91385673348138,
+            "gpu_observed_wall_seconds": 5.341677842,
+            "process_cpu_seconds": 13.851063732,
+            "thread_cpu_seconds": 13.851055526,
+            "wall_seconds": 5.341677842
+          },
+          "court_side": {
+            "gpu_active_fraction": 0.04694524079972567,
+            "gpu_mean_utilization_percent": 1.9247548727887522,
+            "gpu_observed_wall_seconds": 4.081081186,
+            "process_cpu_seconds": 2.063458114,
+            "thread_cpu_seconds": 2.063444218,
+            "wall_seconds": 4.081081186
+          },
+          "event_detection": {
+            "gpu_active_fraction": 0.284077338200039,
+            "gpu_mean_utilization_percent": 1.9115475711831516,
+            "gpu_observed_wall_seconds": 92.227100817,
+            "process_cpu_seconds": 110.945441396,
+            "thread_cpu_seconds": 110.930422527,
+            "wall_seconds": 92.227100817
+          },
+          "gvhmr": {
+            "gpu_active_fraction": 0.5834325917001307,
+            "gpu_mean_utilization_percent": 4.331176699796686,
+            "gpu_observed_wall_seconds": 38.297705164,
+            "process_cpu_seconds": 33.368085262,
+            "thread_cpu_seconds": 32.97973476,
+            "wall_seconds": 38.297705164
+          },
+          "hmr2_features": {
+            "gpu_active_fraction": 0.49270305889237703,
+            "gpu_mean_utilization_percent": 18.206526804468798,
+            "gpu_observed_wall_seconds": 201.683247582,
+            "process_cpu_seconds": 585.706160462,
+            "thread_cpu_seconds": 166.340787148,
+            "wall_seconds": 201.683247582
+          },
+          "person_appearance_features/cam0": {
+            "gpu_active_fraction": 0.7794730487572787,
+            "gpu_mean_utilization_percent": 27.76995721416079,
+            "gpu_observed_wall_seconds": 80.810813198,
+            "process_cpu_seconds": 161.152671697,
+            "thread_cpu_seconds": 71.810724096,
+            "wall_seconds": 80.810813198
+          },
+          "person_appearance_features/cam1": {
+            "gpu_active_fraction": 0.89982794017474,
+            "gpu_mean_utilization_percent": 29.45653575803088,
+            "gpu_observed_wall_seconds": 61.54483177,
+            "process_cpu_seconds": 140.59942572,
+            "thread_cpu_seconds": 53.900823357,
+            "wall_seconds": 61.54483177
+          },
+          "person_appearance_features/cam2": {
+            "gpu_active_fraction": 0.9563978833530983,
+            "gpu_mean_utilization_percent": 30.05580565108954,
+            "gpu_observed_wall_seconds": 57.64567907,
+            "process_cpu_seconds": 130.403094137,
+            "thread_cpu_seconds": 51.691845406,
+            "wall_seconds": 57.64567907
+          },
+          "person_appearance_features/cam3": {
+            "gpu_active_fraction": 0.958625599958002,
+            "gpu_mean_utilization_percent": 29.812506324041735,
+            "gpu_observed_wall_seconds": 61.069331312,
+            "process_cpu_seconds": 142.590273314,
+            "thread_cpu_seconds": 55.544719974,
+            "wall_seconds": 61.069331312
+          },
+          "person_detection/cam0": {
+            "gpu_active_fraction": 0.8830531513824582,
+            "gpu_mean_utilization_percent": 79.19032845592422,
+            "gpu_observed_wall_seconds": 500.728089771,
+            "process_cpu_seconds": 894.198555408,
+            "thread_cpu_seconds": 639.059000585,
+            "wall_seconds": 500.728089771
+          },
+          "person_detection/cam1": {
+            "gpu_active_fraction": 0.9969057363949743,
+            "gpu_mean_utilization_percent": 89.58466905394258,
+            "gpu_observed_wall_seconds": 442.440485929,
+            "process_cpu_seconds": 833.938294132,
+            "thread_cpu_seconds": 581.851961684,
+            "wall_seconds": 442.440485929
+          },
+          "person_detection/cam2": {
+            "gpu_active_fraction": 0.9990761253368797,
+            "gpu_mean_utilization_percent": 89.7105006966549,
+            "gpu_observed_wall_seconds": 442.151428442,
+            "process_cpu_seconds": 826.562004573,
+            "thread_cpu_seconds": 587.018482309,
+            "wall_seconds": 442.151428442
+          },
+          "person_detection/cam3": {
+            "gpu_active_fraction": 0.9971905519443056,
+            "gpu_mean_utilization_percent": 89.87264010242336,
+            "gpu_observed_wall_seconds": 441.495451566,
+            "process_cpu_seconds": 833.496085677,
+            "thread_cpu_seconds": 582.590172283,
+            "wall_seconds": 441.495451566
+          },
+          "person_pose_features/cam0": {
+            "gpu_active_fraction": 0.8451362019737556,
+            "gpu_mean_utilization_percent": 81.69196949192757,
+            "gpu_observed_wall_seconds": 570.323483743,
+            "process_cpu_seconds": 1569.985879741,
+            "thread_cpu_seconds": 520.378757006,
+            "wall_seconds": 570.323483743
+          },
+          "person_pose_features/cam1": {
+            "gpu_active_fraction": 0.9985681675687224,
+            "gpu_mean_utilization_percent": 96.37735150536733,
+            "gpu_observed_wall_seconds": 405.608620334,
+            "process_cpu_seconds": 1255.481331361,
+            "thread_cpu_seconds": 371.822260543,
+            "wall_seconds": 405.608620334
+          },
+          "person_pose_features/cam2": {
+            "gpu_active_fraction": 0.9983728169447234,
+            "gpu_mean_utilization_percent": 96.35758958882771,
+            "gpu_observed_wall_seconds": 363.24969344,
+            "process_cpu_seconds": 1129.338927342,
+            "thread_cpu_seconds": 337.357885637,
+            "wall_seconds": 363.24969344
+          },
+          "person_pose_features/cam3": {
+            "gpu_active_fraction": 0.9948863346565008,
+            "gpu_mean_utilization_percent": 96.0731206549995,
+            "gpu_observed_wall_seconds": 389.85574086,
+            "process_cpu_seconds": 1226.637013989,
+            "thread_cpu_seconds": 360.909876722,
+            "wall_seconds": 389.85574086
+          },
+          "person_tracking/cam0": {
+            "gpu_active_fraction": 0.795685427347951,
+            "gpu_mean_utilization_percent": 24.709410277917446,
+            "gpu_observed_wall_seconds": 81.966936223,
+            "process_cpu_seconds": 209.122878906,
+            "thread_cpu_seconds": 205.861288764,
+            "wall_seconds": 81.966936223
+          },
+          "person_tracking/cam1": {
+            "gpu_active_fraction": 0.747491955178343,
+            "gpu_mean_utilization_percent": 23.19562727121467,
+            "gpu_observed_wall_seconds": 32.460315919,
+            "process_cpu_seconds": 46.524679736,
+            "thread_cpu_seconds": 44.013983147,
+            "wall_seconds": 32.460315919
+          },
+          "person_tracking/cam2": {
+            "gpu_active_fraction": 0.6339781332827742,
+            "gpu_mean_utilization_percent": 18.602759954327254,
+            "gpu_observed_wall_seconds": 31.888019715,
+            "process_cpu_seconds": 38.573042536,
+            "thread_cpu_seconds": 36.27252747,
+            "wall_seconds": 31.888019715
+          },
+          "person_tracking/cam3": {
+            "gpu_active_fraction": 0.20502731741927274,
+            "gpu_mean_utilization_percent": 5.085530824364534,
+            "gpu_observed_wall_seconds": 26.679555002,
+            "process_cpu_seconds": 35.513095328,
+            "thread_cpu_seconds": 33.165349743,
+            "wall_seconds": 26.679555002
+          },
+          "player_association": {
+            "gpu_active_fraction": 0.2735190365744095,
+            "gpu_mean_utilization_percent": 3.041328901250794,
+            "gpu_observed_wall_seconds": 77.921081629,
+            "process_cpu_seconds": 241.668271675,
+            "thread_cpu_seconds": 55.896336277,
+            "wall_seconds": 77.921081629
+          },
+          "player_selection/cam0": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 11.62115997,
+            "process_cpu_seconds": 8.419852939,
+            "thread_cpu_seconds": 8.409239532,
+            "wall_seconds": 11.62115997
+          },
+          "player_selection/cam1": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 6.514121685,
+            "process_cpu_seconds": 5.326893928,
+            "thread_cpu_seconds": 5.32166245,
+            "wall_seconds": 6.514121685
+          },
+          "player_selection/cam2": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 5.674666171,
+            "process_cpu_seconds": 4.59834198,
+            "thread_cpu_seconds": 4.593002872,
+            "wall_seconds": 5.674666171
+          },
+          "player_selection/cam3": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 5.93552826,
+            "process_cpu_seconds": 4.623138558,
+            "thread_cpu_seconds": 4.617862942,
+            "wall_seconds": 5.93552826
+          },
+          "player_triangulation": {
+            "gpu_active_fraction": 0.09904130612061252,
+            "gpu_mean_utilization_percent": 2.643066157152993,
+            "gpu_observed_wall_seconds": 252.34246948,
+            "process_cpu_seconds": 562.265827558,
+            "thread_cpu_seconds": 562.265810657,
+            "wall_seconds": 252.34246948
+          },
+          "pose_estimation/cam0": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 2.319798753,
+            "process_cpu_seconds": 0.377898704,
+            "thread_cpu_seconds": 0.287634846,
+            "wall_seconds": 2.319798753
+          },
+          "pose_estimation/cam1": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 2.382873111,
+            "process_cpu_seconds": 0.507639623,
+            "thread_cpu_seconds": 0.419111579,
+            "wall_seconds": 2.382873111
+          },
+          "pose_estimation/cam2": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 2.209108455,
+            "process_cpu_seconds": 0.559905406,
+            "thread_cpu_seconds": 0.435332881,
+            "wall_seconds": 2.209108455
+          },
+          "pose_estimation/cam3": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 1.342955459,
+            "process_cpu_seconds": 0.328128667,
+            "thread_cpu_seconds": 0.241342226,
+            "wall_seconds": 1.342955459
+          },
+          "scene_assembly": {
+            "gpu_active_fraction": 0.3996202097766407,
+            "gpu_mean_utilization_percent": 2.89806861237438,
+            "gpu_observed_wall_seconds": 24.610191693,
+            "process_cpu_seconds": 20.311273349,
+            "thread_cpu_seconds": 20.311254044,
+            "wall_seconds": 24.610191693
+          }
+        },
+        "peak_nvml_vram_bytes": 2286260224,
+        "progress": "after/progress/8e5118057c6f4d3c807e9c900eb9300d/progress.json",
+        "progress_sha256": "c1662a695ac4a395e25ae0339fcaf019d6d54ed984b1b4c7813a6e7f61a54bbb",
+        "recording": "after/progress/8e5118057c6f4d3c807e9c900eb9300d/recording.json",
+        "resources": {
+          "cuda": {
+            "cuda:0": {
+              "allocated_peak_bytes": 161717760,
+              "reserved_peak_bytes": 171966464
+            }
+          },
+          "nvml": {
+            "cuda:0": {
+              "total_bytes": 17103323136,
+              "used_peak_bytes": 2286260224
+            }
+          },
+          "ram_process_lifetime_peak_bytes": 4712439808,
+          "ram_process_tree_rss_sampled_peak_bytes": 8440139776,
+          "ram_rss_sampled_peak_bytes": 4712693760,
+          "system_memory_available_min_bytes": 27657453568,
+          "system_memory_total_bytes": 42061250560,
+          "temporary_disk_peak_bytes": 711696308
+        },
+        "rss_external_peak_kib": 4601992,
+        "sampling_count": 8449,
+        "stage_wall_seconds": {
+          "artifact_load": 34.102537384,
+          "batch_dispatch": 71.695926873,
+          "cuda_sync": 0.570742717,
+          "decode": 139.551102649,
+          "decode_queue_wait": 184.271981979,
+          "inference": 317.980232627,
+          "measurement": 215.47534533,
+          "model_load": 92.024983165,
+          "model_unload": 3.712783162,
+          "planning": 0.882396114,
+          "postprocess": 1935.122251439,
+          "preprocess": 125.597744049,
+          "progress_write": 37.919048257,
+          "publication": 117.926517493,
+          "save": 65.487738099,
+          "transfer": 841.122342994,
+          "unattributed": 132.624572416,
+          "video_read": 1.856521737
+        },
+        "wall_seconds": 4422.983732013003
+      }
+    },
+    "before": {
+      "e2e_wall_seconds": 6735.944559105003,
+      "measured_minus_c1_seconds": 532.3167811018793,
+      "multiview-prefix": {
+        "exit_code": 0,
+        "gpu_active_seconds_estimate": 0.0,
+        "gpu_observed_active_fraction": null,
+        "gpu_observed_mean_utilization_percent": null,
+        "gpu_observed_seconds": 0.0,
+        "measurement_errors": [],
+        "models": {},
+        "nodes": {
+          "fixed_ball_input": {
+            "gpu_active_fraction": null,
+            "gpu_mean_utilization_percent": null,
+            "gpu_observed_wall_seconds": 0.0,
+            "process_cpu_seconds": 2.591347421,
+            "thread_cpu_seconds": 2.576805506,
+            "wall_seconds": 8.410105757
+          },
+          "multiview_pose": {
+            "gpu_active_fraction": null,
+            "gpu_mean_utilization_percent": null,
+            "gpu_observed_wall_seconds": 0.0,
+            "process_cpu_seconds": 216.295294424,
+            "thread_cpu_seconds": 145.392191325,
+            "wall_seconds": 148.978230051
+          },
+          "multiview_tracking": {
+            "gpu_active_fraction": null,
+            "gpu_mean_utilization_percent": null,
+            "gpu_observed_wall_seconds": 0.0,
+            "process_cpu_seconds": 10.642092516,
+            "thread_cpu_seconds": 10.615944972,
+            "wall_seconds": 12.322028383
+          }
+        },
+        "peak_nvml_vram_bytes": null,
+        "progress": "before/prefix/prefix-progress.json",
+        "progress_sha256": "3f7440b4774989f022d4b8e4688f12610e5f9a6083c359ab5b95b0d84a0050fe",
+        "recording": "before/prefix-recording.json",
+        "resources": {
+          "ram_process_lifetime_peak_bytes": 1089167360,
+          "ram_rss_sampled_peak_bytes": 1088368640,
+          "system_memory_available_min_bytes": 34259431424,
+          "system_memory_total_bytes": 42061250560,
+          "temporary_disk_peak_bytes": 11627454
+        },
+        "rss_external_peak_kib": 1106348,
+        "sampling_count": 352,
+        "stage_wall_seconds": {
+          "measurement": 9.5321e-05,
+          "postprocess": 162.052184702,
+          "publication": 7.219861529,
+          "save": 0.43831796,
+          "unattributed": 9.733535708
+        },
+        "wall_seconds": 187.25181314200745
+      },
+      "multiview-prepare": {
+        "exit_code": 0,
+        "gpu_active_seconds_estimate": 0.0,
+        "gpu_observed_active_fraction": null,
+        "gpu_observed_mean_utilization_percent": null,
+        "gpu_observed_seconds": 0.0,
+        "measurement_errors": [],
+        "models": {},
+        "nodes": {
+          "body_view_selection": {
+            "gpu_active_fraction": null,
+            "gpu_mean_utilization_percent": null,
+            "gpu_observed_wall_seconds": 0.0,
+            "process_cpu_seconds": 0.265589748,
+            "thread_cpu_seconds": 0.262296016,
+            "wall_seconds": 1.935374969
+          },
+          "multiview_scene_inputs": {
+            "gpu_active_fraction": null,
+            "gpu_mean_utilization_percent": null,
+            "gpu_observed_wall_seconds": 0.0,
+            "process_cpu_seconds": 0.183226067,
+            "thread_cpu_seconds": 0.183213164,
+            "wall_seconds": 0.183258157
+          }
+        },
+        "peak_nvml_vram_bytes": null,
+        "progress": "before/multiview/prepare.json",
+        "progress_sha256": "abafde04e0a9dca3dbf325be0286f84bf1ffaca952adafeedd2897010cd96283",
+        "recording": "before/prepare-recording.json",
+        "resources": {
+          "ram_process_lifetime_peak_bytes": 937881600,
+          "ram_rss_sampled_peak_bytes": 905023488,
+          "system_memory_available_min_bytes": 34524524544,
+          "system_memory_total_bytes": 42061250560,
+          "temporary_disk_peak_bytes": 22109053
+        },
+        "rss_external_peak_kib": 996768,
+        "sampling_count": 21,
+        "stage_wall_seconds": {
+          "artifact_load": 0.300663647,
+          "measurement": 0.000119506,
+          "planning": 0.032683879,
+          "postprocess": 0.045705093,
+          "preprocess": 0.000111352,
+          "publication": 2.981681289,
+          "save": 0.484613578,
+          "unattributed": 6.023016895
+        },
+        "wall_seconds": 16.080790519015864
+      },
+      "multiview-run": {
+        "exit_code": 0,
+        "gpu_active_seconds_estimate": 181.79277322600007,
+        "gpu_observed_active_fraction": 0.32628513248083174,
+        "gpu_observed_mean_utilization_percent": 7.8359623111393315,
+        "gpu_observed_seconds": 557.1592301609999,
+        "measurement_errors": [],
+        "models": {
+          "GVHMR": {
+            "gpu_active_fraction": 0.9164640125745972,
+            "gpu_mean_utilization_percent": 7.633515252438403,
+            "gpu_observed_wall_seconds": 21.135759574,
+            "process_cpu_seconds": 20.916245697,
+            "thread_cpu_seconds": 20.570372562,
+            "wall_seconds": 21.135759574
+          },
+          "GVHMR-network": {
+            "gpu_active_fraction": 1.0,
+            "gpu_mean_utilization_percent": 5.537751324581322,
+            "gpu_observed_wall_seconds": 0.405268058,
+            "process_cpu_seconds": 0.464884048,
+            "thread_cpu_seconds": 0.372471987,
+            "wall_seconds": 0.405268058
+          },
+          "HMR2": {
+            "gpu_active_fraction": 0.98583557336529,
+            "gpu_mean_utilization_percent": 36.261502432381334,
+            "gpu_observed_wall_seconds": 39.026687649,
+            "process_cpu_seconds": 48.69989065,
+            "thread_cpu_seconds": 38.938844234,
+            "wall_seconds": 39.026687649
+          },
+          "SMPL-COCO17": {
+            "gpu_active_fraction": 0.9609940403261114,
+            "gpu_mean_utilization_percent": 7.807485401435917,
+            "gpu_observed_wall_seconds": 5.5651535,
+            "process_cpu_seconds": 5.575867069,
+            "thread_cpu_seconds": 5.531324638,
+            "wall_seconds": 5.5651535
+          },
+          "SMPL-vertices": {
+            "gpu_active_fraction": 0.963747325768207,
+            "gpu_mean_utilization_percent": 8.419251475226098,
+            "gpu_observed_wall_seconds": 6.553731167,
+            "process_cpu_seconds": 6.600959402,
+            "thread_cpu_seconds": 6.50221267,
+            "wall_seconds": 6.553731167
+          },
+          "body_geometry": {
+            "gpu_active_fraction": 0.05869726338047092,
+            "gpu_mean_utilization_percent": 0.8217616873265928,
+            "gpu_observed_wall_seconds": 4.130291142,
+            "process_cpu_seconds": 4.379690845,
+            "thread_cpu_seconds": 4.121837857,
+            "wall_seconds": 4.130291142
+          },
+          "gvhmr": {
+            "gpu_active_fraction": 0.2752674133725014,
+            "gpu_mean_utilization_percent": 4.996653044014488,
+            "gpu_observed_wall_seconds": 4.241017528,
+            "process_cpu_seconds": 4.398872337,
+            "thread_cpu_seconds": 4.209096076,
+            "wall_seconds": 4.241017528
+          },
+          "hmr2": {
+            "gpu_active_fraction": 0.03455826086557717,
+            "gpu_mean_utilization_percent": 0.4139369850689455,
+            "gpu_observed_wall_seconds": 30.609289921,
+            "process_cpu_seconds": 30.495718406,
+            "thread_cpu_seconds": 30.432130138,
+            "wall_seconds": 30.609289921
+          }
+        },
+        "nodes": {
+          "body_placement": {
+            "gpu_active_fraction": 0.3374977639785314,
+            "gpu_mean_utilization_percent": 2.832048054268257,
+            "gpu_observed_wall_seconds": 172.784968936,
+            "process_cpu_seconds": 191.733542457,
+            "thread_cpu_seconds": 170.194397601,
+            "wall_seconds": 172.784968936
+          },
+          "body_view_selection": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 0.029465822,
+            "process_cpu_seconds": 0.029435946,
+            "thread_cpu_seconds": 0.029431558,
+            "wall_seconds": 0.029465822
+          },
+          "gvhmr": {
+            "gpu_active_fraction": 0.6891058951832673,
+            "gpu_mean_utilization_percent": 6.016899921224238,
+            "gpu_observed_wall_seconds": 31.48215799,
+            "process_cpu_seconds": 30.125357804,
+            "thread_cpu_seconds": 29.55364428,
+            "wall_seconds": 31.48215799
+          },
+          "hmr2_features": {
+            "gpu_active_fraction": 0.5396141043210083,
+            "gpu_mean_utilization_percent": 19.54827617529044,
+            "gpu_observed_wall_seconds": 188.612481099,
+            "process_cpu_seconds": 557.710990194,
+            "thread_cpu_seconds": 162.307685191,
+            "wall_seconds": 188.612481099
+          },
+          "multiview_scene_inputs": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 0.180398985,
+            "process_cpu_seconds": 0.180382313,
+            "thread_cpu_seconds": 0.180371002,
+            "wall_seconds": 0.180398985
+          },
+          "scene_assembly": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 27.42797779,
+            "process_cpu_seconds": 16.172023012,
+            "thread_cpu_seconds": 16.068217831,
+            "wall_seconds": 27.42797779
+          }
+        },
+        "peak_nvml_vram_bytes": 2024116224,
+        "progress": "before/multiview/run.json",
+        "progress_sha256": "896f10ac17e2b30c61d299251660908d15a17a09e1c588d8b90f44932e31a099",
+        "recording": "before/multiview/recording-0-8203670573853308146_2026-12-03T20-23-46-146691853Z_1308369_i3304-fixed-seven-e2e.json",
+        "resources": {
+          "cuda": {
+            "cuda:0": {
+              "allocated_peak_bytes": 155129344,
+              "reserved_peak_bytes": 167772160
+            }
+          },
+          "nvml": {
+            "cuda:0": {
+              "total_bytes": 17103323136,
+              "used_peak_bytes": 2024116224
+            }
+          },
+          "ram_process_lifetime_peak_bytes": 4502220800,
+          "ram_rss_sampled_peak_bytes": 4503572480,
+          "system_memory_available_min_bytes": 31637192704,
+          "system_memory_total_bytes": 42061250560,
+          "temporary_disk_peak_bytes": 711845554
+        },
+        "rss_external_peak_kib": 4396700,
+        "sampling_count": 1046,
+        "stage_wall_seconds": {
+          "artifact_load": 16.315373227,
+          "cuda_sync": 0.166833695,
+          "decode": 39.364535565,
+          "inference": 17.904730491,
+          "measurement": 29.940174671,
+          "model_load": 37.659386858,
+          "model_unload": 1.321211733,
+          "planning": 0.107295465,
+          "postprocess": 207.673786364,
+          "preprocess": 10.597310013,
+          "publication": 96.391598638,
+          "save": 21.877346849,
+          "transfer": 33.50343965,
+          "unattributed": 43.827062292,
+          "video_read": 0.740051969
+        },
+        "wall_seconds": 566.3809155159979
+      },
+      "multiview_wall_seconds": 769.7135191770212,
+      "standard": {
+        "exit_code": 0,
+        "gpu_active_seconds_estimate": 4097.130957361013,
+        "gpu_observed_active_fraction": 0.6943760325728541,
+        "gpu_observed_mean_utilization_percent": 46.777591580007545,
+        "gpu_observed_seconds": 5900.449850177024,
+        "measurement_errors": [],
+        "models": {
+          "AFLink": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 1.295365647,
+            "process_cpu_seconds": 1.375507156,
+            "thread_cpu_seconds": 1.278984308,
+            "wall_seconds": 1.295365647
+          },
+          "SMPL-COCO17": {
+            "gpu_active_fraction": 0.964625355838211,
+            "gpu_mean_utilization_percent": 6.544801164099445,
+            "gpu_observed_wall_seconds": 6.662032215,
+            "process_cpu_seconds": 6.620005827,
+            "thread_cpu_seconds": 6.589862999,
+            "wall_seconds": 6.662032215
+          },
+          "SMPL-vertices": {
+            "gpu_active_fraction": 0.9537789167397708,
+            "gpu_mean_utilization_percent": 6.790805117585354,
+            "gpu_observed_wall_seconds": 7.391690218,
+            "process_cpu_seconds": 7.421258439,
+            "thread_cpu_seconds": 7.316201981,
+            "wall_seconds": 7.391690218
+          },
+          "appearance": {
+            "gpu_active_fraction": 0.13734126016771417,
+            "gpu_mean_utilization_percent": 3.839281064850959,
+            "gpu_observed_wall_seconds": 5.245998676,
+            "process_cpu_seconds": 5.220649742,
+            "thread_cpu_seconds": 5.202180658,
+            "wall_seconds": 5.245998676
+          },
+          "body_geometry": {
+            "gpu_active_fraction": 0.059410176350293796,
+            "gpu_mean_utilization_percent": 0.47528141080235037,
+            "gpu_observed_wall_seconds": 3.34258757,
+            "process_cpu_seconds": 3.570277655,
+            "thread_cpu_seconds": 3.319043339,
+            "wall_seconds": 3.34258757
+          },
+          "clip": {
+            "gpu_active_fraction": 0.9194997972336751,
+            "gpu_mean_utilization_percent": 33.7297413024176,
+            "gpu_observed_wall_seconds": 173.211165697,
+            "process_cpu_seconds": 436.858017558,
+            "thread_cpu_seconds": 164.878419077,
+            "wall_seconds": 173.211165697
+          },
+          "dino": {
+            "gpu_active_fraction": 0.9755875667567985,
+            "gpu_mean_utilization_percent": 66.5758884794453,
+            "gpu_observed_wall_seconds": 2376.864569457,
+            "process_cpu_seconds": 3109.493797574,
+            "thread_cpu_seconds": 2364.973247243,
+            "wall_seconds": 2376.864569457
+          },
+          "gvhmr": {
+            "gpu_active_fraction": 0.7618182465867381,
+            "gpu_mean_utilization_percent": 6.725393765899692,
+            "gpu_observed_wall_seconds": 24.625417304,
+            "process_cpu_seconds": 24.507747928,
+            "thread_cpu_seconds": 23.971722726,
+            "wall_seconds": 24.625417304
+          },
+          "hmr2": {
+            "gpu_active_fraction": 0.5141799565052273,
+            "gpu_mean_utilization_percent": 18.57748807092598,
+            "gpu_observed_wall_seconds": 193.481936527,
+            "process_cpu_seconds": 585.719786246,
+            "thread_cpu_seconds": 162.666299453,
+            "wall_seconds": 193.481936527
+          },
+          "vitpose": {
+            "gpu_active_fraction": 0.9592713471961744,
+            "gpu_mean_utilization_percent": 73.21979640105981,
+            "gpu_observed_wall_seconds": 1449.817020745,
+            "process_cpu_seconds": 3319.611378893,
+            "thread_cpu_seconds": 1409.936822908,
+            "wall_seconds": 1449.817020745
+          }
+        },
+        "nodes": {
+          "body_placement": {
+            "gpu_active_fraction": 0.3766826710541123,
+            "gpu_mean_utilization_percent": 2.6118397937961277,
+            "gpu_observed_wall_seconds": 160.896909389,
+            "process_cpu_seconds": 185.339316431,
+            "thread_cpu_seconds": 158.286670222,
+            "wall_seconds": 160.896909389
+          },
+          "body_view_selection": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 1.712596512,
+            "process_cpu_seconds": 0.425550637,
+            "thread_cpu_seconds": 0.414585659,
+            "wall_seconds": 1.712596512
+          },
+          "camera_alignment": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 1.68222088,
+            "process_cpu_seconds": 0.577232462,
+            "thread_cpu_seconds": 0.572800938,
+            "wall_seconds": 1.68222088
+          },
+          "court_calibration": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 1.75718865,
+            "process_cpu_seconds": 0.476840066,
+            "thread_cpu_seconds": 0.472642817,
+            "wall_seconds": 1.75718865
+          },
+          "court_detection/cam0": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 14.627143888,
+            "process_cpu_seconds": 13.564404773,
+            "thread_cpu_seconds": 13.522627005,
+            "wall_seconds": 14.627143888
+          },
+          "court_detection/cam1": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 14.796232921,
+            "process_cpu_seconds": 13.702121668,
+            "thread_cpu_seconds": 13.662632244,
+            "wall_seconds": 14.796232921
+          },
+          "court_detection/cam2": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 15.072195211,
+            "process_cpu_seconds": 13.882342132,
+            "thread_cpu_seconds": 13.839924972,
+            "wall_seconds": 15.072195211
+          },
+          "court_detection/cam3": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 14.238024944,
+            "process_cpu_seconds": 13.217732476,
+            "thread_cpu_seconds": 13.179679304,
+            "wall_seconds": 14.238024944
+          },
+          "court_side": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 2.825109578,
+            "process_cpu_seconds": 1.671132361,
+            "thread_cpu_seconds": 1.638387288,
+            "wall_seconds": 2.825109578
+          },
+          "event_detection": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 14.105896619,
+            "process_cpu_seconds": 12.53656811,
+            "thread_cpu_seconds": 12.479618759,
+            "wall_seconds": 14.105896619
+          },
+          "gvhmr": {
+            "gpu_active_fraction": 0.6457724262265044,
+            "gpu_mean_utilization_percent": 5.591403400022978,
+            "gpu_observed_wall_seconds": 30.69554902,
+            "process_cpu_seconds": 29.487436873,
+            "thread_cpu_seconds": 28.903585195,
+            "wall_seconds": 30.69554902
+          },
+          "hmr2_features": {
+            "gpu_active_fraction": 0.5114495263307709,
+            "gpu_mean_utilization_percent": 18.456625286912086,
+            "gpu_observed_wall_seconds": 195.374817427,
+            "process_cpu_seconds": 586.142024317,
+            "thread_cpu_seconds": 163.083032309,
+            "wall_seconds": 195.374817427
+          },
+          "person_appearance_features/cam0": {
+            "gpu_active_fraction": 0.7553152533296252,
+            "gpu_mean_utilization_percent": 30.32260505175456,
+            "gpu_observed_wall_seconds": 74.383497687,
+            "process_cpu_seconds": 161.159963702,
+            "thread_cpu_seconds": 70.4442724,
+            "wall_seconds": 74.383497687
+          },
+          "person_appearance_features/cam1": {
+            "gpu_active_fraction": 0.9551517200580413,
+            "gpu_mean_utilization_percent": 34.88537897638088,
+            "gpu_observed_wall_seconds": 54.556885173,
+            "process_cpu_seconds": 141.248460861,
+            "thread_cpu_seconds": 51.403713245,
+            "wall_seconds": 54.556885173
+          },
+          "person_appearance_features/cam2": {
+            "gpu_active_fraction": 0.9517499458991938,
+            "gpu_mean_utilization_percent": 32.48041348369282,
+            "gpu_observed_wall_seconds": 53.367439498,
+            "process_cpu_seconds": 129.566751757,
+            "thread_cpu_seconds": 50.108129466,
+            "wall_seconds": 53.367439498
+          },
+          "person_appearance_features/cam3": {
+            "gpu_active_fraction": 0.9519144463078447,
+            "gpu_mean_utilization_percent": 33.278922440689726,
+            "gpu_observed_wall_seconds": 54.42880094,
+            "process_cpu_seconds": 137.838159486,
+            "thread_cpu_seconds": 51.439904937,
+            "wall_seconds": 54.42880094
+          },
+          "person_detection/cam0": {
+            "gpu_active_fraction": 0.9130069710405705,
+            "gpu_mean_utilization_percent": 61.886269653597196,
+            "gpu_observed_wall_seconds": 639.016938,
+            "process_cpu_seconds": 827.825577672,
+            "thread_cpu_seconds": 634.311790762,
+            "wall_seconds": 639.016938
+          },
+          "person_detection/cam1": {
+            "gpu_active_fraction": 0.9994828468783672,
+            "gpu_mean_utilization_percent": 68.69159689620844,
+            "gpu_observed_wall_seconds": 576.256935391,
+            "process_cpu_seconds": 758.367336438,
+            "thread_cpu_seconds": 572.363997451,
+            "wall_seconds": 576.256935391
+          },
+          "person_detection/cam2": {
+            "gpu_active_fraction": 0.9984528421972654,
+            "gpu_mean_utilization_percent": 66.95782908772799,
+            "gpu_observed_wall_seconds": 591.386671342,
+            "process_cpu_seconds": 768.351570112,
+            "thread_cpu_seconds": 587.526190744,
+            "wall_seconds": 591.386671342
+          },
+          "person_detection/cam3": {
+            "gpu_active_fraction": 0.9963795825428468,
+            "gpu_mean_utilization_percent": 68.9839807806421,
+            "gpu_observed_wall_seconds": 575.068022304,
+            "process_cpu_seconds": 755.368171556,
+            "thread_cpu_seconds": 571.177930113,
+            "wall_seconds": 575.068022304
+          },
+          "person_pose_features/cam0": {
+            "gpu_active_fraction": 0.8583065525134869,
+            "gpu_mean_utilization_percent": 66.11890336247049,
+            "gpu_observed_wall_seconds": 628.811265422,
+            "process_cpu_seconds": 1275.894368687,
+            "thread_cpu_seconds": 608.706872783,
+            "wall_seconds": 628.811265422
+          },
+          "person_pose_features/cam1": {
+            "gpu_active_fraction": 0.9981853052025899,
+            "gpu_mean_utilization_percent": 76.08971223902516,
+            "gpu_observed_wall_seconds": 520.193569931,
+            "process_cpu_seconds": 1070.281821582,
+            "thread_cpu_seconds": 509.092615691,
+            "wall_seconds": 520.193569931
+          },
+          "person_pose_features/cam2": {
+            "gpu_active_fraction": 0.9977468817853767,
+            "gpu_mean_utilization_percent": 75.4094761053958,
+            "gpu_observed_wall_seconds": 505.651595467,
+            "process_cpu_seconds": 990.126180688,
+            "thread_cpu_seconds": 495.703012603,
+            "wall_seconds": 505.651595467
+          },
+          "person_pose_features/cam3": {
+            "gpu_active_fraction": 0.9931021887644771,
+            "gpu_mean_utilization_percent": 75.24764086511954,
+            "gpu_observed_wall_seconds": 532.115434835,
+            "process_cpu_seconds": 1061.175009242,
+            "thread_cpu_seconds": 520.869160893,
+            "wall_seconds": 532.115434835
+          },
+          "person_tracking/cam0": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 60.546509662,
+            "process_cpu_seconds": 60.724167767,
+            "thread_cpu_seconds": 56.772714932,
+            "wall_seconds": 60.546509662
+          },
+          "person_tracking/cam1": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 41.915815707,
+            "process_cpu_seconds": 38.515694946,
+            "thread_cpu_seconds": 35.711032396,
+            "wall_seconds": 41.915815707
+          },
+          "person_tracking/cam2": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 27.427798722,
+            "process_cpu_seconds": 26.844373343,
+            "thread_cpu_seconds": 24.580550303,
+            "wall_seconds": 27.427798722
+          },
+          "person_tracking/cam3": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 29.839569696,
+            "process_cpu_seconds": 29.373488813,
+            "thread_cpu_seconds": 26.825754591,
+            "wall_seconds": 29.839569696
+          },
+          "player_association": {
+            "gpu_active_fraction": 0.2835585967367381,
+            "gpu_mean_utilization_percent": 3.2164926338895885,
+            "gpu_observed_wall_seconds": 76.219124769,
+            "process_cpu_seconds": 244.695330124,
+            "thread_cpu_seconds": 56.949964887,
+            "wall_seconds": 76.219124769
+          },
+          "player_selection/cam0": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 8.661753516,
+            "process_cpu_seconds": 6.870402606,
+            "thread_cpu_seconds": 6.759944013,
+            "wall_seconds": 8.661753516
+          },
+          "player_selection/cam1": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 7.919827961,
+            "process_cpu_seconds": 5.338568811,
+            "thread_cpu_seconds": 5.155931405,
+            "wall_seconds": 7.919827961
+          },
+          "player_selection/cam2": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 6.376006256,
+            "process_cpu_seconds": 4.151626439,
+            "thread_cpu_seconds": 4.024053881,
+            "wall_seconds": 6.376006256
+          },
+          "player_selection/cam3": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 5.768822855,
+            "process_cpu_seconds": 4.110016918,
+            "thread_cpu_seconds": 4.00743437,
+            "wall_seconds": 5.768822855
+          },
+          "player_triangulation": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 718.204308197,
+            "process_cpu_seconds": 729.42329549,
+            "thread_cpu_seconds": 713.066794299,
+            "wall_seconds": 718.204308197
+          },
+          "pose_estimation/cam0": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 1.395301377,
+            "process_cpu_seconds": 0.361782376,
+            "thread_cpu_seconds": 0.266669878,
+            "wall_seconds": 1.395301377
+          },
+          "pose_estimation/cam1": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 1.878181991,
+            "process_cpu_seconds": 0.342081051,
+            "thread_cpu_seconds": 0.247483275,
+            "wall_seconds": 1.878181991
+          },
+          "pose_estimation/cam2": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 1.22864933,
+            "process_cpu_seconds": 0.352928489,
+            "thread_cpu_seconds": 0.253043338,
+            "wall_seconds": 1.22864933
+          },
+          "pose_estimation/cam3": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 1.437444705,
+            "process_cpu_seconds": 0.340204629,
+            "thread_cpu_seconds": 0.247022404,
+            "wall_seconds": 1.437444705
+          },
+          "scene_assembly": {
+            "gpu_active_fraction": 0.0,
+            "gpu_mean_utilization_percent": 0.0,
+            "gpu_observed_wall_seconds": 33.567142469,
+            "process_cpu_seconds": 16.913156418,
+            "thread_cpu_seconds": 16.781478754,
+            "wall_seconds": 33.567142469
+          }
+        },
+        "peak_nvml_vram_bytes": 2024116224,
+        "progress": "before/progress/789877e1d70f45f2834d142de232fca7/progress.json",
+        "progress_sha256": "794abdecd88d8200fe6076979728d201227724edb27193ef354c7e98e0de0052",
+        "recording": "before/progress/789877e1d70f45f2834d142de232fca7/recording.json",
+        "resources": {
+          "cuda": {
+            "cuda:0": {
+              "allocated_peak_bytes": 155129344,
+              "reserved_peak_bytes": 167772160
+            }
+          },
+          "nvml": {
+            "cuda:0": {
+              "total_bytes": 17103323136,
+              "used_peak_bytes": 2024116224
+            }
+          },
+          "ram_process_lifetime_peak_bytes": 5221998592,
+          "ram_rss_sampled_peak_bytes": 5222322176,
+          "system_memory_available_min_bytes": 30476722176,
+          "system_memory_total_bytes": 42061250560,
+          "temporary_disk_peak_bytes": 711820089
+        },
+        "rss_external_peak_kib": 5099608,
+        "sampling_count": 11293,
+        "stage_wall_seconds": {
+          "artifact_load": 41.917851102,
+          "batch_dispatch": 121.78173773600001,
+          "cuda_sync": 0.143764588,
+          "decode": 181.838305401,
+          "inference": 300.12126835900006,
+          "measurement": 183.64746408800002,
+          "model_load": 90.742325107,
+          "model_unload": 4.704645486,
+          "planning": 1.264683932,
+          "postprocess": 2607.168638545,
+          "preprocess": 824.780371166,
+          "progress_write": 48.545097719,
+          "publication": 177.226789218,
+          "save": 63.517424045000006,
+          "transfer": 1149.358205579,
+          "unattributed": 100.391829717,
+          "video_read": 3.5368471269999997
+        },
+        "wall_seconds": 5966.231039927981
+      }
+    }
+  },
+  "c1_seconds": {
+    "after": 2949.5630759715073,
+    "before": 6203.627778003123,
+    "combined": 9153.190853974631
+  },
+  "heads": {
+    "after": "fa8baeb78aa6550ba4e279cf3d661f33d3961cbc",
+    "before": "4642dcf62d02dac6e4693ba6ea69aac9a8f00283"
+  },
+  "host": {
+    "after/input-preflight": {
+      "count": 5,
+      "median_loadavg_1min": 3.38818359375
+    },
+    "after/multiview-prefix": {
+      "count": 18,
+      "median_loadavg_1min": 3.539794921875
+    },
+    "after/multiview-prepare": {
+      "count": 3,
+      "median_loadavg_1min": 3.20458984375
+    },
+    "after/multiview-run": {
+      "count": 47,
+      "median_loadavg_1min": 4.22607421875
+    },
+    "after/standard": {
+      "count": 441,
+      "median_loadavg_1min": 5.72998046875
+    },
+    "before/input-preflight": {
+      "count": 5,
+      "median_loadavg_1min": 3.44482421875
+    },
+    "before/multiview-prefix": {
+      "count": 19,
+      "median_loadavg_1min": 3.24658203125
+    },
+    "before/multiview-prepare": {
+      "count": 2,
+      "median_loadavg_1min": 3.147216796875
+    },
+    "before/multiview-run": {
+      "count": 56,
+      "median_loadavg_1min": 3.93701171875
+    },
+    "before/standard": {
+      "count": 596,
+      "median_loadavg_1min": 4.712158203125
+    }
+  },
+  "job": "0-8203670573853308146_2026-12-03T20-23-46-146691853Z_1308369_i3304-fixed-seven-e2e",
+  "queue_command_wall_seconds": 11930.92154189301
+}

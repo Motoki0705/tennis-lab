@@ -1,0 +1,640 @@
+{
+  "after_cpu_workers": 4,
+  "ball_side_digest": "a5f987bd59d40a2f20d19d7802a4435748f9e23fb61cddc0bc3a7b704d4cd668",
+  "clips": {
+    "video_000/clip_007": {
+      "frozen_alignment": {
+        "artifact_id": "81ea768dc5e9825bdc25dac26e040b4eda4315edf73f878abd223e8ffa03ef6a",
+        "execution_key": "236f6368fecb2013204a0d10143f0a87cdef9fd10bec5e9054aab197ad445f2b",
+        "path": "components/camera_alignment/81ea768dc5e9825bdc25dac26e040b4eda4315edf73f878abd223e8ffa03ef6a/camera_alignment.json",
+        "schema": "aligned_cameras",
+        "sha256": "e7d52b6a5132b15288b570345b7c0780aa937e9cb31381223ebc599b7b16ef92",
+        "version": 1
+      },
+      "frozen_archive": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2278-issue-2363-primary/i2363/i2363-all-v1/inputs/dataset/videos/video_000/clips/clip_007/annotations/tennis_scene/exports/54a6dfd31e8a777940b0f0c49477ef5cb0a312c78fd07dd62b1366b33a87b363/scene.npz",
+      "frozen_ball": {
+        "artifact_id": "1290f1d5d9e8844f5b6a7c27f4267f067ab60be9409b1564e37c5c021d76a90f",
+        "execution_key": "21b3d8cd5d84fec0c565198548984449c6dd62d85355d98223f0bd20a0dc12fd",
+        "path": "components/ball_triangulation/1290f1d5d9e8844f5b6a7c27f4267f067ab60be9409b1564e37c5c021d76a90f/ball_triangulation.json",
+        "schema": "external_ball_trajectory",
+        "sha256": "b41f183d47707295e176e7a680268de828b5bb06b798b64bcd0645f6bd853657",
+        "version": 1
+      },
+      "frozen_calibration": {
+        "artifact_id": "38afefc458e6c81c5cee3b7143a5b8c00f5119fd0e0e88f9fdfe8003ac97d623",
+        "execution_key": "191d28e9a41228f7fc61c988d95608622d015c63599903f5d69a582538fc90f6",
+        "path": "components/court_calibration/38afefc458e6c81c5cee3b7143a5b8c00f5119fd0e0e88f9fdfe8003ac97d623/court_calibration.json",
+        "schema": "local_court_calibration",
+        "sha256": "286df9d42e2506f2dcf4561ffe6ff9e84bf9c473d790d4856c9df0399e425496",
+        "version": 1
+      },
+      "frozen_scene": {
+        "artifact_id": "54a6dfd31e8a777940b0f0c49477ef5cb0a312c78fd07dd62b1366b33a87b363",
+        "execution_key": "8d0a2b3dfcc842529987e621d7689e2ee3874336c5c32b8f4568105253f0b171",
+        "path": "components/scene_assembly/54a6dfd31e8a777940b0f0c49477ef5cb0a312c78fd07dd62b1366b33a87b363/scene_assembly.json",
+        "schema": "scene_result",
+        "sha256": "7bb8522aa3651c9961dd5d95063782cb5f81b425102a55bb7c85936c9c1e7953",
+        "version": 2
+      },
+      "manifest_sha256": "748e43829f4aa30570fad409ae5f2d092b9ea6c43606244009041b26945357d3",
+      "media_sha256": {
+        "cam0": "54a80f1e0bd6fab77d580459bcd4b12d42fe2132eb4de2ee27f090983bc3f0ba",
+        "cam1": "3f5309422524672af13f0ccecfb992e9589435e9479047d355b3b5f00a4ba1fd",
+        "cam2": "82ca0669a36597c05d270c5d7094e7baf2521a205ab7a99d5cdc93c80e6b5b6c",
+        "cam3": "18a538ea3bae61fe82af3fe1721d6f75907ab69ef48885e9fc7286d3267f9eac"
+      },
+      "record": {
+        "clip_id": "video_000/clip_007",
+        "clip_name": "clip_007",
+        "fps": 59.94005994005994,
+        "height": 1080,
+        "num_cameras": 4,
+        "num_frames": 401,
+        "path": "videos/video_000/clips/clip_007",
+        "video_id": "video_000",
+        "width": 1920
+      },
+      "source_sha256": "d5fb9fed799ca41cf18e227d4a9e751a6a7dd8a98a19e0c3978f714e127c86fb"
+    },
+    "video_000/clip_022": {
+      "frozen_alignment": {
+        "artifact_id": "22933c6eeddca20f4531dde2c49670012a88043441c237510dbcc9d7b67fdabf",
+        "execution_key": "a6d7d3a95471758b0836926c3c4a3255a6cb21284421ce8ec66dfa83f0a1d9f0",
+        "path": "components/camera_alignment/22933c6eeddca20f4531dde2c49670012a88043441c237510dbcc9d7b67fdabf/camera_alignment.json",
+        "schema": "aligned_cameras",
+        "sha256": "9dbf570bee6cefab2cbd545e158cbebda27f60d342a3e0f3f0fb15e43c7e5337",
+        "version": 1
+      },
+      "frozen_archive": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2278-issue-2363-primary/i2363/i2363-all-v1/inputs/dataset/videos/video_000/clips/clip_022/annotations/tennis_scene/exports/e6d4312c9aaed4a60b94b34fdbf8c6ab69f6fd075b017739bba6dc14342e82fb/scene.npz",
+      "frozen_ball": {
+        "artifact_id": "41d74bba2735ae5b7a4f406f1edca210b82a9f937ae926a1e7086eb90494c081",
+        "execution_key": "cf834c91b991ab60f77e6fd171afa18ce59d37cb72ab86524a2ffd435f259010",
+        "path": "components/ball_triangulation/41d74bba2735ae5b7a4f406f1edca210b82a9f937ae926a1e7086eb90494c081/ball_triangulation.json",
+        "schema": "external_ball_trajectory",
+        "sha256": "bdc98280d34a48343889d90fc62c24708676a86b5ef43a505e1c8c663c70a36b",
+        "version": 1
+      },
+      "frozen_calibration": {
+        "artifact_id": "b4c62911ff754f5fa6159a0e12292da54e160de605844eb54db07b1d9648d48a",
+        "execution_key": "ee9024fc329a6a0a9f485637728a1968fcdef8e3a3cf55f0c5736cb6f24d53b6",
+        "path": "components/court_calibration/b4c62911ff754f5fa6159a0e12292da54e160de605844eb54db07b1d9648d48a/court_calibration.json",
+        "schema": "local_court_calibration",
+        "sha256": "f8c65808c7f54a7aaf17154ac115114b0b70cc2eab15b4c4ab1251b1c6f8de32",
+        "version": 1
+      },
+      "frozen_scene": {
+        "artifact_id": "e6d4312c9aaed4a60b94b34fdbf8c6ab69f6fd075b017739bba6dc14342e82fb",
+        "execution_key": "cc11780c49455ae8b414d04801bf60ccd94fda5fa21db689cce2c2897e0d1f54",
+        "path": "components/scene_assembly/e6d4312c9aaed4a60b94b34fdbf8c6ab69f6fd075b017739bba6dc14342e82fb/scene_assembly.json",
+        "schema": "scene_result",
+        "sha256": "530821a2defe5dc8e2043b22d4161967daedd81088326d47d2abbca82f749f76",
+        "version": 2
+      },
+      "manifest_sha256": "63474fa845cc2cc03839d40e71c08996a11001ac08206843fb2d3f7fd7104bb3",
+      "media_sha256": {
+        "cam0": "bff413d8f9084fa42512f8335b4511b1ea2d51ef06ce61cac7218060ffdc4224",
+        "cam1": "61a14c8cdde6330ff83bd567036eee56d01509296fc048f4ad83850f95b35ab0",
+        "cam2": "0bbf0028e06a476a04b0236adc047a36c90b86e84fe818ed9e6f48d0d55ba8e3",
+        "cam3": "5a9a8e4a9a4b32a973cf25843dae9098ed707e4195b7c1d170eded2eae18fdf3"
+      },
+      "record": {
+        "clip_id": "video_000/clip_022",
+        "clip_name": "clip_022",
+        "fps": 59.94005994005994,
+        "height": 1080,
+        "num_cameras": 4,
+        "num_frames": 1044,
+        "path": "videos/video_000/clips/clip_022",
+        "video_id": "video_000",
+        "width": 1920
+      },
+      "source_sha256": "be09b3b4bd8de6e735ad5e93340999689d90e14d3797e9de615123652959756e"
+    },
+    "video_000/clip_027": {
+      "frozen_alignment": {
+        "artifact_id": "7574912c4174133a49cb6c4f4da925de8f7c477062efcc2ed3091d40680d7324",
+        "execution_key": "48fa8b203ca074d9092c207c06eb89426e9c2ab9b1400943db7794790d91973a",
+        "path": "components/camera_alignment/7574912c4174133a49cb6c4f4da925de8f7c477062efcc2ed3091d40680d7324/camera_alignment.json",
+        "schema": "aligned_cameras",
+        "sha256": "7bf9925b67aedc1507a6d910f9859ab484261bdadfae49940d81be048e53765b",
+        "version": 1
+      },
+      "frozen_archive": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2278-issue-2363-primary/i2363/i2363-all-v1/inputs/dataset/videos/video_000/clips/clip_027/annotations/tennis_scene/exports/87af49d6cf6f9c3131c140852aa69ee7a37e7a47e61850c1650a13ec433b197c/scene.npz",
+      "frozen_ball": {
+        "artifact_id": "f5cb5ae21c65d66fdefcfb5b8d0e81ea48cedada40b5ba64f6faf86b3cdf6372",
+        "execution_key": "62ce2ae56f703c88a5d26f60fb0ccef110ca5426f1d48176fc9482a9bebd510c",
+        "path": "components/ball_triangulation/f5cb5ae21c65d66fdefcfb5b8d0e81ea48cedada40b5ba64f6faf86b3cdf6372/ball_triangulation.json",
+        "schema": "external_ball_trajectory",
+        "sha256": "38205eaeab429b102685d80cc2a349ba011974225b417212e0944683a7eed977",
+        "version": 1
+      },
+      "frozen_calibration": {
+        "artifact_id": "5fc96c03a187bd128cd2729faec0b9bd20e7abd09a8a2936c2964a416c758492",
+        "execution_key": "8adb473153a0c2e567e11647c193c65e58f4592ace1bff235a698e9fcb813c31",
+        "path": "components/court_calibration/5fc96c03a187bd128cd2729faec0b9bd20e7abd09a8a2936c2964a416c758492/court_calibration.json",
+        "schema": "local_court_calibration",
+        "sha256": "d62658715fd42f6aeb6e51b8b484f9a625fa8cb3cd22de2b20df8790219c55b1",
+        "version": 1
+      },
+      "frozen_scene": {
+        "artifact_id": "87af49d6cf6f9c3131c140852aa69ee7a37e7a47e61850c1650a13ec433b197c",
+        "execution_key": "fabfe7cbc1b0d5f884ba83f86215f257d7ab6beca14e60c58d6719ba53102905",
+        "path": "components/scene_assembly/87af49d6cf6f9c3131c140852aa69ee7a37e7a47e61850c1650a13ec433b197c/scene_assembly.json",
+        "schema": "scene_result",
+        "sha256": "b4a14466b68b6afbc380a2a2e5a2289ed46dc1d04aea7a9e1b13c2cf27fa662e",
+        "version": 2
+      },
+      "manifest_sha256": "26da567a77b437a7e8ebc469580236563c5743872952765230b926fa9e28eb7c",
+      "media_sha256": {
+        "cam0": "e9c75fcdcabab57415b1be46b3dcec806534da0d4d33f212403ee87cbc8bc8e9",
+        "cam1": "de5b3f01b9a782231a0f054afe10600df0249b8162b42a97a5619f5b0426d976",
+        "cam2": "7bb142ef07b3b0d3a7f4239038713215d4f85d9554c82a79459241bb3a730978",
+        "cam3": "714595721a3d2d1242d76bd6bca3b514591574f8b1540fbad44aa795cd903cdb"
+      },
+      "record": {
+        "clip_id": "video_000/clip_027",
+        "clip_name": "clip_027",
+        "fps": 59.94005994005994,
+        "height": 1080,
+        "num_cameras": 4,
+        "num_frames": 235,
+        "path": "videos/video_000/clips/clip_027",
+        "video_id": "video_000",
+        "width": 1920
+      },
+      "source_sha256": "481ede2f979146bbab7d1c196c222183b566d9cb63abe3ba4402862e8ce5cc15"
+    },
+    "video_000/clip_030": {
+      "frozen_alignment": {
+        "artifact_id": "a27882baf31f30dfc1155d277a2743e9039dcf98e7c7b2438a784555d9f62db6",
+        "execution_key": "a8f2e43d11a856922491e18216ee87502709653355e3fcd537f28cae08b92d1a",
+        "path": "components/camera_alignment/a27882baf31f30dfc1155d277a2743e9039dcf98e7c7b2438a784555d9f62db6/camera_alignment.json",
+        "schema": "aligned_cameras",
+        "sha256": "d252b40ff9abf0dfdd1f1a760ba6f612cf16ee9596fe5b8757e4780b76002ca8",
+        "version": 1
+      },
+      "frozen_archive": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2278-issue-2363-primary/i2363/i2363-all-v1/inputs/dataset/videos/video_000/clips/clip_030/annotations/tennis_scene/exports/7895d56c1b1e1d589ded13e4c45b180d94d0c8cd26e5a78deb05f6ec93cf1e5b/scene.npz",
+      "frozen_ball": {
+        "artifact_id": "d6b806a0c10c43154891b63c9e89a39b50834a58c394912a23d7e221e091e149",
+        "execution_key": "fd6fbd48f25d4cf363c829cc0e7079060d0cf6c47cc2fd34a375d066d122e041",
+        "path": "components/ball_triangulation/d6b806a0c10c43154891b63c9e89a39b50834a58c394912a23d7e221e091e149/ball_triangulation.json",
+        "schema": "external_ball_trajectory",
+        "sha256": "3fb20e8bb370b1fe1ae5792e1f6dc83b613a15a03aea5c6ecedf562d0716399c",
+        "version": 1
+      },
+      "frozen_calibration": {
+        "artifact_id": "f045b21aed9e29771802e928c5cbe96066281f3648cae01ab7c1e44726cb1863",
+        "execution_key": "c46f0a68f85a10d16b5b3705e4408a30ac54115b03fc63ea95cf56c7223f6891",
+        "path": "components/court_calibration/f045b21aed9e29771802e928c5cbe96066281f3648cae01ab7c1e44726cb1863/court_calibration.json",
+        "schema": "local_court_calibration",
+        "sha256": "312a5780597f038acd03e6b2568d8793937af5c44ff86f68d0749a58f87d1923",
+        "version": 1
+      },
+      "frozen_scene": {
+        "artifact_id": "7895d56c1b1e1d589ded13e4c45b180d94d0c8cd26e5a78deb05f6ec93cf1e5b",
+        "execution_key": "21787b4861debe9c0fa6581c035a63b38abef706f6c5f49e6028abcfaf65af31",
+        "path": "components/scene_assembly/7895d56c1b1e1d589ded13e4c45b180d94d0c8cd26e5a78deb05f6ec93cf1e5b/scene_assembly.json",
+        "schema": "scene_result",
+        "sha256": "d1319b0c8ff36b83bbf84fd175adfaddf4a32ebffb568449ad168404b7bd7031",
+        "version": 2
+      },
+      "manifest_sha256": "305eb58852463710214e8d3e15a5de01c90173da8130ed6df417b5e80d5da770",
+      "media_sha256": {
+        "cam0": "f75ac7b4b5f6aea3d60175ac256b2a818c646788faf1d3b7659aa48f33909931",
+        "cam1": "50608f9bddf65b99d7cfd127ddca563e0eb0dfef5e3b1b904760492da2f18d90",
+        "cam2": "6691883f3e0a6440ef14d6e159f5f2b1ba30ad905370e41ab21f471af78064c2",
+        "cam3": "b8e4c8451bc34a072db5d47767544f1f2d8d1d8cc26b7bfdeff2bdf299847747"
+      },
+      "record": {
+        "clip_id": "video_000/clip_030",
+        "clip_name": "clip_030",
+        "fps": 59.94005994005994,
+        "height": 1080,
+        "num_cameras": 4,
+        "num_frames": 515,
+        "path": "videos/video_000/clips/clip_030",
+        "video_id": "video_000",
+        "width": 1920
+      },
+      "source_sha256": "e0e3d06be7976673b7a0af09083ba996efd81e730e6cef417edc0d2b71904895"
+    },
+    "video_000/clip_035": {
+      "frozen_alignment": {
+        "artifact_id": "e31adcb630f0d480f6737ba24387a9cc7b1ecda6b0bbe22d41357153bea0aa2b",
+        "execution_key": "e3332170dac5d0fa2efd460a389a2f398d09264d9678a25d38d65ff30d275515",
+        "path": "components/camera_alignment/e31adcb630f0d480f6737ba24387a9cc7b1ecda6b0bbe22d41357153bea0aa2b/camera_alignment.json",
+        "schema": "aligned_cameras",
+        "sha256": "8c80a5f330dd7b296593a455489395e22d208acab60a1b48639bc5b93ed7b239",
+        "version": 1
+      },
+      "frozen_archive": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2278-issue-2363-primary/i2363/i2363-all-v1/inputs/dataset/videos/video_000/clips/clip_035/annotations/tennis_scene/exports/ef12d00fa286b59504c89c063062a0a482068e5b397d1b137a05b98b7bb6890b/scene.npz",
+      "frozen_ball": {
+        "artifact_id": "b5bb6926cdfbeaebe0045f255e9ee1854bf428201dc39deed6317a51711aa355",
+        "execution_key": "f23b7917668a6c8b023b0a27ea2206ba92915d5b7d1c660729375c579440dce4",
+        "path": "components/ball_triangulation/b5bb6926cdfbeaebe0045f255e9ee1854bf428201dc39deed6317a51711aa355/ball_triangulation.json",
+        "schema": "external_ball_trajectory",
+        "sha256": "88f98bb2f39fdb5acd7af8251ebb506987e9fe6f8f17f41d8c8a813786c83352",
+        "version": 1
+      },
+      "frozen_calibration": {
+        "artifact_id": "612fb3a23c6e423244b2a282976f91cf417335d6d54c31d874ad4a6949f72c9b",
+        "execution_key": "f5f5a2f867eb2b02f04152ce991005b96a64f3548738e141b23cb86c2795dc5a",
+        "path": "components/court_calibration/612fb3a23c6e423244b2a282976f91cf417335d6d54c31d874ad4a6949f72c9b/court_calibration.json",
+        "schema": "local_court_calibration",
+        "sha256": "6efaf6063b9fedfa94afa207c7688f7d5d24ee1b60092e9a80287bed2a1f8435",
+        "version": 1
+      },
+      "frozen_scene": {
+        "artifact_id": "ef12d00fa286b59504c89c063062a0a482068e5b397d1b137a05b98b7bb6890b",
+        "execution_key": "1c365ff1b94b30b82d1e709949550f6dedd03af2b0d96d8d8a2ae06ec53f83d1",
+        "path": "components/scene_assembly/ef12d00fa286b59504c89c063062a0a482068e5b397d1b137a05b98b7bb6890b/scene_assembly.json",
+        "schema": "scene_result",
+        "sha256": "ea266cde9106231d6849807a0afcc2eb956bf8c6dfbf24c63816b92597c11b75",
+        "version": 2
+      },
+      "manifest_sha256": "8ed7da3ae9812be8846d2c049814cfbd045bc59ba89707be35074ac5824f078c",
+      "media_sha256": {
+        "cam0": "dadbd3db21b8b34e600f9153a8203df7399774c9c276fc2d00ff7a53e49fb456",
+        "cam1": "f4e84dbe56c7b1d47ad89747b090db9eb3ab33dfab65a787423f8d9645806ee1",
+        "cam2": "ef02b4e4eb838b9084b8254f3af9690280d98c72a3ed3c2df829d9a213f4a572",
+        "cam3": "5fc85ed417f69ae446a1b088381399dcdd5ea720c93646cc0ab34c68e469eaa1"
+      },
+      "record": {
+        "clip_id": "video_000/clip_035",
+        "clip_name": "clip_035",
+        "fps": 59.94005994005994,
+        "height": 1080,
+        "num_cameras": 4,
+        "num_frames": 2108,
+        "path": "videos/video_000/clips/clip_035",
+        "video_id": "video_000",
+        "width": 1920
+      },
+      "source_sha256": "dfa16cdb558595231ddf9537562e1c87dfab4011b2490b0a1bc42be1b2e0f2dd"
+    },
+    "video_000/clip_037": {
+      "frozen_alignment": {
+        "artifact_id": "53b8bb083bdb35e58336ec605497bf9b9e194002020e16a5317d78a3724f4b3f",
+        "execution_key": "cb6d59383b328049b84503a477bdd2627337f436a3d993145deb4782ea5f0a05",
+        "path": "components/camera_alignment/53b8bb083bdb35e58336ec605497bf9b9e194002020e16a5317d78a3724f4b3f/camera_alignment.json",
+        "schema": "aligned_cameras",
+        "sha256": "2f759eb2190c7af621173559dc3ced6e3069c1db5f28add528104ccf344c0635",
+        "version": 1
+      },
+      "frozen_archive": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2278-issue-2363-primary/i2363/i2363-all-v1/inputs/dataset/videos/video_000/clips/clip_037/annotations/tennis_scene/exports/6691cc89df22fd73d5ca3c2404fbb398143b31d51c6c604e9be997cc1bf1bd20/scene.npz",
+      "frozen_ball": {
+        "artifact_id": "35cbf0f0adff74405d6e5fbd4a1284e6afa1999f68cfaf278cde8286339e8ba4",
+        "execution_key": "71ca11252c8e0bfd668f54dc5a622ccff9e17540a4680d0537f3510d03bbc245",
+        "path": "components/ball_triangulation/35cbf0f0adff74405d6e5fbd4a1284e6afa1999f68cfaf278cde8286339e8ba4/ball_triangulation.json",
+        "schema": "external_ball_trajectory",
+        "sha256": "94c580623c922f95cc9adf6db324021c7a5f7c49cd0f4cfc823a2ca33c077bc1",
+        "version": 1
+      },
+      "frozen_calibration": {
+        "artifact_id": "df96d77b305371dbbae28d04a03db06cf7e6405158c2f8d612cca94b588c0619",
+        "execution_key": "c0cd1146b505a0aa2eb6e3184b2de49d748e2419fdf51eeb0962283baaea4428",
+        "path": "components/court_calibration/df96d77b305371dbbae28d04a03db06cf7e6405158c2f8d612cca94b588c0619/court_calibration.json",
+        "schema": "local_court_calibration",
+        "sha256": "371646be666632eb5735a68bc868d6737a3c5e42a11ca5b9ad1cf01689930646",
+        "version": 1
+      },
+      "frozen_scene": {
+        "artifact_id": "6691cc89df22fd73d5ca3c2404fbb398143b31d51c6c604e9be997cc1bf1bd20",
+        "execution_key": "dd5af3678e79e436a283810c56a83d9e260023e6b3c2881adecad5f0a3715e21",
+        "path": "components/scene_assembly/6691cc89df22fd73d5ca3c2404fbb398143b31d51c6c604e9be997cc1bf1bd20/scene_assembly.json",
+        "schema": "scene_result",
+        "sha256": "c5bc4b0205888adcd1a132507f9b5f7b7289d506f4432427119b9e2d7b15a0e6",
+        "version": 2
+      },
+      "manifest_sha256": "dc89788e4406ba99a0d36c73491b077f6bb88b545385ba998d142d8d0be91a94",
+      "media_sha256": {
+        "cam0": "9300f92e4376f90fdc93a46e82c91d33fc2760c3807edfae8be97ce5f1d8972c",
+        "cam1": "c1b473a238719658a3caa6da81e4b6cae50396c18109956305db5ecba354c9b5",
+        "cam2": "8149f06c609a6f209499abf4cd17055a4b8ac4e9be301285c8a5fad4956c5bfc",
+        "cam3": "0112a64759ffd98bec0cfc529b779222dded555d883675794d78eba00f5049a1"
+      },
+      "record": {
+        "clip_id": "video_000/clip_037",
+        "clip_name": "clip_037",
+        "fps": 59.94005994005994,
+        "height": 1080,
+        "num_cameras": 4,
+        "num_frames": 292,
+        "path": "videos/video_000/clips/clip_037",
+        "video_id": "video_000",
+        "width": 1920
+      },
+      "source_sha256": "c53a9e3f14f7a589a859760d0e9ec35ec27409373cf3760772f0e8630f1857cf"
+    },
+    "video_000/clip_041": {
+      "frozen_alignment": {
+        "artifact_id": "41a14f2ba677c75b4778c77f3a21c79be21dc478c74597fd0940359206e687ee",
+        "execution_key": "3500bcfabbf3c74eae1413f744cfbda067e02c68a55640061310ab79fc11ff25",
+        "path": "components/camera_alignment/41a14f2ba677c75b4778c77f3a21c79be21dc478c74597fd0940359206e687ee/camera_alignment.json",
+        "schema": "aligned_cameras",
+        "sha256": "76c8348119038940146e821b321f4ce9d3c09cb2618468a819cc6d75bc47d299",
+        "version": 1
+      },
+      "frozen_archive": "/mnt/wsl/tennis-data/home/kamimura/projects/tennis-lab/.worktree-outputs/parent-2278-issue-2363-primary/i2363/i2363-all-v1/inputs/dataset/videos/video_000/clips/clip_041/annotations/tennis_scene/exports/a7f359c0968d551b2e7d83f170071d0467dbe0225cf407ab29b824d6bd38908d/scene.npz",
+      "frozen_ball": {
+        "artifact_id": "8e977be06c354f2f772dd1e225cec6f71dd3cb4157fec44369b593357d86672e",
+        "execution_key": "9e177002fd56229ded25e1110180ae865dbcb8e5c2da41e4964149a0a3ac0e3c",
+        "path": "components/ball_triangulation/8e977be06c354f2f772dd1e225cec6f71dd3cb4157fec44369b593357d86672e/ball_triangulation.json",
+        "schema": "external_ball_trajectory",
+        "sha256": "f0b00b51681975934451eb2bb65700a669fab474a03deb621ac56273a3ed3a14",
+        "version": 1
+      },
+      "frozen_calibration": {
+        "artifact_id": "550cf29d83e17af0997771b2a7b6abbe430472f95c7073a9a03a6124c92f879d",
+        "execution_key": "bd1c8a227c50a5258190c897ab69b0ad24da5f116ccfe64c9964676295107440",
+        "path": "components/court_calibration/550cf29d83e17af0997771b2a7b6abbe430472f95c7073a9a03a6124c92f879d/court_calibration.json",
+        "schema": "local_court_calibration",
+        "sha256": "f7c139fdcbb2a52901f09539f4b565cd3dcf76d0b7e701f84315447aa1e817b5",
+        "version": 1
+      },
+      "frozen_scene": {
+        "artifact_id": "a7f359c0968d551b2e7d83f170071d0467dbe0225cf407ab29b824d6bd38908d",
+        "execution_key": "7e5504f2188b16cbc8d63eb102a1de581c80b395dfda1a9e17767c4800b9dada",
+        "path": "components/scene_assembly/a7f359c0968d551b2e7d83f170071d0467dbe0225cf407ab29b824d6bd38908d/scene_assembly.json",
+        "schema": "scene_result",
+        "sha256": "099fbe022f721922be4817461782d88dfda15fbc872f8070c0d69f69ab5dbc3d",
+        "version": 2
+      },
+      "manifest_sha256": "2180091728ed0eab518526ae08b296a09c304b5e811e6e1eb4507b37dbe8831f",
+      "media_sha256": {
+        "cam0": "40120d2edb75399d65373d3956eee82fbe0c5fc1571952f5e1743c74bc8ef8e4",
+        "cam1": "7b6cde9bef3192a5f4fd80925576ef6d7cf033cedfd08418bd946d1b294dc339",
+        "cam2": "17a8b973d435c9b232054d80f34b07def9d715319f2e48a8f07b28e37f83a2f0",
+        "cam3": "5cc49e1832cb2a10613797a31b6be82c708b5d566c6d681cf6d003a48e111a4f"
+      },
+      "record": {
+        "clip_id": "video_000/clip_041",
+        "clip_name": "clip_041",
+        "fps": 59.94005994005994,
+        "height": 1080,
+        "num_cameras": 4,
+        "num_frames": 781,
+        "path": "videos/video_000/clips/clip_041",
+        "video_id": "video_000",
+        "width": 1920
+      },
+      "source_sha256": "5cf8dd200d692826523a1e2fe1d9f0a08b6ab31cc4b6c1cf48d65855c4f312e7"
+    }
+  },
+  "court_digest": "4ac8e386763687fcb6c81f46abf0774e38fc118af4f79b31cdb6e3c2283e3f75",
+  "cuda_initialized": false,
+  "dataset_manifest_sha256": "968da7df0a235c4213af549ea661fa1b66c8e8c57c94b2c66d07775b23f50099",
+  "drift_digest": "7a4be8bf20397552a7b287131c3cb0e5fa57ba0dedc16e4a05fa23287c81a7f6",
+  "engines": {
+    "directories": {
+      "clip": "tensorrt/clip/256x128/i2363-qualification-v1",
+      "dino": "tensorrt/dino/750x1333/i2363-qualification-v1",
+      "gvhmr": "tensorrt/gvhmr/l2-177-1055/i2363-qualification-v1",
+      "hmr2": "tensorrt/hmr2/256x256/i2363-qualification-v1",
+      "vitpose": "tensorrt/vitpose/256x192/i2363-qualification-v1"
+    },
+    "manifests": {
+      "clip": {
+        "environment": {
+          "compute_capability": [
+            12,
+            0
+          ],
+          "device_name": "NVIDIA GeForce RTX 5060 Ti",
+          "tensorrt_version": "10.14.1.48.post1"
+        },
+        "export_sha256": "7e8b0c6d9ba781d748443419da16fc7f7a472f0e0093e8a8014466bfeeef679d",
+        "plan_sha256": "7dbe850f271f6df5458e6c8f35a657e7dc6654781533c177466f9e9e89eea279",
+        "profiles": {
+          "pixels": {
+            "maximum": [
+              16,
+              3,
+              256,
+              128
+            ],
+            "minimum": [
+              1,
+              3,
+              256,
+              128
+            ],
+            "optimum": [
+              16,
+              3,
+              256,
+              128
+            ]
+          }
+        },
+        "version": 1
+      },
+      "dino": {
+        "environment": {
+          "compute_capability": [
+            12,
+            0
+          ],
+          "device_name": "NVIDIA GeForce RTX 5060 Ti",
+          "tensorrt_version": "10.14.1.48.post1"
+        },
+        "export_sha256": "acc19d7172a187f1c7c8543c1060878710cc4716ddb07a07cd473ae704227b0c",
+        "plan_sha256": "ab910d326ea2006d5de7f740025cff0c817dc05b397fef612641b2223272e3f1",
+        "profiles": {
+          "pixels": {
+            "maximum": [
+              2,
+              3,
+              750,
+              1333
+            ],
+            "minimum": [
+              1,
+              3,
+              750,
+              1333
+            ],
+            "optimum": [
+              2,
+              3,
+              750,
+              1333
+            ]
+          }
+        },
+        "version": 1
+      },
+      "gvhmr": {
+        "environment": {
+          "compute_capability": [
+            12,
+            0
+          ],
+          "device_name": "NVIDIA GeForce RTX 5060 Ti",
+          "tensorrt_version": "10.14.1.48.post1"
+        },
+        "export_sha256": "5f42b379c7c2fd2400503553bcfd2bedfa60dffa544772ebb4861153298187ac",
+        "plan_sha256": "a9fd68e29a5be557bf4ca1e31d87605dcba8c808072acafe436feb15bb74c556",
+        "profiles": {
+          "f_cam_angvel": {
+            "maximum": [
+              4,
+              1055,
+              6
+            ],
+            "minimum": [
+              1,
+              2,
+              6
+            ],
+            "optimum": [
+              4,
+              177,
+              6
+            ]
+          },
+          "f_cliffcam": {
+            "maximum": [
+              4,
+              1055,
+              3
+            ],
+            "minimum": [
+              1,
+              2,
+              3
+            ],
+            "optimum": [
+              4,
+              177,
+              3
+            ]
+          },
+          "f_imgseq": {
+            "maximum": [
+              4,
+              1055,
+              1024
+            ],
+            "minimum": [
+              1,
+              2,
+              1024
+            ],
+            "optimum": [
+              4,
+              177,
+              1024
+            ]
+          },
+          "length": {
+            "maximum": [
+              4
+            ],
+            "minimum": [
+              1
+            ],
+            "optimum": [
+              4
+            ]
+          },
+          "obs": {
+            "maximum": [
+              4,
+              1055,
+              17,
+              3
+            ],
+            "minimum": [
+              1,
+              2,
+              17,
+              3
+            ],
+            "optimum": [
+              4,
+              177,
+              17,
+              3
+            ]
+          }
+        },
+        "version": 1
+      },
+      "hmr2": {
+        "environment": {
+          "compute_capability": [
+            12,
+            0
+          ],
+          "device_name": "NVIDIA GeForce RTX 5060 Ti",
+          "tensorrt_version": "10.14.1.48.post1"
+        },
+        "export_sha256": "1a1f3cfa851b9afd87ad1266ed6221547627995b96f3c894dd583598fc2297a3",
+        "plan_sha256": "c5da603c765fc45dd2d34a5215270df734e4731a4b4af9f21a06431a537d31ed",
+        "profiles": {
+          "pixels": {
+            "maximum": [
+              16,
+              3,
+              256,
+              256
+            ],
+            "minimum": [
+              1,
+              3,
+              256,
+              256
+            ],
+            "optimum": [
+              16,
+              3,
+              256,
+              256
+            ]
+          }
+        },
+        "version": 1
+      },
+      "vitpose": {
+        "environment": {
+          "compute_capability": [
+            12,
+            0
+          ],
+          "device_name": "NVIDIA GeForce RTX 5060 Ti",
+          "tensorrt_version": "10.14.1.48.post1"
+        },
+        "export_sha256": "16af3f0378de48ad390b16c174e7201525d2d27fd49b8527d2b23a52ceab3e4f",
+        "plan_sha256": "e67fd615d17ed7c8cb56f62b7f5491601dca260f3913f6cb5303a003684e8366",
+        "profiles": {
+          "pixels": {
+            "maximum": [
+              16,
+              3,
+              256,
+              192
+            ],
+            "minimum": [
+              2,
+              3,
+              256,
+              192
+            ],
+            "optimum": [
+              16,
+              3,
+              256,
+              192
+            ]
+          }
+        },
+        "version": 1
+      }
+    }
+  },
+  "heads": {
+    "after": "fa8baeb78aa6550ba4e279cf3d661f33d3961cbc",
+    "before": "4642dcf62d02dac6e4693ba6ea69aac9a8f00283"
+  }
+}
