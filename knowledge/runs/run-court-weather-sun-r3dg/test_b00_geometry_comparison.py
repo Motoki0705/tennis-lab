@@ -1,0 +1,34 @@
+from __future__ import annotations
+
+import math
+
+import pytest
+import torch
+from compare_b00_geometries import geometry_statistics
+from compare_sun_receivers import floor_receivers, overview_half_extents
+
+
+def test_floor_receivers_and_widened_post_profiles() -> None:
+    tolerance = 0.188
+    xyz = torch.tensor([[0, 0, z] for z in (-0.189, -0.188, 0, 0.188, 0.189)], dtype=torch.float64)
+    assert floor_receivers(xyz, tolerance).tolist() == [1, 2, 3]
+
+    plan = {"playable_half_extent_m": [5.485, 11.885], "net": {"profile": [[-6.587, 1.07], [6.587, 1.07]]}}
+    # The 45° light along X projects its shadow past the outside post.
+    q = math.sqrt(0.5)
+    extent = overview_half_extents(plan, [(q, 0, q), (-q, 0, q)])
+    assert extent.tolist() == pytest.approx([6.587 + 1.07 + 0.6 + 0.05, 11.885 + 0.75])
+
+
+def test_airborne_statistics_uses_court_metres_and_planar_distance() -> None:
+    plan = {
+        "nht_from_reference_court": [[2, 0, 0, 10], [0, 2, 0, 6], [0, 0, 2, -2], [0, 0, 0, 1]],
+        "playable_half_extent_m": [5, 10],
+        "weather_box": {"minimum_m": [-10, -15, 0], "maximum_m": [10, 15, 9.5]},
+    }
+    court = torch.tensor([[0, 0, 0.5], [5.5, 0, 5], [5.4, 10.4, 2], [0, 0, 0.49], [0, 0, 5.01]])
+    xyz = 2 * court + court.new_tensor([10, 6, -2])
+    opacity = torch.tensor([[0.25], [0.5], [0.5], [0.5], [0.5]])
+    included, stats = geometry_statistics(xyz, opacity, plan)
+    assert included.tolist() == [True, True, False, False, False]
+    assert stats == {"gaussians": 5, "in_weather_box": 5, "in_airborne_region": 2, "airborne_opacity_sum": 0.75}
