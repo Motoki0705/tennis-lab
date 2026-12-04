@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import math
 import os
 from collections import Counter
 from pathlib import Path
@@ -16,14 +15,18 @@ from adapter import (
     camera_rays,
     compose_jpeg,
     court_plane_depth,
+    read_proxy_depth,
+    read_shared_proxy,
     render_layers,
     scene_geometry,
     vendor_view,
     verified_weatheredit_build,
 )
+from calibration_metrics import measure_attenuation as _measure_attenuation
+from calibration_metrics import measure_weather
 from composite import srgb_to_linear
 from frozen_views import IMAGE_SIZE, FrozenViews
-from geometry_qa import GEOMETRY_RULE
+from geometry_qa import GEOMETRY_RULE, MAX_MISSING_FRACTION
 from qa_anchors import FitSettings
 from qa_metrics import (
     LUMINANCE,
@@ -49,7 +52,6 @@ CANDIDATES = {
         "fog-upstream": {"count": 700_000, "scale_factor": 1.0, "opacity_factor": 1.0},
     },
 }
-DISTANCE_BINS_M = (0.0, 5.0, 10.0, 20.0, math.inf)
 LADDER = {
     effect: {
         f"{effect}-step-{index}": {
@@ -79,6 +81,64 @@ LADDER = {
         ],
     }.items()
 }
+GRID_PROXY_SHA = "f7a3cc06128768fbb5dadf5e50b0f7eaae279c79c9a7f59b871a97ef3c3935b8"
+GRID = {
+    effect: {
+        f"{effect}-g{index}": {
+            "count": count,
+            "scale_factor": 1.0,
+            "opacity_factor": exponent,
+            "opacity_rule": "optical_depth",
+        }
+        for index, (count, exponent) in enumerate(steps, 1)
+    }
+    for effect, steps in {
+        "rain": [
+            (10_000, 0.7),
+            (20_000, 0.85),
+            (30_000, 1.0),
+            (45_000, 1.1),
+            (60_000, 1.25),
+            (90_000, 1.45),
+        ],
+        "fog": [
+            (1_000, 0.7),
+            (2_000, 0.75),
+            (6_000, 0.83),
+            (15_000, 0.9),
+            (25_000, 1.0),
+            (100_000, 1.0),
+        ],
+    }.items()
+}
+
+
+def grid_geometry_gate(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    geometry = geometry_summary(
+        [point for row in rows for point in row["geometry_points"]]
+    )
+    complete = len(rows) == len({row["base_sample_id"] for row in rows}) == 32
+    finite = all(
+        row["color"]["raster_quality"]["whole_frame"]["vendor"]["nonfinite_pixels"] == 0
+        for row in rows
+    )
+    p95, missing = geometry["p95_px512"], geometry["vendor_missing_fraction"]
+    return {
+        "geometry": geometry,
+        "checks": {
+            "complete_finite_inventory": complete and finite,
+            "displacement_p95": p95 is not None and p95 <= 2.0,
+            "vendor_missing": missing is not None and missing <= MAX_MISSING_FRACTION,
+        },
+        "passed": (
+            complete
+            and finite
+            and p95 is not None
+            and p95 <= 2.0
+            and missing is not None
+            and missing <= MAX_MISSING_FRACTION
+        ),
+    }
 
 
 def run_fixture(vendor: Path, work: Path) -> dict[str, Any]:
@@ -229,38 +289,6 @@ def prepare_geometry_proxy(
     return distance
 
 
-def _measure_attenuation(
-    t: np.ndarray, distance_m: np.ndarray, mask: np.ndarray
-) -> dict[str, Any]:
-    finite = np.isfinite(distance_m) & mask
-    rows = []
-    for lo, hi in zip(DISTANCE_BINS_M[:-1], DISTANCE_BINS_M[1:], strict=True):
-        attenuation = 1 - t[finite & (distance_m >= lo) & (distance_m < hi)]
-        rows.append(
-            {
-                "min_distance_m": lo,
-                "max_distance_m": hi if math.isfinite(hi) else None,
-                "pixels": int(attenuation.size),
-                "attenuation_p50": float(np.median(attenuation))
-                if attenuation.size
-                else None,
-                "attenuation_p95": float(np.percentile(attenuation, 95))
-                if attenuation.size
-                else None,
-                "coverage_02": float(np.mean(attenuation >= 0.02))
-                if attenuation.size
-                else None,
-                "coverage_10": float(np.mean(attenuation >= 0.10))
-                if attenuation.size
-                else None,
-            }
-        )
-    return {
-        "court_without_proxy_pixels": int((mask & ~finite).sum()),
-        "distance_bins": rows,
-    }
-
-
 def run_calibration(
     views: FrozenViews,
     scene: dict[str, Any],
@@ -270,6 +298,7 @@ def run_calibration(
     *,
     candidates: dict[str, Any] = CANDIDATES,
     dense_probe: bool = True,
+    grid_proxy: Path | None = None,
 ) -> dict[str, Any]:
     started = monotonic()
     anchors_path = anchor_root / "qa-anchors.json"
@@ -286,24 +315,48 @@ def run_calibration(
     ordinals = {
         row["base_sample_id"]: index for index, row in enumerate(full_calibration, 1)
     }
-    rows = select_calibration(full_calibration)
+    rows = (
+        full_calibration
+        if grid_proxy is not None
+        else select_calibration(full_calibration)
+    )
     by_id = {r["base_sample_id"]: r for r in rows}
-    distances = {
-        key: prepare_geometry_proxy(row, scene, inputs / (key + ".npy"))
-        for key, row in by_id.items()
-    }
+    proxy_paths = {}
+    distances = {}
+    if grid_proxy is not None:
+        if file_sha256(grid_proxy) != GRID_PROXY_SHA:
+            raise ValueError("The W1/W2 calibration proxy hash changed.")
+        proxy = read_shared_proxy(grid_proxy, views, scene)
+        for key, row in by_id.items():
+            proxy_paths[key], depth = read_proxy_depth(
+                grid_proxy, proxy, key, IMAGE_SIZE
+            )
+            rays = camera_rays(
+                row["camera"]["width"],
+                row["camera"]["height"],
+                np.asarray(row["camera"]["intrinsics"]).reshape(3, 3),
+            )
+            distances[key] = (
+                depth
+                * np.linalg.norm(rays, axis=2)
+                / scene["nht_scene_units_per_metre"]
+            ).astype(np.float32)
+    else:
+        for key, row in by_id.items():
+            proxy_paths[key] = inputs / (key + ".npy")
+            distances[key] = prepare_geometry_proxy(row, scene, proxy_paths[key])
     render_views = []
     for effect, recipes in candidates.items():
         for label, recipe in recipes.items():
             for key, row in by_id.items():
                 weather = row["edit"]["weather"]
-                if weather["kind"] == effect:
-                    view = vendor_view(row, scene, inputs / (key + ".npy"))
+                if weather["kind"] == effect or grid_proxy is not None:
+                    view = vendor_view(row, scene, proxy_paths[key])
                     render_views.append(
                         {
                             **view,
                             "id": f"{label}-{key}",
-                            "weather": weather,
+                            "weather": {**weather, "kind": effect},
                             "recipe": recipe,
                         }
                     )
@@ -360,6 +413,12 @@ def run_calibration(
                 IMAGE_SIZE,
                 reference_luminance=a0 @ LUMINANCE,
             )
+            matching = label.startswith(by_id[key]["edit"]["weather"]["kind"] + "-")
+            metrics = (
+                measure_weather(a0, edited, t, distances[key], masks)
+                if grid_proxy is not None
+                else None
+            )
             measurements.append(
                 {
                     **frame,
@@ -367,16 +426,22 @@ def run_calibration(
                     "candidate": label,
                     "ordinal": ordinals[key],
                     "assigned_strength": by_id[key]["edit"]["weather"]["strength"],
+                    "effect_matches_assignment": matching,
                     "jpeg_bytes": output.stat().st_size,
+                    "jpeg_sha256": file_sha256(output),
                     "compose_seconds": compose_seconds,
                     "geometry": geometry_summary(geometry),
                     "geometry_points": geometry,
                     "color": colors,
                     "attenuation": _measure_attenuation(t, distances[key], court),
+                    "weather_metrics": metrics,
                 }
             )
     result = {
-        "proxy": "diagnostic_two_court_planes",
+        "proxy": "diagnostic_two_court_planes"
+        if grid_proxy is None
+        else "shared_weather_proxy_v1",
+        "proxy_manifest_sha256": GRID_PROXY_SHA if grid_proxy is not None else None,
         "view_manifest_sha256": views.sha,
         "qa_anchors_sha256": QA_ANCHORS_SHA,
         "scene": scene,
@@ -389,6 +454,16 @@ def run_calibration(
         "wall_seconds": monotonic() - started,
         "forecast": production_forecast(measurements, candidates),
     }
+    if grid_proxy is not None:
+        result["schema"] = "court_weather_sun_w1_grid_qa_v1"
+        result["build_sha256"] = verified_weatheredit_build(vendor)["build_sha256"]
+        result["gates"] = {
+            label: grid_geometry_gate(
+                [row for row in measurements if row["candidate"] == label]
+            )
+            for recipes in candidates.values()
+            for label in recipes
+        }
     save_json_atomic(result, work / "calibration.json")
     return result
 
@@ -442,10 +517,14 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("inputs", "scene-root", "anchors", "vendor-root", "output"):
         parser.add_argument(f"--{name}", type=Path, required=True)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--ladder",
         action="store_true",
         help="Measure the thin-fog and rain intensity steps.",
+    )
+    mode.add_argument(
+        "--grid-proxy", type=Path, help="Use the shared proxy and all 32 QA views."
     )
     args = parser.parse_args()
     if not os.getenv("TENNIS_RUN_ID"):
@@ -458,7 +537,7 @@ def main() -> None:
     views = FrozenViews.read(args.inputs, MANIFEST_SHA)
     scene = scene_geometry(views, args.scene_root)
     fixture_seconds = None
-    if not args.ladder:
+    if not (args.ladder or args.grid_proxy is not None):
         fixture = run_fixture(vendor, work / "fixture")
         fixture_seconds = fixture["wall_seconds"]
         print(f"Known-plane fixture passed in {fixture_seconds:.2f} s", flush=True)
@@ -468,15 +547,24 @@ def main() -> None:
         args.anchors,
         vendor,
         work / "b00",
-        candidates=LADDER if args.ladder else CANDIDATES,
-        dense_probe=not args.ladder,
+        candidates=GRID
+        if args.grid_proxy is not None
+        else LADDER
+        if args.ladder
+        else CANDIDATES,
+        dense_probe=not (args.ladder or args.grid_proxy is not None),
+        grid_proxy=args.grid_proxy,
     )
     summary = {
         "schema": "court_weather_sun_weatheredit_smoke_v1",
         "job_id": os.environ["TENNIS_RUN_ID"],
         "build": build,
         "fixture_seconds": fixture_seconds,
-        "run_kind": "ladder" if args.ladder else "smoke",
+        "run_kind": "shared_grid"
+        if args.grid_proxy is not None
+        else "ladder"
+        if args.ladder
+        else "smoke",
         "calibration_seconds": result["wall_seconds"],
         "wall_seconds": monotonic() - start,
         "forecast": result["forecast"],
