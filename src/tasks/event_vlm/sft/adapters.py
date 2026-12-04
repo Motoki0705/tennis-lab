@@ -80,10 +80,18 @@ class ModelAdapter:
         return cls(load_inputs(model, cache_dir=cache_dir))
 
     def encode(
-        self, chat: Chat, media_root: Path, *, max_length: int | None = None
+        self,
+        chat: Chat,
+        media_root: Path,
+        *,
+        max_length: int | None = None,
+        enable_thinking: bool = False,
     ) -> EncodedChat:
         return self.encode_payloads(
-            chat, video_payloads(chat, media_root), max_length=max_length
+            chat,
+            video_payloads(chat, media_root),
+            max_length=max_length,
+            enable_thinking=enable_thinking,
         )
 
     def encode_payloads(
@@ -92,12 +100,16 @@ class ModelAdapter:
         videos: Sequence[VideoFrames],
         *,
         max_length: int | None = None,
+        enable_thinking: bool = False,
     ) -> EncodedChat:
         limit = self.inputs.context_length if max_length is None else max_length
         if not 1 <= limit <= self.inputs.context_length:
             raise ValueError("Token budget must be within the model context length")
         batch = self.inputs.encode_chat(
-            chat.messages(), videos=videos, assistant_text=chat.assistant_text
+            chat.messages(),
+            videos=videos,
+            assistant_text=chat.assistant_text,
+            enable_thinking=enable_thinking,
         )
         counts = self.inputs.count_tokens(batch)
         if counts.total_tokens > limit:

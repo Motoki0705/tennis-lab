@@ -3,6 +3,8 @@
 ## 投入
 
 操作は SSH 先の Bash で実行する。投入前に `nvidia-smi` と `bjobs -u all -q gpu` を確認する。
+`gpu` キューは `JL/H=1`（1 ホストあたり 1 ジョブスロット）のため、`submit.sh` には
+`--cpus 1`、直接 `bsub` する場合は `-n 1` を指定する。複数スロットを要求すると GPU が空いていても開始できない。
 対象 commit の `uv.lock` と CUDA 拡張のビルド入力は bootstrap の記録と一致する必要がある。
 差がある場合は別の作業ルートに対象 commit の環境を作る。
 
@@ -11,13 +13,13 @@ export TENNIS_MEIJI_IA_ROOT="/hpc_share/$USER"
 remote_scripts=".agents/skills/tennis-meiji-ia/scripts/remote"
 commit=$(git rev-parse HEAD)
 bash "$remote_scripts/submit.sh" --session "$session" --commit "$commit" \
-  --provider codex --issue "$issue" --cpus 8 --mem 64G --gpu-wait 15m \
+  --provider codex --issue "$issue" --cpus 1 --mem 64G --gpu-wait 15m \
   --input "$drive_input" --outputs "outputs/$task/$purpose/$experiment" \
   -- bash path/to/workload.sh
 ```
 
 `--issue` と `--provider` は training-queue と同じ用途。必要なら `--branch` で commit を指す ref を
-明記する。LSF の資源申告は CPU 既定 8、上限 16、メモリ既定 64 GiB。
+明記する。LSF のメモリ申告は既定 64 GiB。
 LSF の実メモリ制限は今回のサーバー設定では強制されないため、申告に収める。
 run ID は `YYYYMMDDTHHMMSSZ-<4桁hex>`。投入時の JSON に LSF ID と運用記録先が返る。
 `runs/<run-id>/checkout` に detached worktree と submodule を置き、コマンドをそのディレクトリで起動する。
