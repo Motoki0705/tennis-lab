@@ -4,7 +4,7 @@
 - **評価の準備**：[#3494](https://github.com/Motoki0705/tennis-lab/issues/3494) の PR [#3502](https://github.com/Motoki0705/tennis-lab/pull/3502) は正式レビューの前で、未マージ。
   - 記録 branch と実験 branch は、#3502 の HEAD `12d0555a8` の上に積んでいる。
   - レビューで評価のコードが変わったら、実験を取り込み直して測り直す。
-- **記録 branch**：`codex/research-3491-records`（#3495 の `primary` に予約済み）。draft PR は未作成。
+- **記録 branch**：`codex/research-3491-records`（#3495 の `primary` に予約済み）。draft PR は [#3521](https://github.com/Motoki0705/tennis-lab/pull/3521)。
 - **現在の best**：[baseline.md](baseline.md)。
   - 新版の train：M1 30/47、M2 34/47、M3 25/46。
   - M4 の勝者 A/B：B5 0.1% で 24〜25/34、B5 0.25% で 11〜14/34、E4 ±1・±2 で 0/25。
