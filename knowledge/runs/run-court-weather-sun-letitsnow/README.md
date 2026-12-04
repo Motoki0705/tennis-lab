@@ -8,11 +8,10 @@ alignment. The [scene export](https://github.com/Motoki0705/tennis-lab/pull/3193
 [weather generation contract](../run-court-weather-sun-generation/README.md)
 define the inputs and common output layers.
 
-Local preparation is blocked by full-shape Video-SDS memory and gradient
-parity. Both effects finished the original small Video-SDS and 259-tick B00
-MPM probes. The common-box mesh and the 32 calibration views are available
-for proxy review.
-[Full-shape result and cost](#measured-cost-and-preparation-decision)
+Both effects finished the original small Video-SDS and 259-tick B00 MPM
+probes. The production capture cache is complete with the shared weather
+proxy. Full-shape Video-SDS preparation uses the meiji-ia A100 and the
+unchanged encoder. [Production preparation](#production-preparation-on-the-shared-proxy)
 
 ## Verification design
 
@@ -33,6 +32,7 @@ exclusive queue reservations with a 15-minute timeout per smoke job.
 | Source | Upstream revision | Fork branch and revision | License and changed files |
 | --- | --- | --- | --- |
 | Let it Snow! | `dd02634adf2f6d6a847c1861729f6f221876ec34` | [`tennis-lab-i2710`](https://github.com/Motoki0705/let-it-snow/tree/tennis-lab-i2710), [`121dd332e68f4f4a9e4506edcc2a42bcf09df194`](https://github.com/Motoki0705/let-it-snow/commit/121dd332e68f4f4a9e4506edcc2a42bcf09df194) | MIT at root. Inria noncommercial research and evaluation terms for the bundled rasterizer and `simple-knn`. Taichi Elements upstream MIT. The table below and [vendor.json](vendor.json) list the fork changes. |
+| Let it Snow! static fit and local MPM | Same upstream as the SDS fork | [`924f6bc572766119c924e604c84a3b6300ad608b`](https://github.com/Motoki0705/let-it-snow/commit/924f6bc572766119c924e604c84a3b6300ad608b) | `train.py` saves the original learning schedule, optimizer state, decoder, camera stack and RNG at segment boundaries. The rasterizer, MPM and SDS sources are unchanged from the earlier fork revision. |
 | 2D Gaussian Splatting | `f3e3b9fa67bbd1c75e05167ff37391d8dab2a678` | [`tennis-lab-i2710`](https://github.com/Motoki0705/2d-gaussian-splatting/tree/tennis-lab-i2710), [`4fa2e12c1a3c8ea7443a4eb2478db2e495ac7438`](https://github.com/Motoki0705/2d-gaussian-splatting/commit/4fa2e12c1a3c8ea7443a4eb2478db2e495ac7438) | Inria noncommercial research and evaluation terms. `scene/cameras.py`, `scene/dataset_readers.py`, `utils/camera_utils.py` carry the COLMAP principal point into the renderer and TSDF camera projection. `render.py`, `utils/mesh_utils.py` and `utils/tsdf_region.py` stream RGB-D inside the registered court-space box and count the Open3D block indices before extracting the mesh. `.gitmodules` and the surfel gitlink pin the CUDA 13 build fix. `simple-knn` uses the upstream gitlink recorded in [vendor.json](vendor.json). |
 | 2DGS surfel rasterizer | `e0ed0207b3e0669960cfad70852200a4a5847f61` | [`tennis-lab-i2710`](https://github.com/Motoki0705/diff-surfel-rasterization/tree/tennis-lab-i2710), [`72b0edd385d823f99b1733ec56eeda5ed763320e`](https://github.com/Motoki0705/diff-surfel-rasterization/commit/72b0edd385d823f99b1733ec56eeda5ed763320e) | Inria noncommercial research and evaluation terms. `cuda_rasterizer/rasterizer_impl.h` includes `<cstdint>` for the fixed-width types used during CUDA 13 compilation. |
 | CogVideoX-2B | [`1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01`](https://huggingface.co/zai-org/CogVideoX-2b/tree/1137dacfc2c9c012bed6a0793f4ecf2ca8e7ba01) | Z.ai model in the standard Hugging Face cache | Apache-2.0. The model and T5 weights stay frozen. The pinned safetensors total 12.83 GiB. |
@@ -544,14 +544,54 @@ Each full-cost scenario adds `[1000 × (rain + fog SDS seconds/update)
 history per train episode would reduce these counts to 96 and 224. The
 render rates await an eligible full-shape checkpoint.
 
-Local preparation is blocked by GPU memory and the cost scenario. A revised
-execution plan would need to measure the same full-shape SDS recipe under
-its new memory budget and confirm both effects before committing resources
-to the 30k fits. If the parent approves preparation, save and resume each
-static fit and MPM run at checkpoints, keep TSDF and capture-cache work in
-separate stages, and split each 1,000-update SDS run at optimizer checkpoints.
-Keep each preparation job within roughly one hour. Parent review of the
-mesh and four-method weather / relighting QA gates the 1,024 edits.
+## Production preparation on the shared proxy
+
+The initial campaign and W2 GPU-hour limits were lifted on 2026-12-04.
+The new execution plan places unchanged Video-SDS on meiji-ia and keeps
+the static 3DGS fit, MPM and capture work in the local queue. The local
+13 GiB GPU and 8 GiB process RSS guards apply. Production rendering is
+gated on the common 32-view geometry QA. [Updated agreement](https://github.com/Motoki0705/tennis-lab/issues/3179#issuecomment-7411562936)
+
+The W1/W2 proxy is the 721,328-face PLY at weather commit
+`4388f11923571d28685ce3aa51239a0c5ad914cc` with SHA-256
+`6bf532ad3c0050845be4896fe743c69b64e11cd336464ac333ab064de49aa448`.
+It includes the aligned analytic floor and above-floor TSDF structures.
+The net contributes no occlusion. On the prior 100-iteration point cloud,
+the two proxies selected 78,540 and 81,139 stationary MPM points respectively.
+The production MPM jobs use the shared proxy and the final static fit.
+The existing shared PLY supplies geometry for this stage without a second
+W2 2DGS fit or TSDF extraction. [CPU plan and queue IDs](cost-evidence.json)
+
+| Preparation | Observed result or registered stage |
+| --- | --- |
+| 429-view B00 capture cache | Reused 48 verified RGB arrays, rendered 381, and raycast 429-depth maps with the shared PLY. Queue occupancy 237.065 s, sampled GPU peak 2.324 GiB, sampled process RSS 1.642 GiB. |
+| Capture transfer | Verified 860 files totaling 2,372,838,926 B. The 964,566,814 B archive was uploaded and verified with its sidecar. LSF CPU job `3548` retrieves and verifies the payload on meiji-ia. |
+| Local static fit | Six exclusive queue stages at 5k intervals through 30k. The fit starts from the frozen 429-camera B00 input and checkpoints every 500 iterations. A successful predecessor checksum gates each continuation. |
+| Local MPM | Rain and fog each use 500 ticks and validate the final static point cloud checksum, frozen domain and shared PLY before launch. Both jobs follow the static fit in the queue. |
+
+The cache receipt SHA-256 is
+`2c91faaf5ae9cf094344775a031f082205af66f70bb9b9ac80d18eeff76ff021`.
+Local completed queue occupancy through the capture run is **0.63959 GPU
+hours**. The in-flight static and MPM jobs are outside that observed total.
+Completed meiji-ia GPU occupancy is **0**. [Production evidence and archive pins](cost-evidence.json)
+
+The host reports A100 80 GB PCIe (81,920 MiB), driver 570.195.03. The isolated
+SDS runtime uses the same torch 2.9.1+cu130 and Diffusers 0.30.3 lock as the
+local experiments. The toolkit for the native `sm_80` wheels is nvcc 13.2.86.
+The model preparation checks the VAE, transformer and scheduler bytes against
+the local pinned CogVideoX-2B snapshot. T5 embeddings are transferred with the
+effect inputs. LSF CPU job `3545` built the extensions and stopped at the
+Taichi import check because its wheel requires GLIBC 2.32. Job `3547` checks
+the actual SDS CLI on this host. Taichi MPM remains in the local queue.
+[NVIDIA RHEL 8 package index](https://developer.download.nvidia.com/compute/cuda/repos/rhel8/x86_64/) · [Runtime preparation](prepare_meiji_sds.sh) · [Model SHA-256 pins](sds-model.sha256)
+
+After the local MPM manifests and remote assets verify, the pilot uses the
+exclusive LSF GPU wrapper for three 9-frame 720×480 updates per effect with
+the existing batch CFG, precision, checkpointing and offload options. The
+Torch allocator limit is 39 GiB to leave space within the planned 40 GiB
+memory envelope. Use the observed update time and GPU-wide memory to schedule
+checkpointed segments of the 1,000-update runs. The pilot, production SDS,
+32-view QA, rollout and 1,024 renders are pending. [A100 pilot entry point](meiji_sds_smoke.sh)
 
 ## Run-local CPU tests
 

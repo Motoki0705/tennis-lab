@@ -181,9 +181,14 @@
       "job": "0-8203734604298369585_2026-12-03T02-36-35-701630414Z_592128_i2710-w2-sds-repeatability-fog.job",
       "state": "done",
       "queue_ns": 169158455212
+    },
+    {
+      "job": "0-8203611951094660812_2026-12-04T12-40-48-905339187Z_1001873_i2710-w2-b00-capture-429.job",
+      "state": "done",
+      "queue_ns": 237064624175
     }
   ],
-  "queue_occupancy_seconds": 2065.446731663,
+  "queue_occupancy_seconds": 2302.511355838,
   "static": {
     "3dgs": {
       "job_name": "i2710-w2-b00-3dgs-100-v1",
@@ -1573,5 +1578,144 @@
       "rain": 0,
       "fog": 0
     }
+  },
+  "turn6_production": {
+    "gpu_time_limit_policy": "The earlier campaign and W2 allocation limits were lifted on 2026-12-04. Local device and job-duration limits continue.",
+    "shared_proxy": {
+      "weather_head": "4388f11923571d28685ce3aa51239a0c5ad914cc",
+      "sha256": "6bf532ad3c0050845be4896fe743c69b64e11cd336464ac333ab064de49aa448",
+      "triangles": 721328,
+      "policy": "analytic court-000 floor and above-floor TSDF, with no net occlusion",
+      "preview_100_iteration_stationary_points": {
+        "historical_proxy": 78540,
+        "shared_proxy": 81139
+      }
+    },
+    "local_capture": {
+      "job": "0-8203611951094660812_2026-12-04T12-40-48-905339187Z_1001873_i2710-w2-b00-capture-429.job",
+      "state": "done",
+      "queue_ns": 237064624175,
+      "measured_tennis_lab_head": "06b921e2e962fdca5fcd19f7af5a86ceb38d0ae7",
+      "registered_views": 429,
+      "reused_rgb": 48,
+      "rendered_rgb": 381,
+      "new_proxy_depth": 429,
+      "batches": 24,
+      "batch_seconds": 165.7927310699015,
+      "raycast_seconds": 52.2742961809854,
+      "guard": {
+        "event": "gpu_end",
+        "exit_code": 0,
+        "stop_reason": null,
+        "seconds": 236.24859479200677,
+        "peak_gpu_used_bytes": 2495713280,
+        "peak_rss_bytes": 1762963456,
+        "peak_system_swap_bytes": 2874925056,
+        "min_host_available_bytes": 27936763904,
+        "cgroup_memory_peak_bytes": 2905726976,
+        "cgroup_memory_events": {
+          "low": 0,
+          "high": 0,
+          "max": 0,
+          "oom": 0,
+          "oom_kill": 0,
+          "oom_group_kill": 0
+        },
+        "nvidia_smi_end_bytes": 0
+      },
+      "verified_capture_files": 860,
+      "source_bytes": 2372838926,
+      "receipt_sha256": "2c91faaf5ae9cf094344775a031f082205af66f70bb9b9ac80d18eeff76ff021",
+      "views_sha256": "a7de994b3f7512e69f55e6eb56266e7ce09c804d10e9ae40e2714ea7274684f1",
+      "archive_bytes": 964566814,
+      "archive_sha256": "72fde78649aa2b90134bbaa534450eb28f7ad62d900a2dd523dbd55364625aaa"
+    },
+    "capture_transfer": {
+      "local_pack_upload_id": "20261204T125229Z_e28951bc13dd_i2710-w2-stage-captures",
+      "duration_seconds": 550.831,
+      "exit_code": 0,
+      "state": "done",
+      "drive_root_relative_path": "data/court_detection/weather-sun-ablation-v1/w2-captures-2c91faaf5ae9",
+      "sidecar_sha256": "ba9b2e41c6461d0228258ece4db558da62c3933c5f7f0177dc0fb875ad18bcf1",
+      "meiji_lsf_cpu_job": "3548",
+      "stage_head": "eaf7a7a15d2f31c703d17d9c0765c264f6f6edbf",
+      "meiji_sha_verification": "submitted"
+    },
+    "local_preparation": {
+      "plan_sha256": "fc00714c5c629d25451da69373713e7ee330d4dcf85d81538bb34012d9d50000",
+      "static_fit_fork_head": "924f6bc572766119c924e604c84a3b6300ad608b",
+      "queue_jobs": [
+        {
+          "job": "0-8203611460704822756_2026-12-04T12-48-59-295177243Z_1149895_i2710-w2-b00-static-5000.job",
+          "observed_state": "queued"
+        },
+        {
+          "job": "0-8203611460359469318_2026-12-04T12-48-59-640530681Z_1150038_i2710-w2-b00-static-10000.job",
+          "observed_state": "queued"
+        },
+        {
+          "job": "0-8203611460037942335_2026-12-04T12-48-59-962057664Z_1150175_i2710-w2-b00-static-15000.job",
+          "observed_state": "queued"
+        },
+        {
+          "job": "0-8203611459718415969_2026-12-04T12-49-00-281584030Z_1150248_i2710-w2-b00-static-20000.job",
+          "observed_state": "queued"
+        },
+        {
+          "job": "0-8203611459362064627_2026-12-04T12-49-00-637935372Z_1150411_i2710-w2-b00-static-25000.job",
+          "observed_state": "queued"
+        },
+        {
+          "job": "0-8203611459003127194_2026-12-04T12-49-00-996872805Z_1150591_i2710-w2-b00-static-30000.job",
+          "observed_state": "queued"
+        },
+        {
+          "job": "0-8203611458703368690_2026-12-04T12-49-01-296631309Z_1150673_i2710-w2-b00-mpm-500-rain.job",
+          "observed_state": "queued"
+        },
+        {
+          "job": "0-8203611458350058342_2026-12-04T12-49-01-649941657Z_1150743_i2710-w2-b00-mpm-500-fog.job",
+          "observed_state": "queued"
+        }
+      ]
+    },
+    "meiji_sds": {
+      "device_reported": "NVIDIA A100 80GB PCIe",
+      "device_total_mib": 81920,
+      "driver_version": "570.195.03",
+      "nvcc": "13.2.86",
+      "target_torch": "2.9.1+cu130",
+      "target_diffusers": "0.30.3",
+      "cuda_arch": "8.0",
+      "fork_head": "121dd332e68f4f4a9e4506edcc2a42bcf09df194",
+      "runtime_bootstrap_head": "89f81256c7884cc55f2cf415456f6cd71c49502d",
+      "cpu_setup_jobs": [
+        {
+          "lsf_job": "3545",
+          "state": "EXIT",
+          "seconds": 560,
+          "source_head": "d9845d16ce815bba965c76d512a3aa9d424b397d",
+          "input_tar_sha256": "14cc0aee2475d06ad4e86e3a8b85cbc0bff97c63ddbfa8751e42553e91e6cb3e",
+          "failure": "Taichi import requires GLIBC_2.32 on the RHEL 8 host after extension build"
+        },
+        {
+          "lsf_job": "3547",
+          "state": "submitted",
+          "source_head": "084b725f83d5db2ddd3b21ef489f17950b8bcd45",
+          "input_tar_sha256": "a782a757fada3419a0e1f2a0d27925c093bb4b8707153f0d3c3cf56a102e06da",
+          "change": "Use the actual SDS CLI for the remote CPU import check. MPM remains local."
+        }
+      ],
+      "pilot_shape": [
+        9,
+        720,
+        480
+      ],
+      "pilot_updates_per_effect": 3,
+      "torch_limit_gib": 39,
+      "gpu_jobs": [],
+      "gpu_occupancy_seconds": 0
+    },
+    "verified_at": "2026-12-04"
   }
 }
