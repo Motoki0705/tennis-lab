@@ -407,6 +407,50 @@ The four light conditions perpendicular to the net had 24 post-profile candidate
 
 The comparison ran for 81.64 s inside a 107.75 s queue allocation. Its 513,473 Gaussians included 451,503 weather-box casters. Peak device usage sampled via CUDA was 5.26 GiB and the separate nvidia-smi peak was 4,324 MiB. The Torch peak was 0.64 GiB allocated and 4.06 GiB reserved, and host RSS peaked at 1.98 GiB. The measured directory held 200,684,029 bytes at receipt time. The contingent job held the queue for 4.60 s with a sampled nvidia-smi peak of 0 MiB. The two jobs bring total local S2 queue occupancy to **3,060.72 s (0.8502 GPU hours)**. A100 GPU occupancy remains zero. [Timings, SHA-256 values and job records](receiver-sun-evidence.json)
 
+### Aligned floor layer and common geometry comparison
+
+`compare_sun_receivers.py --floor-layer` alpha-composites receivers whose centres are within ±0.1876802 m of the aligned floor. The visibility rays still use the full shared weather-box caster set, the official R3DG distances and the frozen 16-sample disks. The original eight fixed camera and solar assignments remain paired. The nadir camera keeps the 0.025 m ground-plane pixel pitch and expands to 665 × 1,011 pixels. The CPU preflight projected all 11,592 net and post profile samples into its frame. The runtime checks frame inclusion, finite potential irradiance, the same shadow intervals and both posts for all eight lights. It records the floor coverage and the counts for each individual profile. [Floor-layer entry point](compare_sun_receivers.py)
+
+The common geometry comparison loads S1 and S2 at update 30,000 and the W2 static 3DGS PLY at update 30,000. The W2 pose, focal lengths and dimensions matched the 429 training captures, and the S1 checkpoint also named those 429 IDs. The comparison renders the four existing B00 smoke calibration cameras and the widened nadir camera with the same degree-3 SH renderer. It evaluates the mean of per-image, unmasked RGB PSNR at the 62 frozen holdout cameras. The input resolution is 959 × 539 for the holdout. The preceding 32-view formal QA remains a separate stage for relit images. [Comparison entry point and input hashes](compare_b00_geometries.py)
+
+The volume for the common statistics includes centres from 0.5 to 5 m in height within 0.5 m of the play rectangle, using planar Euclidean distance. The opacity sum uses the activated sigmoid opacities. The transmittance comparison restricts casters to this volume, uses the frozen floor points and eight 16-ray solar disks with a 5 mm bias and near distance, and keeps the R3DG native transmittance cutoff of 0.9. A common downward caster normal admits the upper-hemisphere rays for all three geometry formats. This isolates the effect of the recorded ellipsoids and opacities in the selected volume. The floor-layer gate uses the S2 native caster normals and includes the entire weather box.
+
+| Final geometry | Total Gaussians | In the weather box | In the comparison volume | Sum of opacity in that volume |
+|---|---:|---:|---:|---:|
+| S1 | 1,288,835 | 286,506 | 10,804 | 604.95 |
+| S2 | 513,473 | 451,503 | 158,214 | 128,646.35 |
+| W2 static | 410,638 | 75,184 | 4,404 | 292.11 |
+
+The CPU preflight read the three pinned inputs directly and produced the table. Transmittance, the shared-calibration and nadir RGB comparison, holdout PSNR and the floor-layer acceptance result are attached after the respective GPU receipts arrive. The floor-layer and comparison jobs were both submitted with `resource=all`, a 14-minute command limit and a 10 GiB host memory scope.
+
+### Airborne geometry during the S2 fit
+
+The same centre and opacity measurements were applied to 15 checkpoints from the corrected geometry recipe. The snapshots at 3,000, 6,000 and 9,000 follow scheduled opacity resets. The opacity sum recovered after the final density event at step 9,900, with the Gaussian inventory fixed at 513,473 from 12,000 onward. [Checkpoint SHA-256 values, bytes and unrounded measurements](airborne-timeline.json) · [CPU audit entry point](summarize_b00_geometry.py)
+
+| Update | Total Gaussians | In the weather box | In the comparison volume | Sum of opacity in that volume |
+|---:|---:|---:|---:|---:|
+| 500 | 217,407 | 72,880 | 7,524 | 990.72 |
+| 1,000 | 344,206 | 223,841 | 55,993 | 22,061.30 |
+| 1,500 | 609,056 | 479,812 | 148,847 | 82,022.86 |
+| 2,000 | 820,615 | 686,867 | 228,776 | 134,574.74 |
+| 2,500 | 958,604 | 823,482 | 278,475 | 165,930.80 |
+| 3,000 | 1,048,354 | 916,469 | 317,577 | 3,165.25 |
+| 6,000 | 1,048,445 | 937,969 | 345,632 | 3,437.80 |
+| 9,000 | 692,515 | 613,661 | 203,577 | 2,031.58 |
+| 12,000 | 513,473 | 450,713 | 158,118 | 115,835.14 |
+| 15,000 | 513,473 | 450,995 | 158,164 | 119,865.38 |
+| 18,000 | 513,473 | 451,131 | 158,200 | 122,777.01 |
+| 21,000 | 513,473 | 451,275 | 158,210 | 124,946.66 |
+| 24,000 | 513,473 | 451,394 | 158,196 | 126,445.19 |
+| 27,000 | 513,473 | 451,474 | 158,202 | 127,682.81 |
+| 30,000 | 513,473 | 451,503 | 158,214 | 128,646.35 |
+
+The growth is concentrated in the active density phase. S2's 0.001 `percent_dense` gives a 0.024 m clone-versus-split cutoff versus roughly 0.242 m for S1 and W2. S2 ends densification at 10,000 and admits candidates via either the image-space gradient or a normal-gradient threshold of `1e-8` in the corrected Tanks and Temples recipe. S1 and W2 use the image-space criterion and end at 15,000, with respective starts of 500 and 2,000. The fixed snapshots lack lineage between Gaussians and a controlled ablation. They establish when the elevated population grew, with the individual effects of the smaller cutoff, the normal criterion and changes in geometry loss still unresolved. [Verified training settings](#why-b00-density-grew) · [R3DG clone and split conditions](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/scene/gaussian_model.py#L781-L882)
+
+The pinned upstream script directory provides DTU, NeRF Synthetic, Synthetic4Relight and Tanks and Temples recipes. The Tanks and Temples command selects the Barn, Caterpillar, Family and Truck scenes and enables object-mask entropy. Its COLMAP loader multiplies images by the masks. The published set has no unbounded outdoor recipe. The B00 geometry run uses the authorized unmasked captures and retains the learned full scene, so reconstruction of background trees at the wrong depth remains a plausible explanation for some elevated splats. [Published recipes](https://github.com/NJU-3DV/Relightable3DGaussian/tree/a102f14c7e34b7bd5e421990e6f1593d39ebab83/script) · [Tanks and Temples command](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/script/run_tnt.sh#L3-L17) · [COLMAP loader mask](https://github.com/NJU-3DV/Relightable3DGaussian/blob/a102f14c7e34b7bd5e421990e6f1593d39ebab83/scene/dataset_readers.py#L105-L116)
+
+The corrected S2 geometry stages through 30,000 occupied 2,249.75 s (0.625 GPU hours). For a possible retrain with standard 3DGS density rules, W2's completed static path took about 0.35 GPU hours and the S1 geometry path took about 0.92 hours based on its 7,000-update stage time plus queue occupancy for the remaining stages. That gives a 0.35–0.92 hour observed reference range for analogous fits. The proposed R3DG rule change has unknown throughput and peak population. A controlled test of the normal-densification criterion would use the existing corrected 3,000-update trial as a comparison. [S1 stage timings](../run-court-weather-sun-gsir/README.md#30000更新での直射再判定)
+
 ### meiji-ia material fitting and rendering
 
 LSF CPU job **3554** completed the A100 environment preparation in 503 s of LSF run time. The isolated environment uses the same lock with Python 3.11.15, Torch 2.9.1+cu130 and torchvision 0.24.1+cu130. It compiled with nvcc 13.2.86 and GCC 11.2.1, compared with nvcc 13.0.88 and GCC 13.3.0 locally. The BVH, rasterizer and KNN wheel SHA-256 values and their native sm_80 cubins were checked on the server. The A100 fixture and material GPU measurements are pending. Remote GPU occupancy remains zero. [Environment script](prepare_meiji_r3dg.sh) · [Build and artifact pins](vendor.json)
