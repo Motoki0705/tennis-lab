@@ -1,0 +1,493 @@
+{
+  "schema": "tennis_s1_appearance_first_attempt_evidence_v1",
+  "directory": "outputs/court_detection/campaign/weather-sun-ablation-v1/gsir/production-appearance-v1",
+  "plan_sha256": "21ccdfbfcf42d12b6bbfadb1a670a26607442984b44205e1869ebd12ba776c68",
+  "submission_head_sha": "2d299c82c8d027611461257b5574ac062e6a84e1",
+  "queue_wall_method": "Queue timing started_at_ns through terminal state file mtime",
+  "gpu_queue_s_this_attempt": 2287.453705424001,
+  "gpu_queue_s_total": 7709.159125233001,
+  "formal_geometry_qa": "not_measured_startup_error",
+  "edited_training_jpegs": 0,
+  "runs": [
+    {
+      "stage": "bake-00000",
+      "job_id": "0-8203600349219841639_2026-12-04T15-54-10-780158360Z_1131182_i2710-gsir-appearance-bake-00000.job",
+      "state": "done",
+      "exit_code": 0,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 148.361994634,
+      "log_sha256": "5983b482f50866dcff0a5612b01e867dfd3530b56b6554b9b433713958dec494",
+      "metrics": {
+        "stage": "bake",
+        "status": "completed",
+        "cuda_elapsed_s": 96.2254375,
+        "wall_s": 96.27382245799527,
+        "torch_peak_allocated_bytes": 1687202304,
+        "torch_peak_reserved_bytes": 1765801984,
+        "nvidia_smi_peak_mib": 1916,
+        "host_peak_rss_kib": 2733164,
+        "gaussians": 1288835,
+        "start": 0,
+        "stop": 8192,
+        "total_occupied": 38035,
+        "faces": 49152,
+        "cell_wall_times": {},
+        "output_bytes": 591973
+      },
+      "metrics_sha256": "4c540e8e7899762b2a96d521f907ee2c206654e7572e404d7419582ee09836ff",
+      "request_sha256": "3ce7d5ca4810854f36516ad44e5b3ff85d95f6b9b725dcc943f0c1ff934b76f8",
+      "receipt_sha256": "dee88a4e6c06e364bd0362e6c9a110ef516dc83917117f6965eca59b46a7d5c6",
+      "outputs": {
+        "chunk.pt": "c589d412fc22948fe5d3a4ee599e6a1bc36ee95e5e65c0f25affbf1acc079d76"
+      }
+    },
+    {
+      "stage": "bake-08192",
+      "job_id": "0-8203600348761242603_2026-12-04T15-54-11-238757396Z_1131318_i2710-gsir-appearance-bake-08192.job",
+      "state": "done",
+      "exit_code": 0,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 106.329648613,
+      "log_sha256": "8c7373018e144cee96aa8df818315ac2b8c294f9a7bf424a606db8bf4848c270",
+      "metrics": {
+        "stage": "bake",
+        "status": "completed",
+        "cuda_elapsed_s": 93.0596953125,
+        "wall_s": 93.10617110697785,
+        "torch_peak_allocated_bytes": 1687202304,
+        "torch_peak_reserved_bytes": 1769996288,
+        "nvidia_smi_peak_mib": 1920,
+        "host_peak_rss_kib": 2726436,
+        "gaussians": 1288835,
+        "start": 8192,
+        "stop": 16384,
+        "total_occupied": 38035,
+        "faces": 49152,
+        "cell_wall_times": {},
+        "output_bytes": 591973
+      },
+      "metrics_sha256": "87c4ba5670f1a455aff5a1587fa3ed00f8eb93686ca55d6d51f063e0a41c1640",
+      "request_sha256": "4df8cf559cda5eff364341d12e73632a516a345959ad46de77aa4440e5709d02",
+      "receipt_sha256": "781557ff48462abd705304d3895b3175228d7d658b37b2a712c3587dfa96e5d6",
+      "outputs": {
+        "chunk.pt": "d7406a37ef082e2b57d6cfaa5b5b9c293b20cfcc71c79053d57f1973077fa813"
+      }
+    },
+    {
+      "stage": "bake-16384",
+      "job_id": "0-8203600348310604117_2026-12-04T15-54-11-689395882Z_1131497_i2710-gsir-appearance-bake-16384.job",
+      "state": "done",
+      "exit_code": 0,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 104.854867237,
+      "log_sha256": "94f355a483fd49bb5be21e6e05f8d697ccc951f9c0c159874cb8c624f700e0a7",
+      "metrics": {
+        "stage": "bake",
+        "status": "completed",
+        "cuda_elapsed_s": 92.4413046875,
+        "wall_s": 92.48866483697202,
+        "torch_peak_allocated_bytes": 1687202304,
+        "torch_peak_reserved_bytes": 1769996288,
+        "nvidia_smi_peak_mib": 1920,
+        "host_peak_rss_kib": 2725992,
+        "gaussians": 1288835,
+        "start": 16384,
+        "stop": 24576,
+        "total_occupied": 38035,
+        "faces": 49152,
+        "cell_wall_times": {},
+        "output_bytes": 591973
+      },
+      "metrics_sha256": "7c28ca4b241021c6d30bfff851ad5990b95438e8fb8c2e200efd96a7bf54067f",
+      "request_sha256": "80fb4b35140fd350dcf4f1ec71526ad38cbbcedbed4b5d94d635e154d8e2ebb0",
+      "receipt_sha256": "e5e29616b2d8192beec5f3efd79a2c2cfcc4283d1a8ad89178213e55f5800819",
+      "outputs": {
+        "chunk.pt": "2eb8e18ae387a5ca1bfa50ccd4de7a35e15cd8d9e375c8524eb95898c34edec3"
+      }
+    },
+    {
+      "stage": "bake-24576",
+      "job_id": "0-8203600347825339078_2026-12-04T15-54-12-174660921Z_1131726_i2710-gsir-appearance-bake-24576.job",
+      "state": "done",
+      "exit_code": 0,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 98.764055291,
+      "log_sha256": "9722e8117fe2993d1d0b55b34bccc34bf940ea848f07badb0f653af37569b1bc",
+      "metrics": {
+        "stage": "bake",
+        "status": "completed",
+        "cuda_elapsed_s": 86.3737890625,
+        "wall_s": 86.42213756102137,
+        "torch_peak_allocated_bytes": 1687202304,
+        "torch_peak_reserved_bytes": 1769996288,
+        "nvidia_smi_peak_mib": 1923,
+        "host_peak_rss_kib": 2725684,
+        "gaussians": 1288835,
+        "start": 24576,
+        "stop": 32768,
+        "total_occupied": 38035,
+        "faces": 49152,
+        "cell_wall_times": {},
+        "output_bytes": 591973
+      },
+      "metrics_sha256": "e1231472164f0b46b1a0850100c3d20265076a8105e118a89fc9da8bcbce5f19",
+      "request_sha256": "e529b573e86ab9c5340b0dd0aafacd32636b67ecf8b1dc4198f07631ad25485e",
+      "receipt_sha256": "444b28da62ff5572779227c90929c5b8bd7170766111c15448ac248a6f0fbf52",
+      "outputs": {
+        "chunk.pt": "eb56953bbae59c0986f04787291bdcade79ffadc0676cbc165f100a556b45baf"
+      }
+    },
+    {
+      "stage": "bake-32768",
+      "job_id": "0-8203600347393583332_2026-12-04T15-54-12-606416667Z_1132020_i2710-gsir-appearance-bake-32768.job",
+      "state": "done",
+      "exit_code": 0,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 73.963345932,
+      "log_sha256": "a39cb6ff31e1b00aecff74f09d4eca7dd20488cbbefcb683f5195a5394d2e52b",
+      "metrics": {
+        "stage": "bake",
+        "status": "completed",
+        "cuda_elapsed_s": 62.1112734375,
+        "wall_s": 62.164053234038875,
+        "torch_peak_allocated_bytes": 1687202304,
+        "torch_peak_reserved_bytes": 1763704832,
+        "nvidia_smi_peak_mib": 1914,
+        "host_peak_rss_kib": 2722996,
+        "gaussians": 1288835,
+        "start": 32768,
+        "stop": 38035,
+        "total_occupied": 38035,
+        "faces": 31602,
+        "cell_wall_times": {},
+        "output_bytes": 381413
+      },
+      "metrics_sha256": "0516dcc6c1b3e16130c6e6fb4e1b420b8b95cb446dfc5d0876de09fe3528e09e",
+      "request_sha256": "dd5b1ff4aace93d908db4afc631afd6e3ce10d3934ba5cddb66cb197e1c90fc1",
+      "receipt_sha256": "97a7b0e33a7e9b2136b1417572a08cc9ac240f4c92185cab3cd303c5ec577601",
+      "outputs": {
+        "chunk.pt": "22409e86fed37f7e099b7ba81fb7cb4c3df06a3e6ef4779e740f805d5fb73aad"
+      }
+    },
+    {
+      "stage": "bake-join",
+      "job_id": "0-8203600347010444783_2026-12-04T15-54-12-989555216Z_1132114_i2710-gsir-appearance-bake-join.job",
+      "state": "done",
+      "exit_code": 0,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 15.189087788,
+      "log_sha256": "b9fe6a8104386aaacf7cfc849dfc716ba8bac87631cf059084ff277601ae2c37",
+      "metrics": {
+        "stage": "bake_join",
+        "status": "completed",
+        "cuda_elapsed_s": 3.315101318359375,
+        "wall_s": 3.3665772039676085,
+        "torch_peak_allocated_bytes": 1646838784,
+        "torch_peak_reserved_bytes": 1711276032,
+        "nvidia_smi_peak_mib": 1788,
+        "host_peak_rss_kib": 2189708,
+        "gaussians": 1288835,
+        "total_occupied": 38035,
+        "output_bytes": 3485029
+      },
+      "metrics_sha256": "6c4ae3b1f155d47d23b4013bb3e781e967d4e2ee4f5c948468beb29be19204eb",
+      "request_sha256": "c7c5584e57b122544c1a7636f115f8a67e509bb2209040f52e0820271a771919",
+      "receipt_sha256": "92bacd2617f7e1dca508846639a251c7da8402703db2ed49110bd6d3b09f2341",
+      "outputs": {
+        "ao.pt": "e829c5efcb8829a769f06b1f421b12adcce61b32facea7054712dd1968a5d5e0"
+      }
+    },
+    {
+      "stage": "material-02000",
+      "job_id": "0-8203600346529257490_2026-12-04T15-54-13-470742509Z_1132255_i2710-gsir-appearance-material-02000.job",
+      "state": "done",
+      "exit_code": 0,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 307.055314417,
+      "log_sha256": "20e6b081d4d817d271ac59209c063705966f3be58c0448b6dcce169472dd293c",
+      "metrics": {
+        "stage": "material",
+        "status": "completed",
+        "cuda_elapsed_s": 290.80590625,
+        "wall_s": 290.8531188489869,
+        "torch_peak_allocated_bytes": 2327173632,
+        "torch_peak_reserved_bytes": 2573205504,
+        "nvidia_smi_peak_mib": 2686,
+        "host_peak_rss_kib": 2251588,
+        "first_step": 1,
+        "last_step": 2000,
+        "steps": 2000,
+        "gaussians": 1288835,
+        "loss": 0.03443559631705284,
+        "geometry_sha256": "ac5868307faa2482999855cf1e065a2eec809059ab692e658f6dbe17cb6e0b27",
+        "camera_ids": null,
+        "captures_available": 429,
+        "captures_used": 429,
+        "densification": [],
+        "opacity_resets": [],
+        "step_wall_times": {},
+        "checkpoint_sha256": "693c4af2fc30b13646f84668290dde759c21b3481960e8fc3d02a87935167b70",
+        "output_bytes": 1094199425
+      },
+      "metrics_sha256": "65c79118312de13af65fab0a9529fadd4962c879707848f441b0fcb67ea7fcf9",
+      "request_sha256": "246af4f0fa99594f7e6dd779ff4005500808fcdf66cb72c92469bd6e11b25edd",
+      "receipt_sha256": "0ccffcd6c5cf97962e2717a6035d103977021f74e0e5e10fcae58eddf3f2b08d",
+      "outputs": {
+        "material.pt": "693c4af2fc30b13646f84668290dde759c21b3481960e8fc3d02a87935167b70"
+      }
+    },
+    {
+      "stage": "material-04000",
+      "job_id": "0-8203600346120764498_2026-12-04T15-54-13-879235501Z_1132437_i2710-gsir-appearance-material-04000.job",
+      "state": "done",
+      "exit_code": 0,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 315.477892571,
+      "log_sha256": "e9ff771131322e997d594f3d180f309c002520cffece65e9b39a95222ff41744",
+      "metrics": {
+        "stage": "material",
+        "status": "completed",
+        "cuda_elapsed_s": 297.3870625,
+        "wall_s": 297.44027049903525,
+        "torch_peak_allocated_bytes": 2328680960,
+        "torch_peak_reserved_bytes": 2726297600,
+        "nvidia_smi_peak_mib": 2832,
+        "host_peak_rss_kib": 2301552,
+        "first_step": 2001,
+        "last_step": 4000,
+        "steps": 2000,
+        "gaussians": 1288835,
+        "loss": 0.034505296498537064,
+        "geometry_sha256": "ac5868307faa2482999855cf1e065a2eec809059ab692e658f6dbe17cb6e0b27",
+        "camera_ids": null,
+        "captures_available": 429,
+        "captures_used": 429,
+        "densification": [],
+        "opacity_resets": [],
+        "step_wall_times": {},
+        "checkpoint_sha256": "5150deea55a95f7f581e0e9ce6324faebcc0f4a2b0fac26e656473f931137259",
+        "output_bytes": 1094199937
+      },
+      "metrics_sha256": "c557212b6a75c513ca47031eed898d86b45d8ea94ed2af752060dee6b4b397a5",
+      "request_sha256": "77673772c564b8537b9767ac0df880d207d0ef8fadd30befdf2a3e689819992b",
+      "receipt_sha256": "09c65ae3c8d280c1772dfa55b8947ee5ace641895ccb9a24b87aaf679398aaf8",
+      "outputs": {
+        "material.pt": "5150deea55a95f7f581e0e9ce6324faebcc0f4a2b0fac26e656473f931137259"
+      }
+    },
+    {
+      "stage": "material-06000",
+      "job_id": "0-8203600345490887627_2026-12-04T15-54-14-509112372Z_1132678_i2710-gsir-appearance-material-06000.job",
+      "state": "done",
+      "exit_code": 0,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 323.08880236,
+      "log_sha256": "e7fb53b02f710b9220a62f628cc6c29e1ddcace340bf594c8e737e6a59b24e8d",
+      "metrics": {
+        "stage": "material",
+        "status": "completed",
+        "cuda_elapsed_s": 300.4158125,
+        "wall_s": 300.46539033402223,
+        "torch_peak_allocated_bytes": 2328983552,
+        "torch_peak_reserved_bytes": 2652897280,
+        "nvidia_smi_peak_mib": 2762,
+        "host_peak_rss_kib": 2301164,
+        "first_step": 4001,
+        "last_step": 6000,
+        "steps": 2000,
+        "gaussians": 1288835,
+        "loss": 0.038933444768190384,
+        "geometry_sha256": "ac5868307faa2482999855cf1e065a2eec809059ab692e658f6dbe17cb6e0b27",
+        "camera_ids": null,
+        "captures_available": 429,
+        "captures_used": 429,
+        "densification": [],
+        "opacity_resets": [],
+        "step_wall_times": {},
+        "checkpoint_sha256": "766fd5fd117c49fe42092cd6f951b4559c1fc5bae2a28f01693c8e30311afddf",
+        "output_bytes": 1094198977
+      },
+      "metrics_sha256": "31f36822b843656eaf0e20d1bc302ac65ce5035bf41676e57940e5f49fbc8b5f",
+      "request_sha256": "8a5491545f11ced14d2ef99a212b2b17b2f90788bde103c3fb299c6ad65164e1",
+      "receipt_sha256": "169e92eda11cb9b4338ba596384389f5ecb22e12135321b02f939d1d6414b8e9",
+      "outputs": {
+        "material.pt": "766fd5fd117c49fe42092cd6f951b4559c1fc5bae2a28f01693c8e30311afddf"
+      }
+    },
+    {
+      "stage": "material-08000",
+      "job_id": "0-8203600345018287688_2026-12-04T15-54-14-981712311Z_1132944_i2710-gsir-appearance-material-08000.job",
+      "state": "done",
+      "exit_code": 0,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 413.042366849,
+      "log_sha256": "70931eb2947b42401a9d056299e7c166d034b1ae63cb36a6def3f4fe630353df",
+      "metrics": {
+        "stage": "material",
+        "status": "completed",
+        "cuda_elapsed_s": 374.767375,
+        "wall_s": 374.89227592397947,
+        "torch_peak_allocated_bytes": 2328599040,
+        "torch_peak_reserved_bytes": 2625634304,
+        "nvidia_smi_peak_mib": 2745,
+        "host_peak_rss_kib": 2301856,
+        "first_step": 6001,
+        "last_step": 8000,
+        "steps": 2000,
+        "gaussians": 1288835,
+        "loss": 0.04203604906797409,
+        "geometry_sha256": "ac5868307faa2482999855cf1e065a2eec809059ab692e658f6dbe17cb6e0b27",
+        "camera_ids": null,
+        "captures_available": 429,
+        "captures_used": 429,
+        "densification": [],
+        "opacity_resets": [],
+        "step_wall_times": {},
+        "checkpoint_sha256": "8ce598df2f404068899fe4fdbfece7731d7abc4590333c6935363150f010ae39",
+        "output_bytes": 1094199425
+      },
+      "metrics_sha256": "5999dce7405b6c5a83bebb58c29654cde7027c103466bc4ed229511fae84d694",
+      "request_sha256": "1a98ecab36e0e2bd4efd58f205fe6818654ead38271456fc6763e7f54c4a8950",
+      "receipt_sha256": "acecadd211a0c7ada804de37f9fa2bd1a2704e297afcfe55ad3b6cc131813715",
+      "outputs": {
+        "material.pt": "8ce598df2f404068899fe4fdbfece7731d7abc4590333c6935363150f010ae39"
+      }
+    },
+    {
+      "stage": "material-10000",
+      "job_id": "0-8203600344576823324_2026-12-04T15-54-15-423176675Z_1133098_i2710-gsir-appearance-material-10000.job",
+      "state": "done",
+      "exit_code": 0,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 340.781473601,
+      "log_sha256": "4fc9c74f404b6a069c416aa68d9d8ae3edf8deee8fdcf1b06c8dc5e45ef953e8",
+      "metrics": {
+        "stage": "material",
+        "status": "completed",
+        "cuda_elapsed_s": 301.27384375,
+        "wall_s": 301.32202051900094,
+        "torch_peak_allocated_bytes": 2328599040,
+        "torch_peak_reserved_bytes": 2644508672,
+        "nvidia_smi_peak_mib": 2754,
+        "host_peak_rss_kib": 2301436,
+        "first_step": 8001,
+        "last_step": 10000,
+        "steps": 2000,
+        "gaussians": 1288835,
+        "loss": 0.035898614674806595,
+        "geometry_sha256": "ac5868307faa2482999855cf1e065a2eec809059ab692e658f6dbe17cb6e0b27",
+        "camera_ids": null,
+        "captures_available": 429,
+        "captures_used": 429,
+        "densification": [],
+        "opacity_resets": [],
+        "step_wall_times": {},
+        "checkpoint_sha256": "4d6e9a2c23a621379c2f4d990f72d9dad005c8f2af3ec3a5771bdc8e05df6dc9",
+        "output_bytes": 1094199937
+      },
+      "metrics_sha256": "79d6f9a06f909890200e0ff5428c06974f3f5ead90f53e54f313a9c37ee40fda",
+      "request_sha256": "7f1397342e88161ecc0ab9d93b699d2e3e71fc58bf1230ac68d92e139b6cd987",
+      "receipt_sha256": "2a0c7d6cf3dba5fcd63e59625030df8da5aeb9916bae042b5470297fe543e8c5",
+      "outputs": {
+        "material.pt": "4d6e9a2c23a621379c2f4d990f72d9dad005c8f2af3ec3a5771bdc8e05df6dc9"
+      }
+    },
+    {
+      "stage": "qa",
+      "job_id": "0-8203600344155531498_2026-12-04T15-54-15-844468501Z_1133246_i2710-gsir-appearance-qa.job",
+      "state": "failed",
+      "exit_code": 1,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 19.287537725,
+      "log_sha256": "094406ef82466c5c4fd325225fdecb737c465ffb48fd273244fccb1826776036",
+      "metrics": {
+        "stage": "relight",
+        "status": "failed",
+        "cuda_elapsed_s": 0.00018272000551223754,
+        "wall_s": 0.05312477296683937,
+        "torch_peak_allocated_bytes": 0,
+        "torch_peak_reserved_bytes": 0,
+        "nvidia_smi_peak_mib": 128,
+        "host_peak_rss_kib": 861684,
+        "error": "KeyError('stage')"
+      },
+      "metrics_sha256": "8b56817ea9b38aa75dc6ed81fe400f545d795851ae6b05b06cffdcbeb5202cac",
+      "request_sha256": "bcd9cfc7d8cafd34e190f5e839ae4348c3297e24bc5c6687111b827c29f0ed8f"
+    },
+    {
+      "stage": "render-0000",
+      "job_id": "0-8203600343758479336_2026-12-04T15-54-16-241520663Z_1133484_i2710-gsir-appearance-render-0000.job",
+      "state": "failed",
+      "exit_code": 1,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 5.60374005,
+      "log_sha256": "d66c24fbeb7956f4f8df6efe5eb9c3130f1a396d998dfc1240042c7066eb3235"
+    },
+    {
+      "stage": "render-0256",
+      "job_id": "0-8203600343255908603_2026-12-04T15-54-16-744091396Z_1133709_i2710-gsir-appearance-render-0256.job",
+      "state": "failed",
+      "exit_code": 1,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 5.403412119,
+      "log_sha256": "2ff6d255ec5ab6fb944b845fe1b3910b2a3b7adda0c584817bec49c281e008fc"
+    },
+    {
+      "stage": "render-0512",
+      "job_id": "0-8203600342767395108_2026-12-04T15-54-17-232604891Z_1133892_i2710-gsir-appearance-render-0512.job",
+      "state": "failed",
+      "exit_code": 1,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 5.199346076,
+      "log_sha256": "d00fc4a67f9f895ec5c0f4e64961ffc909ae7c3a8a46f660b749418059f734f9"
+    },
+    {
+      "stage": "render-0768",
+      "job_id": "0-8203600342316879587_2026-12-04T15-54-17-683120412Z_1134109_i2710-gsir-appearance-render-0768.job",
+      "state": "failed",
+      "exit_code": 1,
+      "run_head_sha": "2f3f809c5f38e4faacdcc7d92b3f7c419292c457",
+      "queue_wall_s": 5.050820161,
+      "log_sha256": "9911ca4d18907ba7c79105d8556459c86ea7d681a7a214b3f6a0b26281c73053"
+    }
+  ],
+  "retry": {
+    "launch_head_sha": "c80be52ba49a49f217dc69d7383139eb71a3470a",
+    "plan_sha256": "301ddf2110839fdc2d121bf07af41975d7b683d1f90cdc064a5f583daae5830e",
+    "reused_labels": [
+      "bake-00000",
+      "bake-08192",
+      "bake-16384",
+      "bake-24576",
+      "bake-32768",
+      "bake-join",
+      "material-02000",
+      "material-04000",
+      "material-06000",
+      "material-08000",
+      "material-10000"
+    ],
+    "jobs": [
+      {
+        "stage": "qa",
+        "job_id": "0-8203595402425985574_2026-12-04T17-16-37-574014425Z_2719127_i2710-gsir-appearance-qa-r1.job"
+      },
+      {
+        "stage": "render-0000",
+        "job_id": "0-8203595402098104681_2026-12-04T17-16-37-901895318Z_2719196_i2710-gsir-appearance-render-0000-r1.job"
+      },
+      {
+        "stage": "render-0256",
+        "job_id": "0-8203595401404177740_2026-12-04T17-16-38-595822259Z_2719619_i2710-gsir-appearance-render-0256-r1.job"
+      },
+      {
+        "stage": "render-0512",
+        "job_id": "0-8203595401112826111_2026-12-04T17-16-38-887173888Z_2719856_i2710-gsir-appearance-render-0512-r1.job"
+      },
+      {
+        "stage": "render-0768",
+        "job_id": "0-8203595400821479839_2026-12-04T17-16-39-178520160Z_2719927_i2710-gsir-appearance-render-0768-r1.job"
+      }
+    ]
+  }
+}

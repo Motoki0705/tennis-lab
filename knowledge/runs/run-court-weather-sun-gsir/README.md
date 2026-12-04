@@ -343,7 +343,7 @@ CPUでは、bakeリクエストの設定が完成geometryと一致し、64³格�
 
 16件をこの順に共有queueの `resource=all` で登録した。GPU総使用13 GiB、host RSS 8 GiB、scope 10 GiBを上限とし、各jobのコマンドに3500秒の期限を付けた。計画とjob ID一覧は `outputs/court_detection/campaign/weather-sun-ablation-v1/gsir/production-appearance-v1/` の `plan.json` と `enqueued.json` に保存した。計画のSHA-256は `21ccdfbfcf42d12b6bbfadb1a670a26607442984b44205e1869ebd12ba776c68`、GPU投入時のtennis-lab HEADは `2d299c82c8d027611461257b5574ac062e6a84e1`。
 
-`publish_s1.py --plan "$PLAN" --plan-sha256 "$PLAN_SHA"` は、成功した4レンダーの1,024 JPEG、材質・AOのhash、QA合格を再照合する。その後、primaryの `publish.py` で `pool/appearance/S1/variant.json` とQA付き公開receiptを作り、primaryの入口検査を通す。現時点の実測は直射v2までで、以降のGPU費用は短時間計測からの参考幅0.61〜1.23時間。
+`publish_s1.py --plan "$PLAN" --plan-sha256 "$PLAN_SHA"` は、成功した4レンダーの1,024 JPEG、材質・AOのhash、QA合格を再照合する。その後、primaryの `publish.py` で `pool/appearance/S1/variant.json` とQA付き公開receiptを作り、primaryの入口検査を通す。
 
 CPUテストはS1の14件、共通exportの14件、既存契約の4件。S1には地平線をまたぐ視錐台、天候箱、透過率の累積、画面外のGaussianによる遮蔽、AO格子境界、前段receiptの検査を含む。
 
@@ -356,5 +356,20 @@ CPUテストはS1の14件、共通exportの14件、既存契約の4件。S1に�
       tests/unit/synthetic_data_generation/alignment/test_contracts.py::test_metric_scene_adapter_keeps_nht_similarity_outside_rigid_court_contracts \
       tests/unit/synthetic_data_generation/dataset/court/test_shards.py::test_shard_reuse_is_attempt_local_and_semantically_validated \
       tests/integration/tasks/court_detection/test_dataset_subset.py::test_subset_preserves_order_and_supervision
+
+### 本番初回の実測とQA再投入
+
+38,035セルのAO bakeと結合、材質10,000更新が完了した。材質checkpointが保持するgeometry hashは30,000更新のgeometryと一致した。 [段階のreceipt・実行HEAD・計時](appearance-first-attempt-evidence.json)
+
+| 段階 | 単位当たり秒の区間範囲 | CUDA時間 | キュー占有 | GPU総使用ピーク | host RSSピーク | 出力 |
+|---|---:|---:|---:|---:|---:|---:|
+| AO bake・結合6件 | 0.01055〜0.01180 秒/セル | 433.53秒 | 547.46秒 | 1,923 MiB | 2,733,164 KiB | 6,234,334 B |
+| 材質2,000更新×5 | 0.14543〜0.18745 秒/更新 | 1,564.65秒 | 1,699.45秒 | 2,832 MiB | 2,301,856 KiB | 5,470,997,701 B |
+| QA起動失敗 | — | 0.00018秒 | 19.29秒 | 128 MiB | 861,684 KiB | 0 B |
+| 合格receiptを取得できなかった生成4件 | — | — | 21.26秒 | — | — | 0 B |
+
+単位当たり秒は各処理区間のwall時間をセル数・更新数で割った。AOの単位時間には結合を含めない。S1の初回本番までの累計キュー占有は7,709.16秒（2.141 GPU時間）。
+
+QAは、材質checkpoint参照に `stage: "material"` が欠けて描画前に停止した。幾何QAの測定値はこの時点で得られていない。4件の生成は合格receiptの照合で停止した。接続コードを修正して、完成済みAOと材質checkpointのSHA-256、補正・32校正視点の一致をCPUで照合した。再投入はQAと生成4件のみで、計画のSHA-256は `301ddf2110839fdc2d121bf07af41975d7b683d1f90cdc064a5f583daae5830e`、実行用のtennis-lab HEADは `c80be52ba49a49f217dc69d7383139eb71a3470a`。新規CPUテストは別試行ディレクトリから再利用したcheckpointでも `stage` を保持することを確認する。対象のS1 CPUテスト19件が4.77秒で通過した。
 
 影の焼き付きと実画像での検出精度は未確認。
