@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+from fcntl import LOCK_EX, LOCK_NB, flock
 from fractions import Fraction
 from pathlib import Path
 from time import perf_counter
@@ -32,7 +34,13 @@ from .inference import (
     VllmBackend,
     generation_settings,
 )
-from .runner import EvaluationInputs, GpuMemory, evaluate, validation_rows
+from .runner import (
+    EvaluationInputs,
+    GpuMemory,
+    evaluate,
+    read_completed_predictions,
+    validation_rows,
+)
 from .scoring import Engine, compare, read_raw, score
 from .val_bundle import pack_val, unpack_val
 
@@ -180,8 +188,6 @@ def _input_settings(args: argparse.Namespace) -> EvaluationInputs:
 
 
 def _run(args: argparse.Namespace) -> None:
-    if args.batch_size < 1:
-        raise ValueError("Require a positive batch size")
     settings = _input_settings(args)
     generation = generation_settings(
         args.model,
@@ -198,32 +204,130 @@ def _run(args: argparse.Namespace) -> None:
     engine: Engine = args.engine or (
         "vllm" if args.model in VLLM_MODELS else "transformers"
     )
+    batch_size = args.batch_size
+    if batch_size is None:
+        batch_size = (
+            {"M2": 8, "M3": 8, "M4": 4}.get(args.model, 1) if engine == "vllm" else 1
+        )
+    if batch_size < 1:
+        raise ValueError("Require a positive batch size")
+    if args.max_num_batched_tokens is not None and (
+        engine != "vllm" or args.max_num_batched_tokens < 1
+    ):
+        raise ValueError("The batched token budget requires vLLM and a positive value")
+    if args.mtp_tokens is not None and (
+        engine != "vllm"
+        or args.model != "M4"
+        or args.checkpoint is not None
+        or args.mtp_tokens < 1
+    ):
+        raise ValueError(
+            "MTP requires the pinned M4 base model, vLLM and a positive token count"
+        )
     output: Path = args.output_dir
-    output.mkdir(parents=True, exist_ok=False)
+    if not args.resume:
+        output.mkdir(parents=True, exist_ok=False)
     start = perf_counter()
-    backend: Backend
-    with GpuMemory() as memory:
-        if engine == "transformers":
-            backend = TransformersBackend(
-                args.model, args.cache, args.checkpoint, generation
-            )
-        else:
-            backend = VllmBackend(
-                args.model,
-                args.cache,
-                args.checkpoint,
-                generation,
-                concurrency=args.batch_size,
-                views=max(
-                    len(settings.for_sport(row.sport).camera_ids) for row in rows
+    spec = MODEL_SPECS[args.model]
+    ordered_ids = [row.candidate.candidate_id for row in rows]
+    ordered_ids_digest = hashlib.sha256(json.dumps(ordered_ids).encode()).hexdigest()
+    run_request = {
+        "dataset_sha256": args.sha256,
+        "candidate_order_sha256": ordered_ids_digest,
+        "count": len(rows),
+        "model": spec.repo_id,
+        "revision": spec.revision,
+        "checkpoint": hashlib.sha256(str(args.checkpoint).encode()).hexdigest()
+        if args.checkpoint is not None
+        else None,
+        "engine": engine,
+        "inputs": settings.model_dump(mode="json"),
+        "generation": generation.model_dump(mode="json"),
+        "batch_size": batch_size,
+        "max_num_batched_tokens": args.max_num_batched_tokens,
+        "mtp_tokens": args.mtp_tokens,
+    }
+    request_path = output / "run_request.json"
+    if args.resume and json.loads(request_path.read_text()) != run_request:
+        raise ValueError("The saved evaluation settings differ from this request")
+    with (output / "raw.jsonl").open("a+b") as handle:
+        flock(handle, LOCK_EX | LOCK_NB)
+        if not args.resume:
+            write_json_atomic(request_path, run_request)
+        saved = read_completed_predictions(handle)
+        resumed = len(saved)
+        saved_tokens = sum(row.generated_tokens for row in saved)
+        record_path = output / "run.json"
+        if resumed < len(rows):
+            with GpuMemory() as memory:
+                backend: Backend
+                if engine == "transformers":
+                    backend = TransformersBackend(
+                        args.model,
+                        args.cache,
+                        args.checkpoint,
+                        generation,
+                        batch_size=batch_size,
+                    )
+                else:
+                    backend = VllmBackend(
+                        args.model,
+                        args.cache,
+                        args.checkpoint,
+                        generation,
+                        concurrency=batch_size,
+                        views=max(
+                            len(settings.for_sport(row.sport).camera_ids)
+                            for row in rows
+                        ),
+                        max_num_batched_tokens=args.max_num_batched_tokens,
+                        mtp_tokens=args.mtp_tokens,
+                    )
+                run = {
+                    **run_request,
+                    "schema_version": "event_vlm.eval_run.v1",
+                    "split": args.split,
+                    "checkpoint": args.checkpoint.name
+                    if args.checkpoint is not None
+                    else None,
+                    "model_load_seconds": perf_counter() - start,
+                    "runtime": backend.runtime,
+                    "wall_seconds": None,
+                    "count": resumed,
+                }
+                write_json_atomic(record_path, run)
+                raw = evaluate(
+                    release,
+                    rows,
+                    backend,
+                    handle,
+                    dataset_sha256=args.sha256,
+                    model=args.model,
+                    engine=engine,
+                    checkpoint=args.checkpoint,
+                    inputs=settings,
+                    generation=generation,
+                    saved=saved,
+                    peak_memory=memory.observed_peak,
+                )
+            wall_seconds = perf_counter() - start
+            run.update(
+                wall_seconds=wall_seconds,
+                samples_per_wall_second=(len(raw) - resumed) / wall_seconds,
+                generated_tokens_per_wall_second=(
+                    sum(row.generated_tokens for row in raw) - saved_tokens
+                )
+                / wall_seconds,
+                resumed_predictions=resumed,
+                peak_vram_mib=max(
+                    memory.observed_peak(), *(row.peak_vram_mib or 0 for row in raw)
                 ),
             )
-        loaded = perf_counter()
-        with (output / "raw.jsonl").open("x", encoding="utf-8") as handle:
+        else:
             raw = evaluate(
                 release,
                 rows,
-                backend,
+                None,
                 handle,
                 dataset_sha256=args.sha256,
                 model=args.model,
@@ -231,35 +335,18 @@ def _run(args: argparse.Namespace) -> None:
                 checkpoint=args.checkpoint,
                 inputs=settings,
                 generation=generation,
-                batch_size=args.batch_size,
-                peak_memory=memory.batch_peak,
+                saved=saved,
+                peak_memory=lambda: None,
             )
-    write_json_atomic(output / "metrics.json", score(raw))
-    write_json_atomic(
-        output / "run.json",
-        {
-            "schema_version": "event_vlm.eval_run.v1",
-            "dataset_sha256": args.sha256,
-            "split": args.split,
-            "count": len(raw),
-            "model": MODEL_SPECS[args.model].repo_id,
-            "revision": MODEL_SPECS[args.model].revision,
-            "checkpoint": args.checkpoint.name if args.checkpoint is not None else None,
-            "engine": engine,
-            "runtime": backend.runtime,
-            "inputs": settings.model_dump(mode="json"),
-            "generation": generation.model_dump(mode="json"),
-            "batch_size": args.batch_size,
-            "model_load_seconds": loaded - start,
-            "wall_seconds": perf_counter() - start,
-            "peak_vram_mib": memory.peak,
-        },
-    )
-    names = ("raw.jsonl", "metrics.json", "run.json")
-    (output / "SHA256SUMS").write_text(
-        "".join(f"{sha256_file(output / name)}  {name}\n" for name in names),
-        encoding="utf-8",
-    )
+            run = json.loads(record_path.read_text())
+        run["count"] = len(raw)
+        write_json_atomic(output / "metrics.json", score(raw))
+        write_json_atomic(record_path, run)
+        names = ("raw.jsonl", "metrics.json", "run.json", request_path.name)
+        (output / "SHA256SUMS").write_text(
+            "".join(f"{sha256_file(output / name)}  {name}\n" for name in names),
+            encoding="utf-8",
+        )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -285,7 +372,10 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument(
         "--show-upstream-kind", action=argparse.BooleanOptionalAction, default=None
     )
-    run.add_argument("--batch-size", type=int, default=1)
+    run.add_argument("--batch-size", type=int)
+    run.add_argument("--max-num-batched-tokens", type=int)
+    run.add_argument("--mtp-tokens", type=int)
+    run.add_argument("--resume", action="store_true")
     run.add_argument("--max-length", type=int)
     run.add_argument("--max-new-tokens", type=int)
     run.add_argument(

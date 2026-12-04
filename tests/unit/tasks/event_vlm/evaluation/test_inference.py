@@ -1,8 +1,13 @@
+from __future__ import annotations
+
 import json
 from base64 import b64decode
+from collections.abc import Callable
+from concurrent.futures import Future
+from copy import copy
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, TypeVar, cast
 
 import numpy as np
 import pytest
@@ -10,14 +15,18 @@ import torch
 
 from src.tasks.event_vlm.evaluation.inference import (
     Completion,
+    PreparedPrompt,
+    Prompt,
+    VllmBackend,
     _finish_completion,
     _stop_index,
     _stop_sources,
     _video_chat,
+    candidate_seed,
     collate_chats,
     generation_settings,
 )
-from src.tasks.event_vlm.evaluation.scoring import GenerationSettings
+from src.tasks.event_vlm.evaluation.scoring import GenerationSettings, SamplingSettings
 from src.tasks.event_vlm.evaluation.vllm_video import PresampledVideoLoader
 from src.tasks.event_vlm.inputs import InputPlan
 from src.tasks.event_vlm.sft.adapters import ChatTokens, EncodedChat, ModelAdapter
@@ -206,3 +215,102 @@ def test_transformers_stops_at_the_chat_delimiter_missing_from_model_eos(
     }
     eos_ids = tuple({token for ids in sources.values() for token in ids})
     assert _stop_index([51, 52, 248046, 248046, 248044], eos_ids) == 2
+
+
+def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    T = TypeVar("T")
+
+    class ImmediateExecutor:
+        def __init__(self, max_workers: int):
+            pass
+
+        def __enter__(self) -> ImmediateExecutor:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            pass
+
+        def submit(self, function: Callable[..., T], *args: Any) -> Future[T]:
+            future: Future[T] = Future()
+            future.set_result(function(*args))
+            return future
+
+    class Params:
+        seed: int | None = None
+
+        def clone(self) -> Params:
+            return copy(self)
+
+    class Engine:
+        def __init__(self) -> None:
+            self.active: dict[str, int | None] = {}
+
+        def add_request(self, request_id: str, prompt: str, params: Params) -> None:
+            assert request_id == prompt
+            assert len(self.active) < 2
+            self.active[request_id] = params.seed
+
+        def step(self) -> list[SimpleNamespace]:
+            request = next(
+                name for name in ("fast", "refill", "slow") if name in self.active
+            )
+            seed = self.active.pop(request)
+            return [SimpleNamespace(request_id=request, finished=True, seed=seed)]
+
+    def execute(order: list[str]) -> list[tuple[str, int | None, str]]:
+        backend = VllmBackend.__new__(VllmBackend)
+        backend.model = SimpleNamespace(llm_engine=Engine())
+        backend.config = Params()
+        backend.settings = GenerationSettings(
+            max_new_tokens=16384,
+            max_length=32768,
+            enable_thinking=True,
+            do_sample=True,
+            seed=7,
+            sampling=SamplingSettings(temperature=1, top_p=0.95, top_k=20),
+        )
+        backend.concurrency = backend.decode_workers = 2
+        monkeypatch.setattr(backend, "_decode_video", lambda _prompt: ([], 0.0))
+        monkeypatch.setattr(
+            backend,
+            "_render_chat",
+            lambda prompt, _future: PreparedPrompt(prompt, prompt.candidate_id, 0),
+        )
+        monkeypatch.setattr(
+            backend,
+            "_completion",
+            lambda output: Completion(str(output.seed), 30, 20, 5, "stop"),
+        )
+        prompts = [
+            Prompt(
+                Chat(
+                    cast(
+                        InputPlan,
+                        SimpleNamespace(window=SimpleNamespace(candidate_id=name)),
+                    ),
+                    "question",
+                    None,
+                ),
+                Path("."),
+            )
+            for name in order
+        ]
+        return [
+            (item.prompt.candidate_id, item.request_seed, item.completion.text)
+            for item in backend.generate(prompts)
+        ]
+
+    monkeypatch.setattr(
+        "src.tasks.event_vlm.evaluation.inference.ThreadPoolExecutor", ImmediateExecutor
+    )
+    direct = execute(["slow", "fast", "refill"])
+    assert [name for name, _, _ in direct] == ["fast", "refill", "slow"]
+    assert sorted(direct) == sorted(execute(["fast", "refill", "slow"]))
+    assert {name: seed for name, seed, _ in direct} == {
+        "slow": 8178424296256887571,
+        "fast": 7118926864839737273,
+        "refill": 6916015761836382881,
+    }
+    assert candidate_seed(8, "fast") != candidate_seed(7, "fast")

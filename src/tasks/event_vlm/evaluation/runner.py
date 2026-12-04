@@ -6,10 +6,9 @@ import hashlib
 import os
 import subprocess
 from collections.abc import Callable, Sequence
-from itertools import islice
 from pathlib import Path
 from threading import Event, Lock, Thread
-from typing import TextIO
+from typing import BinaryIO
 
 from src.tasks.event_vlm.inputs import InputSettings
 from src.tasks.event_vlm.schema import Ratio, Record, Size
@@ -18,7 +17,7 @@ from src.tasks.event_vlm.sft.release import Release
 from src.tasks.event_vlm.teacher.planning import PILOT_SHARED
 from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
 
-from .inference import Backend, Prompt
+from .inference import Backend, Prompt, candidate_seed
 from .scoring import Engine, GenerationSettings, RawPrediction
 
 
@@ -70,8 +69,8 @@ def validation_rows(release: Release, split: str, limit: int | None) -> list[Exa
 def evaluate(
     release: Release,
     rows: Sequence[Example],
-    backend: Backend,
-    output: TextIO,
+    backend: Backend | None,
+    output: BinaryIO,
     *,
     dataset_sha256: str,
     model: str,
@@ -79,68 +78,127 @@ def evaluate(
     checkpoint: Path | None,
     inputs: EvaluationInputs,
     generation: GenerationSettings,
-    batch_size: int,
     peak_memory: Callable[[], int | None],
+    saved: list[RawPrediction],
 ) -> list[RawPrediction]:
     if any(row.candidate.split != "val" for row in rows):
         raise ValueError("This evaluation only accepts val candidates")
-    remaining = iter(rows)
-    saved = []
-    while batch := list(islice(remaining, batch_size)):
-        prompts = [
-            Prompt(
-                prepare_chat(
-                    row,
-                    "a1",
-                    for_training=False,
-                    show_upstream_kind=inputs.show_upstream_kind,
-                    settings=inputs.for_sport(row.sport),
-                ),
-                release.media_root(row, for_training=False),
-            )
-            for row in batch
-        ]
-        result = backend.generate(prompts)
-        peak = peak_memory()
-        if len(result.completions) != len(batch):
-            raise ValueError("The backend must return one completion per candidate")
-        for row, prompt, completion in zip(
-            batch, prompts, result.completions, strict=True
+    pending = {row.candidate.candidate_id: (i, row) for i, row in enumerate(rows)}
+    checkpoint_name = checkpoint.name if checkpoint is not None else None
+    revision = MODEL_SPECS[model].revision
+    for prior in saved:
+        original = pending.pop(prior.candidate_id, None)
+        seed = (
+            candidate_seed(generation.seed, prior.candidate_id)
+            if engine == "vllm" and generation.seed is not None
+            else None
+        )
+        if original is None or (
+            prior.sample_index,
+            prior.dataset_sha256,
+            prior.model,
+            prior.revision,
+            prior.checkpoint,
+            prior.engine,
+            prior.generation,
+            prior.request_seed,
+            prior.source,
+            prior.input,
+            prior.show_upstream_kind,
+            prior.reference,
+            prior.label_disputed,
+        ) != (
+            original[0],
+            dataset_sha256,
+            model,
+            revision,
+            checkpoint_name,
+            engine,
+            generation,
+            seed,
+            original[1].candidate.source,
+            inputs.for_sport(original[1].sport),
+            inputs.show_upstream_kind,
+            original[1].label,
+            original[1].label_disputed,
         ):
-            raw = RawPrediction(
-                dataset_sha256=dataset_sha256,
-                candidate_id=row.candidate.candidate_id,
-                source=row.candidate.source,
-                reference=row.label,
-                label_disputed=row.label_disputed,
-                model=model,
-                revision=MODEL_SPECS[model].revision,
-                checkpoint=checkpoint.name if checkpoint is not None else None,
-                engine=engine,
-                input=prompt.chat.plan.settings,
-                input_sha256=prompt.chat.plan.sha256,
-                question_sha256=hashlib.sha256(
-                    prompt.chat.question.encode()
-                ).hexdigest(),
+            raise ValueError(f"Saved prediction is incompatible: {prior.candidate_id}")
+    if not pending:
+        return saved
+    if backend is None:
+        raise ValueError("The remaining candidates require an inference backend")
+    prompts = (
+        Prompt(
+            prepare_chat(
+                row,
+                "a1",
+                for_training=False,
                 show_upstream_kind=inputs.show_upstream_kind,
-                generation=generation,
-                text=completion.text,
-                thinking_text=completion.thinking_text,
-                final_answer=completion.final_answer,
-                thinking_tokens=completion.thinking_tokens,
-                prompt_tokens=completion.prompt_tokens,
-                visual_tokens=completion.visual_tokens,
-                generated_tokens=completion.generated_tokens,
-                finish_reason=completion.finish_reason,
-                stop_token_id=completion.stop_token_id,
-                batch_size=len(batch),
-                prepare_seconds=result.prepare_seconds / len(batch),
-                inference_seconds=result.inference_seconds / len(batch),
-                peak_vram_mib=peak,
+                settings=inputs.for_sport(row.sport),
+            ),
+            release.media_root(row, for_training=False),
+        )
+        for _, row in tuple(pending.values())
+    )
+    for result in backend.generate(prompts):
+        prompt, completion = result.prompt, result.completion
+        entry = pending.pop(prompt.candidate_id, None)
+        if entry is None:
+            raise ValueError(
+                f"Unexpected or repeated completion: {prompt.candidate_id}"
             )
-            output.write(raw.model_dump_json() + "\n")
-            saved.append(raw)
+        sample_index, row = entry
+        raw = RawPrediction(
+            dataset_sha256=dataset_sha256,
+            candidate_id=prompt.candidate_id,
+            sample_index=sample_index,
+            source=row.candidate.source,
+            reference=row.label,
+            label_disputed=row.label_disputed,
+            model=model,
+            revision=revision,
+            checkpoint=checkpoint_name,
+            engine=engine,
+            input=prompt.chat.plan.settings,
+            input_sha256=prompt.chat.plan.sha256,
+            question_sha256=hashlib.sha256(prompt.chat.question.encode()).hexdigest(),
+            show_upstream_kind=inputs.show_upstream_kind,
+            generation=generation,
+            request_seed=result.request_seed,
+            text=completion.text,
+            thinking_text=completion.thinking_text,
+            final_answer=completion.final_answer,
+            thinking_tokens=completion.thinking_tokens,
+            prompt_tokens=completion.prompt_tokens,
+            visual_tokens=completion.visual_tokens,
+            generated_tokens=completion.generated_tokens,
+            finish_reason=completion.finish_reason,
+            stop_token_id=completion.stop_token_id,
+            batch_size=result.batch_size,
+            prepare_seconds=result.prepare_seconds,
+            prepare_work_seconds=result.prepare_work_seconds,
+            inference_seconds=result.inference_seconds,
+            peak_vram_mib=peak_memory(),
+        )
+        output.write((raw.model_dump_json() + "\n").encode())
         output.flush()
+        saved.append(raw)
+    if pending:
+        raise ValueError(f"The backend omitted {len(pending)} candidates")
+    return saved
+
+
+def read_completed_predictions(output: BinaryIO) -> list[RawPrediction]:
+    """Recover complete JSONL records and remove a torn final write."""
+    output.seek(0)
+    saved = []
+    end = 0
+    for line in output:
+        if not line.endswith(b"\n"):
+            output.truncate(end)
+            break
+        saved.append(RawPrediction.model_validate_json(line))
+        end += len(line)
     return saved
 
 
@@ -161,7 +219,6 @@ class GpuMemory:
         self._stop = Event()
         self._lock = Lock()
         self._error: Exception | None = None
-        self._interval_peak = 0
         self.peak = 0
         self._thread = Thread(target=self._sample_periodically)
 
@@ -171,7 +228,6 @@ class GpuMemory:
         )
         memory = int(result.stdout.strip())
         with self._lock:
-            self._interval_peak = max(memory, self._interval_peak)
             self.peak = max(memory, self.peak)
 
     def _sample_periodically(self) -> None:
@@ -190,10 +246,8 @@ class GpuMemory:
         self._stop.set()
         self._thread.join()
 
-    def batch_peak(self) -> int:
+    def observed_peak(self) -> int:
         if self._error is not None:
             raise RuntimeError("GPU memory sampling failed") from self._error
-        self._sample()
         with self._lock:
-            peak, self._interval_peak = self._interval_peak, 0
-        return peak
+            return self.peak

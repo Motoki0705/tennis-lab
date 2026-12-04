@@ -1,15 +1,15 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 import pytest
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.evaluation import __main__ as cli
-from src.tasks.event_vlm.evaluation.inference import BatchResult, Completion, Prompt
-from src.tasks.event_vlm.evaluation.scoring import read_raw
+from src.tasks.event_vlm.evaluation.inference import CompletedPrompt, Completion, Prompt
+from src.tasks.event_vlm.evaluation.scoring import read_raw, score
 from src.tasks.event_vlm.schema import (
     Asset,
     Candidate,
@@ -201,30 +201,42 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     dataset, sha = release
     malformed = "\n I saw a bounce.\n"
     correct = '{"status":"resolved","kind":"bounce","subtype":"bounce"}'
+    output = tmp_path / "predictions"
+    raw = output / "raw.jsonl"
 
     class FakeBackend:
         runtime = {"test": True}
 
-        def __init__(self, *_: object, concurrency: int, views: int):
+        def __init__(
+            self, *_: object, concurrency: int, views: int, **_options: object
+        ):
             assert (concurrency, views) == (2, 1)
 
-        def generate(self, prompts: Sequence[Prompt]) -> BatchResult:
-            meiji, web = prompts
+        def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]:
+            meiji, *remaining = prompts
             assert meiji.media_root == tmp_path / V4_VERSION
-            assert web.media_root == dataset / "val/web"
             assert meiji.chat.question.endswith("The upstream detector proposed shot.")
-            assert "upstream detector" not in web.chat.question
             assert meiji.chat.plan.settings.camera_ids == ("cam3",)
             assert meiji.chat.plan.source_frames == (0, 2, 4, 6, 8, 10, 12, 14)
-            assert web.chat.plan.settings.size == (120, 80)
-            assert all(p.chat.assistant_text is None for p in prompts)
-            return BatchResult(
-                [
-                    Completion(malformed, 40, 22, 10, "length"),
+            assert meiji.chat.assistant_text is None
+            if remaining:
+                (web,) = remaining
+                assert web.media_root == dataset / "val/web"
+                assert "upstream detector" not in web.chat.question
+                assert web.chat.plan.settings.size == (120, 80)
+                assert web.chat.assistant_text is None
+                yield CompletedPrompt(
+                    web,
                     Completion(correct, 42, 25, 20, "stop", stop_token_id=248046),
-                ],
-                1.0,
-                3.0,
+                    0.5,
+                    1.5,
+                    2,
+                )
+                assert [row.text for row in read_raw(raw)] == [correct]
+                raise RuntimeError("interrupted after the first completion")
+            assert [row.text for row in read_raw(raw)] == [correct]
+            yield CompletedPrompt(
+                meiji, Completion(malformed, 40, 22, 10, "length"), 0.5, 1.5, 2
             )
 
     class FakeMemory:
@@ -236,7 +248,7 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
         def __exit__(self, *_: object) -> None:
             pass
 
-        def batch_peak(self) -> int:
+        def observed_peak(self) -> int:
             return self.peak
 
     monkeypatch.setattr(cli, "VllmBackend", FakeBackend)
@@ -245,32 +257,39 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     monkeypatch.chdir(tmp_path.parent)
     config = tmp_path / "input.json"
     config.write_text('{"fps":[10,1],"after_s":0.25,"size":[90,60]}', encoding="utf-8")
-    output = tmp_path / "predictions"
-    cli.main(
-        [
-            *_args(dataset, sha, output),
-            "--config",
-            config.name,
-            "--before-s",
-            "0.5",
-            "--size",
-            "120x80",
-            "--views",
-            "soft_tennis=cam3",
-            "--show-upstream-kind",
-            "--batch-size",
-            "2",
-        ]
-    )
-    raw = output / "raw.jsonl"
+    flags = [
+        *_args(dataset, sha, output),
+        "--config",
+        config.name,
+        "--before-s",
+        "0.5",
+        "--size",
+        "120x80",
+        "--views",
+        "soft_tennis=cam3",
+        "--show-upstream-kind",
+        "--batch-size",
+        "2",
+    ]
+    with pytest.raises(RuntimeError, match="interrupted after the first completion"):
+        cli.main(flags)
+    with raw.open("ab") as handle:
+        handle.write(b'{"candidate_id": "\xe3')
+    before_resume = raw.read_bytes()
+    with pytest.raises(ValueError, match="saved evaluation settings differ"):
+        cli.main([*flags, "--resume", "--fps", "8"])
+    assert raw.read_bytes() == before_resume
+    cli.main([*flags, "--resume"])
     rows = read_raw(raw)
-    assert [row.text for row in rows] == [malformed, correct]
+    assert [row.text for row in rows] == [correct, malformed]
     assert [row.engine for row in rows] == ["vllm", "vllm"]
-    assert [row.finish_reason for row in rows] == ["length", "stop"]
-    assert [row.stop_token_id for row in rows] == [None, 248046]
+    assert [row.sample_index for row in rows] == [1, 0]
+    assert [row.finish_reason for row in rows] == ["stop", "length"]
+    assert [row.stop_token_id for row in rows] == [248046, None]
     assert [row.reference.subtype for row in rows] == ["bounce", "bounce"]
-    assert [row.visual_tokens for row in rows] == [22, 25]
+    assert [row.visual_tokens for row in rows] == [25, 22]
     assert [row.inference_seconds for row in rows] == [1.5, 1.5]
+    assert score(rows) == score(list(reversed(rows)))
     assert f"{sha256_file(raw)}  raw.jsonl" in (output / "SHA256SUMS").read_text()
     rescored = tmp_path / "rescored.json"
     cli.main(["rescore", "--raw", str(raw), "--output", str(rescored)])
@@ -279,7 +298,7 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     reference = tmp_path / "reference.jsonl"
     optimized = tmp_path / "optimized.jsonl"
     matching = [
-        rows[1].model_copy(update={"candidate_id": f"parity/{i}"}) for i in range(64)
+        rows[0].model_copy(update={"candidate_id": f"parity/{i}"}) for i in range(64)
     ]
     reference.write_text(
         "".join(row.model_dump_json() + "\n" for row in matching), encoding="utf-8"

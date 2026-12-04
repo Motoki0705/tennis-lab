@@ -68,6 +68,7 @@ class RawPrediction(Record):
     split: Literal["val"] = "val"
     dataset_sha256: Sha256
     candidate_id: Nonempty
+    sample_index: NonNegativeInt | None = None
     source: Source
     reference: ContactLabel
     label_disputed: bool
@@ -80,6 +81,7 @@ class RawPrediction(Record):
     question_sha256: Sha256
     show_upstream_kind: bool
     generation: GenerationSettings
+    request_seed: NonNegativeInt | None = None
     text: str
     thinking_text: str | None = None
     final_answer: str | None = None
@@ -91,6 +93,7 @@ class RawPrediction(Record):
     stop_token_id: NonNegativeInt | None = None
     batch_size: PositiveInt
     prepare_seconds: Seconds
+    prepare_work_seconds: Seconds | None = None
     inference_seconds: Seconds
     peak_vram_mib: NonNegativeInt | None
 
@@ -253,7 +256,7 @@ def _summarize(
     count = len(rows)
     prepared = sum(r.prepare_seconds for r, _ in rows)
     generated = sum(r.inference_seconds for r, _ in rows)
-    metrics = {
+    metrics: dict[str, Any] = {
         "count": count,
         "status_counts": {status: counts[status] for status in statuses},
         "status_confusion": _confusion(status_pairs, get_args(ContactStatus), statuses),
@@ -300,11 +303,18 @@ def _summarize(
         metrics["finish_reason_counts"] = {
             reason: finish_reasons[reason] for reason in get_args(FinishReason)
         }
+    preparation = [
+        r.prepare_work_seconds for r, _ in rows if r.prepare_work_seconds is not None
+    ]
+    if preparation:
+        metrics["performance"]["prepare_work_seconds"] = sum(preparation)
     return metrics
 
 
 def score(rows: Sequence[RawPrediction]) -> dict[str, Any]:
     _index(rows)
+    if all(row.sample_index is not None for row in rows):
+        rows = sorted(rows, key=lambda row: row.sample_index or 0)
     parsed = [(row, _parse_row(row)) for row in rows]
     statuses = STATUSES if rows[0].generation.enable_thinking else STATUSES[:-1]
     return {

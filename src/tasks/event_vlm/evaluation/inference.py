@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
-from collections.abc import Sequence
+import os
+from collections import deque
+from collections.abc import Iterable, Iterator, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from importlib.metadata import version
+from itertools import islice
 from pathlib import Path
 from time import perf_counter
 from typing import Any, Protocol
@@ -43,6 +48,11 @@ class Prompt:
     chat: Chat
     media_root: Path
 
+    @property
+    def candidate_id(self) -> str:
+        candidate_id: str = self.chat.plan.window.candidate_id
+        return candidate_id
+
 
 @dataclass(frozen=True)
 class Completion:
@@ -64,11 +74,28 @@ class BatchResult:
     inference_seconds: float
 
 
+@dataclass(frozen=True)
+class CompletedPrompt:
+    prompt: Prompt
+    completion: Completion
+    prepare_seconds: float
+    inference_seconds: float
+    batch_size: int
+    prepare_work_seconds: float | None = None
+    request_seed: int | None = None
+
+
 class Backend(Protocol):
     @property
     def runtime(self) -> dict[str, Any]: ...
 
-    def generate(self, prompts: Sequence[Prompt]) -> BatchResult: ...
+    def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]: ...
+
+
+def candidate_seed(seed: int, candidate_id: str) -> int:
+    """Use the first 63 bits of SHA-256 over the base seed and candidate ID."""
+    digest = hashlib.sha256(f"{seed}\0{candidate_id}".encode()).digest()
+    return int.from_bytes(digest[:8], "big") >> 1
 
 
 def collate_chats(chats: Sequence[EncodedChat], pad_id: int) -> dict[str, Tensor]:
@@ -241,6 +268,8 @@ class TransformersBackend:
         cache: Path,
         checkpoint: Path | None,
         settings: GenerationSettings,
+        *,
+        batch_size: int = 1,
     ):
         if model == "M3":
             raise ValueError(
@@ -250,6 +279,7 @@ class TransformersBackend:
 
         self.adapter = ModelAdapter.load(model, cache)
         self.settings = settings
+        self.batch_size = batch_size
         snapshot = _snapshot(cache, model)
         source = _model_path(snapshot, checkpoint)
         self.model = AutoModelForImageTextToText.from_pretrained(
@@ -304,7 +334,23 @@ class TransformersBackend:
             "dtype": "bfloat16",
         }
 
-    def generate(self, prompts: Sequence[Prompt]) -> BatchResult:
+    def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]:
+        remaining = iter(prompts)
+        while prompts_batch := list(islice(remaining, self.batch_size)):
+            result = self._generate_batch(prompts_batch)
+            size = len(prompts_batch)
+            for prompt, completion in zip(
+                prompts_batch, result.completions, strict=True
+            ):
+                yield CompletedPrompt(
+                    prompt,
+                    completion,
+                    result.prepare_seconds / size,
+                    result.inference_seconds / size,
+                    size,
+                )
+
+    def _generate_batch(self, prompts: Sequence[Prompt]) -> BatchResult:
         start = perf_counter()
         budget = (
             min(self.settings.max_length, self.adapter.inputs.context_length)
@@ -369,6 +415,13 @@ def _video_chat(chat: Chat, videos: Sequence[VideoFrames]) -> list[dict[str, Any
     ]
 
 
+@dataclass(frozen=True)
+class PreparedPrompt:
+    prompt: Prompt
+    engine_input: Any
+    work_seconds: float
+
+
 class VllmBackend:
     def __init__(
         self,
@@ -379,6 +432,8 @@ class VllmBackend:
         *,
         concurrency: int,
         views: int,
+        max_num_batched_tokens: int | None = None,
+        mtp_tokens: int | None = None,
     ):
         if model not in VLLM_MODELS:
             raise ValueError(f"The pinned vLLM video backend does not support {model}")
@@ -386,9 +441,15 @@ class VllmBackend:
         from vllm.multimodal.video import (  # type: ignore[import-not-found]
             VIDEO_LOADER_REGISTRY,
         )
+        from vllm.sampling_params import (  # type: ignore[import-not-found]
+            RequestOutputKind,
+        )
 
         self.adapter = ModelAdapter.load(model, cache)
         self.settings = settings
+        self.concurrency = concurrency
+        self.available_cpus = len(os.sched_getaffinity(0))
+        self.decode_workers = min(concurrency, max(1, self.available_cpus - 2))
         snapshot = _snapshot(cache, model)
         source = _model_path(snapshot, checkpoint)
         if checkpoint is not None and source == snapshot:
@@ -396,6 +457,12 @@ class VllmBackend:
                 "PEFT adapters require the Transformers backend or a merged checkpoint"
             )
         VIDEO_LOADER_REGISTRY.register(VIDEO_LOADER)(PresampledVideoLoader)
+        speculative_config = (
+            {"method": "mtp", "num_speculative_tokens": mtp_tokens}
+            if mtp_tokens is not None
+            else None
+        )
+        self.mtp_tokens = mtp_tokens
         self.model = LLM(
             model=str(source),
             tokenizer=str(snapshot),
@@ -403,8 +470,14 @@ class VllmBackend:
             dtype="bfloat16",
             max_model_len=settings.max_length,
             max_num_seqs=concurrency,
+            max_num_batched_tokens=max_num_batched_tokens,
             limit_mm_per_prompt={"image": 0, "video": views},
-            enable_prefix_caching=False,
+            enable_prefix_caching=True,
+            enable_chunked_prefill=True,
+            speculative_config=speculative_config,
+            # The renderer thread and the engine step can run concurrently.
+            # The multimodal user-space cache is mutable on both paths.
+            mm_processor_cache_gb=0,
             media_io_kwargs={
                 "video": {"video_backend": VIDEO_LOADER, "num_frames": -1}
             },
@@ -420,6 +493,9 @@ class VllmBackend:
             sampling.update(settings.sampling.model_dump(), seed=settings.seed)
         sampling["max_tokens"] = settings.max_new_tokens
         self.config = SamplingParams.from_optional(**sampling)
+        if settings.enable_thinking:
+            self.model._adjust_params_for_parsing([self.config])
+        self.config.output_kind = RequestOutputKind.FINAL_ONLY
         self.sampling_params = self._effective_sampling_params()
         self.eos_ids = sorted(self.sampling_params["_all_stop_token_ids"])
         if not self.eos_ids:
@@ -429,7 +505,7 @@ class VllmBackend:
         from msgspec import structs, to_builtins  # type: ignore[import-not-found]
 
         # Record the values resolved by vLLM's input processor on a copy.
-        # LLM.chat receives the original parameters and applies its own defaults.
+        # The engine receives the original parameters and applies its defaults.
         processor = self.model.input_processor
         effective = self.config.clone()
         processor.apply_watermarking(
@@ -444,6 +520,8 @@ class VllmBackend:
 
     @property
     def runtime(self) -> dict[str, Any]:
+        engine_config = self.model.llm_engine.vllm_config
+        scheduler = engine_config.scheduler_config
         return {
             "torch": version("torch"),
             "transformers": version("transformers"),
@@ -455,49 +533,120 @@ class VllmBackend:
             "video_loader": VIDEO_LOADER,
             "do_sample_frames": False,
             "dtype": "bfloat16",
+            "max_num_seqs": scheduler.max_num_seqs,
+            "max_num_batched_tokens": scheduler.max_num_batched_tokens,
+            "prefix_caching": engine_config.cache_config.enable_prefix_caching,
+            "chunked_prefill": scheduler.enable_chunked_prefill,
+            "cuda_graph_mode": str(engine_config.compilation_config.cudagraph_mode),
+            "visible_cpus": self.available_cpus,
+            "frame_decode_workers": self.decode_workers,
+            "mtp_tokens": self.mtp_tokens,
+            "request_seed": (
+                "first 63 bits of SHA-256 of UTF-8 base seed, NUL, candidate_id"
+                if self.settings.seed is not None
+                else None
+            ),
         }
 
-    def generate(self, prompts: Sequence[Prompt]) -> BatchResult:
-        inputs = self.adapter.inputs
-        start = perf_counter()
-        requests = [
-            _video_chat(p.chat, video_payloads(p.chat, p.media_root)) for p in prompts
-        ]
-        prepared = perf_counter()
-        generated = self.model.chat(
-            requests,
-            self.config,
-            use_tqdm=False,
+    @staticmethod
+    def _decode_video(prompt: Prompt) -> tuple[list[dict[str, Any]], float]:
+        started = perf_counter()
+        messages = _video_chat(
+            prompt.chat, video_payloads(prompt.chat, prompt.media_root)
+        )
+        return messages, perf_counter() - started
+
+    def _render_chat(
+        self, prompt: Prompt, decoded: Future[tuple[list[dict[str, Any]], float]]
+    ) -> PreparedPrompt:
+        messages, decode_seconds = decoded.result()
+        started = perf_counter()
+        # Use the same template, tokenizer and multimodal processor as LLM.chat.
+        engine_input = self.model._preprocess_chat_one(
+            messages,
             chat_template_kwargs={"enable_thinking": self.settings.enable_thinking},
         )
-        completions = []
-        for request in generated:
-            ids = request.prompt_token_ids
-            if ids is None:
-                raise ValueError("vLLM did not return the expanded prompt token IDs")
-            visual = ids.count(inputs.video_token_id) + ids.count(inputs.image_token_id)
-            if not visual:
-                raise ValueError("vLLM returned a prompt without any visual tokens")
-            (output,) = request.outputs
-            finish_reason = output.finish_reason
-            if finish_reason not in ("stop", "length"):
-                raise ValueError(f"Unexpected vLLM finish reason: {finish_reason}")
-            tokens = output.token_ids
-            end = _stop_index(tokens, self.eos_ids)
-            stop_token_id = (
-                tokens[end] if finish_reason == "stop" and end < len(tokens) else None
-            )
-            completion = Completion(
-                output.text,
-                len(ids),
-                visual,
-                len(tokens),
-                finish_reason,
-                stop_token_id=stop_token_id,
-            )
-            completions.append(
-                _finish_completion(
-                    completion, self.tokenizer, tokens[:end], self.thinking_end_id
-                )
-            )
-        return BatchResult(completions, prepared - start, perf_counter() - prepared)
+        return PreparedPrompt(
+            prompt, engine_input, decode_seconds + perf_counter() - started
+        )
+
+    def _completion(self, request: Any) -> Completion:
+        inputs = self.adapter.inputs
+        ids = request.prompt_token_ids
+        if ids is None:
+            raise ValueError("vLLM did not return the expanded prompt token IDs")
+        visual = ids.count(inputs.video_token_id) + ids.count(inputs.image_token_id)
+        if not visual:
+            raise ValueError("vLLM returned a prompt without any visual tokens")
+        (output,) = request.outputs
+        finish_reason = output.finish_reason
+        if finish_reason not in ("stop", "length"):
+            raise ValueError(f"Unexpected vLLM finish reason: {finish_reason}")
+        tokens = output.token_ids
+        end = _stop_index(tokens, self.eos_ids)
+        stop_token_id = (
+            tokens[end] if finish_reason == "stop" and end < len(tokens) else None
+        )
+        completion = Completion(
+            output.text,
+            len(ids),
+            visual,
+            len(tokens),
+            finish_reason,
+            stop_token_id=stop_token_id,
+        )
+        return _finish_completion(
+            completion, self.tokenizer, tokens[:end], self.thinking_end_id
+        )
+
+    def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]:
+        engine = self.model.llm_engine
+        remaining = iter(prompts)
+        prepared: deque[Future[PreparedPrompt]] = deque()
+        active: dict[str, tuple[PreparedPrompt, float, float, int | None]] = {}
+        engine_clock = 0.0
+        with (
+            ThreadPoolExecutor(max_workers=self.decode_workers) as decode,
+            ThreadPoolExecutor(max_workers=1) as render,
+        ):
+
+            def prefetch(prompt: Prompt) -> None:
+                frames = decode.submit(self._decode_video, prompt)
+                prepared.append(render.submit(self._render_chat, prompt, frames))
+
+            for prompt in islice(remaining, self.concurrency):
+                prefetch(prompt)
+            while prepared or active:
+                while (
+                    prepared
+                    and len(active) < self.concurrency
+                    and (prepared[0].done() or not active)
+                ):
+                    wait_started = perf_counter()
+                    item = prepared.popleft().result()
+                    waited = perf_counter() - wait_started
+                    if (next_prompt := next(remaining, None)) is not None:
+                        prefetch(next_prompt)
+                    params = self.config.clone()
+                    seed = self.settings.seed
+                    if seed is not None:
+                        seed = candidate_seed(seed, item.prompt.candidate_id)
+                        params.seed = seed
+                    request_id = item.prompt.candidate_id
+                    engine.add_request(request_id, item.engine_input, params)
+                    active[request_id] = (item, engine_clock, waited, seed)
+                started = perf_counter()
+                outputs = engine.step()
+                engine_clock += (perf_counter() - started) / len(active)
+                for output in outputs:
+                    if output.finished:
+                        item, entered, waited, seed = active.pop(output.request_id)
+                        yield CompletedPrompt(
+                            item.prompt,
+                            self._completion(output),
+                            waited,
+                            engine_clock - entered,
+                            self.concurrency,
+                            item.work_seconds,
+                            seed,
+                        )

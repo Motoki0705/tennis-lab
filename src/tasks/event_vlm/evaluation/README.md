@@ -9,8 +9,8 @@ through `Release.evaluation` and uses the [SFT A1 question](../sft/README.md).
 M1 uses the [pinned Transformers environment](../vlm_inputs/README.md#environment)
 with batched left padding, the model's processor, and its tokenizer and chat
 template to resolve end-of-turn tokens. M2, M3 and M4 use the model's chat
-template, stopping and decoding through `LLM.chat` in vLLM 0.34.0. Install
-vLLM in a separate environment. The video URL loader passes the evaluator's
+template, stopping and decoding through the renderer and engine used by
+`LLM.chat` in vLLM 0.34.0. Install vLLM in a separate environment. The video URL loader passes the evaluator's
 sampled RGB frames and source time indices to vLLM losslessly with frame
 sampling disabled.
 
@@ -18,6 +18,13 @@ Populate the Hub cache on the GPU host with the pinned snapshots. The
 evaluator uses one CUDA device and BF16 weights. Default decoding is greedy
 and vLLM receives `temperature=0`. On meiji-ia, use an
 [exclusive LSF GPU job](../../../../.agents/skills/tennis-meiji-ia/references/jobs.md).
+
+vLLM fills each slot as soon as a request finishes. Frame decoding and the
+multimodal renderer prepare upcoming inputs while the engine generates.
+`--batch-size` sets `max_num_seqs`, and `--max-num-batched-tokens` sets the
+scheduler's token budget. CUDA graph capture, prefix caching and chunked
+prefill are enabled. `--mtp-tokens` enables speculative decoding on the
+pinned M4 base model for measurement.
 
 ```bash
 python -m src.tasks.event_vlm.evaluation run \
@@ -45,7 +52,9 @@ with the first example from each source placed at the front.
 M4 additionally accepts `--enable-thinking`, which selects the thinking chat
 template and sampling parameters from the pinned `generation_config.json`.
 This mode defaults to 16,384 generated tokens, a 32,768-token context, and
-`--seed 0`. It produces one sample per candidate.
+`--seed 0`. It produces one sample per candidate. For vLLM, the per-request
+seed is the first 63 bits of the SHA-256 of the UTF-8 decimal base seed,
+a NUL byte, and the candidate ID. It is recorded with the prediction.
 
 To compare two compatible runs on the same 64 candidates, use the saved
 outputs. The report includes throughput, exact text agreement and agreement
@@ -62,16 +71,23 @@ python -m src.tasks.event_vlm.evaluation compare \
 
 `raw.jsonl` preserves decoded generation text, finish reason, stop token ID,
 reference labels, input pins, generation settings and token counts.
+Each completed request is flushed immediately. After interruption, repeat
+the same command with `--resume`. The evaluator checks the saved run request,
+recovers complete records and continues with the remaining candidates.
+The metrics use the original candidate order.
 Thinking mode also stores the reasoning text, final answer and reasoning
 token count. The scorer reads the final answer and reports `truncated` when
 the token limit ends an unfinished thought.
 Visual tokens count the placeholders filled by the video encoder. Generation
-counts include a returned stop token. Times shared by a batch are apportioned
-equally to its rows. The measured device memory is the sampled peak in MiB.
+counts include a returned stop token. Shared engine time is apportioned to
+active requests. In continuous batching, preparation wait counts the delay
+while the engine waits for inputs. Preparation work includes overlapping
+frame extraction and rendering. The sampled device peak is reported in MiB.
 For vLLM, the peak includes the KV-cache reservation. The vLLM startup log
 reports loaded model memory and the KV-cache allocation in GiB.
-`run.json` includes effective stop IDs, generation parameters, load and wall
-time. `SHA256SUMS` records artifact hashes.
+`run.json` includes effective stop IDs, generation parameters, load time,
+wall time and wall-clock throughput for the invocation. `SHA256SUMS`
+records artifact hashes.
 
 ```bash
 python -m src.tasks.event_vlm.evaluation rescore \
