@@ -110,14 +110,14 @@
 
 ## 結果を解釈するための規則
 
-runは用途で区別します。標準pipelineが参照するcheckpoint、固定split・metricで施策を比べるbenchmark、特定の構造・loss・data契約の中だけで比べるfamily、経路や仮説の成立だけを確かめるdiagnosticです。
+runはpipelineのcheckpoint、固定split・metricのbenchmark、同一構造・loss・data内のfamily、経路・仮説を確認するdiagnosticに分けます。
 
 1. view数・dataset・target frame・単一/複数対象・metricが異なるrunを、直接順位付けしない。
-2. 採用の判断では、単一metricの最高値より、実clipでの安定性・下流E2E・処理時間を優先する。
+2. 採用は実clipの安定性・下流E2E・処理時間を単一metricの最高値より優先する。
 3. 単一seedの小さな差を、確立した効果とみなさない。
-4. no-op、作業treeの取り違え、qualificationの失敗、holdoutでの棄却を、正の証拠に格上げしない。
-5. 現行mainと正規化・loss・runtime・artifact schemaが異なるrunは、履歴の証拠と明記する。
-6. 学習入力の運用設定の採用と、標準pipelineのcheckpointの更新は、別の判断として記録する。
+4. no-op・別worktree・qualification失敗・holdout棄却は正の証拠に含めない。
+5. mainと正規化・loss・runtime・artifact schemaが違うrunは履歴と明記する。
+6. 学習入力設定の採用と標準pipelineのcheckpoint更新は個別に記録する。
 
 ## 横断的な未解決課題
 
@@ -129,3 +129,4 @@ runは用途で区別します。標準pipelineが参照するcheckpoint、固�
 | side | 現行のボール検出器での決定率と誤判定 |
 | 人物 | clip_000の全pipelineでの品質、ダブルスの実データ |
 | SLCS | v2 datasetの再生成、固定testと複数seed |
+| Event VLM | [自由生成A0](nodes/event_vlm/000014-group-i3388-event-vlm-a0.md)を測定。残件はtool callでのval全件評価 |
