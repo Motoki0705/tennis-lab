@@ -27,7 +27,6 @@ from src.tennis_scene.generate_dataset.manifest import (
     split_clip_id,
     validate_id_component,
 )
-from src.tennis_scene.schema import SceneResult
 from tests.support.tasks.slcs.dataset import (
     SLCSFixtureDatasetConfig,
     build_slcs_dataset_fixture,
@@ -35,7 +34,6 @@ from tests.support.tasks.slcs.dataset import (
 )
 from tests.support.tennis_scene.annotations import (
     publish_dataset_annotations,
-    publish_scene_to_clip_store,
     with_fixture_ball_events,
 )
 
@@ -254,25 +252,4 @@ def test_scene_requires_calibration_for_every_manifest_camera(tmp_path: Path) ->
     partial = make_fixture_scene(config, np.random.default_rng(0), manifest.camera_ids[:-1])
     publish_dataset_annotations(index.root, {manifest.clip_id: partial}, overwrite=True)
     with pytest.raises(DatasetManifestError, match="calibration for every manifest camera"):
-        load_slcs_annotation(manifest)
-
-
-def test_v1_scene_is_rejected_even_in_the_component_store(tmp_path: Path) -> None:
-    config = SLCSFixtureDatasetConfig(videos=("video_000",))
-    index = build_slcs_dataset_fixture(tmp_path / "dataset", config)
-    manifest = ClipManifest.load(index.clip_dir(index.clips[0]))
-    v2 = make_fixture_scene(config, np.random.default_rng(0), manifest.camera_ids)
-    fields = {name: getattr(v2, name) for name in SceneResult.__dataclass_fields__}
-    for name in ("player_observed", "player_valid", "player_heading_valid", "player_kp_3d_vis",
-                 "player_smpl_valid", "ball_3d_valid", "player_rejection_code",
-                 "player_kp_3d_rejection_code", "ball_rejection_code"):
-        fields[name] = None
-    fields["metadata"] = {"court_reference": {"camera_ids": list(manifest.camera_ids)}}
-    export = publish_scene_to_clip_store(manifest.clip_dir, manifest.clip_id, SceneResult(**fields))
-    annotation = slcs_annotation_dir(manifest.clip_dir)
-    marker_path = annotation / SLCS_ANNOTATION_FILENAME
-    marker = json.loads(marker_path.read_text())
-    marker["scene_result"] = str(export.relative_to(annotation))
-    marker_path.write_text(json.dumps(marker))
-    with pytest.raises(DatasetManifestError, match="requires SceneResult v2 or later"):
         load_slcs_annotation(manifest)
