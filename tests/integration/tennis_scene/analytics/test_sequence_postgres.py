@@ -733,18 +733,18 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
             "serve.point_win_rate",
             "return.point_win_rate",
         ):
-            assert (row["value"], row["denominator"]) == (None, 0)
-            confirmation = row["filters"]["confirmation_evidence"]
-            if (row["subject_id"], row["metric_id"]) in (
-                ("A", "serve.point_win_rate"), ("B", "return.point_win_rate"),
-            ):
-                assert (row["lower_bound"], row["upper_bound"]) == (0.0, 1.0)
-                assert confirmation["excluded_units"][str(point["id"])]["score_candidate_outcomes"] == [
-                    "lost", "won",
-                ]
-            else:
-                assert (row["lower_bound"], row["upper_bound"]) == (None, None)
-                assert "excluded_units" not in confirmation
+            assert (
+                row["lower_bound"],
+                row["upper_bound"],
+                row["value"],
+                row["denominator"],
+            ) == (0.0, 1.0, None, 0)
+            units = row["filters"]["confirmation_evidence"]["excluded_units"]
+            assert units[str(point["id"])]["score_candidate_outcomes"] == [
+                "lost",
+                "outside",
+                "won",
+            ]
     unreturned = team_a["shot.unreturned_point_count"]
     holds = unreturned["filters"]["confirmation_evidence"]["by_route"]["unconfirmed"][
         "unknown_by_reason"
