@@ -24,12 +24,8 @@ from tests.support.tennis_scene.annotations import with_fixture_ball_events
 @pytest.fixture
 def multiview_scene(tiny_scene):
     tiny_scene.width, tiny_scene.height = 32, 18
-    tiny_scene.metadata.update(scene_schema_version=2, camera_ids=["cam0", "cam1", "cam2"])
-    tiny_scene.player_valid = np.ones((1, 5), bool)
-    tiny_scene.player_smpl_valid = np.ones((1, 5), bool)
+    tiny_scene.metadata["camera_ids"] = ["cam0", "cam1", "cam2"]
     tiny_scene.player_kp_3d = np.zeros((1, 5, 17, 3), np.float32)
-    tiny_scene.player_kp_3d_vis = np.ones((1, 5, 17), bool)
-    tiny_scene.ball_3d_valid = np.ones(5, bool)
     return tiny_scene
 
 

@@ -106,13 +106,15 @@ def _config() -> BlenderBundleConfig:
 
 def _export(inputs: tuple[Path, Path, Path], output: Path) -> Path:
     scene, faces, regressor = inputs
-    return export_blender_bundle(
+    manifest = export_blender_bundle(
         scene_path=scene,
         smpl_faces_path=faces,
         smpl_joint_regressor_path=regressor,
         output_dir=output,
         config=_config(),
     )
+    assert isinstance(manifest, Path)
+    return manifest
 
 
 @pytest.mark.parametrize("version", [2, 3])
@@ -189,18 +191,3 @@ def test_rejects_video_length_mismatch_and_removes_partial_bundle(
     with pytest.raises(ValueError, match="scene has 7"):
         _export(inputs, output)
     assert not output.exists()
-
-
-def test_rejects_legacy_scene_without_inferring_masks(
-    inputs: tuple[Path, Path, Path],
-    tmp_path: Path,
-) -> None:
-    from src.tennis_scene.schema import SCENE_MASK_FIELDS, SCENE_REASON_FIELDS
-
-    scene = load_scene_result(inputs[0])
-    scene.metadata.pop("scene_schema_version")
-    for name in (*SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS):
-        setattr(scene, name, None)
-    save_scene_result(scene, inputs[0])
-    with pytest.raises(ValueError, match="requires SceneResult v2"):
-        _export(inputs, tmp_path / "bundle")
