@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import product
 from typing import TYPE_CHECKING, Literal, cast, get_args
@@ -13,7 +12,6 @@ from src.utils.schema.court import HALF_LENGTH, SERVICE_LINE_DISTANCE
 
 if TYPE_CHECKING:
     from src.tennis_scene.analytics.statistics_attribution import Row
-    from src.tennis_scene.analytics.statistics_inputs import Contact
 
 AnalysisStroke = Literal[
     "forehand", "backhand", "volley_forehand", "volley_backhand", "smash"
@@ -39,7 +37,6 @@ _STROKE_LABELS = {
     "groundstroke_forehand": "forehand",
     "groundstroke_backhand": "backhand",
 }
-_SERVES = ("serve_overhead", "serve_underhand")
 
 SHOT_MISS_RESULTS: dict[str, str | None] = {
     "shot.miss_rate": None,
@@ -122,42 +119,23 @@ def shot_condition_key(bins: dict[str, str]) -> str:
     )
 
 
-def shot_analysis_exclusion(shot: Contact) -> str | None:
-    if shot.role == "serve" or shot.stroke in _SERVES:
-        return "serve_attempt"
-    return shot.exclusion
-
-
-def shot_analysis_coverage(contacts: Iterable[Contact]) -> dict[str, object]:
-    strokes: Counter[str] = Counter()
-    zones: Counter[str] = Counter()
-    unknown_stroke: Counter[str] = Counter()
-    missing_zones: Counter[str] = Counter()
-    excluded: Counter[str] = Counter()
-    volley_center = shots = 0
-    for shot in contacts:
-        exclusion = shot_analysis_exclusion(shot)
-        if shot.stroke is None and exclusion != "serve_attempt":
-            unknown_stroke[exclusion or "shot_subtype_unknown"] += 1
-        if exclusion is not None:
-            excluded[exclusion] += 1
-            continue
-        shots += 1
-        if shot.stroke == "volley_center":
-            volley_center += 1
-        elif shot.stroke is not None:
-            strokes[shot.stroke] += 1
-        if shot.zone.zone is not None:
-            zones[shot.zone.zone] += 1
-        elif shot.zone.missing_reason is not None:
-            missing_zones[shot.zone.missing_reason] += 1
+def shot_trajectory_record(
+    geometry: Row | None, clips: Mapping[int, Row]
+) -> tuple[Row | None, str | None]:
+    """Read the saved trajectory and its input pins in source court coordinates."""
+    if geometry is None:
+        return None, "shot_geometry_missing"
+    quality = geometry["quality_json"]
+    trajectory = quality.get("trajectory")
+    if trajectory is None:
+        return None, quality.get("trajectory_missing_reason") or "trajectory_not_generated"
+    clip = clips[geometry["clip_id"]]
     return {
-        "analyzed_shots": shots,
-        "by_stroke": dict.fromkeys(ANALYSIS_STROKES, 0) | dict(strokes),
-        "by_zone": dict.fromkeys(CONTACT_ZONES, 0) | dict(zones),
-        "zone_missing_by_reason": dict(missing_zones),
-        "unknown_stroke": sum(unknown_stroke.values()),
-        "unknown_stroke_by_reason": dict(unknown_stroke),
-        "volley_center": volley_center,
-        "excluded_by_reason": dict(excluded),
-    }
+        **trajectory,
+        "input": {
+            "scene_schema_version": quality["scene_schema_version"],
+            "scene_sha256": clip["scene_npz_sha256"],
+            "geometry_version": geometry["definition_version"],
+            "observation_sha256": quality.get("ball_observation_sha256"),
+        },
+    }, None

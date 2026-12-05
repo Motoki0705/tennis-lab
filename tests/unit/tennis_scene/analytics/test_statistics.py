@@ -21,10 +21,11 @@ from src.tennis_scene.analytics.point_outcome.score_candidates import (
     ScoreCandidate,
     ScoreTransition,
 )
-from src.tennis_scene.analytics.shot_analysis import shot_analysis_coverage
+from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
 from src.tennis_scene.analytics.statistics import Cell, aggregate_cells
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_scene.analytics.statistics_inputs import (
+    shot_analysis_coverage,
     statistics_input,
 )
 from src.tennis_scene.analytics.statistics_sequence import SequenceRatePopulation
@@ -601,7 +602,7 @@ def test_nonserve_error_rates_exclude_continuation_and_annotation_only_net() -> 
     stop = fixture.event(point, 45, "net_fault", kind="net")
     for event in (legal, net):
         fixture.geometry(event)
-    _, cells = fixture.aggregate()
+    data, cells = fixture.aggregate()
     cases: tuple[tuple[str, dict[str, Any]], ...] = (
         ("shot.terminal_error_rate", {}),
         ("shot.miss_rate", {"bins": {"stroke": "forehand"}}),
@@ -616,6 +617,11 @@ def test_nonserve_error_rates_exclude_continuation_and_annotation_only_net() -> 
         assert rate.excluded_by_reason["outcome_dependent_confirmation"] == 2
         assert rate.source_ids["excluded_ball_event_ids"] == [legal["id"], net["id"]]
         assert stop["id"] in rate.source_ids["excluded_support_ball_event_ids"]
+    net_outcome = shot_analysis_outcome(next(shot for shot in data.contacts if shot.id == net["id"]))
+    assert net_outcome.to_record() == {
+        "result": "net_error", "kind": "reference", "source": "annotated_net_stop",
+        "hold_reason": "outcome_dependent_confirmation",
+    }
 
 
 def test_shot_analysis_means_and_miss_types_share_the_requested_condition() -> None:
@@ -656,6 +662,11 @@ def test_shot_analysis_means_and_miss_types_share_the_requested_condition() -> N
         contacts.append(returned["id"])
 
     data, cells = fixture.aggregate()
+    reviewed = shot_analysis_outcome(next(shot for shot in data.contacts if shot.id == contacts[0]))
+    assert reviewed.to_record() == {
+        "result": "out_wide", "kind": "confirmed", "source": "reviewed_terminal_cause",
+        "hold_reason": None,
+    }
     combined = {"stroke": "forehand", "zone": "baseline"}
     speed = _metric(cells, "shot.mean_speed", "A", bins=combined)
     assert (speed.numerator, speed.denominator, speed.estimate_kind, speed.bin_version) == (

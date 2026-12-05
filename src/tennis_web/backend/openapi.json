@@ -3259,6 +3259,71 @@
         "title": "ShotAnalysisCoverage",
         "type": "object"
       },
+      "ShotAnalysisOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "holdReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reason the result is unknown or its confirmation is outcome-dependent.",
+            "title": "Holdreason"
+          },
+          "kind": {
+            "enum": [
+              "confirmed",
+              "reference",
+              "unavailable"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "legal",
+                  "net_error",
+                  "out_long",
+                  "out_wide",
+                  "out_both"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Immediate outcome evaluated by the shot miss metrics.",
+            "title": "Result"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Confirmation route from analytics.",
+            "title": "Source"
+          }
+        },
+        "required": [
+          "result",
+          "kind",
+          "source",
+          "holdReason"
+        ],
+        "title": "ShotAnalysisOutcome",
+        "type": "object"
+      },
       "ShotAnalysisRow": {
         "additionalProperties": false,
         "properties": {
@@ -3356,6 +3421,9 @@
               }
             ],
             "title": "Netfault"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ShotAnalysisOutcome"
           },
           "pointId": {
             "anyOf": [
@@ -3490,6 +3558,7 @@
           "pointId",
           "zone",
           "zoneMissingReason",
+          "outcome",
           "trajectory",
           "trajectoryMissingReason"
         ],
