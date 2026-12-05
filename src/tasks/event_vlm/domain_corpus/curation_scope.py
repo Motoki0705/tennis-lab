@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from .curation_records import ClaimScope
 from .schemas import Citation, KnowledgeItem
 
 _RULE_PHRASES = {
@@ -31,6 +32,104 @@ _UNKNOWN = re.compile(
     re.IGNORECASE,
 )
 _LSU_SCOPE = ("lsu", "2025", "intramural")
+_FORMAL_RULE_LABELS = {"service_let", "net_in", "net_fault"}
+_CONFLICT_DIRECTION = re.compile(
+    r"accurac[yie][^.\n]{0,85}(?:higher|lower|superior|inferior)"
+    r"|(?:higher|lower|superior|inferior)[^.\n]{0,85}accuracy"
+    r"|正確[性さ][^。\n]{0,30}(?:高|低|優|劣)",
+    re.IGNORECASE,
+)
+_MATCH_EXTENSION = re.compile(
+    r"(?:ready for|can be (?:used|applied)|(?:is|was|were) (?:valid|effective|accurate|suitable))"
+    r"[^.\n]{0,80}\b(?:matches|match play|competition)\b"
+    r"|\b(?:proven|demonstrated|showed)\b[^.\n]{0,85}\b(?:match (?:performance|readiness|effectiveness))",
+    re.IGNORECASE,
+)
+
+
+def _has_terms(text: str, groups: Iterable[Iterable[str]]) -> bool:
+    folded = text.casefold()
+    return all(any(term.casefold() in folded for term in group) for group in groups)
+
+
+def attributed_heading(source: Mapping[str, Any]) -> str:
+    """Use source names and edition terms as original context for a scoped excerpt."""
+    heading = " · ".join(filter(None, (source["publisher"], source["title"])))
+    edition = (source["edition"] or "").casefold()
+    for group in source["attributed_scope"]["required_terms"]:
+        if not _has_terms(heading, (group,)):
+            term = next((value for value in group if value.casefold() in edition), "")
+            if term:
+                heading += f" · {term}"
+    return heading
+
+
+def inventory_scope_failure(
+    text: str,
+    citations: tuple[Citation, ...],
+    scope: ClaimScope | None,
+    sources: Mapping[str, Any],
+    *,
+    topic: str,
+    sport: str,
+    labels: set[str],
+    has_rule_version: bool,
+    natural: bool = False,
+) -> str | None:
+    """Apply evidence contracts to the adopted body and to knowledge records."""
+    if scope is None:
+        return "missing_claim_scope_classification"
+    research: dict[str, list[str]] = {}
+    for cite in citations:
+        source = sources[cite.source_id]
+        if source["sport"] != sport:
+            return "claim_crosses_cited_sport"
+        if source["source_kind"] == "research":
+            research.setdefault(cite.source_id, []).append(cite.locator)
+        if scope == "attributed":
+            bounds = source.get("attributed_scope")
+            if (
+                not bounds
+                or topic not in bounds["topics"]
+                or cite.locator not in bounds["locators"]
+                or not _has_terms(text, bounds["required_terms"])
+                or has_rule_version
+                or labels & _FORMAL_RULE_LABELS
+            ):
+                return "ineligible_attributed_description"
+    if bool(research) != (scope in {"study_methods", "study_result"}):
+        return "study_claim_requires_explicit_scope"
+    for source_id, locators in research.items():
+        source = sources[source_id]
+        roles = {
+            role
+            for locator in locators
+            for role in source["sections"][locator]["inventory"]["study_roles"]
+        }
+        boundary = source.get("study_boundary") or {}
+        if natural and set(locators).intersection(
+            boundary.get("blocked_natural_locators", ())
+        ):
+            return "excerpt_contains_out_of_scope_or_conflicting_study_result"
+        if boundary.get("result_policy") == "methods_only" and (
+            scope == "study_result" or _CONFLICT_DIRECTION.search(text)
+        ):
+            return "study_result_direction_unresolved"
+        if boundary.get("result_policy") == "content_validity_only" and (
+            _MATCH_EXTENSION.search(text)
+            or (
+                scope == "study_result"
+                and not _has_terms(
+                    text, (("content validity",), ("questionnaire",), ("expert",))
+                )
+            )
+        ):
+            return "study_claim_exceeds_content_validity"
+        if "methods" not in roles or (
+            scope == "study_result" and "results" not in roles
+        ):
+            return "study_claim_lacks_method_or_result_evidence"
+    return None
 
 
 def study_scope_failure(
