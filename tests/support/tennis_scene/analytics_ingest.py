@@ -45,7 +45,7 @@ class IngestFixture:
 
     def cli_args(self, *, alternate: bool = True) -> list[str]:
         paths = [
-            "--v4-root",
+            "--release-root",
             str(self.root),
             "--projects",
             str(self.projects),
