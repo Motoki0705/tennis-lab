@@ -228,7 +228,7 @@ CPUの同じ336床点からは221点で遮蔽が見つかり、181個の中心�
 
 ### 遮蔽Gaussianの撮影画像での観測
 
-**主な遮蔽成分は実写の樹冠に対応する可能性が高い（i）。** 30,000更新・方位0°／高度45°で累積opacityが0.5に達したGaussianを、55,892床点で一意に対応付けた。該当する3,022個のうち高さ5 m以上の1,861個は、対応した床点の84.0%（46,959点）を占める。この群はコート外の+X側にあり、比較した実写真2視点で樹冠に重なる。高さ1 m以下の1,125個はコート床面やネット付近に投影された。観測画像から樹冠の透過率や、当該光条件で実際に床を覆う影の面積は判定できない。 [上面・側面図](figures/caster-cameras.png) · [床面の直射可視率](figures/caster-floor-visibility.png)
+**主な遮蔽成分は実写の樹冠に対応する可能性が高い（i）。** 30,000更新・方位0°／高度45°で累積opacityが0.5に達したGaussianを、55,892床点で一意に対応付けた。該当する3,022個のうち高さ5 m以上の1,861個は、対応した床点の84.0%（46,959点）を占める。この群はコート外の+X側にあり、比較した実写真2視点で樹冠に重なる。高さ1 m以下の1,125個はコート床面やネット付近に投影された。観測画像から樹冠の透過率や、当該光条件で実際に床を覆う影の面積は判定できない。 [上面・側面図](https://github.com/Motoki0705/tennis-lab/blob/b64807b24bbf824dbb16f35333f7640643fee652/knowledge/runs/run-court-weather-sun-gsir/figures/caster-cameras.png) · [床面の直射可視率](https://github.com/Motoki0705/tennis-lab/blob/b64807b24bbf824dbb16f35333f7640643fee652/knowledge/runs/run-court-weather-sun-gsir/figures/caster-floor-visibility.png)
 
 比較視点は、該当する3,022個について各Gaussianの画素内最大寄与を合計したときに最大となる2つの撮影視点。カメラ中心は2.46 m離れている。図の点はGaussian中心の投影で、色はopacityを表す。各図は左上が実写真、右上が同じカメラのNHT描画、下段が通常の3DGSと3,022個を除いた3DGS。除外でいずれかのRGBチャンネルが8/255を超えて変わった画素は、frame 449で10,514画素（2.03%）、frame 447で6,111画素（1.18%）。変化の65.0%と75.9%が画像上半分にあった。 [撮影視点449](https://github.com/Motoki0705/tennis-lab/blob/549001fd3a40d4435e6018b064e445c70a41f970/knowledge/runs/run-court-weather-sun-gsir/figures/caster-frame_000449.png) · [撮影視点447](https://github.com/Motoki0705/tennis-lab/blob/549001fd3a40d4435e6018b064e445c70a41f970/knowledge/runs/run-court-weather-sun-gsir/figures/caster-frame_000447.png)
 
