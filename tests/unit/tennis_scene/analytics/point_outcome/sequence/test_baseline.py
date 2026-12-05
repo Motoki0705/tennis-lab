@@ -12,7 +12,6 @@ from importlib import import_module
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from runpy import run_path
-from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -770,15 +769,8 @@ def _check_joint_reference_changes_only_scoring(
     assert spec is not None and spec.loader is not None
     comparison = module_from_spec(spec)
     spec.loader.exec_module(comparison)
-    # Use the resettable counter in both ConditionBudget.check and receipt.
-    # An exec can preserve ru_maxrss.
     monkeypatch.setattr(
-        comparison,
-        "resource",
-        SimpleNamespace(
-            RUSAGE_SELF=comparison.resource.RUSAGE_SELF,
-            getrusage=lambda _: SimpleNamespace(ru_maxrss=process_rss.rss_kib("VmHWM")),
-        ),
+        comparison, "resource", process_rss.resource_with_vmhwm(comparison.resource)
     )
     stable_report = run_path(str(source.with_name("compare_reproduction.py")))[
         "stable_report"
