@@ -38,7 +38,6 @@
 - run-workerは子Issue本文（review-requestの証拠を含む）を指示に同梱し、workerログもmainに残る。独立判定は結果のない新しい子Issueで委任する。
 - boardは「回復/悪化」や「腰/肩」を受理する。「回復/悪化/coverage」は私的パスとして拒否されるため、中黒で区切る。
 - S1身体配置の診断に solver の wall_seconds が入り、artifact IDと下流のID・execution keyが実行ごとに変わる。バイト一致は計時値を正規化するか配列単位で比べる。
-- 別PRで互換表の対象ファイルが変わると表が適用されなくなる。実ソースの識別を固定するテストがある場合はマージ後のCIにも影響する。
 - Claude Codeの会話を再開したら監視プロセスの生存とjobの状態を確かめる。以前の会話が終わると監視も止まった例がある。
 - Codexワーカーのeventsに429の再接続エラーが1件でも残ると、最終報告まで完了したターンもruntime_errorになり、宣言した待機の結果が渡らない。final.mdとjob状態を照合して手動で再開する。
 - codex-followupのtimerは作成時のスクリプトを絶対パスで参照する。timerが動いている間はそのcheckoutの変更や削除に注意する。
