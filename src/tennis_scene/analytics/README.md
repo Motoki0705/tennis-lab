@@ -240,6 +240,28 @@ Meiji defaults to `soft_tennis_standard` with a flat 1.07 m tape and 0.033 m bal
 - Landing uses the first annotated bounce before another hit. A self-court or dead-ball bounce can retain its event evidence in quality metadata with NULL landing measurements. A tracking or annotation gap before the first bounce also leaves landing missing. Line margin uses a projected ball disk and distance to the region boundary, including the net plane at Y=0. The service box is diagonal to the contact side inferred from ball X. Timing windows that allow multiple line calls produce `uncertain`. A geometric line call supplies no point outcome.
 - Version `s4_bins.v2` uses 0.5 m contact-height bins, three equal court-width lanes and depth bins below 0 m, [0, 2) m, [2, 4) m and [4, ∞) m. An incomplete or boundary-spanning timing window withholds the affected bin. Landing retains the measured position and nominal depth, and quality metadata records the candidate bins and reasons for withholding. The report includes unassigned counts and the height bins seen in train/val.
 
+### Stroke and contact-zone analysis
+
+The five stroke conditions cover `forehand`, `backhand`, `volley_forehand`, `volley_backhand` and `smash`. A stroke condition excludes a missing subtype and `volley_center` from its denominator. Zone conditions include those contacts when their role establishes a non-serve shot. The generation receipt's `shot_analysis` records unknown subtypes by reason across the input, including V4-excluded annotations. It also records center volleys and withheld zones among the shots available for analysis.
+
+`contact_zone.v1` uses distance from the net, `abs(y)` in metres, in the same court frame as S4. The standard service line lies at 6.40 m and the baseline at 11.885 m. The one-metre band on either side of each line defines the following intervals.
+
+| Zone | Distance from the net |
+|---|---|
+| `net_front` | [0, 5.40) |
+| `service_line` | [5.40, 7.40) |
+| `midcourt` | [7.40, 10.885) |
+| `baseline` | [10.885, 12.885) |
+| `behind_baseline` | [12.885, ∞) |
+
+An unresolved contact position or an incomplete contact uncertainty window leaves the zone unknown. A window that spans a boundary or overlapping clip copies that disagree on the zone also leave it unknown with a reason. These rules work on either physical end. The zone is independent of the existing `s4_bins.v2` contact-height and landing bins. Both versions retain their own geometry evidence.
+
+`metrics generate` saves scoring-side cells for every stroke, every zone and their combinations in `filters.bins` with `bin_version=contact_zone.v1`. The five miss rates use the same immediate-outcome population. The four subtypes are net error, long, wide, and long and wide. An authorized decisive S4 observed landing can provide a reference when it agrees with other known shot evidence. Reviewed terminal decisions take precedence. Outcome-dependent adjudication contributes bounds, including when a net stop is the only confirmation route. Speed and height use finite measurements in km/h and metres. For means, both counts represent measured contacts and `confirmation_evidence.measurement_sum` records the sum.
+
+Geometry `s4_geometry.v3` stores `shot_trajectory.v1` in `shot_geometry_features.quality_json` with the pins of the geometry input. Each tuple is `[t, x, y, z]` in source court coordinates, with seconds since contact and position in metres. The first bounce or an earlier shot boundary ends the path. The decimation stride is `ceil(fps / 15)` frames. Each continuous run keeps its first and last samples. Draw each run separately to preserve tracking gaps. An annotation coverage gap ends the shot's supported path. Missing samples and geometry have explicit reasons. The selected geometry row supplies both the positions and their trajectory when a contact has several clip copies.
+
+Run `db upgrade` to allow the new bounds cells in revision `0011`. A downgrade past that revision requires a database without these snapshots. Geometry `s4_geometry.v2` remains readable, with explicit missing reasons for the new evidence. Rerun geometry for pinned annotation runs, or reingest Auto observations with the new geometry writer, then run `metrics generate` to refresh the saved generation. [Web representation](../../tennis_web/backend/README.md#ショットと欠測)
+
 ## Event streams and input policies
 
 Each ingested clip selects one `event_streams` row. The row records `source_kind` (`annotation`, `rule` or `model`), producer, producer version, input SHA-256 and half-open frame coverage. Stream status describes complete, partial or absent coverage. Confidence is optional at stream and event level. The V4 annotation confidence category remains in the event's `status`. The V3 rule's numeric confidence is its detector score. It has no probability calibration.

@@ -1,0 +1,72 @@
+{
+  "artifacts": {
+    "commits": [
+      "360aeead7bae94a0e7037de67b8bb5c282d8cb92",
+      "a5f912dd6fa6422c88820b4f31b5c3144e75bdea"
+    ],
+    "prs": [
+      3631
+    ]
+  },
+  "captured_at": "2026-12-05T13:57:21.819288+00:00",
+  "decision": null,
+  "delegation_key": "d-d00a953ba47d476881f30e8f69f93781",
+  "files": {
+    "final.md": "a2b74a1fb5c58ff21fc799886d378f33e46d1fc5c82a0f35e2575ee35a818cd6",
+    "instruction.md": "935b875170736ed6a4a75351b9fcf442f49da7e94be528c4471d92165a056fe4"
+  },
+  "finished_at": "2026-12-05T14:08:30.320124+00:00",
+  "instruction": {
+    "additional_instructions": [],
+    "kind": "task"
+  },
+  "issue": 3611,
+  "parent": 3538,
+  "repo": "Motoki0705/tennis-lab",
+  "runtime": {
+    "result": "completed",
+    "turn_end_reason": "completed"
+  },
+  "sanitization": {
+    "additional": 0,
+    "final": 0,
+    "instruction": 0,
+    "version": 1
+  },
+  "schema_version": 1,
+  "sources": {
+    "issue": {
+      "body_sha256": "c01e77b9e69fee1ca4ea5465bb116b21b97348809fce565b7a4b1a9d4508d9e1",
+      "url": "https://github.com/Motoki0705/tennis-lab/issues/3611"
+    },
+    "standard_instruction": {
+      "blob": "779ae29024285b3ef9de2ec83c6bee51299d5e21",
+      "commit": "1b23f1c91e20fbd711157d082f7b3be6bb0ebb0e",
+      "path": ".agents/ops/parent/worker_prompt.md"
+    }
+  },
+  "started_at": "2026-12-05T13:57:22.081745+00:00",
+  "turn": {
+    "kind": "resume",
+    "phase": "implementing",
+    "previous_sequence": 2,
+    "sequence": 3
+  },
+  "worker": {
+    "agent": "codex",
+    "effective": {
+      "effort": {
+        "status": "observed",
+        "value": "max"
+      },
+      "model": {
+        "status": "observed",
+        "value": "gpt-6.2-sol"
+      }
+    },
+    "selected": {
+      "effort": "max",
+      "model": "gpt-6.2-sol"
+    }
+  }
+}

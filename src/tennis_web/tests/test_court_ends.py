@@ -13,11 +13,13 @@ from src.tennis_scene.analytics.player_observations.court_ends import (
     load_c16_documents,
     read_c16_court_ends,
 )
-from src.tennis_scene.analytics.statistics_attribution import Row, Tables
+from src.tennis_scene.analytics.statistics_attribution import Attribution, Row, Tables
 from src.tennis_scene.analytics.statistics_inputs import Contact
+from src.tennis_scene.analytics.statistics_outcomes import ShotFacts
 from src.tennis_web.backend.app import create_app
 from src.tennis_web.backend.shots import ShotProjection, _landing_position
 from src.tennis_web.tests.api_support import SECRET
+from src.utils.tennis_scoring import Side
 
 pytestmark = pytest.mark.unit
 
@@ -215,3 +217,41 @@ def test_measured_landing_with_no_adjudication_stays_unknown() -> None:
     landing, reason = _landing_position(contact, -1)
     assert reason is None and landing is not None
     assert (landing.x, landing.y, landing.call) == (-1.0, -5.0, "unknown")
+
+
+@pytest.mark.parametrize(
+    ("teams", "expected"),
+    [((None,), None), (("A", "B"), None), (("A",), "A")],
+    ids=("missing", "conflicting_views", "known_local"),
+)
+def test_hitter_side_uses_the_same_contact_attribution_as_the_filter(
+    teams: tuple[Side | None, ...], expected: Side | None,
+) -> None:
+    pair = pair_key(("b1", "b2"))
+    projection = ShotProjection({
+        "clips": [{"id": 1, "clip_id": "shot-clip"}],
+        "net_plane_crossings": [],
+        "player_identity_maps": [
+            {"id": 1, "global_player_id": "b1", "resolution_status": "resolved"},
+            {"id": 2, "global_player_id": "b2", "resolution_status": "resolved"},
+        ],
+        "team_pair_assignments": [{
+            "clip_id": 2, "pair_key": pair, "scoring_team": "B", "resolution_status": "resolved",
+            "first_identity_map_id": 1, "second_identity_map_id": 2,
+        }],
+    })
+    shot = Contact(
+        views=tuple(
+            ShotFacts(
+                {"id": index, "clip_id": 1, "point_id": 1, "frame": 3,
+                 "time_s": 0.1, "subtype": "groundstroke_forehand"},
+                Attribution(team=team, pair=pair, player="b1"), role="rally",
+            )
+            for index, team in enumerate(teams, 1)
+        ),
+        point_id=1,
+        point_reason=None,
+        geometry=None,
+    )
+    assert projection.pairs[pair].side == "B"
+    assert shot.team == projection.shot(shot, 1).hitter.side == expected

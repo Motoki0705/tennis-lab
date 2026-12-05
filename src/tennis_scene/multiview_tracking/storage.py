@@ -189,7 +189,6 @@ def track_store(
     *,
     expected_artifact_id: str | None = None,
     observations: Path | None = None,
-    reassign_overlaps: bool = True,
 ) -> ArtifactRef:
     origin, destination = candidates.resolve(), output.resolve()
     if origin.is_relative_to(destination) or destination.is_relative_to(origin):
@@ -199,7 +198,7 @@ def track_store(
     )
     views = None
     if observations is not None:
-        if not reassign_overlaps or config.fragment_integration is None:
+        if config.fragment_integration is None:
             raise ValueError("An observations store requires overlap reassignment")
         root = observations.resolve()
         if root.is_relative_to(destination) or destination.is_relative_to(root):
@@ -220,7 +219,6 @@ def track_store(
         fps=source.fps,
         config=config,
         views=views,
-        reassign_overlaps=reassign_overlaps,
     )
     return publish_tracks(destination, source, ref, config, tracks, integration)
 
@@ -259,9 +257,8 @@ def publish_tracks(
         if appearance is not None:
             provenance["appearance"] = appearance
         reassignment = diagnostics.pop("reassignment")
-        if reassignment is not None:
-            _validate_reassignment(tracks, reassignment)
-            provenance["observation_reassignment"] = reassignment
+        _validate_reassignment(tracks, reassignment)
+        provenance["observation_reassignment"] = reassignment
         provenance["fragment_integration"] = diagnostics
     identity = {
         "schema": SCHEMA,

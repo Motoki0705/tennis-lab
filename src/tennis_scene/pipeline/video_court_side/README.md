@@ -31,11 +31,11 @@ The request lists the stores for **every clip** in the shared court. Every store
 
 | Evidence | Per-camera input | Revision pin |
 |---|---|---|
-| `ball` | `ball_points/<camera>` | `PinnedSideInputs.from_store(directory).digest` |
-| `player` | `player_selection/<camera>` | `PinnedSideInputs.from_store(directory, evidence="player").digest` |
+| `ball` | `ball_points/<camera>` v5 | `PinnedSideInputs.from_store(directory).digest` |
+| `player` | `player_selection/<camera>` v3 | `PinnedSideInputs.from_store(directory, evidence="player").digest` |
 
 The revision pin covers the source and active input references. Publishing a downstream scene in the same store leaves the pin valid.
-Player pins can read the observed boxes and masks from saved selection versions 2 and 3.
+Player pins use the observed boxes and masks from the saved selection.
 A one-clip-video request has this shape.
 
 ```json

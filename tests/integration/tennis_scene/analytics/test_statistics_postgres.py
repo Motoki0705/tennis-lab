@@ -42,6 +42,7 @@ from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import MetricRecord
 from src.tennis_scene.analytics.profiles import resolve_profile
+from src.tennis_scene.analytics.shot_analysis import SHOT_ANALYSIS_METRICS
 from src.tennis_scene.analytics.statistics_outcome_gt import DEFAULT_OUTCOME_GT_POLICY
 from tests.support.tennis_scene.analytics_ingest import make_ingest_fixture
 from tests.support.tennis_scene.analytics_statistics import shot_attribution_row
@@ -412,6 +413,11 @@ def test_geometry_reference_generation_persists_and_reads_s4_row_ids(
         for item in support
     )
     assert _cli(capsys, *args) == baseline
+    assert main(("db", "downgrade", "0010")) == 1
+    assert "Shot analysis snapshots require analytics revision 0011" in capsys.readouterr().err
+    with postgres_db.begin() as connection:
+        snapshots = MetricSnapshot.__table__
+        connection.execute(snapshots.delete().where(snapshots.c.metric_id.in_(SHOT_ANALYSIS_METRICS)))
     assert main(("db", "downgrade", "0007")) == 1
     assert "active snapshots using geometry line-call references" in capsys.readouterr().err
     _cli(capsys, "db", "check")

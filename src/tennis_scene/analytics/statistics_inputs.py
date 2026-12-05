@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, TypeVar
 
-from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
+from src.tennis_scene.analytics.geometry import (
+    BIN_VERSION,
+    READABLE_DEFINITION_VERSIONS,
+    SERVE_SUBTYPES,
+)
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.metrics import (
     MATCH_SEQUENCE_SOURCE,
@@ -17,6 +22,14 @@ from src.tennis_scene.analytics.point_outcome.auto_score import SCORE_EVIDENCE
 from src.tennis_scene.analytics.sequence_outcomes import (
     SEQUENCE_BINDING,
     reviewed_score_row,
+)
+from src.tennis_scene.analytics.shot_analysis import (
+    ANALYSIS_STROKES,
+    CONTACT_ZONES,
+    ContactZoneEvidence,
+    StrokeType,
+    merged_contact_zone,
+    stroke_type,
 )
 from src.tennis_scene.analytics.statistics_attribution import (
     AttributionReader,
@@ -80,6 +93,9 @@ class Contact:
     reference_line_call: GeometryLineCall | None = None
     reference_line_hold: str | None = None
     reference_second_serves: tuple[Row, ...] = ()
+    zone: ContactZoneEvidence = ContactZoneEvidence(None, "shot_geometry_missing")
+    shot_analysis_line_call: GeometryLineCall | None = None
+    shot_analysis_line_hold: str | None = None
 
     @property
     def id(self) -> int:
@@ -155,6 +171,22 @@ class Contact:
         return subtype
 
     @property
+    def stroke(self) -> StrokeType | None:
+        return stroke_type(self.subtype)
+
+    @property
+    def team(self) -> Side | None:
+        return only_known(
+            view.attribution.team for view in self.views if view.excluded is None
+        )
+
+    @property
+    def analysis_exclusion(self) -> str | None:
+        if self.role == "serve" or self.subtype in SERVE_SUBTYPES:
+            return "serve_attempt"
+        return self.exclusion
+
+    @property
     def evidence_ids(self) -> tuple[int, ...]:
         return tuple(
             sorted(
@@ -192,6 +224,42 @@ class Contact:
         if any(view.excluded == "service_let" for view in self.views):
             return "service_let_conflict"
         return None
+
+
+def shot_analysis_coverage(contacts: Iterable[Contact]) -> dict[str, object]:
+    strokes: Counter[str] = Counter()
+    zones: Counter[str] = Counter()
+    unknown_stroke: Counter[str] = Counter()
+    missing_zones: Counter[str] = Counter()
+    excluded: Counter[str] = Counter()
+    volley_center = shots = 0
+    for shot in contacts:
+        exclusion = shot.analysis_exclusion
+        stroke = shot.stroke
+        if stroke is None and exclusion != "serve_attempt":
+            unknown_stroke[exclusion or "shot_subtype_unknown"] += 1
+        if exclusion is not None:
+            excluded[exclusion] += 1
+            continue
+        shots += 1
+        if stroke == "volley_center":
+            volley_center += 1
+        elif stroke is not None:
+            strokes[stroke] += 1
+        if shot.zone.zone is not None:
+            zones[shot.zone.zone] += 1
+        elif shot.zone.missing_reason is not None:
+            missing_zones[shot.zone.missing_reason] += 1
+    return {
+        "analyzed_shots": shots,
+        "by_stroke": dict.fromkeys(ANALYSIS_STROKES, 0) | dict(strokes),
+        "by_zone": dict.fromkeys(CONTACT_ZONES, 0) | dict(zones),
+        "zone_missing_by_reason": dict(missing_zones),
+        "unknown_stroke": sum(unknown_stroke.values()),
+        "unknown_stroke_by_reason": dict(unknown_stroke),
+        "volley_center": volley_center,
+        "excluded_by_reason": dict(excluded),
+    }
 
 
 @dataclass(frozen=True)
@@ -314,7 +382,7 @@ def _geometry(tables: Tables) -> dict[int, Row]:
     rows = [
         row
         for row in tables["shot_geometry_features"]
-        if row["definition_version"] == DEFINITION_VERSION
+        if row["definition_version"] in READABLE_DEFINITION_VERSIONS
         and row["bin_version"] == BIN_VERSION
     ]
     grouped = group_rows(rows, "ball_event_id")
@@ -447,10 +515,14 @@ def _contact(
     landing_route = policy.choose(
         route for call, route in calls if call == landing_call
     )
+    geometry_allowed = line_sources is None or "geometry" in line_sources
+    nonserve = all(shot.role != "serve" for shot in group)
     line_reference, line_hold = (
-        geometry_line_evidence(group, geometry) if geometry_reference else (None, None)
+        geometry_line_evidence(group, geometry)
+        if geometry_reference or (nonserve and geometry_allowed)
+        else (None, None)
     )
-    if geometry_reference and len(set(confirmed)) > 1:
+    if len(set(confirmed)) > 1:
         line_hold = "overlapping_reviewed_line_call_conflict"
     return Contact(
         tuple(group),
@@ -463,9 +535,12 @@ def _contact(
         reasons,
         landing_call,
         landing_route,
-        line_sources is None or "geometry" in line_sources,
-        reference_line_call=line_reference,
-        reference_line_hold=line_hold,
+        geometry_allowed,
+        reference_line_call=line_reference if geometry_reference else None,
+        reference_line_hold=line_hold if geometry_reference else None,
+        zone=merged_contact_zone(measured),
+        shot_analysis_line_call=line_reference if nonserve and geometry_allowed else None,
+        shot_analysis_line_hold=line_hold if nonserve and geometry_allowed else None,
     )
 
 

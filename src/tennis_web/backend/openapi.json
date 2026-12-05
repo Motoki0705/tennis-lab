@@ -505,6 +505,12 @@
             "title": "Id",
             "type": "string"
           },
+          "importedAt": {
+            "description": "When the match was imported into the analytics database.",
+            "format": "date-time",
+            "title": "Importedat",
+            "type": "string"
+          },
           "insights": {
             "items": {
               "$ref": "#/components/schemas/Insight"
@@ -621,6 +627,7 @@
           "id",
           "title",
           "playedOn",
+          "importedAt",
           "venue",
           "sport",
           "format",
@@ -887,6 +894,12 @@
             "title": "Id",
             "type": "string"
           },
+          "importedAt": {
+            "description": "When the match was imported into the analytics database.",
+            "format": "date-time",
+            "title": "Importedat",
+            "type": "string"
+          },
           "isDemo": {
             "title": "Isdemo",
             "type": "boolean"
@@ -971,6 +984,7 @@
           "id",
           "title",
           "playedOn",
+          "importedAt",
           "venue",
           "sport",
           "format",
@@ -998,7 +1012,7 @@
                 "type": "null"
               }
             ],
-            "description": "Stable condition key, or null for an unconditioned cell.",
+            "description": "Stable key, or null for an unconditioned cell. Stroke and zone cells use stroke=forehand, zone=baseline or stroke=forehand&zone=baseline.",
             "title": "Condition"
           },
           "evidence": {
@@ -1824,14 +1838,14 @@
             "anyOf": [
               {
                 "enum": [
-                  "serve_overhead",
-                  "serve_underhand",
                   "forehand",
                   "backhand",
                   "volley_forehand",
                   "volley_backhand",
+                  "smash",
                   "volley_center",
-                  "smash"
+                  "serve_overhead",
+                  "serve_underhand"
                 ],
                 "type": "string"
               },
@@ -1864,6 +1878,394 @@
           "netClearanceM"
         ],
         "title": "Shot",
+        "type": "object"
+      },
+      "ShotAnalysisCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "analyzedShots": {
+            "title": "Analyzedshots",
+            "type": "integer"
+          },
+          "byStroke": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "forehand",
+                "backhand",
+                "volley_forehand",
+                "volley_backhand",
+                "smash"
+              ]
+            },
+            "title": "Bystroke",
+            "type": "object"
+          },
+          "byZone": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "net_front",
+                "service_line",
+                "midcourt",
+                "baseline",
+                "behind_baseline"
+              ]
+            },
+            "title": "Byzone",
+            "type": "object"
+          },
+          "excludedByReason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Excludedbyreason",
+            "type": "object"
+          },
+          "unknownStroke": {
+            "title": "Unknownstroke",
+            "type": "integer"
+          },
+          "unknownStrokeByReason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Unknownstrokebyreason",
+            "type": "object"
+          },
+          "volleyCenter": {
+            "title": "Volleycenter",
+            "type": "integer"
+          },
+          "zoneMissingByReason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Zonemissingbyreason",
+            "type": "object"
+          }
+        },
+        "required": [
+          "analyzedShots",
+          "byStroke",
+          "byZone",
+          "zoneMissingByReason",
+          "unknownStroke",
+          "unknownStrokeByReason",
+          "volleyCenter",
+          "excludedByReason"
+        ],
+        "title": "ShotAnalysisCoverage",
+        "type": "object"
+      },
+      "ShotAnalysisOutcome": {
+        "additionalProperties": false,
+        "properties": {
+          "holdReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Reason the result is unknown or its confirmation is outcome-dependent.",
+            "title": "Holdreason"
+          },
+          "kind": {
+            "enum": [
+              "confirmed",
+              "reference",
+              "unavailable"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "legal",
+                  "net_error",
+                  "out_long",
+                  "out_wide",
+                  "out_both"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Immediate outcome evaluated by the shot miss metrics.",
+            "title": "Result"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Confirmation route from analytics.",
+            "title": "Source"
+          }
+        },
+        "required": [
+          "result",
+          "kind",
+          "source",
+          "holdReason"
+        ],
+        "title": "ShotAnalysisOutcome",
+        "type": "object"
+      },
+      "ShotAnalysisRow": {
+        "additionalProperties": false,
+        "properties": {
+          "clipId": {
+            "title": "Clipid",
+            "type": "string"
+          },
+          "contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contactMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contactmissingreason"
+          },
+          "courtEndSource": {
+            "anyOf": [
+              {
+                "enum": [
+                  "match_sequence",
+                  "pair_assignment",
+                  "c16_player_observations"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Courtendsource"
+          },
+          "hitter": {
+            "$ref": "#/components/schemas/ShotHitter"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "landing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LandingPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "landingMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landingmissingreason"
+          },
+          "netClearanceM": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Netclearancem"
+          },
+          "netFault": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Netfault"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ShotAnalysisOutcome"
+          },
+          "pointId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pointid"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "serve",
+                  "return",
+                  "rally"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "speedKmh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speedkmh"
+          },
+          "stroke": {
+            "anyOf": [
+              {
+                "enum": [
+                  "forehand",
+                  "backhand",
+                  "volley_forehand",
+                  "volley_backhand",
+                  "smash",
+                  "volley_center",
+                  "serve_overhead",
+                  "serve_underhand"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stroke"
+          },
+          "timeSec": {
+            "title": "Timesec",
+            "type": "number"
+          },
+          "trajectory": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShotTrajectory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trajectoryMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trajectorymissingreason"
+          },
+          "zone": {
+            "anyOf": [
+              {
+                "enum": [
+                  "net_front",
+                  "service_line",
+                  "midcourt",
+                  "baseline",
+                  "behind_baseline"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone"
+          },
+          "zoneMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zonemissingreason"
+          }
+        },
+        "required": [
+          "id",
+          "index",
+          "timeSec",
+          "clipId",
+          "hitter",
+          "stroke",
+          "role",
+          "courtEndSource",
+          "contact",
+          "contactMissingReason",
+          "landing",
+          "landingMissingReason",
+          "netFault",
+          "speedKmh",
+          "netClearanceM",
+          "pointId",
+          "zone",
+          "zoneMissingReason",
+          "outcome",
+          "trajectory",
+          "trajectoryMissingReason"
+        ],
+        "title": "ShotAnalysisRow",
         "type": "object"
       },
       "ShotHitter": {
@@ -1918,6 +2320,151 @@
           "status"
         ],
         "title": "ShotHitter",
+        "type": "object"
+      },
+      "ShotPage": {
+        "additionalProperties": false,
+        "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/ShotAnalysisCoverage"
+          },
+          "generation": {
+            "title": "Generation",
+            "type": "string"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/ShotAnalysisRow"
+            },
+            "title": "Shots",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "zoneVersion": {
+            "const": "contact_zone.v1",
+            "title": "Zoneversion",
+            "type": "string"
+          }
+        },
+        "required": [
+          "generation",
+          "zoneVersion",
+          "shots",
+          "total",
+          "offset",
+          "limit",
+          "coverage"
+        ],
+        "title": "ShotPage",
+        "type": "object"
+      },
+      "ShotTrajectory": {
+        "additionalProperties": false,
+        "properties": {
+          "coordinateSystem": {
+            "const": "court_pair_a_negative_y",
+            "title": "Coordinatesystem",
+            "type": "string"
+          },
+          "input": {
+            "$ref": "#/components/schemas/ShotTrajectoryInput"
+          },
+          "segments": {
+            "description": "Continuous sample runs. Each point is [seconds since contact, x, y, z], with position in metres. Draw each run independently.",
+            "items": {
+              "items": {
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "sourceKind": {
+            "enum": [
+              "observed",
+              "estimated"
+            ],
+            "title": "Sourcekind",
+            "type": "string"
+          },
+          "version": {
+            "const": "shot_trajectory.v1",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "coordinateSystem",
+          "input",
+          "sourceKind",
+          "segments"
+        ],
+        "title": "ShotTrajectory",
+        "type": "object"
+      },
+      "ShotTrajectoryInput": {
+        "additionalProperties": false,
+        "properties": {
+          "geometryVersion": {
+            "title": "Geometryversion",
+            "type": "string"
+          },
+          "observationSha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observationsha256"
+          },
+          "sceneSchemaVersion": {
+            "title": "Sceneschemaversion",
+            "type": "integer"
+          },
+          "sceneSha256": {
+            "title": "Scenesha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sceneSchemaVersion",
+          "sceneSha256",
+          "geometryVersion",
+          "observationSha256"
+        ],
+        "title": "ShotTrajectoryInput",
         "type": "object"
       },
       "SideCounts": {
@@ -2620,6 +3167,200 @@
           }
         ],
         "summary": "Get Media"
+      }
+    },
+    "/v0/matches/{id}/shots": {
+      "get": {
+        "description": "Page through stroke and contact-zone observations for an authorized match.",
+        "operationId": "get_shots_v0_matches__id__shots_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stroke",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "forehand",
+                    "backhand",
+                    "volley_forehand",
+                    "volley_backhand",
+                    "smash"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Stroke"
+            }
+          },
+          {
+            "in": "query",
+            "name": "zone",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "net_front",
+                    "service_line",
+                    "midcourt",
+                    "baseline",
+                    "behind_baseline"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Zone"
+            }
+          },
+          {
+            "in": "query",
+            "name": "side",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "A",
+                    "B"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Side"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShotPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Saved metrics do not match current inputs"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Shots"
       }
     },
     "/v0/session": {

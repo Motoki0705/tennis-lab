@@ -85,7 +85,7 @@ scene metadata保留原有 `ok`/`partial` 含义。每相机完成引用和测�
 接受保存的 `LocalAnnotationRuntime` 及其digest。
 
 仅发布失败时，给原场景命令添加 `direct_annotation.resume=publication`，保持request、几何、store及DINO和ViTPose的精度一致。
-缺少精度字段的旧收据按两个模型均为FP32验证。精度不一致时会在发布前停止。
+恢复要求收据记录两个模型的精度，并在发布前检查它们与当前设置一致。
 该操作验证已完成的标注和scene export，然后继续publisher，不构建scene stages或准入worker。
 publisher提交之后、workflow收据保存之前的中断也会回到原snapshot。新发布请求不覆盖已保存标注。
 

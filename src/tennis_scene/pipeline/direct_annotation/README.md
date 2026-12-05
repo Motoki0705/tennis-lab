@@ -104,8 +104,8 @@ and `report` accept the saved `LocalAnnotationRuntime` and its digest.
 
 If only publication failed, rerun the same scene command with
 `direct_annotation.resume=publication` and the same request, geometry, store, and
-DINO and ViTPose precision. A legacy receipt without a precision field is treated
-as FP32 for both models. A precision mismatch stops recovery before publication.
+DINO and ViTPose precision. Recovery requires the receipt to specify both model
+precisions and stops before publication if they differ from the current settings.
 This validates completed annotations and the saved scene export, then resumes
 the publisher without building scene stages or admitting a worker. Interruption
 after publisher commit but before the workflow receipt resolves to the original
