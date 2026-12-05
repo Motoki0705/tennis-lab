@@ -1,8 +1,8 @@
 # 研究の現在地
 
 - **研究 issue**：[#3491](https://github.com/Motoki0705/tennis-lab/issues/3491)。合意は版4（[#3492](https://github.com/Motoki0705/tennis-lab/issues/3492) の合意コメント）。研究ループの子は [#3495](https://github.com/Motoki0705/tennis-lab/issues/3495)。
-- **評価の準備**：[#3494](https://github.com/Motoki0705/tennis-lab/issues/3494) の PR [#3502](https://github.com/Motoki0705/tennis-lab/pull/3502) は正式レビューの修正を受け入れ、マージの条件の照合中（CI 待ち）。
-  - 記録 branch と実験 branch は、#3502 の HEAD `12d0555a8` の上に積んでいる。
+- **評価の準備**：[#3494](https://github.com/Motoki0705/tennis-lab/issues/3494) の PR [#3502](https://github.com/Motoki0705/tennis-lab/pull/3502) は正式レビューの修正を受け入れ、2026-12-05 にマージした（merge commit `8f0a000cd`）。#3494 は完了。
+  - 記録 branch は main を取り込み、draft PR #3521 の向き先を main に変えた。実験 branch は、#3502 の最終 HEAD `dd821c2f6` を含む。
   - レビューで評価のコードが変わったら、実験を取り込み直して測り直す。
   - 2026-12-05：正式レビュー（run `parent-3491-41bf811440794b0ab11c1a7da2a191f5`）が major 5件を出した。親は全件を採用し、#3494 に修正を指示した。
     - 修正の対象：split の和集合で1本の経路を求めること、採否規則を合意の文言どおりにすること（改善した指標には非劣性を求めない）、test の登録検証を評価本体で行うこと、A/B の規約を `joint.py` から評価の入口の初期状態へ移すこと、条件ごとの壁時計を親プロセスで計ること。
