@@ -1,18 +1,16 @@
-"""Preview frame providers for the clip studio GUI.
+"""Random-access preview frames for Clip Studio.
 
 Long match videos cannot be decoded eagerly, so previews are served by
 :class:`PreviewSource`: a smart-seek reader (sequential ``grab()`` for small
 forward jumps, absolute seek otherwise) that downscales each decoded frame to
 tile size and keeps a per-source LRU cache so scrubbing back and forth over
-the same region does not re-decode. :class:`PreviewSourcePool` fetches all
-cameras in parallel with one worker thread per source.
+the same region reuses previously decoded previews.
 """
 
 from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import TracebackType
 
@@ -109,59 +107,4 @@ class PreviewSource:
         self.close()
 
 
-class PreviewSourcePool:
-    """Fetch preview frames from several sources in parallel."""
-
-    def __init__(self, sources: list[PreviewSource]) -> None:
-        if not sources:
-            raise ValueError("sources must contain at least one PreviewSource")
-        self.sources = sources
-        self._executor = ThreadPoolExecutor(
-            max_workers=len(sources), thread_name_prefix="preview"
-        )
-
-    @property
-    def infos(self) -> list[VideoInfo]:
-        return [source.info for source in self.sources]
-
-    def fetch(
-        self, frame_indices: list[int | None]
-    ) -> list[NDArray[np.uint8] | None]:
-        """Fetch one preview frame per source (``None`` skips a source)."""
-        if len(frame_indices) != len(self.sources):
-            raise ValueError(
-                f"frame_indices length {len(frame_indices)} must match sources "
-                f"{len(self.sources)}"
-            )
-
-        def fetch_one(
-            source: PreviewSource, index: int | None
-        ) -> NDArray[np.uint8] | None:
-            if index is None:
-                return None
-            return source.get_frame(index)
-
-        futures = [
-            self._executor.submit(fetch_one, source, index)
-            for source, index in zip(self.sources, frame_indices, strict=True)
-        ]
-        return [future.result() for future in futures]
-
-    def close(self) -> None:
-        self._executor.shutdown(wait=True)
-        for source in self.sources:
-            source.close()
-
-    def __enter__(self) -> PreviewSourcePool:
-        return self
-
-    def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None:
-        self.close()
-
-
-__all__ = ["PreviewSource", "PreviewSourcePool"]
+__all__ = ["PreviewSource"]
