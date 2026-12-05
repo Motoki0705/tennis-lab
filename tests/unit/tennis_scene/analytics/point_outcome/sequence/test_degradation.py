@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
 import sys
 from dataclasses import replace
 from functools import partial
 from importlib.util import module_from_spec, spec_from_file_location
+from math import ceil
+from mmap import PAGESIZE, mmap
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
@@ -52,8 +55,7 @@ _OBSERVED_RETURN = GeometryEvent(
 )
 
 
-@pytest.fixture
-def runner(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+def _load_runner(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     name = "match_sequence_robustness_run"
     monkeypatch.syspath_prepend(str(RUN))
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
@@ -63,6 +65,11 @@ def runner(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     monkeypatch.setitem(sys.modules, name, module)
     spec.loader.exec_module(module)
     return module
+
+
+@pytest.fixture
+def runner(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    return _load_runner(monkeypatch)
 
 
 def _served_clip(index: int) -> ClipObservation:
@@ -348,7 +355,37 @@ def test_observed_serve_keeps_its_start_when_the_side_is_unknown() -> None:
     )
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Condition RSS uses Linux procfs")
 def test_eligibility_draw_and_both_methods_finish_before_reference_read(
+    tmp_path: Path,
+) -> None:
+    module_path = Path(__file__).resolve().relative_to(PROJECT_ROOT).with_suffix("")
+    # Reset the peak in a child process so the pytest worker's peak is preserved.
+    result = subprocess.run(
+        [sys.executable, "-B", "-m", ".".join(module_path.parts), str(tmp_path)],
+        cwd=PROJECT_ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def _rss_kib(field: str) -> int:
+    for line in Path("/proc/self/status").read_text(encoding="utf-8").splitlines():
+        if line.startswith(f"{field}:"):
+            return int(line.split()[1])
+    raise RuntimeError(f"Missing {field} in /proc/self/status")
+
+
+def _raise_rss_peak(mib: int) -> int:
+    with mmap(-1, mib * 1024**2) as pages:
+        for offset in range(0, len(pages), PAGESIZE):
+            pages[offset] = 1
+    return _rss_kib("VmHWM")
+
+
+def _check_reference_read_order(
     runner: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     plan = _plan()
@@ -425,7 +462,7 @@ def test_eligibility_draw_and_both_methods_finish_before_reference_read(
 
     monkeypatch.setattr(runner, "read_meiji_references", references)
 
-    def run(test_winner: int) -> dict[str, Any]:
+    def run(test_winner: int, limits: dict[str, int]) -> dict[str, Any]:
         calls.clear()
         for path, content in zip(
             files,
@@ -439,14 +476,14 @@ def test_eligibility_draw_and_both_methods_finish_before_reference_read(
             with read(path, "wb") as stream:
                 stream.write(json.dumps(content).encode())
         condition = runner.Condition("winner_flipped", 0, 42)
-        budget = runner.ConditionBudget(plan["limits"])
+        Path("/proc/self/clear_refs").write_text("5\n", encoding="ascii")
+        budget = runner.ConditionBudget(limits)
         read_receipt = budget.receipt
-        # Count only RSS growth above the pytest worker's peak at condition start.
-        starting_peak_rss_kib: int = read_receipt()["peak_rss_kib"]
 
         def condition_receipt() -> dict[str, Any]:
             measured: dict[str, Any] = read_receipt()
-            measured["peak_rss_kib"] -= starting_peak_rss_kib
+            # An exec can preserve ru_maxrss. VmHWM reflects the reset.
+            measured["peak_rss_kib"] = _rss_kib("VmHWM")
             return measured
 
         monkeypatch.setattr(budget, "receipt", condition_receipt)
@@ -471,8 +508,38 @@ def test_eligibility_draw_and_both_methods_finish_before_reference_read(
             **runner.control_hashes(output),
         }
 
-    assert run(1) == run(-1)
+    ordinary = run(1, plan["limits"])
+    assert run(-1, plan["limits"]) == ordinary
     assert seen[0] == seen[1]
+
+    # Leave about 8 MiB above the live RSS, then create a larger historical peak.
+    rss_mib = ceil((_rss_kib("VmRSS") / 1024 + 8) / 0.95)
+    limits = {**plan["limits"], "condition_rss_mib": rss_mib}
+    cutoff_kib = 0.95 * rss_mib * 1024
+
+    def record_prior_peak() -> int:
+        prior_peak_kib = _raise_rss_peak(32)
+        assert _rss_kib("VmRSS") < cutoff_kib < prior_peak_kib
+        return prior_peak_kib
+
+    record_prior_peak()
+    assert run(1, limits) == ordinary
+    assert seen[2] == seen[0]
+
+    prior_peak_kib = record_prior_peak()
+    tracked_build_graph = runner.build_graph
+
+    def build_graph_after_allocation(*args: Any, **kwargs: Any) -> Any:
+        assert cutoff_kib < _raise_rss_peak(16) < prior_peak_kib
+        return tracked_build_graph(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "build_graph", build_graph_after_allocation)
+    with pytest.raises(
+        RuntimeError,
+        match=r"^Condition approached the preregistered limit: \{'phase': 'inference', ",
+    ):
+        run(1, limits)
+    assert calls == ["degrade", "infer_baseline"]
 
 
 def test_control_comparison_ignores_only_timing(runner: ModuleType) -> None:
@@ -493,3 +560,10 @@ def test_control_comparison_ignores_only_timing(runner: ModuleType) -> None:
     old["connected_dp"]["rows"][0]["score_after_candidates"] = 3
     with pytest.raises(ValueError, match="Unperturbed outputs differ"):
         runner.verify_control(old, "development", parity)
+
+
+if __name__ == "__main__":
+    with pytest.MonkeyPatch.context() as child_patches:
+        _check_reference_read_order(
+            _load_runner(child_patches), Path(sys.argv[1]), child_patches
+        )
