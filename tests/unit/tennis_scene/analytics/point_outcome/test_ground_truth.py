@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +38,58 @@ def test_loader_keeps_unknown_as_covered_gt_row_and_checks_file_digest(
     file.write_bytes(file.read_bytes() + b"\n")
     with pytest.raises(ValueError, match="Terminal GT SHA-256 mismatch"):
         load_ground_truth(file, video, expected_sha256=checksum)
+
+
+def test_pinned_reviewed_reference_requires_v2_opt_in_and_preserves_conflict_reason(
+    tmp_path: Path, gt_inputs: tuple[ScoredVideo, dict[str, Any]],
+) -> None:
+    video, data = gt_inputs
+    data["version"] = 2
+    unknown = data["points"][1]
+    reason = "reviewed_winner_disagrees_with_ledger"
+    unknown.update(
+        provenance="human_reviewed",
+        reviewer="human:fixture",
+        review_conflict={"reason": reason, "status": "pending_human_review"},
+    )
+    path = tmp_path / "terminal-cause-v2.json"
+    write_json(path, data)
+    checksum = digest(path)
+    with pytest.raises(ValueError, match="schema, version, or input pins"):
+        load_ground_truth(path, video, expected_sha256=checksum)
+    reviewed = load_ground_truth(path, video, expected_sha256=checksum, accepted_versions=(1, 2))
+    assert reviewed.points[unknown["clip_id"]].terminal_cause == "unknown"
+    assert reviewed.review_conflicts == {unknown["clip_id"]: reason}
+
+
+def test_only_v2_human_corrections_can_cite_excluded_v4_contacts(
+    tmp_path: Path, gt_inputs: tuple[ScoredVideo, dict[str, Any]],
+) -> None:
+    video, data = gt_inputs
+    first, *remaining = video.clips
+    label = data["points"][0]
+    deciding_id = label["deciding_contact_event_id"]
+    events = tuple(
+        replace(event, adopted_in_v4=False, in_point=False)
+        if event.source_event_id == deciding_id else event
+        for event in first.v4.events
+    )
+    video = replace(video, clips=(replace(first, v4=replace(first.v4, events=events)), *remaining))
+    path = tmp_path / "review.json"
+    label.update(provenance="human_corrected", reviewer="human:fixture")
+    write_json(path, data)
+    with pytest.raises(ValueError, match="Unknown or incompatible V4 event ID"):
+        load_ground_truth(path, video, expected_sha256=digest(path))
+
+    data["version"] = 2
+    write_json(path, data)
+    reviewed = load_ground_truth(path, video, expected_sha256=digest(path), accepted_versions=(2,))
+    assert reviewed.points[label["clip_id"]].deciding_contact_event_id == deciding_id
+
+    label["provenance"] = "human_reviewed"
+    write_json(path, data)
+    with pytest.raises(ValueError, match="Unknown or incompatible V4 event ID"):
+        load_ground_truth(path, video, expected_sha256=digest(path), accepted_versions=(2,))
 
 
 @pytest.mark.parametrize(

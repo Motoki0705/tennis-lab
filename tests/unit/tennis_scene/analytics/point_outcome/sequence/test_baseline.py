@@ -6,6 +6,7 @@ import json
 import sys
 from argparse import Namespace
 from dataclasses import asdict, replace
+from functools import partial
 from importlib import import_module
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -19,10 +20,21 @@ from src.tennis_scene.analytics.comparison.sequence_baseline import project_scor
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.ingest.v4_reader import V4Release
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import infer_baseline
+from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics import (
+    score_match,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.connections import (
     RelaxedConstraint,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
+from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    TERMINAL_MODES,
+    MatchInput,
+    TerminalMode,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.evaluate_confirmation import (
+    OpeningEnd,
+    _research_opening,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     ReferenceAttempt,
     ReferencePoint,
@@ -57,7 +69,7 @@ from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_match import InitialCondition, MatchSetup, PointWon, transition
 from src.utils.tennis_rules import ScoringRules
-from src.utils.tennis_scoring import ScoreCount
+from src.utils.tennis_scoring import ScoreCount, match_over
 
 XYZ = tuple[float, float, float]
 RULES = ScoringRules.soft_tennis(9)
@@ -272,7 +284,7 @@ def test_joint_uses_next_serving_pair_to_resolve_a_winner() -> None:
         {(second.clip_id, "serve"): PlayerAttempt({"server_pair": Candidate(1, 1)})},
         {},
     )
-    graph = build_graph(match, evidence)
+    graph = build_graph(match, evidence, terminal_mode="unconstrained")
     reach = reachability(graph.lattice)
     prefix = score_candidates(graph, reach.through_windows(graph.window_layers), 0, 20)
     both = score_candidates(graph, reach.connected, 0, 20)
@@ -282,6 +294,84 @@ def test_joint_uses_next_serving_pair_to_resolve_a_winner() -> None:
     assert both["score_after"]["bounds"]["points"] == [3, 3, 1, 1]
 
 
+@pytest.mark.parametrize("mode", TERMINAL_MODES)
+def test_research_labels_the_first_team_and_dp_uses_the_supplied_start(
+    mode: TerminalMode,
+) -> None:
+    serve = replace(OPENING, court_side=-1)
+    clip = _clip(0, (serve,), {20: (2, -11, 2)})
+    match = _match(clip, opening=InitialCondition(ScoreCount(), "B", 1))
+    evidence = PlayerEvidence({}, {}, {})
+    fixed = build_graph(match, evidence, terminal_mode=mode)
+    assert {
+        (fixed.states[state].match.position.first_server, fixed.states[state].opening_a_end)
+        for state in fixed.lattice.initial
+    } == {("B", 1)}
+    research, opening = _research_opening(match)
+    assert opening == OpeningEnd(-1, "serve")
+    graph = build_graph(research, evidence, terminal_mode=mode)
+    assert {
+        (graph.states[state].match.position.first_server, graph.states[state].opening_a_end)
+        for state in graph.lattice.initial
+    } == {("A", -1)}
+
+
+def test_research_holds_the_opening_end_when_only_a_later_clip_has_service() -> None:
+    first = _clip(0, (), {0: ORIGIN})
+    later = _clip(1, (OPENING,), {20: ORIGIN})
+    research, opening = _research_opening(_match(first, later))
+    assert opening == OpeningEnd(None, hold_reason="opening_serve_unobserved")
+    graph = build_graph(research, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
+    assert {
+        (graph.states[state].match.position.first_server, graph.states[state].opening_a_end)
+        for state in graph.lattice.initial
+    } == {("A", -1), ("A", 1)}
+
+
+def test_joint_requires_a_mode_and_filters_incomplete_matches_only_when_requested() -> None:
+    clip = _clip(0, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    opening = InitialCondition(ScoreCount(games=(4, 1), points=(3, 0)), "A", 1)
+    match = _match(clip, opening=opening)
+    evidence = PlayerEvidence({}, {}, {})
+    omitted: dict[str, Any] = {}
+    with pytest.raises(TypeError, match="terminal_mode"):
+        build_graph(match, evidence, **omitted)
+    for mode in TERMINAL_MODES:
+        graph = build_graph(match, evidence, terminal_mode=mode)
+        support = reachability(graph.lattice)
+        states = {
+            graph.score_after(arc).match.count
+            for layer in support.connected for arc in layer
+            if arc.stop == len(graph.lattice.layers) - 1
+        }
+        assert states
+        assert {match_over(match.setup.rules, count) for count in states} == (
+            {True, False} if mode == "unconstrained" else {True}
+        )
+    incomplete = build_graph(_match(clip), evidence, terminal_mode="match_complete")
+    with pytest.raises(ValueError, match="required terminal match state"):
+        reachability(incomplete.lattice)
+
+
+def test_scoring_a_split_checks_one_path_with_other_clips_unconstrained() -> None:
+    first = _clip(0, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    later = _clip(1, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    match = _match(first, later)
+    graph = build_graph(match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
+    support = reachability(graph.lattice, rules_only=True)
+    train = ReferencePoint(
+        first.clip_id, "train", start_frame=20, before=ScoreCount(),
+        after=ScoreCount(points=(1, 0)), server="A", winner="A", game_ended=False,
+    )
+    incompatible = replace(train, clip_id=later.clip_id, split="test")
+    refs = References((train, incompatible), {})
+    groups = score_match(graph, support.connected, match, refs, splits=frozenset(("train",)))
+    assert groups.keys() == {"train", "overall"}
+    assert groups["train"]["score_path_included"] is True
+    assert groups["overall"]["score_path_included"] is True
+    assert score_match(graph, support.connected, match, refs, splits=None)["overall"]["score_path_included"] is False
+
+
 def test_joint_keeps_an_unseen_window_and_continues_without_a_gt_anchor() -> None:
     empty = _clip(0, (), {0: ORIGIN})
     empty = replace(
@@ -289,7 +379,7 @@ def test_joint_keeps_an_unseen_window_and_continues_without_a_gt_anchor() -> Non
     )
     later = _clip(1, (OPENING, BOUNCE), {20: (-2, 11, 2), 32: (2, -4, 0.04)})
     match = _match(empty, later)
-    graph = build_graph(match, PlayerEvidence({}, {}, {}))
+    graph = build_graph(match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
     reach = reachability(graph.lattice)
     rules = reachability(graph.lattice, rules_only=True)
     assert any(
@@ -312,7 +402,7 @@ def test_joint_holds_equal_values_when_serves_belong_to_different_points() -> No
     on_center = (0.0, 11.0, 2.0)
     clip = _clip(0, (OPENING, second), {20: on_center, 40: on_center})
     match = _match(clip)
-    graph = build_graph(match, PlayerEvidence({}, {}, {}))
+    graph = build_graph(match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
     support = reachability(graph.lattice).connected
     assert {
         choice.point.serves[0].frame
@@ -343,7 +433,7 @@ def test_joint_holds_number_and_replay_with_unobserved_service_lead_in() -> None
     [point] = baseline.points
     [serve] = point.serves
     assert (serve.attempt.serve_number, serve.attempt.replay_index) == (None, None)
-    graph = build_graph(match, PlayerEvidence({}, {}, {}))
+    graph = build_graph(match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
     support = reachability(graph.lattice).connected
     reference = ReferencePoint(
         clip.clip_id,
@@ -368,7 +458,7 @@ def test_joint_keeps_the_observed_point_and_allows_one_unobserved_score_after_it
     coverage = clip.track.valid.copy()
     coverage[40:] = False
     clip = replace(clip, track=replace(clip.track, event_coverage=coverage))
-    graph = build_graph(_match(clip), PlayerEvidence({}, {}, {}))
+    graph = build_graph(_match(clip), PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
     for rules_only in (False, True):
         visible, gap, end = reachability(graph.lattice, rules_only=rules_only).connected
         assert not end
@@ -415,7 +505,7 @@ def test_joint_rejects_service_and_linked_return_as_one_contact() -> None:
         {(clip.clip_id, "serve"): PlayerAttempt({}, return_event="reply")},
         {},
     )
-    graph = build_graph(match, evidence)
+    graph = build_graph(match, evidence, terminal_mode="unconstrained")
     rejected = [
         arc.cost
         for arc in graph.lattice.layers[0]
@@ -464,7 +554,7 @@ def test_joint_charges_both_ends_of_one_roster_span_once_across_points() -> None
         for attempt in attempts.values()
         for candidate in attempt.fields.values()
     } == {(clip.clip_id, 0, 60)}
-    graph = build_graph(_match(clip), PlayerEvidence({}, attempts, {}))
+    graph = build_graph(_match(clip), PlayerEvidence({}, attempts, {}), terminal_mode="unconstrained")
     first, second_layer, _ = graph.lattice.layers
 
     def awarded(arc: Arc) -> bool:
@@ -517,6 +607,7 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     )
     observed = MeijiObservations(_match(train, val, test), release, {})
     monkeypatch.setattr(comparison, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(comparison, "build_graph", partial(build_graph, terminal_mode="unconstrained"))
     monkeypatch.setattr(
         comparison, "read_meiji_observations", lambda *args, **kwargs: observed
     )
@@ -677,7 +768,7 @@ def test_diagnostic_connects_legal_moves_across_only_the_selected_field(
     last = _clip(2, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
     match = _match(first, gap, last)
     evidence = PlayerEvidence({}, {}, {})
-    graph = build_graph(match, evidence, relaxed_constraint=constraint)
+    graph = build_graph(match, evidence, terminal_mode="unconstrained", relaxed_constraint=constraint)
     support = reachability(graph.lattice, rules_only=True)
     first_layer, last_layer = support.connected[0], support.connected[2]
     following = next(

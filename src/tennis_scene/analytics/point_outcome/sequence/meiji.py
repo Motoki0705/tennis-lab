@@ -27,6 +27,10 @@ from src.tennis_scene.analytics.outcome_gt.serve_evidence import (
     classify_serve_attempts,
     read_serve_observations,
 )
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    GT_VERSION,
+    TERMINAL_GT_SHA256,
+)
 from src.tennis_scene.analytics.player_observations.inputs import FrozenInputs
 from src.tennis_scene.analytics.point_outcome.auto_point import BoundaryKind
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
@@ -62,7 +66,7 @@ from src.utils.tennis_match import (
     transition,
 )
 from src.utils.tennis_rules import ScoringRules
-from src.utils.tennis_scoring import ScoreCount, game_ended, require_side
+from src.utils.tennis_scoring import ScoreCount, game_ended, other_side, require_side
 
 V6_MANIFEST = "24d1c297f9a5e37a9eee461264036a31f0029fc4b1dbbc68bc3993c6a401c955"
 V6_SUMS = "f6cd65e6b93c5883110ea49272ccc8c928c165860aa155f2427c4e702b0a46a4"
@@ -209,6 +213,8 @@ def _reference_points(
     ground_truth: GroundTruth,
     serves: ServeObservations,
     setup: MatchSetup,
+    *,
+    first_server_is_a: bool = False,
 ) -> tuple[ReferencePoint, ...]:
     if not video.match_complete or video.match.rules != setup.rules:
         raise ValueError(
@@ -227,13 +233,15 @@ def _reference_points(
     )
     if first_end is None:
         raise ValueError("The Meiji reference lacks an opening serving end")
-    opening_end = side_for_team(video.match.first_server, first_end)
+    flip = first_server_is_a and video.match.first_server == "B"
+    first_server = "A" if flip else video.match.first_server
+    opening_end = side_for_team(first_server, first_end)
     reference_setup = replace(
         setup,
         initial=(
             InitialCondition(
                 ScoreCount(),
-                first_server=video.match.first_server,
+                first_server=first_server,
                 team_a_end=opening_end,
             ),
         ),
@@ -244,11 +252,16 @@ def _reference_points(
         score, after = clip.confirmed, clip.score_after
         if score is None or score.before is None or after is None:
             raise ValueError(f"{clip.v4.clip_id}: missing confirmed score")
+        before = score.before
         winner = require_side(score.winner, "confirmed winner")
-        if any(state.count != score.before for state in states):
+        server = require_side(score.server, "confirmed server")
+        if flip:
+            winner, server = other_side(winner), other_side(server)
+            before, after = (_swap_score_teams(count) for count in (before, after))
+        if any(state.count != before for state in states):
             raise ValueError(f"{clip.v4.clip_id}: reference scores disagree with C12")
         contexts = [point_context(reference_setup, state) for state in states]
-        if any(context.server.team != score.server for context in contexts):
+        if any(context.server.team != server for context in contexts):
             raise ValueError(f"{clip.v4.clip_id}: recorded server disagrees with C12")
         courts = {context.service_court for context in contexts}
         reference = ground_truth.points[clip.v4.clip_id]
@@ -288,11 +301,11 @@ def _reference_points(
                 None
                 if reference.terminal_cause == "unknown"
                 else reference.terminal_cause,
-                score.before,
+                before,
                 after,
-                score.server,
+                server,
                 winner,
-                game_ended(score.before, after),
+                game_ended(before, after),
                 tuple(attempts),
                 reference.provenance,
                 reference.confidence,
@@ -314,8 +327,21 @@ def _reference_points(
     return tuple(records)
 
 
+def _swap_score_teams(count: ScoreCount) -> ScoreCount:
+    return ScoreCount(
+        (count.games[1], count.games[0]),
+        (count.points[1], count.points[0]),
+        None if count.sets is None else (count.sets[1], count.sets[0]),
+    )
+
+
 def read_meiji_references(
-    root: Path, loaded: MeijiObservations, *, resolver: PathResolver
+    root: Path,
+    loaded: MeijiObservations,
+    *,
+    resolver: PathResolver,
+    terminal_reference: tuple[Path, str] | None = None,
+    first_server_is_a: bool = False,
 ) -> References:
     v4 = read_v4(root / "benchmarks" / "multiview-v4", verify_scene_exports=False)
     _check_reference_timeline(v4, loaded.release)
@@ -323,7 +349,15 @@ def read_meiji_references(
         v4, root / "projects.json", resolver, projects_sha256=MEIJI_PROJECTS_SHA256
     )
     gt_root = root / "point_outcome_gt"
-    gt = load_ground_truth(gt_root / "terminal_cause_gt.v1.json", video)
+    original_path = gt_root / "terminal_cause_gt.v1.json"
+    path, expected_sha256 = terminal_reference or (original_path, TERMINAL_GT_SHA256)
+    cause_reference = load_ground_truth(
+        path, video, expected_sha256=expected_sha256, accepted_versions=(GT_VERSION, 2)
+    )
+    gt = (
+        cause_reference if cause_reference.sha256 == TERMINAL_GT_SHA256
+        else load_ground_truth(original_path, video)
+    )
     serves, serve_pin = read_serve_observations(
         gt_root / "observations_v1" / "serves.tsv",
         None,
@@ -331,14 +365,40 @@ def read_meiji_references(
         video_id=v4.video_id,
     )
     assert serves is not None and serve_pin is not None
-    points = _reference_points(video, gt, serves, loaded.match.setup)
+    reviewed = cause_reference.version == 2
+    if reviewed:
+        # Only reviewed changes replace the C1 visual observations of service.
+        serves.update({
+            clip_id: {
+                attempt.source_event_id: (attempt.result, attempt.fault_cause)
+                for attempt in label.serve_attempts
+                if attempt.source_event_id is not None
+            }
+            for clip_id, label in cause_reference.points.items()
+            if label.serve_attempts != gt.points[clip_id].serve_attempts
+        })
+    points = _reference_points(
+        video, cause_reference if reviewed else gt, serves, loaded.match.setup,
+        first_server_is_a=first_server_is_a,
+    )
+    if cause_reference is not gt and not reviewed:
+        updated = []
+        for point in points:
+            label = cause_reference.points[point.clip_id]
+            updated.append(replace(
+                point,
+                terminal_cause=None if label.terminal_cause == "unknown" else label.terminal_cause,
+                provenance=label.provenance,
+                confidence=label.confidence,
+            ))
+        points = tuple(updated)
     attempts = [attempt for point in points for attempt in point.attempts]
     return References(
         points,
         {
             "v4_manifest_sha256": MEIJI_V4_MANIFEST_SHA256,
             "projects_sha256": video.projects_sha256,
-            "terminal_gt_sha256": gt.sha256,
+            "terminal_gt_sha256": cause_reference.sha256,
             "serve_observations_sha256": serve_pin,
             "ledger_points": len(points),
             "ledger_score_links": video.chain_links,
@@ -362,6 +422,13 @@ def read_meiji_references(
             "known_terminal_causes": sum(
                 point.terminal_cause is not None for point in points
             ),
+            **({
+                "terminal_cause_exclusions": {
+                    clip_id: cause_reference.review_conflicts.get(clip_id, label.undetermined_reason)
+                    for clip_id, label in cause_reference.points.items()
+                    if label.terminal_cause == "unknown"
+                }
+            } if terminal_reference is not None else {}),
             "serve_attempts": len(attempts),
             "known_serve_numbers": sum(
                 attempt.number is not None for attempt in attempts

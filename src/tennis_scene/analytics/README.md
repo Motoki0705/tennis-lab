@@ -278,6 +278,7 @@ Upgrade to revision `0009`. This revision adds the match sequence tables and pre
 analytics=(.venv/bin/python -m src.tennis_scene.analytics)
 "${analytics[@]}" ingest --mode annotated_sequence --owner-team "$owner" \
   --release-root "$v6_root" --manifest-sha256 "$manifest" --clip-boundaries observed \
+  --sequence-terminal-mode unconstrained \
   --sequence-identity match_default --sequence-player-observations "$player_observations" \
   --sequence-player-observations-sha256 "$player_observations_sha256"
 

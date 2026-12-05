@@ -7,6 +7,7 @@ import sys
 
 from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.export import write_json
+from src.tennis_scene.analytics.point_outcome.sequence.contracts import TERMINAL_MODES
 from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
     V6_MANIFEST,
     read_meiji_observations,
@@ -55,6 +56,8 @@ def run(args: argparse.Namespace) -> None:
         raise ValueError(
             "Player observation digest disagrees with the sequence identity condition"
         )
+    if args.sequence_terminal_mode not in TERMINAL_MODES:
+        raise ValueError("Annotated sequence ingest requires --sequence-terminal-mode")
     release_root = args.v4_root.expanduser().resolve()
     if (release_root.parent.name, release_root.name) != ("benchmarks", "multiview-v6"):
         raise ValueError("Select the native Meiji benchmarks/multiview-v6 release")
@@ -74,7 +77,9 @@ def run(args: argparse.Namespace) -> None:
         sums=observed.release.sha256sums_sha256,
         condition=condition,
     )
-    result = project_sequence(observed.match, evidence)
+    result = project_sequence(
+        observed.match, evidence, terminal_mode=args.sequence_terminal_mode
+    )
     from src.tennis_scene.analytics.ingest.sequence_store import (
         persist_annotated_sequence,
     )
