@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from src.tennis_scene.analytics.metrics import MatchPointId
 from src.tennis_scene.analytics.statistics_confirmation import (
     ConfirmationRoute as Route,
 )
@@ -53,7 +54,9 @@ def test_point_endings_require_confirmed_winner_and_cause(
         else None,
         cause_route=cause_route,
     )
-    point = CanonicalPoint(local=(view,), key=None, clip_id=1, reason=None)
+    point = CanonicalPoint(
+        local=(view,), key=MatchPointId(1, "fixture"), clip_id=1, reason=None
+    )
     winner = (
         PointWinner(side="B", status=winner_status)
         if winner_status is not None
@@ -74,7 +77,9 @@ def test_point_endings_exclude_low_confidence_outcome_gt() -> None:
         cause_route=Route.GT_TERMINAL,
         outcome_gt=GtRef(label_id=1, source_kind="review", confidence="medium"),
     )
-    point = CanonicalPoint(local=(view,), key=None, clip_id=1, reason=None)
+    point = CanonicalPoint(
+        local=(view,), key=MatchPointId(1, "fixture"), clip_id=1, reason=None
+    )
     assert (
         _confirmed_loss(point, PointWinner(side="B", status="confirmed"), "net_error")
         is None

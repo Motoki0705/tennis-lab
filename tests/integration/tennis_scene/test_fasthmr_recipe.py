@@ -45,9 +45,6 @@ from src.tennis_scene.pipeline.orchestration.dataset_publication import (
 )
 from src.tennis_scene.pipeline.orchestration.orchestrator import TennisSceneOrchestrator
 from src.tennis_scene.pipeline.orchestration.video_batch import run_video_batch
-from src.tennis_scene.pipeline.provenance.source_identity import (
-    compatible_source_digests,
-)
 from src.tennis_scene.pipeline.recipes.assets import (
     enabled_model_assets,
     publication_model_identities,
@@ -60,7 +57,6 @@ from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.utils.checksum import dual_sha256
 from src.utils.configuration import PathRole
 from src.utils.io import json_value
-from src.utils.paths import PROJECT_ROOT
 from tests.support.tennis_scene.video_dataset import add_clip
 from tests.unit.tennis_scene.pipeline.test_auto_pipeline import (
     materialize_assets,
@@ -155,45 +151,6 @@ def test_fast_recipe_rejects_changed_weights_even_without_requests(
         else:
             publication_model_identities(fast_config)
     assert store.active("fasthmr") is None
-
-
-def test_only_the_exact_standard_recipe_patch_preserves_previous_source_identity() -> None:
-    manifest = PROJECT_ROOT / "src/tennis_scene/pipeline/provenance/standard_recipe_cache_compatibility.json"
-    records = json.loads(manifest.read_text())["files"]
-    people = json.loads(manifest.with_name("ecpose_recipe_cache_compatibility.json").read_text())["files"]
-    pose = json.loads(manifest.with_name("multiview_pose_cache_compatibility.json").read_text())["files"]
-    outside_recipes = {
-        "tennis_scene/pipeline/components/scene/monocular_plcs.py": "e" * 64,
-        **{path: entry["before"] for path, entry in pose.items()
-           if path not in records and path not in people and entry["before"] is not None},
-    }
-    before_pose = {
-        **outside_recipes,
-        **{path: entry["after"] for path, entry in records.items()},
-        **{path: entry["after"] for path, entry in people.items()},
-    }
-    reviewed = before_pose | {path: entry["after"] for path, entry in pose.items()}
-    assert compatible_source_digests(reviewed, tensorrt=True) == before_pose
-    outside_fast = {
-        **outside_recipes,
-        **{path: entry["before"] for path, entry in people.items()
-           if path not in records and entry["before"] is not None},
-    }
-    fast_sources = compatible_source_digests(reviewed, standard_people=True, tensorrt=True)
-    assert fast_sources == {**outside_fast, **{path: entry["after"] for path, entry in records.items()}}
-    baseline = {
-        **outside_fast,
-        **{path: entry["before"] for path, entry in records.items() if entry["before"] is not None},
-    }
-    assert compatible_source_digests(reviewed, standard_recipe=True, tensorrt=True) == baseline
-    local_edit = {**fast_sources, "submodules/models/fasthmr/inference.py": "a" * 64}
-    assert compatible_source_digests(local_edit, standard_recipe=True, tensorrt=True) == local_edit
-    people_edit = {"submodules/models/ecpose/runtime.py": "b" * 64}
-    assert compatible_source_digests(reviewed | people_edit, standard_recipe=True, tensorrt=True) == before_pose | people_edit
-    publication_path = "tennis_scene/pipeline/dataset_publication.py"
-    live_publication = PROJECT_ROOT / "src/tennis_scene/pipeline/orchestration/dataset_publication.py"
-    publication_edit = {publication_path: dual_sha256(live_publication)}
-    assert compatible_source_digests(reviewed | publication_edit, standard_recipe=True, tensorrt=True) == before_pose | publication_edit
 
 
 def test_recipe_composition_rejects_an_unknown_choice(tmp_path: Path) -> None:

@@ -39,7 +39,7 @@ runtimeは具体的なcomponent・recipe・UI・CLIから独立し、pipelineの
 | `runtime/batching.py` | componentが宣言した推論単位の互換分割、有限queue、作業量の上限と書き戻し |
 | `runtime/inference_runtime.py` | 内容ベースの共有キー、モデルの遅延読込・借用・最終需要後の解放、計測hook |
 | `runtime/model_resources.py` | 複数componentが使うViTPose・外観encoderの共通モデル宣言 |
-| [`provenance/`](provenance/) | source digestと互換manifest、成果物・外観media・固定動画観測のidentity |
+| [`provenance/`](provenance/) | ソースのダイジェスト、成果物・外観media・固定動画観測のidentity |
 | `orchestration/clip_inputs.py` | datasetのclip選択・manifest/media解決、sourceの同期・frame数検証、実行前後の入力照合 |
 | `orchestration/dataset_publication.py` | dataset完成markerの再利用判定、scene契約検証、`annotation.json`の原子的公開と失敗marker |
 | `storage/codec.py` | componentが宣言したOutput型をJSONと数値配列へ保存・復元。pickleや動的class importは使わない |
@@ -401,9 +401,6 @@ CUDA拡張の入力dtypeに合わせて、混合精度条件でもブロック�
 CUDAのBF16にはネイティブ対応GPUが必要で、ViTPoseのBF16はCPUでも利用できる。
 BF16・FP16と `people_models.runtime.vitpose.flip_test` は各段のartifact identityに反映される。
 既定と明示のFP32は同じ設定identityを使う。
-`fp32_cache_compatibility.json` に記録したソース差分の全ファイルが一致する場合は、その差分を
-旧版のハッシュで表す。C3のモデルruntimeと追跡schemaの変更を含む現行構成では、この精度変更だけの
-互換条件は成立しない。旧schemaの成果物は再生成する。ほかのソース、入力、重み、設定、上流参照の変更もidentityに反映される。
 
 標準追跡は`person_tracking.method=strongsort_pp_pose`だけを受け付ける。StrongSORT++＋pose/CLIPのrun 10固定profileを
 productionと#935用の[共通入口](../../tasks/person_tracking/README.md)で処理する。
@@ -595,9 +592,6 @@ people_models:
 各入力のmin/opt/maxを固定します。実行前にこれらを照合し、ロード後にplanのbindingsとprofileを再確認します。
 ファイル欠落、識別不一致、未登録shape、profile範囲外のバッチや系列長はエラーになります。
 バックエンド・精度・バッチサイズ・エンジンの識別は `ModelSpec` とcomponent・publicationのidentityに含まれます。
-既定のFP32では、バッチ化・計測の `batched_tensorrt_fp32_cache_compatibility.json`、初回導入の
-`tensorrt_fp32_cache_compatibility.json` の順に照合します。各manifestの変更ファイルがすべて一致した場合に、
-その変更を導入前のソースハッシュで表します。
 
 ## ball検出証拠
 
@@ -791,8 +785,7 @@ datasetの完成marker（`annotation.json`）は[`orchestration/dataset_publicat
 他の書き手の参照や壊れた復旧記録を検出した場合はエラーを返す。
 
 モデル/設定/上流artifact/入力組立の変更は再計算を必要とする。実行キーの実装識別と公開識別の
-`code_sha256` は、`src` 全体のPythonソースのSHA-256を [`provenance/source_identity.py`](provenance/source_identity.py) の互換表で
-正規化して求める。互換表は対象ファイルの全ハッシュが一致する変更だけを基準版へ対応づける。
+`code_sha256` は、現行の `src` にある各PythonソースのSHA-256から求める。
 ソース識別が変わると全componentが無効になり、設定・checkpointだけの変更はそのcomponentと依存先を無効にする。
 同じソース識別・設定・入力ならcheckoutのcommitをまたいで再利用できる。`event_detection` の
 `metadata.ball_events.provenance.code_commit` は計算時のcommitを記録し、cache/loadによる再利用時も保持する。

@@ -64,9 +64,7 @@ def add_commands(
         ("ingest", "store checked V4 annotation and score inputs in PostgreSQL"),
     ):
         parser = commands.add_parser(name, help=help_text)
-        parser.add_argument(
-            "--release-root", "--v4-root", dest="v4_root", required=True, type=Path
-        )
+        parser.add_argument("--release-root", dest="v4_root", required=True, type=Path)
         parser.add_argument("--projects", required=name == "audit", type=Path)
         parser.add_argument(
             "--data-root",

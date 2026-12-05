@@ -79,7 +79,7 @@ def _event_config(
         ]}],
     }))
     monkeypatch.setattr(meiji_annotation, "MEIJI_V2_MANIFEST_SHA256", sha256(manifest.read_bytes()).hexdigest())
-    (tmp_path / meiji_annotation.ANNOTATION_SCHEMA_FILENAME).write_text("{}")
+    (tmp_path / meiji_annotation.ANNOTATION_SCHEMA_FILENAME_V1).write_text("{}")
     meiji_annotation.annotation_path(tmp_path, record.clip_id).write_text(json.dumps({
         **timeline, "schema": "meiji_event_labels.v1", "benchmark": "multiview-v2",
         "labeler": "ChatGPT", "unlabelable": [],

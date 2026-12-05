@@ -4,24 +4,23 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy import Connection, Select, exists, select
 
 from src.tennis_scene.analytics.db.models import MatchContext, MetricSnapshot
 from src.tennis_scene.analytics.db.statistics import (
-    annotated_sequence_generation,
     read_statistics_tables,
+    statistics_generation_matches,
 )
-from src.tennis_scene.analytics.input_policy import match_scoring_rules
+from src.tennis_scene.analytics.input_policy import InputPolicy, match_scoring_rules
 from src.tennis_scene.analytics.metrics import (
-    ANNOTATED_SEQUENCE,
     MATCH_SEQUENCE_SOURCE,
     TERMINAL_CAUSES_BY_SOURCE,
 )
+from src.tennis_scene.analytics.player_observations.court_ends import C16Documents
 from src.tennis_scene.analytics.point_outcome.auto_score import available_score
-from src.tennis_scene.analytics.statistics_attribution import Row, only_known
+from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
@@ -77,6 +76,10 @@ _CONFIRMED_CAUSE_ROUTES = frozenset(
 )
 
 
+class MetricsStaleError(Exception):
+    """Saved statistics no longer match the current analytics input rows."""
+
+
 def _published_matches(account_id: UUID) -> Select[tuple[MatchContext]]:
     has_snapshots = exists().where(
         MetricSnapshot.match_context_id == MatchContext.id,
@@ -91,22 +94,20 @@ def _published_matches(account_id: UUID) -> Select[tuple[MatchContext]]:
 
 
 def list_matches(
-    connection: Connection, account_id: UUID, c16_path: Path | None = None
+    connection: Connection, account_id: UUID, c16_documents: C16Documents | None = None
 ) -> list[MatchSummary]:
     matches = connection.execute(
         _published_matches(account_id).order_by(MatchContext.id)
     ).mappings()
     return [
-        _project_match(connection, dict(match), c16_path).summary for match in matches
+        _project_match(connection, dict(match), c16_documents).summary
+        for match in matches
     ]
 
 
-def get_match(
-    connection: Connection,
-    account_id: UUID,
-    match_id: int,
-    c16_path: Path | None = None,
-) -> MatchDetail | None:
+def _visible_published_match(
+    connection: Connection, account_id: UUID, match_id: int
+) -> Row | None:
     match = (
         connection.execute(
             _published_matches(account_id).where(MatchContext.id == match_id)
@@ -114,12 +115,23 @@ def get_match(
         .mappings()
         .one_or_none()
     )
+    return dict(match) if match is not None else None
+
+
+def get_match(
+    connection: Connection,
+    account_id: UUID,
+    match_id: int,
+    c16_documents: C16Documents | None = None,
+) -> MatchDetail | None:
+    match = _visible_published_match(connection, account_id, match_id)
     if match is None:
         return None
     data = _project_match(
         connection,
-        dict(match),
-        c16_path,
+        match,
+        c16_documents,
+        require_current=True,
         include_media=has_media_consent(connection, account_id, match_id),
     )
     return MatchDetail(
@@ -131,6 +143,66 @@ def get_match(
         point_endings=data.point_endings,
         points=data.points,
     )
+
+
+def get_point(
+    connection: Connection,
+    account_id: UUID,
+    match_id: int,
+    point_id: str,
+    c16_documents: C16Documents | None = None,
+    *,
+    require_media: bool = False,
+) -> Point | None:
+    match = _visible_published_match(connection, account_id, match_id)
+    if match is None:
+        return None
+    include_media = has_media_consent(connection, account_id, match_id)
+    if require_media and not include_media:
+        return None
+
+    inputs = _read_match_inputs(connection, match)
+    data = statistics_input(inputs.tables, input_policy=inputs.actual_policy)
+    for index, point in enumerate((point for point in data.points if point.local), 1):
+        if f"p-{point.id}" == point_id:
+            inputs.metrics_current(match_id, required=True)
+            projected_shots = ShotProjection(inputs.tables, c16_documents)
+            return _project_point(
+                point, index, projected_shots, include_media=include_media
+            ).point
+    return None
+
+
+@dataclass(frozen=True)
+class _MatchInputs:
+    generation: SavedGeneration
+    tables: Tables
+    actual_policy: InputPolicy
+
+    def metrics_current(self, match_id: int, *, required: bool) -> bool:
+        generation = self.generation
+        current: bool = statistics_generation_matches(
+            self.tables, self.actual_policy, generation.policy, generation.id
+        )
+        if required and not current:
+            raise MetricsStaleError(f"Match {match_id} inputs have changed")
+        return current
+
+
+def _read_match_inputs(connection: Connection, match: Row) -> _MatchInputs:
+    generation = read_generation(connection, match)
+    policy = generation.policy
+    tables, actual_policy = read_statistics_tables(
+        connection,
+        match["id"],
+        match["owner_team_id"],
+        policy.mode,
+        dict(policy.sources),
+        policy.outcome_gt,
+        geometry_line_call_reference=policy.geometry_line_call_reference,
+        comparison_estimator=generation.comparison_estimator,
+    )
+    return _MatchInputs(generation, tables, actual_policy)
 
 
 @dataclass(frozen=True)
@@ -145,35 +217,16 @@ class _MatchProjection:
 def _project_match(
     connection: Connection,
     match: Row,
-    c16_path: Path | None,
+    c16_documents: C16Documents | None,
     *,
+    require_current: bool = False,
     include_media: bool = False,
 ) -> _MatchProjection:
-    generation = read_generation(connection, match)
-    policy = generation.policy
-    tables, actual_policy = read_statistics_tables(
-        connection,
-        match["id"],
-        match["owner_team_id"],
-        policy.mode,
-        dict(policy.sources),
-        policy.outcome_gt,
-        geometry_line_call_reference=policy.geometry_line_call_reference,
-        comparison_estimator=generation.comparison_estimator,
-    )
-    if actual_policy != policy:
-        raise ValueError(
-            f"Match {match['id']} input policy differs from its statistics generation"
-        )
-    if (
-        policy.mode == ANNOTATED_SEQUENCE
-        and annotated_sequence_generation(tables, policy) != generation.id
-    ):
-        raise ValueError(
-            f"Match {match['id']} inputs differ from its saved statistics generation"
-        )
-    data = statistics_input(tables, input_policy=policy)
-    projected_shots = ShotProjection(tables, c16_path)
+    inputs = _read_match_inputs(connection, match)
+    generation, tables = inputs.generation, inputs.tables
+    is_current = inputs.metrics_current(match["id"], required=require_current)
+    data = statistics_input(tables, input_policy=inputs.actual_policy)
+    projected_shots = ShotProjection(tables, c16_documents)
     rules = match_scoring_rules(match)
     point_rows = [
         _project_point(point, index, projected_shots, include_media=include_media)
@@ -213,7 +266,7 @@ def _project_match(
         ),
         source=MatchSource.model_validate(
             {
-                "input_policy": policy.mode,
+                "input_policy": generation.policy.mode,
                 "release": ingest["dataset_id"],
                 "manifest_sha256": ingest["v4_manifest_sha256"],
                 "generation": generation.id,
@@ -223,6 +276,7 @@ def _project_match(
                 "generated_at": generation.generated_at,
             }
         ),
+        metrics_status="current" if is_current else "stale",
         is_demo=False,
     )
     return _MatchProjection(
@@ -340,7 +394,13 @@ def _confirmed_loss(
     winner: PointWinner | None,
     cause: TerminalCause,
 ) -> tuple[TerminalCause, Side] | None:
-    if winner is None or winner.status != "confirmed" or cause == "unknown":
+    if (
+        point.key is None
+        or point.reason == "point_identity_unknown"
+        or winner is None
+        or winner.status != "confirmed"
+        or cause == "unknown"
+    ):
         return None
     if not any(
         view.cause == cause

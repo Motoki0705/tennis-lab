@@ -24,10 +24,7 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     prepare_clip_source,
 )
 from src.tennis_scene.pipeline.provenance.artifacts import document_digest
-from src.tennis_scene.pipeline.provenance.source_identity import (
-    compatible_source_digests,
-    source_digests,
-)
+from src.tennis_scene.pipeline.provenance.source_identity import source_digests
 from src.tennis_scene.pipeline.recipes.assets import (
     enabled_model_assets,
     person_detection_settings,
@@ -95,11 +92,7 @@ class TennisSceneOrchestrator:
         self._video_court_key: tuple[object, object, str] | None = None
         self.video_court_side: VideoCourtSideArtifact | None = None
         self._video_court_side_key: tuple[object, ...] | None = None
-        self.code_identity = document_digest(compatible_source_digests(
-            source_digests(PROJECT_ROOT / "src"), ball_court_side=config.court_side_evidence == "ball",
-            tensorrt=config.people.uses_tensorrt or (config.ecpose is not None and config.ecpose.engine is not None),
-            standard_recipe=config.recipe == STANDARD_RECIPE, standard_people=config.ecpose is None,
-            alternative_people=config.people.uses_alternative_models))
+        self.code_identity = document_digest(source_digests(PROJECT_ROOT / "src"))
 
     @classmethod
     def from_runtime_config(cls, cfg: PipelineRuntimeConfig, *, model_event: ModelEventHook | None = None) -> TennisSceneOrchestrator:

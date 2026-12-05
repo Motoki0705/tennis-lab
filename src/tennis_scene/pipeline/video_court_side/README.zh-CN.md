@@ -5,7 +5,7 @@
 `court_side.mode=video_shared` 为同一视频的固定相机估计一组180度旋转标记。它要求使用 `court_kp.mode=video_shared`，并沿用共享球场的数据集和视频 ID。默认模式为 `court_side.mode=clip`。
 设置 `court_side.evidence=player` 可使用[球员脚点](../../../tasks/court_side/README.md#プレーヤーから判定する)。构建和加载时使用同一种证据。已有视频判定使用默认的球观测。
 
-只保存了六个阈值的旧配置仍按片段处理。现行格式要求同时指定 `mode` 和 `video_shared`。
+流水线配置要求同时指定 `court_side.mode` 和 `court_side.video_shared`。
 
 每个片段使用原有的采样网格，并根据选定的证据评估假设。片段 ID 与片段内的原始帧号共同标识一帧。对于每种朝向组合，系统按各片段的有效多视角帧数加权平均 cost 和 support，累加相机对的共同帧数，再用该证据的阈值作视频级判定。视频产物按内容哈希引用独立诊断对象，其中保存每个片段的有效帧号、假设排名、相机对帧数、margin 和未决原因。没有有效帧时，排名为空，margin 为 null。
 

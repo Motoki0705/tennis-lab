@@ -23,7 +23,7 @@ from src.tennis_scene.ball_event_labels import (
     EVENT_SUBTYPES_V4,
 )
 from src.tennis_scene.ball_events.annotation import (
-    ANNOTATION_SCHEMA_FILENAME,
+    ANNOTATION_SCHEMA_FILENAME_V1,
     ANNOTATION_SCHEMA_FILENAME_V2,
     MEIJI_V2_MANIFEST_SHA256,
     MEIJI_V3_MANIFEST_SHA256,
@@ -338,7 +338,7 @@ def build_meiji_benchmark(base: Path, annotations: Path, output: Path) -> dict[s
         raise ValueError("Use an output directory separate from the immutable input trees")
     code = _code_identity()
     inputs = BenchmarkInputs.read(base)
-    _require_digest(annotations / ANNOTATION_SCHEMA_FILENAME, ANNOTATION_SCHEMA_SHA256)
+    _require_digest(annotations / ANNOTATION_SCHEMA_FILENAME_V1, ANNOTATION_SCHEMA_SHA256)
     digests = {key: _sha256(annotation_path(annotations, key)) for key in CLIP_IDS}
     rows = inputs.manifest["clips"]
     indexes = {row["clip_id"]: inputs.clip_paths(row) for row in rows}

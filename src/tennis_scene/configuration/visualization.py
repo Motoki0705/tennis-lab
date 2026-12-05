@@ -217,7 +217,7 @@ _VISUALIZE_TASKS_SCHEMA = StrictConfigSchema(
 )
 
 _VISUALIZATION_TASK_NAMES = frozenset(
-    {"ball_detection", "court_kp", "gvhmr", "plcs", "blcs", "gvhmr_alignment", "person_observations", "player_reconstruction", "ball_reconstruction"}
+    {"ball_detection", "court_kp", "gvhmr", "plcs", "blcs", "person_observations", "player_reconstruction", "ball_reconstruction"}
 )
 
 

@@ -5,7 +5,7 @@
 `court_side.mode=video_shared` は、同じ動画に属する固定カメラのhalf-turnを一度決めます。校正には `court_kp.mode=video_shared` が必要です。dataset IDとvideo IDは共有コートから引き継ぎます。既定は `court_side.mode=clip` です。
 `court_side.evidence=player` を指定すると、[選手の足元観測](../../../tasks/court_side/README.md#プレーヤーから判定する)を使います。buildとloadには同じ証拠種別を指定します。既存の動画判定は既定のballで読み込みます。
 
-court_sideに従来の6閾値だけを保存した設定はclipモードで読みます。現行形式では `mode` と `video_shared` を対で指定します。
+パイプライン設定では `court_side.mode` と `court_side.video_shared` の両方が必須です。
 
 各clipを従来の格子でサンプリングし、選択した証拠で仮説を評価します。frameはclip IDとclip内の元frame番号で識別します。同じhalf-turn仮説のcostとsupportを各clipの有効な多視点frame数で加重平均し、カメラ対の共通frame数を加算して、その証拠の閾値で動画を判定します。動画成果物から別の内容hashで参照する単独診断に、各clipの使用frame番号、全仮説の順位、対ごとのframe数、margin、停止理由を保存します。有効frameが0件なら順位は空、marginはnullです。
 

@@ -256,19 +256,8 @@ def test_visualize_tasks_defaults_to_automatic_reconstruction(
 ) -> None:
     runtime = parse_visualize_tasks_config(_visualize_tasks_config(tmp_path))
 
-    assert "gvhmr_alignment" not in runtime.tasks
     assert "player_reconstruction" in runtime.tasks
     assert "ball_reconstruction" in runtime.tasks
-
-
-def test_visualize_tasks_accepts_gvhmr_alignment_on_its_own(
-    tmp_path: Path,
-) -> None:
-    runtime = parse_visualize_tasks_config(
-        _visualize_tasks_config(tmp_path, "tasks=[gvhmr_alignment]")
-    )
-
-    assert runtime.tasks == ("gvhmr_alignment",)
 
 
 def test_default_person_capacity_covers_doubles_with_buffer(tmp_path: Path) -> None:

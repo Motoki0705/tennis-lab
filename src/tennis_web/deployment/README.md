@@ -21,7 +21,7 @@ bash src/tennis_web/deployment/build-v6.sh
 
 ## ローカル API
 
-最初に [backend 用の環境変数](.env.example) を `.env.local` にコピーし、後述の表に沿って値を設定します。接続先は上記の `tennis_web_dev` です。管理用 URL は `tennis_web_builder`、読み取り用 URL は `tennis_web_reader`、申請用 URL はこの手順で用意する `tennis_web_requester` を使います。
+最初に [backend 用の環境変数](.env.example) を `.env.local` にコピーし、後述の表に沿って値を設定します。接続先は上記の `tennis_web_dev` です。管理用 URL は `tennis_web_builder`、読み取り用 URL は `tennis_web_reader`、申請用 URL はこの手順で用意する `tennis_web_requester` を使います。V6 の座標を確認する場合は、API の起動前に [C16 の観測ファイル](#c16-観測ファイルの登録) を登録します。
 
 ```bash
 set -a
@@ -40,6 +40,19 @@ env -u TENNIS_WEB_ADMIN_DATABASE_URL \
 `\password` に、申請用 URL 用に用意したパスワードを入力します。`GET /healthz` で両スキーマの読み取りを確認できます。申請用ロールの DB 権限は申請 INSERT とアカウント照会用の列に限られます。
 
 Web の版は `tennis_web.alembic_version` に記録します。`python -m src.tennis_web.backend.admin db downgrade base` は Web のアカウント・申請・権限・同意を削除し、Web スキーマを取り除きます。analytics の版とテーブルは独立しています。
+
+### C16 観測ファイルの登録
+
+構築時の `OUT` と `C16_PLAYER` を使い、起動前に観測ファイルを登録します。
+
+```bash
+export TENNIS_WEB_C16_DIR="$OUT/c16"
+mkdir -p "$TENNIS_WEB_C16_DIR"
+c16_digest=$(sha256sum "${C16_PLAYER:?構築時と同じ観測ファイルを指定してください}" | cut -d ' ' -f1)
+ln -s "$(realpath "$C16_PLAYER")" "$TENNIS_WEB_C16_DIR/$c16_digest.json"
+```
+
+API は起動時にファイル内容をファイル名の SHA-256 と照合し、不一致なら起動に失敗します。ディレクトリの指定は任意です。試合の入力 SHA-256 が未登録の場合も試合概要と詳細は取得でき、打点と着地点は `null` になります。
 
 ### Google アカウントで申請して閲覧する
 
@@ -63,7 +76,7 @@ admin=(.venv/bin/python -m src.tennis_web.backend.admin)
 
 ## V6 全セルの照合
 
-`TENNIS_WEB_C16_PLAYER`、構築時の `OUT` と、V6 のみを閲覧できる承認済みアカウントの `ACCOUNT_ID` を指定します。ローカルのサーバー用設定で短期トークンを発行し、FastAPI のテストクライアントで `metrics generate` の JSON と API 応答を比較します。
+ローカル API の環境変数と `TENNIS_WEB_C16_DIR` を設定します。構築時の `OUT`、V6 のみを閲覧できる承認済みアカウントの `ACCOUNT_ID`、短期トークンを使い、FastAPI のテストクライアントで `metrics generate` の JSON と API 応答を比較します。
 
 ```bash
 TENNIS_WEB_VERIFY_TOKEN="$(
@@ -78,7 +91,7 @@ TENNIS_WEB_VERIFY_TOKEN="$(
 )" .venv/bin/python -m scripts.tennis_web.verify_v6 "$OUT/statistics.json"
 ```
 
-ローカルで 1,646 / 1,646 セルが一致しました。参考 352、範囲 360、算出不可 934 です。V6 は 322 打球のうち C16 を根拠に 316 打球のエンドを解決し、314 打点と 219 着地点を返しました。打点が `null` の 8 打球は、C16 でエンドが曖昧な 6 打球と、計測座標がない 2 打球です。前者のクリップでは保存された開始前スコアも複数候補でした。
+ローカルで 1,646 / 1,646 セルが一致しました。参考 352、範囲 360、算出不可 934 です。V6 は 322 打球のうち C16 を根拠に 315 打球のエンドを解決し、313 打点と 222 着地点を返しました。打点が `null` の 9 打球は、開始サーブのエンド観測が欠測した `clip_035` の 7 打球と、計測座標が欠測した 2 打球です。
 
 ## Vercel
 
@@ -107,7 +120,7 @@ TENNIS_WEB_VERIFY_TOKEN="$(
 | `TENNIS_WEB_DATABASE_URL` | analytics と Web を読む専用ロールの接続 URL | ローカルの FastAPI |
 | `TENNIS_WEB_REQUEST_DATABASE_URL` | Web の申請を記録する専用ロールの接続 URL | ローカルの FastAPI |
 | `TENNIS_WEB_ADMIN_DATABASE_URL` | Web の migration・承認・対応付け・同意用の管理ロール接続 URL | ローカルの管理 CLI |
-| `TENNIS_WEB_C16_PLAYER` | V6 のエンド解決に使う、構築時と同じ固定入力 | ローカルの FastAPI。V6 を読むとき指定 |
+| `TENNIS_WEB_C16_DIR` | SHA-256 で登録した C16 観測ファイルのディレクトリ | ローカルの FastAPI。C16 の観測を使うとき指定 |
 
 OAuth を有効にする Preview と Production では、使う各オリジンの `/api/auth/callback/google` を Google の承認済みリダイレクト URI に追加します。Web 用 PostgreSQL の接続情報はローカル側に設定します。
 

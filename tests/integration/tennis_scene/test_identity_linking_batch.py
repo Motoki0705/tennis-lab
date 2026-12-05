@@ -41,6 +41,9 @@ from src.tennis_scene.pipeline.orchestration.clip_inputs import (
     resolve_dataset_clip,
     select_dataset_clips,
 )
+from src.tennis_scene.pipeline.orchestration.dataset_publication import (
+    completed_annotation,
+)
 from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.storage.scene_index import annotation_scene_path
@@ -290,6 +293,16 @@ def test_linking_settings_and_disable_switch_publication_with_cached_upstream(
         with pytest.raises(ValueError, match="requires every registered clip"):
             execute(pipeline, dataset, clip_ids=["video_000/clip_000"])
         assert [_marker(clip)["publication_identity_sha256"] for clip in clips] == first_identity
+
+        marker_path = clips[0] / "annotations/tennis_scene/annotation.json"
+        current_bytes = marker_path.read_bytes()
+        marker = json.loads(current_bytes)
+        marker["publication_identity_sha256"] = marker.pop("base_publication_identity_sha256")
+        marker_path.write_text(json.dumps(marker))
+        bound = resolve_dataset_clip(dataset, select_dataset_clips(dataset)[0])
+        with pytest.raises(ValueError, match="Stale annotation inputs/model/settings"):
+            completed_annotation(bound, pipeline.publication_identity(), replace_linked_video=True)
+        marker_path.write_bytes(current_bytes)
     changed = execute(pipeline, dataset)
     assert [outcome.status for outcome in changed.outcomes] == ["generated", "generated"]
     changed_identity = [_marker(clip)["publication_identity_sha256"] for clip in clips]

@@ -303,13 +303,10 @@ def completed_annotation(inputs: DatasetClipInputs, publication_identity: Mappin
         publication_identity = _clip_publication_identity(inputs, publication_identity)
         marker = json.loads(destination.read_text())
         unlinking = "player_identity_linking" not in publication_identity and "player_identity_links_sha256" in marker
-        marker_digest = marker.get("publication_identity_sha256")
-        if unlinking:
-            if not replace_linked_video:
-                raise ValueError("Use run_video_batch for all video clips to replace a linked publication")
-            # Earlier auto_link markers had only the reconstruction identity.
-            marker_digest = marker.get("base_publication_identity_sha256", marker_digest)
-        if (marker_digest != document_digest(publication_identity)
+        if unlinking and not replace_linked_video:
+            raise ValueError("Use run_video_batch for all video clips to replace a linked publication")
+        digest_key = "base_publication_identity_sha256" if unlinking else "publication_identity_sha256"
+        if (marker.get(digest_key) != document_digest(publication_identity)
                 or marker.get("clip_manifest_sha256") != inputs.manifest_sha256
                 or marker.get("media_sha256") != inputs.media_sha256):
             raise ValueError("Stale annotation inputs/model/settings; use overwrite=true")

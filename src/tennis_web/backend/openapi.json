@@ -524,11 +524,21 @@
             "type": "array"
           },
           "metrics": {
+            "description": "Unique by (metricId, side, condition). The side comparison uses unconditioned cells.",
             "items": {
               "$ref": "#/components/schemas/MetricCell"
             },
             "title": "Metrics",
             "type": "array"
+          },
+          "metricsStatus": {
+            "description": "Whether the saved metrics describe the current analytics inputs.",
+            "enum": [
+              "current",
+              "stale"
+            ],
+            "title": "Metricsstatus",
+            "type": "string"
           },
           "pairs": {
             "items": {
@@ -620,6 +630,7 @@
           "result",
           "coverage",
           "source",
+          "metricsStatus",
           "isDemo",
           "metricDefinitions",
           "metrics",
@@ -879,6 +890,15 @@
             "title": "Isdemo",
             "type": "boolean"
           },
+          "metricsStatus": {
+            "description": "Whether the saved metrics describe the current analytics inputs.",
+            "enum": [
+              "current",
+              "stale"
+            ],
+            "title": "Metricsstatus",
+            "type": "string"
+          },
           "pairs": {
             "items": {
               "$ref": "#/components/schemas/MatchPair"
@@ -959,6 +979,7 @@
           "result",
           "coverage",
           "source",
+          "metricsStatus",
           "isDemo"
         ],
         "title": "MatchSummary",
@@ -967,6 +988,18 @@
       "MetricCell": {
         "additionalProperties": false,
         "properties": {
+          "condition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stable condition key, or null for an unconditioned cell.",
+            "title": "Condition"
+          },
           "evidence": {
             "anyOf": [
               {
@@ -994,6 +1027,7 @@
                 "type": "null"
               }
             ],
+            "description": "Scoring side, or null for a match-scoped definition.",
             "title": "Side"
           },
           "value": {
@@ -1026,6 +1060,7 @@
         "required": [
           "metricId",
           "side",
+          "condition",
           "value",
           "evidence"
         ],
@@ -1072,6 +1107,15 @@
             "title": "Label",
             "type": "string"
           },
+          "scope": {
+            "description": "Side scope uses scoring sides A and B. Match scope covers subjects without a scoring-side key.",
+            "enum": [
+              "side",
+              "match"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
           "unit": {
             "enum": [
               "ratio",
@@ -1086,6 +1130,7 @@
         },
         "required": [
           "id",
+          "scope",
           "label",
           "description",
           "group",
@@ -2143,6 +2188,16 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Saved metrics do not match current inputs"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2247,6 +2302,16 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Saved metrics do not match current inputs"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -2350,6 +2415,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Saved metrics do not match current inputs"
           },
           "422": {
             "content": {

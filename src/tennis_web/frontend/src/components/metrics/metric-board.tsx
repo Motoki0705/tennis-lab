@@ -1,9 +1,9 @@
 import { CircleHelp } from "lucide-react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { MatchDetail, MetricGroup, MetricValue } from "@/lib/contract/types";
+import { comparisonMetrics } from "@/lib/contract/metric-comparison";
+import type { MatchDetail, MetricGroup } from "@/lib/contract/types";
 import { SideChip } from "@/components/match/side-chip";
-import { wholeMatchTeamValues } from "@/lib/metrics";
 import { MetricSideValue } from "./metric-value";
 import { ValueKindLegend } from "./value-kind";
 
@@ -13,14 +13,12 @@ const GROUP_LABEL: Record<MetricGroup, string> = {
   return: "レシーブ",
   rally: "ラリー",
 };
-const NO_SAVED_VALUE: MetricValue = { kind: "unavailable", reason: "このペアの試合全体の値は記録されていません。" };
 
 export function MetricBoard({ match }: { match: MatchDetail }) {
-  const values = wholeMatchTeamValues(match.metrics);
+  const rows = comparisonMetrics(match);
   const groups = (Object.keys(GROUP_LABEL) as MetricGroup[])
-    .map((g) => ({ group: g, defs: match.metricDefinitions.filter((d) => d.group === g && values.has(d.id)) }))
-    .filter((g) => g.defs.length > 0);
-  if (groups.length === 0) return null;
+    .map((group) => ({ group, rows: rows.filter(({ definition }) => definition.group === group) }))
+    .filter((g) => g.rows.length > 0);
   return (
     <section className="flex flex-col gap-4" aria-labelledby="metrics-heading">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -42,13 +40,13 @@ export function MetricBoard({ match }: { match: MatchDetail }) {
             </span>
           ))}
         </div>
-        {groups.map(({ group, defs }) => (
+        {groups.map(({ group, rows }) => (
           <div key={group}>
             <h3 className="bg-muted/50 px-4 py-1.5 text-xs font-medium tracking-wide text-muted-foreground sm:px-5">
               {GROUP_LABEL[group]}
             </h3>
             <ul className="divide-y">
-              {defs.map((def) => (
+              {rows.map(({ definition: def, values }) => (
                 <li
                   key={def.id}
                   className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-4 gap-y-2 px-4 py-3.5 sm:grid-cols-[12rem_minmax(0,1fr)_minmax(0,1fr)] sm:px-5"
@@ -62,8 +60,8 @@ export function MetricBoard({ match }: { match: MatchDetail }) {
                       <TooltipContent className="max-w-64">{def.description}</TooltipContent>
                     </Tooltip>
                   </div>
-                  <MetricSideValue def={def} value={values.get(def.id)?.A ?? NO_SAVED_VALUE} side="A" />
-                  <MetricSideValue def={def} value={values.get(def.id)?.B ?? NO_SAVED_VALUE} side="B" />
+                  <MetricSideValue def={def} value={values.A} side="A" />
+                  <MetricSideValue def={def} value={values.B} side="B" />
                 </li>
               ))}
             </ul>

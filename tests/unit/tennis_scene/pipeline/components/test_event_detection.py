@@ -15,7 +15,7 @@ import torch
 from src.tasks.ball_refiner_3d.model_io.contracts import RefinerPrediction
 from src.tennis_scene.ball_events import annotation as meiji_annotation
 from src.tennis_scene.ball_events import detect_scene_events
-from src.tennis_scene.ball_events.annotation import ANNOTATION_SCHEMA_FILENAME
+from src.tennis_scene.ball_events.annotation import ANNOTATION_SCHEMA_FILENAME_V1
 from src.tennis_scene.pipeline.components.events.event_detection import (
     EventDetectionConfig,
     EventDetectionInput,
@@ -68,7 +68,7 @@ def annotation(tmp_path: Path, assembly: EventDetectionInput) -> tuple[Path, dic
             }}},
         },
     }
-    (tmp_path / ANNOTATION_SCHEMA_FILENAME).write_text(json.dumps(schema))
+    (tmp_path / ANNOTATION_SCHEMA_FILENAME_V1).write_text(json.dumps(schema))
     path = tmp_path / "clip_012_ball_events.json"
     path.write_text(json.dumps(document))
     return path, document
@@ -123,7 +123,7 @@ def test_import_preserves_labels_evidence_and_coverage(
     assert "role" not in result.event_evidence
     assert result.metadata["ball_events"]["provenance"] == {
         "annotation_sha256": sha256(path.read_bytes()).hexdigest(),
-        "annotation_schema_sha256": sha256((path.parent / ANNOTATION_SCHEMA_FILENAME).read_bytes()).hexdigest(),
+        "annotation_schema_sha256": sha256((path.parent / ANNOTATION_SCHEMA_FILENAME_V1).read_bytes()).hexdigest(),
         "annotation_benchmark_sha256": sha256((path.parent / "manifest.json").read_bytes()).hexdigest(),
         "labeler": "chatgpt", "labeler_original": document["labeler"], "code_commit": COMMIT,
     }

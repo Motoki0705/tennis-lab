@@ -88,6 +88,8 @@ export interface MatchSummary {
   result: MatchResult;
   coverage: MatchCoverage;
   source: MatchSource;
+  /** `stale` means saved metrics need to be regenerated before requesting details. */
+  metricsStatus: "current" | "stale";
   /** True for synthetic demo data that contains no real player. */
   isDemo: boolean;
 }
@@ -132,6 +134,7 @@ export type MetricGroup = "scoring" | "serve" | "return" | "rally";
 
 export interface MetricDefinition {
   id: string;
+  scope: "side" | "match";
   label: string;
   /** One plain-language sentence for players. */
   description: string;
@@ -162,8 +165,10 @@ export interface MetricEvidence {
 
 export interface MetricCell {
   metricId: string;
-  /** Only team subjects have a scoring-side key. */
+  /** Required for side scope and null for match scope. */
   side: SideId | null;
+  /** Stable condition key. Null for unconditioned cells. */
+  condition: string | null;
   value: MetricValue;
   evidence: MetricEvidence | null;
 }
@@ -287,6 +292,7 @@ export interface Insight {
 
 export interface MatchDetail extends MatchSummary {
   metricDefinitions: MetricDefinition[];
+  /** Unique by (metricId, side, condition). Side comparisons use condition: null. */
   metrics: MetricCell[];
   insights: Insight[];
   games: Game[];

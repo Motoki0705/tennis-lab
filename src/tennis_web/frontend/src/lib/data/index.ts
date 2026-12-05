@@ -23,6 +23,7 @@ function summarize(match: MatchDetail): MatchSummary {
     result: match.result,
     coverage: match.coverage,
     source: match.source,
+    metricsStatus: match.metricsStatus,
     isDemo: match.isDemo,
   };
 }

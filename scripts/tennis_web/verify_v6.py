@@ -11,6 +11,7 @@ from typing import Any
 
 from fastapi.testclient import TestClient
 
+from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
 from src.tennis_scene.analytics.statistics_confirmation import (
     OUTCOME_DEPENDENT_EXCLUSIONS,
 )
@@ -57,10 +58,22 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
         "comparison_estimator",
     ):
         filters.pop(provenance, None)
-    if evidence["filters"] != filters or cell["metricId"] != raw["metric_id"]:
-        raise ValueError(f"Snapshot {key} disagrees on metric or filters")
-    if cell["side"] != (raw["subject_id"] if raw["subject_type"] == "team" else None):
-        raise ValueError(f"Snapshot {key} disagrees on scoring side")
+    if evidence["filters"] != filters:
+        raise ValueError(f"Snapshot {key} disagrees on filters")
+    team = raw["subject_type"] == "team"
+    expected_condition = {}
+    if filters:
+        expected_condition["filters"] = filters
+    if raw["bin_version"] is not None:
+        expected_condition["binVersion"] = raw["bin_version"]
+    if not team:
+        expected_condition["subject"] = [raw["subject_type"], raw["subject_id"]]
+    condition = cell["condition"]
+    if cell["side"] != (raw["subject_id"] if team else None) or (
+        (json.loads(condition) if condition is not None else None)
+        != (expected_condition or None)
+    ):
+        raise ValueError(f"Snapshot {key} disagrees on scoring side or condition")
     kind = _KINDS[raw["status"], raw["estimate_kind"]]
     unresolved = raw["unknown_count"] + sum(
         raw["excluded_by_reason"].get(reason, 0)
@@ -113,6 +126,7 @@ def main() -> None:
     if (
         detail["source"]["generation"] != report["generation"]
         or detail["source"]["manifestSha256"] != report["manifest_sha256"]
+        or detail["metricsStatus"] != "current"
     ):
         raise ValueError("API match provenance differs from the statistics receipt")
 
@@ -123,12 +137,32 @@ def main() -> None:
     }:
         raise ValueError("API snapshot IDs are duplicated or differ from the receipt")
     definitions = {
-        item["id"]: item["definitionVersion"] for item in detail["metricDefinitions"]
+        item["id"]: (item["scope"], item["definitionVersion"])
+        for item in detail["metricDefinitions"]
     }
+    keys = {
+        (cell["metricId"], cell["side"], cell["condition"]) for cell in cells.values()
+    }
+    if len(keys) != len(cells):
+        raise ValueError("API metric cell keys are duplicated")
     for row in snapshots:
-        if definitions.get(row["metric_id"]) != row["definition_version"]:
-            raise ValueError(f"Unknown definition version for snapshot {row['id']}")
-        _compare(cells[str(row["id"])], row)
+        cell = cells[str(row["id"])]
+        metric_id = row["metric_id"]
+        scope = "side" if row["subject_type"] == "team" else "match"
+        if scope == "match" and "team" in METRIC_DEFINITIONS[metric_id].subject_types:
+            metric_id += ":match"
+        if cell["metricId"] != metric_id or definitions.get(metric_id) != (
+            scope,
+            row["definition_version"],
+        ):
+            raise ValueError(f"Unexpected metric definition for snapshot {row['id']}")
+        _compare(cell, row)
+    if any(
+        (metric, "A", None) not in keys or (metric, "B", None) not in keys
+        for metric, _, condition in keys
+        if definitions[metric][0] == "side" and condition is None
+    ):
+        raise ValueError("A V6 comparison metric is missing an unconditioned side")
     shots = [shot for point in detail["points"] for shot in point["shots"]]
     print(
         json.dumps(
