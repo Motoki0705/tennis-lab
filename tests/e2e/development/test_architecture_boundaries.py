@@ -436,6 +436,13 @@ TENNIS_SCENE_REMOVED_MODULES = (
     "src.tennis_scene.pipeline.components.ball_points",
     "src.tennis_scene.pipeline.components.ball_reconstruction",
     "src.tennis_scene.pipeline.components.annotation_triangulation",
+    # Retired ball candidate selectors and comparison rendering.
+    "src.tennis_scene.pipeline.components.ball.selection.multiview",
+    "src.tennis_scene.pipeline.components.ball.selection.tracklet_dp",
+    "src.tennis_scene.visualization.ball3d",
+    "src.tennis_scene.visualization.ball3d.rendering",
+    "src.tennis_scene.visualization.ball3d.report",
+    "src.tennis_scene.visualization.ball3d.tables",
     # Modules relocated into the people components.
     "src.tennis_scene.pipeline.components.person_detection",
     "src.tennis_scene.pipeline.components.person_features",

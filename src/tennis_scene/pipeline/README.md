@@ -678,7 +678,7 @@ maskedは除外し、位置誤差条件は含めない。同じvalidationで較�
 
 `ball_detection → ball_points → camera_alignment / ball_triangulation` を使う。既定の `court_side.evidence=ball` でも `ball_points` を使う。
 `ball_points.method=current` が既定。検出器のscore閾値と線形gateを通過した観測に、
-局所2次運動consensusと短い方向転換の復帰を適用する。`wasb` と `tracklet_dp` は
+局所2次運動consensusと短い方向転換の復帰を適用する。`wasb` は
 同じ検出器のgate前heatmapと保存済み候補を使い、入力カメラの実PTSを秒に変換して選択する。
 Hydraで `ball_points.max_candidates=1|8` を選択する。各方式の初期値は以下の設定に記載している。[pipeline.yaml](../configs/pipeline.yaml)
 
@@ -686,13 +686,6 @@ Hydraで `ball_points.max_candidates=1|8` を選択する。各方式の初期�
 |---|---|
 | `current` | 保存済み検出器出力の採否を開始点とし、従来のconsensusと方向転換復帰を適用 |
 | `wasb` | 連続3観測から予測した位置の近くで、最もscoreの高い候補を採用。短い欠測では3点の実PTSから外挿し、時間かframe数の上限を超えると最高scoreから再捕捉する。欠測を挟んで採用したときは連続3観測を集め直す [WASB §3.3 / Eq. 4](https://arxiv.org/pdf/2311.05237) |
-| `tracklet_dp` | 4点以上の連続候補を局所2次式で検証し、score・運動残差・欠測・開始終了costを使うDAGで接続。短い欠測は前後のfitが支持すれば接続し、長い欠測後はnull状態から再捕捉する。前後のfitが接触付近で一致し、速度の向きが変わる遷移は `ball_points.tracklet_dp.enable_turns=false` で無効化できる [Zhou et al.](https://doi.org/10.1109/TMM.2014.2380914) |
-
-tracklet生成は各開始frameで、延長候補をscoreと局所残差で順位付けし、各長さで `beam_width` に絞る。
-各開始・終了ペアから `max_tracklets_per_span` 件まで保存するため、終了frameごとの上限は
-`(max_tracklet_points - 3) × max_tracklets_per_span` 件になる。各軌道片から調べる先行軌道片は、
-欠測上限内にある終了frameとその上限で決まる。接続可能な遷移を運動costの小さい順に
-`max_transitions_per_tracklet` 件まで保持し、残ったDAG上で経路を求める。探索件数と脱落数は `selection.search` に保存する。
 
 `ball_points` schema v5では、`selection.candidates` の0列目がKの値にかかわらず同一のraw argmaxになる。
 復号には検出器のsubpixel設定とsource W−1/H−1変換を使う。K=8の残りは保存済みNMSからnative cellが
@@ -706,12 +699,12 @@ tracklet生成は各開始frameで、延長候補をscoreと局所残差で順�
 平滑化後の実観測は `uv_px`、confidenceは選択した候補の元scoreになる。
 注釈由来の現行経路では候補表と候補indexが未割当になり、採用した実観測は `smoothing.accepted` で追える。
 `smoothing.accepted/rejected` は `source_observed` を分割する。開始点のmaskは `current` では
-線形gate後の実観測、候補方式ではscore閾値を通った候補が1個以上あるframeになる。
+線形gate後の実観測、`wasb` ではscore閾値を通った候補が1個以上あるframeになる。
 
-3方式で同じconfidence重み付きの頑健な2次LOESSを使い、窓幅はsource frame/FPS軸で決める。
-候補方式の `selection.track_start` は、初回捕捉と再捕捉で新しい軌道を始める採用フレームを示すbool配列。
+両方式で同じconfidence重み付きの頑健な2次LOESSを使い、窓幅はsource frame/FPS軸で決める。
+`wasb` の `selection.track_start` は、初回捕捉と再捕捉で新しい軌道を始める採用フレームを示すbool配列。
 LOESSはselectorが記録した境界で区間を分け、再捕捉の前後で座標補正と補間をまたがせない。
-selectorが接続した短い欠測や方向転換は同じ軌道に含まれる。`current` の `track_start` は `null`。
+`wasb` が接続した短い欠測は同じ軌道に含まれる。`current` の `track_start` は `null`。
 局所支持の少ない実観測は元の座標と `smoothed=false` を保持する。
 短い区間の補間は `smoothing.coordinates` と `smoothing.interpolated` に保存する。
 `observed` は採用した実検出だけで、side・alignment・三角測量へ渡す欠測の `uv_px/confidence` はゼロになる。
@@ -721,7 +714,7 @@ selectorが接続した短い欠測や方向転換は同じ軌道に含まれる
 
 現行pipelineのloadにはv5が必要。galleryは履歴v3/v4も表示できる。実験用のCPU replayでv2検出storeを
 読むときは、当時の検出器設定から `BallCandidateDecoder` を作り、`BallPointsInputAssembler` に渡す。
-候補方式では `require_timestamps=True` とし、照合した元動画からPTSを読む。
+`wasb` では `require_timestamps=True` とし、照合した元動画からPTSを読む。
 
 保存済みREADME sceneの比較では、通常runnerのcode fingerprint検証を迂回して旧artifactを
 新しい実行identityへ付け替えない。カメラ・人物を固定する実験用replayを別出力として保存し、

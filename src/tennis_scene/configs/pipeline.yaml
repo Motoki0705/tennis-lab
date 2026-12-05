@@ -254,40 +254,6 @@ ball_points:
     # Keep a short extrapolation horizon, also capped at the LOESS gap scale.
     max_gap_frames: 6
     max_gap_seconds: 0.20
-  tracklet_dp:
-    # Four samples are needed to check a quadratic. Up to seven leave room for
-    # several fits at each boundary while spanning at most 0.25 seconds.
-    max_tracklet_points: 7
-    max_tracklet_seconds: 0.25
-    # Up to 192 extensions per step at K=8 and 24 retained tracklets per end frame.
-    # Keep up to 16 plausible links per tracklet to bound the DAG.
-    beam_width: 24
-    max_tracklets_per_span: 6
-    max_transitions_per_tracklet: 16
-    # Both bounds apply to links. Six missing frames is ~0.10s at 60fps.
-    max_gap_frames: 6
-    max_gap_seconds: 0.20
-    # Broad camera-space speed cap (about 73 px/frame at FHD and 60fps).
-    max_speed_diagonal_per_second: 2.0
-    # ~9 px fit residual and ~26 px bidirectional link residual at FHD.
-    fit_tolerance_diagonal: 0.004
-    link_tolerance_diagonal: 0.012
-    # A seam can change velocity by about 17 px/frame at FHD and 60fps.
-    velocity_tolerance_diagonal_per_second: 0.45
-    # A unit normalized residual costs roughly one detection score.
-    # Missing frames incur a small additional cost relative to real evidence.
-    fit_cost_weight: 0.75
-    link_cost_weight: 0.75
-    missing_cost: 0.10
-    # Start + end exceed the gain from an isolated four-frame tracklet.
-    start_cost: 2.25
-    end_cost: 2.25
-    enable_turns: true
-    # Adjacent fits must agree to ~13 FHD pixels near the join and turn by >=45 degrees.
-    turn_tolerance_diagonal: 0.006
-    turn_min_degrees: 45.0
-    # A supported turn can be cheaper than stopping and starting a new track.
-    turn_cost: 0.75
 # CPU temporal filtering before side resolution, alignment and triangulation.
 # Interpolated coordinates are diagnostic only; geometry still requires real observations.
 ball_smoothing:

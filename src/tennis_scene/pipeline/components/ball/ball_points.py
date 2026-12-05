@@ -15,13 +15,8 @@ from src.tennis_scene.pipeline.components.ball.selection.contracts import (
     BallPointsMethod,
     CandidateSelection,
     SelectionReason,
-    TrackletSearchCounts,
     missing_reasons,
     validate_timestamps,
-)
-from src.tennis_scene.pipeline.components.ball.selection.tracklet_dp import (
-    TrackletDPConfig,
-    select_tracklet_dp,
 )
 from src.tennis_scene.pipeline.components.ball.selection.wasb import (
     WasbConfig,
@@ -44,18 +39,17 @@ class BallPointsConfig:
     method: BallPointsMethod
     max_candidates: int
     wasb: WasbConfig
-    tracklet_dp: TrackletDPConfig
 
     def __post_init__(self) -> None:
-        if self.method not in ("current", "wasb", "tracklet_dp"):
-            raise ValueError("ball_points.method must be current, wasb or tracklet_dp")
+        if self.method not in ("current", "wasb"):
+            raise ValueError("ball_points.method must be current or wasb")
         if type(self.max_candidates) is not int or self.max_candidates not in (1, 8):
             raise ValueError("ball_points.max_candidates must be 1 or 8")
 
     def identity(self) -> dict[str, object]:
         settings: dict[str, object] = {"method": self.method, "max_candidates": self.max_candidates}
-        if self.method != "current":
-            settings[self.method] = getattr(self, self.method)
+        if self.method == "wasb":
+            settings["wasb"] = self.wasb
         return settings
 
 
@@ -120,11 +114,11 @@ class BallSelectionDiagnostics:
     reason: NDArray[np.uint8]  # SelectionReason
     before_loess_uv_px: NDArray[np.float32]
     timestamps_s: NDArray[np.float64] | None
-    search: TrackletSearchCounts | None
     track_start: NDArray[np.bool_] | None  # Initial acquisition and reacquisition for candidate selectors.
+    search: None = None  # Schema v5 stores this field as null for current and WASB.
 
     def __post_init__(self) -> None:
-        if self.method not in ("current", "wasb", "tracklet_dp"):
+        if self.method not in ("current", "wasb"):
             raise ValueError("Unknown ball candidate selection method")
         n = len(self.selected_index)
         for array, shape, dtype in (
@@ -143,8 +137,6 @@ class BallSelectionDiagnostics:
             validate_timestamps(self.timestamps_s, n)
         if self.method != "current" and (self.timestamps_s is None or self.candidates is None):
             raise ValueError("Evidence-based selection diagnostics require candidates and source timestamps")
-        if (self.search is not None) != (self.method == "tracklet_dp"):
-            raise ValueError("Tracklet selection diagnostics require search counts")
         if (self.track_start is not None) != (self.method != "current"):
             raise ValueError("Track starts are required only for evidence-based selection")
         if self.track_start is not None:
@@ -222,16 +214,13 @@ class BallPointsModule:
         return (smoothing, np.where(accepted[:, None], row.uv_px, 0),
                 np.where(accepted, row.confidence, 0), CandidateSelection(indices, reason))
 
-    def _select(
+    def _wasb(
         self, inputs: BallPointsInput, table: BallCandidateSet | None, config: BallPointsConfig,
     ) -> tuple[TemporalSmoothingResult, NDArray[np.float32], NDArray[np.float32], CandidateSelection]:
         times = inputs.timestamps_s
         if table is None or times is None:
             raise ValueError(f"ball_points.method={config.method} requires saved model evidence, decoder settings and source timestamps")
-        if config.method == "wasb":
-            choice = select_wasb(table, times, inputs.source_size_wh, config.wasb)
-        else:
-            choice = select_tracklet_dp(table, times, inputs.source_size_wh, config.tracklet_dp)
+        choice = select_wasb(table, times, inputs.source_size_wh, config.wasb)
         accepted = choice.indices >= 0
         frames, slots = np.flatnonzero(accepted), choice.indices[accepted]
         uv: NDArray[np.float32] = np.zeros((len(times), 2), np.float32)
@@ -262,11 +251,11 @@ class BallPointsModule:
         if config is None or config.method == "current":
             smoothing, before_loess, scores, choice = self._current(inputs, table)
         else:
-            smoothing, before_loess, scores, choice = self._select(inputs, table, config)
+            smoothing, before_loess, scores, choice = self._wasb(inputs, table, config)
         observed = smoothing.accepted
         return BallPointsOutput(
             row.camera_id, inputs.source_size_wh, row.frame_indices.copy(),
             np.where(observed[:, None], smoothing.coordinates, 0), scores, observed.copy(), smoothing,
             BallSelectionDiagnostics(method, table, choice.indices, choice.indices + 1, choice.indices > 0,
-                                     choice.reason, before_loess, inputs.timestamps_s, choice.search, choice.track_start),
+                                     choice.reason, before_loess, inputs.timestamps_s, choice.track_start),
         )
