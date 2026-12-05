@@ -60,6 +60,8 @@ Run `python -m src.tennis_scene.analytics.point_outcome.sequence.flight_gap_diag
 
 Use `flight_gap_replay` with `--calibration` and `--b5-only` to replay the undegraded control and B5 at 0.1%, 0.25% and 1%. Supply `--error-scale 1.5` to widen the calibrated measurement allowance by 50% for sensitivity analysis.
 
+For the combined experiment, pass `--meiji-train-flight-bounds` before `evaluate` to use the published 0.12 m flight allowance and `--clip-policy one_point_per_clip` after `evaluate`. The report records the clip policy and both measurement allowances. The service-line allowance applies to measured landings with continuous measurements through the receiving shot.
+
 ## Inputs and rule evidence
 
 - `oracle_v4` feeds the adopted V4 contact types, time windows, court sides and statuses into S4 geometry. Out-of-point and excluded contacts bound the usable flight. A unique, gapless 3D rule contact within the annotation window can corroborate a probable contact. Measured shot and bounce candidates narrow the spatial check to their intersection with the annotation window and a one-frame guard. The output retains the original V4 event ID and time.

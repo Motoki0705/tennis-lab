@@ -9,12 +9,14 @@ import pytest
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.point_outcome.evidence import FlightEvidence
 from src.tennis_scene.analytics.point_outcome.flight_bounds import (
     GAP_BOUNDARY_UNCERTAIN,
     GAP_CONTACT_POSSIBLE,
 )
 from src.tennis_scene.analytics.point_outcome.rules import (
     DETAILED_ANNOTATIONS,
+    EvidenceMode,
     InputMode,
     PointOutcome,
     predict_point,
@@ -58,7 +60,7 @@ def predict(
     knots: dict[int, XYZ],
     *,
     gap: slice | None = None,
-    mode: InputMode = "oracle_v4",
+    mode: EvidenceMode = "oracle_v4",
     dead_ball_ids: tuple[str, ...] = (),
 ) -> PointOutcome:
     return predict_point(
@@ -555,6 +557,92 @@ def test_probable_bounce_can_use_measured_vertical_reversal_for_line_call() -> N
     assert predict(events, knots, gap=slice(69, 70)).winner_side is None
     knots[69] = (1.0, 11.98, 0.12)
     assert predict(events, knots).hold_reason == "near_line"
+
+
+@pytest.mark.parametrize(
+    ("last_y", "rebound_z", "has_reply", "gap", "mode", "serve_in", "flight_error_m"),
+    [
+        (-6.30, 0.16, True, None, DETAILED_ANNOTATIONS, True, None),
+        (-6.34, 0.16, True, None, DETAILED_ANNOTATIONS, False, None),
+        (-6.30, 0.02, True, None, DETAILED_ANNOTATIONS, False, None),
+        (-6.30, 0.16, False, None, DETAILED_ANNOTATIONS, False, None),
+        (-6.30, 0.16, True, slice(40, 41), DETAILED_ANNOTATIONS, False, None),
+        (-6.30, 0.16, True, slice(44, 45), DETAILED_ANNOTATIONS, False, 0.12),
+        (-6.30, 0.16, True, None, "oracle_v4", False, None),
+    ],
+    ids=[
+        "all-samples-clear",
+        "edge-sample-within-error",
+        "bounce-not-corroborated",
+        "missing-reply",
+        "gap-before-reply",
+        "bounded-gap-before-reply",
+        "oracle-v4-unchanged",
+    ],
+)
+def test_detailed_service_in_requires_calibrated_margin_and_covered_return(
+    last_y: float,
+    rebound_z: float,
+    has_reply: bool,
+    gap: slice | None,
+    mode: EvidenceMode,
+    serve_in: bool,
+    flight_error_m: float | None,
+) -> None:
+    bounce = replace(_SERVE_LANDING, frame_uncertainty=1)
+    reply = _RETURN if flight_error_m is None else replace(_RETURN, frame=50)
+    events = [_SERVE, bounce]
+    if has_reply:
+        events.extend((reply, event(54, "net", "net_fault")))
+    knots = {
+        20: (2.0, 11.0, 2.0),
+        33: (-1.9, -5.8, 0.45),
+        34: (-1.9, -6.2, 0.30),
+        35: (-1.9, -6.27, 0.16),
+        36: (-2.0, -6.30, 0.033),
+        37: (-2.0, last_y, rebound_z),
+        38: (-2.05, -6.60, 2 * rebound_z - 0.033),
+        42: (-2.4, -8.0, 0.85),
+        54: (-1.0, 0.0, 0.6),
+    }
+    if flight_error_m is not None:
+        knots[50] = (-2.7, -10.0, 1.1)
+    ball = track(knots, gap=gap)
+    if flight_error_m is not None:
+        # The gap can be bounded in free flight before the measured reply.
+        evidence = FlightEvidence(
+            ball,
+            events,
+            SOFT_TENNIS_STANDARD,
+            corroborate=True,
+            flight_error_m=flight_error_m,
+        )
+        assert evidence.link_hold(bounce, reply) is None
+    result = predict_point(
+        ball,
+        events,
+        mode=mode,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        flight_error_m=flight_error_m,
+    )
+    [serve] = result.serve_attempts
+    if serve_in:
+        assert (serve.result, serve.outcome_event_id) == ("in", bounce.source_event_id)
+        assert (
+            result.winner_side,
+            result.terminal_cause,
+            result.terminal_event_id,
+        ) == (
+            1,
+            "net_error",
+            "e54",
+        )
+    else:
+        assert (serve.result, serve.hold_reason) == ("unknown", "near_line")
+        if mode == DETAILED_ANNOTATIONS:
+            assert result.hold_reason == "near_line"
+            assert result.winner_side is None
 
 
 def test_resolved_out_winner_can_keep_out_direction_uncertain() -> None:

@@ -99,7 +99,8 @@ class FlightEvidence:
 
     def gap_error(self, first: int, last: int) -> float | None:
         if self.gaps is not None and not self.covers(first, last):
-            return self.gaps.error_m
+            error_m: float = self.gaps.error_m
+            return error_m
         return None
 
     def tracking_hold(
@@ -110,7 +111,9 @@ class FlightEvidence:
         if self.gaps is None:
             return "tracking_gap"
         if not 0 <= first <= last < len(self.measured):
-            return GAP_MISSING_ANCHORS
+            missing_anchors: str = GAP_MISSING_ANCHORS
+            return missing_anchors
+        reason: str | None
         for low, high in self.gaps.runs(first, last):
             _, reason = self.gaps.certify(low, high, y_limit=y_limit)
             if reason is not None:
@@ -151,6 +154,7 @@ class FlightEvidence:
         left: float,
         right: float,
         far: float,
+        guard_m: float = LINE_GUARD_M,
         error_m: float = 0.0,
     ) -> tuple[set[str], str | None]:
         first, last = self.window(bounce)
@@ -166,9 +170,9 @@ class FlightEvidence:
             margin, label = landing_line_call(
                 xyz[0], xyz[1], left, right, far, self.profile.ball_radius_m
             )
-            if abs(margin) <= LINE_GUARD_M:
+            if abs(margin) <= guard_m:
                 return set(), "near_line"
-            if abs(margin) <= LINE_GUARD_M + error_m:
+            if abs(margin) <= guard_m + error_m:
                 return set(), GAP_BOUNDARY_UNCERTAIN
             calls.add(label)
             if error_m and label in OUT_CALLS:
@@ -222,7 +226,11 @@ class FlightEvidence:
         return (left, right, self.profile.service_line_m), None
 
     def landing(
-        self, geometry: ShotGeometry, bounce: GeometryEvent
+        self,
+        geometry: ShotGeometry,
+        bounce: GeometryEvent,
+        *,
+        guard_m: float = LINE_GUARD_M,
     ) -> tuple[set[str], str | None]:
         shot = geometry.shot_event
         if reason := self.link_hold(shot, bounce):
@@ -248,6 +256,7 @@ class FlightEvidence:
                 left=box[0],
                 right=box[1],
                 far=box[2],
+                guard_m=guard_m,
                 error_m=error_m,
             )
 
