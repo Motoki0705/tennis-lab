@@ -49,6 +49,9 @@ from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     project_player_evidence,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.projection import PLAYER_PINS
+from src.tennis_scene.analytics.point_outcome.sequence.team_statistics import (
+    evaluate_team_statistics,
+)
 from src.utils.configuration import PathResolver
 from src.utils.inference_benchmark_inputs import read_pinned_json
 
@@ -129,6 +132,7 @@ def _score_condition(
     references: References,
     splits: frozenset[str],
     reference_v1: References | None,
+    team_statistics: bool,
 ) -> None:
     started = perf_counter()
     with path.open("rb") as stream:
@@ -139,6 +143,14 @@ def _score_condition(
     if reference_v1 is not None:
         prior = score_match(graph, layers, match, reference_v1, splits=splits)
         receipt["M3_v1"] = {split: prior[split]["M3"] for split in splits}
+    if team_statistics:
+        stats_started = perf_counter()
+        stats = evaluate_team_statistics(graph, layers, match, references)
+        stats["resources"] = {
+            "wall_seconds": perf_counter() - stats_started,
+            "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+        }
+        receipt["team_statistics"] = stats
     resources = receipt["resources"]
     resources["wall_seconds"] += perf_counter() - started
     resources["peak_rss_kib"] = max(
@@ -190,7 +202,10 @@ def run_evaluation(
     candidate: str,
     head: str,
     registration: str | None,
+    team_statistics: bool = False,
 ) -> Row:
+    if team_statistics and tuple(requested_splits) != ("train",):
+        raise ValueError("Team statistics require exactly --split train")
     if "test" in requested_splits and registration is None:
         raise ValueError("test scoring requires a validated preregistration")
     player_pin = PLAYER_PINS["match_default"]
@@ -228,6 +243,7 @@ def run_evaluation(
                     _score_condition, f"Scoring for {mode}/{case.label}",
                     path, original.match, references, splits,
                     reference_v1 if case == CONTROL else None,
+                    team_statistics,
                 )
                 with path.open("rb") as stream:
                     receipt = pickle.load(stream)

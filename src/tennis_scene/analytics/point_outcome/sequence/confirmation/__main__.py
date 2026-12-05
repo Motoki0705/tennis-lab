@@ -136,6 +136,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     evaluate.add_argument("--terminal-reference-sha256", required=True)
     evaluate.add_argument("--data-root", type=Path, default=PROJECT_ROOT / "data")
     evaluate.add_argument("--preregistration", type=Path)
+    evaluate.add_argument(
+        "--team-statistics", action="store_true",
+        help="evaluate path intervals for train team statistics (requires --split train)",
+    )
     compare = commands.add_parser(
         "compare", help="compare already scored baseline and candidate reports"
     )
@@ -172,6 +176,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             pin = sha256_value(
                 args.terminal_reference_sha256, "terminal reference SHA-256"
             )
+            if args.team_statistics and args.split != ["train"]:
+                raise ValueError("Team statistics require exactly --split train")
             if not args.candidate.strip():
                 raise ValueError("Candidate identifier must be nonempty")
             data_root = args.data_root.expanduser().resolve()
@@ -213,6 +219,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 candidate=args.candidate,
                 head=head,
                 registration=registration,
+                team_statistics=args.team_statistics,
             )
     except (OSError, ValueError) as error:
         parser.exit(2, f"{parser.prog}: error: {error}\n")

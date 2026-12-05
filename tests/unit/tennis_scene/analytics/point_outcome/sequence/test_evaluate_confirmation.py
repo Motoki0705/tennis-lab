@@ -78,6 +78,15 @@ def test_missing_terminal_mode_is_rejected_at_the_cli(
     assert "--terminal-mode" in capsys.readouterr().err
 
 
+def test_team_statistics_reject_other_scoring_splits(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args = [*ARGS, "--terminal-mode", "unconstrained", "--split", "train", "--team-statistics"]
+    with pytest.raises(SystemExit, match="2"):
+        cli.main(args)
+    assert "Team statistics require exactly --split train" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("registration", [None, {"commit": "dead" * 10}])
 def test_test_scoring_requires_matching_preregistration(
     registration: dict[str, str] | None,

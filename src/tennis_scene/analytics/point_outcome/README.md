@@ -44,6 +44,23 @@ Use `compare --baseline "$baseline_report" --candidate "$candidate_report"` on r
 
 Scoring `--split test` requires `--preregistration` with JSON fields `schema_version` (`1`), `candidate` (the exact `--candidate` value), `commit` (the full checked-out commit SHA) and `adoption_rule` (`match-sequence-confirmation.v1`). Request both modes together to score them in one registered batch.
 
+For the train team statistics experiment, add `--team-statistics` and request only
+`--split train`. Inference traverses the full match, and only points in train
+clips contribute to statistics. A regular game contributes if every point on
+that path belongs to train and the game finishes. The statistics report gives
+confirmed-only values, intervals and coverage from the ledger and terminal
+cause reference, and two sets of bounds. The pointwise bounds allow independent
+choices at clip boundaries. The path bounds use connected minimum-rejection
+paths and retain the legal alternatives within each clip.
+
+The path and pointwise endpoints are exact fractions. A rate is defined only
+on paths with a positive denominator. `zero_denominator_possible` records
+whether there are also paths where the rate is undefined. An unresolved cause
+or serve number contributes alternative outcomes, and reference rows report
+how many units remain unresolved. These metrics use the score, service point,
+and terminal cause facts. C21's shot and landing measures use separate
+observation populations.
+
 ## Inputs and rule evidence
 
 - `oracle_v4` feeds the adopted V4 contact types, time windows, court sides and statuses into S4 geometry. Out-of-point and excluded contacts bound the usable flight. A unique, gapless 3D rule contact within the annotation window can corroborate a probable contact. Measured shot and bounce candidates narrow the spatial check to their intersection with the annotation window and a one-frame guard. The output retains the original V4 event ID and time.
