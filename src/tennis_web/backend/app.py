@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import re
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -86,7 +84,8 @@ def create_app(url: str | URL | None = None) -> FastAPI:
 
     def list_matches(connection: Database) -> list[MatchSummary]:
         """List matches with saved analytics statistics."""
-        return matches.list_matches(connection)
+        summaries: list[MatchSummary] = matches.list_matches(connection)
+        return summaries
 
     def get_match(id: str, connection: Database) -> MatchDetail:
         """Read a match, its on-court observations and its saved metric cells."""
@@ -119,9 +118,3 @@ def create_app(url: str | URL | None = None) -> FastAPI:
 
 
 app = create_app()
-
-if __name__ == "__main__":
-    Path(__file__).with_name("openapi.json").write_text(
-        json.dumps(app.openapi(), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
-    )

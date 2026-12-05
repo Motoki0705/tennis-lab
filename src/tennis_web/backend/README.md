@@ -42,7 +42,7 @@
 
 ## 契約と検証
 
-レスポンス型の変更後はリポジトリルートから `.venv/bin/python -m src.tennis_web.backend.app` で [OpenAPI](openapi.json) を生成します。
+レスポンス型の変更後はリポジトリルートから `.venv/bin/python -m src.tennis_web.backend` で [OpenAPI](openapi.json) を生成します。
 
 ```bash
 .venv/bin/python -m pytest -n 0 -m 'not postgres' src/tennis_web/tests

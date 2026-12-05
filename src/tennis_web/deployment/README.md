@@ -33,7 +33,7 @@ export TENNIS_WEB_DATABASE_URL="postgresql+psycopg://tennis_web_reader:tennis_we
 `TENNIS_WEB_DATABASE_URL` と構築時の `OUT` を指定して、保存直後の `metrics generate` の JSON と API 応答を比較します。照合には FastAPI のテストクライアントを使います。
 
 ```bash
-.venv/bin/python -m src.tennis_web.deployment.verify_v6 "$OUT/statistics.json"
+.venv/bin/python -m scripts.tennis_web.verify_v6 "$OUT/statistics.json"
 ```
 
 ローカルで 1,646 / 1,646 セルが一致しました。参考 352、範囲 360、算出不可 934 で、照合は 9.90 秒でした。V6 では得点側 A/B と元座標のエンドが結び付かず、点に対応する 322 打球の座標は `null` でした。

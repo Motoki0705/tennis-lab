@@ -1,4 +1,4 @@
-"""Compare every Web API metric cell with its V6 metrics-generate receipt."""
+"""Development check for every Web API metric cell against the V6 receipt."""
 
 from __future__ import annotations
 

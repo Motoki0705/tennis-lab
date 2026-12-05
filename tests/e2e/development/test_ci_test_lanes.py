@@ -391,10 +391,11 @@ def test_actions_parallelize_lint_and_cpu_shards_and_always_aggregate() -> None:
     )
     assert postgres_test["env"]["CI_REQUIRE_POSTGRES"] == "1"
     assert "job.services.postgres.ports[5432]" in postgres_test["env"]["DATABASE_URL"]
-    assert shlex.split(postgres_test["run"])[-3:] == [
+    assert shlex.split(postgres_test["run"])[-4:] == [
         "-m",
         "postgres",
         "tests/integration/tennis_scene/analytics",
+        "src/tennis_web/tests",
     ]
     runtime = workflow["jobs"]["system-deps"]
     assert runtime["needs"] == ["plan"]

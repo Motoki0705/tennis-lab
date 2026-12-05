@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 import pytest
 
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_web.backend.app import create_app
 from src.tennis_web.backend.snapshots import metric_value
+from src.utils.paths import PROJECT_ROOT
 
 pytestmark = pytest.mark.unit
 
@@ -119,7 +119,7 @@ def test_metric_value_rejects_unmapped_states(overrides: dict[str, object]) -> N
 
 
 def test_openapi_matches_live_routes() -> None:
-    artifact = Path(__file__).resolve().parents[1] / "backend" / "openapi.json"
+    artifact = PROJECT_ROOT / "src/tennis_web/backend/openapi.json"
     schema = create_app().openapi()
     assert json.loads(artifact.read_text(encoding="utf-8")) == schema
     assert schema["info"]["version"] == "tennis-web.v0"
