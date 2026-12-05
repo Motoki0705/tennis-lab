@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import replace
 
 from src.tennis_scene.analytics.db.connection import analytics_engine
 from src.tennis_scene.analytics.export import write_json
@@ -12,6 +13,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
     V6_MANIFEST,
     read_meiji_observations,
 )
+from src.tennis_scene.analytics.point_outcome.sequence.opening import first_server_as_a
 from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     load_player_evidence,
 )
@@ -19,6 +21,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     PLAYER_PINS,
     project_sequence,
 )
+from src.tennis_scene.analytics.point_outcome.sequence_settings import SEQUENCE_RULES
 from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 
 
@@ -58,6 +61,8 @@ def run(args: argparse.Namespace) -> None:
         )
     if args.sequence_terminal_mode not in TERMINAL_MODES:
         raise ValueError("Annotated sequence ingest requires --sequence-terminal-mode")
+    if args.sequence_rules not in SEQUENCE_RULES:
+        raise ValueError("Annotated sequence ingest requires --sequence-rules")
     release_root = args.v4_root.expanduser().resolve()
     if (release_root.parent.name, release_root.name) != ("benchmarks", "multiview-v6"):
         raise ValueError("Select the native Meiji benchmarks/multiview-v6 release")
@@ -77,8 +82,17 @@ def run(args: argparse.Namespace) -> None:
         sums=observed.release.sha256sums_sha256,
         condition=condition,
     )
+    opening = None
+    if args.sequence_rules == "bounded_single_point":
+        match, opening = first_server_as_a(
+            observed.match, sequence_rules=args.sequence_rules
+        )
+        observed = replace(observed, match=match)
     result = project_sequence(
-        observed.match, evidence, terminal_mode=args.sequence_terminal_mode
+        observed.match,
+        evidence,
+        terminal_mode=args.sequence_terminal_mode,
+        sequence_rules=args.sequence_rules,
     )
     from src.tennis_scene.analytics.ingest.sequence_store import (
         persist_annotated_sequence,
@@ -93,6 +107,7 @@ def run(args: argparse.Namespace) -> None:
             result,
             identity_condition=condition,
             source_head=source_commit(),
+            opening=opening,
         )
     finally:
         engine.dispose()

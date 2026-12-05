@@ -22,12 +22,18 @@ from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, MATCH_SEQUENC
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import BASELINE_VERSION
 from src.tennis_scene.analytics.point_outcome.sequence.meiji import MeijiObservations
+from src.tennis_scene.analytics.point_outcome.sequence.opening import OpeningEnd
 from src.tennis_scene.analytics.point_outcome.sequence.projection import (
+    BOUNDED_RESULT_VERSION,
     ESTIMATOR,
     PLAYER_PINS,
     RESULT_VERSION,
     JointProjection,
     SequenceProjection,
+)
+from src.tennis_scene.analytics.point_outcome.sequence_settings import (
+    ONE_POINT_PER_CLIP_INFEASIBLE,
+    sequence_rule_settings,
 )
 from src.tennis_scene.analytics.statistics_attribution import group_rows
 
@@ -301,6 +307,7 @@ def persist_annotated_sequence(
     identity_condition: str,
     source_head: str,
     comparison: SequenceComparison | None = None,
+    opening: OpeningEnd | None = None,
 ) -> Row:
     release = observed.release
     setup = observed.match.setup
@@ -320,10 +327,27 @@ def persist_annotated_sequence(
         "repair_weight": 2.0,
     }
     estimator = ESTIMATOR if comparison is None else comparison.estimator
+    bounded = False
+    held = False
     if isinstance(result, JointProjection):
         settings["terminal_mode"] = result.terminal_mode
+        bounded = result.sequence_rules == "bounded_single_point"
+        if bounded:
+            settings["sequence_rules"] = result.sequence_rules
+            settings["sequence_rule_settings"] = sequence_rule_settings(result.sequence_rules)
+            if opening is not None:
+                settings["opening"] = "first_server_a"
+                settings["opening_evidence"] = asdict(opening)
+        if result.hold_reason is not None:
+            if not bounded or result.hold_reason != ONE_POINT_PER_CLIP_INFEASIBLE:
+                raise ValueError("Unexpected whole-match sequence hold")
+            held = True
     result_version = (
-        _BASELINE_RESULT_VERSION if estimator == BASELINE_VERSION else RESULT_VERSION
+        _BASELINE_RESULT_VERSION
+        if estimator == BASELINE_VERSION
+        else BOUNDED_RESULT_VERSION
+        if bounded
+        else RESULT_VERSION
     )
     pins = {
         **observed.pins,
@@ -349,7 +373,7 @@ def persist_annotated_sequence(
     projection = asdict(result)
     # The inference choices identify the input, and the digest covers the stored rows.
     if isinstance(result, JointProjection):
-        del projection["terminal_mode"]
+        del projection["terminal_mode"], projection["sequence_rules"], projection["hold_reason"]
     result_sha = digest_json(projection)
     summary = {
         "input_mode": ANNOTATED_SEQUENCE,
@@ -364,6 +388,10 @@ def persist_annotated_sequence(
         summary["comparison_estimator"] = estimator
     if isinstance(result, JointProjection):
         summary["terminal_mode"] = result.terminal_mode
+        if bounded:
+            summary["sequence_rules"] = result.sequence_rules
+        if held:
+            summary["hold_reason"] = result.hold_reason
     identity = {
         "owner_team_id": owner_team_id,
         "dataset_id": release.dataset_id,
@@ -380,9 +408,17 @@ def persist_annotated_sequence(
     options = group_rows(result.options, "clip_id")
     transitions = group_rows(result.transitions, "clip_id")
     clips = {clip.clip_id: clip for clip in release.clips}
-    if (
-        set(clips) != points.keys()
-        or set(clips) != options.keys()
+    if set(clips) != points.keys():
+        raise ValueError("Annotated sequence output must cover every pinned clip")
+    if held:
+        if options or transitions or any(
+            row["evidence"]["same_point"]
+            or row["evidence"]["hold_reason"] != ONE_POINT_PER_CLIP_INFEASIBLE
+            for row in result.points
+        ):
+            raise ValueError("A held match cannot have supported points or transitions")
+    elif (
+        set(clips) != options.keys()
         or not transitions.keys() <= clips.keys()
         or (estimator == ESTIMATOR and set(clips) != transitions.keys())
     ):
@@ -454,7 +490,7 @@ def persist_annotated_sequence(
                     sequence_id,
                     clips[clip_id],
                     points[clip_id],
-                    options[clip_id],
+                    options.get(clip_id, []),
                     transitions.get(clip_id, []),
                     scene_schema=release.scene_schema_version,
                     manifest=release.manifest_sha256,

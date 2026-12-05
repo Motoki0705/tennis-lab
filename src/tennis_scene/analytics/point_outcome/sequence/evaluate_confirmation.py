@@ -5,7 +5,7 @@ from __future__ import annotations
 import pickle
 import resource
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, replace
 from hashlib import sha256
 from multiprocessing import get_context
 from pathlib import Path
@@ -13,13 +13,10 @@ from tempfile import TemporaryDirectory
 from time import perf_counter
 from typing import Any
 
-from src.tennis_scene.analytics.geometry import SERVE_SUBTYPES
 from src.tennis_scene.analytics.ingest.input_files import json_object
 from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
 from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
-from src.tennis_scene.analytics.point_outcome.evidence import FlightEvidence
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
-from src.tennis_scene.analytics.point_outcome.rules import court_side
 from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics import (
     ADOPTION_RULE,
     score_match,
@@ -33,6 +30,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import References
 from src.tennis_scene.analytics.point_outcome.sequence.joint import (
     JointGraph,
+    OnePointPerClipError,
     build_graph,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import Layers
@@ -45,6 +43,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
     read_meiji_observations,
     read_meiji_references,
 )
+from src.tennis_scene.analytics.point_outcome.sequence.opening import first_server_as_a
 from src.tennis_scene.analytics.point_outcome.sequence.perturbations import (
     CONDITIONS,
     CONTROL,
@@ -56,58 +55,16 @@ from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     project_player_evidence,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.projection import PLAYER_PINS
+from src.tennis_scene.analytics.point_outcome.sequence_settings import (
+    ONE_POINT_PER_CLIP_INFEASIBLE,
+    SequenceRules,
+    sequence_rule_settings,
+)
 from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 from src.utils.configuration import PathResolver
 from src.utils.inference_benchmark_inputs import read_pinned_json
-from src.utils.tennis_scoring import CourtEnd, ScoreCount
 
 Row = dict[str, Any]
-
-
-@dataclass(frozen=True, slots=True)
-class OpeningEnd:
-    end: CourtEnd | None
-    source_event_id: str | None = None
-    hold_reason: str | None = None
-
-
-def _opening_end(observed: MatchInput) -> OpeningEnd:
-    first = observed.clips[0]
-    shot = next(
-        (event for event in first.events if event.in_point and event.kind == "shot"),
-        None,
-    )
-    if shot is None or shot.subtype not in SERVE_SUBTYPES:
-        return OpeningEnd(None, hold_reason="opening_serve_unobserved")
-    coverage = first.track.event_coverage
-    if coverage is not None and not coverage[:shot.frame].all():
-        return OpeningEnd(None, shot.source_event_id, "opening_serve_lead_in_unobserved")
-    end = court_side(shot.court_side)
-    evidence = FlightEvidence(
-        first.track, (shot,), observed.profile, corroborate=shot.status == "probable"
-    )
-    if (
-        end is None
-        or not evidence.contact_is_supported(shot)
-        or not evidence.covers(*evidence.window(shot))
-    ):
-        return OpeningEnd(None, shot.source_event_id, "opening_serve_end_unobserved")
-    return OpeningEnd(end, shot.source_event_id)
-
-
-def _research_opening(observed: MatchInput) -> tuple[MatchInput, OpeningEnd | None]:
-    """Name the first serving team A for the research match starting at 0–0."""
-    if any(item.count != ScoreCount() for item in observed.setup.initial):
-        return observed, None
-    opening = _opening_end(observed)
-    setup = replace(
-        observed.setup,
-        initial=tuple(
-            replace(item, first_server="A", team_a_end=opening.end)
-            for item in observed.setup.initial
-        ),
-    )
-    return replace(observed, setup=setup), opening
 
 
 def _compact_graph(graph: JointGraph, layers: Layers) -> JointGraph:
@@ -141,6 +98,7 @@ def _infer_condition(
     case: Condition,
     mode: TerminalMode,
     destination: Path,
+    sequence_rules: SequenceRules,
 ) -> None:
     edited = prepare_condition(root, original, case)
     observed = edited.observed
@@ -157,14 +115,35 @@ def _infer_condition(
         sums=release.sha256sums_sha256,
         condition="match_default",
     )
-    research_match, opening = _research_opening(observed.match)
-    graph = build_graph(research_match, players, terminal_mode=mode)
-    support = reachability(graph.lattice)
-    compact = _compact_graph(graph, support.connected)
+    match, opening = first_server_as_a(observed.match, sequence_rules=sequence_rules)
+    hold = {}
+    try:
+        graph = build_graph(
+            match, players, terminal_mode=mode, sequence_rules=sequence_rules
+        )
+    except OnePointPerClipError as error:
+        # Retain a scoring window for every clip. An empty support carries no
+        # candidate facts and cannot link any of the reference transitions.
+        windows = tuple((i, i + 1) for i in range(len(match.clips)))
+        compact = JointGraph(
+            lattice=Lattice((), ((),) * (len(windows) + 1)),
+            states=(),
+            contexts=(),
+            choices=(),
+            window_layers=windows,
+            local_seconds=0.0,
+            graph_seconds=0.0,
+        )
+        opening = None
+        hold = {"hold_reason": ONE_POINT_PER_CLIP_INFEASIBLE, "hold_detail": str(error)}
+    else:
+        support = reachability(graph.lattice)
+        compact = _compact_graph(graph, support.connected)
     with destination.open("wb") as stream:
         pickle.dump(compact, stream, protocol=pickle.HIGHEST_PROTOCOL)
         pickle.dump(
             {
+                **hold,
                 "opening": asdict(opening) if opening is not None else None,
                 "observation_sha256": digest_json(edited.edits),
                 "player_evidence_sha256": digest_json(document),
@@ -188,9 +167,14 @@ def _score_condition(
         graph = pickle.load(stream)
         receipt = pickle.load(stream)
     layers = graph.lattice.layers
-    receipt["splits"] = score_match(graph, layers, match, references, splits=splits)
+    scores, point_status = score_match(graph, layers, match, references, splits=splits)
+    if reason := receipt.get("hold_reason"):
+        for row in point_status:
+            row["holds"] = [reason]
+    receipt["splits"] = scores
+    receipt["point_status"] = point_status
     if reference_v1 is not None:
-        prior = score_match(graph, layers, match, reference_v1, splits=splits)
+        prior, _ = score_match(graph, layers, match, reference_v1, splits=splits)
         receipt["M3_v1"] = {split: prior[split]["M3"] for split in splits}
     resources = receipt["resources"]
     resources["peak_rss_kib"] = max(
@@ -264,6 +248,7 @@ def run_evaluation(
     requested_splits: Sequence[str],
     candidate: str,
     preregistration: Path | None = None,
+    sequence_rules: SequenceRules,
 ) -> Row:
     splits = frozenset(requested_splits)
     modes_requested = frozenset(terminal_modes)
@@ -278,6 +263,7 @@ def run_evaluation(
         raise ValueError("List each requested split and terminal mode explicitly once")
     if not candidate.strip():
         raise ValueError("Candidate identifier must be nonempty")
+    rule_settings = sequence_rule_settings(sequence_rules)
     head = source_commit()
     registration = (
         _registration(preregistration, candidate, head) if "test" in splits else None
@@ -297,7 +283,7 @@ def run_evaluation(
                 path = Path(directory) / f"{mode}-{case.label}.pickle"
                 inference_seconds[mode, case.label] = _run_isolated(
                     _infer_condition, f"Inference for {mode}/{case.label}",
-                    root, original, fixed, case, mode, path,
+                    root, original, fixed, case, mode, path, sequence_rules,
                 )
         # The pinned references are opened after all inference in the registered batch.
         started = perf_counter()
@@ -345,6 +331,8 @@ def run_evaluation(
         "schema_version": 1,
         "adoption_rule": ADOPTION_RULE,
         "candidate": candidate,
+        "sequence_rules": sequence_rules,
+        "sequence_rule_settings": rule_settings,
         "commit": head,
         "preregistration_sha256": registration,
         "resources": {

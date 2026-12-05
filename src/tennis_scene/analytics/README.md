@@ -272,13 +272,14 @@ Save this JSON as the Hybrid policy for the current producers.
 
 ### Store and inspect an annotated match sequence
 
-Upgrade to revision `0009`. This revision adds the match sequence tables and preserves existing runs and statistics. Use the pinned Meiji V6 release and the C16 player candidate JSON for the chosen identity condition. The opening is 0–0 with unknown first server, end and individual service order. The observed timeline and `jsta-2021.v1` determine the legal transitions. The flags for Clip Studio scores, manual supplements, and custom match settings are unavailable in this mode. Outcome GT and visual serve evidence belong to the separate evaluator.
+Upgrade to revision `0009`. This revision adds the match sequence tables and preserves existing runs and statistics. Use the pinned Meiji V6 release and the C16 player candidate JSON for the chosen identity condition. The observed timeline and `jsta-2021.v1` determine the legal transitions. Choose a terminal mode and [sequence rules](point_outcome/README.md#whole-match-confirmation-evaluation). With `bounded_single_point`, A is the first serving team and the opening end uses the first clip's measured serve. With `legacy`, the first serving team and end stay unknown as in C21. The individual service order starts unknown in both cases. The flags for Clip Studio scores, manual supplements, and custom match settings are unavailable in this mode. Outcome GT and visual serve evidence belong to the separate evaluator.
 
 ```bash
 analytics=(.venv/bin/python -m src.tennis_scene.analytics)
 "${analytics[@]}" ingest --mode annotated_sequence --owner-team "$owner" \
   --release-root "$v6_root" --manifest-sha256 "$manifest" --clip-boundaries observed \
   --sequence-terminal-mode unconstrained \
+  --sequence-rules bounded_single_point \
   --sequence-identity match_default --sequence-player-observations "$player_observations" \
   --sequence-player-observations-sha256 "$player_observations_sha256"
 
@@ -296,7 +297,7 @@ For the GT ID diagnostic use `--sequence-identity gt_id` with its corresponding 
 
 - `match_sequence_runs` identifies the inference version, settings, input hashes and result digest. `match_sequence_points` stores the observed opening or uncovered interval, each field's confirmed value, candidates, score bounds and holds, plus the source contacts and possible attempts.
 - `match_sequence_options` records local point, service and boundary alternatives, including unsupported choices and the reason. `match_sequence_transitions` keeps the connected minimum-rejection edges, ordered states and evidence charges. It preserves the association between the score, winner, service context and game boundary on each edge.
-- Confirmation requires agreement on the opening serve and field value across all complete minimum-rejection paths. The common point and attempt tables receive the matching consensus rows. The sequence tables retain unprojected candidates for inspection. Optional points in uncovered windows remain alternatives in the scoring graph.
+- Confirmation requires agreement on the opening serve and field value across all complete minimum-rejection paths. The common point and attempt tables receive the matching consensus rows. The sequence tables retain unprojected candidates for inspection. Under `bounded_single_point`, an infeasible match stores a hold for each clip with `one_point_per_clip_infeasible`.
 - The generation marks inferred scalar cells as `reference`. Service and return point rates use the role, attempt number, and winner from each supported transition as a unit. Outcome-dependent confirmations, including singleton winner or serve-number results, contribute to rate bounds. An unlinked point contributes a hold to point populations, including unreturned-point counts and conditional point rates, with its sequence evidence ID. Individual rally cells use resolved point IDs. Shot and landing rates retain their contact and observed-landing populations.
 - The terminal event and terminal cause have separate consensus. A confirmed event supplies its frame uncertainty to the rally calculation even when the cause is held.
 - `metrics evidence` follows sequence projections, transitions and contacts to the pinned camera-frame locations. Scored A/B and the end occupied by a registered pair are distinct facts. Pair statistics require resolved attribution.

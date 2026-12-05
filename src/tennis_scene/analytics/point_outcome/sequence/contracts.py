@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal, Protocol
+from dataclasses import asdict, dataclass
+from typing import Any, Literal, Protocol
 
 from src.tennis_scene.analytics.point_outcome.auto_point import (
     BOUNDARY_KINDS,
@@ -65,6 +65,18 @@ class ObservedServe:
     court: ServiceCourt | None
     attempt: ServeAttempt
     opening_pair_end: CourtEnd | None = None
+    timing_hold_reason: str | None = None
+    possible_frames: tuple[int, int] | None = None
+
+    @property
+    def time_bounds(self) -> tuple[int, int]:
+        return self.possible_frames or (self.frame, self.frame)
+
+    def to_record(self) -> dict[str, Any]:
+        record = asdict(self)
+        if self.possible_frames is None:
+            del record["possible_frames"], record["timing_hold_reason"]
+        return record
 
 
 @dataclass(frozen=True, slots=True)

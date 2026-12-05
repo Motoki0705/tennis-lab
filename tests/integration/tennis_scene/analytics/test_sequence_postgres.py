@@ -223,7 +223,7 @@ def test_terminal_modes_store_separate_idempotent_runs(
         source_head="f" * 40,
     )
     by_mode = {
-        mode: persist(project_sequence(match, evidence, terminal_mode=mode))
+        mode: persist(project_sequence(match, evidence, terminal_mode=mode, sequence_rules="legacy"))
         for mode in TERMINAL_MODES
     }
     current, complete = (by_mode[mode] for mode in TERMINAL_MODES)
@@ -232,7 +232,7 @@ def test_terminal_modes_store_separate_idempotent_runs(
 
     stored = []
     for mode, receipt in by_mode.items():
-        assert persist(project_sequence(match, evidence, terminal_mode=mode)) == receipt
+        assert persist(project_sequence(match, evidence, terminal_mode=mode, sequence_rules="legacy")) == receipt
         with postgres_db.connect() as connection:
             records = export_records(
                 connection, owner_team_id=owner,
@@ -249,6 +249,51 @@ def test_terminal_modes_store_separate_idempotent_runs(
     assert current_run["input_sha256"] != complete_run["input_sha256"]
 
 
+def test_bounded_match_holds_are_versioned_and_persist_without_transitions(
+    postgres_db: Engine, tmp_path: Path,
+) -> None:
+    command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
+    with postgres_db.begin() as connection:
+        owner = _access_rows(connection)["teams"]
+    observed = _observations(tmp_path)
+    evidence = PlayerEvidence({}, {}, {})
+    result = project_sequence(
+        observed.match,
+        evidence,
+        terminal_mode="match_complete",
+        sequence_rules="bounded_single_point",
+    )
+    persist = partial(
+        persist_annotated_sequence,
+        postgres_db,
+        owner,
+        observed,
+        identity_condition="match_default",
+        source_head="f" * 40,
+    )
+    receipt = persist(result)
+    assert persist(result) == receipt
+    with postgres_db.connect() as connection:
+        records = export_records(
+            connection,
+            owner_team_id=owner,
+            match_context_id=receipt["match_context_id"],
+        )
+    [run] = records["match_sequence_runs"]
+    [point] = records["match_sequence_points"]
+    assert run["result_version"] == "match_sequence.v3"
+    assert run["settings"]["sequence_rules"] == "bounded_single_point"
+    assert run["settings"]["sequence_rule_settings"]["clip_policy"] == "one_point_per_clip"
+    assert point["point_id"] is None
+    assert point["evidence"]["hold_reason"] == "one_point_per_clip_infeasible"
+    assert {
+        (fact["confirmed"], tuple(fact["candidates"]), fact["hold_reason"])
+        for fact in point["facts"].values()
+    } == {(None, (), "one_point_per_clip_infeasible")}
+    for table in ("points", "serve_attempts", "match_sequence_options", "match_sequence_transitions"):
+        assert not records[table]
+
+
 def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(
     postgres_db: Engine, tmp_path: Path,
 ) -> None:
@@ -256,7 +301,7 @@ def test_sequence_comparison_scope_uses_the_same_cells_and_evidence(
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
     observed = _observations(tmp_path)
-    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
+    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy")
     indexes = []
     generations = []
     match_ids = []
@@ -363,7 +408,7 @@ def test_comparison_replay_and_statistics_ignore_replaced_scoring_references(
         assert not np.array_equal(obs.match.clips[0].track.positions, clip.track.positions)
         results = []
         for estimator, projection in (
-            (ESTIMATOR, project_sequence(obs.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")),
+            (ESTIMATOR, project_sequence(obs.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy")),
             (BASELINE_VERSION, project_score_prefix(obs.match, infer_baseline(obs.match))),
         ):
             receipt = persist_annotated_sequence(
@@ -493,7 +538,7 @@ def test_assessment_refuses_changed_db_transition_with_original_generation(
     with postgres_db.begin() as db:
         team = _access_rows(db)["teams"]
     observed = _observations(tmp_path)
-    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
+    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy")
     scope = persist_annotated_sequence(
         postgres_db, team, observed, projection,
         identity_condition="match_default", source_head="f" * 40,
@@ -635,7 +680,7 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         assert unchanged["metric_snapshots"][0]["id"] == gt["metric_snapshots"]
 
     observed = _observations(tmp_path)
-    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
+    projection = project_sequence(observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy")
     result = persist_annotated_sequence(
         postgres_db, team, observed, projection,
         identity_condition="match_default", source_head="f" * 40,
@@ -822,7 +867,7 @@ def test_sequence_stores_a_held_start_with_its_later_serve_anchor(
     command.upgrade(Config(str(PROJECT_ROOT / "alembic.ini")), "0009")
     observed = _missing_opening_observations(tmp_path, first_contact)
     projection = project_sequence(
-        observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained"
+        observed.match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy"
     )
     with postgres_db.begin() as connection:
         team = _access_rows(connection)["teams"]
@@ -892,7 +937,7 @@ def test_reingest_preserves_the_previous_start_projection_generation(
     with monkeypatch.context() as legacy:
         legacy.setattr(joint_evaluation, "_start_frame", legacy_start)
         legacy.setattr(sequence_store, "RESULT_VERSION", "match_sequence.v1")
-        previous = project_sequence(observed.match, evidence, terminal_mode="unconstrained")
+        previous = project_sequence(observed.match, evidence, terminal_mode="unconstrained", sequence_rules="legacy")
         previous_scope = persist(previous, source_head="e" * 40)
     with postgres_db.begin() as connection:
         clips = Base.metadata.tables["clips"]
@@ -909,7 +954,7 @@ def test_reingest_preserves_the_previous_start_projection_generation(
     assert previous_point["start_frame"] == 40
     assert previous_run["result_version"] == "match_sequence.v1"
 
-    current = project_sequence(observed.match, evidence, terminal_mode="unconstrained")
+    current = project_sequence(observed.match, evidence, terminal_mode="unconstrained", sequence_rules="legacy")
     current_scope = persist(current, source_head="f" * 40)
     assert persist(current, source_head="f" * 40) == current_scope
     for key in ("ingest_run_id", "match_context_id", "sequence_run_id", "result_sha256"):
@@ -992,8 +1037,8 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
         )
         for serves in (replay, second_serve)
     )
-    monkeypatch.setattr(joint, "clip_options", lambda *_: (options,))
-    projected = project_sequence(match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
+    monkeypatch.setattr(joint, "clip_options", lambda *_, **__: (options,))
+    projected = project_sequence(match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy")
     [point] = projected.points
     assert point["facts"]["terminal_cause"]["confirmed"] is None
     assert point["facts"]["terminal_event_id"]["confirmed"] == "terminal"
@@ -1113,6 +1158,7 @@ def test_sequence_keeps_attempt_alternatives_and_audits_the_terminal_link(
             "digest disagrees",
         ),
         (None, None, "requires --sequence-terminal-mode"),
+        ("--sequence-terminal-mode", "unconstrained", "requires --sequence-rules"),
     ],
 )
 def test_sequence_ingest_rejects_incompatible_inputs(
@@ -1141,7 +1187,7 @@ def test_sequence_ingest_rejects_incompatible_inputs(
         PLAYER_PINS["match_default"],
     ]
     if flag is not None and value is not None:
-        args.extend(("--sequence-terminal-mode", "unconstrained", flag, value))
+        args.extend((flag, value))
     assert main(args) == 1
     assert message in capsys.readouterr().err
 

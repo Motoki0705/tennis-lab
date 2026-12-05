@@ -10,6 +10,9 @@ from statistics import median
 from typing import Any
 
 from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
+from src.tennis_scene.analytics.point_outcome.contact_timing import (
+    CONTACT_TIME_ORDER_UNRESOLVED,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     Fact,
@@ -88,7 +91,11 @@ def _projection(graph: JointGraph, arc: Arc) -> dict[str, Hashable | None]:
 def _point_opening(graph: JointGraph, arc: Arc) -> tuple[int, str] | None:
     """Identify a point candidate by its first observed serve."""
     point = graph.choices[arc.choice].point
-    if point is None or not point.serves:
+    if (
+        point is None
+        or not point.serves
+        or point.outcome.hold_reason == CONTACT_TIME_ORDER_UNRESOLVED
+    ):
         return None
     serve = point.serves[0]
     return serve.frame, serve.attempt.source_event_id
@@ -199,7 +206,11 @@ def _start_frame(graph: JointGraph, arc: Arc) -> int | None:
         return None
     first = point.serves[0]
     outcome = point.outcome
-    if outcome.hold_reason in ("point_start_unresolved", "serve_not_observed"):
+    if first.timing_hold_reason is not None or outcome.hold_reason in (
+        "point_start_unresolved",
+        "serve_not_observed",
+        CONTACT_TIME_ORDER_UNRESOLVED,
+    ):
         return None
     # The local rules check a contact's side before checking whether it is a serve.
     if (

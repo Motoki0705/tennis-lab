@@ -9,7 +9,14 @@ import pytest
 from numpy.typing import NDArray
 
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.point_outcome.evidence import FlightEvidence
+from src.tennis_scene.analytics.point_outcome.flight_bounds import (
+    GAP_BOUNDARY_UNCERTAIN,
+    GAP_CONTACT_POSSIBLE,
+)
 from src.tennis_scene.analytics.point_outcome.rules import (
+    DETAILED_ANNOTATIONS,
+    EvidenceMode,
     InputMode,
     PointOutcome,
     predict_point,
@@ -53,7 +60,7 @@ def predict(
     knots: dict[int, XYZ],
     *,
     gap: slice | None = None,
-    mode: InputMode = "oracle_v4",
+    mode: EvidenceMode = "oracle_v4",
     dead_ball_ids: tuple[str, ...] = (),
 ) -> PointOutcome:
     return predict_point(
@@ -109,6 +116,156 @@ def test_out_comes_from_the_first_bounce_geometry(position: XYZ, cause: str) -> 
     assert result.terminal_time_s == pytest.approx(2.4)
     assert result.deciding_contact_event_id == "e42"
     assert "e72" in result.evidence_event_ids
+
+
+@pytest.mark.parametrize(
+    ("gap_at", "landing", "expected_hold"),
+    [
+        (59, (0.0, 13.0, 0.04), None),
+        (72, (0.0, 13.0, 0.04), GAP_CONTACT_POSSIBLE),
+        (59, (0.0, 12.10, 0.04), GAP_BOUNDARY_UNCERTAIN),
+    ],
+)
+def test_flight_bounds_recover_a_measured_landing_with_line_margin(
+    gap_at: int,
+    landing: XYZ,
+    expected_hold: str | None,
+) -> None:
+    ball = track(
+        {**_START_POS, 55: (0.0, 1.0, 2.0), 65: (0.0, 8.0, 2.0), 72: landing},
+        gap=slice(gap_at, gap_at + 1),
+    )
+    events = [*_START, event(72, "bounce", "bounce")]
+    original = predict_point(
+        ball,
+        events,
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+    )
+    bounded = predict_point(
+        ball,
+        events,
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        bounded_contacts=True,
+    )
+    assert original.hold_reason == "tracking_gap"
+    assert bounded.hold_reason == expected_hold
+    if expected_hold is None:
+        assert (
+            bounded.terminal_cause,
+            bounded.winner_side,
+            bounded.terminal_frame,
+        ) == (
+            "out_long",
+            1,
+            72,
+        )
+    else:
+        assert bounded.winner_side is None
+
+
+def test_flight_bounds_link_two_measured_bounces_without_a_return() -> None:
+    ball = track(
+        {**_START_POS, 72: (0.0, 6.0, 0.04), 85: (0.0, 7.0, 1.5), 98: (0.0, 8.0, 0.04)},
+        gap=slice(85, 86),
+    )
+    result = predict_point(
+        ball,
+        [*_START, event(72, "bounce", "bounce"), event(98, "bounce", "bounce")],
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        bounded_contacts=True,
+    )
+    assert (result.terminal_cause, result.winner_side, result.terminal_frame) == (
+        "unreturned",
+        -1,
+        98,
+    )
+
+
+def test_excluded_contact_window_at_anchor_blocks_recovered_landing() -> None:
+    ball = track(
+        {**_START_POS, 55: (0.0, 1.0, 2.0), 65: (0.0, 8.0, 2.0), 72: (0.0, 13.0, 0.04)},
+        gap=slice(59, 60),
+    )
+    events = [*_START, event(72, "bounce", "bounce")]
+    allowed = predict_point(
+        ball,
+        events,
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        bounded_contacts=True,
+    )
+    held = predict_point(
+        ball,
+        events,
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        bounded_contacts=True,
+        excluded_contact_windows=((55, 58),),
+    )
+    assert allowed.terminal_cause == "out_long"
+    assert held.hold_reason == GAP_CONTACT_POSSIBLE
+    assert held.winner_side is None
+
+
+@pytest.mark.parametrize(
+    ("near_net", "expected"), [(False, None), (True, GAP_BOUNDARY_UNCERTAIN)]
+)
+def test_bounded_own_half_flight_stays_away_from_the_net(
+    near_net: bool,
+    expected: str | None,
+) -> None:
+    y = -0.65 if near_net else -2.0
+    ball = track(
+        {**_START_POS, 56: (0.0, y, 2.0), 64: (0.0, y, 2.0), 72: (0.0, -2.0, 0.04)},
+        gap=slice(60, 61),
+    )
+    result = predict_point(
+        ball,
+        [*_START, event(72, "bounce", "bounce")],
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        bounded_contacts=True,
+    )
+    assert result.hold_reason == expected
+    if expected is None:
+        assert result.cause_detail == "failed_to_clear_no_net"
+        assert result.winner_side == 1
+    else:
+        assert result.winner_side is None
+
+
+def test_net_stop_can_bridge_a_gap_after_measured_contact() -> None:
+    ball = track(
+        {
+            **_START_POS,
+            55: (0.0, 0.0, 0.8),
+            63: (0.0, -2.0, 1.10),
+            76: (0.0, -3.0, 0.04),
+        },
+        gap=slice(63, 64),
+    )
+    result = predict_point(
+        ball,
+        [*_START, event(55, "net"), event(76, "bounce", "bounce")],
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        bounded_contacts=True,
+    )
+    assert (result.terminal_cause, result.winner_side, result.terminal_frame) == (
+        "net_error",
+        1,
+        55,
+    )
 
 
 @pytest.mark.parametrize("mode", get_args(InputMode))
@@ -400,6 +557,105 @@ def test_probable_bounce_can_use_measured_vertical_reversal_for_line_call() -> N
     assert predict(events, knots, gap=slice(69, 70)).winner_side is None
     knots[69] = (1.0, 11.98, 0.12)
     assert predict(events, knots).hold_reason == "near_line"
+
+
+@pytest.mark.parametrize(
+    (
+        "last_y",
+        "rebound_z",
+        "has_reply",
+        "gap",
+        "mode",
+        "serve_in",
+        "bounded_gap",
+        "bounded_contacts",
+    ),
+    [
+        (-6.30, 0.16, True, None, DETAILED_ANNOTATIONS, True, False, True),
+        (-6.34, 0.16, True, None, DETAILED_ANNOTATIONS, False, False, True),
+        (-6.30, 0.02, True, None, DETAILED_ANNOTATIONS, False, False, True),
+        (-6.30, 0.16, False, None, DETAILED_ANNOTATIONS, False, False, True),
+        (-6.30, 0.16, True, slice(40, 41), DETAILED_ANNOTATIONS, False, False, True),
+        (-6.30, 0.16, True, slice(44, 45), DETAILED_ANNOTATIONS, False, True, True),
+        (-6.30, 0.16, True, None, "oracle_v4", False, False, False),
+        (-6.30, 0.16, True, None, DETAILED_ANNOTATIONS, False, False, False),
+    ],
+    ids=[
+        "all-samples-clear",
+        "edge-sample-within-error",
+        "bounce-not-corroborated",
+        "missing-reply",
+        "gap-before-reply",
+        "bounded-gap-before-reply",
+        "oracle-v4-unchanged",
+        "detailed-service-line-disabled",
+    ],
+)
+def test_detailed_service_in_requires_calibrated_margin_and_covered_return(
+    last_y: float,
+    rebound_z: float,
+    has_reply: bool,
+    gap: slice | None,
+    mode: EvidenceMode,
+    serve_in: bool,
+    bounded_gap: bool,
+    bounded_contacts: bool,
+) -> None:
+    bounce = replace(_SERVE_LANDING, frame_uncertainty=1)
+    reply = replace(_RETURN, frame=50) if bounded_gap else _RETURN
+    events = [_SERVE, bounce]
+    if has_reply:
+        events.extend((reply, event(54, "net", "net_fault")))
+    knots = {
+        20: (2.0, 11.0, 2.0),
+        33: (-1.9, -5.8, 0.45),
+        34: (-1.9, -6.2, 0.30),
+        35: (-1.9, -6.27, 0.16),
+        36: (-2.0, -6.30, 0.033),
+        37: (-2.0, last_y, rebound_z),
+        38: (-2.05, -6.60, 2 * rebound_z - 0.033),
+        42: (-2.4, -8.0, 0.85),
+        54: (-1.0, 0.0, 0.6),
+    }
+    if bounded_gap:
+        knots[50] = (-2.7, -10.0, 1.1)
+    ball = track(knots, gap=gap)
+    if bounded_gap:
+        # The gap can be bounded in free flight before the measured reply.
+        evidence = FlightEvidence(
+            ball,
+            events,
+            SOFT_TENNIS_STANDARD,
+            corroborate=True,
+            flight_error_m=0.12,
+            interval_timing=True,
+        )
+        assert evidence.link_hold(bounce, reply) is None
+    result = predict_point(
+        ball,
+        events,
+        mode=mode,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        bounded_contacts=bounded_contacts,
+    )
+    [serve] = result.serve_attempts
+    if serve_in:
+        assert (serve.result, serve.outcome_event_id) == ("in", bounce.source_event_id)
+        assert (
+            result.winner_side,
+            result.terminal_cause,
+            result.terminal_event_id,
+        ) == (
+            1,
+            "net_error",
+            "e54",
+        )
+    else:
+        assert (serve.result, serve.hold_reason) == ("unknown", "near_line")
+        if mode == DETAILED_ANNOTATIONS:
+            assert result.hold_reason == "near_line"
+            assert result.winner_side is None
 
 
 def test_resolved_out_winner_can_keep_out_direction_uncertain() -> None:
