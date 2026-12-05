@@ -473,7 +473,9 @@ def test_measured_override_replaces_default_rows_atomically(
     assert hard["net_profile_kind"] == "itf_linear"
 
 
-@pytest.mark.parametrize("prior_version", ("s4_geometry.v1", "s4_geometry.v2"))
+@pytest.mark.parametrize(
+    "prior_version", ("s4_geometry.v1", "s4_geometry.v2", "s4_geometry.v3"),
+)
 def test_reextraction_refreshes_prior_s4_definition_for_the_same_pins(
     postgres_db: Engine,
     capsys: pytest.CaptureFixture[str],
@@ -526,3 +528,6 @@ def test_reextraction_refreshes_prior_s4_definition_for_the_same_pins(
     assert {
         row["definition_version"] for row in refreshed["shot_geometry_features"]
     } == {DEFINITION_VERSION}
+    assert all(
+        "contact_x_side" in row["quality_json"] for row in refreshed["shot_geometry_features"]
+    )

@@ -186,12 +186,14 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
             url=postgres_db.url, schema=schema,
         ) == 0
         detail = client.get(match_url).raise_for_status().json()
+        serves = client.get(f"{match_url}/serves").raise_for_status().json()["serves"]
         [point] = detail["points"]
         assert point["media"]["clipId"] == clip.clip_id
         assert client.get(point_url).raise_for_status().json() == point
     assert detail["source"]["generation"] == report["generation"]
     [point] = detail["points"]
     if ambiguous:
+        assert serves and all(serve["pointOutcome"] is None for serve in serves)
         assert detail["pointEndings"]["excludedPoints"] == detail["coverage"]["pointsTotal"] == 1
         assert detail["coverage"]["unresolvedPointCandidates"] == 1
         assert reviewed["winner_hold"] == point["winnerHoldReason"] == "sequence_point_ambiguous"
@@ -204,6 +206,13 @@ def test_reviewed_sequence_serves_the_same_point_as_analytics(
     assert (reviewed["winner_team"], reviewed["terminal_cause"]) == ("B", "other")
     assert point["server"] == {"side": "A", "playerId": "a1", "playerHoldReason": None}
     assert point["winner"] == {"side": "B", "status": "confirmed", "source": "projects_json"}
+    [serve_analysis] = serves
+    assert (
+        serve_analysis["pointId"], serve_analysis["pointOutcome"], serve_analysis["pointWinnerTeam"],
+    ) == (point["id"], "lost", "B")
+    assert serve_analysis["evidence"]["scoreLabelIds"]
+    assert serve_analysis["evidence"]["projectsSha256"] == digest(fixture.projects)
+    assert serve_analysis["serveSideMissingReason"] == "shot_geometry_missing"
     win_rate = next(cell for cell in detail["metrics"] if cell["metricId"] == "point.win_rate" and cell["side"] == "B")
     assert win_rate["value"] == {"kind": "confirmed", "value": 1.0, "numerator": 1, "denominator": 1}
     assert win_rate["evidence"]["winnerSource"] == "projects_json"

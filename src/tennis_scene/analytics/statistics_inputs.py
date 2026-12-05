@@ -378,7 +378,8 @@ def _clip_key(clip: Row) -> tuple[float, float, str]:
     return clip["global_start_sec"], clip["global_end_sec"], clip["clip_id"]
 
 
-def _geometry(tables: Tables) -> dict[int, Row]:
+def shot_geometry_by_event(tables: Tables) -> dict[int, Row]:
+    """Read a single supported S4 geometry row per event."""
     rows = [
         row
         for row in tables["shot_geometry_features"]
@@ -718,7 +719,7 @@ def statistics_input(
     """Bind points and contacts to the selected observations and outcome GT."""
     clips = {row["id"]: row for row in tables["clips"]}
     reader = AttributionReader(tables)
-    geometry = _geometry(tables)
+    geometry = shot_geometry_by_event(tables)
     events = group_rows(tables["ball_events"], "clip_id")
     outcome_gt = input_policy.outcome_gt if input_policy is not None else None
     if line_sources is None and input_policy is not None:

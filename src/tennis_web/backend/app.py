@@ -33,6 +33,7 @@ from src.tennis_web.backend.schemas import (
     Point,
     PointMedia,
     ResponseModel,
+    ServeAnalysis,
     ShotPage,
     ShotQuery,
 )
@@ -296,6 +297,17 @@ def create_app(
             raise HTTPException(404, _NOT_FOUND)
         return point
 
+    def get_serves(
+        id: str, account_id: ApprovedAccount, connection: Database,
+    ) -> ServeAnalysis:
+        """Read serves and saved side-by-winner metrics in an authorized match."""
+        analysis = matches.get_serves(
+            connection, account_id, _match_id(id), api.state.c16_documents,
+        )
+        if analysis is None:
+            raise HTTPException(404, _NOT_FOUND)
+        return analysis
+
     def get_shots(
         id: str,
         account_id: ApprovedAccount,
@@ -392,6 +404,9 @@ def create_app(
     )
     api.add_api_route(
         "/v0/matches/{id}/shots", get_shots, methods=["GET"], responses=detail_errors
+    )
+    api.add_api_route(
+        "/v0/matches/{id}/serves", get_serves, methods=["GET"], responses=detail_errors
     )
     api.add_api_route(
         "/v0/matches/{id}/points/{point_id}/media",

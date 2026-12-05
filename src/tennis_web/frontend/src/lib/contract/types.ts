@@ -272,6 +272,88 @@ export interface ShotAnalysisOutcome {
   holdReason: string | null;
 }
 
+export type ServeSide = "deuce" | "ad";
+export type ServeType = "serve_overhead" | "serve_underhand";
+export type ServeCourse = "t" | "body" | "wide";
+export type ServePointOutcome = "won" | "lost";
+
+export type ServeAnalysisMetricId = "serve.type_share" | "serve.course_share" | "serve.mean_speed";
+
+type ServeOutcomeCondition = `serve_side=${ServeSide}&point_outcome=${ServePointOutcome}`;
+export type ServeAnalysisCondition =
+  | ServeOutcomeCondition
+  | `${ServeOutcomeCondition}&serve_type=${ServeType}`
+  | `${ServeOutcomeCondition}&serve_course=${ServeCourse}`;
+
+export interface ServeEvidence {
+  serveAttemptIds: number[];
+  ballEventIds: number[];
+  resultEventIds: number[];
+  pointIds: number[];
+  sequencePointIds: number[];
+  geometryId: number | null;
+  geometryVersion: string | null;
+  courtProfileId: number | null;
+  scoreSource: "projects_json" | null;
+  scoreBefore: PointScore | null;
+  projectsSha256: string | null;
+  scoreLabelIds: number[];
+  attemptSource: string | null;
+  numberBasis: string | null;
+  numberRestriction: string | null;
+  resultBasis: string | null;
+  outcomeGtLabelId: number | null;
+  outcomeGtServeAttemptId: number | null;
+  conflictingAttemptFields: string[];
+  attemptHoldReasons: string[];
+  scoreSide: ServeSide | null;
+  contactSide: ServeSide | null;
+  /** The ball X and server end in the source scene's court frame. */
+  contactXM: number | null;
+  serverEnd: -1 | 1 | null;
+}
+
+export interface ServeAnalysisOutcome extends Omit<ShotAnalysisOutcome, "result"> {
+  result: "in" | "fault" | "let" | null;
+}
+
+export interface ServeAnalysisRow {
+  id: string;
+  pointId: string | null;
+  shotId: string | null;
+  serverTeam: SideId | null;
+  pointWinnerTeam: SideId | null;
+  /** The human-confirmed point result from the server's perspective. */
+  pointOutcome: ServePointOutcome | null;
+  pointOutcomeMissingReason: string | null;
+  serveSide: ServeSide | null;
+  serveSideMissingReason: string | null;
+  serveNumber: 1 | 2 | null;
+  serveNumberMissingReason: string | null;
+  serveType: ServeType | null;
+  serveTypeMissingReason: string | null;
+  result: "in" | "fault" | "let" | null;
+  resultMissingReason: string | null;
+  outcome: ServeAnalysisOutcome;
+  faultCause: string | null;
+  course: ServeCourse | null;
+  courseMissingReason: string | null;
+  speedKmh: number | null;
+  speedMissingReason: string | null;
+  landing: Shot["landing"];
+  landingMissingReason: string | null;
+  trajectory: ShotTrajectory | null;
+  trajectoryMissingReason: string | null;
+  evidence: ServeEvidence;
+}
+
+export interface ServeAnalysis {
+  matchId: string;
+  generation: string;
+  serves: ServeAnalysisRow[];
+  metrics: MetricCell[];
+}
+
 export interface ShotAnalysisRow extends Shot {
   pointId: string | null;
   zone: ContactZone | null;
