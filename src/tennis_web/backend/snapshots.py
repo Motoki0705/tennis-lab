@@ -205,9 +205,8 @@ def metric_cells(generation: SavedGeneration) -> list[MetricCell]:
             raise ValueError(f"Duplicate Web metric cell {key!r}")
         keys.add(key)
         unknown: Counter[str] = Counter()
-        for route in (
-            record.filters.get("confirmation_evidence", {}).get("by_route", {}).values()
-        ):
+        confirmation = record.filters.get("confirmation_evidence", {})
+        for route in confirmation.get("by_route", {}).values():
             unknown.update(route["unknown_by_reason"])
         cells.append(
             MetricCell(
@@ -230,6 +229,7 @@ def metric_cells(generation: SavedGeneration) -> list[MetricCell]:
                         "unknown_count": record.unknown_count,
                         "unknown_by_reason": dict(unknown),
                         "excluded_by_reason": record.excluded_by_reason,
+                        "winner_source": confirmation.get("winner_source"),
                     }
                 ),
             )

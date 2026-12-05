@@ -28,27 +28,24 @@ def smpl_renderer_assets(tmp_path: Path) -> tuple[Path, Path]:
 
 @pytest.fixture
 def tiny_scene() -> SceneResult:
-    """Minimal but schema-complete scene: 1 player, 5 frames, one ball bounce.
-
-    SMPL vertices are all-zero (SMPL vertex count so the real joint regressor
-    applies), which collapses every joint onto the player position.
-    """
+    """In-memory v2 render input with 1 player, 5 frames and one ball bounce."""
     num_frames = 5
     ball_z = np.array([0.5, 0.1, 0.02, 0.1, 0.5], dtype=np.float32)
     ball_3d: np.ndarray = np.zeros((num_frames, 3), dtype=np.float32)
     ball_3d[:, 0] = np.linspace(-1.0, 1.0, num_frames)
     ball_3d[:, 2] = ball_z
+    position = np.tile(
+        np.array([2.0, -8.0, 0.0], dtype=np.float32), (1, num_frames, 1)
+    )
 
     return SceneResult(
         num_frames=num_frames,
         fps=30.0,
         width=1280,
         height=720,
-        court_kp=np.zeros((1, num_frames, 20, 2), dtype=np.float32),
-        court_vis=np.ones((1, num_frames, 20), dtype=np.float32),
-        player_position=np.tile(
-            np.array([2.0, -8.0, 0.0], dtype=np.float32), (1, num_frames, 1)
-        ),
+        court_kp=np.zeros((1, num_frames, 14, 2), dtype=np.float32),
+        court_vis=np.ones((1, num_frames, 14), dtype=np.float32),
+        player_position=position,
         player_yaw=np.zeros((1, num_frames), dtype=np.float32),
         smpl_body_pose=np.zeros((1, num_frames, 63), dtype=np.float32),
         smpl_global_orient=np.zeros((1, num_frames, 3), dtype=np.float32),
@@ -58,4 +55,10 @@ def tiny_scene() -> SceneResult:
         ),
         ball_3d=ball_3d,
         player_track_ids=np.array([0], dtype=np.int32),
+        player_kp_3d=np.repeat(position[:, :, None], 17, axis=2),
+        player_valid=np.ones((1, num_frames), bool),
+        player_smpl_valid=np.ones((1, num_frames), bool),
+        player_kp_3d_vis=np.ones((1, num_frames, 17), bool),
+        ball_3d_valid=np.ones(num_frames, bool),
+        metadata={"scene_schema_version": 2},
     )

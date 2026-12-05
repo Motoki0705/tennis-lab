@@ -362,14 +362,6 @@ TENNIS_SCENE_MODULES_REPLACED_BY_PACKAGES = {
     "src.tennis_scene.pipeline.recipes": ("registry", "assets", "standard"),
 }
 TENNIS_SCENE_REEXPORT_ALLOWLIST = {
-    # Public hitter evaluation API owned by the parallel analytics work.
-    **{
-        f"src.tennis_scene.analytics.hitter_eval.{name}":
-        f"src.tennis_scene.analytics.hitter_eval.evaluation.{name}"
-        for name in (
-            "VisualLabel", "audit_splits", "evaluate", "labeled_shots", "read_labels", "summarize",
-        )
-    },
     # The tracking regression imports the frozen benchmark in knowledge/runs.
     "src.tennis_scene.multiview_tracking.selection.COURT_HALF_X_M":
     "src.utils.schema.court.HALF_DOUBLES_WIDTH",
@@ -382,11 +374,18 @@ TENNIS_SCENE_ANALYTICS_IMPORT_ALLOWLIST = {
     "clip_studio.score_chain": "Match score calculation over the stored ledger.",
     "clip_studio.timeline": "Shared synchronization convention maps global time to original video frames.",
     "generate_dataset.manifest": "Stored clip and dataset manifests.",
-    "visualization.blender.export.camera": "Pinhole projection for audit images.",
     "pipeline.storage": "Read-only artifact formats and adopted scene references.",
     "pipeline.provenance.source_identity": "Source pinning for point-outcome provenance.",
 }
 TENNIS_SCENE_REMOVED_MODULES = (
+    "src.tennis_scene.analytics.hitter_audit",
+    "src.tennis_scene.analytics.hitter_eval",
+    "src.tennis_scene.scripts.export_blender_diffusion",
+    "src.tennis_scene.visualization.blender.export.diffusion",
+    "src.tennis_scene.visualization.blender.export.diffusion_configuration",
+    "src.tennis_scene.visualization.blender.shots.ball_diffusion",
+    "src.tennis_scene.visualization.blender.shots.validate_diffusion",
+    "src.tennis_scene.visualization.pose_comparison",
     "src.tennis_scene.player_motion_refinement",
     "src.tennis_scene.meiji_v6",
     "src.tennis_scene.unsegmented",
@@ -403,6 +402,18 @@ TENNIS_SCENE_REMOVED_MODULES = (
     "src.tennis_scene.blender_export.camera",
     "src.tennis_scene.blender_export.gaps",
     "src.tennis_scene.blender_export.pointcache",
+    "src.tennis_scene.scripts.export_blender_placement",
+    "src.tennis_scene.visualization.blender.export.placement",
+    "src.tennis_scene.visualization.blender.export.placement_ranking",
+    "src.tennis_scene.visualization.blender.shots.player_placement",
+    "src.tennis_scene.visualization.blender.shots.validate_placement",
+    "src.tennis_scene.scripts.export_blender_rays",
+    "src.tennis_scene.visualization.blender.export.rays",
+    "src.tennis_scene.visualization.blender.export.rays_configuration",
+    "src.tennis_scene.visualization.blender.shots.ball_rays",
+    "src.tennis_scene.visualization.blender.shots.camera_planes",
+    "src.tennis_scene.visualization.blender.shots.ray_timeline",
+    "src.tennis_scene.visualization.blender.shots.validate_rays",
     "src.tennis_scene.pipeline.components.blcs",
     # Model ownership and cleanup now belong to the inference runtime.
     "src.tennis_scene.pipeline.components.base",
@@ -447,6 +458,7 @@ TENNIS_SCENE_REMOVED_MODULES = (
     "src.tennis_scene.pipeline.components.ball_points",
     "src.tennis_scene.pipeline.components.ball_reconstruction",
     "src.tennis_scene.pipeline.components.annotation_triangulation",
+    "src.tennis_scene.pipeline.imports.ball_annotations",
     # Retired ball candidate selectors and comparison rendering.
     "src.tennis_scene.pipeline.components.ball.selection.multiview",
     "src.tennis_scene.pipeline.components.ball.selection.tracklet_dp",
@@ -2277,8 +2289,8 @@ def test_tennis_scene_libraries_do_not_import_cli(
             "removed", "src.tennis_scene.pipeline.runner", id="retired-builtin-relative-runner",
         ),
         pytest.param(
-            "analytics/hitter_audit.py",
-            'def render_preview():\n    import src.tennis_scene.clip_studio.web',
+            "analytics/visual_labels.py",
+            'def load_reader():\n    import src.tennis_scene.clip_studio.web',
             "analytics", "src.tennis_scene.clip_studio.web", id="analytics-lazy-web",
         ),
         pytest.param(
@@ -2363,7 +2375,10 @@ def test_tennis_scene_reexport_check_rejects_injected_aliases(
                 "generate_dataset.pseudo_annotation",
             ),
         ),
-        ("analytics.hitter_audit", ("visualization.blender.export.bundle",)),
+        (
+            "analytics.visual_labels",
+            ("analytics.hitter", "analytics.hitter_v4", "visualization.blender.export"),
+        ),
     ],
 )
 def test_tennis_scene_shared_readers_do_not_load_application_code(
@@ -2633,26 +2648,17 @@ def test_tennis_scene_configuration_consumers_import_from_domain_modules(
 def test_configuration_consumer_rejects_a_forwarded_paths_schema(
     repository_snapshot: _RepositorySnapshot,
 ) -> None:
-    consumer = (
-        REPOSITORY_ROOT
-        / "src/tennis_scene/visualization/blender/export/rays_configuration.py"
-    )
-    source = repository_snapshot.texts[consumer]
+    consumer = REPOSITORY_ROOT / "src/tennis_scene/scripts/export_blender.py"
     direct_import = f"from {_SCENE_CONFIGURATION}.common import PATHS_SCHEMA"
     forwarded_import = f"from {_SCENE_CONFIGURATION}.pipeline import PATHS_SCHEMA"
-    assert source.count(direct_import) == 1
-    mutated = ast.parse(source.replace(direct_import, forwarded_import))
-    violations = _configuration_import_violations(
-        {**repository_snapshot.trees, consumer: mutated}, (consumer,)
+    assert not _configuration_import_violations(
+        {**repository_snapshot.trees, consumer: ast.parse(direct_import)}, (consumer,)
     )
-    line = next(
-        node.lineno
-        for node in mutated.body
-        if isinstance(node, ast.ImportFrom)
-        and node.module == f"{_SCENE_CONFIGURATION}.pipeline"
+    violations = _configuration_import_violations(
+        {**repository_snapshot.trees, consumer: ast.parse(forwarded_import)}, (consumer,)
     )
     assert violations == [
-        f"{consumer.relative_to(REPOSITORY_ROOT)}:{line}: "
+        f"{consumer.relative_to(REPOSITORY_ROOT)}:1: "
         f"{_SCENE_CONFIGURATION}.pipeline.PATHS_SCHEMA is not defined there"
     ]
 

@@ -35,7 +35,6 @@ from src.tennis_scene.analytics.comparison.substitutions import (
     replay_annotation,
     substitution_paths,
 )
-from src.tennis_scene.analytics.hitter_eval.evaluation import VisualLabel
 from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
     MAPPING_VERSION,
@@ -50,6 +49,7 @@ from src.tennis_scene.analytics.point_outcome.rules import PointOutcome
 from src.tennis_scene.analytics.statistics import aggregate_cells
 from src.tennis_scene.analytics.statistics_inputs import statistics_input
 from src.tennis_scene.analytics.statistics_outcome_gt import DEFAULT_OUTCOME_GT_POLICY
+from src.tennis_scene.analytics.visual_labels import VisualLabel
 from src.utils.configuration import PathContractError
 from tests.support.tennis_scene.analytics_statistics import MatchFixture
 from tests.support.tennis_scene.auto_scene import (

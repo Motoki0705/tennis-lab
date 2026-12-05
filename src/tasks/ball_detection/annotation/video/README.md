@@ -130,16 +130,13 @@ scene/datasetへの接続時は登録側の固定入力から作ったexpected_i
 
 ## v2との対応・移行境界
 
-現行v2の意味は既存readerを照合した。
-[`scene`](../../../../tennis_scene/pipeline/imports/ball_annotations.py) はobservedだけを観測として採用し、
-[`meiji`](../../generate_dataset/frame_store/sources/meiji.py) は点種を保持、
+v2の注釈を読む[`meiji`](../../generate_dataset/frame_store/sources/meiji.py) は点種を保持し、
 [`statistics`](../../dataset_statistics/inputs.py) は補間support・notesを読む。
-v3の利用判定を旧readerへ付け替える変更はここでは行わない。
 
 | v2の情報 | v3で保持できる対応 | v2だけでは分からないもの・条件 |
 |---|---|---|
 | source.sha256 / file_name / width / height / frame_count / time_base / fps | sourceのmedia_sha256等へ保持、FPSは有理数文字列へ | bytes数・camera・元収録groupがなければ元動画/登録資料から別途確認 |
-| frame_index / pts | 同じ元ファイルを基準にそのまま保持 | FPSから欠けたPTSを捏造しない。scene旧readerがPTSを読まなくてもv3では必須 |
+| frame_index / pts | 同じ元ファイルを基準にそのまま保持 | v3ではPTSが必須。FPSから欠けたPTSを捏造しない |
 | target.track_id、label | labelとtrack_idを保持。整数IDは文字列へ | 「プレー中の1球」か全ボールかはIDだけでは判別不可。active_ballの意味を別途確認 |
 | observed / visible + center_px | in_frame / not_occluded / observed | 当時の観測申告を保持。認識精度が再検証済みという意味ではない |
 | interpolated / not_independently_visible + center_px | in_frame / **unknown occlusion** / interpolated | not_independently_visibleから遮蔽の有無を断定しない。元frameを挟むsupport 2件が必要で、欠落なら再確認 |

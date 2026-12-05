@@ -17,7 +17,6 @@ from src.tennis_scene.analytics.comparison.inputs import (
 from src.tennis_scene.analytics.events import statistically_eligible
 from src.tennis_scene.analytics.geometry_v4 import SPLIT_COUNTS
 from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
-from src.tennis_scene.analytics.hitter_eval.evaluation import VisualLabel
 from src.tennis_scene.analytics.outcome_gt.line_calls import (
     DECISIVE_CALLS,
     REFERENCE_SOURCES,
@@ -43,6 +42,7 @@ from src.tennis_scene.analytics.statistics_outcome_gt import (
     PointOutcomeGt,
     select_outcome_gt,
 )
+from src.tennis_scene.analytics.visual_labels import VisualLabel
 from src.tennis_scene.clip_studio.project import count_from_dict
 
 

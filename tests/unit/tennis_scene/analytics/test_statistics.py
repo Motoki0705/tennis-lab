@@ -1091,26 +1091,43 @@ def _routes(record: MetricRecord) -> set[str]:
 
 def test_auto_score_rates_use_the_complete_game_and_report_the_stopped_tail() -> None:
     fixture = MatchFixture()
-    _score_ledger(fixture, ScoreCount(), ["B"] * 4)
-    for point in fixture.tables["points"]:
-        point.update(
+    fixture.tables["ingest_runs"] = [
+        {"summary_json": {SCORE_EVIDENCE: {"estimator_version": AUTO_SCORE_VERSION}}}
+    ]
+    match = MatchSettings("A", "B", ScoringRules.soft_tennis(3), "A")
+    before = ScoreCandidate(ScorePosition(ScoreCount(), "A"), 1)
+    for point_id in range(1, 5):
+        after = before.advance(match, "B")
+        fixture.point(
+            fixture.clip(),
+            winner="B",
             score_status="auto",
             score_source="auto_score",
-            outcome_prediction_id=point["id"],
+            outcome_prediction_id=point_id,
+            score_before_json=count_to_dict(before.position.count),
+            score_after_json=count_to_dict(after.position.count),
+            evidence_json={
+                SCORE_EVIDENCE: {"transitions": [ScoreTransition(before, after, "A", "B").to_record()]}
+            },
         )
+        before = after
+    first_hold = "multiple_points_or_server_conflict"
     fixture.point(
         fixture.clip(),
         score_status="unknown",
         outcome_prediction_id=5,
-        evidence_json={"score_reconstruction": {"hold_reason": "winner_side_unresolved"}},
+        evidence_json={SCORE_EVIDENCE: {"hold_reason": first_hold}},
     )
     fixture.point(
         fixture.clip(),
         score_status="unknown",
         outcome_prediction_id=6,
-        evidence_json={"score_reconstruction": {"hold_reason": "score_chain_interrupted"}},
+        evidence_json={SCORE_EVIDENCE: {"hold_reason": "score_chain_interrupted"}},
     )
-    _, cells = fixture.aggregate()
+    cells = aggregate_cells(
+        fixture.tables, statistics_input(fixture.tables),
+        scope={"generation": "fixture"}, reference=True,
+    )
     game = _cell(cells, "game.return_win_rate", "B")
     assert (game.record.value, game.record.estimate_kind, game.record.denominator) == (
         None, "bounds", 0,
@@ -1119,7 +1136,7 @@ def test_auto_score_rates_use_the_complete_game_and_report_the_stopped_tail() ->
     assert game.record.source_ids["excluded_game_ids"] == [4]
     assert game.record.source_ids["excluded_support_point_ids"] == [1, 2, 3, 4]
     assert _routes(game.record) == {"auto_game_ledger", "unconfirmed"}
-    assert game.unknown_by_reason == {"winner_side_unresolved": 1}
+    assert game.unknown_by_reason == {first_hold: 1}
     converted = _cell(cells, "score.break_point_conversion_rate", "B")
     assert (converted.record.numerator, converted.record.denominator) == (0, 0)
     assert (converted.record.estimate_kind, converted.record.lower_bound, converted.record.upper_bound) == (
@@ -1127,7 +1144,7 @@ def test_auto_score_rates_use_the_complete_game_and_report_the_stopped_tail() ->
     )
     assert converted.record.source_ids["excluded_point_ids"] == [4]
     assert converted.unknown_by_reason == {
-        "score_chain_interrupted": 1, "winner_side_unresolved": 1,
+        "score_chain_interrupted": 1, first_hold: 1,
     }
 
 
@@ -1333,7 +1350,7 @@ def _inferred_point(
 _FIRST = "rule_first_serve_after_oracle_clip"
 
 
-def test_inferred_ace_supplies_winner_cause_and_serves_without_a_score() -> None:
+def test_inferred_ace_supplies_winner_cause_and_serves() -> None:
     fixture = MatchFixture()
     adjudicated = _inferred_point(
         fixture,
@@ -1385,13 +1402,6 @@ def test_inferred_ace_supplies_winner_cause_and_serves_without_a_score() -> None
     # An unreturned serve establishes a failed return but no return in play.
     returned = _metric(cells, "return.in_play_rate", "B")
     assert (returned.lower_bound, returned.upper_bound) == (0, 1)
-    for metric_id, subject in (
-        ("score.break_point_conversion_rate", "B"),
-        ("game.service_win_rate", "A"),
-    ):
-        cell = _cell(cells, metric_id, subject)
-        assert cell.record.value is None
-        assert "score_reconstruction_unavailable" in cell.unknown_by_reason
     error = _cell(cells, "point.forced_error_count", "B")
     assert error.unknown_by_reason["error_assessment_undetermined"] == 1
     assert _cell(cells, "shot.terminal_error_rate", "A").record.value is None

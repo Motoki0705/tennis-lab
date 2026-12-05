@@ -8,7 +8,14 @@ import type {
   SideId,
   StrokeType,
   TerminalCause,
+  WinnerSource,
 } from "@/lib/contract/types";
+
+export const WINNER_SOURCE_LABEL: Record<WinnerSource, string | null> = {
+  projects_json: "人手確定",
+  inferred: "推定",
+  demo: null,
+};
 
 export const SIDE_COLOR: Record<SideId, string> = {
   A: "var(--side-a)",
@@ -122,4 +129,16 @@ export function formatDate(iso: string | null): string {
   if (iso === null) return "日付不明";
   const d = new Date(`${iso}T00:00:00+09:00`);
   return new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Tokyo" }).format(d);
+}
+
+/** Day within a month group of the match list, e.g. "11月28日(土)". */
+export function formatMonthDay(iso: string): string {
+  const d = new Date(`${iso}T00:00:00+09:00`);
+  return new Intl.DateTimeFormat("ja-JP", { month: "long", day: "numeric", weekday: "short", timeZone: "Asia/Tokyo" }).format(d);
+}
+
+/** When an undated match was added, e.g. "2026年12月5日に追加". */
+export function formatImportedOn(isoDateTime: string): string {
+  const day = new Intl.DateTimeFormat("ja-JP", { year: "numeric", month: "long", day: "numeric", timeZone: "Asia/Tokyo" });
+  return `${day.format(new Date(isoDateTime))}に追加`;
 }

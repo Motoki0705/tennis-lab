@@ -19,6 +19,7 @@ from src.tennis_scene.schema import (
     SCENE_MASK_FIELDS,
     SCENE_REASON_FIELDS,
     SceneResult,
+    require_scene_schema_version,
     validate_scene_result_arrays,
 )
 
@@ -131,15 +132,14 @@ def load_scene_result(path: str | Path) -> SceneResult:
         raise TypeError(f"Scene metadata must be a JSON object: {sidecar_path}")
 
     _validate_observation_order(metadata)
-    version = metadata.get("scene_schema_version", 1)
+    version = require_scene_schema_version(metadata)
     with np.load(archive_path, allow_pickle=False) as archive:
         if version == 5 and len(set(archive.files)) != len(archive.files):
             raise ValueError("SceneResult v5 archive has duplicate array names")
-        if version in (2, 3, 4, 5):
-            for name in (*SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS):
-                expected = np.bool_ if name in SCENE_MASK_FIELDS else np.uint8
-                if name not in archive.files or archive[name].dtype != expected:
-                    raise ValueError(f"v2 archive requires {name} with dtype {expected}")
+        for name in (*SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS):
+            expected = np.bool_ if name in SCENE_MASK_FIELDS else np.uint8
+            if name not in archive.files or archive[name].dtype != expected:
+                raise ValueError(f"v2 archive requires {name} with dtype {expected}")
         extension: dict[str, Any] = {
             name: _optional_array(archive, name)
             for name in _VERSIONED_ARRAYS
