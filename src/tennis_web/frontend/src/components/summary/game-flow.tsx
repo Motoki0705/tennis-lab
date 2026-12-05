@@ -3,13 +3,14 @@ import Link from "next/link";
 import { SideChip } from "@/components/match/side-chip";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { MatchDetail, Point } from "@/lib/contract/types";
-import { CAUSE_LABEL, pointCall } from "@/lib/format";
+import { CAUSE_LABEL, pointCall, WINNER_SOURCE_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 function PointDot({ matchId, point }: { matchId: string; point: Point }) {
   const w = point.winner;
+  const source = w ? WINNER_SOURCE_LABEL[w.source] : null;
   const label = w
-    ? `ペア${w.side}の得点（${CAUSE_LABEL[point.terminalCause]}${w.status === "estimated" ? "・推定" : ""}）`
+    ? `ペア${w.side}の得点（${CAUSE_LABEL[point.terminalCause]}${source ? `・${source}` : ""}）`
     : "勝敗不明";
   return (
     <Tooltip>
@@ -57,6 +58,9 @@ export function GameFlow({ match }: { match: MatchDetail }) {
           試合の流れ
         </h2>
         <p className="text-sm text-muted-foreground">1列が1ゲーム、丸が1ポイントです。丸を押すとそのポイントの映像へ移動します。</p>
+        {!match.isDemo && match.coverage.pointsWithConfirmedWinner > 0 && (
+          <p className="text-sm text-muted-foreground">採点台帳で人手確定した勝敗 {match.coverage.pointsWithConfirmedWinner} 点</p>
+        )}
       </div>
       <div className="rounded-2xl border bg-card p-4 sm:p-5">
         <div className="overflow-x-auto pb-1">

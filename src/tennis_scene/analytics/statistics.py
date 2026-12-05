@@ -14,6 +14,7 @@ from src.tennis_scene.analytics.metrics import (
     MATCH_SEQUENCE_SOURCE,
     METRIC_DEFINITIONS,
     POINT_RULE_SOURCE,
+    REVIEWED_SEQUENCE,
     SCORE_METRICS,
     EstimateKind,
     MetricDefinition,
@@ -120,6 +121,14 @@ class Sample:
     geometry_line_call: GeometryLineCall | None = None
     legal_serve_gt_label_ids: tuple[int, ...] = ()
     sequence_points: tuple[int, ...] = ()
+
+
+_REVIEWED_WINNER_METRICS = SCORE_METRICS | {
+    "point.win_rate", "serve.point_win_rate", "return.point_win_rate",
+    "serve.first_point_win_rate", "serve.second_point_win_rate",
+    "conditional.point_win_rate", "conditional.landing_point_win_rate",
+    "point.terminal_cause_count", "point.forced_error_count", "point.unforced_error_count",
+}
 
 
 def _with_outcome_gt(
@@ -356,6 +365,8 @@ def _cell(
         "unit": definition.unit,
         "by_route": routes,
     }
+    if resolved and filters.get("mode") == REVIEWED_SEQUENCE and definition.metric_id in _REVIEWED_WINNER_METRICS:
+        confirmation["winner_source"] = "projects_json"
     if labels := {ref for sample in population for ref in sample.outcome_gt}:
         confirmation["outcome_gt_labels"] = [
             asdict(ref) for ref in sorted(labels, key=lambda ref: ref.label_id)
@@ -757,9 +768,10 @@ def _point_result(
                 for view in point.local
             )
             if player is None:
+                server_hold = only_known(view.server_player_hold for view in point.local)
                 return _unknown(
                     event_id,
-                    "server_player_unknown"
+                    (server_hold or "server_player_unknown")
                     if role == "serve"
                     else "designated_receiver_unknown",
                 )
@@ -829,11 +841,13 @@ def _point_result(
                 )
         return _unknown(event_id, "winner_unknown")
     if metric_id in ("point.win_rate", "serve.point_win_rate", "return.point_win_rate"):
+        server_views = point.local if subject.kind == "player" and role == "serve" else ()
         return _result(
             event_id,
             point.winner == side,
             attempts=attempts if subject.kind == "player" else (),
-            pairs=pairs,
+            pairs=tuple(sorted({*pairs, *(row_id for view in server_views for row_id in view.server_pair_assignment_ids)})),
+            shots=tuple(sorted({view.server_contact_id for view in server_views if view.server_contact_id is not None})),
             route=ConfirmationRoute.RULE_WINNER if inferred else None,
         )
     if point.winner == side:
@@ -1241,7 +1255,7 @@ def _shot_result(
 def _shot_point_sample(
     metric_id: str, subject: Subject, point: CanonicalPoint, filters: dict[str, Any]
 ) -> Sample | None:
-    if point.sequence is not None and point.id is None:
+    if point.sequence_point_ids and point.id is None:
         assert point.reason is not None
         return _unknown(None, point.reason)
     conditional = metric_id.startswith("conditional.")
@@ -1467,7 +1481,7 @@ def aggregate_cells(
         )
     points = {point.id: point for point in data.points if point.id is not None}
     pair_points = tuple(pair_point(point) for point in data.points) if sequence else data.points
-    held_clips = {point.clip_id for point in data.points if point.sequence is not None and point.id is None}
+    held_clips = {point.clip_id for point in data.points if point.sequence_point_ids and point.id is None}
     orphan_groups = tuple(point for point in data.orphan_shot_groups if point.clip_id not in held_clips)
     if clip_subset is not None:
         games = [
@@ -1586,10 +1600,8 @@ def aggregate_cells(
 
 
 def _trace_sequence(sample: Sample, point: CanonicalPoint) -> Sample:
-    return (
-        replace(sample, sequence_points=(point.sequence["id"],))
-        if point.sequence is not None else sample
-    )
+    evidence = point.sequence_point_ids
+    return replace(sample, sequence_points=evidence) if evidence else sample
 
 
 def _predicted_coverage(

@@ -281,6 +281,33 @@ def _gt_snapshot(report: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def test_store_keeps_v1_and_v2_releases_independent(
+    postgres_db: Engine, stored: _Stored, capsys: pytest.CaptureFixture[str], tmp_path: Path,
+) -> None:
+    v1 = _cli(capsys, *stored.store_args())
+    v2_path = tmp_path / "terminal_cause_gt.v2.json"
+    stored.document["version"] = 2
+    stored.document["points"][1]["review_conflict"] = {
+        "status": "pending_human_review", "reason": "winner disagrees with the reviewed cause",
+    }
+    write_json(v2_path, stored.document)
+    v2 = _cli(capsys, *stored.store_args(v2_path))
+    assert v2["point_outcome_gt_release_id"] != v1["point_outcome_gt_release_id"]
+    assert _cli(capsys, *stored.store_args())["created"] is False
+    assert _cli(capsys, *stored.store_args(v2_path))["created"] is False
+    with postgres_db.connect() as connection:
+        releases = connection.execute(select(
+            PointOutcomeGtRelease.gt_version, PointOutcomeGtRelease.gt_sha256,
+        ).order_by(PointOutcomeGtRelease.gt_version)).all()
+        assert releases == [(1, digest(stored.gt)), (2, digest(v2_path))]
+        evidence = connection.scalars(select(PointOutcomeGtLabel.evidence_json)
+            .where(PointOutcomeGtLabel.release_id == v2["point_outcome_gt_release_id"])).all()
+        assert [row["human_review_conflict"] for row in evidence if "human_review_conflict" in row] == [
+            "winner disagrees with the reviewed cause"
+        ]
+    assert "GT v2" in _fails(capsys, "db", "downgrade", "0009")
+
+
 def test_medium_gt_reference_policy_persists_and_retraces_the_label(
     postgres_db: Engine, stored: _Stored, capsys: pytest.CaptureFixture[str]
 ) -> None:

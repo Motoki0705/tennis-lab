@@ -80,8 +80,21 @@ const metrics = [
 
 test("comparison uses only the unconditioned cells for both sides", () => {
   assert.deepEqual(comparisonMetrics({ metricDefinitions, metrics }), [
-    { definition: comparisonDefinition, values: { A: a.value, B: b.value } },
+    { definition: comparisonDefinition, values: { A: a.value, B: b.value }, usesReviewedWinners: false },
   ]);
+});
+
+test("the winner source is shown independently from the estimate kind", () => {
+  const exact: MetricCell = { ...a, evidence: {
+    snapshotId: "1", subjectType: "team", subjectId: "A", filters: {}, binVersion: null,
+    status: "complete", estimateKind: "exact", numerator: 3, denominator: 5,
+    candidateCount: 5, unknownCount: 0, unknownByReason: {}, excludedByReason: {}, winnerSource: "projects_json",
+  } };
+  const reference: MetricCell = { ...b, value: { kind: "reference", value: 0.4, numerator: 2, denominator: 5, unresolved: 1 } };
+  const [row] = comparisonMetrics({ metricDefinitions: [comparisonDefinition], metrics: [exact, reference] });
+  assert.equal(row.usesReviewedWinners, true);
+  assert.equal(row.values.A.kind, "confirmed");
+  assert.equal(row.values.B.kind, "reference");
 });
 
 test("comparison rejects duplicate hidden cells and a missing unconditioned side", () => {

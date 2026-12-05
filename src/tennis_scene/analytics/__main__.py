@@ -28,6 +28,7 @@ from src.tennis_scene.analytics.input_policy import MODES
 from src.tennis_scene.analytics.metrics import (
     METRIC_DEFINITION_FIELDS,
     METRIC_DEFINITIONS,
+    REVIEWED_SEQUENCE,
 )
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_CONFIDENCES,
@@ -92,7 +93,8 @@ def _gt_policy_args(parser: argparse.ArgumentParser, *, required: bool) -> None:
             "All three options are required."
             if required
             else "Give all three options to use the stored outcome GT, or none to "
-            "use no GT."
+            "use no GT. Reviewed sequence generation defaults to high when a "
+            "GT digest and sources are supplied."
         )
         + " A run never falls back to a default policy. The documented default is "
         + _DEFAULT_GT_POLICY_ARGS
@@ -120,10 +122,16 @@ def _outcome_gt_policy(
 ) -> OutcomeGtPolicy | None:
     from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
 
+    confidence = args.terminal_gt_min_confidence
+    if (
+        confidence is None and getattr(args, "mode", None) == REVIEWED_SEQUENCE
+        and args.terminal_gt_sha256 is not None and args.terminal_gt_sources is not None
+    ):
+        confidence = "high"
     values = (
         args.terminal_gt_sha256,
         args.terminal_gt_sources,
-        args.terminal_gt_min_confidence,
+        confidence,
     )
     if all(value is None for value in values):
         if reference_below_high:
@@ -260,6 +268,9 @@ def _parser() -> argparse.ArgumentParser:
     store.add_argument("--manifest-sha256", required=True)
     store.add_argument("--ingest-run", required=True, type=_positive_int)
     store.add_argument("--owner-team", required=True, type=_positive_int)
+    store.add_argument("--projects", type=Path, help="Confirmed ledger for a bounded sequence")
+    store.add_argument("--projects-sha256", help="SHA-256 of the confirmed ledger")
+    store.add_argument("--data-root", type=Path, help="Root of the ledger's source paths")
     line_calls = gt_commands.add_parser(
         "line-calls",
         help="evaluate geometric line calls by reference source under a GT policy",
@@ -431,6 +442,8 @@ def _run(args: argparse.Namespace) -> None:
                     owner_team_id=args.owner_team,
                     serve_observations=args.serve_observations,
                     serve_observations_sha256=args.serve_observations_sha256,
+                    projects=args.projects, projects_sha256=args.projects_sha256,
+                    data_root=args.data_root,
                 )
             write_json(sys.stdout, report)
             return

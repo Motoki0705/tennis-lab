@@ -45,7 +45,7 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
 )
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GT_SCHEMA,
-    GT_VERSION,
+    GT_VERSIONS,
     ServeEvidenceBasis,
 )
 from src.tennis_scene.analytics.outcome_gt.vocabulary import (
@@ -1039,7 +1039,7 @@ class PointOutcomeGtRelease(_OwnedRecord, Base):
         ),
         _owned_index("ingest_run_id"),
         _choices("gt_schema", (GT_SCHEMA,)),
-        _choices("gt_version", (GT_VERSION,)),
+        _choices("gt_version", GT_VERSIONS),
         _choices("release_lineage", OUTCOME_GT_LINEAGES),
         _sha256("gt_sha256"),
         _sha256("annotation_manifest_sha256"),
@@ -1077,6 +1077,7 @@ class PointOutcomeGtLabel(_OwnedRecord, Base):
         UniqueConstraint("owner_team_id", "id"),
         UniqueConstraint("owner_team_id", "clip_id", "id"),
         UniqueConstraint("owner_team_id", "release_id", "point_id"),
+        UniqueConstraint("owner_team_id", "release_id", "clip_id"),
         _owned_index("clip_id"),
         _choices("terminal_cause", get_args(TerminalCause)),
         _choices("confidence", OUTCOME_GT_CONFIDENCES),
@@ -1088,6 +1089,12 @@ class PointOutcomeGtLabel(_OwnedRecord, Base):
         CheckConstraint(
             "(terminal_cause = 'unknown') = (undetermined_reason IS NOT NULL)",
             name="undetermined_reason",
+        ),
+        CheckConstraint(
+            "point_id IS NOT NULL OR coalesce("
+            "jsonb_typeof(evidence_json->'sequence_binding') = 'object' "
+            "AND jsonb_typeof(evidence_json#>'{sequence_binding,hold_reason}') = 'string', false)",
+            name="unlinked_sequence_hold",
         ),
         CheckConstraint(
             "(terminal_cause IN ('unreturned', 'other')) = (cause_detail IS NOT NULL)",
@@ -1107,7 +1114,7 @@ class PointOutcomeGtLabel(_OwnedRecord, Base):
 
     release_id: Mapped[int] = mapped_column(BigInteger)
     clip_id: Mapped[int] = mapped_column(BigInteger)
-    point_id: Mapped[int] = mapped_column(BigInteger)
+    point_id: Mapped[int | None] = mapped_column(BigInteger)
     point_key: Mapped[str] = mapped_column(Text)
     match_point_key: Mapped[str | None] = mapped_column(Text)
     terminal_cause: Mapped[TerminalCause] = mapped_column(Text)
@@ -1209,11 +1216,13 @@ class MetricSnapshot(_OwnedRecord, Base):
         ),
         CheckConstraint(
             "archived OR coalesce(jsonb_typeof(filters->'input_policy') = 'object' "
-            "AND filters->>'mode' IN ('gt', 'hybrid', 'auto', 'annotated_sequence') "
+            "AND filters->>'mode' IN ('gt', 'hybrid', 'auto', 'annotated_sequence', 'reviewed_sequence') "
             "AND filters->>'mode' = filters#>>'{input_policy,mode}' "
             "AND jsonb_typeof(filters#>'{input_policy,outcome_gt}') IN ('null', 'object') "
             "AND (filters->>'mode' NOT IN ('auto', 'annotated_sequence') "
-            "OR filters#>'{input_policy,outcome_gt}' = 'null'::jsonb), false)",
+            "OR filters#>'{input_policy,outcome_gt}' = 'null'::jsonb) "
+            "AND (filters->>'mode' <> 'reviewed_sequence' "
+            "OR jsonb_typeof(filters#>'{input_policy,outcome_gt}') = 'object'), false)",
             name="current_input_policy",
         ),
         CheckConstraint("NOT archived", name="new_snapshots_active"),
