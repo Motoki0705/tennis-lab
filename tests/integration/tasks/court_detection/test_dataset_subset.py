@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch
 from omegaconf import OmegaConf
@@ -32,7 +34,7 @@ from src.tasks.court_detection.training.runner import (
     CourtDetectionTrainingRunner,
     resolve_training_config,
 )
-from src.utils.data.image_record_store import file_sha256
+from src.utils.data.image_record_store import encode_rgb_jpeg, file_sha256
 from tests.integration.tasks.court_detection.test_composable_pipeline import (
     _configure_tiny_model,
 )
@@ -131,6 +133,78 @@ def test_subset_preserves_order_and_supervision(tmp_path, scale_version):
     assert batch["pose_supervision_mask"].all()
 
 
+def _appearance_config(config, subset, record, *, pixel=190):
+    appearance = subset.parent / "appearance.json"
+    jpeg = appearance.with_suffix(".jpg")
+    rgb = np.empty((record.payload["height"], record.payload["width"], 3), np.uint8)
+    rgb[:] = [pixel, 31, 73]
+    jpeg.write_bytes(encode_rgb_jpeg(rgb))
+    appearance.write_text(
+        json.dumps(
+            {
+                "schema": "court_dataset_appearance_variant_v1",
+                "train_subset_sha256": file_sha256(subset),
+                "replacements": [
+                    {
+                        "sample_id": record.sample_id,
+                        "path": jpeg.name,
+                        "sha256": file_sha256(jpeg),
+                    }
+                ],
+            }
+        )
+    )
+    OmegaConf.update(
+        config,
+        "data.source.appearance_manifest",
+        Path(config.data.source.manifest).with_name(appearance.name).as_posix(),
+        force_add=True,
+    )
+    return appearance
+
+
+def test_appearance_variant_changes_only_selected_training_rgb(tmp_path, scale_version):
+    config, subset, records = _subset_config(tmp_path, scale_version)
+    baseline = CourtDetectionDataModule(config)
+    _appearance_config(config, subset, records[0])
+    variant = CourtDetectionDataModule(config)
+    base_pipeline = baseline._eval_pipelines["synthetic_court"]
+    variant_pipeline = variant._eval_pipelines["synthetic_court"]
+    base = base_pipeline.input_layer
+    edited = variant_pipeline.input_layer
+    for split in ("train", "val"):
+        members = base.records(split)
+        changed = edited.records(split)
+        assert [r.sample_id for r in changed] == [r.sample_id for r in members]
+        for before, after in zip(members, changed, strict=True):
+            assert before.payload == after.payload
+            assert before.annotation_path == after.annotation_path
+            before_sample = base_pipeline.process(before)
+            after_sample = variant_pipeline.process(after)
+            assert torch.equal(before_sample["image"], after_sample["image"]) == (
+                before.sample_id != records[0].sample_id
+            )
+            for field in ("targets", "pose_target"):
+                expected, actual = before_sample[field], after_sample[field]
+                assert expected.keys() == actual.keys()
+                for key, values in expected.items():
+                    if isinstance(values, Mapping):
+                        for name, value in values.items():
+                            torch.testing.assert_close(
+                                actual[key][name], value, rtol=0, atol=0
+                            )
+                    else:
+                        torch.testing.assert_close(actual[key], values, rtol=0, atol=0)
+    assert (
+        data_condition(baseline)["ordered_training_ids_sha256"]
+        == data_condition(variant)["ordered_training_ids_sha256"]
+    )
+    assert (
+        data_condition(baseline)["data_version"]
+        != data_condition(variant)["data_version"]
+    )
+
+
 @pytest.mark.parametrize(
     "mutation", ["hash", "unknown", "duplicate", "empty", "escape", "schema", "split"]
 )
@@ -160,7 +234,8 @@ def test_subset_cpu_train_and_exact_checkpoint_evaluation(
     tmp_path, scale_version, monkeypatch
 ):
     torch.set_num_threads(1)
-    config, selection, _ = _subset_config(tmp_path, scale_version)
+    config, selection, records = _subset_config(tmp_path, scale_version)
+    appearance = _appearance_config(config, selection, records[0])
     _configure_tiny_model(config, monkeypatch)
     config.data.augmentation.train_scales = [32]
     config.data.augmentation.val_short_side = 32
@@ -198,6 +273,9 @@ def test_subset_cpu_train_and_exact_checkpoint_evaluation(
     assert result["splits"]["synthetic_court-val"]["pose_supervised"]
     assert result["global_step"] == 6
     assert result["data_condition"]["accepted_images"] == 2
+    assert result["data_manifest_sha256"][
+        "synthetic_court/appearance_variant"
+    ] == file_sha256(appearance)
     assert result["splits"]["tennis_court_detector-val"]["count"] == 2
     assert result["schema"] == "court_data_scaling_evaluation_v1"
     # A second selection from the validation trajectory replaces the saved val,
@@ -264,13 +342,25 @@ def test_subset_cpu_train_and_exact_checkpoint_evaluation(
         json.loads((tmp_path / "shared-evaluation/evaluation.json").read_text())
         == shared
     )
-    doc = json.loads(selection.read_text())
-    doc["samples"].reverse()
-    selection.write_text(json.dumps(doc))
+    _appearance_config(config, selection, records[0], pixel=65)
     with pytest.raises(ValueError, match="changed since checkpoint"):
         evaluate_checkpoint(
             checkpoint,
             tmp_path / "drifted",
+            device="cpu",
+            expected_step=6,
+            real_split="val",
+            series="scene-count",
+            include_synthetic_val=True,
+        )
+    doc = json.loads(selection.read_text())
+    doc["samples"].reverse()
+    selection.write_text(json.dumps(doc))
+    _appearance_config(config, selection, records[0])
+    with pytest.raises(ValueError, match="changed since checkpoint"):
+        evaluate_checkpoint(
+            checkpoint,
+            tmp_path / "reordered",
             device="cpu",
             expected_step=6,
             real_split="val",
