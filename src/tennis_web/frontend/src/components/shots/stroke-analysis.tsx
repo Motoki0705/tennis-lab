@@ -3,7 +3,6 @@
 import { ChevronRight } from "lucide-react";
 
 import { parseParam, Segmented } from "@/components/controls/segmented";
-import { ValueKindBadge, ValueKindLegend } from "@/components/metrics/value-kind";
 import {
   ANALYSIS_STROKES,
   CONTACT_ZONES,
@@ -16,7 +15,7 @@ import type { AnalysisStroke, ShotAnalysisRow, SideId } from "@/lib/contract/typ
 import { metricText, SIDE_COLOR, sideOf, STROKE_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MeasureStrip, measureDomain, type MeasureDomain } from "./measure-strip";
-import { FewShotsBadge, MissSummary } from "./miss-summary";
+import { FewShotsBadge, MissSummary, RateCounts, ShotKindBadge, ShotKindLegend } from "./miss-summary";
 import { ShotCourt } from "./shot-court";
 import { ShotList } from "./shot-list";
 import {
@@ -99,12 +98,12 @@ function StrokeCard({
           </figcaption>
         </figure>
         <div className="flex min-w-0 flex-col gap-3">
-          <MissSummary cells={cells} shots={rows.length} color={color} />
-          <MeasureStrip label="球速" unit="kmh" value={cells.speed} samples={rows.map((r) => r.speedKmh)} domain={domains.speed} color={color} />
+          <MissSummary cells={cells} rows={rows} color={color} />
+          <MeasureStrip label="球速" unit="kmh" cell={cells.speed} samples={rows.map((r) => r.speedKmh)} domain={domains.speed} color={color} />
           <MeasureStrip
             label="打点の高さ"
             unit="m"
-            value={cells.height}
+            cell={cells.height}
             samples={rows.map((r) => r.contact?.heightM ?? null)}
             domain={domains.height}
             color={color}
@@ -122,18 +121,17 @@ function ZoneSplit({ side, stroke, data, rows }: { side: SideId; stroke: Analysi
       <p className="text-sm font-medium">打った場所ごとのミス率</p>
       <ul className="flex flex-col divide-y text-sm">
         {CONTACT_ZONES.map((zone) => {
-          const cells = data.table[side][shotConditionKey({ stroke, zone })];
-          const n = rows.filter((r) => r.zone === zone).length;
+          const miss = data.table[side][shotConditionKey({ stroke, zone })].miss;
           return (
-            <li key={zone} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 py-1.5">
-              <span className="truncate">
-                {ZONE_LABEL[zone]}
-                <span className="font-numeric ml-1.5 text-xs text-muted-foreground">{n}本</span>
+            <li key={zone} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 py-1.5">
+              <span className="min-w-0">
+                <span className="block truncate">{ZONE_LABEL[zone]}</span>
+                <RateCounts cell={miss} rows={rows.filter((r) => r.zone === zone)} className="text-[11px]" />
               </span>
-              <span className="font-numeric tabular-nums">{metricText(cells.miss, "ratio")}</span>
+              <span className="font-numeric tabular-nums">{metricText(miss.value, "ratio")}</span>
               <span className="flex items-center gap-1">
-                <FewShotsBadge value={cells.miss} />
-                <ValueKindBadge kind={cells.miss.kind} />
+                <FewShotsBadge value={miss.value} />
+                <ShotKindBadge kind={miss.value.kind} />
               </span>
             </li>
           );
@@ -173,7 +171,7 @@ export function StrokeAnalysis(data: ShotScreenData) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <SidePicker sides={data.sides} side={side} onChange={(v) => set({ side: v === "A" ? null : v, shot: null })} />
-        <ValueKindLegend />
+        <ShotKindLegend />
       </div>
       <HeldNote />
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { RatioTrack } from "@/components/metrics/metric-value";
-import { ValueKindBadge, ValueKindLegend } from "@/components/metrics/value-kind";
 import {
   ANALYSIS_STROKES,
   CONTACT_ZONES,
@@ -11,10 +10,10 @@ import {
 } from "@/lib/contract/shot-analysis";
 import type { ContactZone, ShotAnalysisRow } from "@/lib/contract/types";
 import { metricText, SIDE_COLOR, sideOf, STROKE_LABEL } from "@/lib/format";
-import { parseParam } from "@/components/controls/segmented";
+import { parseParam, RADIO_FOCUS, useRovingRadios } from "@/components/controls/segmented";
 import { cn } from "@/lib/utils";
 import { MeasureStrip, measureDomain } from "./measure-strip";
-import { FewShotsBadge, MissSummary } from "./miss-summary";
+import { FewShotsBadge, MissSummary, RateCounts, ShotKindBadge, ShotKindLegend } from "./miss-summary";
 import { ShotCourt } from "./shot-court";
 import { ShotList } from "./shot-list";
 import {
@@ -55,12 +54,13 @@ export function ZoneAnalysis(data: ShotScreenData) {
   const shown = filterByResult(rows, result);
   const selectedRow = shown.some((r) => r.id === selectedShot) ? selectedShot : null;
   const chooseZone = (z: ContactZone) => set({ zone: z === DEFAULT_ZONE ? null : z, shot: null });
+  const zoneRadio = useRovingRadios(CONTACT_ZONES, zone, chooseZone);
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <SidePicker sides={data.sides} side={side} onChange={(v) => set({ side: v === "A" ? null : v, shot: null })} />
-        <ValueKindLegend />
+        <ShotKindLegend />
       </div>
       <HeldNote />
 
@@ -94,7 +94,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
             />
           </div>
           <p className="text-[11px] text-muted-foreground">
-            手前のコートの帯を押すとエリアを選べます。{team.label}が下から上へ打つ向きにそろえています。
+            手前のコートの帯か、帯の名前を押すとエリアを選べます。名前は矢印キーでも選べます。{team.label}が下から上へ打つ向きにそろえています。
           </p>
           <ShotCourtLegend color={color} trajectory contact />
         </div>
@@ -109,26 +109,25 @@ export function ZoneAnalysis(data: ShotScreenData) {
                 return (
                   <button
                     key={z}
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => chooseZone(z)}
+                    {...zoneRadio(z)}
                     className={cn(
-                      "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 rounded-lg px-2 py-2 text-left text-sm transition sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_auto]",
+                      "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 rounded-lg px-2 py-2 text-left text-sm transition sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)_auto]",
+                      RADIO_FOCUS,
                       active ? "bg-muted font-medium" : "hover:bg-muted/60",
                     )}
                   >
                     <span className="min-w-0">
                       <span className="block truncate">{ZONE_LABEL[z]}</span>
-                      <span className="font-numeric block text-xs font-normal text-muted-foreground">{counts[z]}本</span>
+                      <RateCounts cell={miss} rows={inZone(z)} className="text-[11px]" />
                     </span>
                     {/* On a phone the bar takes its own row under the name and the value. */}
                     <span className="order-last col-span-2 sm:order-none sm:col-span-1">
-                      {miss.kind !== "unavailable" && <RatioTrack value={miss} color={color} />}
+                      {miss.value.kind !== "unavailable" && <RatioTrack value={miss.value} color={color} />}
                     </span>
                     <span className="flex items-center gap-1.5">
-                      <span className="font-numeric w-14 text-right tabular-nums">{metricText(miss, "ratio")}</span>
-                      <FewShotsBadge value={miss} />
-                      <ValueKindBadge kind={miss.kind} />
+                      <span className="font-numeric w-14 text-right tabular-nums">{metricText(miss.value, "ratio")}</span>
+                      <FewShotsBadge value={miss.value} />
+                      <ShotKindBadge kind={miss.value.kind} />
                     </span>
                   </button>
                 );
@@ -145,12 +144,12 @@ export function ZoneAnalysis(data: ShotScreenData) {
               <p className="text-xs text-muted-foreground">{zoneRange(zone)}</p>
             </div>
             <div className="grid gap-5 md:grid-cols-2">
-              <MissSummary cells={cells} shots={rows.length} color={color} />
+              <MissSummary cells={cells} rows={rows} color={color} />
               <div className="flex flex-col gap-3">
                 <MeasureStrip
                   label="球速"
                   unit="kmh"
-                  value={cells.speed}
+                  cell={cells.speed}
                   samples={rows.map((r) => r.speedKmh)}
                   domain={measureDomain(data.shots.map((r) => r.speedKmh), 20)}
                   color={color}
@@ -158,7 +157,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
                 <MeasureStrip
                   label="打点の高さ"
                   unit="m"
-                  value={cells.height}
+                  cell={cells.height}
                   samples={rows.map((r) => r.contact?.heightM ?? null)}
                   domain={measureDomain(data.shots.map((r) => r.contact?.heightM ?? null), 0.5, 0)}
                   color={color}
@@ -171,15 +170,15 @@ export function ZoneAnalysis(data: ShotScreenData) {
                 {ANALYSIS_STROKES.map((stroke) => {
                   const miss = data.table[side][shotConditionKey({ stroke, zone })].miss;
                   return (
-                    <li key={stroke} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 py-1.5">
-                      <span className="truncate">
-                        {STROKE_LABEL[stroke]}
-                        <span className="font-numeric ml-1.5 text-xs text-muted-foreground">{rows.filter((r) => r.stroke === stroke).length}本</span>
+                    <li key={stroke} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 py-1.5">
+                      <span className="min-w-0">
+                        <span className="block truncate">{STROKE_LABEL[stroke]}</span>
+                        <RateCounts cell={miss} rows={rows.filter((r) => r.stroke === stroke)} className="text-[11px]" />
                       </span>
-                      <span className="font-numeric tabular-nums">{metricText(miss, "ratio")}</span>
+                      <span className="font-numeric tabular-nums">{metricText(miss.value, "ratio")}</span>
                       <span className="flex items-center gap-1">
-                        <FewShotsBadge value={miss} />
-                        <ValueKindBadge kind={miss.kind} />
+                        <FewShotsBadge value={miss.value} />
+                        <ShotKindBadge kind={miss.value.kind} />
                       </span>
                     </li>
                   );

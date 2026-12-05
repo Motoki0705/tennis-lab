@@ -11,7 +11,13 @@ const VIEWPORTS = [
   { name: "sp", width: 390, height: 844 },
 ] as const;
 
-type Row = { hitter: { side: "A" | "B" | null }; stroke: string | null; zone: string | null };
+type Row = {
+  hitter: { side: "A" | "B" | null };
+  stroke: string | null;
+  zone: string | null;
+  speedKmh: number | null;
+  outcome: { result: string | null; holdReason: string | null };
+};
 
 /** Every row of `/shots`, read the way the screens read it. */
 async function shotRows(request: APIRequestContext, headers: Record<string, string>): Promise<Row[]> {
@@ -65,15 +71,24 @@ test("the shot screens show the match's stored shot analysis, or say it has none
           await expect(cards).toHaveCount(5);
           for (const card of await cards.all()) {
             await expect(card.getByRole("heading")).toHaveText(/\d+本$/);
-            await expect(card.getByRole("img")).toHaveCount(1);
+            await expect(card.getByRole("img", { name: /の着地点$/ })).toHaveCount(1);
           }
           await expect(main.getByRole("img", { name: /フォアの打った場所・通り道・着地点/ })).toBeVisible();
           const forehands = sideA.filter((r) => r.stroke === "forehand").length;
           await expect(main.getByRole("list", { name: "打球の一覧" }).getByRole("listitem")).toHaveCount(Math.min(forehands, 12));
         } else {
           await expect(main.getByRole("radiogroup", { name: "打った場所のエリア" }).getByRole("radio")).toHaveCount(5);
-          const baseline = sideA.filter((r) => r.zone === "baseline").length;
-          await expect(main.getByRole("list", { name: "打球の一覧" }).getByRole("listitem")).toHaveCount(Math.min(baseline, 12));
+          const baseline = sideA.filter((r) => r.zone === "baseline");
+          await expect(main.getByRole("list", { name: "打球の一覧" }).getByRole("listitem")).toHaveCount(Math.min(baseline.length, 12));
+          // The zone row states the rate's population as the rows count it: results counted, misses, and held shots.
+          const counted = baseline.filter((r) => r.outcome.result !== null && r.outcome.holdReason === null);
+          const misses = counted.filter((r) => r.outcome.result !== "legal").length;
+          const population = `結果あり ${counted.length}本（ミス ${misses}・イン ${counted.length - misses}）／保留 ${baseline.length - counted.length}本`;
+          console.log(`${viewport.name} baseline A: ${population}`);
+          await expect(main.getByRole("radiogroup", { name: "エリアを選ぶ" }).getByRole("radio", { name: /^ベースライン付近/ })).toContainText(population);
+          // The speed strip draws every measured row and says how many of them the mean adopted.
+          const measured = baseline.filter((r) => r.speedKmh !== null).length;
+          await expect(main.getByText(new RegExp(`^(点: 測れた${measured}本／平均: 採用\\d+本|測れた打球は${measured}本ありますが)`)).first()).toBeVisible();
         }
         // Every listed shot says how its result was decided.
         for (const item of await main.getByRole("list", { name: "打球の一覧" }).getByRole("listitem").all()) {

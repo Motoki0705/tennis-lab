@@ -101,7 +101,7 @@ export function MatchCoverage({ coverage, unattributed }: { coverage: ShotAnalys
 export function HeldNote() {
   return (
     <p className="text-[11px] leading-snug text-muted-foreground">
-      「保留」は率や平均の母数に入れられない打球です。結果がわからない打球、片方の結果しか確かめられない打球に加えて、注記の保留の本数には、エリアや打ったペアが決まらず、その条件に入るかわからない打球も含みます。
+      率の下の「結果あり」はミス率の母数に入れた打球、「保留」はその条件の打球のうち母数に入れられなかった打球（結果がわからない、片方の結果しか確かめられない、打った瞬間が確かでない）です。エリアや打ったペアが決まらず、その条件に入るかわからない打球は、別に本数を示します。球速・打点高の点は測れた打球すべてで、平均に採用した本数は点の下に書きます。
     </p>
   );
 }

@@ -34,7 +34,24 @@ export const KIND_META: Record<
   },
 };
 
-export function ValueKindBadge({ kind, className }: { kind: MetricValue["kind"]; className?: string }) {
+/** Explanations of the kinds for one screen; a screen whose values count other things than points passes its own. */
+export type KindHelp = Record<MetricValue["kind"], string>;
+
+/**
+ * The kind of a value. `compact` shows only the icon, for rows where the
+ * kind sits beside each value; its label stays in the accessible name.
+ */
+export function ValueKindBadge({
+  kind,
+  className,
+  help,
+  compact = false,
+}: {
+  kind: MetricValue["kind"];
+  className?: string;
+  help?: KindHelp;
+  compact?: boolean;
+}) {
   const meta = KIND_META[kind];
   const Icon = meta.icon;
   return (
@@ -42,27 +59,35 @@ export function ValueKindBadge({ kind, className }: { kind: MetricValue["kind"];
       <TooltipTrigger asChild>
         <span
           tabIndex={0}
+          role={compact ? "img" : undefined}
+          aria-label={compact ? meta.label : undefined}
           className={cn(
             "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] leading-none font-medium whitespace-nowrap",
+            compact && "px-1",
             meta.className,
             className,
           )}
         >
           <Icon className="size-3" aria-hidden />
-          {meta.label}
+          {!compact && meta.label}
         </span>
       </TooltipTrigger>
-      <TooltipContent className="max-w-60">{meta.help}</TooltipContent>
+      <TooltipContent className="max-w-60">
+        {compact && `${meta.label}: `}
+        {(help ?? KIND_HELP)[kind]}
+      </TooltipContent>
     </Tooltip>
   );
 }
 
-export function ValueKindLegend() {
+const KIND_HELP = Object.fromEntries(Object.entries(KIND_META).map(([kind, meta]) => [kind, meta.help])) as KindHelp;
+
+export function ValueKindLegend({ help }: { help?: KindHelp }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <span>数字の見方:</span>
       {(Object.keys(KIND_META) as MetricValue["kind"][]).map((k) => (
-        <ValueKindBadge key={k} kind={k} />
+        <ValueKindBadge key={k} kind={k} help={help} />
       ))}
     </div>
   );
