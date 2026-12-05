@@ -52,8 +52,8 @@ npm run test:e2e:auth
 左のサイドバーに、上から「新しい試合」、機能、試合一覧、アカウントを置き、右に選んだ試合の画面を出す。幅 1024px 未満ではサイドバーをメニューボタンで開き、中のリンクを選ぶと閉じる。URL は `/matches`（試合を選ぶ前）と `/matches/[matchId]/...` のまま。
 
 - 新しい試合: 動画から統計を作る入力は未実装のため、押せない状態で「準備中」と示す。
-- 機能: [sidebar-features.ts](src/lib/navigation/sidebar-features.ts) の `SIDEBAR_FEATURES` に、ページを実装した機能だけを登録する。登録がない間は欄を表示しない。機能のページも `AppShell` の画面枠を使い、招待制のデータを表示する場合は閲覧確認（`MatchHistoryGuard` の対象パスと `next.config.ts` の `no-store`）にも加える。
-- 試合一覧: 新しい順に月ごとに区切り、開いている試合を強調する。
+- 機能: [sidebar-features.ts](src/lib/navigation/sidebar-features.ts) の `SIDEBAR_FEATURES` に、ページを実装した機能だけを登録する。対応するページのない登録は単体テストで失敗する。登録がない間は欄を表示しない。機能のページも `AppShell` の画面枠を使い、招待制のデータを表示する場合は閲覧確認（`MatchHistoryGuard` の対象パスと `next.config.ts` の `no-store`）にも加える。
+- 試合一覧: 試合日（`playedOn`）の新しい順に月ごとに区切り、開いている試合を強調する。試合日のない試合は最後の「日付不明」にまとめ、取り込み時刻（`importedAt`）の新しい順、同じ時刻なら試合 ID の順に並べ、追加した日を添える。
 - アカウント: 表示名とログアウト。`open-demo` ではログインなしのデモと示す。
 
 分析タブは [analysis-tabs.ts](src/lib/navigation/analysis-tabs.ts) の `ANALYSIS_TABS` に1件登録し、`src/app/matches/[matchId]/<segment>/page.tsx` を置いて足す。単体テストが登録とページの対応を確かめる。

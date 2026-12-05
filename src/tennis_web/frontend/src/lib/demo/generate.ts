@@ -444,6 +444,7 @@ function buildMatch(spec: DemoSpec): MatchDetail {
     id: spec.id,
     title: spec.title,
     playedOn: spec.playedOn,
+    importedAt: `${spec.playedOn}T21:00:00+09:00`,
     venue: spec.venue,
     sport: "soft_tennis",
     format: { kind: "doubles", gamesToPlay: GAMES_TO_PLAY },

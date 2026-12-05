@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -8,11 +7,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { FeatureNav, MatchNav } from "../src/components/app/sidebar-nav";
 import { AnalysisTabsNav } from "../src/components/match/match-tabs";
 import { activeAnalysisTab, ANALYSIS_TABS, defineAnalysisTabs, matchPath } from "../src/lib/navigation/analysis-tabs";
-import { groupMatchesByMonth } from "../src/lib/navigation/match-groups";
-import { defineSidebarFeatures, type SidebarFeature } from "../src/lib/navigation/sidebar-features";
+import { groupMatchesByMonth, sidebarMatchGroups } from "../src/lib/navigation/match-groups";
+import { defineSidebarFeatures, SIDEBAR_FEATURES, type SidebarFeature } from "../src/lib/navigation/sidebar-features";
+import { appPageRoutes, assertFeaturePages } from "./support/app-routes";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const matchRoutes = path.join(root, "src", "app", "matches", "[matchId]");
+const routes = appPageRoutes(path.join(root, "src", "app"));
 
 function links(html: string) {
   return [...html.matchAll(/<a [^>]*href="([^"]+)"[^>]*>/g)].map(([tag, href]) => ({
@@ -22,11 +22,9 @@ function links(html: string) {
 }
 
 test("every analysis tab has a page and every match page is a tab", () => {
-  const pages = readdirSync(matchRoutes, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory() && existsSync(path.join(matchRoutes, entry.name, "page.tsx")))
-    .map((entry) => entry.name);
-  assert.ok(existsSync(path.join(matchRoutes, "page.tsx")), "the summary tab needs its page");
-  assert.deepEqual(ANALYSIS_TABS.map((t) => t.segment).filter(Boolean).sort(), pages.sort());
+  const tabRoutes = ANALYSIS_TABS.map((t) => `/matches/[matchId]${t.segment ? `/${t.segment}` : ""}`);
+  const matchPages = [...routes].filter((route) => /^\/matches\/\[matchId\](?:\/[^/]+)?$/.test(route));
+  assert.deepEqual(tabRoutes.sort(), matchPages.sort());
 });
 
 test("registering one more analysis tab adds it after the existing tabs", () => {
@@ -63,6 +61,13 @@ test("a broken analysis tab registration fails loudly", () => {
 const Icon = ({ className }: { className?: string }) => <svg className={className} />;
 const practice: SidebarFeature = { id: "practice", label: "練習メニュー", href: "/practice", icon: Icon };
 
+test("every registered feature has a page, and one without a page fails", () => {
+  assert.ok(routes.has("/matches") && routes.has("/access"), "the page scan must see pages inside route groups");
+  assertFeaturePages(SIDEBAR_FEATURES, routes);
+  assertFeaturePages(defineSidebarFeatures([{ ...practice, href: "/access" }]), routes);
+  assert.throws(() => assertFeaturePages(defineSidebarFeatures([practice]), routes), /practice \(\/practice\)/);
+});
+
 test("the feature section shows only registered features", () => {
   assert.equal(renderToStaticMarkup(<FeatureNav features={defineSidebarFeatures([])} pathname="/matches" />), "");
 
@@ -83,22 +88,53 @@ test("a broken feature registration fails loudly", () => {
 });
 
 test("matches are listed newest first in month groups, undated last", () => {
+  const at = "2026-12-01T00:00:00Z";
   const groups = groupMatchesByMonth([
-    { id: "oct", playedOn: "2026-10-30" },
-    { id: "undated", playedOn: null },
-    { id: "nov-1", playedOn: "2026-11-01" },
-    { id: "nov-28", playedOn: "2026-11-28" },
-    { id: "nov-28-later", playedOn: "2026-11-28" },
+    { id: "oct", playedOn: "2026-10-30", importedAt: at },
+    { id: "undated", playedOn: null, importedAt: at },
+    { id: "nov-1", playedOn: "2026-11-01", importedAt: at },
+    { id: "nov-28-early", playedOn: "2026-11-28", importedAt: "2026-11-29T00:00:00Z" },
+    { id: "nov-28-late", playedOn: "2026-11-28", importedAt: "2026-11-30T00:00:00Z" },
   ]);
   assert.deepEqual(
     groups.map((g) => [g.label, g.matches.map((m) => m.id)]),
     [
-      ["2026年11月", ["nov-28", "nov-28-later", "nov-1"]],
+      ["2026年11月", ["nov-28-late", "nov-28-early", "nov-1"]],
       ["2026年10月", ["oct"]],
       ["日付不明", ["undated"]],
     ],
   );
-  assert.throws(() => groupMatchesByMonth([{ id: "bad", playedOn: "2026/11/28" }]), /not YYYY-MM-DD/);
+  assert.throws(() => groupMatchesByMonth([{ id: "bad", playedOn: "2026/11/28", importedAt: at }]), /not YYYY-MM-DD/);
+  assert.throws(() => groupMatchesByMonth([{ id: "bad", playedOn: null, importedAt: "2026-12-01" }]), /not an ISO date-time/);
+});
+
+test("API matches without a date stack up newest import first, then by id", () => {
+  // The V6 API returns matches by ascending id with playedOn null.
+  const api = [
+    { id: "m-1", title: "v6 / video_000", playedOn: null, importedAt: "2026-12-05T08:04:56.168332Z" },
+    { id: "m-2", title: "v6 / video_001", playedOn: null, importedAt: "2026-12-05T17:30:00.000001+09:00" },
+    { id: "m-9", title: "v6 / video_002", playedOn: null, importedAt: "2026-12-06T09:00:00Z" },
+    { id: "m-10", title: "v6 / video_003", playedOn: null, importedAt: "2026-12-06T09:00:00Z" },
+  ];
+  const [group, ...rest] = sidebarMatchGroups(api);
+  assert.deepEqual(rest, []);
+  assert.equal(group.label, "日付不明");
+  assert.deepEqual(
+    group.matches.map((m) => [m.href, m.dateLabel]),
+    [
+      ["/matches/m-10", "2026年12月6日に追加"],
+      ["/matches/m-9", "2026年12月6日に追加"],
+      ["/matches/m-2", "2026年12月5日に追加"],
+      ["/matches/m-1", "2026年12月5日に追加"],
+    ],
+  );
+  const html = renderToStaticMarkup(<MatchNav groups={[group]} pathname="/matches/m-2/court" />);
+  assert.deepEqual(links(html).map((l) => [l.href, l.current]), [
+    ["/matches/m-10", null],
+    ["/matches/m-9", null],
+    ["/matches/m-2", "true"],
+    ["/matches/m-1", null],
+  ]);
 });
 
 test("the match list marks the open match on every tab", () => {

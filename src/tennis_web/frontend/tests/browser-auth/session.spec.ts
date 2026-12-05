@@ -92,6 +92,9 @@ test("the sidebar lists the approved match, shows the account and logs out", asy
   await page.goto("/matches");
   await expect(page.getByRole("heading", { name: "試合を選んでください" })).toBeVisible();
   const sidebar = page.getByRole("navigation", { name: "サイドバー" });
+  // V6 has no day played, so the match sits under the undated group with the day it was added.
+  await expect(sidebar.getByRole("heading", { name: "日付不明" })).toBeVisible();
+  await expect(sidebar.locator(`a[href="${matchUrl}"]`)).toContainText(/\d{4}年\d{1,2}月\d{1,2}日に追加$/);
   await sidebar.locator(`a[href="${matchUrl}"]`).click();
   await expect(page).toHaveURL(new RegExp(`${matchUrl}$`));
   await expect(sidebar.locator(`a[href="${matchUrl}"]`)).toHaveAttribute("aria-current", "page");

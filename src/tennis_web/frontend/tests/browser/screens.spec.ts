@@ -144,22 +144,34 @@ test("an unknown match keeps the sidebar to choose another", async ({ page, isMo
   await expect(page).toHaveURL(/\/matches\/demo-001$/);
 });
 
-test("the phone menu closes with its close button and the overlay", async ({ page, isMobile }) => {
-  test.skip(!isMobile, "the sidebar is always shown at 1440px");
-  await page.goto("/matches/demo-001");
-  const menu = page.getByRole("button", { name: "メニューを開く" });
-  const dialog = sheet(page);
-  await menu.click();
-  await expect(dialog).toBeVisible();
-  await page.getByRole("button", { name: "メニューを閉じる" }).click();
-  await expect(dialog).toBeHidden();
-  await expect(menu).toBeFocused();
-  await menu.click();
-  await expect(dialog).toBeVisible();
-  await page.mouse.click(370, 400);
-  await expect(dialog).toBeHidden();
-  await expect(page.getByRole("heading", { name: "この試合から見えたこと" })).toBeVisible();
-});
+const CLOSE_WAYS = {
+  "close button": (page: Page) => page.getByRole("button", { name: "メニューを閉じる" }).click(),
+  Escape: (page: Page) => page.keyboard.press("Escape"),
+  overlay: (page: Page) => page.mouse.click(370, 400),
+};
+
+const OPENERS = [
+  { name: "the header menu", path: "/matches/demo-001", button: "メニューを開く", heading: "この試合から見えたこと" },
+  { name: "the list prompt", path: "/matches", button: "試合一覧を開く", heading: "試合を選んでください" },
+  { name: "the not-found prompt", path: "/matches/demo-999", button: "試合一覧を開く", heading: "試合が見つかりません" },
+];
+
+for (const opener of OPENERS) {
+  test(`closing the phone menu opened from ${opener.name} returns focus to it`, async ({ page, isMobile }) => {
+    test.skip(!isMobile, "the sidebar is always shown at 1440px");
+    await page.goto(opener.path);
+    await expect(page.getByRole("heading", { name: opener.heading })).toBeVisible();
+    const button = page.getByRole("button", { name: opener.button });
+    for (const [way, close] of Object.entries(CLOSE_WAYS)) {
+      await button.click();
+      await expect(sheet(page), way).toBeVisible();
+      await close(page);
+      await expect(sheet(page), way).toHaveCount(0);
+      await expect(button, way).toBeFocused();
+    }
+    await expect(page).toHaveURL(new RegExp(`${opener.path}$`));
+  });
+}
 
 test("the summary shows all four value kinds", async ({ page }) => {
   await page.goto("/matches/demo-001");

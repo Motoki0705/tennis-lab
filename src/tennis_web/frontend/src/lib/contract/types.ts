@@ -79,6 +79,8 @@ export interface MatchSummary {
   id: string;
   title: string;
   playedOn: string | null;
+  /** ISO 8601 date-time with offset when the match was imported into the analytics database. */
+  importedAt: string;
   venue: string | null;
   sport: "soft_tennis";
   format: { kind: "doubles"; gamesToPlay: number | null };

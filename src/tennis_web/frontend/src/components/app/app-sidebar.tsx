@@ -9,11 +9,9 @@ import { requireApprovedAccess } from "@/lib/auth/access";
 import { logOut } from "@/lib/auth/actions";
 import { listMatches } from "@/lib/data";
 import { authRequired } from "@/lib/data/settings";
-import { formatMonthDay } from "@/lib/format";
-import { matchPath } from "@/lib/navigation/analysis-tabs";
-import { groupMatchesByMonth } from "@/lib/navigation/match-groups";
+import { sidebarMatchGroups } from "@/lib/navigation/match-groups";
 import { BrandMark } from "./brand";
-import { SidebarFeatures, SidebarMatches, type SidebarMatchGroup } from "./sidebar-nav";
+import { SidebarFeatures, SidebarMatches } from "./sidebar-nav";
 
 /**
  * Sidebar content, from the top: new match, registered features, the match
@@ -70,12 +68,7 @@ async function MatchList() {
   if (matches.length === 0) {
     return <p className="px-2.5 text-sm text-muted-foreground">閲覧できる試合はまだありません。</p>;
   }
-  const groups: SidebarMatchGroup[] = groupMatchesByMonth(matches).map((group) => ({
-    key: group.key,
-    label: group.label,
-    matches: group.matches.map((m) => ({ id: m.id, title: m.title, href: matchPath(m.id), dateLabel: formatMonthDay(m.playedOn) })),
-  }));
-  return <SidebarMatches groups={groups} />;
+  return <SidebarMatches groups={sidebarMatchGroups(matches)} />;
 }
 
 function MatchListSkeleton() {
