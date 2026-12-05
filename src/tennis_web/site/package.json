@@ -10,6 +10,7 @@
     "typecheck": "next typegen && tsc --noEmit",
     "test": "tsx --test tests/app-url.test.ts tests/attribution.test.ts tests/shaders.test.ts tests/scene-asset.test.ts tests/stage-layout.test.ts",
     "test:e2e": "playwright test",
+    "test:e2e:app": "playwright test --config=playwright.app.config.ts",
     "test:build": "tsx --test tests/build-output.test.ts"
   },
   "engines": {

@@ -33,7 +33,17 @@ CIは [.github/workflows/tennis-web.yml](../../../.github/workflows/tennis-web.y
 |---|---|---|
 | `NEXT_PUBLIC_TENNIS_WEB_APP_URL` | 右上「アプリを開く」の行き先。`http(s)://host[:port][/path]` | ビルド時（静的HTMLにそのまま書き込む） |
 
-形式の正本は [app-url.ts](src/lib/app-url.ts)。未設定・http(s)以外、ユーザー名やパスワード・クエリ・フラグメントを含むURL、区切りの欠けた入力（`http:/localhost:3000` など）は、補正せずに `dev`・`build` ともエラーで止まる。エラーには変数名と許容する形式だけを出し、値は出さない。当面はlocalhostのアプリ（`http://localhost:3000`、[frontend](../frontend/README.md#起動)の `npm run dev:demo`）を開く。公開アドレスが決まったら、この変数を変えてビルドし直す。
+形式の正本は [app-url.ts](src/lib/app-url.ts)。未設定・http(s)以外、ユーザー名やパスワード・クエリ・フラグメントを含むURL、区切りの欠けた入力（`http:/localhost:3000` など）は、補正せずに `dev`・`build` ともエラーで止まる。エラーには変数名と許容する形式だけを出し、値は出さない。当面の行き先はlocalhostのアプリ（`http://localhost:3000`）。公開アドレスが決まったら、この変数を変えてビルドし直す。
+
+アプリは招待制で、未ログインの訪問者はリンク先からログイン画面へ進む。Googleログイン・申請まで含めてlocalhostで起動する手順は、[deployment README](../deployment/README.md#google-アカウントで申請して閲覧する)（開発用DB・API・frontendの `.env.local`）に従う。frontendの `npm run dev:demo` は認証を省く `open-demo` 構成で、リンク先で試合一覧に直接進む。ログインなしで見た目だけを確かめる用途に限る。
+
+右上のリンクから未ログインでログイン画面に着くことは、`npm run test:e2e:app` で確かめる。アプリの[招待制のブラウザ検証](../frontend/README.md#招待制のブラウザ検証)と同じ前提（`TENNIS_WEB_BROWSER_DATABASE_URL`・`TENNIS_WEB_BROWSER_MATCH_ID`、`api`・`required` でビルドしたアプリ）で、同じ試験用サーバー（使い捨てWebスキーマのAPIと `npm run start`、`http://127.0.0.1:3540`）を起動する。サイトはそのアドレスでビルドしてから実行する。
+
+```bash
+export NEXT_PUBLIC_TENNIS_WEB_APP_URL=http://127.0.0.1:3540
+npm run build
+npm run test:e2e:app   # 1440px・390px、スクリーンショットは test-results/app/
+```
 
 ## 3D資産
 
