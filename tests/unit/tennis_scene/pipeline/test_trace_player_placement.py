@@ -7,27 +7,18 @@ from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, fields, replace
 from pathlib import Path
-from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import numpy as np
 import pytest
 from numpy.typing import NDArray
 from scipy.spatial.transform import Rotation
 
-from src.tennis_scene.evaluation.body_placement.heading import (
-    HeadingReason,
-    player_frame_keys,
-)
-from src.tennis_scene.evaluation.body_placement.metrics import input_support
-from src.tennis_scene.evaluation.body_placement.replay import PlacementClip
-from src.tennis_scene.evaluation.body_placement.stages import StageRecorder
 from src.tennis_scene.motion_alignment.temporal import (
     PlacementRejection,
     TemporalPlacementConfig,
     fit_supported_track,
 )
-from src.tennis_scene.multiview_scene.inputs import PlayerInputs
 from src.tennis_scene.pipeline.components.body import reconstruction
 from src.tennis_scene.pipeline.components.body.body_placement import BodyPlacementOutput
 from src.tennis_scene.pipeline.components.body.gvhmr import (
@@ -785,8 +776,7 @@ def test_gvhmr_boundary_hold_uses_existing_gates(gate: str) -> None:
         for view, camera in enumerate(case.cameras):
             case.grouped.uv_px[0, view, frame] = camera.project(target)[0]
         case = replace(case, config=replace(case.config, temporal_weight=1e-8))
-    recorder = _stage_recorder(case)
-    placed = _reconstruct(case, trace_sink=recorder)
+    placed = _reconstruct(case)
     hold = placed.diagnostics["players"][str(IDENTITY)]["gvhmr_boundary_holds"][-1]
     assert hold["frame"] == frame
     assert not hold["mesh_valid"] and not placed.smpl_valid[0, frame]
@@ -804,27 +794,6 @@ def test_gvhmr_boundary_hold_uses_existing_gates(gate: str) -> None:
         )
         assert placed.root_reasons[0, frame - 1] == baseline.root_reasons[0, frame - 1] == 0
         assert max(hold["torso_reprojection_px"].values()) < REPROJECTION_PX
-
-    stages = recorder.finish(placed)
-    held = (0, [1, frame])
-    np.testing.assert_array_equal(stages["body_segment_id"][held], [-1, -1])
-    np.testing.assert_array_equal(
-        stages["boundary_hold_root_valid"][held], [True, gate == "reprojection"]
-    )
-    np.testing.assert_array_equal(stages["final_rotation_valid"][held], [True, False])
-    assert not stages["fit_valid_before_gates"][held].any()
-    assert np.isnan(stages["source_root_body_to_court"][held]).all()
-    assert np.isnan(stages["renderer_contract_delta_rad"][held]).all()
-    np.testing.assert_allclose(
-        stages["final_root_body_to_court"][0, 1],
-        Rotation.from_euler("z", np.pi / 2).as_matrix(),
-        atol=1e-6,
-    )
-    assert np.isnan(stages["final_root_body_to_court"][0, frame]).all()
-    assert np.isnan(stages["final_heading_rad"][0, frame])
-    assert np.isnan(stages["final_step_rad"][0, [1, 2]]).all()
-    assert np.isnan(stages["final_angular_acceleration_court_rad_s2"][0, 2]).all()
-    assert np.isfinite(stages["final_step_rad"][0, 3])
 
 
 def test_gvhmr_boundary_hold_requires_a_placed_endpoint() -> None:
@@ -1193,39 +1162,14 @@ def test_empty_recovered_body_keeps_the_existing_missing_output() -> None:
     assert str(IDENTITY) not in players.diagnostics["players"]
 
 
-def _stage_recorder(case: _Case) -> StageRecorder:
-    observed = case.grouped.raw_indices
-    ambiguous = np.zeros_like(observed[:, 0], dtype=bool)
-    clip = cast(
-        PlacementClip,
-        SimpleNamespace(
-            source=SimpleNamespace(camera_ids=case.raw.camera_ids, fps=case.raw.fps),
-            people=PlayerInputs(
-                raw=case.raw,
-                grouped=case.grouped,
-                skeleton=case.skeleton,
-                source_rows=observed,
-                interpolated_joints=np.zeros_like(case.skeleton.valid),
-                frame_ambiguous=ambiguous,
-                id_ambiguous=ambiguous,
-                sides=(0,) * len(observed),
-            ),
-            cameras=case.cameras,
-            recovered=case.recovered,
-            resolved_config=lambda config: config,
-        ),
-    )
-    return StageRecorder(clip, input_support(clip, case.config), case.config)
-
-
-def test_diagnostic_trace_edits_preserve_reconstructed_players() -> None:
+def test_trace_snapshot_edits_preserve_reconstructed_players() -> None:
     case = _build_case()
     expected = _reconstruct(case)
-    recorder = _stage_recorder(case)
+    traced_players: list[int] = []
 
     def edit_snapshot(player: int, snapshot: PlacementTrace) -> None:
         assert type(snapshot) is PlacementTrace
-        recorder(player, snapshot)
+        traced_players.append(player)
         with pytest.raises(ValueError, match="read-only"):
             snapshot.hip_position[0, 0] = 100
         for field in fields(PlacementTrace):
@@ -1237,26 +1181,7 @@ def test_diagnostic_trace_edits_preserve_reconstructed_players() -> None:
                 value.fill(0)
 
     placed = _reconstruct(case, trace_sink=edit_snapshot)
-    stages = recorder.finish(placed)
-    keys = player_frame_keys(stages)
-    assert keys[0, 0].item() == (0, 0.0, IDENTITY, 0)
-    assert keys[0, 8].item() == (8, pytest.approx(8 / 30), IDENTITY, 1)
-    assert stages["reference_heading_rad"][0, 0] == pytest.approx(0.0)
-    assert stages["heading_score_mask"][0, 0]
-    assert stages["reference_heading_reason"][0, 3] == HeadingReason.TORSO_MISSING
-    assert np.isnan(stages["reference_heading_rad"][0, 3])
-    assert np.isnan(
-        stages["final_heading_rad"][0, 0]
-    )  # The fitted SMPL +Z stays vertical.
-    for name, original in (
-        ("root_valid", expected.root_valid),
-        ("heading_valid", expected.heading_valid),
-        ("mesh_valid", expected.smpl_valid),
-        ("root_reason", expected.root_reasons),
-    ):
-        np.testing.assert_array_equal(stages[name], original, err_msg=name)
-        stages[name][...] = 0 if name != "root_reason" else 255
-
+    assert traced_players == [0]
     for field in fields(ReconstructedPlayers):
         original = getattr(expected, field.name)
         if isinstance(original, np.ndarray):
@@ -1330,50 +1255,7 @@ def _two_player_heading_case() -> _Case:
     )
 
 
-def test_stage_reference_rows_join_to_final_rotation_on_native_keys() -> None:
-    case = _two_player_heading_case()
-    recorder = _stage_recorder(case)
-    stages = recorder.finish(_reconstruct(case, trace_sink=recorder))
-    keys = player_frame_keys(stages)
-    assert keys.dtype.names == ("frame", "time_s", "raw_player_id", "body_segment_id")
-    angles = np.column_stack(
-        [
-            stages[name].ravel()
-            for name in (
-                "reference_heading_rad",
-                "reference_hip_heading_rad",
-                "reference_shoulder_heading_rad",
-            )
-        ]
-    )
-    reference_rows = {
-        key.item(): angle for key, angle in zip(keys.ravel(), angles, strict=True)
-    }
-    assert len(reference_rows) == 2 * FRAMES
-
-    # Build the rotation-side keys from the fixture timeline, independently of
-    # the keys emitted with the reference rows. Frame 2 spans two segment IDs.
-    for player, frame, raw_id, segment, expected_deg in (
-        (0, 2, 83, 0, 0),
-        (1, 2, IDENTITY, 1, -120),
-        (0, 9, 83, 1, 0),
-        (1, 9, IDENTITY, 1, -120),
-    ):
-        key = (frame, frame / 30, raw_id, segment)
-        assert stages["root_valid"][player, frame]
-        rotation = stages["final_root_body_to_court"][player, frame]
-        final_deg = np.rad2deg(np.arctan2(rotation[1, 2], rotation[0, 2]))
-        assert final_deg == pytest.approx(expected_deg, abs=1e-4), key
-        np.testing.assert_allclose(
-            np.rad2deg(reference_rows[key]),
-            [final_deg] * 3,
-            atol=1e-4,
-            rtol=0,
-            err_msg=str(key),
-        )
-
-
-def test_stage_recording_uses_applied_refit_after_segment_gap(
+def test_trace_uses_applied_refit_after_segment_gap(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     case = _two_player_heading_case()
@@ -1400,29 +1282,18 @@ def test_stage_recording_uses_applied_refit_after_segment_gap(
         }
 
     monkeypatch.setattr(reconstruction, "fit_flip_window", local_fit)
-    recorder = _stage_recorder(case)
-    placed = _reconstruct(case, trace_sink=recorder)
-    stages = recorder.finish(placed)
+    traces: dict[int, PlacementTrace] = {}
+    placed = _reconstruct(case, trace_sink=traces.__setitem__)
     rows = (0, slice(8, 14))
     assert placed.smpl_valid[rows].all()
     np.testing.assert_allclose(
         np.rad2deg(placed.yaw[rows]), refit_yaw_deg, atol=1e-5, rtol=0
     )
+    trace = traces[0]
+    assert trace.identity == 83
+    refitted = trace.frames >= 8
+    np.testing.assert_array_equal(trace.frames[refitted], np.arange(8, 14))
     np.testing.assert_allclose(
-        stages["final_root_body_to_court"][rows],
-        stages["renderer_root_body_to_court"][rows],
-        atol=1e-6,
-        rtol=0,
+        np.rad2deg(trace.yaw_correction[refitted]), refit_yaw_deg, atol=1e-5, rtol=0
     )
-    np.testing.assert_allclose(stages["hip_position_court_m"][rows], refit_hips)
-    # The tilted source faces -Y. The first two steps after the gap are +2° and +1°.
-    np.testing.assert_allclose(
-        np.rad2deg(stages["final_heading_rad"][rows]), refit_yaw_deg - 90, atol=1e-5
-    )
-    assert np.isnan(stages["final_step_rad"][0, 8])
-    assert stages["final_angular_velocity_z_rad_s"][0, 9] == pytest.approx(
-        np.deg2rad(2) * case.raw.fps
-    )
-    assert stages["final_angular_acceleration_z_rad_s2"][0, 9] == pytest.approx(
-        np.deg2rad(-1) * case.raw.fps**2
-    )
+    np.testing.assert_allclose(trace.hip_position[refitted], refit_hips)

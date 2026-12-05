@@ -387,6 +387,9 @@ TENNIS_SCENE_ANALYTICS_IMPORT_ALLOWLIST = {
     "pipeline.provenance.source_identity": "Source pinning for point-outcome provenance.",
 }
 TENNIS_SCENE_REMOVED_MODULES = (
+    "src.tennis_scene.player_motion_refinement",
+    "src.tennis_scene.meiji_v6",
+    "src.tennis_scene.evaluation.body_placement",
     "src.tennis_scene.blender_export",
     "src.tennis_scene.blender_export.bundle",
     "src.tennis_scene.blender_export.camera",

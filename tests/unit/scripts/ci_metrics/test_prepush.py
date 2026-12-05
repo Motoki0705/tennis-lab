@@ -59,9 +59,9 @@ ARCHITECTURE = "tests/e2e/development/test_architecture_boundaries.py"
             id="pr2874-reproduction",
         ),
         pytest.param(
-            "src/tennis_scene/evaluation/body_placement/stages.py",
+            "src/tennis_scene/pipeline/components/body/reconstruction.py",
             (f"{ARCHITECTURE}::test_tennis_scene_does_not_reexport_imported_symbols",),
-            id="pr2874-reexport",
+            id="tennis-scene-reexport",
         ),
     ],
 )

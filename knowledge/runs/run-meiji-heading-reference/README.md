@@ -1,6 +1,6 @@
 # Meiji 4camの幾何参照headingを検証する
 
-multiview-v5の固定validation 11 clip、36,380 player-frameに、[参照headingの出力契約と採点規則](../../../src/tennis_scene/evaluation/body_placement/README.md#face-signed-heading-reference)を適用した。採点maskは検証前の `08bff9311183555ade7423b68dea5984672f63fe` で固定した。入力は #2857 のS0 traceと保存済みv5の観測・カメラ・mesh。`sha256sum --strict -c SHA256SUMS` で21,412ファイルを照合し、v1とv5の人物componentの配列・実装系譜は69 clipで一致した。clip_012、015、026は参照の付け替えがあった。D0の保存表と4つの結合キーおよび2D rowを全36,380行で照合した。再計算したv1の幾何6列は元のtraceと一致した。 [検証データとSHA-256](validation.json)
+multiview-v5の固定validation 11 clip、36,380 player-frameに、[参照headingの出力契約と採点規則](https://github.com/Motoki0705/tennis-lab/blob/979107b6059a9e9439f5f57a22c8552ca8633003/src/tennis_scene/evaluation/body_placement/README.md#face-signed-heading-reference)を適用した。採点maskは検証前の `08bff9311183555ade7423b68dea5984672f63fe` で固定した。入力は #2857 のS0 traceと保存済みv5の観測・カメラ・mesh。`sha256sum --strict -c SHA256SUMS` で21,412ファイルを照合し、v1とv5の人物componentの配列・実装系譜は69 clipで一致した。clip_012、015、026は参照の付け替えがあった。D0の保存表と4つの結合キーおよび2D rowを全36,380行で照合した。再計算したv1の幾何6列は元のtraceと一致した。 [検証データとSHA-256](validation.json)
 
 ## 支持と最終headingとの差
 
