@@ -8,7 +8,7 @@
 | [site/](site/README.md) | 公開ホームページ。3D再構成の演出と、アプリへのリンク。静的出力 | localhostで確認（公開アドレス未定） |
 | [backend/](backend/README.md) | FastAPIで保存済みの analytics データを読む | 招待制の認可付き API と承認用 CLI |
 | [deployment/](deployment/README.md) | DB・API のローカル起動と Vercel 設定 | V6 の開発用 DB、ローカルでの招待と閲覧 |
-| `tests/` | 指標の写像、OpenAPI、PostgreSQL との API 結合 | Python CI で検証 |
+| `tests/` | 指標の写像、OpenAPI、PostgreSQL との API 結合、デモが写す分析規則の代表表 | Python CI で検証 |
 
 ## 接続の構成
 

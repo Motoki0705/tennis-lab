@@ -1,5 +1,5 @@
 import type { MetricDefinition, MetricValue, SideId } from "@/lib/contract/types";
-import { formatValue, UNIT_SUFFIX } from "@/lib/format";
+import { formatValue, SIDE_COLOR, UNIT_SUFFIX } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ValueKindBadge } from "./value-kind";
 
@@ -28,10 +28,9 @@ export function MetricNumber({ def, value, className }: { def: MetricDefinition;
 }
 
 /** A 0–100% track: a filled bar for confirmed, a hollow marker for reference, a band for an interval. */
-export function RatioTrack({ value, side }: { value: MetricValue; side: SideId }) {
-  const color = side === "A" ? "var(--side-a)" : "var(--side-b)";
+export function RatioTrack({ value, color, className }: { value: MetricValue; color: string; className?: string }) {
   return (
-    <div className="relative h-2 w-full rounded-full bg-muted" aria-hidden>
+    <div className={cn("relative h-2 w-full rounded-full bg-muted", className)} aria-hidden>
       {value.kind === "confirmed" && (
         <div className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${value.value * 100}%`, background: color }} />
       )}
@@ -105,7 +104,7 @@ export function MetricSideValue({ def, value, side }: { def: MetricDefinition; v
         <MetricNumber def={def} value={value} />
         <ValueKindBadge kind={value.kind} />
       </div>
-      {def.unit === "ratio" && value.kind !== "unavailable" && <RatioTrack value={value} side={side} />}
+      {def.unit === "ratio" && value.kind !== "unavailable" && <RatioTrack value={value} color={SIDE_COLOR[side]} />}
       <MetricFootnote def={def} value={value} />
     </div>
   );

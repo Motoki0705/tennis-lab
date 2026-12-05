@@ -1,0 +1,449 @@
+/**
+ * Stroke and contact-zone analysis contract (#3590): the five stroke types,
+ * the contact zones of `contact_zone.v1`, the `shot.*` metric IDs and their
+ * condition keys. The screens look cells up here and never compute a rate.
+ */
+import { COURT } from "@/lib/court/geometry";
+import type {
+  AnalysisStroke,
+  ContactZone,
+  MatchDetail,
+  MetricEvidence,
+  MetricUnit,
+  MetricValue,
+  ShotAnalysisMetricId,
+  ShotAnalysisOutcome,
+  ShotAnalysisRow,
+  ShotCondition,
+  ShotPage,
+  SideId,
+} from "./types";
+
+export const ANALYSIS_STROKES: readonly AnalysisStroke[] = ["forehand", "backhand", "volley_forehand", "volley_backhand", "smash"];
+
+/** Ordered from the net to behind the baseline. */
+export const CONTACT_ZONES: readonly ContactZone[] = ["net_front", "service_line", "midcourt", "baseline", "behind_baseline"];
+
+export const CONTACT_ZONE_VERSION = "contact_zone.v1" as const;
+
+/**
+ * Lower and upper distance from the net (|y|, metres) of each zone in
+ * `contact_zone.v1`. Each zone includes its lower bound. The service line and
+ * baseline zones reach 1 m to either side of their line.
+ */
+export const ZONE_RANGE: Record<ContactZone, { from: number; to: number }> = {
+  net_front: { from: 0, to: COURT.serviceLineFromNet - 1 },
+  service_line: { from: COURT.serviceLineFromNet - 1, to: COURT.serviceLineFromNet + 1 },
+  midcourt: { from: COURT.serviceLineFromNet + 1, to: COURT.halfLength - 1 },
+  baseline: { from: COURT.halfLength - 1, to: COURT.halfLength + 1 },
+  behind_baseline: { from: COURT.halfLength + 1, to: Number.POSITIVE_INFINITY },
+};
+
+export const ZONE_LABEL: Record<ContactZone, string> = {
+  net_front: "ネット前",
+  service_line: "サービスライン付近",
+  midcourt: "中間",
+  baseline: "ベースライン付近",
+  behind_baseline: "ベースラインの後ろ",
+};
+
+type ShotResult = NonNullable<ShotAnalysisOutcome["result"]>;
+
+/** Error results that make up `shot.miss_rate`, in the order the screens list them. */
+export const SHOT_ERRORS = ["net_error", "out_long", "out_wide", "out_both"] as const satisfies readonly ShotResult[];
+export type ShotError = (typeof SHOT_ERRORS)[number];
+
+const ERROR_METRIC: Record<ShotError, ShotAnalysisMetricId> = {
+  net_error: "shot.net_error_rate",
+  out_long: "shot.out_long_rate",
+  out_wide: "shot.out_wide_rate",
+  out_both: "shot.out_both_rate",
+};
+
+export const SHOT_METRIC_UNITS: Record<ShotAnalysisMetricId, MetricUnit> = {
+  "shot.miss_rate": "ratio",
+  "shot.net_error_rate": "ratio",
+  "shot.out_long_rate": "ratio",
+  "shot.out_wide_rate": "ratio",
+  "shot.out_both_rate": "ratio",
+  "shot.mean_speed": "kmh",
+  "shot.mean_contact_height": "m",
+};
+
+function isShotMetric(id: string): id is ShotAnalysisMetricId {
+  return id in SHOT_METRIC_UNITS;
+}
+
+/** A stroke, a zone or both, before it becomes a condition key. */
+export type ShotConditionParts = { stroke?: AnalysisStroke; zone?: ContactZone };
+
+/** Stable condition key of a `shot.*` cell: stroke first, then zone. */
+export function shotConditionKey({ stroke, zone }: ShotConditionParts): ShotCondition {
+  if (stroke && zone) return `stroke=${stroke}&zone=${zone}`;
+  if (stroke) return `stroke=${stroke}`;
+  if (zone) return `zone=${zone}`;
+  throw new Error("A shot condition needs a stroke, a zone or both.");
+}
+
+/** Every condition the contract fills: each stroke, each zone, and each pair. */
+export function shotConditions(): ShotConditionParts[] {
+  return [
+    ...ANALYSIS_STROKES.map((stroke) => ({ stroke })),
+    ...CONTACT_ZONES.map((zone) => ({ zone })),
+    ...ANALYSIS_STROKES.flatMap((stroke) => CONTACT_ZONES.map((zone) => ({ stroke, zone }))),
+  ];
+}
+
+/**
+ * A `shot.*` cell: the stored value and the counts it was computed from. The
+ * API always sends `evidence` for these cells; a range keeps its numerator
+ * only there.
+ */
+export interface ShotCell {
+  value: MetricValue;
+  evidence: MetricEvidence;
+}
+
+/** The metric cells of one side under one condition. */
+export interface ShotCellSet {
+  miss: ShotCell;
+  errors: Record<ShotError, ShotCell>;
+  speed: ShotCell;
+  height: ShotCell;
+}
+
+/** `shot.*` cells by side and condition key. */
+export type ShotMetricTable = Record<SideId, Record<ShotCondition, ShotCellSet>>;
+
+/** Shots the evidence leaves out because only one of their outcomes could be confirmed. */
+export function dependentExclusions(evidence: MetricEvidence): number {
+  return Object.entries(evidence.excludedByReason).reduce((sum, [reason, n]) => sum + (OUTCOME_DEPENDENT_EXCLUSIONS.has(reason) ? n : 0), 0);
+}
+
+function near(a: number, b: number): boolean {
+  return Math.abs(a - b) <= 1e-12 * Math.max(1, Math.abs(b));
+}
+
+/**
+ * Rejects a cell whose value is not the one its evidence stands for. The value
+ * holds the unknown and the outcome-dependent shots as unresolved; a rate with
+ * outcome-dependent shots is a range over them, even when nothing was counted;
+ * only a count with nothing unresolved is confirmed. A rate's value, or its
+ * range, must follow from the evidence's numerator and denominator.
+ */
+function checkCell(id: string, rate: boolean, { value, evidence }: ShotCell): void {
+  const { numerator: n, denominator: d } = evidence;
+  const k = dependentExclusions(evidence);
+  const unresolved = evidence.unknownCount + k;
+  const ranged = rate && k > 0;
+  const agrees = (() => {
+    switch (value.kind) {
+      case "unavailable":
+        return d === 0 && !ranged;
+      case "confirmed":
+        return unresolved === 0 && (value.denominator ?? d) === d && (value.numerator ?? n) === n && (!rate || near(value.value, n / d));
+      case "reference":
+        return !ranged && d > 0 && value.denominator === d && (value.numerator ?? n) === n && value.unresolved === unresolved && (!rate || near(value.value, n / d));
+      case "interval":
+        return ranged && value.denominator === d && value.unresolved === unresolved && near(value.low, n / (d + k)) && near(value.high, (n + k) / (d + k));
+    }
+  })();
+  if (!agrees) throw new Error(`Shot analysis cell ${id} has a value that its evidence does not support.`);
+}
+
+/**
+ * Collects the `shot.*` cells of a match. Returns null when the generation has
+ * no shot analysis at all, and throws when it has some but not every cell the
+ * contract promises, so a gap never shows up as an empty chart.
+ */
+export function shotMetricTable({ metricDefinitions, metrics }: Pick<MatchDetail, "metricDefinitions" | "metrics">): ShotMetricTable | null {
+  const ids = Object.keys(SHOT_METRIC_UNITS) as ShotAnalysisMetricId[];
+  const defined = metricDefinitions.filter((d) => isShotMetric(d.id));
+  if (defined.length === 0) return null;
+  for (const id of ids) {
+    const definition = defined.find((d) => d.id === id);
+    if (!definition) throw new Error(`Shot analysis is missing the definition ${id}.`);
+    if (definition.scope !== "side" || definition.unit !== SHOT_METRIC_UNITS[id]) {
+      throw new Error(`Shot analysis definition ${id} must be side-scoped in ${SHOT_METRIC_UNITS[id]}.`);
+    }
+  }
+
+  const known = new Set<string>(shotConditions().map(shotConditionKey));
+  const cells = new Map<string, ShotCell>();
+  for (const cell of metrics) {
+    if (!isShotMetric(cell.metricId)) continue;
+    if (cell.side === null || cell.condition === null || !known.has(cell.condition)) {
+      throw new Error(`Unexpected shot analysis cell ${cell.metricId} side=${cell.side} condition=${cell.condition}.`);
+    }
+    const key = JSON.stringify([cell.metricId, cell.side, cell.condition]);
+    if (cells.has(key)) throw new Error(`Duplicate shot analysis cell ${key}.`);
+    if (cell.evidence === null) throw new Error(`Shot analysis cell ${key} has no evidence.`);
+    const shotCell = { value: cell.value, evidence: cell.evidence };
+    checkCell(key, SHOT_METRIC_UNITS[cell.metricId] === "ratio", shotCell);
+    cells.set(key, shotCell);
+  }
+  const get = (metricId: ShotAnalysisMetricId, side: SideId, condition: ShotCondition): ShotCell => {
+    const cell = cells.get(JSON.stringify([metricId, side, condition]));
+    if (!cell) throw new Error(`Shot analysis cell ${metricId} side=${side} condition=${condition} is missing.`);
+    return cell;
+  };
+
+  const table = { A: {}, B: {} } as ShotMetricTable;
+  for (const side of ["A", "B"] as const) {
+    for (const condition of shotConditions().map(shotConditionKey)) {
+      table[side][condition] = {
+        miss: get("shot.miss_rate", side, condition),
+        errors: Object.fromEntries(SHOT_ERRORS.map((e) => [e, get(ERROR_METRIC[e], side, condition)])) as Record<ShotError, ShotCell>,
+        speed: get("shot.mean_speed", side, condition),
+        height: get("shot.mean_contact_height", side, condition),
+      };
+    }
+  }
+  return table;
+}
+
+/** All rows of a match's shot analysis, gathered from every page. */
+export interface ShotAnalysis {
+  generation: string;
+  zoneVersion: typeof CONTACT_ZONE_VERSION;
+  coverage: ShotPage["coverage"];
+  shots: ShotAnalysisRow[];
+}
+
+/** Joins the pages of `/shots` and rejects pages that disagree with each other. */
+export function joinShotPages(pages: ShotPage[]): ShotAnalysis {
+  const [first] = pages;
+  if (!first) throw new Error("Shot analysis needs at least one page.");
+  const shots: ShotAnalysisRow[] = [];
+  for (const page of pages) {
+    if (page.zoneVersion !== CONTACT_ZONE_VERSION) throw new Error(`Unsupported contact zone version ${page.zoneVersion}.`);
+    if (page.generation !== first.generation || page.total !== first.total) {
+      throw new Error("Shot pages changed while they were read; reload the match.");
+    }
+    if (page.offset !== shots.length) throw new Error(`Shot page offset ${page.offset} does not follow ${shots.length} rows.`);
+    page.shots.forEach(checkOutcome);
+    shots.push(...page.shots);
+  }
+  if (shots.length !== first.total) throw new Error(`Read ${shots.length} shots of ${first.total}.`);
+  if (new Set(shots.map((s) => s.id)).size !== shots.length) throw new Error("Shot pages repeat a shot.");
+  return { generation: first.generation, zoneVersion: first.zoneVersion, coverage: first.coverage, shots };
+}
+
+/**
+ * Hold reason of a result whose only evidence can confirm one outcome (a rally
+ * that went on proves the ball was in, a net stop proves only a net error).
+ * The miss rates count such shots as unresolved.
+ */
+export const OUTCOME_DEPENDENT_CONFIRMATION = "outcome_dependent_confirmation";
+
+/**
+ * Exclusion reasons of shots that could only confirm one outcome. A rate
+ * holds them as unresolved and becomes a range over them.
+ */
+export const OUTCOME_DEPENDENT_EXCLUSIONS: ReadonlySet<string> = new Set([
+  OUTCOME_DEPENDENT_CONFIRMATION,
+  "serve_number_depends_on_own_result",
+  "geometry_landing_outcome_dependent_missing",
+]);
+
+/** How a shot's outcome counts in `shot.miss_rate`, by the analytics' own rule. */
+export type ShotOutcomeGroup = "miss" | "legal" | "unresolved";
+
+export function shotOutcomeGroup({ result, holdReason }: ShotAnalysisOutcome): ShotOutcomeGroup {
+  if (result === null || holdReason !== null) return "unresolved";
+  return result === "legal" ? "legal" : "miss";
+}
+
+/**
+ * Rejects an outcome that breaks the contract: a result comes with its route
+ * and at most the outcome-dependent hold; a missing result says why.
+ */
+export function checkOutcome(row: Pick<ShotAnalysisRow, "id" | "outcome">): void {
+  const { result, kind, source, holdReason } = row.outcome;
+  const consistent =
+    result === null
+      ? kind === "unavailable" && source === null && holdReason !== null
+      : kind !== "unavailable" && source !== null && (holdReason === null || holdReason === OUTCOME_DEPENDENT_CONFIRMATION);
+  if (!consistent) throw new Error(`Shot ${row.id} has an inconsistent outcome ${JSON.stringify(row.outcome)}.`);
+}
+
+export const SHOT_RESULT_LABEL: Record<ShotResult, string> = {
+  legal: "イン",
+  net_error: "ネット",
+  out_long: "バックアウト",
+  out_wide: "サイドアウト",
+  out_both: "バック＋サイドアウト",
+};
+
+/** Where an adopted result comes from (`outcome.source`). Unknown routes are shown as they are. */
+const OUTCOME_SOURCE_LABEL: Record<string, string> = {
+  reviewed_terminal_cause: "ポイントの終わり方の確認",
+  outcome_gt_terminal_cause: "ポイントの終わり方の正解ラベル",
+  geometry_line_call_candidate: "着地点からの自動判定",
+  continued_play: "次の打球が続いた",
+  annotated_net_stop: "ネットで止まった記録",
+  point_rule_terminal_cause: "ポイントの流れからの推定",
+};
+
+export function outcomeSourceLabel(source: string): string {
+  return OUTCOME_SOURCE_LABEL[source] ?? source;
+}
+
+/** Rows of one side under one condition, as `/shots` filters them: the side is the shot's own attribution. */
+export function rowsUnder(rows: ShotAnalysisRow[], side: SideId, { stroke, zone }: ShotConditionParts): ShotAnalysisRow[] {
+  return rows.filter((r) => r.hitter.side === side && (!stroke || r.stroke === stroke) && (!zone || r.zone === zone));
+}
+
+const ERROR_RATE: Record<"miss", readonly ShotError[]> & Record<ShotError, readonly ShotError[]> = {
+  miss: SHOT_ERRORS,
+  net_error: ["net_error"],
+  out_long: ["out_long"],
+  out_wide: ["out_wide"],
+  out_both: ["out_both"],
+};
+
+/**
+ * The shots behind a rate cell, in four disjoint groups. Only the counted
+ * shots and the ranged ones move the value; the held and uncertain ones are
+ * left out of both its value and its range.
+ */
+export interface RatePopulation {
+  /** Shots whose result the rate counts. */
+  counted: number;
+  /** Counted shots with the rate's error. */
+  errors: number;
+  /** Shots under the condition the rate excluded because only one outcome could be confirmed; a range runs over their results. */
+  ranged: number;
+  /** Other shots under the condition whose result the rate holds as unknown. */
+  held: number;
+  /** Shots that might belong to the condition: their pair or zone is unresolved. */
+  uncertain: number;
+}
+
+/** Shots a cell holds as unresolved: its unknown shots and its outcome-dependent exclusions. */
+function unresolvedOf(evidence: MetricEvidence): number {
+  return evidence.unknownCount + dependentExclusions(evidence);
+}
+
+/**
+ * The population of a rate cell, from its evidence and the rows under the same
+ * side and condition. The rows the rate did not count are its ranged and held
+ * shots; the rest of its unknown shots are the uncertain ones. Every kind of
+ * value has its evidence, so an unavailable rate keeps its counts too.
+ */
+export function ratePopulation({ evidence }: ShotCell, rows: ShotAnalysisRow[]): RatePopulation {
+  const ranged = dependentExclusions(evidence);
+  const held = rows.length - evidence.denominator - ranged;
+  const uncertain = unresolvedOf(evidence) - ranged - held;
+  // The excluded and unknown shots of a cell include every row under its condition that it did not count.
+  if (held < 0 || uncertain < 0) {
+    throw new Error(
+      `A rate counts ${evidence.denominator} of ${rows.length} rows, excludes ${ranged} by their outcome and holds ${evidence.unknownCount} as unknown.`,
+    );
+  }
+  return { counted: evidence.denominator, errors: evidence.numerator, ranged, held, uncertain };
+}
+
+/**
+ * The shots behind a mean cell. The stored mean and the strip of dots count
+ * different things: the mean adopts the measurements the analytics took, the
+ * dots are the rows that can show their value. A row without court
+ * coordinates has no contact, so its height cannot be drawn although the mean
+ * may have adopted it.
+ */
+export interface MeanPopulation {
+  /** Rows under the condition with a value to draw. */
+  plotted: number;
+  /** Measurements the stored mean adopted. */
+  adopted: number;
+  /** Rows under the condition the mean did not adopt: not measured, or held (a contact that is not certain). */
+  held: number;
+  /** Shots that might belong to the condition: their pair or zone is unresolved. */
+  uncertain: number;
+}
+
+/** The population of a mean cell, from its evidence and the drawable values of the rows under the same side and condition. */
+export function meanPopulation({ evidence }: ShotCell, drawable: (number | null)[]): MeanPopulation {
+  const held = drawable.length - evidence.denominator;
+  const uncertain = unresolvedOf(evidence) - held;
+  // A mean adopts only shots of its condition, and every row it did not adopt is one of its unknown shots.
+  if (held < 0 || uncertain < 0) {
+    throw new Error(`A mean adopts ${evidence.denominator} of ${drawable.length} rows and holds ${unresolvedOf(evidence)} shots.`);
+  }
+  return { plotted: drawable.filter((v) => v !== null).length, adopted: evidence.denominator, held, uncertain };
+}
+
+/**
+ * Checks that the rows and the cells describe the same shots, and stops only
+ * on what the contract rules out: every rate's evidence counts the rows with a
+ * counted result as its denominator and the rows with its error as its
+ * numerator, whatever the kind of the value; the five rates share one
+ * population (one confirmation policy); a cell never holds fewer shots than
+ * the rows it left out. A mean may adopt more shots than the rows can draw.
+ */
+export function checkRowsAgainstCells(table: ShotMetricTable, rows: ShotAnalysisRow[]): void {
+  for (const side of ["A", "B"] as const) {
+    for (const condition of shotConditions()) {
+      const key = shotConditionKey(condition);
+      const under = rowsUnder(rows, side, condition);
+      const counted = under.filter((r) => shotOutcomeGroup(r.outcome) !== "unresolved");
+      const cells = table[side][key];
+      const shared = (cell: ShotCell) => [cell.evidence.denominator, cell.evidence.unknownCount, dependentExclusions(cell.evidence)].join("/");
+      for (const [rate, errors] of Object.entries(ERROR_RATE)) {
+        const cell = rate === "miss" ? cells.miss : cells.errors[rate as ShotError];
+        const hits = counted.filter((r) => (errors as readonly (string | null)[]).includes(r.outcome.result)).length;
+        if (cell.evidence.denominator !== counted.length || cell.evidence.numerator !== hits) {
+          throw new Error(
+            `Shot rows disagree with the ${rate} rate of side ${side} under ${key}: ` +
+              `${counted.length} rows with a counted result and ${hits} with the error, ` +
+              `the cell counts ${cell.evidence.denominator} and ${cell.evidence.numerator}.`,
+          );
+        }
+        if (shared(cell) !== shared(cells.miss)) {
+          throw new Error(`The ${rate} rate of side ${side} under ${key} counts other shots than its miss rate.`);
+        }
+        ratePopulation(cell, under);
+      }
+      meanPopulation(cells.speed, under.map((r) => r.speedKmh));
+      meanPopulation(cells.height, under.map((r) => r.contact?.heightM ?? null));
+    }
+  }
+}
+
+/** True when the shot counts towards the five-stroke comparison. */
+export function isAnalysisStroke(stroke: ShotAnalysisRow["stroke"]): stroke is AnalysisStroke {
+  return stroke !== null && (ANALYSIS_STROKES as readonly string[]).includes(stroke);
+}
+
+/**
+ * Plain-language reasons for shots left out of a stroke, a zone or a result.
+ * Unknown codes are shown as they are.
+ */
+const REASON_LABEL: Record<string, string> = {
+  // Shots left out of the analysis.
+  serve_attempt: "サーブ（別の画面で扱います）",
+  excluded_in_v4: "注釈で対象外",
+  // Zone.
+  contact_coordinates_missing: "打った位置がない",
+  contact_zone_boundary_spanned: "エリアの境目にかかる",
+  contact_zone_window_incomplete: "打った瞬間の前後が欠けている",
+  overlapping_contact_zones_conflict: "重なる記録でエリアが食い違う",
+  // Stroke.
+  shot_subtype_unknown: "打ち方の判定がない",
+  // Result.
+  contact_not_certain: "打った瞬間が確かでない",
+  overlapping_contact_conflict: "重なる記録で打球が食い違う",
+  shot_role_unknown: "打球の役割がわからない",
+  overlapping_shot_outcome_conflict: "重なる記録で結果が食い違う",
+  geometry_conflicts_with_shot_outcome: "着地判定とほかの記録が食い違う",
+  geometry_line_call_uncertain: "ラインぎわで判定できない",
+  geometry_landing_outcome_dependent_missing: "着地点が見えていない",
+  immediate_result_unknown: "結果の記録がない",
+  immediate_confirmation_unknown: "結果を確かめる根拠がない",
+  // Trajectory.
+  ball_track_missing: "ボールを追えていない",
+};
+
+export function reasonLabel(code: string): string {
+  return REASON_LABEL[code] ?? code;
+}

@@ -23,3 +23,11 @@ export const DEPTH_LABEL: Record<DepthZone, string> = {
   middle: "中間",
   deep: "ベースライン寄り",
 };
+
+/**
+ * Turns a court position so `side` hits up the screen. Side A already hits
+ * towards +y; side B's positions are rotated by 180 degrees.
+ */
+export function facingUp(side: "A" | "B", x: number, y: number): { x: number; y: number } {
+  return side === "A" ? { x, y } : { x: -x, y: -y };
+}

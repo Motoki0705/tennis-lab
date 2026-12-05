@@ -1,0 +1,174 @@
+{
+  "description": "Representative inputs of main's shot-analysis rules with the results main gives. src/tennis_web/frontend/tests/demo-analytics-rules.test.ts runs them through the demo's copy (src/tennis_web/frontend/src/lib/demo/analytics-rules.ts) and test_demo_analytics_rules.py through main's functions, so the copy cannot drift. Facts: hold is null or contact_not_certain; immediate is the recorded result and its route; landing is S4's landing (observed or estimated) and its line test. unknown lists the shots the population holds before the rule runs, such as an unresolved pair.",
+  "outcomes": [
+    {
+      "name": "an estimated landing gives no line call, so a rally that went on keeps its one-sided result",
+      "facts": {"hold": null, "immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "estimated", "result": "in"}},
+      "outcome": {"result": "legal", "kind": "reference", "source": "continued_play", "holdReason": "outcome_dependent_confirmation"}
+    },
+    {
+      "name": "an estimated landing out with no recorded result leaves the landing missing",
+      "facts": {"hold": null, "immediate": null, "landing": {"source": "estimated", "result": "out_wide"}},
+      "outcome": {"result": null, "kind": "unavailable", "source": null, "holdReason": "geometry_landing_outcome_dependent_missing"}
+    },
+    {
+      "name": "an observed landing in decides a rally that went on",
+      "facts": {"hold": null, "immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "observed", "result": "in"}},
+      "outcome": {"result": "legal", "kind": "reference", "source": "geometry_line_call_candidate", "holdReason": null}
+    },
+    {
+      "name": "an observed landing out decides a shot with no recorded result",
+      "facts": {"hold": null, "immediate": null, "landing": {"source": "observed", "result": "out_wide"}},
+      "outcome": {"result": "out_wide", "kind": "reference", "source": "geometry_line_call_candidate", "holdReason": null}
+    },
+    {
+      "name": "an observed landing that contradicts the recorded result holds the shot",
+      "facts": {"hold": null, "immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "observed", "result": "out_long"}},
+      "outcome": {"result": null, "kind": "unavailable", "source": null, "holdReason": "geometry_conflicts_with_shot_outcome"}
+    },
+    {
+      "name": "a reviewed ending decides over an observed landing",
+      "facts": {"hold": null, "immediate": {"result": "out_long", "route": "reviewed_terminal_cause"}, "landing": {"source": "observed", "result": "in"}},
+      "outcome": {"result": "out_long", "kind": "confirmed", "source": "reviewed_terminal_cause", "holdReason": null}
+    },
+    {
+      "name": "a reviewed ending decides over an estimated landing",
+      "facts": {"hold": null, "immediate": {"result": "legal", "route": "reviewed_terminal_cause"}, "landing": {"source": "estimated", "result": "out_long"}},
+      "outcome": {"result": "legal", "kind": "confirmed", "source": "reviewed_terminal_cause", "holdReason": null}
+    },
+    {
+      "name": "an annotated net stop confirms only a net error",
+      "facts": {"hold": null, "immediate": {"result": "net_error", "route": "annotated_net_stop"}, "landing": null},
+      "outcome": {"result": "net_error", "kind": "reference", "source": "annotated_net_stop", "holdReason": "outcome_dependent_confirmation"}
+    },
+    {
+      "name": "an uncertain line test with no recorded result is unknown",
+      "facts": {"hold": null, "immediate": null, "landing": {"source": "observed", "result": "uncertain"}},
+      "outcome": {"result": null, "kind": "unavailable", "source": null, "holdReason": "geometry_line_call_uncertain"}
+    },
+    {
+      "name": "an uncertain line test does not block a recorded result",
+      "facts": {"hold": null, "immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "observed", "result": "uncertain"}},
+      "outcome": {"result": "legal", "kind": "reference", "source": "continued_play", "holdReason": "outcome_dependent_confirmation"}
+    },
+    {
+      "name": "no landing and no recorded result leave the landing missing",
+      "facts": {"hold": null, "immediate": null, "landing": null},
+      "outcome": {"result": null, "kind": "unavailable", "source": null, "holdReason": "geometry_landing_outcome_dependent_missing"}
+    },
+    {
+      "name": "a contact that is not certain is held before anything else",
+      "facts": {"hold": "contact_not_certain", "immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "observed", "result": "in"}},
+      "outcome": {"result": null, "kind": "unavailable", "source": null, "holdReason": "contact_not_certain"}
+    }
+  ],
+  "rates": [
+    {
+      "name": "outcome-dependent exclusions make a range over their results",
+      "metric": "shot.miss_rate",
+      "unknown": ["shot_team_unknown"],
+      "shots": [
+        {"hold": null, "immediate": {"result": "out_long", "route": "reviewed_terminal_cause"}, "landing": {"source": "observed", "result": "out_long"}},
+        {"hold": null, "immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "observed", "result": "in"}},
+        {"hold": null, "immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "estimated", "result": "in"}},
+        {"hold": null, "immediate": null, "landing": null},
+        {"hold": null, "immediate": null, "landing": {"source": "observed", "result": "uncertain"}},
+        {"hold": "contact_not_certain", "immediate": null, "landing": null}
+      ],
+      "value": {"kind": "interval", "low": 0.25, "high": 0.75, "reference": null, "denominator": 2, "unresolved": 5},
+      "evidence": {"status": "partial", "estimateKind": "bounds", "numerator": 1, "denominator": 2, "unknownCount": 3, "unknownByReason": {"contact_not_certain": 1, "geometry_line_call_uncertain": 1, "shot_team_unknown": 1}, "excludedByReason": {"geometry_landing_outcome_dependent_missing": 1, "outcome_dependent_confirmation": 1}}
+    },
+    {
+      "name": "an error rate counts the same shots as the miss rate",
+      "metric": "shot.net_error_rate",
+      "unknown": [],
+      "shots": [
+        {"hold": null, "immediate": {"result": "net_error", "route": "reviewed_terminal_cause"}, "landing": null},
+        {"hold": null, "immediate": {"result": "net_error", "route": "annotated_net_stop"}, "landing": null},
+        {"hold": null, "immediate": null, "landing": {"source": "observed", "result": "out_wide"}},
+        {"hold": null, "immediate": {"result": "legal", "route": "continued_play"}, "landing": null}
+      ],
+      "value": {"kind": "interval", "low": 0.25, "high": 0.75, "reference": null, "denominator": 2, "unresolved": 2},
+      "evidence": {"status": "complete", "estimateKind": "bounds", "numerator": 1, "denominator": 2, "unknownCount": 0, "unknownByReason": {}, "excludedByReason": {"outcome_dependent_confirmation": 2}}
+    },
+    {
+      "name": "only outcome-dependent exclusions still make a range",
+      "metric": "shot.miss_rate",
+      "unknown": [],
+      "shots": [
+        {"hold": null, "immediate": {"result": "legal", "route": "continued_play"}, "landing": {"source": "estimated", "result": "out_long"}},
+        {"hold": null, "immediate": null, "landing": null}
+      ],
+      "value": {"kind": "interval", "low": 0.0, "high": 1.0, "reference": null, "denominator": 0, "unresolved": 2},
+      "evidence": {"status": "unavailable", "estimateKind": "bounds", "numerator": 0, "denominator": 0, "unknownCount": 0, "unknownByReason": {}, "excludedByReason": {"geometry_landing_outcome_dependent_missing": 1, "outcome_dependent_confirmation": 1}}
+    },
+    {
+      "name": "a geometry call makes a reference",
+      "metric": "shot.out_wide_rate",
+      "unknown": ["contact_zone_boundary_spanned"],
+      "shots": [
+        {"hold": null, "immediate": null, "landing": {"source": "observed", "result": "out_wide"}},
+        {"hold": null, "immediate": {"result": "legal", "route": "reviewed_terminal_cause"}, "landing": null}
+      ],
+      "value": {"kind": "reference", "value": 0.5, "numerator": 1, "denominator": 2, "unresolved": 1},
+      "evidence": {"status": "partial", "estimateKind": "reference", "numerator": 1, "denominator": 2, "unknownCount": 1, "unknownByReason": {"contact_zone_boundary_spanned": 1}, "excludedByReason": {}}
+    },
+    {
+      "name": "reviewed results of every shot are confirmed",
+      "metric": "shot.miss_rate",
+      "unknown": [],
+      "shots": [
+        {"hold": null, "immediate": {"result": "out_both", "route": "reviewed_terminal_cause"}, "landing": null},
+        {"hold": null, "immediate": {"result": "legal", "route": "reviewed_terminal_cause"}, "landing": {"source": "estimated", "result": "in"}}
+      ],
+      "value": {"kind": "confirmed", "value": 0.5, "numerator": 1, "denominator": 2},
+      "evidence": {"status": "complete", "estimateKind": "exact", "numerator": 1, "denominator": 2, "unknownCount": 0, "unknownByReason": {}, "excludedByReason": {}}
+    },
+    {
+      "name": "only unknown shots leave the rate unavailable",
+      "metric": "shot.out_long_rate",
+      "unknown": ["shot_team_unknown"],
+      "shots": [
+        {"hold": null, "immediate": null, "landing": {"source": "observed", "result": "uncertain"}},
+        {"hold": "contact_not_certain", "immediate": {"result": "legal", "route": "continued_play"}, "landing": null}
+      ],
+      "value": {"kind": "unavailable", "reason": "contact_not_certain, geometry_line_call_uncertain, shot_team_unknown"},
+      "evidence": {"status": "unavailable", "estimateKind": "unavailable", "numerator": 0, "denominator": 0, "unknownCount": 3, "unknownByReason": {"contact_not_certain": 1, "geometry_line_call_uncertain": 1, "shot_team_unknown": 1}, "excludedByReason": {}}
+    }
+  ],
+  "means": [
+    {
+      "name": "observed measurements of every shot are confirmed",
+      "metric": "shot.mean_contact_height",
+      "unknown": [],
+      "measurements": [
+        {"value": 1.0, "source": "observed"},
+        {"value": 0.5, "source": "observed"}
+      ],
+      "value": {"kind": "confirmed", "value": 0.75, "numerator": 2, "denominator": 2},
+      "evidence": {"status": "complete", "estimateKind": "exact", "numerator": 2, "denominator": 2, "unknownCount": 0, "unknownByReason": {}, "excludedByReason": {}}
+    },
+    {
+      "name": "an estimated or missing measurement makes a reference",
+      "metric": "shot.mean_contact_height",
+      "unknown": ["contact_not_certain"],
+      "measurements": [
+        {"value": 1.0, "source": "observed"},
+        {"value": 0.5, "source": "estimated"},
+        {"value": null, "source": "observed"}
+      ],
+      "value": {"kind": "reference", "value": 0.75, "numerator": 2, "denominator": 2, "unresolved": 2},
+      "evidence": {"status": "partial", "estimateKind": "reference", "numerator": 2, "denominator": 2, "unknownCount": 2, "unknownByReason": {"contact_height_missing": 1, "contact_not_certain": 1}, "excludedByReason": {}}
+    },
+    {
+      "name": "no measurement leaves the mean unavailable",
+      "metric": "shot.mean_contact_height",
+      "unknown": ["shot_team_unknown"],
+      "measurements": [
+        {"value": null, "source": "observed"}
+      ],
+      "value": {"kind": "unavailable", "reason": "contact_height_missing, shot_team_unknown"},
+      "evidence": {"status": "unavailable", "estimateKind": "unavailable", "numerator": 0, "denominator": 0, "unknownCount": 2, "unknownByReason": {"contact_height_missing": 1, "shot_team_unknown": 1}, "excludedByReason": {}}
+    }
+  ]
+}
