@@ -243,7 +243,7 @@ export function CourtExplorer({
                 <div className="flex items-start justify-between gap-2">
                   <div className="text-sm">
                     <p className="font-medium">
-                      ポイント{selectedShot.pointIndex}・{selectedShot.index}球目（{ROLE_LABEL[selectedShot.role]}）
+                      ポイント{selectedShot.pointIndex}・{selectedShot.index}球目（{selectedShot.role ? ROLE_LABEL[selectedShot.role] : "役割不明"}）
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {selectedShot.stroke ? STROKE_LABEL[selectedShot.stroke] : "打ち方不明"}

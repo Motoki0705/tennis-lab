@@ -53,7 +53,10 @@ test("metric cells cover every definition for both sides with valid values", () 
 test("point endings count only confirmed points with a known cause", () => {
   for (const m of matches) {
     const counted = m.points.filter((p) => isResolved(p) && p.terminalCause !== "unknown");
-    const total = m.pointEndings.causes.reduce((sum, c) => sum + c.lost.A + c.lost.B, 0);
+    const total = m.pointEndings.causes.reduce((sum, c) => {
+      assert.ok(c.lost.A !== null && c.lost.B !== null);
+      return sum + c.lost.A + c.lost.B;
+    }, 0);
     assert.equal(total, counted.length);
     assert.equal(m.pointEndings.excludedPoints, m.points.length - counted.length);
     assert.deepEqual(computePointEndings(m.points), m.pointEndings);

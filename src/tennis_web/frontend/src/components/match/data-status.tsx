@@ -3,7 +3,7 @@ import { Info } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { MatchSummary } from "@/lib/contract/types";
 
-const POLICY_LABEL = { auto: "映像からの自動推定", hybrid: "自動推定＋人の確認", gt: "人の確認済み" } as const;
+const POLICY_LABEL = { auto: "映像からの自動推定", hybrid: "自動推定＋人の確認", gt: "人の確認済み", annotated_sequence: "注釈から試合の流れを推定" } as const;
 
 export function DataStatusPopover({ match }: { match: MatchSummary }) {
   const c = match.coverage;
@@ -11,7 +11,7 @@ export function DataStatusPopover({ match }: { match: MatchSummary }) {
     ["データのもと", POLICY_LABEL[match.source.inputPolicy]],
     ["勝敗がわかったポイント", `${c.pointsWithWinner} / ${c.pointsTotal}（うち確定 ${c.pointsWithConfirmedWinner}）`],
     ["着地点がわかった打球", `${c.shotsWithLanding} / ${c.shotsTotal}`],
-    ["集計の定義", match.source.definitionVersion],
+    ["集計の定義", match.source.definitionVersion ?? "指標ごとに記録"],
   ];
   return (
     <Popover>

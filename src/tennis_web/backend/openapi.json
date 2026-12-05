@@ -1,0 +1,1954 @@
+{
+  "components": {
+    "schemas": {
+      "ApiError": {
+        "additionalProperties": false,
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detail"
+        ],
+        "title": "ApiError",
+        "type": "object"
+      },
+      "ConfirmedValue": {
+        "additionalProperties": false,
+        "properties": {
+          "denominator": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Denominator"
+          },
+          "kind": {
+            "const": "confirmed",
+            "default": "confirmed",
+            "title": "Kind",
+            "type": "string"
+          },
+          "numerator": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numerator"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "value",
+          "numerator",
+          "denominator"
+        ],
+        "title": "ConfirmedValue",
+        "type": "object"
+      },
+      "ContactPosition": {
+        "additionalProperties": false,
+        "properties": {
+          "heightM": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heightm"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "heightM"
+        ],
+        "title": "ContactPosition",
+        "type": "object"
+      },
+      "Game": {
+        "additionalProperties": false,
+        "properties": {
+          "gamesAfter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SideCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "isFinalGame": {
+            "title": "Isfinalgame",
+            "type": "boolean"
+          },
+          "server": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Server"
+          },
+          "winner": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winner"
+          }
+        },
+        "required": [
+          "index",
+          "server",
+          "winner",
+          "gamesAfter",
+          "isFinalGame"
+        ],
+        "title": "Game",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "Health": {
+        "additionalProperties": false,
+        "properties": {
+          "status": {
+            "const": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "Health",
+        "type": "object"
+      },
+      "Insight": {
+        "additionalProperties": false,
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/InsightEvidence"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "side": {
+            "enum": [
+              "A",
+              "B"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "support": {
+            "enum": [
+              "strong",
+              "moderate",
+              "weak"
+            ],
+            "title": "Support",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tone": {
+            "enum": [
+              "strength",
+              "issue",
+              "practice"
+            ],
+            "title": "Tone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "side",
+          "tone",
+          "title",
+          "body",
+          "support",
+          "evidence"
+        ],
+        "title": "Insight",
+        "type": "object"
+      },
+      "InsightEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "link": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InsightLink"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metricIds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Metricids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "metricIds",
+          "link"
+        ],
+        "title": "InsightEvidence",
+        "type": "object"
+      },
+      "InsightLink": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Query",
+            "type": "object"
+          },
+          "view": {
+            "enum": [
+              "court",
+              "points"
+            ],
+            "title": "View",
+            "type": "string"
+          }
+        },
+        "required": [
+          "view",
+          "query"
+        ],
+        "title": "InsightLink",
+        "type": "object"
+      },
+      "IntervalValue": {
+        "additionalProperties": false,
+        "properties": {
+          "denominator": {
+            "title": "Denominator",
+            "type": "integer"
+          },
+          "high": {
+            "title": "High",
+            "type": "number"
+          },
+          "kind": {
+            "const": "interval",
+            "default": "interval",
+            "title": "Kind",
+            "type": "string"
+          },
+          "low": {
+            "title": "Low",
+            "type": "number"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "unresolved": {
+            "title": "Unresolved",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "low",
+          "high",
+          "reference",
+          "denominator",
+          "unresolved"
+        ],
+        "title": "IntervalValue",
+        "type": "object"
+      },
+      "JsonValue": {},
+      "LandingPosition": {
+        "additionalProperties": false,
+        "properties": {
+          "call": {
+            "enum": [
+              "in",
+              "out",
+              "unknown"
+            ],
+            "title": "Call",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "observed",
+              "estimated"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "x": {
+            "title": "X",
+            "type": "number"
+          },
+          "y": {
+            "title": "Y",
+            "type": "number"
+          }
+        },
+        "required": [
+          "x",
+          "y",
+          "source",
+          "call"
+        ],
+        "title": "LandingPosition",
+        "type": "object"
+      },
+      "LostCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "A": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "A"
+          },
+          "B": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "B"
+          }
+        },
+        "required": [
+          "A",
+          "B"
+        ],
+        "title": "LostCounts",
+        "type": "object"
+      },
+      "MatchCoverage": {
+        "additionalProperties": false,
+        "properties": {
+          "pointsTotal": {
+            "title": "Pointstotal",
+            "type": "integer"
+          },
+          "pointsWithConfirmedWinner": {
+            "title": "Pointswithconfirmedwinner",
+            "type": "integer"
+          },
+          "pointsWithWinner": {
+            "title": "Pointswithwinner",
+            "type": "integer"
+          },
+          "shotsTotal": {
+            "title": "Shotstotal",
+            "type": "integer"
+          },
+          "shotsWithLanding": {
+            "title": "Shotswithlanding",
+            "type": "integer"
+          },
+          "unresolvedPointCandidates": {
+            "title": "Unresolvedpointcandidates",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pointsTotal",
+          "pointsWithWinner",
+          "pointsWithConfirmedWinner",
+          "unresolvedPointCandidates",
+          "shotsTotal",
+          "shotsWithLanding"
+        ],
+        "title": "MatchCoverage",
+        "type": "object"
+      },
+      "MatchDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/MatchCoverage"
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat"
+          },
+          "games": {
+            "items": {
+              "$ref": "#/components/schemas/Game"
+            },
+            "title": "Games",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "insights": {
+            "items": {
+              "$ref": "#/components/schemas/Insight"
+            },
+            "title": "Insights",
+            "type": "array"
+          },
+          "isDemo": {
+            "title": "Isdemo",
+            "type": "boolean"
+          },
+          "metricDefinitions": {
+            "items": {
+              "$ref": "#/components/schemas/MetricDefinition"
+            },
+            "title": "Metricdefinitions",
+            "type": "array"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/MetricCell"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/MatchPair"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "playedOn": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playedon"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerRef"
+            },
+            "title": "Players",
+            "type": "array"
+          },
+          "pointEndings": {
+            "$ref": "#/components/schemas/PointEndings"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/Point"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "result": {
+            "$ref": "#/components/schemas/MatchResult"
+          },
+          "sides": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/MatchSide"
+              },
+              {
+                "$ref": "#/components/schemas/MatchSide"
+              }
+            ],
+            "title": "Sides",
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MatchSource"
+          },
+          "sport": {
+            "const": "soft_tennis",
+            "title": "Sport",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "playedOn",
+          "venue",
+          "sport",
+          "format",
+          "sides",
+          "players",
+          "pairs",
+          "result",
+          "coverage",
+          "source",
+          "isDemo",
+          "metricDefinitions",
+          "metrics",
+          "insights",
+          "games",
+          "pointEndings",
+          "points"
+        ],
+        "title": "MatchDetail",
+        "type": "object"
+      },
+      "MatchFormat": {
+        "additionalProperties": false,
+        "properties": {
+          "gamesToPlay": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gamestoplay"
+          },
+          "kind": {
+            "const": "doubles",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "gamesToPlay"
+        ],
+        "title": "MatchFormat",
+        "type": "object"
+      },
+      "MatchPair": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "labelIsPlaceholder": {
+            "title": "Labelisplaceholder",
+            "type": "boolean"
+          },
+          "playerIds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Playerids",
+            "type": "array"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "labelIsPlaceholder",
+          "side",
+          "playerIds"
+        ],
+        "title": "MatchPair",
+        "type": "object"
+      },
+      "MatchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "games": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SideCounts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "confirmed",
+                  "estimated"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "unknown",
+                "type": "string"
+              }
+            ],
+            "title": "Status"
+          },
+          "winner": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winner"
+          }
+        },
+        "required": [
+          "games",
+          "winner",
+          "status"
+        ],
+        "title": "MatchResult",
+        "type": "object"
+      },
+      "MatchSide": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "enum": [
+              "A",
+              "B"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "labelIsPlaceholder": {
+            "title": "Labelisplaceholder",
+            "type": "boolean"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerRef"
+            },
+            "title": "Players",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "labelIsPlaceholder",
+          "players"
+        ],
+        "title": "MatchSide",
+        "type": "object"
+      },
+      "MatchSource": {
+        "additionalProperties": false,
+        "properties": {
+          "definitionVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Definitionversion"
+          },
+          "generatedAt": {
+            "format": "date-time",
+            "title": "Generatedat",
+            "type": "string"
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation"
+          },
+          "inputPolicy": {
+            "enum": [
+              "auto",
+              "hybrid",
+              "gt",
+              "annotated_sequence"
+            ],
+            "title": "Inputpolicy",
+            "type": "string"
+          },
+          "manifestSha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Manifestsha256"
+          },
+          "release": {
+            "title": "Release",
+            "type": "string"
+          }
+        },
+        "required": [
+          "inputPolicy",
+          "release",
+          "manifestSha256",
+          "generation",
+          "definitionVersion",
+          "generatedAt"
+        ],
+        "title": "MatchSource",
+        "type": "object"
+      },
+      "MatchSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "coverage": {
+            "$ref": "#/components/schemas/MatchCoverage"
+          },
+          "format": {
+            "$ref": "#/components/schemas/MatchFormat"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "isDemo": {
+            "title": "Isdemo",
+            "type": "boolean"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/MatchPair"
+            },
+            "title": "Pairs",
+            "type": "array"
+          },
+          "playedOn": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playedon"
+          },
+          "players": {
+            "items": {
+              "$ref": "#/components/schemas/PlayerRef"
+            },
+            "title": "Players",
+            "type": "array"
+          },
+          "result": {
+            "$ref": "#/components/schemas/MatchResult"
+          },
+          "sides": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "$ref": "#/components/schemas/MatchSide"
+              },
+              {
+                "$ref": "#/components/schemas/MatchSide"
+              }
+            ],
+            "title": "Sides",
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/MatchSource"
+          },
+          "sport": {
+            "const": "soft_tennis",
+            "title": "Sport",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "venue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Venue"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "playedOn",
+          "venue",
+          "sport",
+          "format",
+          "sides",
+          "players",
+          "pairs",
+          "result",
+          "coverage",
+          "source",
+          "isDemo"
+        ],
+        "title": "MatchSummary",
+        "type": "object"
+      },
+      "MetricCell": {
+        "additionalProperties": false,
+        "properties": {
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metricId": {
+            "title": "Metricid",
+            "type": "string"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "value": {
+            "discriminator": {
+              "mapping": {
+                "confirmed": "#/components/schemas/ConfirmedValue",
+                "interval": "#/components/schemas/IntervalValue",
+                "reference": "#/components/schemas/ReferenceValue",
+                "unavailable": "#/components/schemas/UnavailableValue"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ConfirmedValue"
+              },
+              {
+                "$ref": "#/components/schemas/ReferenceValue"
+              },
+              {
+                "$ref": "#/components/schemas/IntervalValue"
+              },
+              {
+                "$ref": "#/components/schemas/UnavailableValue"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "metricId",
+          "side",
+          "value",
+          "evidence"
+        ],
+        "title": "MetricCell",
+        "type": "object"
+      },
+      "MetricDefinition": {
+        "additionalProperties": false,
+        "properties": {
+          "definitionVersion": {
+            "title": "Definitionversion",
+            "type": "string"
+          },
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "group": {
+            "enum": [
+              "scoring",
+              "serve",
+              "return",
+              "rally"
+            ],
+            "title": "Group",
+            "type": "string"
+          },
+          "higherIsBetter": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Higherisbetter"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "unit": {
+            "enum": [
+              "ratio",
+              "count",
+              "shots",
+              "kmh",
+              "m"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "description",
+          "group",
+          "unit",
+          "higherIsBetter",
+          "definitionVersion"
+        ],
+        "title": "MetricDefinition",
+        "type": "object"
+      },
+      "MetricEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "binVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Binversion"
+          },
+          "candidateCount": {
+            "title": "Candidatecount",
+            "type": "integer"
+          },
+          "denominator": {
+            "title": "Denominator",
+            "type": "integer"
+          },
+          "estimateKind": {
+            "enum": [
+              "exact",
+              "reference",
+              "bounds",
+              "unavailable"
+            ],
+            "title": "Estimatekind",
+            "type": "string"
+          },
+          "excludedByReason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Excludedbyreason",
+            "type": "object"
+          },
+          "filters": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Filters",
+            "type": "object"
+          },
+          "numerator": {
+            "title": "Numerator",
+            "type": "integer"
+          },
+          "snapshotId": {
+            "title": "Snapshotid",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "complete",
+              "partial",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subjectId": {
+            "title": "Subjectid",
+            "type": "string"
+          },
+          "subjectType": {
+            "enum": [
+              "team",
+              "pair",
+              "player",
+              "point"
+            ],
+            "title": "Subjecttype",
+            "type": "string"
+          },
+          "unknownByReason": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Unknownbyreason",
+            "type": "object"
+          },
+          "unknownCount": {
+            "title": "Unknowncount",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "snapshotId",
+          "subjectType",
+          "subjectId",
+          "filters",
+          "binVersion",
+          "status",
+          "estimateKind",
+          "numerator",
+          "denominator",
+          "candidateCount",
+          "unknownCount",
+          "unknownByReason",
+          "excludedByReason"
+        ],
+        "title": "MetricEvidence",
+        "type": "object"
+      },
+      "PlayerRef": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "title": "Displayname",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "nameIsPlaceholder": {
+            "title": "Nameisplaceholder",
+            "type": "boolean"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "front",
+                  "back"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "required": [
+          "id",
+          "displayName",
+          "nameIsPlaceholder",
+          "role"
+        ],
+        "title": "PlayerRef",
+        "type": "object"
+      },
+      "Point": {
+        "additionalProperties": false,
+        "properties": {
+          "durationSec": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Durationsec"
+          },
+          "gameIndex": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gameindex"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "media": {
+            "$ref": "#/components/schemas/PointMedia"
+          },
+          "rallyLength": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rallylength"
+          },
+          "scoreBefore": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointScore"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "server": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointServer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shots": {
+            "items": {
+              "$ref": "#/components/schemas/Shot"
+            },
+            "title": "Shots",
+            "type": "array"
+          },
+          "terminalCause": {
+            "enum": [
+              "winner",
+              "unreturned",
+              "net_error",
+              "out_long",
+              "out_wide",
+              "out_both",
+              "double_fault",
+              "other",
+              "unknown"
+            ],
+            "title": "Terminalcause",
+            "type": "string"
+          },
+          "winner": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointWinner"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "index",
+          "gameIndex",
+          "scoreBefore",
+          "server",
+          "winner",
+          "terminalCause",
+          "rallyLength",
+          "durationSec",
+          "media",
+          "shots"
+        ],
+        "title": "Point",
+        "type": "object"
+      },
+      "PointEnding": {
+        "additionalProperties": false,
+        "properties": {
+          "cause": {
+            "enum": [
+              "winner",
+              "unreturned",
+              "net_error",
+              "out_long",
+              "out_wide",
+              "out_both",
+              "double_fault",
+              "other",
+              "unknown"
+            ],
+            "title": "Cause",
+            "type": "string"
+          },
+          "lost": {
+            "$ref": "#/components/schemas/LostCounts"
+          }
+        },
+        "required": [
+          "cause",
+          "lost"
+        ],
+        "title": "PointEnding",
+        "type": "object"
+      },
+      "PointEndings": {
+        "additionalProperties": false,
+        "properties": {
+          "causes": {
+            "items": {
+              "$ref": "#/components/schemas/PointEnding"
+            },
+            "title": "Causes",
+            "type": "array"
+          },
+          "excludedPoints": {
+            "title": "Excludedpoints",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "causes",
+          "excludedPoints"
+        ],
+        "title": "PointEndings",
+        "type": "object"
+      },
+      "PointMedia": {
+        "additionalProperties": false,
+        "properties": {
+          "clipId": {
+            "title": "Clipid",
+            "type": "string"
+          },
+          "videoAvailable": {
+            "title": "Videoavailable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "videoAvailable",
+          "clipId"
+        ],
+        "title": "PointMedia",
+        "type": "object"
+      },
+      "PointScore": {
+        "additionalProperties": false,
+        "properties": {
+          "games": {
+            "$ref": "#/components/schemas/SideCounts"
+          },
+          "points": {
+            "$ref": "#/components/schemas/SideCounts"
+          }
+        },
+        "required": [
+          "games",
+          "points"
+        ],
+        "title": "PointScore",
+        "type": "object"
+      },
+      "PointServer": {
+        "additionalProperties": false,
+        "properties": {
+          "playerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playerid"
+          },
+          "side": {
+            "enum": [
+              "A",
+              "B"
+            ],
+            "title": "Side",
+            "type": "string"
+          }
+        },
+        "required": [
+          "side",
+          "playerId"
+        ],
+        "title": "PointServer",
+        "type": "object"
+      },
+      "PointWinner": {
+        "additionalProperties": false,
+        "properties": {
+          "side": {
+            "enum": [
+              "A",
+              "B"
+            ],
+            "title": "Side",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "confirmed",
+              "estimated"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "side",
+          "status"
+        ],
+        "title": "PointWinner",
+        "type": "object"
+      },
+      "ReferenceValue": {
+        "additionalProperties": false,
+        "properties": {
+          "denominator": {
+            "title": "Denominator",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "reference",
+            "default": "reference",
+            "title": "Kind",
+            "type": "string"
+          },
+          "numerator": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numerator"
+          },
+          "unresolved": {
+            "title": "Unresolved",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "value",
+          "numerator",
+          "denominator",
+          "unresolved"
+        ],
+        "title": "ReferenceValue",
+        "type": "object"
+      },
+      "Shot": {
+        "additionalProperties": false,
+        "properties": {
+          "clipId": {
+            "title": "Clipid",
+            "type": "string"
+          },
+          "contact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contactMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contactmissingreason"
+          },
+          "hitter": {
+            "$ref": "#/components/schemas/ShotHitter"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "index": {
+            "title": "Index",
+            "type": "integer"
+          },
+          "landing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LandingPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "landingMissingReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landingmissingreason"
+          },
+          "netClearanceM": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Netclearancem"
+          },
+          "netFault": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Netfault"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "serve",
+                  "return",
+                  "rally"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "speedKmh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speedkmh"
+          },
+          "stroke": {
+            "anyOf": [
+              {
+                "enum": [
+                  "serve_overhead",
+                  "serve_underhand",
+                  "forehand",
+                  "backhand",
+                  "volley_forehand",
+                  "volley_backhand",
+                  "volley_center",
+                  "smash"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stroke"
+          },
+          "timeSec": {
+            "title": "Timesec",
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "index",
+          "timeSec",
+          "clipId",
+          "hitter",
+          "stroke",
+          "role",
+          "contact",
+          "contactMissingReason",
+          "landing",
+          "landingMissingReason",
+          "netFault",
+          "speedKmh",
+          "netClearanceM"
+        ],
+        "title": "Shot",
+        "type": "object"
+      },
+      "ShotHitter": {
+        "additionalProperties": false,
+        "properties": {
+          "playerId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playerid"
+          },
+          "side": {
+            "anyOf": [
+              {
+                "enum": [
+                  "A",
+                  "B"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Side"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "confirmed",
+                  "estimated"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "unknown",
+                "type": "string"
+              }
+            ],
+            "title": "Status"
+          }
+        },
+        "required": [
+          "side",
+          "playerId",
+          "status"
+        ],
+        "title": "ShotHitter",
+        "type": "object"
+      },
+      "SideCounts": {
+        "additionalProperties": false,
+        "properties": {
+          "A": {
+            "title": "A",
+            "type": "integer"
+          },
+          "B": {
+            "title": "B",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "A",
+          "B"
+        ],
+        "title": "SideCounts",
+        "type": "object"
+      },
+      "UnavailableValue": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "unavailable",
+            "default": "unavailable",
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "reason"
+        ],
+        "title": "UnavailableValue",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Tennis Web",
+    "version": "tennis-web.v0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/healthz": {
+      "get": {
+        "description": "Check that the analytics schema can be reached by the reader.",
+        "operationId": "healthz_healthz_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Healthz"
+      }
+    },
+    "/v0/matches": {
+      "get": {
+        "description": "List matches with saved analytics statistics.",
+        "operationId": "list_matches_v0_matches_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MatchSummary"
+                  },
+                  "title": "Response List Matches V0 Matches Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "List Matches"
+      }
+    },
+    "/v0/matches/{id}": {
+      "get": {
+        "description": "Read a match, its on-court observations and its saved metric cells.",
+        "operationId": "get_match_v0_matches__id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatchDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Match"
+      }
+    }
+  }
+}

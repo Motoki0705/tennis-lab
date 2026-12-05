@@ -1,5 +1,43 @@
 # Tennis Web deployment
 
+## 開発用 PostgreSQL 17
+
+リポジトリルートで Docker Compose、`jq`、`/usr/bin/time`、`uv.lock` で同期した `.venv` を使います。FastAPI、uvicorn、SQLAlchemy、psycopg、Alembic は既存の依存に含まれています。共有 `.venv` で不足する場合は、`uv pip install --target` で同じ版を作業用ディレクトリに置き、`PYTHONPATH` に追加できます。
+
+`DATA_ROOT` に `tennis_multiview/processed/meiji_4cam` を含むディレクトリを指定します。そこに V6 リリースと `multiview-v6-identity` の `match_default` リンクが必要です。`C16_PLAYER` には固定の `match-default.json` を指定します。入力の準備は [選手候補の再現手順](../../../knowledge/runs/run-meiji-v6-player-observations/README.md#再現) にあります。
+
+```bash
+export DATA_ROOT="$PWD/data"
+export C16_PLAYER="$PWD/outputs/meiji-v6-player-observations/match-default.json"
+export OUT="$PWD/outputs/tennis-web-v6"
+bash src/tennis_web/deployment/build-v6.sh
+```
+
+[Compose](compose.yaml) は `tennis-web-dev` プロジェクトのコンテナと `tennis-web-dev_pgdata` ボリュームを使い、`127.0.0.1:55438` にだけ公開します。ポートを変える場合は `TENNIS_WEB_DB_PORT` を指定してください。固定の接続ユーザーとパスワードはこのローカル開発 DB 用です。
+
+構築スクリプトは DB、読み取りロール、所有チームを用意し、[V6 の再現スクリプト](../../../knowledge/runs/run-i3392-match-sequence-analytics/repro.sh) の `build` を呼びます。取り込みは manifest `24d1c297…`、C16 選手候補、`match_default` リンクを照合し、`--sequence-rules legacy` を明示します。hitter、geometry、identity、`metrics generate` まで実行し、`OUT` に各段階の JSON と所要秒数を保存します。2 回目以降も同じ入力の再現に同じ DB を使えます。`docker compose -f src/tennis_web/deployment/compose.yaml down` で停止するとボリュームは残ります。
+
+ローカル実測は PostgreSQL 17.12、Alembic `0009`、69 クリップ（train 47、val 11、test 11）、32 指標・1,646 スナップショットでした。構築は 299 秒、うち `metrics generate` は 15.64 秒でした。既存 5 コンテナの ID・開始時刻・状態・マウントは実行前後で一致し、接続先は Web 専用 DB だけでした。
+
+## ローカル API
+
+```bash
+export TENNIS_WEB_DATABASE_URL="postgresql+psycopg://tennis_web_reader:tennis_web_reader@127.0.0.1:${TENNIS_WEB_DB_PORT:-55438}/tennis_web_dev"
+.venv/bin/python -m uvicorn src.tennis_web.backend.app:app --host 127.0.0.1 --port 8000
+```
+
+`GET /healthz` で DB 接続、`GET /v0/matches` で試合 ID を確認できます。エンドポイントと値の意味は [backend README](../backend/README.md) にあります。
+
+## V6 全セルの照合
+
+`TENNIS_WEB_DATABASE_URL` と構築時の `OUT` を指定して、保存直後の `metrics generate` の JSON と API 応答を比較します。照合には FastAPI のテストクライアントを使います。
+
+```bash
+.venv/bin/python -m src.tennis_web.deployment.verify_v6 "$OUT/statistics.json"
+```
+
+ローカルで 1,646 / 1,646 セルが一致しました。参考 352、範囲 360、算出不可 934 で、照合は 9.90 秒でした。V6 では得点側 A/B と元座標のエンドが結び付かず、点に対応する 322 打球の座標は `null` でした。
+
 ## Vercel（プロトタイプ）
 
 | 項目 | 値 |
@@ -23,4 +61,4 @@
 
 ## 今後の項目
 
-ローカルFastAPIの起動、HTTPSトンネル（ドメインは取得後に決める）、Googleアカウントによる招待制の認証、実データ接続と本番公開の条件は、backend・認証の実装と一緒にここへ追記する。秘密の値はGitに置かない。
+HTTPS トンネル、Google アカウントによる招待制の認証、実データ接続と本番公開の条件は、関連機能の実装後に追記します。運用用の秘密は Git 管理外で設定します。

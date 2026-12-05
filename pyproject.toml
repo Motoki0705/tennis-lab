@@ -377,7 +377,7 @@ module = [
 disallow_untyped_decorators = false
 
 [[tool.mypy.overrides]]
-module = ["tests.*"]
+module = ["tests.*", "src.tennis_web.tests.*"]
 disallow_untyped_defs = false
 disallow_untyped_decorators = false
 warn_unused_ignores = false
@@ -420,7 +420,7 @@ precision = 2
 directory = "htmlcov"
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "src/tennis_web/tests"]
 python_files = ["test_*.py", "*_test.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]

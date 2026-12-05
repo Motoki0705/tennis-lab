@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from src.tennis_scene.analytics.statistics_attribution import Row
+from src.tennis_web.backend.app import create_app
+from src.tennis_web.backend.snapshots import metric_value
+
+pytestmark = pytest.mark.unit
+
+
+def _snapshot(**overrides: object) -> Row:
+    return {
+        "status": "partial",
+        "estimate_kind": "exact",
+        "denominator": 2,
+        "unknown_count": 1,
+        "value": 0.5,
+        "lower_bound": None,
+        "upper_bound": None,
+        "numerator": 1,
+        "excluded_by_reason": {},
+        **overrides,
+    }
+
+
+@pytest.mark.parametrize(
+    ("coverage", "estimate", "unknown", "kind"),
+    [
+        ("complete", "exact", 0, "confirmed"),
+        ("complete", "reference", 0, "reference"),
+        ("partial", "exact", 1, "reference"),
+        ("partial", "reference", 1, "reference"),
+    ],
+)
+def test_metric_value_uses_saved_point_estimate(
+    coverage: str,
+    estimate: str,
+    unknown: int,
+    kind: str,
+) -> None:
+    data = metric_value(
+        _snapshot(status=coverage, estimate_kind=estimate, unknown_count=unknown), {}
+    ).model_dump()
+    expected = {"kind": kind, "value": 0.5, "numerator": 1, "denominator": 2}
+    if kind == "reference":
+        expected["unresolved"] = unknown
+    assert data == expected
+
+
+@pytest.mark.parametrize(
+    ("coverage", "denominator", "unknown", "low", "high"),
+    [
+        ("unavailable", 0, 2, 0.0, 1.0),
+        ("complete", 3, 0, 0.2, 0.6),
+        ("partial", 2, 1, 0.25, 0.75),
+    ],
+)
+def test_metric_bounds_remain_visible_without_a_point_estimate(
+    coverage: str,
+    denominator: int,
+    unknown: int,
+    low: float,
+    high: float,
+) -> None:
+    snapshot = _snapshot(
+        status=coverage,
+        estimate_kind="bounds",
+        value=None,
+        lower_bound=low,
+        upper_bound=high,
+        denominator=denominator,
+        unknown_count=unknown,
+    )
+    assert metric_value(snapshot, {}).model_dump() == {
+        "kind": "interval",
+        "low": low,
+        "high": high,
+        "reference": None,
+        "denominator": denominator,
+        "unresolved": unknown,
+    }
+
+
+def test_metric_unavailable_reports_the_stored_reason() -> None:
+    snapshot = _snapshot(
+        status="unavailable",
+        estimate_kind="unavailable",
+        value=None,
+        numerator=0,
+        denominator=0,
+    )
+    assert metric_value(snapshot, {"server_unknown": 1}).model_dump() == {
+        "kind": "unavailable",
+        "reason": "server_unknown",
+    }
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"status": "future_coverage"},
+        {"estimate_kind": "future_estimate"},
+        {
+            "status": "partial",
+            "estimate_kind": "bounds",
+            "value": None,
+            "lower_bound": 0.0,
+        },
+        {"status": "unavailable", "estimate_kind": "exact"},
+    ],
+)
+def test_metric_value_rejects_unmapped_states(overrides: dict[str, object]) -> None:
+    with pytest.raises(ValueError, match="Unsupported metric"):
+        metric_value(_snapshot(**overrides), {})
+
+
+def test_openapi_matches_live_routes() -> None:
+    artifact = Path(__file__).resolve().parents[1] / "backend" / "openapi.json"
+    schema = create_app().openapi()
+    assert json.loads(artifact.read_text(encoding="utf-8")) == schema
+    assert schema["info"]["version"] == "tennis-web.v0"
+    assert {path: sorted(methods) for path, methods in schema["paths"].items()} == {
+        "/healthz": ["get"],
+        "/v0/matches": ["get"],
+        "/v0/matches/{id}": ["get"],
+    }

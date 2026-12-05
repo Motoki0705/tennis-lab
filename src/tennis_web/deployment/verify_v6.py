@@ -1,0 +1,141 @@
+"""Compare every Web API metric cell with its V6 metrics-generate receipt."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from collections import Counter
+from pathlib import Path
+from typing import Any
+
+from fastapi.testclient import TestClient
+
+from src.tennis_web.backend.app import app
+
+_KINDS = {
+    ("complete", "exact"): "confirmed",
+    ("complete", "reference"): "reference",
+    ("partial", "exact"): "reference",
+    ("partial", "reference"): "reference",
+    ("complete", "bounds"): "interval",
+    ("partial", "bounds"): "interval",
+    ("unavailable", "bounds"): "interval",
+    ("unavailable", "unavailable"): "unavailable",
+}
+
+_EVIDENCE_FIELDS = {
+    "subjectType": "subject_type",
+    "subjectId": "subject_id",
+    "binVersion": "bin_version",
+    "status": "status",
+    "estimateKind": "estimate_kind",
+    "numerator": "numerator",
+    "denominator": "denominator",
+    "candidateCount": "candidate_count",
+    "unknownCount": "unknown_count",
+    "unknownByReason": "unknown_by_reason",
+    "excludedByReason": "excluded_by_reason",
+}
+
+
+def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
+    key = raw["id"]
+    evidence = cell["evidence"]
+    for api, source in _EVIDENCE_FIELDS.items():
+        if evidence[api] != raw[source]:
+            raise ValueError(f"Snapshot {key} disagrees on {api}")
+    filters = raw["filters"].copy()
+    for provenance in (
+        "confirmation_evidence",
+        "generation",
+        "input_policy",
+        "mode",
+        "comparison_estimator",
+    ):
+        filters.pop(provenance, None)
+    if evidence["filters"] != filters or cell["metricId"] != raw["metric_id"]:
+        raise ValueError(f"Snapshot {key} disagrees on metric or filters")
+    if cell["side"] != (raw["subject_id"] if raw["subject_type"] == "team" else None):
+        raise ValueError(f"Snapshot {key} disagrees on scoring side")
+    kind = _KINDS[raw["status"], raw["estimate_kind"]]
+    match kind:
+        case "confirmed" | "reference":
+            fields = {name: raw[name] for name in ("value", "numerator", "denominator")}
+            if kind == "reference":
+                fields["unresolved"] = raw["unknown_count"]
+        case "interval":
+            fields = {
+                "low": raw["lower_bound"],
+                "high": raw["upper_bound"],
+                "reference": raw["value"],
+                "denominator": raw["denominator"],
+                "unresolved": raw["unknown_count"],
+            }
+        case "unavailable":
+            reasons = raw["unknown_by_reason"].keys() | raw["excluded_by_reason"].keys()
+            fields = {
+                "reason": ", ".join(sorted(reasons))
+                if reasons
+                else "no_resolved_observations"
+            }
+    if cell["value"] != {"kind": kind, **fields}:
+        raise ValueError(f"Snapshot {key} disagrees on the mapped {kind} value")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("statistics", type=Path)
+    args = parser.parse_args()
+    report = json.loads(args.statistics.read_text(encoding="utf-8"))
+    match_id = f"m-{report['match_context_id']}"
+    with TestClient(app) as client:
+        client.get("/healthz").raise_for_status()
+        listed = client.get("/v0/matches").raise_for_status().json()
+        detail = client.get(f"/v0/matches/{match_id}").raise_for_status().json()
+    if [row["id"] for row in listed] != [match_id]:
+        raise ValueError("Expected the dedicated V6 match in the API list")
+    if (
+        detail["source"]["generation"] != report["generation"]
+        or detail["source"]["manifestSha256"] != report["manifest_sha256"]
+    ):
+        raise ValueError("API match provenance differs from the statistics receipt")
+
+    snapshots = report["metric_snapshots"]
+    cells = {cell["evidence"]["snapshotId"]: cell for cell in detail["metrics"]}
+    if len(cells) != len(detail["metrics"]) or cells.keys() != {
+        str(row["id"]) for row in snapshots
+    }:
+        raise ValueError("API snapshot IDs are duplicated or differ from the receipt")
+    definitions = {
+        item["id"]: item["definitionVersion"] for item in detail["metricDefinitions"]
+    }
+    for row in snapshots:
+        if definitions.get(row["metric_id"]) != row["definition_version"]:
+            raise ValueError(f"Unknown definition version for snapshot {row['id']}")
+        _compare(cells[str(row["id"])], row)
+    print(
+        json.dumps(
+            {
+                "match_id": match_id,
+                "generation": report["generation"],
+                "clips": report["clip_count"],
+                "metric_definitions": len(definitions),
+                "metric_cells": len(snapshots),
+                "matching_cells": len(cells),
+                "value_kinds": Counter(
+                    cell["value"]["kind"] for cell in cells.values()
+                ),
+                "contact_missing_reasons": Counter(
+                    shot["contactMissingReason"] or "available"
+                    for point in detail["points"]
+                    for shot in point["shots"]
+                ),
+            },
+            indent=2,
+            sort_keys=True,
+        )
+    )
+
+
+if __name__ == "__main__":
+    main()

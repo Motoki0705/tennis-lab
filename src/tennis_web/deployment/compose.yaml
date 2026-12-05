@@ -1,0 +1,19 @@
+name: tennis-web-dev
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: tennis_web_dev
+      POSTGRES_USER: tennis_web_builder
+      POSTGRES_PASSWORD: tennis_web_builder
+    ports:
+      - "127.0.0.1:${TENNIS_WEB_DB_PORT:-55438}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "tennis_web_builder", "-d", "tennis_web_dev"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+volumes:
+  pgdata:

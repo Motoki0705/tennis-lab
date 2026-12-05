@@ -29,7 +29,7 @@ import { createRng, type Rng } from "./random";
 const GAMES_TO_WIN = 5;
 const GAMES_TO_PLAY = 9;
 
-export const METRIC_DEFINITIONS: MetricDefinition[] = [
+const METRIC_DEFINITIONS: Omit<MetricDefinition, "definitionVersion">[] = [
   {
     id: "points_won_rate",
     label: "得点率",
@@ -167,9 +167,10 @@ function side(id: SideId, label: string, names: [string, string]): MatchSide {
   return {
     id,
     label,
+    labelIsPlaceholder: false,
     players: [
-      { id: `${prefix}1`, displayName: names[0], role: "front" },
-      { id: `${prefix}2`, displayName: names[1], role: "back" },
+      { id: `${prefix}1`, displayName: names[0], nameIsPlaceholder: false, role: "front" },
+      { id: `${prefix}2`, displayName: names[1], nameIsPlaceholder: false, role: "back" },
     ],
   };
 }
@@ -188,6 +189,7 @@ function playPoint(
   rng: Rng,
   spec: DemoSpec,
   pointId: string,
+  clipId: string,
   server: { side: SideId; playerId: string },
   receiverPlayerId: string,
   deuceCourt: boolean,
@@ -198,11 +200,14 @@ function playPoint(
   const receiverSide = other(serverSide);
   const sides = Object.fromEntries(spec.sides.map((s) => [s.id, s])) as Record<SideId, MatchSide>;
 
-  const addShot = (input: Omit<Shot, "id" | "index" | "timeSec">) => {
+  const addShot = (input: Omit<Shot, "id" | "index" | "timeSec" | "clipId" | "contactMissingReason" | "landingMissingReason">) => {
     const shot: Shot = {
       id: `${pointId}-s${shots.length + 1}`,
       index: shots.length + 1,
       timeSec: Number(t.toFixed(2)),
+      clipId,
+      contactMissingReason: input.contact === null ? "demo_contact_missing" : null,
+      landingMissingReason: input.landing === null ? "demo_landing_missing" : null,
       ...input,
     };
     shots.push(shot);
@@ -396,11 +401,13 @@ function buildMatch(spec: DemoSpec): MatchDetail {
       const serverPlayer = sides[gameServer].players[Math.floor(n / 2) % 2];
       const receiverPlayer = sides[other(gameServer)].players[n % 2];
       const pointId = `${spec.id}-p${points.length + 1}`;
+      const clipId = `${spec.id}/clip_${String(points.length).padStart(3, "0")}`;
       const scoreBefore: PointScore = { games: { ...games }, points: { ...pts } };
       const plan = playPoint(
         rng,
         spec,
         pointId,
+        clipId,
         { side: gameServer, playerId: serverPlayer.id },
         receiverPlayer.id,
         n % 2 === 0,
@@ -417,7 +424,7 @@ function buildMatch(spec: DemoSpec): MatchDetail {
         terminalCause: winnerStatus ? plan.cause : "unknown",
         rallyLength: plan.shots.length,
         durationSec: Number((plan.shots.at(-1)?.timeSec ?? 0).toFixed(1)) + 1.5,
-        media: { videoAvailable: false, clipId: `${spec.id}/clip_${String(points.length).padStart(3, "0")}` },
+        media: { videoAvailable: false, clipId },
         shots: plan.shots,
       });
       pts[plan.winnerSide] += 1;
@@ -440,22 +447,33 @@ function buildMatch(spec: DemoSpec): MatchDetail {
     sport: "soft_tennis",
     format: { kind: "doubles", gamesToPlay: GAMES_TO_PLAY },
     sides: spec.sides,
+    players: spec.sides.flatMap((side) => side.players),
+    pairs: spec.sides.map((side) => ({
+      id: `${spec.id}-${side.id}`,
+      label: side.label,
+      labelIsPlaceholder: side.labelIsPlaceholder,
+      side: side.id,
+      playerIds: side.players.map((player) => player.id),
+    })),
     result: { games: { ...games }, winner, status: "confirmed" },
     coverage: {
       pointsTotal: points.length,
       pointsWithWinner: points.filter((p) => p.winner).length,
       pointsWithConfirmedWinner: points.filter((p) => p.winner?.status === "confirmed").length,
+      unresolvedPointCandidates: 0,
       shotsTotal: allShots.length,
       shotsWithLanding: allShots.filter((s) => s.landing).length,
     },
     source: {
       inputPolicy: "auto",
       release: "demo-synthetic",
+      manifestSha256: null,
+      generation: null,
       definitionVersion: "demo.v0",
       generatedAt: `${spec.playedOn}T20:00:00+09:00`,
     },
     isDemo: true,
-    metricDefinitions: METRIC_DEFINITIONS,
+    metricDefinitions: METRIC_DEFINITIONS.map((definition) => ({ ...definition, definitionVersion: "demo.v0" })),
     metrics: [],
     insights: [],
     games: gameRows,
@@ -483,7 +501,7 @@ export function isResolved(p: Point): p is Point & { winner: { side: SideId; sta
 function computeMetrics(match: MatchDetail): MetricCell[] {
   const cells: MetricCell[] = [];
   for (const s of ["A", "B"] as const) {
-    const push = (metricId: string, value: MetricValue) => cells.push({ metricId, side: s, value });
+    const push = (metricId: string, value: MetricValue) => cells.push({ metricId, side: s, value, evidence: null });
 
     // Rates over points with an unresolved winner become intervals.
     const pointRate = (pts: Point[]): MetricValue => {

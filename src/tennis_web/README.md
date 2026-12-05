@@ -5,9 +5,9 @@
 | ディレクトリ | 責務 | 状態 |
 |---|---|---|
 | [frontend/](frontend/README.md) | Next.js（App Router）の選手向けUI。Vercelに公開する | プロトタイプ（デモデータ） |
-| `backend/` | FastAPIのAPI。`src/tennis_scene/analytics` を読み取り専用で再利用し、統計は再計算しない | 未着手 |
-| [deployment/](deployment/README.md) | Vercel・ローカルAPI・トンネル・認証の設定と手順 | Vercelのプロトタイプ設定のみ |
-| `tests/` | API結合・E2E・認可境界・表示の検証 | 未着手 |
+| [backend/](backend/README.md) | FastAPIで保存済みの analytics データを読む | 開発用の試合一覧・詳細 API |
+| [deployment/](deployment/README.md) | DB・API のローカル起動と Vercel 設定 | V6 の開発用 DB と Vercel のプロトタイプ設定 |
+| `tests/` | 指標の写像、OpenAPI、PostgreSQL との API 結合 | Python CI で検証 |
 
 ## 接続の構成
 
@@ -16,5 +16,4 @@
 
 ## データ契約
 
-frontendとbackendの間の型は [frontend/src/lib/contract/types.ts](frontend/src/lib/contract/types.ts)（`tennis-web.v0`）。backendを作るときにOpenAPIを正本にし、TypeScriptの型はそこから生成する。
-統計は「確定」「参考」「範囲」「出せません」の4種を区別し、欠測をゼロや仮の値で埋めない。
+[OpenAPI](backend/openapi.json) が `tennis-web.v0` の正本です。[TypeScript の型](frontend/src/lib/contract/types.ts) と合成デモもこの契約に合わせています。指標と座標の写像は [backend README](backend/README.md) を参照してください。

@@ -24,6 +24,8 @@ function summarize(match: MatchDetail): MatchSummary {
     sport: match.sport,
     format: match.format,
     sides: match.sides,
+    players: match.players,
+    pairs: match.pairs,
     result: match.result,
     coverage: match.coverage,
     source: match.source,
@@ -35,7 +37,7 @@ export async function listMatches(): Promise<MatchSummary[]> {
   requireDemo();
   return demoMatches()
     .map(summarize)
-    .sort((a, b) => b.playedOn.localeCompare(a.playedOn));
+    .sort((a, b) => (b.playedOn ?? "").localeCompare(a.playedOn ?? ""));
 }
 
 export async function getMatch(id: string): Promise<MatchDetail | null> {
