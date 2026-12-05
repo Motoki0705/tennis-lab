@@ -25,12 +25,15 @@ To evaluate another estimator, pass a callable taking `MatchInput` and returning
 
 The confirmation evaluator names the first serving team A and passes that initial state to the match DP. The first clip's observed opening serve determines A's starting court end. If the opening or its end is unobserved, the evaluator keeps both possible ends and reports the reason. Select `unconstrained` to accept any final score or `match_complete` to require a legal match-ending state after the final point. Both modes use the same C12 rules and the same observations.
 
+Choose `--sequence-rules bounded_single_point` for labeled soft-tennis footage with one point per clip. The DP constrains each clip to one scored transition. It holds the match with `one_point_per_clip_infeasible` if no path satisfies that constraint and the selected terminal mode. The rules bound free flight over 3D gaps, hold gaps that could contain an excluded contact, resolve contact times from measured 3D, and check measured service landings against the clearance for the service box. The evaluator reports the selected settings and per-point scoring status. The C18–C23 reproduction scripts use the `legacy` rules with variable points per clip.
+
 The evaluator infers the full 69-clip match for each input and scores the requested splits after inference. Supply the frozen C16 `match-default.json`, a terminal-cause reference and its SHA-256. The `evaluate` command writes JSON to stdout.
 
 ```bash
 .venv/bin/python -m src.tennis_scene.analytics.point_outcome.sequence.confirmation evaluate \
   --terminal-mode unconstrained --terminal-mode match_complete \
-  --split train --split val --candidate baseline \
+  --sequence-rules bounded_single_point \
+  --split train --split val --candidate E012 \
   --players "$c16_candidates" \
   --terminal-reference "$terminal_reference" --terminal-reference-sha256 "$terminal_sha256" \
   > "$report"
@@ -42,7 +45,7 @@ M4 records unchanged winner-team confirmations for each C23 condition and seed, 
 
 Use `compare --baseline "$baseline_report" --candidate "$candidate_report"` on reports with the same pins and splits and both modes. It reports changes per split, including any lost correct points for M1–M3, and tests M4 across the three seeds at each degradation level. The complete-match mode requires at least one improved main metric and noninferiority on the remaining metrics. The unconstrained mode requires noninferiority on every main metric. The secondary checks report excess wrong confirmations, missing reference scores, disconnected reference transitions and resource overruns. In both modes, each condition must have a single path through all requested reference transitions. That path can traverse the unrequested clips freely.
 
-Scoring `--split test` requires `--preregistration` with JSON fields `schema_version` (`1`), `candidate` (the exact `--candidate` value), `commit` (the full checked-out commit SHA) and `adoption_rule` (`match-sequence-confirmation.v1`). Request both modes together to score them in one registered batch.
+Scoring `--split test` requires `--preregistration` with JSON fields `schema_version` (`2`), `candidate` (the exact `--candidate` value), `commit` (the full checked-out commit SHA), `adoption_rule` (`match-sequence-confirmation.v1`), and `sequence_rules` (the exact `--sequence-rules` value). Request both modes together to score them in one registered batch.
 
 ## Inputs and rule evidence
 

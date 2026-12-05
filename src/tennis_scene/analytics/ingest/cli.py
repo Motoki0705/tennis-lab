@@ -12,6 +12,7 @@ from src.tennis_scene.analytics.export import write_json
 from src.tennis_scene.analytics.input_policy import MODES
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import TERMINAL_MODES
+from src.tennis_scene.analytics.point_outcome.sequence_settings import SEQUENCE_RULES
 from src.utils.configuration import (
     BoundaryPathField,
     NonHydraPathBoundary,
@@ -90,6 +91,7 @@ def add_commands(
             parser.add_argument("--model-events-sha256")
             parser.add_argument("--sequence-identity", choices=("match_default", "gt_id"))
             parser.add_argument("--sequence-terminal-mode", choices=TERMINAL_MODES)
+            parser.add_argument("--sequence-rules", choices=SEQUENCE_RULES)
             parser.add_argument("--sequence-player-observations", type=Path)
             parser.add_argument("--sequence-player-observations-sha256")
         else:
@@ -145,6 +147,7 @@ def run(args: argparse.Namespace) -> None:
         if any(value is not None for value in (
             args.sequence_identity, args.sequence_player_observations,
             args.sequence_player_observations_sha256, args.sequence_terminal_mode,
+            args.sequence_rules,
         )):
             raise ValueError("Sequence observations require --mode annotated_sequence")
         if args.mode == "auto":

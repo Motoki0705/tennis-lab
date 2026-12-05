@@ -9,6 +9,7 @@ from src.tennis_scene.analytics.point_outcome.auto_point import (
     BOUNDARY_KINDS,
     BoundaryKind,
 )
+from src.tennis_scene.analytics.point_outcome.contact_timing import ContactTiming
 from src.tennis_scene.analytics.point_outcome.rules import (
     DETAILED_ANNOTATIONS,
     PointOutcome,
@@ -65,6 +66,33 @@ class ObservedServe:
     court: ServiceCourt | None
     attempt: ServeAttempt
     opening_pair_end: CourtEnd | None = None
+
+    @property
+    def time_bounds(self) -> tuple[int, int]:
+        return self.frame, self.frame
+
+    def with_timing(self, timing: ContactTiming | None) -> ObservedServe:
+        if timing is None:
+            return self
+        return TimedServe(
+            self.frame,
+            self.end,
+            self.court,
+            self.attempt,
+            self.opening_pair_end,
+            timing_hold_reason=timing.hold_reason,
+            possible_frames=timing.admissible,
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TimedServe(ObservedServe):
+    timing_hold_reason: str | None
+    possible_frames: tuple[int, int]
+
+    @property
+    def time_bounds(self) -> tuple[int, int]:
+        return self.possible_frames
 
 
 @dataclass(frozen=True, slots=True)

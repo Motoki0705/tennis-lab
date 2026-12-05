@@ -25,10 +25,11 @@ from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
 HEAD = "feed" * 10
 REFERENCE_PIN = "a" * 64
 REGISTRATION = {
-    "schema_version": 1,
+    "schema_version": 2,
     "candidate": "candidate-1",
     "commit": HEAD,
     "adoption_rule": ADOPTION_RULE,
+    "sequence_rules": "bounded_single_point",
 }
 
 
@@ -82,8 +83,16 @@ def test_missing_terminal_mode_is_rejected_at_the_cli(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     with pytest.raises(SystemExit, match="2"):
-        cli.main(ARGS)
+        cli.main([*ARGS, "--sequence-rules", "legacy"])
     assert "--terminal-mode" in capsys.readouterr().err
+
+
+def test_missing_sequence_rules_are_rejected_at_the_cli(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    with pytest.raises(SystemExit, match="2"):
+        cli.main([*ARGS, "--terminal-mode", "unconstrained"])
+    assert "--sequence-rules" in capsys.readouterr().err
 
 
 @pytest.fixture
@@ -94,6 +103,7 @@ def evaluation_inputs(tmp_path: Path) -> dict[str, Any]:
         "players": tmp_path / "players.json",
         "terminal_reference": (tmp_path / "terminal.json", REFERENCE_PIN),
         "terminal_modes": ("unconstrained", "match_complete"),
+        "sequence_rules": "bounded_single_point",
         "requested_splits": ("test",),
         "candidate": "candidate-1",
     }
@@ -107,6 +117,13 @@ def evaluation_inputs(tmp_path: Path) -> dict[str, Any]:
         "absent",
         b"",
         b"invalid",
+        json.dumps({
+            "schema_version": 1,
+            "candidate": "candidate-1",
+            "commit": HEAD,
+            "adoption_rule": ADOPTION_RULE,
+        }).encode(),
+        {"sequence_rules": "legacy"},
         {"candidate": "another-candidate"},
         {"commit": HEAD[:12]},
         {"commit": "dead" * 10},
@@ -179,6 +196,7 @@ def test_cli_passes_preregistration_for_one_batch_with_both_modes(
     def trial(**inputs: object) -> dict[str, object]:
         calls.append(inputs["requested_splits"])
         assert inputs["terminal_modes"] == ["unconstrained", "match_complete"]
+        assert inputs["sequence_rules"] == "bounded_single_point"
         assert inputs["root"] == dataset
         assert inputs["players"] == players
         assert inputs["terminal_reference"] == (terminal, REFERENCE_PIN)
@@ -197,6 +215,8 @@ def test_cli_passes_preregistration_for_one_batch_with_both_modes(
                 "unconstrained",
                 "--terminal-mode",
                 "match_complete",
+                "--sequence-rules",
+                "bounded_single_point",
                 "--preregistration",
                 str(path),
             ]

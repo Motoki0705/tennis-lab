@@ -11,6 +11,7 @@ from src.tennis_scene.analytics.ingest.v4_reader import V4Event
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     CourtRoster,
     annotation_events,
+    excluded_contact_windows,
     measured_service_court,
     opening_pair_end,
 )
@@ -63,6 +64,19 @@ def test_annotation_adapter_uses_contact_observations_only() -> None:
             {},
         ),
         V4Event(
+            "excluded_bounce",
+            70,
+            "bounce",
+            None,
+            None,
+            None,
+            None,
+            False,
+            False,
+            "uncertain landing",
+            {},
+        ),
+        V4Event(
             "landing", 75, "bounce", "bounce", "probable", 3, 0, True, True, None, {}
         ),
     )
@@ -92,6 +106,41 @@ def test_annotation_adapter_uses_contact_observations_only() -> None:
     )
     assert annotation_events(enriched) == result
     assert all(event.excluded_reason is None for event in result)
+    assert excluded_contact_windows(events, num_frames=80) == ((42, 60), (60, 75))
+
+
+def test_excluded_contacts_without_two_anchors_extend_to_clip_edges() -> None:
+    serve = V4Event(
+        "serve",
+        30,
+        "shot",
+        "serve_underhand",
+        "certain",
+        1,
+        -1,
+        True,
+        True,
+        None,
+        {},
+    )
+    excluded = V4Event(
+        "left",
+        10,
+        "bounce",
+        None,
+        None,
+        None,
+        None,
+        False,
+        False,
+        "outside the point",
+        {},
+    )
+    last = replace(excluded, source_event_id="right", frame=59)
+    assert excluded_contact_windows((excluded, serve, last), num_frames=60) == (
+        (0, 30),
+        (30, 59),
+    )
 
 
 @pytest.mark.parametrize(

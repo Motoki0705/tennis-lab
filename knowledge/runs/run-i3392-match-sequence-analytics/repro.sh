@@ -38,7 +38,7 @@ case "$action" in
     run schema db check
     run ingest ingest --mode annotated_sequence --owner-team "$OWNER" \
       --release-root "$RELEASE_ROOT" --manifest-sha256 "$MANIFEST_SHA256" --clip-boundaries observed \
-      --sequence-terminal-mode unconstrained \
+      --sequence-terminal-mode unconstrained --sequence-rules legacy \
       --sequence-identity match_default --sequence-player-observations "$C16_PLAYER" \
       --sequence-player-observations-sha256 1f2f92dcf814bd502f10b1f1673e48fd9d2d9e282fe02bfb2160837af66ceff4
     scope=(--owner-team "$OWNER" --benchmark "$RELEASE_ROOT" --manifest-sha256 "$MANIFEST_SHA256"

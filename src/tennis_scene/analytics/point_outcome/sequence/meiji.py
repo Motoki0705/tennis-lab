@@ -52,6 +52,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     CourtRoster,
     annotation_events,
     court_rosters,
+    excluded_contact_windows,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.schema import SceneResult
@@ -168,6 +169,9 @@ def read_meiji_observations(
                 track,
                 annotation_events(clip.events),
                 rosters,
+                excluded_contact_windows=excluded_contact_windows(
+                    clip.events, num_frames=session.frames
+                ),
             )
         )
     pins = {"v6_manifest_sha256": V6_MANIFEST, "v6_sums_sha256": V6_SUMS}

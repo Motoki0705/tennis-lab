@@ -191,7 +191,7 @@ def test_double_fault_keeps_observed_winner_and_terminal_time(hide_cause: bool) 
             clip, outcome_edit=OutcomeObservationEdit("net-2", "cause_missing")
         )
     observed = _match(clip)
-    graph = build_graph(observed, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
+    graph = build_graph(observed, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy")
     support = reachability(graph.lattice)
     assert support.rejected == 0
     surviving = [
@@ -288,7 +288,7 @@ def test_deleted_service_cannot_be_recreated_as_an_observed_contact(
         runner.Condition("serve_missing", 0, 42), plan, observed, evidence
     )
     baseline = infer_baseline(inputs.match)
-    graph = build_graph(inputs.match, inputs.players, terminal_mode="unconstrained")
+    graph = build_graph(inputs.match, inputs.players, terminal_mode="unconstrained", sequence_rules="legacy")
     assert not inputs.players.attempts and not inputs.players.slots
     assert all(not point.serves for point in baseline.clips[0].points)
     assert all(not option.point or not option.point.serves for option in graph.choices)
@@ -310,7 +310,7 @@ def test_missing_first_serve_holds_the_point_start_with_a_later_serve(
     clip = _clip(0, (first_contact, later), {32: (2, -9, height), 40: (-2, 11, 2)})
     match = _match(clip)
     evidence = PlayerEvidence({}, {}, {})
-    graph = build_graph(match, evidence, terminal_mode="unconstrained")
+    graph = build_graph(match, evidence, terminal_mode="unconstrained", sequence_rules="legacy")
     support = reachability(graph.lattice).connected
     rules = reachability(graph.lattice, rules_only=True).connected
     reference = ReferencePoint(clip.clip_id, "train", start_frame=20)
@@ -321,7 +321,7 @@ def test_missing_first_serve_holds_the_point_start_with_a_later_serve(
     assert "point_start_within_window" not in row["wrong"]
     assert row["predicted_points"] == 0
 
-    projected = project_sequence(match, evidence, terminal_mode="unconstrained")
+    projected = project_sequence(match, evidence, terminal_mode="unconstrained", sequence_rules="legacy")
     [point] = [
         row for row in projected.points if row["anchor_source_event_id"] == "later"
     ]
@@ -336,7 +336,7 @@ def test_observed_serve_keeps_its_start_when_the_side_is_unknown() -> None:
     serve = replace(OPENING, court_side=0)
     clip = _clip(0, (serve,), {20: (2, 11, 2)})
     projected = project_sequence(
-        _match(clip), PlayerEvidence({}, {}, {}), terminal_mode="unconstrained"
+        _match(clip), PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="legacy"
     )
 
     [point] = projected.points

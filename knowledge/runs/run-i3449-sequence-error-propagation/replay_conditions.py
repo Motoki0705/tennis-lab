@@ -265,6 +265,7 @@ def run_condition(
                             observed.match,
                             derived,
                             terminal_mode="unconstrained",
+                            sequence_rules="legacy",
                             check_budget=dp.check_layer
                             if recovery_pins is not None
                             else dp.check,
