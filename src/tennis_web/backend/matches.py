@@ -23,15 +23,12 @@ from src.tennis_scene.analytics.metrics import (
 from src.tennis_scene.analytics.player_observations.court_ends import C16Documents
 from src.tennis_scene.analytics.point_outcome.auto_score import available_score
 from src.tennis_scene.analytics.sequence_outcomes import SEQUENCE_BINDING
-from src.tennis_scene.analytics.shot_analysis import (
-    CONTACT_ZONE_VERSION,
-    shot_analysis_coverage,
-    shot_analysis_exclusion,
-)
+from src.tennis_scene.analytics.shot_analysis import CONTACT_ZONE_VERSION
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import ConfirmationRoute
 from src.tennis_scene.analytics.statistics_inputs import (
     CanonicalPoint,
+    shot_analysis_coverage,
     statistics_input,
 )
 from src.tennis_scene.clip_studio.project import count_from_dict
@@ -201,7 +198,7 @@ def get_shots(
     data = statistics_input(inputs.tables, input_policy=inputs.actual_policy)
     selected = [
         shot for shot in data.contacts
-        if shot_analysis_exclusion(shot) is None
+        if shot.analysis_exclusion is None
         and (query.stroke is None or shot.stroke == query.stroke)
         and (query.zone is None or shot.zone.zone == query.zone)
         and (query.side is None or shot.team == query.side)

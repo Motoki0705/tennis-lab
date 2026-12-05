@@ -261,10 +261,20 @@ export interface ShotTrajectory {
   segments: TrajectoryPoint[][];
 }
 
+export interface ShotAnalysisOutcome {
+  result: "legal" | "net_error" | "out_long" | "out_wide" | "out_both" | null;
+  kind: "confirmed" | "reference" | "unavailable";
+  /** Analytics confirmation route. */
+  source: string | null;
+  /** Why the result is unknown or its confirmation is outcome-dependent. */
+  holdReason: string | null;
+}
+
 export interface ShotAnalysisRow extends Shot {
   pointId: string | null;
   zone: ContactZone | null;
   zoneMissingReason: string | null;
+  outcome: ShotAnalysisOutcome;
   trajectory: ShotTrajectory | null;
   trajectoryMissingReason: string | null;
 }

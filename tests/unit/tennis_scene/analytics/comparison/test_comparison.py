@@ -420,7 +420,7 @@ def test_cell_join_preserves_a_bound_with_zero_independent_observations() -> Non
     }
     sections = compare_cells({"gt": gt, "hybrid": gt, "auto": auto})
     report = sections["metrics"]
-    assert len(report) == 31
+    assert set(report) == set(METRIC_DEFINITIONS) - set(sections["diagnostic_metrics"])
     assert set(sections["diagnostic_metrics"]) == {
         "conditional.landing_geometry_out_rate"
     }

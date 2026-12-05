@@ -25,6 +25,7 @@ from src.tennis_scene.analytics.db.models import (
     PlayerIdentityMap,
     Point,
     ShotGeometryFeature,
+    ShotHitterEstimate,
     Team,
     TeamPairAssignment,
 )
@@ -34,6 +35,7 @@ from src.tennis_scene.analytics.db.statistics import (
 )
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEFINITION_VERSION
 from src.tennis_scene.analytics.geometry_v4 import geometry_provenance
+from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
 from src.tennis_scene.analytics.identity.pairs import (
     ASSIGNMENT_VERSION,
     MAPPING_VERSION,
@@ -78,7 +80,7 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
     by_event = {
         "e004": (-1, -7.0, 6.0),
         "e090": (1, 7.0, -6.0),
-        "e095": (None, 7.0, -6.0),
+        "e095": (None, 7.0, -12.5),
         "e206": (None, -7.0, 6.0),
     }
     with Session(db) as session, session.begin():
@@ -111,6 +113,7 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                         evidence_json={
                             "source": "annotation",
                             "identity_scope": _SCOPE,
+                            "local_player_index": index,
                         },
                     )
                     for index, player in enumerate(("test-a1", "test-a2"))
@@ -121,7 +124,7 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                     TeamPairAssignment(
                         **common,
                         pair_key=pair_key(("test-a1", "test-a2")),
-                        scoring_team="A",
+                        scoring_team=None if source_id == "e004" else "A",
                         court_side=end,
                         start_frame=0,
                         end_frame=clip.num_frames,
@@ -132,6 +135,12 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                         evidence_json={
                             "source": "annotation",
                             "identity_scope": _SCOPE,
+                            "scoring_team_missing_reason": "scoring_team_unknown"
+                            if source_id == "e004" else None,
+                            "compatible_hitter_sources": [{
+                                "scene_npz_sha256": clip.scene_npz_sha256,
+                                "event_component_sha256": event.provenance_json["event_component_sha256"],
+                            }],
                         },
                     )
                 )
@@ -155,6 +164,7 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
             if source_id == "e095":
                 quality = {
                     **source,
+                    "landing_region": "opponent_half",
                     "contact_zone": {
                         "version": "contact_zone.v1",
                         "zone": "service_line",
@@ -165,7 +175,7 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                         "source_kind": "observed",
                         "segments": [
                             [[0.0, 2.0, 7.0, 1.0], [0.04, 1.5, 5.2, 1.4]],
-                            [[0.12, -3.0, -6.0, 0.03]],
+                            [[0.12, -3.0, -12.5, 0.03]],
                         ],
                     },
                 }
@@ -188,11 +198,36 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                     first_bounce_y_m=bounce_y,
                     first_bounce_z_m=0.03,
                     landing_source_kind="observed",
-                    landing_result="in",
+                    landing_result="out_long" if source_id == "e095" else "in",
                     quality_json=quality,
                 )
             )
             result[source_id] = event.id
+        for event, clip in session.execute(
+            select(BallEvent, Clip).join(Clip, Clip.id == BallEvent.clip_id).where(
+                BallEvent.owner_team_id == owner,
+                BallEvent.source_event_id.in_(("e006", "e095")),
+            )
+        ):
+            if event.source_event_id == "e006" and clip.clip_id != "video_000/clip_009":
+                continue
+            result[event.source_event_id] = event.id
+            session.add(
+                ShotHitterEstimate(
+                    owner_team_id=owner,
+                    ball_event_id=event.id,
+                    rule_version=DEFAULT_THRESHOLDS.rule_version,
+                    resolution_status="resolved",
+                    local_player_index=0,
+                    local_player_id=0,
+                    selected_landmark="left_wrist",
+                    evidence_json={
+                        "source": "rule",
+                        "scene_npz_sha256": event.provenance_json["scene_npz_sha256"],
+                        "event_component_sha256": event.provenance_json["event_component_sha256"],
+                    },
+                )
+            )
         return result
 
 
@@ -353,11 +388,19 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert (backhand["id"], backhand["stroke"], backhand["zone"]) == (
             f"s-{shots['e095']}", "backhand", "service_line",
         )
+        assert backhand["hitter"]["side"] == "A"
+        assert backhand["outcome"] == {
+            "result": "out_long",
+            "kind": "reference",
+            "source": "geometry_line_call_candidate",
+            "holdReason": None,
+        }
+        assert backhand["landing"]["call"] == "unknown"
         assert backhand["trajectoryMissingReason"] is None
         assert backhand["trajectory"]["coordinateSystem"] == "court_pair_a_negative_y"
         assert backhand["trajectory"]["segments"] == [
             [[0.0, -2.0, -7.0, 1.0], [0.04, -1.5, -5.2, 1.4]],
-            [[0.12, 3.0, 6.0, 0.03]],
+            [[0.12, 3.0, 12.5, 0.03]],
         ]
         assert backhand["trajectory"]["input"]["geometryVersion"] == "s4_geometry.v3"
         assert backhand["trajectory"]["input"]["sceneSchemaVersion"] == 4
@@ -371,6 +414,14 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         assert client.get(f"{route}/shots", headers={"Authorization": ""}).status_code == 401
         assert client.get("/v0/matches/m-9999/shots").status_code == 404
 
+        unfiltered = client.get(f"{route}/shots").raise_for_status().json()["shots"]
+        forehand = next(shot for shot in unfiltered if shot["id"] == f"s-{shots['e006']}")
+        assert forehand["hitter"] == {
+            "side": None, "playerId": "test-a1", "status": "estimated",
+        }
+        side_a = client.get(f"{route}/shots", params={"side": "A"}).raise_for_status().json()
+        assert side_a["shots"] == [backhand]
+
         combined = next(
             cell for cell in detail["metrics"]
             if cell["metricId"] == "shot.mean_speed" and cell["side"] == "A"
@@ -378,6 +429,17 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         )
         assert combined["evidence"]["filters"] == {"bins": {"stroke": "backhand", "zone": "service_line"}}
         assert combined["evidence"]["binVersion"] == "contact_zone.v1"
+        miss = next(
+            cell for cell in detail["metrics"]
+            if cell["metricId"] == "shot.out_long_rate" and cell["side"] == "A"
+            and cell["condition"] == "stroke=backhand&zone=service_line"
+        )
+        assert (miss["value"]["kind"], miss["value"]["value"]) == ("reference", 1.0)
+        saved_miss = next(
+            row for row in report["metric_snapshots"]
+            if str(row["id"]) == miss["evidence"]["snapshotId"]
+        )
+        assert saved_miss["source_ids"]["numerator_ball_event_ids"] == [shots["e095"]]
 
         _assert_saved_metrics(detail, report)
         with postgres_db.begin() as writable:
@@ -617,10 +679,9 @@ def test_invitation_and_scoped_point_and_media_access(
                     PlayerIdentityMap.global_player_id == "test-a1",
                 )
                 .values(
-                    evidence_json={
-                        "source": "annotation",
-                        "identity_scope": "different/match",
-                    }
+                    evidence_json=PlayerIdentityMap.evidence_json.op("||")(
+                        {"identity_scope": "different/match"}
+                    )
                 )
             )
         assert client.get("/v0/matches").json() == []
@@ -632,7 +693,9 @@ def test_invitation_and_scoped_point_and_media_access(
                     PlayerIdentityMap.global_player_id == "test-a1",
                 )
                 .values(
-                    evidence_json={"source": "annotation", "identity_scope": _SCOPE}
+                    evidence_json=PlayerIdentityMap.evidence_json.op("||")(
+                        {"identity_scope": _SCOPE}
+                    )
                 )
             )
         response = client.get(route)

@@ -36,9 +36,9 @@ from src.tennis_scene.analytics.shot_analysis import (
     SHOT_ANALYSIS_METRICS,
     SHOT_MEASUREMENT_UNITS,
     SHOT_MISS_RESULTS,
-    shot_analysis_exclusion,
     shot_conditions,
 )
+from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
 from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
@@ -1084,7 +1084,7 @@ def _shot_population(
     shot: Contact, subject: Subject, metric_id: str, filters: dict[str, Any]
 ) -> Sample | None:
     analysis = metric_id in SHOT_ANALYSIS_METRICS
-    exclusion = shot_analysis_exclusion(shot) if analysis else shot.exclusion
+    exclusion = shot.analysis_exclusion if analysis else shot.exclusion
     if exclusion is not None:
         return _excluded(shot.id, exclusion)
     role = shot.role
@@ -1221,31 +1221,16 @@ def _shot_measurement(shot: Contact, metric_id: str) -> Sample:
 
 
 def _shot_miss_sample(shot: Contact, metric_id: str) -> Sample:
-    outcomes = {
-        view.immediate for view in shot.views
-        if view.immediate is not None and view.excluded is None and view.context_hold is None
-    }
-    if len(outcomes) > 1:
-        return _unknown(shot.id, "overlapping_shot_outcome_conflict")
-    immediate = next(iter(outcomes), None)
-    policy = CONFIRMATION_POLICIES[metric_id]
-    route = policy.choose(shot.immediate_routes)
-    geometry = shot.shot_analysis_line_call
-    hold = shot.shot_analysis_line_hold
-    result = immediate
-    geometry_used = None
-    if geometry is not None and hold is None and route not in policy.independent:
-        candidate = "legal" if geometry.result == "in" else geometry.result
-        if immediate is not None and candidate != immediate:
-            return _unknown(shot.id, "geometry_conflicts_with_shot_outcome")
-        result, route, geometry_used = candidate, ConfirmationRoute.GEOMETRY_LINE_CALL, geometry
-    if result not in ("legal", *SHOT_ERRORS):
-        return _geometry_unresolved(shot.id, hold or "immediate_result_unknown")
+    outcome = shot_analysis_outcome(shot)
+    if outcome.result is None:
+        assert outcome.hold_reason is not None
+        return _geometry_unresolved(shot.id, outcome.hold_reason)
     requested = SHOT_MISS_RESULTS[metric_id]
     return _result(
         shot.id,
-        result in SHOT_ERRORS if requested is None else result == requested,
-        route=route, shots=shot.evidence_ids, geometry_line_call=geometry_used,
+        outcome.result in SHOT_ERRORS if requested is None else outcome.result == requested,
+        route=outcome.source, shots=shot.evidence_ids,
+        geometry_line_call=outcome.geometry_line_call,
     )
 
 

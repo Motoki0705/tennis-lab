@@ -10,6 +10,8 @@ from src.tennis_scene.analytics.player_observations.court_ends import (
     C16Documents,
     read_c16_court_ends,
 )
+from src.tennis_scene.analytics.shot_analysis import shot_trajectory_record
+from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
 from src.tennis_scene.analytics.statistics_attribution import (
     Row,
     Tables,
@@ -26,11 +28,11 @@ from src.tennis_web.backend.schemas import (
     MatchSide,
     PlayerRef,
     Shot,
+    ShotAnalysisOutcome,
     ShotAnalysisRow,
     ShotHitter,
     ShotRole,
     ShotTrajectory,
-    ShotTrajectoryInput,
 )
 from src.utils.tennis_scoring import Side, require_side
 
@@ -182,15 +184,7 @@ class ShotProjection:
 
     def _hitter(self, shot: Contact) -> ShotHitter:
         player = only_known(view.attribution.player for view in shot.views)
-        pair = self.pairs.get(
-            only_known(view.attribution.pair for view in shot.views) or ""
-        )
-        side = only_known(
-            [
-                *(view.attribution.team for view in shot.views),
-                pair.side if pair is not None else None,
-            ]
-        )
+        side = shot.team
         return ShotHitter(
             side=side,
             player_id=player,
@@ -223,6 +217,7 @@ class ShotProjection:
             point_id=point_id,
             zone=shot.zone.zone,
             zone_missing_reason=shot.zone.missing_reason,
+            outcome=ShotAnalysisOutcome.model_validate(shot_analysis_outcome(shot).to_record()),
             trajectory=trajectory,
             trajectory_missing_reason=trajectory_reason,
         )
@@ -230,32 +225,20 @@ class ShotProjection:
     def _trajectory(
         self, shot: Contact, end: int | None, reason: str | None
     ) -> tuple[ShotTrajectory | None, str | None]:
-        geometry = shot.geometry
-        if geometry is None:
-            return None, "shot_geometry_missing"
-        quality = geometry["quality_json"]
-        trajectory = quality.get("trajectory")
+        trajectory, trajectory_hold = shot_trajectory_record(shot.geometry, self.clips)
         if trajectory is None:
-            return None, quality.get("trajectory_missing_reason") or "trajectory_not_generated"
+            return None, trajectory_hold
         if end is None:
             return None, reason
-        clip = self.clips[geometry["clip_id"]]
         sign = -end
-        return ShotTrajectory(
-            version=trajectory["version"],
-            coordinate_system="court_pair_a_negative_y",
-            input=ShotTrajectoryInput(
-                scene_schema_version=quality["scene_schema_version"],
-                scene_sha256=clip["scene_npz_sha256"],
-                geometry_version=geometry["definition_version"],
-                observation_sha256=quality.get("ball_observation_sha256"),
-            ),
-            source_kind=trajectory["source_kind"],
-            segments=[
+        return ShotTrajectory.model_validate({
+            **trajectory,
+            "coordinate_system": "court_pair_a_negative_y",
+            "segments": [
                 [(t, sign * x, sign * y, z) for t, x, y, z in segment]
                 for segment in trajectory["segments"]
             ],
-        ), None
+        }), None
 
     def _shot(
         self, shot: Contact, index: int, end: int | None,
