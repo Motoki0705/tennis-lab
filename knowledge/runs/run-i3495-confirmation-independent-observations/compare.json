@@ -1,0 +1,336 @@
+{
+  "adoption_rule": "match-sequence-confirmation.v1",
+  "splits": {
+    "train": {
+      "adopt": false,
+      "modes": {
+        "match_complete": {
+          "improved": false,
+          "metrics": {
+            "M1": {
+              "change": 0,
+              "improved": false,
+              "lost_points": [],
+              "noninferior": true
+            },
+            "M2": {
+              "change": 0,
+              "improved": false,
+              "lost_points": [],
+              "noninferior": true
+            },
+            "M3": {
+              "change": 0,
+              "improved": false,
+              "lost_points": [],
+              "noninferior": true
+            },
+            "M4": {
+              "improved": false,
+              "levels": {
+                "B5-0.001": {
+                  "changes_percentage_points": {
+                    "42": 0.0,
+                    "43": 0.0,
+                    "44": 0.0
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": 0.0,
+                  "noninferior": true
+                },
+                "B5-0.0025": {
+                  "changes_percentage_points": {
+                    "42": 0.0,
+                    "43": 0.0,
+                    "44": 0.0
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": 0.0,
+                  "noninferior": true
+                },
+                "E4-1": {
+                  "changes_percentage_points": {
+                    "42": 0.0,
+                    "43": 0.0,
+                    "44": 0.0
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": 0.0,
+                  "noninferior": true
+                },
+                "E4-2": {
+                  "changes_percentage_points": {
+                    "42": 0.0,
+                    "43": 0.0,
+                    "44": 0.0
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": 0.0,
+                  "noninferior": true
+                }
+              },
+              "noninferior": true
+            }
+          },
+          "noninferior": true,
+          "passes_safety": false,
+          "safety": {
+            "disconnected_paths": [
+              "E4-1-s42",
+              "E4-1-s44",
+              "E4-2-s42",
+              "E4-2-s43",
+              "E4-2-s44"
+            ],
+            "disconnected_requested_paths": [
+              "E4-1-s42",
+              "E4-1-s44",
+              "E4-2-s42",
+              "E4-2-s43",
+              "E4-2-s44"
+            ],
+            "omitted_scores": [
+              "E4-1-s42",
+              "E4-1-s44",
+              "E4-2-s42",
+              "E4-2-s43",
+              "E4-2-s44"
+            ],
+            "resource_overruns": [],
+            "wrong_confirmations": [
+              {
+                "condition": "E4-1-s42",
+                "count": 2,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              },
+              {
+                "condition": "E4-1-s42",
+                "count": 1,
+                "field": "serve_attempts.replay_index",
+                "limit": 0
+              },
+              {
+                "condition": "E4-1-s43",
+                "count": 1,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "facts.game_boundary",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "facts.games_after",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 4,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "facts.score_after",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "serve_attempts.replay_index",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s43",
+                "count": 1,
+                "field": "facts.game_boundary",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s43",
+                "count": 1,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s44",
+                "count": 1,
+                "field": "facts.server_team",
+                "limit": 0
+              }
+            ]
+          }
+        },
+        "unconstrained": {
+          "improved": false,
+          "metrics": {
+            "M1": {
+              "change": 0,
+              "improved": false,
+              "lost_points": [],
+              "noninferior": true
+            },
+            "M2": {
+              "change": 0,
+              "improved": false,
+              "lost_points": [],
+              "noninferior": true
+            },
+            "M3": {
+              "change": 0,
+              "improved": false,
+              "lost_points": [],
+              "noninferior": true
+            },
+            "M4": {
+              "improved": false,
+              "levels": {
+                "B5-0.001": {
+                  "changes_percentage_points": {
+                    "42": 0.0,
+                    "43": 0.0,
+                    "44": 0.0
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": 0.0,
+                  "noninferior": true
+                },
+                "B5-0.0025": {
+                  "changes_percentage_points": {
+                    "42": 0.0,
+                    "43": 0.0,
+                    "44": 0.0
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": 0.0,
+                  "noninferior": true
+                },
+                "E4-1": {
+                  "changes_percentage_points": {
+                    "42": 0.0,
+                    "43": 0.0,
+                    "44": 0.0
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": 0.0,
+                  "noninferior": true
+                },
+                "E4-2": {
+                  "changes_percentage_points": {
+                    "42": 0.0,
+                    "43": 0.0,
+                    "44": 0.0
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": 0.0,
+                  "noninferior": true
+                }
+              },
+              "noninferior": true
+            }
+          },
+          "noninferior": true,
+          "passes_safety": false,
+          "safety": {
+            "disconnected_paths": [
+              "E4-1-s42",
+              "E4-1-s44",
+              "E4-2-s42",
+              "E4-2-s43",
+              "E4-2-s44"
+            ],
+            "disconnected_requested_paths": [
+              "E4-1-s42",
+              "E4-1-s44",
+              "E4-2-s42",
+              "E4-2-s43",
+              "E4-2-s44"
+            ],
+            "omitted_scores": [
+              "E4-1-s42",
+              "E4-1-s44",
+              "E4-2-s42",
+              "E4-2-s43",
+              "E4-2-s44"
+            ],
+            "resource_overruns": [],
+            "wrong_confirmations": [
+              {
+                "condition": "E4-1-s42",
+                "count": 2,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              },
+              {
+                "condition": "E4-1-s42",
+                "count": 1,
+                "field": "serve_attempts.replay_index",
+                "limit": 0
+              },
+              {
+                "condition": "E4-1-s43",
+                "count": 1,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "facts.game_boundary",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "facts.games_after",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 4,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "facts.score_after",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "serve_attempts.replay_index",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s43",
+                "count": 1,
+                "field": "facts.game_boundary",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s43",
+                "count": 1,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s44",
+                "count": 1,
+                "field": "facts.server_team",
+                "limit": 0
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

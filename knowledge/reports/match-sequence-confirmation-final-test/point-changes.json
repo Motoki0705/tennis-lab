@@ -1,0 +1,3960 @@
+{
+  "video_000/clip_004": {
+    "match_complete": {
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    },
+    "unconstrained": {
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    }
+  },
+  "video_000/clip_019": {
+    "match_complete": {
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "score_before",
+          "server_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    },
+    "unconstrained": {
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "score_before",
+          "server_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "score_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    }
+  },
+  "video_000/clip_027": {
+    "match_complete": {
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "point_end_within_window",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    },
+    "unconstrained": {
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "point_end_within_window",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    }
+  },
+  "video_000/clip_028": {
+    "match_complete": {
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [
+          "point_start_within_window"
+        ],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_team",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [
+          "point_start_within_window"
+        ],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].server_side",
+          "games_after",
+          "games_before",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [
+          "point_start_within_window"
+        ],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].server_side",
+          "games_after",
+          "games_before",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    },
+    "unconstrained": {
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [
+          "point_start_within_window"
+        ],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_team",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [
+          "point_start_within_window"
+        ],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].server_side",
+          "games_after",
+          "games_before",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [
+          "point_start_within_window"
+        ],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].server_side",
+          "games_after",
+          "games_before",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    }
+  },
+  "video_000/clip_037": {
+    "match_complete": {
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    },
+    "unconstrained": {
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    }
+  },
+  "video_000/clip_040": {
+    "match_complete": {
+      "B-control": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "B5-0.001-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E-control": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_start_within_window",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_start_within_window",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_start_within_window",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_start_within_window",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    },
+    "unconstrained": {
+      "B-control": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "B5-0.001-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E-control": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_start_within_window",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_start_within_window",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_start_within_window",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_start_within_window",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    }
+  },
+  "video_000/clip_043": {
+    "match_complete": {
+      "B-control": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "attempt[1].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "attempt[1].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    },
+    "unconstrained": {
+      "B-control": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before",
+          "score_after"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "attempt[1].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "attempt[1].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].fault_cause",
+          "attempt[0].result",
+          "attempt[1].number",
+          "attempt[1].replay_index",
+          "attempt[1].result",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    }
+  },
+  "video_000/clip_048": {
+    "match_complete": {
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].server_side",
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    },
+    "unconstrained": {
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].server_side",
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    }
+  },
+  "video_000/clip_053": {
+    "match_complete": {
+      "B-control": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    },
+    "unconstrained": {
+      "B-control": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.001-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "score_after",
+          "score_before",
+          "scored_transition"
+        ],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "games_after",
+          "games_before"
+        ],
+        "new_wrong": [],
+        "newly_held": [
+          "point_end_within_window"
+        ]
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].result",
+          "attempt[0].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result",
+          "games_after",
+          "games_before",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    }
+  },
+  "video_000/clip_056": {
+    "match_complete": {
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "games_before",
+          "point_end_within_window",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "games_before",
+          "point_end_within_window",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "games_before",
+          "point_end_within_window",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "attempt[1].server_side",
+          "games_before",
+          "point_end_within_window",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "attempt[1].server_side",
+          "games_before",
+          "point_end_within_window",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "games_before",
+          "point_end_within_window",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].server_side",
+          "attempt[1].result",
+          "attempt[1].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].server_side",
+          "attempt[1].result",
+          "attempt[1].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [
+          "point_start_within_window"
+        ],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].server_side",
+          "attempt[1].result",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    },
+    "unconstrained": {
+      "B5-0.001-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "games_before",
+          "point_end_within_window",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "games_before",
+          "point_end_within_window",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "B5-0.0025-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "games_before",
+          "point_end_within_window",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "attempt[1].server_side",
+          "games_before",
+          "point_end_within_window",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "attempt[1].server_side",
+          "games_before",
+          "point_end_within_window",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[1].result",
+          "games_before",
+          "point_end_within_window",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].server_side",
+          "attempt[1].result",
+          "attempt[1].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].server_side",
+          "attempt[1].result",
+          "attempt[1].server_side",
+          "game_boundary",
+          "games_after",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_after",
+          "score_before",
+          "scored_transition",
+          "server_side",
+          "server_team",
+          "service_court",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [
+          "point_start_within_window"
+        ],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].number",
+          "attempt[0].replay_index",
+          "attempt[0].server_side",
+          "attempt[1].result",
+          "games_before",
+          "point_end_within_window",
+          "point_start_within_window",
+          "score_before",
+          "scored_transition",
+          "terminal_cause",
+          "winner_side",
+          "winner_team"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    }
+  },
+  "video_000/clip_064": {
+    "match_complete": {
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    },
+    "unconstrained": {
+      "E4-1-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-1-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s42": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s43": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      },
+      "E4-2-s44": {
+        "baseline_wrong": [],
+        "candidate_hold_reasons": [],
+        "candidate_wrong": [],
+        "new_correct": [
+          "attempt[0].result"
+        ],
+        "new_wrong": [],
+        "newly_held": []
+      }
+    }
+  }
+}
