@@ -1,0 +1,191 @@
+{
+  "schema": "court_weather_sun_r3dg_cost_evidence_v1",
+  "tennis_lab_commit": "0f38bb22eae53d75dfcc5b751084a9144946815d",
+  "fork_commit": "6e0ea156eb206065c9b8885d254c53ab7062f84f",
+  "allocation_gpu_hours": 1.5,
+  "request_sha256": {
+    "smoke": "7a38747bf3ed4769627c0bf9f26dc0a9333207a4b9a4e944bf9b5ab1b141fcb5",
+    "full": "52d49ea103c9913f7756cadba31b892c7105cb1171efa86218164246b1848e3e"
+  },
+  "stages": {
+    "geometry": {
+      "job_id": "0-8203809600122029191_2026-12-02T05-46-39-877970808Z_3473035_i2710-r3dg-b00-bench-geometry.job",
+      "state": "done",
+      "queue_wall_seconds": 93.691055214,
+      "raw_metrics_sha256": "d293d108748c18b8381e0e51df704d475036666960b7113ed2177dae0e0725e4",
+      "nvidia_smi_peak_mib": 1167,
+      "wall_seconds": 87.6495930539968,
+      "gaussians": 289583,
+      "train_views": 429,
+      "first_step": 1,
+      "last_step": 620,
+      "peak_allocated_bytes": 845997056,
+      "peak_reserved_bytes": 1048576000,
+      "sampled_peak_device_bytes": 2256273408,
+      "host_max_rss_bytes": 2713358336,
+      "output_bytes": 774831610,
+      "frozen_sha256": "61baa3c4185374e2b8cb9fb9b20a0acfade42a4bfdce19fe03156f67dffebed6",
+      "steady_count": 619,
+      "steady_wall_seconds": {
+        "p10": 0.09858272519923048,
+        "p50": 0.1256961079998291,
+        "p90": 0.14569982840039303
+      },
+      "steady_cuda_event_seconds": {
+        "p10": 0.09359706726074218,
+        "p50": 0.10474934387207031,
+        "p90": 0.1224031478881836
+      },
+      "recorded_work_cuda_event_seconds": 66.18225595092767,
+      "checkpoint": {
+        "name": "geometry-000620.pt",
+        "sha256": "5ffc81314cb8cd2dc2c9abe73aae9b41118c24309e3d265bf9da3b919496bb0f"
+      }
+    },
+    "visibility": {
+      "job_id": "0-8203809599790007113_2026-12-02T05-46-40-209992886Z_3473090_i2710-r3dg-b00-bench-visibility.job",
+      "state": "done",
+      "queue_wall_seconds": 14.675093789,
+      "raw_metrics_sha256": "b715a947a35142de0a05d77acff847b06b726e0a305bd8e8e09577a266364218",
+      "nvidia_smi_peak_mib": 323,
+      "wall_seconds": 8.632486552996852,
+      "gaussians": 217407,
+      "directions": 64,
+      "peak_allocated_bytes": 141263360,
+      "peak_reserved_bytes": 150994944,
+      "sampled_peak_device_bytes": 1371275264,
+      "host_max_rss_bytes": 1609732096,
+      "output_bytes": 278281755,
+      "visibility_bytes": 278281628
+    },
+    "material": {
+      "job_id": "0-8203809599486531915_2026-12-02T05-46-40-513468084Z_3473154_i2710-r3dg-b00-bench-material.job",
+      "state": "done",
+      "queue_wall_seconds": 55.611194985,
+      "raw_metrics_sha256": "72ec7775697c929b265c8907b956c854c3d2d1b5d5073a05a5c1d954c51bfdb1",
+      "nvidia_smi_peak_mib": 1351,
+      "wall_seconds": 49.57318802699592,
+      "gaussians": 217407,
+      "train_views": 4,
+      "first_step": 5,
+      "last_step": 68,
+      "peak_allocated_bytes": 875461120,
+      "peak_reserved_bytes": 1153433600,
+      "sampled_peak_device_bytes": 2445017088,
+      "host_max_rss_bytes": 2413613056,
+      "output_bytes": 207888612,
+      "frozen_sha256": "85cf72c8ec7b9df5683c932f0b7dad4db75b90247890762983c64ca555ab19fe",
+      "steady_count": 63,
+      "steady_wall_seconds": {
+        "p10": 0.6408099043968832,
+        "p50": 0.6794193940004334,
+        "p90": 0.7268767670015223
+      },
+      "steady_cuda_event_seconds": {
+        "p10": 0.6349626464843751,
+        "p50": 0.6748789672851563,
+        "p90": 0.7173161010742188
+      },
+      "recorded_work_cuda_event_seconds": 43.06596789550783,
+      "checkpoint": {
+        "name": "material-000068.pt",
+        "sha256": "8cdfb9cbba1c2ef41b9a6e88805130005b1d12e8aed3f723a4b4187fe91926cf"
+      }
+    },
+    "render": {
+      "job_id": "0-8203809599153569329_2026-12-02T05-46-40-846430670Z_3473196_i2710-r3dg-b00-bench-render.job",
+      "state": "done",
+      "queue_wall_seconds": 8.655511715,
+      "raw_metrics_sha256": "4e0f01ea1ebfb49ed1c960fc15d3de15e09de70541d88fcf4103eac5e5cefe54",
+      "nvidia_smi_peak_mib": 1127,
+      "wall_seconds": 3.2923509679967538,
+      "gaussians": 217407,
+      "peak_allocated_bytes": 665108992,
+      "peak_reserved_bytes": 924844032,
+      "sampled_peak_device_bytes": 2214330368,
+      "host_max_rss_bytes": 1797120000,
+      "output_bytes": 24817629,
+      "renders": 4,
+      "steady_count": 3,
+      "steady_wall_seconds": {
+        "p10": 0.19330568939767545,
+        "p50": 0.19567637499858392,
+        "p90": 0.21787377259897767
+      },
+      "steady_cuda_event_seconds": {
+        "p10": 0.16999450378417968,
+        "p50": 0.1769061737060547,
+        "p90": 0.19273070983886717
+      },
+      "recorded_work_cuda_event_seconds": 0.541859603881836,
+      "renders_manifest_sha256": "7388ab393a0f03d303e4d297d5bea4b72abf9f5439b04af8cb349f0e5cc2e376"
+    }
+  },
+  "geometry_checkpoint_gaussians": {
+    "200": 217407,
+    "400": 217407,
+    "600": 289583,
+    "620": 289583
+  },
+  "sha256_notes": {
+    "visibility_identity": "777bf97ad2d37c1d58f2bb8d653b20fb7afadc71769deade86448ec812e09c26",
+    "visibility_smoke_sha256": "360a80981151540509376c086bf63a3042f877f6fc3201e4cde555ebd1a212d0",
+    "visibility_benchmark_sha256": "9419238c0072eb50f1eaea46ea47ba444c4733e2a37ba4937ca1ac3f3edc6ed2",
+    "visibility_rays": 13914048,
+    "visibility_changed_rays": 13808,
+    "visibility_zero_state_flips": 3918,
+    "directions_and_areas_exact": true,
+    "render_warm_vs_original_linear_max_error": 0.0
+  },
+  "queue_wall_definition": "Queue log creation through terminal publication",
+  "cumulative_queue_seconds_through_benchmark": 351.528718336,
+  "cumulative_gpu_hours_through_benchmark": 0.09764686620444445,
+  "remaining_forecast": {
+    "assumptions": [
+      "Extrapolate post-startup wall-time quantiles from the independent runs, without subtracting measured fit checkpoints.",
+      "The geometry benchmark contains all 429 training captures and the first densification. Material and rendering use the four-view seed-density smoke cohort.",
+      "Apply the observed per-view QA cost with cold caches and diagnostics to all 32 QA views. The assigned QA views cover all 12 solar angle groups.",
+      "Use warm render-only timing for 1,024 edited views. The CPU JPEG publisher runs outside the GPU queue.",
+      "Sensitivity scales visibility, material and rendering by 289583 / 217407 as an illustrative linear model. Later density and full-fit VRAM remain unmeasured."
+    ],
+    "range_gpu_hours": [
+      2.6681336931432456,
+      4.008968251468832
+    ],
+    "model": {
+      "p10": {
+        "remaining_stage_seconds": {
+          "geometry_30000": 2957.4817559769144,
+          "visibility_64": 8.632486552996852,
+          "material_10000": 6408.099043968832,
+          "qa_32_cold": 33.12298287372105,
+          "edits_1024_warm": 197.94502594321966
+        },
+        "measured_density_gpu_hours": 2.6681336931432456,
+        "first_densification_sensitivity_gpu_hours": 3.2811820049262597
+      },
+      "p50": {
+        "remaining_stage_seconds": {
+          "geometry_30000": 3770.8832399948733,
+          "visibility_64": 8.632486552996852,
+          "material_10000": 6794.193940004334,
+          "qa_32_cold": 45.707518784096465,
+          "edits_1024_warm": 200.37260799854994
+        },
+        "measured_density_gpu_hours": 3.005497164815236,
+        "first_densification_sensitivity_gpu_hours": 3.65553485576389
+      },
+      "p90": {
+        "remaining_stage_seconds": {
+          "geometry_30000": 4370.9948520117905,
+          "visibility_64": 8.632486552996852,
+          "material_10000": 7268.767670015222,
+          "qa_32_cold": 53.10024874242954,
+          "edits_1024_warm": 223.10274314135313
+        },
+        "measured_density_gpu_hours": 3.312388333462165,
+        "first_densification_sensitivity_gpu_hours": 4.008968251468832
+      }
+    }
+  }
+}

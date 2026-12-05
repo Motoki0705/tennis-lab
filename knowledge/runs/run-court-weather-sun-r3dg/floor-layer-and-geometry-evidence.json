@@ -1,0 +1,3351 @@
+{
+  "schema": "court_weather_sun_b00_floor_and_geometry_evidence_v1",
+  "conclusion": "direct_sun_v2_failed",
+  "execution_head": "07d7a8ad3c711be6796c5bbcc1deb0d30da4edce",
+  "diagnostic_fork_commit": "d6d5c46f103a6e20f760afc10d484fb4109ded76",
+  "request": {
+    "name": "b00-production-v1.json",
+    "sha256": "0532fca735fa2ce7f6f40f2ab5b596c321b64f009ae3bed30a9a7fa3e639b814",
+    "bytes": 253059
+  },
+  "geometry_checkpoint_sha256": "8d56394da5cabfbbce0ab50f593b741c48f22ffbb248f2184f9ac6bf88c400a5",
+  "frozen_geometry_sha256": "7488ae94a85e1f6f5ff9605dead699d2ed27a881da02550a8ae8b73deb67c9a0",
+  "queue_runs": {
+    "floor_layer": {
+      "job_id": "0-8203596605773115855_2026-12-04T16-56-34-226884144Z_2287614_i2710-r3dg-b00-floor-layer.job",
+      "state": "done",
+      "queue_seconds": 48.065957114,
+      "nvidia_smi_peak_mib": 3888,
+      "nvidia_smi": {
+        "name": "nvidia-smi.csv",
+        "sha256": "33a6200e2c1150caaca98da80476771ee453f99d246d2e736998123ad49f5f48",
+        "bytes": 284
+      },
+      "completion_sha256": "e910f57e9594506ade93a5d926ec13cde3d05f3b2f3a74f13d502d3f01443866",
+      "log_sha256": "56cfb30f5543366cd572a2f0e889bc7b38a22d9c82de29805f650225a88a8a44",
+      "receipt": {
+        "name": "receiver-sun.json",
+        "sha256": "195f070286710f84cbf4c8f9cc9dd980fe730fe025f2620ed7a6b80d10fef6cd",
+        "bytes": 69687
+      },
+      "gpu_metrics_file": {
+        "name": "receiver-sun-metrics.json",
+        "sha256": "cf7284ece8537595b7b93596d6942f343767500f477a99bf7c6c0540248d5123",
+        "bytes": 511
+      },
+      "gpu_metrics": {
+        "stage": "receiver-sun",
+        "gaussians": 513473,
+        "wall_seconds": 23.506209507992025,
+        "step_wall_seconds": [],
+        "step_cuda_event_seconds": [],
+        "peak_allocated_bytes": 698169856,
+        "peak_reserved_bytes": 3898605568,
+        "sampled_peak_device_bytes": 5190189056,
+        "nvidia_smi_start_mib": 128,
+        "nvidia_smi_end_mib": 3952,
+        "host_max_rss_bytes": 2155016192,
+        "output_bytes": 91419405,
+        "caster_gaussians": 451503,
+        "receipt_sha256": "195f070286710f84cbf4c8f9cc9dd980fe730fe025f2620ed7a6b80d10fef6cd"
+      }
+    },
+    "geometry_comparison": {
+      "job_id": "0-8203596212356999867_2026-12-04T17-03-07-643000132Z_2426648_i2710-r3dg-b00-geometry-comparison.job",
+      "state": "done",
+      "queue_seconds": 20.628821457,
+      "nvidia_smi_peak_mib": 804,
+      "nvidia_smi": {
+        "name": "nvidia-smi.csv",
+        "sha256": "73daac8f94edca975a8723546c027bbaa03ce0c089fcb3c1b49cf45948be2b3d",
+        "bytes": 112
+      },
+      "completion_sha256": "2cf092aed16e7dc194c284d17075ac1326515393445ad49dbb8f6469c0605856",
+      "log_sha256": "57adf0898e8eca30b3a514939735e55754211505781d69622ee00fdac6e154e0",
+      "receipt": {
+        "name": "geometry-comparison.json",
+        "sha256": "a78ab63c86de388afcf2f964c6a0a6c157b35b4968c75725e0d43e93f9ce5f9b",
+        "bytes": 2606
+      },
+      "gpu_metrics_file": {
+        "name": "geometry-comparison-metrics.json",
+        "sha256": "7af3b9d83c30f951003202a52919e139205e1ec0b245bee0942476a8e1847e6f",
+        "bytes": 485
+      },
+      "gpu_metrics": {
+        "stage": "geometry-comparison",
+        "gaussians": 1288835,
+        "wall_seconds": 10.9187886120053,
+        "step_wall_seconds": [],
+        "step_cuda_event_seconds": [],
+        "peak_allocated_bytes": 687093760,
+        "peak_reserved_bytes": 1946157056,
+        "sampled_peak_device_bytes": 3235643392,
+        "nvidia_smi_start_mib": 128,
+        "nvidia_smi_end_mib": 254,
+        "host_max_rss_bytes": 2205319168,
+        "output_bytes": 6586976,
+        "receipt_sha256": "a78ab63c86de388afcf2f964c6a0a6c157b35b4968c75725e0d43e93f9ce5f9b"
+      }
+    }
+  },
+  "floor_layer": {
+    "receiver_gaussians": 70930,
+    "caster_gaussians": 451503,
+    "height_tolerance_m": 0.18768019781587078,
+    "offset_m": 0.7159415186109201,
+    "near_m": 0.14318830372218402,
+    "resolution": [
+      665,
+      1011
+    ],
+    "geometry_plan_sha256": "117252dc185a91c4264e47c96b7e903b86aa93d951f0e8b73658e72c09f294ea",
+    "lighting_sha256": "b32df9b9cc5e6511bea9a44f649d5e3d56880f884ce92cb18c4be6b21806f96d",
+    "view_sha256": "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b",
+    "scene_sha256": "a81e98d6c2284fea3ef1e8e720a2f521f1f6bf12c2389a3f27de26745bee8816",
+    "floor_arrays": {
+      "name": "upstream_distances.npz",
+      "sha256": "9d4e454fed0708dc64d644a5d378b8261e93e2d168615764d3eae284796e4dc5",
+      "bytes": 91009563
+    },
+    "capture_contributions": {
+      "name": "capture-contributions.npz",
+      "sha256": "aa724fb46a15d7abd0e25424260be5c50221d153e72fd71337b67e3747627fca",
+      "bytes": 339760
+    },
+    "capture_caster_weight_summary": {
+      "height_at_least_5m": {
+        "casters": 38,
+        "nonzero_weights": 37,
+        "maximum_pixel_weight": 0.9831079840660095,
+        "p10_p50_p90": [
+          0.014842993021011353,
+          0.2666143476963043,
+          0.8759784877300264
+        ]
+      },
+      "outside_court": {
+        "casters": 2784,
+        "nonzero_weights": 2666,
+        "maximum_pixel_weight": 0.9900000095367432,
+        "p10_p50_p90": [
+          0.0001519884273875506,
+          0.15066686272621155,
+          0.6715010285377506
+        ]
+      },
+      "net_or_post": {
+        "casters": 340,
+        "nonzero_weights": 336,
+        "maximum_pixel_weight": 0.9900000095367432,
+        "p10_p50_p90": [
+          0.0027411822462454433,
+          0.25220490247011185,
+          0.8562358915805817
+        ]
+      },
+      "near_floor": {
+        "casters": 241,
+        "nonzero_weights": 220,
+        "maximum_pixel_weight": 0.9900000095367432,
+        "p10_p50_p90": [
+          2.4671687697264133e-06,
+          0.11229150742292404,
+          0.5210996270179749
+        ]
+      },
+      "elevated_false": {
+        "casters": 7101,
+        "nonzero_weights": 6718,
+        "maximum_pixel_weight": 0.9900000095367432,
+        "p10_p50_p90": [
+          2.812816819641739e-05,
+          0.18777164816856384,
+          0.7398441433906555
+        ]
+      }
+    },
+    "lights": [
+      {
+        "light_id": "a000-e45-i125",
+        "azimuth_deg": 0,
+        "elevation_deg": 45,
+        "base_sample_id": "33d769f1c2dfbb2456ed28e2b081cb1c1e55670f1e628be7d8748dc50b91076c",
+        "top_down_floor": {
+          "roi_points": 156672,
+          "in_frame_points": 156672,
+          "measured_points": 151324,
+          "blocked_points": 150106,
+          "near_floor_false_points": 6012,
+          "elevated_false_points": 131159,
+          "real_blocked_points": 12935,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.8755297691993464,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "fixed_view_floor": {
+          "roi_points": 156672,
+          "in_frame_points": 128146,
+          "measured_points": 128131,
+          "blocked_points": 128131,
+          "near_floor_false_points": 2688,
+          "elevated_false_points": 125443,
+          "real_blocked_points": 0,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.8178296058006536,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "post_gate_applied": true,
+        "post_gate_passed": false,
+        "profiles": [
+          {
+            "x_m": -2.7425,
+            "expected_length_m": 0.9920000433921814,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.5920000076293945
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.5920000076293945
+              ]
+            ],
+            "observed_length_m": 2.1920000314712524,
+            "end_error_m": 0.5999999642372131,
+            "passed": false
+          },
+          {
+            "x_m": 0.0,
+            "expected_length_m": 0.9139999151229858,
+            "net_height_m": 0.914,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.5139999389648438
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.5139999389648438
+              ]
+            ],
+            "observed_length_m": 2.1139999628067017,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 2.7425,
+            "expected_length_m": 0.9920000433921814,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.5920000076293945
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.5920000076293945
+              ]
+            ],
+            "observed_length_m": 2.1920000314712524,
+            "end_error_m": 0.5999999642372131,
+            "passed": false
+          },
+          {
+            "x_m": -6.586680197815871,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": -6.399,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": -6.211319802184129,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 6.211319802184129,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 95,
+            "sample_points": 161,
+            "visibility_complete": false,
+            "passed": false
+          },
+          {
+            "x_m": 6.399,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 92,
+            "sample_points": 161,
+            "visibility_complete": false,
+            "passed": false
+          },
+          {
+            "x_m": 6.586680197815871,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 92,
+            "sample_points": 161,
+            "visibility_complete": false,
+            "passed": false
+          }
+        ],
+        "passed": false,
+        "real_caster_max_capture_weights": {
+          "height_at_least_5m": {
+            "casters": 10,
+            "nonzero_weights": 10,
+            "maximum_pixel_weight": 0.9831079840660095,
+            "p10_p50_p90": [
+              0.6259478151798248,
+              0.8181892037391663,
+              0.9829645395278931
+            ]
+          },
+          "outside_court": {
+            "casters": 378,
+            "nonzero_weights": 365,
+            "maximum_pixel_weight": 0.9900000095367432,
+            "p10_p50_p90": [
+              2.7150077949045245e-05,
+              0.10910580679774284,
+              0.671710479259491
+            ]
+          },
+          "net_or_post": {
+            "casters": 48,
+            "nonzero_weights": 48,
+            "maximum_pixel_weight": 0.9873223304748535,
+            "p10_p50_p90": [
+              0.01655408088117838,
+              0.10306195542216301,
+              0.579081290960312
+            ]
+          }
+        }
+      },
+      {
+        "light_id": "a000-e75-i100",
+        "azimuth_deg": 0,
+        "elevation_deg": 75,
+        "base_sample_id": "7cd184f048a80185f8abf8a5ef995fe8d6bd96ed50a926164249ac79dbf4bce8",
+        "top_down_floor": {
+          "roi_points": 156672,
+          "in_frame_points": 156672,
+          "measured_points": 152666,
+          "blocked_points": 152639,
+          "near_floor_false_points": 2488,
+          "elevated_false_points": 141086,
+          "real_blocked_points": 9065,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.9163985906862745,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "fixed_view_floor": {
+          "roi_points": 156672,
+          "in_frame_points": 113072,
+          "measured_points": 111805,
+          "blocked_points": 111782,
+          "near_floor_false_points": 105,
+          "elevated_false_points": 111677,
+          "real_blocked_points": 0,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.7134778390522876,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "post_gate_applied": true,
+        "post_gate_passed": false,
+        "profiles": [
+          {
+            "x_m": -2.7425,
+            "expected_length_m": 0.26580560207366943,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8658056259155273
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8658056259155273
+              ]
+            ],
+            "observed_length_m": 1.4658056497573853,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 0.0,
+            "expected_length_m": 0.24490556120872498,
+            "net_height_m": 0.914,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8449055552482605
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8449055552482605
+              ]
+            ],
+            "observed_length_m": 1.4449055790901184,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": 2.7425,
+            "expected_length_m": 0.26580560207366943,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8658056259155273
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8658056259155273
+              ]
+            ],
+            "observed_length_m": 1.4658056497573853,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": -6.586680197815871,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": -6.399,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": -6.211319802184129,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": 6.211319802184129,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 60,
+            "sample_points": 161,
+            "visibility_complete": false,
+            "passed": false
+          },
+          {
+            "x_m": 6.399,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 57,
+            "sample_points": 161,
+            "visibility_complete": false,
+            "passed": false
+          },
+          {
+            "x_m": 6.586680197815871,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 56,
+            "sample_points": 161,
+            "visibility_complete": false,
+            "passed": false
+          }
+        ],
+        "passed": false,
+        "real_caster_max_capture_weights": {
+          "height_at_least_5m": {
+            "casters": 7,
+            "nonzero_weights": 7,
+            "maximum_pixel_weight": 0.294577956199646,
+            "p10_p50_p90": [
+              0.01397784985601902,
+              0.030918780714273453,
+              0.1556595742702485
+            ]
+          },
+          "outside_court": {
+            "casters": 518,
+            "nonzero_weights": 498,
+            "maximum_pixel_weight": 0.9900000095367432,
+            "p10_p50_p90": [
+              0.00052250538719818,
+              0.14401782304048538,
+              0.694709712266922
+            ]
+          },
+          "net_or_post": {
+            "casters": 59,
+            "nonzero_weights": 59,
+            "maximum_pixel_weight": 0.982158899307251,
+            "p10_p50_p90": [
+              0.026272030547261245,
+              0.20727311074733734,
+              0.8004793524742126
+            ]
+          }
+        }
+      },
+      {
+        "light_id": "a090-e45-i075",
+        "azimuth_deg": 90,
+        "elevation_deg": 45,
+        "base_sample_id": "a68d821bfad9cc7fdf301446b989378d76d2a4c70bab7f1d190a4ae08b813745",
+        "top_down_floor": {
+          "roi_points": 140800,
+          "in_frame_points": 140800,
+          "measured_points": 134159,
+          "blocked_points": 134159,
+          "near_floor_false_points": 3906,
+          "elevated_false_points": 127325,
+          "real_blocked_points": 2928,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.9320383522727272,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "fixed_view_floor": {
+          "roi_points": 140800,
+          "in_frame_points": 140800,
+          "measured_points": 140800,
+          "blocked_points": 140800,
+          "near_floor_false_points": 0,
+          "elevated_false_points": 119679,
+          "real_blocked_points": 21121,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.8499928977272727,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "post_gate_applied": true,
+        "post_gate_passed": false,
+        "profiles": [
+          {
+            "x_m": -2.7425,
+            "expected_length_m": 0.9920000433921814,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.5920000076293945
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.5920000076293945
+              ]
+            ],
+            "observed_length_m": 2.1920000314712524,
+            "end_error_m": 0.5999999642372131,
+            "passed": false
+          },
+          {
+            "x_m": 0.0,
+            "expected_length_m": 0.9139999151229858,
+            "net_height_m": 0.914,
+            "in_frame_points": 161,
+            "measured_points": 64,
+            "sample_points": 161,
+            "visibility_complete": false,
+            "passed": false
+          },
+          {
+            "x_m": 2.7425,
+            "expected_length_m": 0.9920000433921814,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 75,
+            "sample_points": 161,
+            "visibility_complete": false,
+            "passed": false
+          },
+          {
+            "x_m": -6.586680197815871,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": -6.399,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": -6.211319802184129,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 6.211319802184129,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 92,
+            "sample_points": 161,
+            "visibility_complete": false,
+            "passed": false
+          },
+          {
+            "x_m": 6.399,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 99,
+            "sample_points": 161,
+            "visibility_complete": false,
+            "passed": false
+          },
+          {
+            "x_m": 6.586680197815871,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 108,
+            "sample_points": 161,
+            "visibility_complete": false,
+            "passed": false
+          }
+        ],
+        "passed": false,
+        "real_caster_max_capture_weights": {
+          "height_at_least_5m": {
+            "casters": 2,
+            "nonzero_weights": 2,
+            "maximum_pixel_weight": 0.8980117440223694,
+            "p10_p50_p90": [
+              0.5816617667675018,
+              0.7222617566585541,
+              0.8628617465496063
+            ]
+          },
+          "outside_court": {
+            "casters": 360,
+            "nonzero_weights": 339,
+            "maximum_pixel_weight": 0.9900000095367432,
+            "p10_p50_p90": [
+              1.1634166367002757e-05,
+              0.1080722026526928,
+              0.6174884498119356
+            ]
+          },
+          "net_or_post": {
+            "casters": 63,
+            "nonzero_weights": 62,
+            "maximum_pixel_weight": 0.9900000095367432,
+            "p10_p50_p90": [
+              0.0005597998504526914,
+              0.25725361704826355,
+              0.7570693731307984
+            ]
+          }
+        }
+      },
+      {
+        "light_id": "a090-e75-i075",
+        "azimuth_deg": 90,
+        "elevation_deg": 75,
+        "base_sample_id": "32dc990da03e5a6bbcbb74f09b8eebed8a92b3de887165aa70570f4dd8d515c6",
+        "top_down_floor": {
+          "roi_points": 152064,
+          "in_frame_points": 152064,
+          "measured_points": 147444,
+          "blocked_points": 147444,
+          "near_floor_false_points": 1588,
+          "elevated_false_points": 141113,
+          "real_blocked_points": 4743,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.9384272411616161,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "fixed_view_floor": {
+          "roi_points": 152064,
+          "in_frame_points": 152064,
+          "measured_points": 152064,
+          "blocked_points": 152064,
+          "near_floor_false_points": 279,
+          "elevated_false_points": 140609,
+          "real_blocked_points": 11176,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.9265046296296297,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "post_gate_applied": true,
+        "post_gate_passed": false,
+        "profiles": [
+          {
+            "x_m": -2.7425,
+            "expected_length_m": 0.26580560207366943,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8658056259155273
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8658056259155273
+              ]
+            ],
+            "observed_length_m": 1.4658056497573853,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 0.0,
+            "expected_length_m": 0.24490556120872498,
+            "net_height_m": 0.914,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8449055552482605
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8449055552482605
+              ]
+            ],
+            "observed_length_m": 1.4449055790901184,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": 2.7425,
+            "expected_length_m": 0.26580560207366943,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8658056259155273
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8658056259155273
+              ]
+            ],
+            "observed_length_m": 1.4658056497573853,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": -6.586680197815871,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": -6.399,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": -6.211319802184129,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": 6.211319802184129,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": 6.399,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": 6.586680197815871,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          }
+        ],
+        "passed": false,
+        "real_caster_max_capture_weights": {
+          "height_at_least_5m": {
+            "casters": 8,
+            "nonzero_weights": 7,
+            "maximum_pixel_weight": 0.8980117440223694,
+            "p10_p50_p90": [
+              0.008225731179118158,
+              0.19366049021482468,
+              0.7623501360416411
+            ]
+          },
+          "outside_court": {
+            "casters": 456,
+            "nonzero_weights": 438,
+            "maximum_pixel_weight": 0.9900000095367432,
+            "p10_p50_p90": [
+              8.055712896748446e-05,
+              0.12286815792322159,
+              0.6062977313995361
+            ]
+          },
+          "net_or_post": {
+            "casters": 67,
+            "nonzero_weights": 67,
+            "maximum_pixel_weight": 0.9900000095367432,
+            "p10_p50_p90": [
+              0.06506322622299195,
+              0.4532911777496338,
+              0.9165154337882996
+            ]
+          }
+        }
+      },
+      {
+        "light_id": "a180-e45-i125",
+        "azimuth_deg": 180,
+        "elevation_deg": 45,
+        "base_sample_id": "8bf18e87fdc8f957018a831814f064861406244f9035f063c5b78813f458a45a",
+        "top_down_floor": {
+          "roi_points": 156672,
+          "in_frame_points": 156672,
+          "measured_points": 151561,
+          "blocked_points": 151561,
+          "near_floor_false_points": 1751,
+          "elevated_false_points": 124808,
+          "real_blocked_points": 25002,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.8077959048202614,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "fixed_view_floor": {
+          "roi_points": 156672,
+          "in_frame_points": 131705,
+          "measured_points": 131474,
+          "blocked_points": 131474,
+          "near_floor_false_points": 6464,
+          "elevated_false_points": 118769,
+          "real_blocked_points": 6241,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.7993323631535948,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "post_gate_applied": true,
+        "post_gate_passed": false,
+        "profiles": [
+          {
+            "x_m": -2.7425,
+            "expected_length_m": 0.9920000433921814,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.5920000076293945
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.5920000076293945
+              ]
+            ],
+            "observed_length_m": 2.1920000314712524,
+            "end_error_m": 0.5999999642372131,
+            "passed": false
+          },
+          {
+            "x_m": 0.0,
+            "expected_length_m": 0.9139999151229858,
+            "net_height_m": 0.914,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.5139999389648438
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.5139999389648438
+              ]
+            ],
+            "observed_length_m": 2.1139999628067017,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 2.7425,
+            "expected_length_m": 0.9920000433921814,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.5920000076293945
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.5920000076293945
+              ]
+            ],
+            "observed_length_m": 2.1920000314712524,
+            "end_error_m": 0.5999999642372131,
+            "passed": false
+          },
+          {
+            "x_m": -6.586680197815871,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": -6.399,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": -6.211319802184129,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 6.211319802184129,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 6.399,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 6.586680197815871,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          }
+        ],
+        "passed": false,
+        "real_caster_max_capture_weights": {
+          "height_at_least_5m": {
+            "casters": 1,
+            "nonzero_weights": 1,
+            "maximum_pixel_weight": 0.005422939546406269,
+            "p10_p50_p90": [
+              0.005422939546406269,
+              0.005422939546406269,
+              0.005422939546406269
+            ]
+          },
+          "outside_court": {
+            "casters": 613,
+            "nonzero_weights": 592,
+            "maximum_pixel_weight": 0.9900000095367432,
+            "p10_p50_p90": [
+              0.0001605392171768472,
+              0.1701418161392212,
+              0.6687925219535829
+            ]
+          },
+          "net_or_post": {
+            "casters": 50,
+            "nonzero_weights": 50,
+            "maximum_pixel_weight": 0.9666180610656738,
+            "p10_p50_p90": [
+              0.0004659601865569131,
+              0.20613786578178406,
+              0.5940584182739259
+            ]
+          }
+        }
+      },
+      {
+        "light_id": "a180-e75-i125",
+        "azimuth_deg": 180,
+        "elevation_deg": 75,
+        "base_sample_id": "accf54caf7ee14b73519cd745f7498bb8445ade9807c806a4b6798e13c559c2c",
+        "top_down_floor": {
+          "roi_points": 156672,
+          "in_frame_points": 156672,
+          "measured_points": 153475,
+          "blocked_points": 153475,
+          "near_floor_false_points": 2084,
+          "elevated_false_points": 144620,
+          "real_blocked_points": 6771,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.936376633986928,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "fixed_view_floor": {
+          "roi_points": 156672,
+          "in_frame_points": 156251,
+          "measured_points": 156109,
+          "blocked_points": 156109,
+          "near_floor_false_points": 131,
+          "elevated_false_points": 155978,
+          "real_blocked_points": 0,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.9964065053104575,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "post_gate_applied": true,
+        "post_gate_passed": false,
+        "profiles": [
+          {
+            "x_m": -2.7425,
+            "expected_length_m": 0.26580560207366943,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8658056259155273
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8658056259155273
+              ]
+            ],
+            "observed_length_m": 1.4658056497573853,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 0.0,
+            "expected_length_m": 0.24490556120872498,
+            "net_height_m": 0.914,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8449055552482605
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8449055552482605
+              ]
+            ],
+            "observed_length_m": 1.4449055790901184,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": 2.7425,
+            "expected_length_m": 0.26580560207366943,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8658056259155273
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8658056259155273
+              ]
+            ],
+            "observed_length_m": 1.4658056497573853,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": -6.586680197815871,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": -6.399,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": -6.211319802184129,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": 6.211319802184129,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": 6.399,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": 6.586680197815871,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          }
+        ],
+        "passed": false,
+        "real_caster_max_capture_weights": {
+          "height_at_least_5m": {
+            "casters": 4,
+            "nonzero_weights": 4,
+            "maximum_pixel_weight": 0.733192503452301,
+            "p10_p50_p90": [
+              0.17000135630369187,
+              0.3748297095298767,
+              0.653627222776413
+            ]
+          },
+          "outside_court": {
+            "casters": 606,
+            "nonzero_weights": 594,
+            "maximum_pixel_weight": 0.9900000095367432,
+            "p10_p50_p90": [
+              0.0019659781246446073,
+              0.1951867938041687,
+              0.7102898359298706
+            ]
+          },
+          "net_or_post": {
+            "casters": 66,
+            "nonzero_weights": 65,
+            "maximum_pixel_weight": 0.9900000095367432,
+            "p10_p50_p90": [
+              0.001464032451622188,
+              0.20110206305980682,
+              0.570650190114975
+            ]
+          }
+        }
+      },
+      {
+        "light_id": "a270-e45-i100",
+        "azimuth_deg": 270,
+        "elevation_deg": 45,
+        "base_sample_id": "c7ea86c1930ca1b0e00ba917742ae33d4d328379b1da63628729a332b53165fd",
+        "top_down_floor": {
+          "roi_points": 140800,
+          "in_frame_points": 140800,
+          "measured_points": 138054,
+          "blocked_points": 136771,
+          "near_floor_false_points": 2939,
+          "elevated_false_points": 129887,
+          "real_blocked_points": 3945,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.9433664772727273,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "fixed_view_floor": {
+          "roi_points": 140800,
+          "in_frame_points": 123847,
+          "measured_points": 120913,
+          "blocked_points": 120913,
+          "near_floor_false_points": 5035,
+          "elevated_false_points": 112394,
+          "real_blocked_points": 3484,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.8340127840909091,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "post_gate_applied": true,
+        "post_gate_passed": false,
+        "profiles": [
+          {
+            "x_m": -2.7425,
+            "expected_length_m": 0.9920000433921814,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.5920000076293945
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.5920000076293945
+              ]
+            ],
+            "observed_length_m": 2.1920000314712524,
+            "end_error_m": 0.5999999642372131,
+            "passed": false
+          },
+          {
+            "x_m": 0.0,
+            "expected_length_m": 0.9139999151229858,
+            "net_height_m": 0.914,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.5139999389648438
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.5139999389648438
+              ]
+            ],
+            "observed_length_m": 2.1139999628067017,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 2.7425,
+            "expected_length_m": 0.9920000433921814,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.5920000076293945
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.5920000076293945
+              ]
+            ],
+            "observed_length_m": 2.1920000314712524,
+            "end_error_m": 0.5999999642372131,
+            "passed": false
+          },
+          {
+            "x_m": -6.586680197815871,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": -6.399,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": -6.211319802184129,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 6.211319802184129,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 6.399,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 6.586680197815871,
+            "expected_length_m": 1.0700000524520874,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              1.6700000762939453
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                1.6700000762939453
+              ]
+            ],
+            "observed_length_m": 2.2700001001358032,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          }
+        ],
+        "passed": false,
+        "real_caster_max_capture_weights": {
+          "height_at_least_5m": {
+            "casters": 10,
+            "nonzero_weights": 10,
+            "maximum_pixel_weight": 0.82328861951828,
+            "p10_p50_p90": [
+              0.15918516963720322,
+              0.29297826439142227,
+              0.7791646182537079
+            ]
+          },
+          "outside_court": {
+            "casters": 527,
+            "nonzero_weights": 500,
+            "maximum_pixel_weight": 0.9900000095367432,
+            "p10_p50_p90": [
+              0.00011762971698772171,
+              0.11327631771564484,
+              0.6076448798179628
+            ]
+          },
+          "net_or_post": {
+            "casters": 63,
+            "nonzero_weights": 61,
+            "maximum_pixel_weight": 0.9900000095367432,
+            "p10_p50_p90": [
+              0.000637480220757425,
+              0.19899451732635498,
+              0.8560076713562014
+            ]
+          }
+        }
+      },
+      {
+        "light_id": "a270-e75-i125",
+        "azimuth_deg": 270,
+        "elevation_deg": 75,
+        "base_sample_id": "cbe36ad7e4bc6c68aa06abbef89c0f133e1c696608e27605091f2135ca39cd48",
+        "top_down_floor": {
+          "roi_points": 152064,
+          "in_frame_points": 152064,
+          "measured_points": 150498,
+          "blocked_points": 150498,
+          "near_floor_false_points": 3559,
+          "elevated_false_points": 139477,
+          "real_blocked_points": 7462,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.9406302609427609,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "fixed_view_floor": {
+          "roi_points": 152064,
+          "in_frame_points": 104689,
+          "measured_points": 104461,
+          "blocked_points": 104461,
+          "near_floor_false_points": 229,
+          "elevated_false_points": 101488,
+          "real_blocked_points": 2744,
+          "unattributed_points": 0,
+          "fake_blocked_fraction_of_roi": 0.6689091435185185,
+          "visibility_p10_p50_p90": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "floor_passed": false
+        },
+        "post_gate_applied": true,
+        "post_gate_passed": false,
+        "profiles": [
+          {
+            "x_m": -2.7425,
+            "expected_length_m": 0.26580560207366943,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8658056259155273
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8658056259155273
+              ]
+            ],
+            "observed_length_m": 1.4658056497573853,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": 0.0,
+            "expected_length_m": 0.24490556120872498,
+            "net_height_m": 0.914,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8449055552482605
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8449055552482605
+              ]
+            ],
+            "observed_length_m": 1.4449055790901184,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": 2.7425,
+            "expected_length_m": 0.26580560207366943,
+            "net_height_m": 0.992,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8658056259155273
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8658056259155273
+              ]
+            ],
+            "observed_length_m": 1.4658056497573853,
+            "end_error_m": 0.6000000238418579,
+            "passed": false
+          },
+          {
+            "x_m": -6.586680197815871,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": -6.399,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": -6.211319802184129,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": 6.211319802184129,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": 6.399,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          },
+          {
+            "x_m": 6.586680197815871,
+            "expected_length_m": 0.2867056429386139,
+            "net_height_m": 1.07,
+            "in_frame_points": 161,
+            "measured_points": 161,
+            "sample_points": 161,
+            "visibility_complete": true,
+            "interval_m": [
+              -0.6000000238418579,
+              0.8867056369781494
+            ],
+            "intervals_m": [
+              [
+                -0.6000000238418579,
+                0.8867056369781494
+              ]
+            ],
+            "observed_length_m": 1.4867056608200073,
+            "end_error_m": 0.5999999940395355,
+            "passed": false
+          }
+        ],
+        "passed": false,
+        "real_caster_max_capture_weights": {
+          "height_at_least_5m": {
+            "casters": 5,
+            "nonzero_weights": 5,
+            "maximum_pixel_weight": 0.7742619514465332,
+            "p10_p50_p90": [
+              0.021987828612327575,
+              0.04125739261507988,
+              0.7302368879318237
+            ]
+          },
+          "outside_court": {
+            "casters": 571,
+            "nonzero_weights": 549,
+            "maximum_pixel_weight": 0.9900000095367432,
+            "p10_p50_p90": [
+              0.0014780994970351458,
+              0.1741921752691269,
+              0.6654595136642456
+            ]
+          },
+          "net_or_post": {
+            "casters": 85,
+            "nonzero_weights": 85,
+            "maximum_pixel_weight": 0.9900000095367432,
+            "p10_p50_p90": [
+              0.029035062342882157,
+              0.2555902302265167,
+              0.8523886799812318
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "geometry_comparison": {
+    "capture_split_sha256": "7c7940dad14d9194378fd90450ec0ed9c44634de99e99fb2af5c9887a5141cd1",
+    "calibration_ids": [
+      "9751db77481bb044f0074d44047b640d1e283caa6b9ebe25fcdbc380a8db2adc",
+      "f77e88ff0b0f9fff1b9ce3a54fbcfeb782209ab3a36af017f6afa598624e41d3",
+      "640e012f137575eaa8c20841d5b5c2e1bbaddae0caecb8dc1f1b5e6f011bfc03",
+      "c08f5c46fc93c31abe4cfb12d57ee53803d0a6c05649150efffb4ce51c0af772"
+    ],
+    "views_per_method": 5,
+    "holdout_count": 62,
+    "w2_cameras_sha256": "410591198a6ce455f64654607f673ffb5b76abca6190a64edd4b1a6c7cb7706f",
+    "rgb_sha256": {
+      "S1-calibration-1.png": "3fa717ba996295a1aa9613ce10f8e62215422ed9f882c809cf893d36b867ed3f",
+      "S1-calibration-2.png": "c9eb9ee257d6134564fb5b188f591d983b32c0bf412a3f0c8ab6e6208fc429eb",
+      "S1-calibration-3.png": "ed89c4747ec2033f6c555d049cb375366702dab95a64e07d80b27ed4a3788f07",
+      "S1-calibration-4.png": "9a9f2fa5f33fd6b1e36146aae773431fc46571cac40c9ac46f915b444f9cebaa",
+      "S1-nadir.png": "48d9ce5859dfc464e8e3be19f0b959fd52f1c9cb5a7a3cd8e2167249b1435019",
+      "S2-calibration-1.png": "e635ff46c3718e182d348ce586e176226d6766aacdb78cecf3703dee15831a39",
+      "S2-calibration-2.png": "07299918717f92e4950ef35426fee4bb6869e82268d3fb6a4dbbcbecb1b11441",
+      "S2-calibration-3.png": "d304a25c6c012c1077dea3b7a7c6f389712db7cb0c8e631c9ff64f7ac8dd6311",
+      "S2-calibration-4.png": "533f66a545aa93baf18e326812afe101580b4e7321235efa8713ea7120445aa9",
+      "S2-nadir.png": "7ad71bf39ece10a0c26cb9c4b3c5badb7c447672dfd1a6e965be029ac0863e50",
+      "W2-calibration-1.png": "123d082c4234b6886828012710db6efa23fef150877b9e42e09e0ebbf42f0ff5",
+      "W2-calibration-2.png": "e7949e9f34e482423d25ea16ab05c836e5ff72e144b394b921e8deee05cd9944",
+      "W2-calibration-3.png": "c5253b7f2ff06cce6ab3f45bacc568920e6399486cecc8d7009887b84bb39186",
+      "W2-calibration-4.png": "12683a510a57c6606e965878433356d2abcc19a75acab18c5a832e44c6ab1a3b",
+      "W2-nadir.png": "a5b3b890c1db0744aa882e0914b3ede7ad04c0dfe7df2f83c62988dac6d9e589"
+    },
+    "methods": {
+      "S1": {
+        "gaussians": 1288835,
+        "in_weather_box": 286506,
+        "in_airborne_region": 10804,
+        "airborne_opacity_sum": 604.9516760280821,
+        "transmittance": [
+          {
+            "light_id": "a180-e75-i125",
+            "roi_points": 156672,
+            "mean": 0.9827288389205933,
+            "p10_p50_p90": [
+              0.9665229916572571,
+              0.9971280097961426,
+              0.9999996423721313
+            ],
+            "below_0p5": 995
+          },
+          {
+            "light_id": "a180-e45-i125",
+            "roi_points": 156672,
+            "mean": 0.9770860075950623,
+            "p10_p50_p90": [
+              0.9562146067619324,
+              0.9957715272903442,
+              0.9999949932098389
+            ],
+            "below_0p5": 1356
+          },
+          {
+            "light_id": "a270-e75-i125",
+            "roi_points": 152064,
+            "mean": 0.9829736351966858,
+            "p10_p50_p90": [
+              0.9688331484794617,
+              0.9959865808486938,
+              0.9999976754188538
+            ],
+            "below_0p5": 983
+          },
+          {
+            "light_id": "a000-e75-i100",
+            "roi_points": 156672,
+            "mean": 0.9843683242797852,
+            "p10_p50_p90": [
+              0.9700567722320557,
+              0.9960806369781494,
+              0.9999991059303284
+            ],
+            "below_0p5": 806
+          },
+          {
+            "light_id": "a000-e45-i125",
+            "roi_points": 156672,
+            "mean": 0.9802649021148682,
+            "p10_p50_p90": [
+              0.9636356234550476,
+              0.9917492866516113,
+              0.9999164938926697
+            ],
+            "below_0p5": 880
+          },
+          {
+            "light_id": "a090-e45-i075",
+            "roi_points": 140800,
+            "mean": 0.9735835194587708,
+            "p10_p50_p90": [
+              0.9526917338371277,
+              0.9911803007125854,
+              0.9999160170555115
+            ],
+            "below_0p5": 1172
+          },
+          {
+            "light_id": "a270-e45-i100",
+            "roi_points": 140800,
+            "mean": 0.9737198352813721,
+            "p10_p50_p90": [
+              0.9608718752861023,
+              0.9920457601547241,
+              0.9999630451202393
+            ],
+            "below_0p5": 1660
+          },
+          {
+            "light_id": "a090-e75-i075",
+            "roi_points": 152064,
+            "mean": 0.9815431237220764,
+            "p10_p50_p90": [
+              0.9674612283706665,
+              0.9963831901550293,
+              0.9999998807907104
+            ],
+            "below_0p5": 1175
+          }
+        ],
+        "method": "S1",
+        "geometry_sha256": "3baff19821ae6501d2bcb414f4dd6ea836c23150ab1b2ac5a3f42ed25a318a6a",
+        "mean_psnr_db": 27.225377205879457,
+        "holdout": [
+          {
+            "capture_id": "frame_000000",
+            "psnr_db": 28.06524658203125
+          },
+          {
+            "capture_id": "frame_000008",
+            "psnr_db": 30.228172302246094
+          },
+          {
+            "capture_id": "frame_000016",
+            "psnr_db": 30.13633918762207
+          },
+          {
+            "capture_id": "frame_000024",
+            "psnr_db": 30.449417114257812
+          },
+          {
+            "capture_id": "frame_000032",
+            "psnr_db": 29.727170944213867
+          },
+          {
+            "capture_id": "frame_000040",
+            "psnr_db": 29.658079147338867
+          },
+          {
+            "capture_id": "frame_000048",
+            "psnr_db": 26.51308822631836
+          },
+          {
+            "capture_id": "frame_000056",
+            "psnr_db": 29.09626007080078
+          },
+          {
+            "capture_id": "frame_000064",
+            "psnr_db": 28.62184715270996
+          },
+          {
+            "capture_id": "frame_000072",
+            "psnr_db": 28.2166748046875
+          },
+          {
+            "capture_id": "frame_000080",
+            "psnr_db": 26.024009704589844
+          },
+          {
+            "capture_id": "frame_000088",
+            "psnr_db": 27.23516845703125
+          },
+          {
+            "capture_id": "frame_000096",
+            "psnr_db": 23.815021514892578
+          },
+          {
+            "capture_id": "frame_000104",
+            "psnr_db": 26.671810150146484
+          },
+          {
+            "capture_id": "frame_000112",
+            "psnr_db": 27.30472755432129
+          },
+          {
+            "capture_id": "frame_000120",
+            "psnr_db": 27.288284301757812
+          },
+          {
+            "capture_id": "frame_000128",
+            "psnr_db": 27.446147918701172
+          },
+          {
+            "capture_id": "frame_000136",
+            "psnr_db": 30.350650787353516
+          },
+          {
+            "capture_id": "frame_000144",
+            "psnr_db": 30.85873794555664
+          },
+          {
+            "capture_id": "frame_000152",
+            "psnr_db": 29.15494728088379
+          },
+          {
+            "capture_id": "frame_000160",
+            "psnr_db": 30.946969985961914
+          },
+          {
+            "capture_id": "frame_000168",
+            "psnr_db": 28.42352294921875
+          },
+          {
+            "capture_id": "frame_000176",
+            "psnr_db": 29.85114860534668
+          },
+          {
+            "capture_id": "frame_000184",
+            "psnr_db": 28.932830810546875
+          },
+          {
+            "capture_id": "frame_000192",
+            "psnr_db": 29.703327178955078
+          },
+          {
+            "capture_id": "frame_000200",
+            "psnr_db": 23.619678497314453
+          },
+          {
+            "capture_id": "frame_000208",
+            "psnr_db": 21.913856506347656
+          },
+          {
+            "capture_id": "frame_000216",
+            "psnr_db": 21.6422176361084
+          },
+          {
+            "capture_id": "frame_000224",
+            "psnr_db": 27.68267059326172
+          },
+          {
+            "capture_id": "frame_000232",
+            "psnr_db": 29.532203674316406
+          },
+          {
+            "capture_id": "frame_000240",
+            "psnr_db": 29.636476516723633
+          },
+          {
+            "capture_id": "frame_000248",
+            "psnr_db": 29.605262756347656
+          },
+          {
+            "capture_id": "frame_000256",
+            "psnr_db": 29.423900604248047
+          },
+          {
+            "capture_id": "frame_000264",
+            "psnr_db": 28.900543212890625
+          },
+          {
+            "capture_id": "frame_000272",
+            "psnr_db": 26.187049865722656
+          },
+          {
+            "capture_id": "frame_000280",
+            "psnr_db": 29.43537139892578
+          },
+          {
+            "capture_id": "frame_000288",
+            "psnr_db": 28.73923110961914
+          },
+          {
+            "capture_id": "frame_000296",
+            "psnr_db": 29.214874267578125
+          },
+          {
+            "capture_id": "frame_000304",
+            "psnr_db": 27.166000366210938
+          },
+          {
+            "capture_id": "frame_000312",
+            "psnr_db": 28.048498153686523
+          },
+          {
+            "capture_id": "frame_000320",
+            "psnr_db": 29.277278900146484
+          },
+          {
+            "capture_id": "frame_000328",
+            "psnr_db": 28.544384002685547
+          },
+          {
+            "capture_id": "frame_000336",
+            "psnr_db": 26.003435134887695
+          },
+          {
+            "capture_id": "frame_000344",
+            "psnr_db": 27.879486083984375
+          },
+          {
+            "capture_id": "frame_000352",
+            "psnr_db": 25.792877197265625
+          },
+          {
+            "capture_id": "frame_000360",
+            "psnr_db": 19.57782745361328
+          },
+          {
+            "capture_id": "frame_000368",
+            "psnr_db": 25.92159652709961
+          },
+          {
+            "capture_id": "frame_000376",
+            "psnr_db": 29.26372528076172
+          },
+          {
+            "capture_id": "frame_000384",
+            "psnr_db": 26.481983184814453
+          },
+          {
+            "capture_id": "frame_000392",
+            "psnr_db": 24.49297332763672
+          },
+          {
+            "capture_id": "frame_000400",
+            "psnr_db": 27.009218215942383
+          },
+          {
+            "capture_id": "frame_000408",
+            "psnr_db": 23.077590942382812
+          },
+          {
+            "capture_id": "frame_000416",
+            "psnr_db": 26.121536254882812
+          },
+          {
+            "capture_id": "frame_000424",
+            "psnr_db": 27.397815704345703
+          },
+          {
+            "capture_id": "frame_000432",
+            "psnr_db": 26.43071174621582
+          },
+          {
+            "capture_id": "frame_000440",
+            "psnr_db": 24.53584861755371
+          },
+          {
+            "capture_id": "frame_000448",
+            "psnr_db": 26.998769760131836
+          },
+          {
+            "capture_id": "frame_000456",
+            "psnr_db": 22.672624588012695
+          },
+          {
+            "capture_id": "frame_000464",
+            "psnr_db": 24.280900955200195
+          },
+          {
+            "capture_id": "frame_000472",
+            "psnr_db": 19.230863571166992
+          },
+          {
+            "capture_id": "frame_000480",
+            "psnr_db": 25.96207618713379
+          },
+          {
+            "capture_id": "frame_000488",
+            "psnr_db": 25.552427291870117
+          }
+        ],
+        "result_file": {
+          "name": "S1.json",
+          "sha256": "5695d77e1913e04f3a98e2e96f9edd3d4e3c9d1959c9a48b5c2fb23bfd383228",
+          "bytes": 7553
+        }
+      },
+      "S2": {
+        "gaussians": 513473,
+        "in_weather_box": 451503,
+        "in_airborne_region": 158214,
+        "airborne_opacity_sum": 128646.35020181292,
+        "transmittance": [
+          {
+            "light_id": "a180-e75-i125",
+            "roi_points": 156672,
+            "mean": 0.0,
+            "p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "below_0p5": 156672
+          },
+          {
+            "light_id": "a180-e45-i125",
+            "roi_points": 156672,
+            "mean": 0.0,
+            "p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "below_0p5": 156672
+          },
+          {
+            "light_id": "a270-e75-i125",
+            "roi_points": 152064,
+            "mean": 0.0,
+            "p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "below_0p5": 152064
+          },
+          {
+            "light_id": "a000-e75-i100",
+            "roi_points": 156672,
+            "mean": 0.0,
+            "p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "below_0p5": 156672
+          },
+          {
+            "light_id": "a000-e45-i125",
+            "roi_points": 156672,
+            "mean": 0.0,
+            "p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "below_0p5": 156672
+          },
+          {
+            "light_id": "a090-e45-i075",
+            "roi_points": 140800,
+            "mean": 0.0,
+            "p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "below_0p5": 140800
+          },
+          {
+            "light_id": "a270-e45-i100",
+            "roi_points": 140800,
+            "mean": 0.0,
+            "p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "below_0p5": 140800
+          },
+          {
+            "light_id": "a090-e75-i075",
+            "roi_points": 152064,
+            "mean": 0.0,
+            "p10_p50_p90": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "below_0p5": 152064
+          }
+        ],
+        "method": "S2",
+        "geometry_sha256": "8d56394da5cabfbbce0ab50f593b741c48f22ffbb248f2184f9ac6bf88c400a5",
+        "mean_psnr_db": 15.158477383275185,
+        "holdout": [
+          {
+            "capture_id": "frame_000000",
+            "psnr_db": 19.136486053466797
+          },
+          {
+            "capture_id": "frame_000008",
+            "psnr_db": 17.437458038330078
+          },
+          {
+            "capture_id": "frame_000016",
+            "psnr_db": 15.625629425048828
+          },
+          {
+            "capture_id": "frame_000024",
+            "psnr_db": 13.89880084991455
+          },
+          {
+            "capture_id": "frame_000032",
+            "psnr_db": 14.321224212646484
+          },
+          {
+            "capture_id": "frame_000040",
+            "psnr_db": 13.631096839904785
+          },
+          {
+            "capture_id": "frame_000048",
+            "psnr_db": 15.866528511047363
+          },
+          {
+            "capture_id": "frame_000056",
+            "psnr_db": 16.629981994628906
+          },
+          {
+            "capture_id": "frame_000064",
+            "psnr_db": 15.420459747314453
+          },
+          {
+            "capture_id": "frame_000072",
+            "psnr_db": 13.948683738708496
+          },
+          {
+            "capture_id": "frame_000080",
+            "psnr_db": 16.515108108520508
+          },
+          {
+            "capture_id": "frame_000088",
+            "psnr_db": 16.729293823242188
+          },
+          {
+            "capture_id": "frame_000096",
+            "psnr_db": 14.654766082763672
+          },
+          {
+            "capture_id": "frame_000104",
+            "psnr_db": 17.582170486450195
+          },
+          {
+            "capture_id": "frame_000112",
+            "psnr_db": 19.939313888549805
+          },
+          {
+            "capture_id": "frame_000120",
+            "psnr_db": 16.306840896606445
+          },
+          {
+            "capture_id": "frame_000128",
+            "psnr_db": 15.944425582885742
+          },
+          {
+            "capture_id": "frame_000136",
+            "psnr_db": 17.92179298400879
+          },
+          {
+            "capture_id": "frame_000144",
+            "psnr_db": 14.52873706817627
+          },
+          {
+            "capture_id": "frame_000152",
+            "psnr_db": 13.552791595458984
+          },
+          {
+            "capture_id": "frame_000160",
+            "psnr_db": 14.174375534057617
+          },
+          {
+            "capture_id": "frame_000168",
+            "psnr_db": 16.182273864746094
+          },
+          {
+            "capture_id": "frame_000176",
+            "psnr_db": 16.804454803466797
+          },
+          {
+            "capture_id": "frame_000184",
+            "psnr_db": 14.775639533996582
+          },
+          {
+            "capture_id": "frame_000192",
+            "psnr_db": 14.61657428741455
+          },
+          {
+            "capture_id": "frame_000200",
+            "psnr_db": 17.51506805419922
+          },
+          {
+            "capture_id": "frame_000208",
+            "psnr_db": 16.297216415405273
+          },
+          {
+            "capture_id": "frame_000216",
+            "psnr_db": 15.439711570739746
+          },
+          {
+            "capture_id": "frame_000224",
+            "psnr_db": 17.74085235595703
+          },
+          {
+            "capture_id": "frame_000232",
+            "psnr_db": 15.94349479675293
+          },
+          {
+            "capture_id": "frame_000240",
+            "psnr_db": 16.33021354675293
+          },
+          {
+            "capture_id": "frame_000248",
+            "psnr_db": 13.718042373657227
+          },
+          {
+            "capture_id": "frame_000256",
+            "psnr_db": 13.569494247436523
+          },
+          {
+            "capture_id": "frame_000264",
+            "psnr_db": 14.37182903289795
+          },
+          {
+            "capture_id": "frame_000272",
+            "psnr_db": 13.950647354125977
+          },
+          {
+            "capture_id": "frame_000280",
+            "psnr_db": 16.59157943725586
+          },
+          {
+            "capture_id": "frame_000288",
+            "psnr_db": 14.078923225402832
+          },
+          {
+            "capture_id": "frame_000296",
+            "psnr_db": 12.724431991577148
+          },
+          {
+            "capture_id": "frame_000304",
+            "psnr_db": 15.883893013000488
+          },
+          {
+            "capture_id": "frame_000312",
+            "psnr_db": 14.034880638122559
+          },
+          {
+            "capture_id": "frame_000320",
+            "psnr_db": 11.642571449279785
+          },
+          {
+            "capture_id": "frame_000328",
+            "psnr_db": 15.491695404052734
+          },
+          {
+            "capture_id": "frame_000336",
+            "psnr_db": 16.907943725585938
+          },
+          {
+            "capture_id": "frame_000344",
+            "psnr_db": 13.16676139831543
+          },
+          {
+            "capture_id": "frame_000352",
+            "psnr_db": 15.5325927734375
+          },
+          {
+            "capture_id": "frame_000360",
+            "psnr_db": 13.926154136657715
+          },
+          {
+            "capture_id": "frame_000368",
+            "psnr_db": 17.944263458251953
+          },
+          {
+            "capture_id": "frame_000376",
+            "psnr_db": 15.390738487243652
+          },
+          {
+            "capture_id": "frame_000384",
+            "psnr_db": 14.211255073547363
+          },
+          {
+            "capture_id": "frame_000392",
+            "psnr_db": 14.767385482788086
+          },
+          {
+            "capture_id": "frame_000400",
+            "psnr_db": 13.332651138305664
+          },
+          {
+            "capture_id": "frame_000408",
+            "psnr_db": 14.397241592407227
+          },
+          {
+            "capture_id": "frame_000416",
+            "psnr_db": 13.318946838378906
+          },
+          {
+            "capture_id": "frame_000424",
+            "psnr_db": 13.8382568359375
+          },
+          {
+            "capture_id": "frame_000432",
+            "psnr_db": 14.851807594299316
+          },
+          {
+            "capture_id": "frame_000440",
+            "psnr_db": 15.694684028625488
+          },
+          {
+            "capture_id": "frame_000448",
+            "psnr_db": 15.507913589477539
+          },
+          {
+            "capture_id": "frame_000456",
+            "psnr_db": 15.074234962463379
+          },
+          {
+            "capture_id": "frame_000464",
+            "psnr_db": 14.6605224609375
+          },
+          {
+            "capture_id": "frame_000472",
+            "psnr_db": 13.428304672241211
+          },
+          {
+            "capture_id": "frame_000480",
+            "psnr_db": 11.900988578796387
+          },
+          {
+            "capture_id": "frame_000488",
+            "psnr_db": 10.503498077392578
+          }
+        ],
+        "result_file": {
+          "name": "S2.json",
+          "sha256": "0c029ecd18534124f8a724a25d505f5124d0853c75c0ee839c82dbfd7303caa3",
+          "bytes": 7102
+        }
+      },
+      "W2": {
+        "gaussians": 410638,
+        "in_weather_box": 75184,
+        "in_airborne_region": 4404,
+        "airborne_opacity_sum": 292.1120207866188,
+        "transmittance": [
+          {
+            "light_id": "a180-e75-i125",
+            "roi_points": 156672,
+            "mean": 0.9138067960739136,
+            "p10_p50_p90": [
+              0.8727673888206482,
+              0.9785711765289307,
+              0.9981135129928589
+            ],
+            "below_0p5": 8632
+          },
+          {
+            "light_id": "a180-e45-i125",
+            "roi_points": 156672,
+            "mean": 0.9059954881668091,
+            "p10_p50_p90": [
+              0.8593397736549377,
+              0.9768999814987183,
+              0.9976029396057129
+            ],
+            "below_0p5": 9884
+          },
+          {
+            "light_id": "a270-e75-i125",
+            "roi_points": 152064,
+            "mean": 0.916214644908905,
+            "p10_p50_p90": [
+              0.8929974436759949,
+              0.9755144119262695,
+              0.9970342516899109
+            ],
+            "below_0p5": 7727
+          },
+          {
+            "light_id": "a000-e75-i100",
+            "roi_points": 156672,
+            "mean": 0.8831691741943359,
+            "p10_p50_p90": [
+              0.7474538683891296,
+              0.9732695817947388,
+              0.996877908706665
+            ],
+            "below_0p5": 13311
+          },
+          {
+            "light_id": "a000-e45-i125",
+            "roi_points": 156672,
+            "mean": 0.8303354382514954,
+            "p10_p50_p90": [
+              0.0,
+              0.9606432914733887,
+              0.9915611147880554
+            ],
+            "below_0p5": 20431
+          },
+          {
+            "light_id": "a090-e45-i075",
+            "roi_points": 140800,
+            "mean": 0.8031452894210815,
+            "p10_p50_p90": [
+              0.0,
+              0.9669268131256104,
+              0.995660126209259
+            ],
+            "below_0p5": 23150
+          },
+          {
+            "light_id": "a270-e45-i100",
+            "roi_points": 140800,
+            "mean": 0.9091988801956177,
+            "p10_p50_p90": [
+              0.8632262349128723,
+              0.968647301197052,
+              0.9948577284812927
+            ],
+            "below_0p5": 7400
+          },
+          {
+            "light_id": "a090-e75-i075",
+            "roi_points": 152064,
+            "mean": 0.88005530834198,
+            "p10_p50_p90": [
+              0.73199862241745,
+              0.9759669303894043,
+              0.9976490139961243
+            ],
+            "below_0p5": 13692
+          }
+        ],
+        "method": "W2",
+        "geometry_sha256": "27ee8c2f5e0b5c4261b50bc3e04350cc5d9225eab86864472e8350a912bfa0fe",
+        "mean_psnr_db": 27.41129493713379,
+        "holdout": [
+          {
+            "capture_id": "frame_000000",
+            "psnr_db": 28.12648582458496
+          },
+          {
+            "capture_id": "frame_000008",
+            "psnr_db": 29.894149780273438
+          },
+          {
+            "capture_id": "frame_000016",
+            "psnr_db": 31.010265350341797
+          },
+          {
+            "capture_id": "frame_000024",
+            "psnr_db": 29.826663970947266
+          },
+          {
+            "capture_id": "frame_000032",
+            "psnr_db": 29.18152618408203
+          },
+          {
+            "capture_id": "frame_000040",
+            "psnr_db": 30.099140167236328
+          },
+          {
+            "capture_id": "frame_000048",
+            "psnr_db": 25.2786808013916
+          },
+          {
+            "capture_id": "frame_000056",
+            "psnr_db": 27.92950439453125
+          },
+          {
+            "capture_id": "frame_000064",
+            "psnr_db": 28.497196197509766
+          },
+          {
+            "capture_id": "frame_000072",
+            "psnr_db": 28.42818260192871
+          },
+          {
+            "capture_id": "frame_000080",
+            "psnr_db": 26.01614761352539
+          },
+          {
+            "capture_id": "frame_000088",
+            "psnr_db": 28.108158111572266
+          },
+          {
+            "capture_id": "frame_000096",
+            "psnr_db": 24.36902618408203
+          },
+          {
+            "capture_id": "frame_000104",
+            "psnr_db": 26.10602569580078
+          },
+          {
+            "capture_id": "frame_000112",
+            "psnr_db": 28.3987979888916
+          },
+          {
+            "capture_id": "frame_000120",
+            "psnr_db": 29.531391143798828
+          },
+          {
+            "capture_id": "frame_000128",
+            "psnr_db": 27.786479949951172
+          },
+          {
+            "capture_id": "frame_000136",
+            "psnr_db": 29.830724716186523
+          },
+          {
+            "capture_id": "frame_000144",
+            "psnr_db": 30.761451721191406
+          },
+          {
+            "capture_id": "frame_000152",
+            "psnr_db": 29.76613998413086
+          },
+          {
+            "capture_id": "frame_000160",
+            "psnr_db": 30.960594177246094
+          },
+          {
+            "capture_id": "frame_000168",
+            "psnr_db": 25.952680587768555
+          },
+          {
+            "capture_id": "frame_000176",
+            "psnr_db": 28.88208770751953
+          },
+          {
+            "capture_id": "frame_000184",
+            "psnr_db": 29.124067306518555
+          },
+          {
+            "capture_id": "frame_000192",
+            "psnr_db": 28.874156951904297
+          },
+          {
+            "capture_id": "frame_000200",
+            "psnr_db": 25.438716888427734
+          },
+          {
+            "capture_id": "frame_000208",
+            "psnr_db": 24.77733612060547
+          },
+          {
+            "capture_id": "frame_000216",
+            "psnr_db": 27.221696853637695
+          },
+          {
+            "capture_id": "frame_000224",
+            "psnr_db": 28.263526916503906
+          },
+          {
+            "capture_id": "frame_000232",
+            "psnr_db": 27.79283332824707
+          },
+          {
+            "capture_id": "frame_000240",
+            "psnr_db": 29.357654571533203
+          },
+          {
+            "capture_id": "frame_000248",
+            "psnr_db": 29.152753829956055
+          },
+          {
+            "capture_id": "frame_000256",
+            "psnr_db": 28.429214477539062
+          },
+          {
+            "capture_id": "frame_000264",
+            "psnr_db": 29.882354736328125
+          },
+          {
+            "capture_id": "frame_000272",
+            "psnr_db": 25.827983856201172
+          },
+          {
+            "capture_id": "frame_000280",
+            "psnr_db": 28.234363555908203
+          },
+          {
+            "capture_id": "frame_000288",
+            "psnr_db": 29.71527099609375
+          },
+          {
+            "capture_id": "frame_000296",
+            "psnr_db": 28.04969024658203
+          },
+          {
+            "capture_id": "frame_000304",
+            "psnr_db": 26.170028686523438
+          },
+          {
+            "capture_id": "frame_000312",
+            "psnr_db": 26.81093978881836
+          },
+          {
+            "capture_id": "frame_000320",
+            "psnr_db": 29.04300880432129
+          },
+          {
+            "capture_id": "frame_000328",
+            "psnr_db": 27.92310905456543
+          },
+          {
+            "capture_id": "frame_000336",
+            "psnr_db": 25.00192642211914
+          },
+          {
+            "capture_id": "frame_000344",
+            "psnr_db": 27.182960510253906
+          },
+          {
+            "capture_id": "frame_000352",
+            "psnr_db": 25.736310958862305
+          },
+          {
+            "capture_id": "frame_000360",
+            "psnr_db": 22.36921501159668
+          },
+          {
+            "capture_id": "frame_000368",
+            "psnr_db": 24.737356185913086
+          },
+          {
+            "capture_id": "frame_000376",
+            "psnr_db": 29.787372589111328
+          },
+          {
+            "capture_id": "frame_000384",
+            "psnr_db": 26.633594512939453
+          },
+          {
+            "capture_id": "frame_000392",
+            "psnr_db": 25.031164169311523
+          },
+          {
+            "capture_id": "frame_000400",
+            "psnr_db": 27.311670303344727
+          },
+          {
+            "capture_id": "frame_000408",
+            "psnr_db": 22.72421646118164
+          },
+          {
+            "capture_id": "frame_000416",
+            "psnr_db": 27.097265243530273
+          },
+          {
+            "capture_id": "frame_000424",
+            "psnr_db": 28.544702529907227
+          },
+          {
+            "capture_id": "frame_000432",
+            "psnr_db": 26.56614112854004
+          },
+          {
+            "capture_id": "frame_000440",
+            "psnr_db": 24.535972595214844
+          },
+          {
+            "capture_id": "frame_000448",
+            "psnr_db": 27.400794982910156
+          },
+          {
+            "capture_id": "frame_000456",
+            "psnr_db": 24.443069458007812
+          },
+          {
+            "capture_id": "frame_000464",
+            "psnr_db": 24.27772331237793
+          },
+          {
+            "capture_id": "frame_000472",
+            "psnr_db": 24.08025360107422
+          },
+          {
+            "capture_id": "frame_000480",
+            "psnr_db": 25.635150909423828
+          },
+          {
+            "capture_id": "frame_000488",
+            "psnr_db": 25.573217391967773
+          }
+        ],
+        "result_file": {
+          "name": "W2.json",
+          "sha256": "a4dad21775e7dd8207ca73849d9b038b4236c30e3a6a0e8560b4233428593c65",
+          "bytes": 7518
+        }
+      }
+    }
+  },
+  "figures": {
+    "floor-layer-visibility.png": {
+      "name": "floor-layer-visibility.png",
+      "sha256": "adb1eace726b425ec0a7417c043e1319a817cebc57b757a3b91f2a4493d79c72",
+      "bytes": 39701
+    },
+    "geometry-comparison.png": {
+      "name": "geometry-comparison.png",
+      "sha256": "10346e9ba6ac95f5b630855dfa07e1856c8cb52bc9ca54ec56b9bf78478cf31e",
+      "bytes": 232373
+    }
+  },
+  "gpu_queue_seconds": {
+    "prior_local": 3060.7208269079997,
+    "this_batch": 68.694778571,
+    "s2_local_total": 3129.4156054789996,
+    "s2_local_gpu_hours": 0.8692821126330554,
+    "a100_gpu_hours": 0.0
+  }
+}

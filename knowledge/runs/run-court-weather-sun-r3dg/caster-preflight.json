@@ -1,0 +1,21 @@
+{
+  "s1_fork_commit": "9e27b70b50e4b49b58b787ba2cbbad78f0fe102a",
+  "weather_checkout_commit": "4388f11923571d28685ce3aa51239a0c5ad914cc",
+  "receiver_plan_sha256": "117252dc185a91c4264e47c96b7e903b86aa93d951f0e8b73658e72c09f294ea",
+  "view_sha256": "a253af5aff4927cc5dabdca095149e8bf7662e4d3136222637333ac89504494b",
+  "request_sha256": "0532fca735fa2ce7f6f40f2ab5b596c321b64f009ae3bed30a9a7fa3e639b814",
+  "weather_box_matches_exactly": true,
+  "centres_compared": 217407,
+  "caster_centres_inside": 81557,
+  "caster_decisions_different": 0,
+  "direct_sun_light_ids_in_frozen_order": [
+    "a180-e75-i125",
+    "a180-e45-i125",
+    "a270-e75-i125",
+    "a000-e75-i100",
+    "a000-e45-i125",
+    "a090-e45-i075",
+    "a270-e45-i100",
+    "a090-e75-i075"
+  ]
+}

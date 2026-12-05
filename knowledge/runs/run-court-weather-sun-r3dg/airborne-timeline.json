@@ -1,0 +1,144 @@
+{
+  "schema": "court_weather_sun_s2_airborne_history_v1",
+  "request_sha256": "0532fca735fa2ce7f6f40f2ab5b596c321b64f009ae3bed30a9a7fa3e639b814",
+  "last_density_update": 9900,
+  "geometry_queue_seconds": 2249.752779882,
+  "geometry_compute_wall_seconds": 2067.024256542034,
+  "snapshots": [
+    {
+      "step": 500,
+      "sha256": "7d6680dcf64286ec3e47db38f33b6a992439cb4114270c25341bf850ba8ce079",
+      "bytes": 166137079,
+      "gaussians": 217407,
+      "in_weather_box": 72880,
+      "in_airborne_region": 7524,
+      "airborne_opacity_sum": 990.7198454332538
+    },
+    {
+      "step": 1000,
+      "sha256": "c078bda04c7fc5c75d6204644c5e97ea5415a193392db10db6afbc2c45cbb767",
+      "bytes": 263011447,
+      "gaussians": 344206,
+      "in_weather_box": 223841,
+      "in_airborne_region": 55993,
+      "airborne_opacity_sum": 22061.302074071486
+    },
+    {
+      "step": 1500,
+      "sha256": "3533079eac4f6867f78755859a1b0448dbbd8002eb84bdf8f8dded3ae10b2989",
+      "bytes": 465357175,
+      "gaussians": 609056,
+      "in_weather_box": 479812,
+      "in_airborne_region": 148847,
+      "airborne_opacity_sum": 82022.8567538578
+    },
+    {
+      "step": 2000,
+      "sha256": "4e85baadc08b7787eccd8a905335469ec68426d16227ac55f82caf693688e96c",
+      "bytes": 626987767,
+      "gaussians": 820615,
+      "in_weather_box": 686867,
+      "in_airborne_region": 228776,
+      "airborne_opacity_sum": 134574.74067552108
+    },
+    {
+      "step": 2500,
+      "sha256": "ba12943a58c3e59ea5e28271b03c67493af07bc76fb4ad7246de2484943a6173",
+      "bytes": 732411127,
+      "gaussians": 958604,
+      "in_weather_box": 823482,
+      "in_airborne_region": 278475,
+      "airborne_opacity_sum": 165930.80106125306
+    },
+    {
+      "step": 3000,
+      "sha256": "c27a70f5a048062bc0d139c6c22140e484bb446414936281e266354a831360bc",
+      "bytes": 800980151,
+      "gaussians": 1048354,
+      "in_weather_box": 916469,
+      "in_airborne_region": 317577,
+      "airborne_opacity_sum": 3165.2467144192196
+    },
+    {
+      "step": 6000,
+      "sha256": "19fb3c48eb17e9b25095cee2f304c4a7e9f482d4046e36f5820230a778ff666f",
+      "bytes": 801049335,
+      "gaussians": 1048445,
+      "in_weather_box": 937969,
+      "in_airborne_region": 345632,
+      "airborne_opacity_sum": 3437.8018196695484
+    },
+    {
+      "step": 9000,
+      "sha256": "80689cf565a1fde20d355997fdf29407ee8447c1fe805a8fa4b03b3a8252ece4",
+      "bytes": 529118967,
+      "gaussians": 692515,
+      "in_weather_box": 613661,
+      "in_airborne_region": 203577,
+      "airborne_opacity_sum": 2031.5793139184825
+    },
+    {
+      "step": 12000,
+      "sha256": "68ab3bb8f902ed2196bf681267a7e4abcc6151c2740003c1f2b690c96ec0cc3d",
+      "bytes": 392331319,
+      "gaussians": 513473,
+      "in_weather_box": 450713,
+      "in_airborne_region": 158118,
+      "airborne_opacity_sum": 115835.13622698141
+    },
+    {
+      "step": 15000,
+      "sha256": "8854bf2cd4a376ad69e7b805d624b9912b69211d22ba95f6d6fecdf078f2fed9",
+      "bytes": 392331255,
+      "gaussians": 513473,
+      "in_weather_box": 450995,
+      "in_airborne_region": 158164,
+      "airborne_opacity_sum": 119865.38086253137
+    },
+    {
+      "step": 18000,
+      "sha256": "970a34ca2a59670d51d799fd16691f5dacb20f063ee920fca2bd5993a1aef87c",
+      "bytes": 392331319,
+      "gaussians": 513473,
+      "in_weather_box": 451131,
+      "in_airborne_region": 158200,
+      "airborne_opacity_sum": 122777.00985747227
+    },
+    {
+      "step": 21000,
+      "sha256": "d7c00769e1ce7935bb479a2bba2ad84d847567de4a542a975bbf66d96265fa1b",
+      "bytes": 392331255,
+      "gaussians": 513473,
+      "in_weather_box": 451275,
+      "in_airborne_region": 158210,
+      "airborne_opacity_sum": 124946.65800482174
+    },
+    {
+      "step": 24000,
+      "sha256": "e406b9760279ca7961b451006c98589c1d3556598adc8cb39cc43f7128bdc2f0",
+      "bytes": 392331319,
+      "gaussians": 513473,
+      "in_weather_box": 451394,
+      "in_airborne_region": 158196,
+      "airborne_opacity_sum": 126445.18905630737
+    },
+    {
+      "step": 27000,
+      "sha256": "27ab4bf34ce683863a7d8b699349d615b6541bba644ee4bac73ac3003c9722fa",
+      "bytes": 392331319,
+      "gaussians": 513473,
+      "in_weather_box": 451474,
+      "in_airborne_region": 158202,
+      "airborne_opacity_sum": 127682.80713811686
+    },
+    {
+      "step": 30000,
+      "sha256": "8d56394da5cabfbbce0ab50f593b741c48f22ffbb248f2184f9ac6bf88c400a5",
+      "bytes": 392331319,
+      "gaussians": 513473,
+      "in_weather_box": 451503,
+      "in_airborne_region": 158214,
+      "airborne_opacity_sum": 128646.35023031343
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+{
+  "schema": "court_weather_sun_r3dg_vendor_v1",
+  "upstream": {
+    "url": "https://github.com/NJU-3DV/Relightable3DGaussian",
+    "commit": "a102f14c7e34b7bd5e421990e6f1593d39ebab83"
+  },
+  "fork": {
+    "url": "https://github.com/Motoki0705/Relightable3DGaussian",
+    "branch": "tennis-lab-i2710",
+    "commit": "482692609ab88843c725cdf2f5465ae249884be7"
+  },
+  "direct_sun_v2": {
+    "url": "https://github.com/Motoki0705/Relightable3DGaussian",
+    "branch": "tennis-lab-i2710",
+    "commit": "d6d5c46f103a6e20f760afc10d484fb4109ded76",
+    "native_build_commit": "784baa74f348c130d2d2d492afb3f3d0db9f9833",
+    "native_arch": "sm_120",
+    "wheel_sha256": {
+      "bvh_tracing": "05179f57caca55839df28c49580eca7adcfecb0bb3a9ca56e001360573965e20",
+      "r3dg_rasterization": "d4402d335eb4909e74511e3275f1cd1246dce82d5926afbc089fa73771a125b0"
+    },
+    "binary_sha256": {
+      "bvh_tracing": "98f75120fdafa891158a09228862caee41bf292fa5ff172a1b061655aaed31d5",
+      "r3dg_rasterization": "bf1cb0ae6fa2632d13e51351c0d1d7961581433a83def9820bb824bfe71d5272"
+    },
+    "licences": ["MIT (BVH)", "Inria/MPII Gaussian-Splatting License (rasterizer and R3DG)"],
+    "paths": ["bvh/", "r3dg-rasterization/", "gaussian_renderer/", "tennis_s2/"]
+  },
+  "density_diagnostic": {
+    "url": "https://github.com/Motoki0705/Relightable3DGaussian",
+    "branch": "tennis-lab-i2710",
+    "commit": "65ee5a2721fe85754c65dc3f1db428c96870dcc2",
+    "base_commit": "d6d5c46f103a6e20f760afc10d484fb4109ded76",
+    "training_wheel_build_commit": "f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f",
+    "training_binary_sha256": {
+      "r3dg_rasterization": "7012014b1531138d1dde3cb5db79693b4f3c27b311762b286b62f61a59556351",
+      "simple_knn": "98d187dcaad9d6867e62b3e5e14e0d6bd603b19dcc9b395bcbb8751eab9df86d",
+      "bvh_tracing": "f2034115410d10e982129284c8a24cd6d32a2308f08e664b35ec5045fbdf9069"
+    },
+    "licences": ["Inria/MPII Gaussian-Splatting License (R3DG training)", "MIT (BVH)"],
+    "paths": ["scene/gaussian_model.py", "tennis_s2/__main__.py", "tennis_s2/fit.py", "tennis_s2/settings.py"]
+  },
+  "density_retrain": {
+    "url": "https://github.com/Motoki0705/Relightable3DGaussian",
+    "branch": "tennis-lab-i2710",
+    "commit": "50f4e49da2c69dc6a9bdbe569f29a55937081735",
+    "base_commit": "65ee5a2721fe85754c65dc3f1db428c96870dcc2",
+    "licences": ["Inria/MPII Gaussian-Splatting License (R3DG training)"],
+    "paths": ["tennis_s2/__main__.py", "tennis_s2/fit.py"]
+  },
+  "components": [
+    {
+      "path": "bvh/",
+      "licence": "MIT, bvh/LICENCE",
+      "files": ["bvh/__init__.py", "bvh/include/bvh.h", "bvh/include/trace.cuh", "bvh/src/bvh.cu", "bvh/src/construct.cu", "bvh/src/trace.cu"]
+    },
+    {
+      "path": "r3dg-rasterization/",
+      "licence": "Inria/MPII Gaussian-Splatting License, LICENSE.md. Vendored GLM under r3dg-rasterization/third_party/glm/copying.txt",
+      "files": ["gaussian_renderer/r3dg_rasterization.py", "r3dg-rasterization/cuda_rasterizer/rasterizer_impl.h"]
+    },
+    {
+      "path": "submodules/simple-knn/",
+      "licence": "Inria/MPII Gaussian-Splatting License, LICENSE.md and source notices",
+      "files": []
+    },
+    {
+      "path": ".",
+      "licence": "Inria/MPII Gaussian-Splatting License, LICENSE.md",
+      "files": ["gaussian_renderer/neilf.py", "scene/cameras.py", "scene/dataset_readers.py", "scene/direct_light_map.py", "scene/envmap.py", "scene/gaussian_model.py", "tennis_s2/", "train.py", "utils/image_utils.py"]
+    }
+  ],
+  "meiji_ia_build": {
+    "lsf_cpu_job_id": 3554,
+    "tennis_lab_build_commit": "763e88aae74b25e2c4c0b34e7b012f14481c10f7",
+    "bootstrap_commit": "89f81256c7884cc55f2cf415456f6cd71c49502d",
+    "fork_commit": "d6d5c46f103a6e20f760afc10d484fb4109ded76",
+    "python": "3.11.15",
+    "torch": "2.9.1+cu130",
+    "torchvision": "0.24.1+cu130",
+    "nvcc": "13.2.86",
+    "cxx": "11.2.1",
+    "native_arch": "sm_80",
+    "uv_lock_sha256": "104c4eadfd8dcfcf72bd03dc7839b9c11ada555dca0c98ad76552f10b48bf33a",
+    "ready_receipt_sha256": "9499164ffe996b333f14d4850afcb8c1cc685311d3f41fae8698e408cc3ba984",
+    "wheel_sha256": {
+      "bvh_tracing": "fa92816415f44495eb3e1691e99082a10003820e7b36d4b97f33b90e0be1b6b5",
+      "r3dg_rasterization": "5137ae60aa82c7ee04d188c7e5d668629445aa8b214d8d206f158534f2588314",
+      "simple_knn": "98418587644ee782262cf21a00c37cbcb06a0c9f30783582fa86b3fd84f61f15"
+    }
+  },
+  "build": {
+    "wheel_build_commit": "f8bb9c00bb7cafe96cf3b76fa71ad4938be5443f",
+    "python": "3.11.15",
+    "torch": "2.9.1+cu130",
+    "torchvision": "0.24.1+cu130",
+    "nvcc": "13.0.88",
+    "cxx": "13.3.0",
+    "native_arch": "sm_120",
+    "uv_lock_sha256": "104c4eadfd8dcfcf72bd03dc7839b9c11ada555dca0c98ad76552f10b48bf33a",
+    "wheel_sha256": {
+      "bvh_tracing": "771320d5145772018c0e4ed24909489932468df005254152c5bf6e3f6fd24740",
+      "r3dg_rasterization": "2836497d8ade6de6435e282b5aab86cdd7f6d457999447c4c62d5f33af55e38f",
+      "simple_knn": "1657ff4eb6dc01e10628116ca5ed0959e88a07bec6f3890cad748246c46be857"
+    }
+  },
+  "benchmark_wheel_build": {
+    "fork_commit": "6e0ea156eb206065c9b8885d254c53ab7062f84f",
+    "wheel_build_commit": "d4ac220d4b7fce20d617a5d82c736937e0096a68",
+    "wheel_sha256": {
+      "bvh_tracing": "a9126b40784018e1bb2900ac6d012866c4cb39b61dc30b3835137373f142b52d",
+      "r3dg_rasterization": "3d00c559ca88ce795d22b9796aeda7ea6a3bf954f8370b64c64e3e6ddc5db859",
+      "simple_knn": "a303de1f2e8b0137d1c63b5392896d4deb021a65a2212a978b8c5941043f98fc"
+    }
+  }
+}

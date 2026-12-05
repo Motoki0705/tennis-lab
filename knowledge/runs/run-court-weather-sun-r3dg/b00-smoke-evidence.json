@@ -1,0 +1,161 @@
+{
+  "schema": "court_weather_sun_r3dg_b00_smoke_v1",
+  "workload": {
+    "captures": 4,
+    "novel_views": 4,
+    "image_hw": [
+      539,
+      959
+    ],
+    "train_seed": 42,
+    "gaussians": 217407,
+    "hemisphere_directions": 64,
+    "disk_directions": 16
+  },
+  "request_sha256": "7a38747bf3ed4769627c0bf9f26dc0a9333207a4b9a4e944bf9b5ab1b141fcb5",
+  "fork_commit": "6e0ea156eb206065c9b8885d254c53ab7062f84f",
+  "tennis_lab_commit": "f1e0723f3cc448b03bd803a5811c3e2827ec49af",
+  "queue": [
+    {
+      "job_id": "0-8203810126950336494_2026-12-02T05-37-53-049663505Z_3377304_i2710-r3dg-b00-smoke-v1.job",
+      "state": "failed",
+      "exit_code": 1,
+      "queue_wall_seconds": 51.714171223,
+      "tennis_lab_commit": "9ead962eaebb5be05f4220a6c96fb4d8b7ff50fa",
+      "fork_commit": "d4ac220d4b7fce20d617a5d82c736937e0096a68",
+      "error": "The weights-only loader rejected the NumPy scalar geometry learning rate."
+    },
+    {
+      "job_id": "0-8203809909501982364_2026-12-02T05-41-30-498017635Z_3417650_i2710-r3dg-b00-smoke-v2.job",
+      "state": "done",
+      "queue_wall_seconds": 58.701561771
+    }
+  ],
+  "wall_definition": "Queue log creation through terminal publication",
+  "nvidia_smi_job_peak_sample_mib": 1470,
+  "metrics": [
+    {
+      "stage": "geometry",
+      "gaussians": 217407,
+      "wall_seconds": 6.020565770995745,
+      "step_wall_seconds": [
+        3.602562277999823,
+        0.15906339000503067,
+        0.14390801699482836,
+        0.1418229619957856
+      ],
+      "step_cuda_event_seconds": [
+        2.897765625,
+        0.13746141052246094,
+        0.12496163177490234,
+        0.12048544311523438
+      ],
+      "peak_allocated_bytes": 599607296,
+      "peak_reserved_bytes": 826277888,
+      "sampled_peak_device_bytes": 2126249984,
+      "nvidia_smi_start_mib": 141,
+      "nvidia_smi_end_mib": 1043,
+      "host_max_rss_bytes": 2135646208,
+      "output_bytes": 166126007,
+      "first_step": 3,
+      "last_step": 6,
+      "frozen_sha256": "85cf72c8ec7b9df5683c932f0b7dad4db75b90247890762983c64ca555ab19fe",
+      "steady_median_seconds_per_step": 0.14390801699482836,
+      "checkpoint": "geometry-000006.pt",
+      "split_counts": {
+        "train": 429,
+        "validation": 62
+      },
+      "train_views": 4
+    },
+    {
+      "stage": "visibility",
+      "gaussians": 217407,
+      "wall_seconds": 9.38342101899616,
+      "step_wall_seconds": [],
+      "step_cuda_event_seconds": [],
+      "peak_allocated_bytes": 141263360,
+      "peak_reserved_bytes": 150994944,
+      "sampled_peak_device_bytes": 1371275264,
+      "nvidia_smi_start_mib": 145,
+      "nvidia_smi_end_mib": 323,
+      "host_max_rss_bytes": 1624784896,
+      "output_bytes": 0,
+      "directions": 64,
+      "visibility_bytes": 278281628,
+      "cache": "777bf97ad2d37c1d58f2bb8d653b20fb7afadc71769deade86448ec812e09c26"
+    },
+    {
+      "stage": "material",
+      "gaussians": 217407,
+      "wall_seconds": 14.186997144002817,
+      "step_wall_seconds": [
+        9.689421517003211,
+        0.6872979590043542,
+        0.6420317550000618,
+        0.7163592569995672
+      ],
+      "step_cuda_event_seconds": [
+        9.086158203125,
+        0.66560009765625,
+        0.62099755859375,
+        0.695558349609375
+      ],
+      "peak_allocated_bytes": 871523328,
+      "peak_reserved_bytes": 1159725056,
+      "sampled_peak_device_bytes": 2451308544,
+      "nvidia_smi_start_mib": 141,
+      "nvidia_smi_end_mib": 1353,
+      "host_max_rss_bytes": 2385276928,
+      "output_bytes": 207888244,
+      "first_step": 1,
+      "last_step": 4,
+      "frozen_sha256": "85cf72c8ec7b9df5683c932f0b7dad4db75b90247890762983c64ca555ab19fe",
+      "steady_median_seconds_per_step": 0.6872979590043542,
+      "checkpoint": "material-000004.pt",
+      "split_counts": {
+        "train": 429,
+        "validation": 62
+      },
+      "train_views": 4
+    },
+    {
+      "stage": "render",
+      "gaussians": 217407,
+      "wall_seconds": 9.586986004003847,
+      "step_wall_seconds": [
+        3.7975745130024734,
+        0.9367765280039748,
+        1.7171384760004003,
+        1.4283599620030145
+      ],
+      "step_cuda_event_seconds": [
+        0.679999267578125,
+        0.18274508666992187,
+        0.15535452270507813,
+        0.1801923828125
+      ],
+      "peak_allocated_bytes": 981549056,
+      "peak_reserved_bytes": 1281359872,
+      "sampled_peak_device_bytes": 2570846208,
+      "nvidia_smi_start_mib": 152,
+      "nvidia_smi_end_mib": 1467,
+      "host_max_rss_bytes": 1963012096,
+      "output_bytes": 132338046,
+      "renders": 4,
+      "reused_views": 0,
+      "sun_cache_keys": [
+        "468b70a0e470a4cb8801e7ff45006334ad2a13a6c9fdb56e669d3778a1fe81e1",
+        "8324341f2b9dde48ed78e39f0999ea6323c5e7bf2e996fa9652ecc6d8470f759",
+        "a4603dc86b117d61bd54911bdf2f5fc977e7315345435b08bd7345cb4dba456b",
+        "b0204942ce61d6f150c6d5106db48cbdb6ce045158bdc7f0551ccbd62bc794e3"
+      ]
+    }
+  ],
+  "file_sha256": {
+    "geometry-resume/geometry-000006.pt": "c2c2745d2f9d1dd833b9a10fcb112c7d9445e5a8dcd629c6bc9408847e5889be",
+    "material/material-000004.pt": "2798eb42a9d023d62b785e8e85b1259b7370c4f7c7c31397b59efe86542c0c6f",
+    "rendered/renders.json": "69446ea48b292e348844a74fc685247db4d7191bf1f86aef23d3d48bbfec9102",
+    "qa/qa-manifest.json": "9ddf35e2f52c275406276fe78d0bed421f7f748ac5509e62484238b090336c17"
+  }
+}

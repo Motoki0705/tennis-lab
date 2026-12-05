@@ -1,0 +1,173 @@
+{
+  "schema": "court_weather_sun_s2_densification_input_audit_v1",
+  "s2": {
+    "checkpoint_sha256": "74efabef7df8d6a59d7692c57948abbd9bfd22e7e523ced82e007e50bcb0690b",
+    "radius": 1.6874356269836426,
+    "settings": {
+      "iterations": 30000,
+      "densify_from_iter": 500,
+      "densification_interval": 100,
+      "densify_until_iter": 10000,
+      "opacity_reset_interval": 3000,
+      "percent_dense": 0.001,
+      "densify_grad_threshold": 0.0002,
+      "densify_grad_normal_threshold": 2e-9,
+      "normal_densify_from_iter": 0,
+      "lambda_normal_render_depth": 0.01,
+      "lambda_normal_smooth": 0.01,
+      "lambda_mask_entropy": 0,
+      "lambda_depth_var": 0
+    },
+    "count": 2607482,
+    "observed_geometry_fork": "07f4f816c8f3c3261c7d50de200c75002270771b",
+    "corrected_geometry_fork": "482692609ab88843c725cdf2f5465ae249884be7",
+    "geometry_overrides": {
+      "densify_grad_normal_threshold": 1e-8,
+      "lambda_depth_var": 0.02
+    },
+    "checked_actual_opt_differences": {
+      "densify_grad_normal_threshold": [
+        2e-9,
+        1e-8
+      ],
+      "lambda_depth_var": [
+        0,
+        0.02
+      ]
+    }
+  },
+  "s1": {
+    "1000": {
+      "sha256": "ef9e5f2a164bda66275504d393516c816fbd7dd36a02c1657a093a2136f94530",
+      "metrics_sha256": "4a09143646b9c9ee134fb9c178eb3c7d99abce3b9cf59c5cfb0ce7db312c4e09",
+      "fork_commit": "0a265ef341e47b842b63c5fb47c31d17729e2844",
+      "radius": 1.6874358661544164,
+      "counts": [
+        {
+          "step": 600,
+          "before": 217407,
+          "after": 215670
+        },
+        {
+          "step": 700,
+          "before": 215670,
+          "after": 214289
+        },
+        {
+          "step": 800,
+          "before": 214289,
+          "after": 212146
+        },
+        {
+          "step": 900,
+          "before": 212146,
+          "after": 209340
+        },
+        {
+          "step": 1000,
+          "before": 209340,
+          "after": 207073
+        }
+      ]
+    },
+    "2000": {
+      "sha256": "6ceaa063fcd227b7031ac219b744e0825eca089883c27e6af12e3b628fd2feaa",
+      "metrics_sha256": "0b822275779a943d9c162551d37055f6cfdfa5db4419fc38970a3463623e92f6",
+      "fork_commit": "0a265ef341e47b842b63c5fb47c31d17729e2844",
+      "radius": 1.6874358661544164,
+      "counts": [
+        {
+          "step": 1100,
+          "before": 207073,
+          "after": 205388
+        },
+        {
+          "step": 1200,
+          "before": 205388,
+          "after": 203993
+        },
+        {
+          "step": 1300,
+          "before": 203993,
+          "after": 203089
+        },
+        {
+          "step": 1400,
+          "before": 203089,
+          "after": 202713
+        },
+        {
+          "step": 1500,
+          "before": 202713,
+          "after": 202283
+        },
+        {
+          "step": 1600,
+          "before": 202283,
+          "after": 202174
+        },
+        {
+          "step": 1700,
+          "before": 202174,
+          "after": 202387
+        },
+        {
+          "step": 1800,
+          "before": 202387,
+          "after": 204512
+        },
+        {
+          "step": 1900,
+          "before": 204512,
+          "after": 205372
+        },
+        {
+          "step": 2000,
+          "before": 205372,
+          "after": 206501
+        }
+      ]
+    },
+    "30000": {
+      "sha256": "3baff19821ae6501d2bcb414f4dd6ea836c23150ab1b2ac5a3f42ed25a318a6a",
+      "fork_commit": "9e27b70b50e4b49b58b787ba2cbbad78f0fe102a",
+      "count": 1288835
+    }
+  },
+  "seed_points": 217407,
+  "seed_sha256": "0a2ea7bf0615ce989a64a0ed0364ea524681956d7081e85b0e962a189b04d037",
+  "train_images": 429,
+  "all_scene_cameras": 491,
+  "camera_text_sha256": "eb8fa514a11c435a820c836d744b6d321127111ae95db18d65a5414b006e7bd5",
+  "w2_pose_file_sha256": "53107dda7119fcd61c66831f5bbc730e7199243a8bc71a92c29b0df8042676cd",
+  "common_training_camera_poses_equal": true,
+  "common_training_image_bytes_equal": true,
+  "capture_size": [
+    959,
+    539
+  ],
+  "computed_radii": {
+    "gsir_fp64": 1.6874358661544164,
+    "r3dg_fp32": 1.6874356269836426,
+    "w2_fp32_sorted": 1.6874356269836426
+  },
+  "w2": {
+    "checkpoint_sha256": "57bc3750a0465ca90e8dc029552bd89016021dbc512836996817086a40d6bbc0",
+    "radius": 1.687435579299927,
+    "step": 5000,
+    "count": 265438,
+    "settings": {
+      "iterations": 30000,
+      "densify_from_iter": 2000,
+      "densification_interval": 100,
+      "densify_until_iter": 15000,
+      "opacity_reset_interval": 3000,
+      "percent_dense": 0.01,
+      "densify_grad_threshold": 0.0002
+    },
+    "fork_commit": "ecc27a60cd724fd6f38284cbfd9483dcd72ab5c0",
+    "trainer_rng_seed": 0
+  },
+  "seed_zero_normal_rows": 217407,
+  "nht_scene_units_per_metre": 0.06983810646574976
+}
