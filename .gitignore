@@ -12,6 +12,7 @@ eggs/
 .eggs/
 lib/
 !.agents/ops/lib/
+!/src/tennis_web/frontend/src/lib/
 lib64/
 parts/
 sdist/
@@ -77,6 +78,10 @@ annotations/
 !/scripts/ci_metrics/lanes.json
 !/scripts/ci_metrics/system-deps.json
 !/src/tennis_scene/pipeline/provenance/*_cache_compatibility.json
+!/src/tennis_web/frontend/package.json
+!/src/tennis_web/frontend/package-lock.json
+!/src/tennis_web/frontend/tsconfig.json
+!/src/tennis_web/frontend/components.json
 *.xml
 
 # Model files and checkpoints
