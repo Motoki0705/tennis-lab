@@ -33,6 +33,7 @@ class Lattice:
     initial: tuple[int, ...]
     # Each layer contains outgoing arcs. The last layer has no outgoing arcs.
     layers: tuple[tuple[Arc, ...], ...]
+    allowed_final: frozenset[int] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,9 +72,21 @@ def reachability(lattice: Lattice, *, rules_only: bool = False) -> Reachability:
                 following[arc.after] = candidate
     if not costs[-1]:
         raise ValueError("The match lattice has no reachable final layer")
-    minimum = min(costs[-1].values())
+    final_costs = costs[-1]
+    if lattice.allowed_final is not None:
+        final_costs = {
+            state: cost
+            for state, cost in final_costs.items()
+            if state in lattice.allowed_final
+        }
+        if not final_costs:
+            raise ValueError("No path has the required terminal match state")
+    minimum = min(final_costs.values())
     alive = [set[int]() for _ in lattice.layers]
-    prefix_endpoints = tuple(_minimum_states(row) for row in costs)
+    prefix_endpoints = (
+        *(_minimum_states(row) for row in costs[:-1]),
+        _minimum_states(final_costs),
+    )
     alive[-1].update(prefix_endpoints[-1])
     connected = [tuple[Arc, ...]() for _ in lattice.layers]
     prefixes = connected.copy()
@@ -117,7 +130,8 @@ def weighted_paths(
     alpha: list[dict[int, float]] = [{} for _ in lattice.layers]
     best: list[dict[int, float]] = [{} for _ in lattice.layers]
     back: list[dict[int, tuple[int, Arc]]] = [{} for _ in lattice.layers]
-    alpha[0].update(dict.fromkeys(lattice.initial, 0.0))
+    initial = lattice.initial if len(lattice.layers) > 1 else support.prefix_endpoints[0]
+    alpha[0].update(dict.fromkeys(initial, 0.0))
     best[0].update(alpha[0])
     weights = [
         tuple(arc.cost.log_weight(players, repairs) for arc in layer)

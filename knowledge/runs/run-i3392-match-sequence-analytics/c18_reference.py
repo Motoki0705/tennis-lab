@@ -330,7 +330,7 @@ def extract(root: Path, players: Path) -> dict[str, Any]:
         sums=release.sha256sums_sha256,
         condition="match_default",
     )
-    graph = build_graph(match, evidence)
+    graph = build_graph(match, evidence, terminal_mode="unconstrained")
     support = reachability(graph.lattice)
     option_index = 0
     points, options, transitions = [], [], []

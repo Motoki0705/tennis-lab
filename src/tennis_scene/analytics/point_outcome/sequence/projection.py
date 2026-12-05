@@ -8,7 +8,10 @@ from typing import Any
 
 from src.tennis_scene.analytics.identity.pairs import pair_key
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
-from src.tennis_scene.analytics.point_outcome.sequence.contracts import MatchInput
+from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    MatchInput,
+    TerminalMode,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.joint import (
     JointGraph,
     arc_rejection_evidence,
@@ -69,6 +72,11 @@ class SequenceProjection:
     points: tuple[Record, ...]
     options: tuple[Record, ...]
     transitions: tuple[Record, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class JointProjection(SequenceProjection):
+    terminal_mode: TerminalMode
 
 
 def _record_value(value: Hashable) -> Any:
@@ -315,10 +323,15 @@ def project_sequence(
     observed: MatchInput,
     evidence: PlayerEvidence,
     *,
+    terminal_mode: TerminalMode,
     check_budget: Callable[[int, int], None] | None = None,
-) -> SequenceProjection:
+) -> JointProjection:
     graph = build_graph(
-        observed, evidence, check_budget=check_budget, retain_roster_history=True,
+        observed,
+        evidence,
+        terminal_mode=terminal_mode,
+        check_budget=check_budget,
+        retain_roster_history=True,
     )
     support = reachability(graph.lattice)
     points, options, transitions = [], [], []
@@ -407,10 +420,11 @@ def project_sequence(
                 else "no_legal_transition"
             )
             options.append(_option(graph, clip, index, status, evidence))
-    return SequenceProjection(
+    return JointProjection(
         support.rejected,
         len(graph.lattice.layers),
         tuple(points),
         tuple(options),
         tuple(transitions),
+        terminal_mode,
     )

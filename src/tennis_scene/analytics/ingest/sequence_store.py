@@ -26,6 +26,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     ESTIMATOR,
     PLAYER_PINS,
     RESULT_VERSION,
+    JointProjection,
     SequenceProjection,
 )
 from src.tennis_scene.analytics.statistics_attribution import group_rows
@@ -319,6 +320,8 @@ def persist_annotated_sequence(
         "repair_weight": 2.0,
     }
     estimator = ESTIMATOR if comparison is None else comparison.estimator
+    if isinstance(result, JointProjection):
+        settings["terminal_mode"] = result.terminal_mode
     result_version = (
         _BASELINE_RESULT_VERSION if estimator == BASELINE_VERSION else RESULT_VERSION
     )
@@ -343,7 +346,11 @@ def persist_annotated_sequence(
     input_sha = digest_json(
         {"version": result_version, "settings": settings, "pins": pins}
     )
-    result_sha = digest_json(asdict(result))
+    projection = asdict(result)
+    # The inference choices identify the input, and the digest covers the stored rows.
+    if isinstance(result, JointProjection):
+        del projection["terminal_mode"]
+    result_sha = digest_json(projection)
     summary = {
         "input_mode": ANNOTATED_SEQUENCE,
         "event_source": "annotation",
@@ -355,6 +362,8 @@ def persist_annotated_sequence(
     }
     if comparison is not None:
         summary["comparison_estimator"] = estimator
+    if isinstance(result, JointProjection):
+        summary["terminal_mode"] = result.terminal_mode
     identity = {
         "owner_team_id": owner_team_id,
         "dataset_id": release.dataset_id,

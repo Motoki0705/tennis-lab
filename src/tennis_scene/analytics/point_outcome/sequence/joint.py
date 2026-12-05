@@ -16,9 +16,11 @@ from src.tennis_scene.analytics.point_outcome.sequence.connections import (
     connection_members,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    TERMINAL_MODES,
     MatchInput,
     SequenceEdge,
     SequenceState,
+    TerminalMode,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.hypotheses import (
     PointOption,
@@ -258,11 +260,14 @@ def build_graph(
     observed: MatchInput,
     evidence: PlayerEvidence,
     *,
+    terminal_mode: TerminalMode,
     check_budget: Callable[[int, int], None] | None = None,
     relaxed_constraint: RelaxedConstraint | None = None,
     retain_roster_history: bool = False,
 ) -> JointGraph:
     """Use C12 for the canonical states and every scoring move."""
+    if terminal_mode not in TERMINAL_MODES:
+        raise ValueError("Choose an explicit terminal mode for whole-match DP")
     setup = observed.setup
     if setup.discipline != "doubles" or setup.rules.match_format != "game_match":
         raise ValueError("Joint inference requires a doubles game match")
@@ -459,8 +464,13 @@ def build_graph(
             check_budget(count, len(states))
         layers.append(tuple(arcs))
     layers.append(())
+    allowed_final = (
+        frozenset(state for state in reached[-1] if service_context(state) is None)
+        if terminal_mode == "match_complete"
+        else None
+    )
     return JointGraph(
-        Lattice(initial, tuple(layers)),
+        Lattice(initial, tuple(layers), allowed_final),
         tuple(states),
         tuple(service_context(state) for state in range(len(states))),
         tuple(choices),

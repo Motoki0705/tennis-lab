@@ -1,0 +1,5 @@
+E009 を統合したコミット `d181425fe286e4f97dfaca7537799ee08d66fa56` で、対象テスト261件と pre-commit が通過しました。欠測の上界を使う前に、E009 の再測定時刻の不確かさと未解決の接触区間を、E006 の除外区間と合わせて検査します。DP は時刻を解決してから1クリップ1得点制約を適用します。
+
+全有効、4変更をそれぞれ無効にした設定、E009 単独の計6設定で、train の両モード・全28条件を投入しました。E009 単独と E009 無効の設定は、保存済みの E009・E011 の点別採点と照合します。B5 1% と E4 ±3・±4フレームは別ジョブで評価します。結果受領後に公式採否、変更ごとの寄与、点別の確定・保留・誤確定を確認します。 [実行スクリプト](https://github.com/Motoki0705/tennis-lab/blob/d181425fe286e4f97dfaca7537799ee08d66fa56/outputs/e012/measure.sh)
+
+PARENT_RESULT {"schema_version":1,"state":"waiting","wait":{"kind":"local","job_ids":["20261205T021953Z_d867f0fd91f3_e012-all","20261205T021953Z_89e1eb919968_e012-contact-timing-only","20261205T021953Z_d4b21143c3ba_e012-no-contact-timing","20261205T021954Z_898d15894487_e012-no-flight-bounds","20261205T021954Z_8a1952e81ace_e012-no-clip-constraint","20261205T021954Z_d83a9186209c_e012-no-service-line","20261205T021955Z_2c4b700c2207_e012-stress"]}}
