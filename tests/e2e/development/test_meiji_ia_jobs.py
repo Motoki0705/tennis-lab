@@ -375,7 +375,7 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
         'print(src.VERSION)\n',
     )
     reply, run = host.submit(
-        "--input", "data/test", "--outputs", "outputs/test/eval/sample",
+        "--input", "data/test", "--outputs", "outputs/test/eval/sample", "--cpus", "1", "--wall-minutes", "720",
         command=("bash", "-c",
                  'cd "$TENNIS_MEIJI_IA_INPUT_DIR"; python "$1" && '
                  'rclone copy "$TENNIS_MEIJI_IA_OUTPUT_DIR" "$TENNIS_MEIJI_IA_DRIVE_OUTPUTS"', "run", str(script)),
@@ -383,9 +383,10 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
     )
     bsub = json.loads((host.root.parent / "bsub.json").read_text())
     assert bsub[:10] == [
-        "-q", "gpu", "-gpu", "num=1:mode=exclusive_process:j_exclusive=yes", "-n", "8",
+        "-q", "gpu", "-gpu", "num=1:mode=exclusive_process:j_exclusive=yes", "-n", "1",
         "-R", "span[hosts=1] rusage[mem=65536]", "-J", "tl-" + run.name,
     ]
+    assert bsub[-3:-1] == ["-W", "720"]
     worktrees = git(host.root / "checkout", "worktree", "list", "--porcelain")
     worktree_paths = [Path(line.removeprefix("worktree ")) for line in worktrees.splitlines() if line.startswith("worktree ")]
     source, = (path for path in worktree_paths if path.parent == run)
@@ -408,6 +409,7 @@ def test_pins_git_import_and_publishes_input_and_output_receipts(host: Host) -> 
     result = host.call(*host.job_args(), TEST_SCENARIO="transient")
     assert result.returncode == 0, result.stderr
     value = host.status(run)
+    assert value["resources"]["wall_minutes"] == 720
     assert [event["state"] for event in value["history"]] == ["submitted", "preflight", "running", "finalizing", "completed"]
     assert value["git"]["uv_lock_sha256"] == hashlib.sha256(b"uv lock\n").hexdigest()
     receipt, = value["inputs"]

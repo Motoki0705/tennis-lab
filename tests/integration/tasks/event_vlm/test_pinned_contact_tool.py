@@ -26,7 +26,8 @@ from src.tasks.event_vlm.evaluation.tool_generation import (
 from src.tasks.event_vlm.inputs import InputPlan
 from src.tasks.event_vlm.schema import ContactLabel
 from src.tasks.event_vlm.sft.adapters import ModelAdapter
-from src.tasks.event_vlm.sft.chat import Chat
+from src.tasks.event_vlm.sft.chat import Chat, Example
+from src.tasks.event_vlm.sft.training.text import encode_text, render_tool_chat
 from src.tasks.event_vlm.vlm_inputs import VideoFrames
 
 pytestmark = pytest.mark.local_data
@@ -60,10 +61,15 @@ def _encoded_target(
     label: ContactLabel,
     *,
     reasoning: str | None = None,
+    cached_grid: bool = False,
 ) -> tuple[str, str, list[int]]:
     plan = cast(
         InputPlan,
-        SimpleNamespace(views=("cam0",), window=SimpleNamespace(candidate_id="sample")),
+        SimpleNamespace(
+            views=(SimpleNamespace(source_clock=None),),
+            source_frames=video[0].indices,
+            window=SimpleNamespace(candidate_id="sample", original_fps=(8, 1)),
+        ),
     )
     prompt = adapter.encode_payloads(
         Chat(plan, QUESTION, None),
@@ -71,16 +77,31 @@ def _encoded_target(
         contact_tool=True,
         enable_thinking=reasoning is not None,
     )
+    chat = Chat(plan, QUESTION, label.model_dump_json())
     sft = adapter.encode_payloads(
-        Chat(plan, QUESTION, label.model_dump_json()),
+        chat,
         video,
         contact_tool=True,
         enable_thinking=reasoning is not None,
         reasoning=reasoning,
     )
     prompt_ids = prompt.batch["input_ids"][0]
-    ids = sft.batch["input_ids"][0]
-    labels = sft.batch["labels"][0]
+    batch = sft.batch
+    if cached_grid:
+        row = cast(Example, SimpleNamespace(label=label))
+        batch, counts = encode_text(
+            render_tool_chat(row, chat, adapter.inputs),
+            chat,
+            adapter.inputs,
+            prompt.batch["video_grid_thw"],
+            max_length=8192,
+        )
+        assert counts == sft.tokens
+        torch.testing.assert_close(
+            batch, {name: sft.batch[name] for name in batch}, atol=0, rtol=0
+        )
+    ids = batch["input_ids"][0]
+    labels = batch["labels"][0]
     assert prompt.tokens.video + prompt.tokens.image > 0
     assert (prompt.tokens.video, prompt.tokens.image) == (
         sft.tokens.video,
@@ -106,7 +127,9 @@ def test_pinned_multimodal_prompt_tokens_and_nullable_arguments_match_training(
     video: tuple[VideoFrames, ...],
 ) -> None:
     label = ContactLabel(status="no_event")
-    prompt, target, _ = _encoded_target(adapter_for(model), video, label)
+    prompt, target, _ = _encoded_target(
+        adapter_for(model), video, label, cached_grid=model == "M4"
+    )
     assert QUESTION in prompt
     assert "<tools>" in prompt and "submit_contact" in prompt
     assert target.startswith("<tool_call>\n")
@@ -133,7 +156,9 @@ def test_vllm_named_grammar_accepts_training_target_and_blocks_wrong_calls(
     xgr: Any = pytest.importorskip("xgrammar")
     adapter = adapter_for(model)
     label = ContactLabel(status="unresolved")
-    _, valid, target_ids = _encoded_target(adapter, video, label)
+    _, valid, target_ids = _encoded_target(
+        adapter, video, label, cached_grid=model == "M4"
+    )
     tokenizer = adapter.inputs.tokenizer
     messages = [
         {
