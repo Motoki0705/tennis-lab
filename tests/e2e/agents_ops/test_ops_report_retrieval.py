@@ -98,6 +98,8 @@ def job(i):
 if path == "search/issues":
     total = state.get("total", 421)
     rows = page_rows(total, issue)
+    for row in rows:
+        row.update(state.get("issue_overrides", {}).get(str(row["number"]), {}))
     if failure == "huge_titles":
         for row in rows: row["title"] = "t"*30000
     emit({"total_count": total,"incomplete_results":failure == "incomplete", "items":rows}, total)
@@ -395,6 +397,37 @@ def test_large_issue_list_pages_and_literal_filters(scenario: Scenario) -> None:
     )
     assert 'label:"audit"' in query and "updated:>=2026-10-01" in query
     assert parse_qs(urlsplit(scenario.calls()[1][-1]).query)["q"][0] == query
+
+
+def test_issue_search_excludes_containers_across_upstream_pages(
+    scenario: Scenario,
+) -> None:
+    scenario.fail(
+        "none",
+        total=7,
+        issue_overrides={
+            "1": {"labels": [{"name": "parent-feedback"}]},
+            "2": {"body": "<!-- parent-feedback:v1 {} -->"},
+            "4": {
+                "labels": [{"name": "parent-feedback"}],
+                "body": "<!-- parent-feedback:v1 {} -->",
+            },
+            "5": {"body": "<!-- parent-evidence:v1 {} -->"},
+            "6": {"labels": [{"name": "issue:proposal"}]},
+        },
+    )
+    first = ok(
+        scenario, "github_items", kind="issue", updated_after="2026-10-01", per_page=2
+    )
+    assert first["data"] == []
+    assert first["pagination"]["total"] == 7 and first["pagination"]["excluded"] == 2
+    second = ok(scenario, "github_items", **first["pagination"]["next"])
+    assert [row["number"] for row in second["data"]] == [3]
+    third = ok(scenario, "github_items", **second["pagination"]["next"])
+    assert third["data"] == [] and third["pagination"]["excluded"] == 2
+    last = ok(scenario, "github_items", **third["pagination"]["next"])
+    assert [row["number"] for row in last["data"]] == [7]
+    assert last["pagination"]["next"] is None
 
 
 def test_issue_and_pr_body_ranges_include_head_and_long_line_continuation(

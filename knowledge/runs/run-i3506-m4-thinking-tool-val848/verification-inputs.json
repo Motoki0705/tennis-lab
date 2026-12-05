@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "evaluation_commit": "eef420eb313c09f2b74333edd58f40a506b0ae0a",
+  "val_manifest_sha256": "e391727d1d10eab3e1bc6831b690a83ea9298c1bbeb589bf728b7ea30adf53db",
+  "model_files_sha256": "bf3212a2c19525a43abcaa1d65397cb85936dd51ad19f50031e3f50b2580eb1d",
+  "runs": {
+    "nonthinking-smoke": {
+      "lsf_job_id": "3538",
+      "run_id": "20261204T113242Z-099d",
+      "rows": 4,
+      "lsf_gpu_seconds": 221,
+      "drive_record": "operations/meiji-ia/event-vlm-3506/20261204T113242Z-099d",
+      "drive_output": "outputs/event_vlm/evaluate/a0-submit-contact-val/smoke-nonthinking/20261204T113242Z-099d/M4-tool_call",
+      "sha256": {
+        "SHA256SUMS": "057e1e5a7bb965963272d93a5ecba4e708361527745f1d5876ec762e8ed88083",
+        "metrics.json": "dd314be0a739ed8c0fc4a7957154cf354c18bebfcc51ccb32b667f1a5d3b896e",
+        "raw.jsonl": "350cef38fdf9c6a5e873233faa8ae05106f57eb30594fa46bc238a91747da3dc",
+        "run.json": "0e123759b3160e11bd6d308ec622b118237f71b8d1a4a840428935e77958e217",
+        "run_request.json": "88879af0279eb0de56faa65ff04a881b2ef74680f98365db8c9ef72da472f18c",
+        "status.json": "3daefe4844a32bec3bb2df3045e23585a098519405dc8a5e5d94856d1e797070"
+      }
+    },
+    "nonthinking": {
+      "lsf_job_id": "3543",
+      "run_id": "20261204T115706Z-dc28",
+      "rows": 848,
+      "lsf_gpu_seconds": 1071,
+      "drive_record": "operations/meiji-ia/event-vlm-3506/20261204T115706Z-dc28",
+      "drive_output": "outputs/event_vlm/evaluate/a0-submit-contact-val/nonthinking/20261204T115706Z-dc28/M4-tool_call",
+      "sha256": {
+        "SHA256SUMS": "fd32442800850f3701cd37e112a2c498a09627d2e8fc06e22921e5c1b313f398",
+        "metrics.json": "b271d66a2c8af3d86460bfecc1628e60eaef98673c2f151c8ff447995f849c10",
+        "raw.jsonl": "1057383a3ca84711f52d0306dd440676d51071c19f9aa90f8e1ed961d07e4296",
+        "run.json": "e8c33053414f49b649cab6e34d3ab3fecb1ee9c62bda300e45a66763d106b3fd",
+        "run_request.json": "acbb66588b4e7ba5e473d2df9d4d5e960f05d3f1acb3dfa93b5b29ae0c6dd68b",
+        "status.json": "d22625d78b6a97053a61ac665f97a4de7b4b5ed7ceae9f91715e330a18986a4c",
+        "command.sh": "f7f62925a88097c76a2564deba07a6b2e3c46f8f9a5a09743aa312a0a4047c3a"
+      }
+    },
+    "thinking-smoke": {
+      "lsf_job_id": "3540",
+      "run_id": "20261204T113450Z-5353",
+      "rows": 4,
+      "lsf_gpu_seconds": 575,
+      "drive_record": "operations/meiji-ia/event-vlm-3506/20261204T113450Z-5353",
+      "drive_output": "outputs/event_vlm/evaluate/a0-submit-contact-val/smoke-thinking/20261204T113450Z-5353/M4-tool_call",
+      "sha256": {
+        "SHA256SUMS": "370e15386e0fed65aed8b40bc9ed229a0d3018998d5d2bd6db17898ba9c4e99e",
+        "metrics.json": "cc705f7c3ebb9c1f74fdb42efdd2570ad948ac68b498b72405b6c6ee64365e0a",
+        "raw.jsonl": "4fa00e753d4a9cc9cbef25a15f3e9bb426d86cbf46cfc0bceefdd7660e078f52",
+        "run.json": "7767b03f1f8b3a919d7868c3019cae4830370a5c143c7b9dab7208a83890d79f",
+        "run_request.json": "3c1d62c6a60613ff5909fd22cf3cc19157c15cb0896bd863b80bc2bfc182b93b",
+        "status.json": "0112ea0ff0ab0d0b0d975380044d21edfae0a8bae308698308c453e8ff7baae7"
+      }
+    },
+    "thinking": {
+      "lsf_job_id": "3546",
+      "run_id": "20261204T123158Z-1c20",
+      "rows": 848,
+      "lsf_gpu_seconds": 12547,
+      "drive_record": "operations/meiji-ia/event-vlm-3506/20261204T123158Z-1c20",
+      "drive_output": "outputs/event_vlm/evaluate/a0-submit-contact-val/thinking/20261204T123158Z-1c20/M4-tool_call",
+      "sha256": {
+        "SHA256SUMS": "be3e71cd969e5457ee1630addcdfb018dc71a00540d348d4263525ee2babad50",
+        "metrics.json": "608d46b89996a4ec6efb690355b4b8352647bceab461e784f8b604dc1aa4f7af",
+        "raw.jsonl": "dd813dd2001cc19bc08887a1d4abd93fecb0374cde4766b6a9eb388b9c02bac5",
+        "run.json": "21e0d183daf8b16fe03f206d0de5df5eccd6fe9b2315b276d0e6c90491d82aea",
+        "run_request.json": "9f0e2b22f3476c1e2da7a8950e1b91dc19ac5ad2d8e2d48c900ab211bbde4458",
+        "status.json": "f57c3c2af23edb8da18e140e0dc9026f91f08def1cb4d952585842ce8810992c",
+        "command.sh": "df22c31c3f644dc959f879b4944b86591fa53c01ec287cbe45bf1b715841e78f"
+      }
+    }
+  },
+  "references": {
+    "free-val848": {
+      "rows": 848,
+      "drive_output": "outputs/event_vlm/evaluate/a0/20261203T143109Z-4cee/M4",
+      "sha256": {
+        "raw.jsonl": "97e5e53cdedc07faf880cda15e60a5537b00fc53c61c316e691777f45d8427f4",
+        "metrics.json": "0c46faa9818a2544a540ed1243659830555c2a7ee0e4be911f8cc8a91d2f457f"
+      }
+    },
+    "nonthinking-tool-val64": {
+      "rows": 64,
+      "drive_output": "outputs/event_vlm/evaluate/a0-submit-contact-m4-tool_call-64/20261204T050507Z-73bb/M4-tool_call",
+      "sha256": {
+        "raw.jsonl": "17576a9d7e10fb72854ee94974c2d516a91a7ce57638e2ba20c61dc50a3d6505",
+        "metrics.json": "ba872669f500ef559d3e67722ecb24552a516c2a4d3757bc1986f08e30a5e2ca"
+      }
+    },
+    "thinking-tool-val64": {
+      "rows": 64,
+      "drive_output": "outputs/event_vlm/evaluate/a0-submit-contact-m4-thinking-tool_call-64-parser-fix/20261204T084147Z-2c9f/M4-tool_call",
+      "sha256": {
+        "raw.jsonl": "ee7768ce8a5b746d664a6dea1dd883a0b0307d4f3bbd7444a78c02430a5416b3",
+        "metrics.json": "8bc8e44cd86590b611374a6122584d1d31905c96f1b03c64b83cfd72a770cb04"
+      }
+    }
+  }
+}

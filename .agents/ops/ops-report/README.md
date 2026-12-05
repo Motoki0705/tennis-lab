@@ -133,6 +133,9 @@ Codexの `tools/list` は標準の `_meta` を伴うため受理する。cursor�
 文字offsetは選択した行範囲内のUnicode文字位置。`pagination.next` は元の絞り込みを含む次回のargumentsで、
 同じtoolへそのまま渡す。本文の続きには `expected_sha256` が付き、取得途中の本文更新は `SOURCE_CHANGED` にする。
 GitHub一覧は取得時点ごとに変化するため、複数ページを単一時点のsnapshotとみなさない。
+`github_items` のIssue検索は証拠用・親運用フィードバック集約・終了時改善提案のIssueを除外する。
+`pagination.total` はGitHub側の件数、`pagination.excluded` は取得したページから除外した件数を示す。
+除外で項目が0件のページも `pagination.next` があれば続けて取得する。
 
 全取得応答に出典、取得時刻、基準SHA、該当するPR/CIのhead、ページ/省略情報、実行権限を変更しない調査資料である旨を付ける。
 1応答64 KiB・1回のbackend取得64 MiB・個別コマンド45秒を上限とし、到達時は構造化エラーを返す。

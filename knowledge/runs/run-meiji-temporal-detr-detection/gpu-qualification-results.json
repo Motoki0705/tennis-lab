@@ -1,0 +1,1079 @@
+{
+  "cases": {
+    "memotr": {
+      "assets": {
+        "config_path": "outputs/memotr_sportsmot/train/config.yaml",
+        "config_sha256": "2fa6e21b40b4f96867d10f07a624a94af08ecc4ef0f72a676d5f9b885b8f347d",
+        "source_commit": "eb7a177b9cbcb89742ec69b2545ab3af2ea31a80",
+        "weight_sha256": "d99e8ee56d8b34401eda7187a2abb5e54122a1d73136d7efa2a6d57d22f49df8"
+      },
+      "pt16": {
+        "artifacts": {
+          "precision.json": {
+            "bytes": 47804,
+            "sha256": "64c1d63c69e009feccab4f909e89bf5923c14934caf81747d527acfbb8963b23"
+          },
+          "pt16.json": {
+            "bytes": 3713,
+            "sha256": "980b53b64521f3fa62ceaaa7ab75f52d0240fe393c98f7233d4e6c5fe6f8e75f"
+          },
+          "pt16.npz": {
+            "bytes": 180093,
+            "sha256": "176e5520cb76a702e5340edb2f390943147223b30a35e2672633e1d76b3b49f2"
+          },
+          "pt32-cuda.json": {
+            "bytes": 3716,
+            "sha256": "2fe69970898276560c2d3c3f8d0095121a4fc2c7edd4b2f93b78c1f33a06493a"
+          },
+          "pt32-cuda.npz": {
+            "bytes": 180093,
+            "sha256": "b62018d9bca5e2efd558fdd830f9173a679384e49df9c11c35fbb312f87c50c0"
+          },
+          "scores.json": {
+            "bytes": 488230,
+            "sha256": "5f00f64b25387ef07b64d269d39651b375265ea04298536bed53aa36f01db1bd"
+          },
+          "sequence/raw-predictions.jsonl": {
+            "bytes": 4632376,
+            "sha256": "5fcac04d58b3202fd647bfdcc24ae843d0b99d7e745c7a4098036e4629c2a28e"
+          },
+          "sequence/receipt.json": {
+            "bytes": 6960,
+            "sha256": "cf04a0387fa022095fddc7ad6d944cd0db397d925f8abb93ab42546f9d843dc4"
+          },
+          "sequence/sequence-rows.jsonl": {
+            "bytes": 9568728,
+            "sha256": "3522a58aed4e3df8391c3a72e6734ce4f91a8ef15c466e982d258ce3e599e034"
+          },
+          "sequence/tracks-predictions.jsonl": {
+            "bytes": 45197,
+            "sha256": "0c85740d806904dec47d48a06042e914f7847834e1f981240cb9bdada0d1694d"
+          },
+          "summary.json": {
+            "bytes": 9110,
+            "sha256": "f2b47708c09af6ac3b892607a8c09b04a190832d2bf71259accec7c35ffd9337"
+          }
+        },
+        "captured_at": "2026-12-02T13:47:12+09:00",
+        "input_frames": 369,
+        "job_id": "0-8203827351305070554_2026-12-02T00-50-48-694929445Z_1034198_i2707-memotr-pt16-smoke.job",
+        "log": {
+          "bytes": 1326,
+          "sha256": "d80d880efbf4e4dd05eb3d9dbcde2489e0eeb428edc597c66ff8614e64851b0d"
+        },
+        "log_relative_to_shared_repo": ".training_queue/logs/0-8203827351305070554_2026-12-02T00-50-48-694929445Z_1034198_i2707-memotr-pt16-smoke.log",
+        "memory": {
+          "nvml_before_bytes": 420937728,
+          "nvml_sample_interval_seconds": 0.25,
+          "nvml_sampled_peak_bytes": 1369526272,
+          "nvml_sampled_peak_delta_bytes": 948588544,
+          "nvml_samples": 244,
+          "nvml_sampling_errors": [],
+          "nvml_scope": "device-wide",
+          "torch_peak_allocated_bytes": 686160384,
+          "torch_peak_reserved_bytes": 893386752
+        },
+        "milliseconds": {
+          "first_step": 9428.79241600167,
+          "load": 7785.806934996799,
+          "post_first_mean": 115.81334002996458,
+          "post_first_p95": 142.13862305186922,
+          "reset": 0.6753959969501011,
+          "series_with_decode": 53161.210042002494,
+          "step_p50": 112.03799000213621,
+          "step_p95": 143.26966779917706,
+          "total_step": 52048.10154702864
+        },
+        "native_track_rows_by_origin": {
+          "current_decoder": 288,
+          "held_or_predicted": 0,
+          "unknown": 0
+        },
+        "nonfinite_output_observed": false,
+        "output_dir_relative_to_worktree": "outputs/meiji-temporal-detr-detection/gpu-qualification-e2e549e6bbfd7f403c8c5add01c41bad944ba162/memotr/pt16",
+        "precision": {
+          "candidate_backend": "pt16",
+          "candidate_reset_replay_exact": null,
+          "errors": [],
+          "frames": 12,
+          "matched_streams": {
+            "raw": {
+              "candidate_boxes": 12,
+              "candidate_items": 12,
+              "checked_ids": 12,
+              "extra": 0,
+              "extra_ratio": 0.0,
+              "iou_p05": 0.9943676611089427,
+              "matched_boxes": 12,
+              "missing": 0,
+              "missing_ratio": 0.0,
+              "reference_boxes": 12,
+              "reference_items": 12,
+              "score_abs_p95": 0.00019053518772125242,
+              "xyxy_abs_px_p95": 0.15556945800781244
+            },
+            "track": {
+              "candidate_boxes": 12,
+              "candidate_items": 12,
+              "checked_ids": 12,
+              "extra": 0,
+              "extra_ratio": 0.0,
+              "iou_p05": 0.9943676611089427,
+              "matched_boxes": 12,
+              "missing": 0,
+              "missing_ratio": 0.0,
+              "reference_boxes": 12,
+              "reference_items": 12,
+              "score_abs_p95": 0.00019053518772125242,
+              "xyxy_abs_px_p95": 0.15556945800781244
+            }
+          },
+          "native_track_id_different_frames": [],
+          "nonfinite_values_observed": false,
+          "passed": true,
+          "reference_backend": "pt32-cuda",
+          "same_row_absolute_difference": {
+            "raw/boxes_xyxy": {
+              "max_abs": 150.59872436523438,
+              "p95_abs": 1.9394470214843702
+            },
+            "raw/scores": {
+              "max_abs": 0.0027546249330043793,
+              "p95_abs": 0.00012136274017393589
+            },
+            "state/boxes": {
+              "max_abs": 0.00011649727821350098,
+              "p95_abs": 0.00010783672332763671
+            },
+            "state/last_output": {
+              "max_abs": 0.02756500244140625,
+              "p95_abs": 0.003149768710136412
+            },
+            "state/logits": {
+              "max_abs": 0.0033855438232421875,
+              "p95_abs": 0.003274869918823242
+            },
+            "state/long_memory": {
+              "max_abs": 0.006767988204956055,
+              "p95_abs": 0.0031429618597030636
+            },
+            "state/output_embed": {
+              "max_abs": 0.02756500244140625,
+              "p95_abs": 0.003149768710136412
+            },
+            "state/query_embed": {
+              "max_abs": 0.016545534133911133,
+              "p95_abs": 0.0024261355400085425
+            },
+            "state/ref_pts": {
+              "max_abs": 0.0018324851989746094,
+              "p95_abs": 0.0010082364082336424
+            },
+            "track/boxes_xyxy": {
+              "max_abs": 0.227874755859375,
+              "p95_abs": 0.15556945800781244
+            },
+            "track/scores": {
+              "max_abs": 0.00020813941955566406,
+              "p95_abs": 0.00019053518772125242
+            }
+          }
+        },
+        "reported_exit_code": null,
+        "repro_relative_to_shared_repo": ".training_queue/repro/0-8203827351305070554_2026-12-02T00-50-48-694929445Z_1034198_i2707-memotr-pt16-smoke",
+        "repro_run_json": {
+          "bytes": 1630,
+          "sha256": "7d8e57ee3f70e981a35f0d453d7fbcdee1fedbe3bfa52215f889fe1722250919"
+        },
+        "resource": "half",
+        "scoring": {
+          "detection_queries": {
+            "official": {
+              "matched_at_iou_0_50": 0,
+              "recall_by_iou": {
+                "0.50": 0.0,
+                "0.75": 0.0
+              },
+              "references": 740
+            },
+            "score_ge_0_50": {
+              "matched_at_iou_0_50": 0,
+              "recall_by_iou": {
+                "0.50": 0.0,
+                "0.75": 0.0
+              },
+              "references": 740
+            }
+          },
+          "observed_tracks": {
+            "official": {
+              "matched_at_iou_0_50": 165,
+              "recall_by_iou": {
+                "0.50": 0.22297297297297297,
+                "0.75": 0.09054054054054055
+              },
+              "references": 740
+            },
+            "score_ge_0_50": {
+              "matched_at_iou_0_50": 165,
+              "recall_by_iou": {
+                "0.50": 0.22297297297297297,
+                "0.75": 0.09054054054054055
+              },
+              "references": 740
+            }
+          },
+          "raw": {
+            "official": {
+              "matched_at_iou_0_50": 165,
+              "recall_by_iou": {
+                "0.50": 0.22297297297297297,
+                "0.75": 0.09054054054054055
+              },
+              "references": 740
+            },
+            "score_ge_0_50": {
+              "matched_at_iou_0_50": 165,
+              "recall_by_iou": {
+                "0.50": 0.22297297297297297,
+                "0.75": 0.09054054054054055
+              },
+              "references": 740
+            }
+          }
+        },
+        "scoring_images": 185,
+        "state": "done"
+      },
+      "pt16_projection": {
+        "archive_bytes_per_input_frame": 25931.51219512195,
+        "conditions": {
+          "accuracy_stride1": {
+            "frames": 13656,
+            "minutes_using_mean": 26.644095957669414,
+            "minutes_using_p95": 32.635291618737874,
+            "predictions_and_sidecar_bytes": 527165647
+          },
+          "accuracy_stride2": {
+            "frames": 6844,
+            "minutes_using_mean": 13.49542141960077,
+            "minutes_using_p95": 16.497819948248992,
+            "predictions_and_sidecar_bytes": 350520186
+          },
+          "paired_speed_temporal": {
+            "frames": 1678,
+            "minutes_using_mean": 3.523892843020818,
+            "minutes_using_p95": 4.259684503483053,
+            "predictions_and_sidecar_bytes": null
+          }
+        },
+        "load_and_first_step_ms": 17214.59935099847,
+        "nvml_peak_delta_bytes_observed": 948588544,
+        "predictions_bytes_per_scoring_image": 25284.17837837838
+      },
+      "trt16": {
+        "artifacts": {
+          "build.json": {
+            "bytes": 1790,
+            "sha256": "6ad58263ac6720d2988063b28178699857b0f04bda5665138f6781544ac63512"
+          },
+          "parity.json": {
+            "bytes": 199559,
+            "sha256": "044da574c60e9e4db7c29b4cf9c8e843f978bcdb5ad1c71dd949706f7cbd2a68"
+          },
+          "plugin-fp16/export-receipt.json": {
+            "bytes": 1190,
+            "sha256": "8f78b8d97981e92f0ca4c921080b382614ca4e48442c7f0722dabe08790b9332"
+          },
+          "plugin-fp16/frame/engine.json": {
+            "bytes": 648,
+            "sha256": "817ae425d1829a7fa45a7c42d2bcd1efc7b19cd6e29258d3b6e934df5f412bba"
+          },
+          "plugin-fp16/frame/engine.plan": {
+            "bytes": 117764764,
+            "sha256": "94a72d9b33f29c7105bebf37c1d3fb1013cfa45a1c67b9562e7d3bf5a3b9a9e6"
+          },
+          "plugin-fp16/frame/export.json": {
+            "bytes": 1142,
+            "sha256": "1b78035e6ebf27e51ce73b84bde946e2c1ef220bfbb20a217c9ef13acbbf949c"
+          },
+          "plugin-fp16/frame/model.onnx": {
+            "bytes": 98383025,
+            "sha256": "a848d501855f3cd0f841357a6f332b476a97d36099f02f3e2dd5c8ee3e31b446"
+          },
+          "plugin-fp16/memory/engine.json": {
+            "bytes": 932,
+            "sha256": "d874c22697284dafa09a055a3729a002dd6b33b2b8b4124995b31d4365bb02ea"
+          },
+          "plugin-fp16/memory/engine.plan": {
+            "bytes": 12709020,
+            "sha256": "6db634d9167090fb58117cb37553ca5c25cf0de9b6a2f4cae292da2305b2c1da"
+          },
+          "plugin-fp16/memory/export.json": {
+            "bytes": 1163,
+            "sha256": "66591ff9ca142ab4981d7e39fa4982289cc61754b8661208f35ae0c43f31a0a6"
+          },
+          "plugin-fp16/memory/model.onnx": {
+            "bytes": 12378701,
+            "sha256": "0d1c0c0ab2952c7f552439993f4b18c7686a37395d42409d813541dc61431f2f"
+          },
+          "pt16.json": {
+            "bytes": 3981,
+            "sha256": "186dbd86230ae5583ad87ad3c9489dfb88d299dcf54defbf732d898f73d4e77c"
+          },
+          "pt16.npz": {
+            "bytes": 935889,
+            "sha256": "d944fe4694946995098e661144b53e1e1b3e77536f6c30be42b1c7b1912cfcfd"
+          },
+          "trt16.json": {
+            "bytes": 5385,
+            "sha256": "365cf5cf2885eeb9236b06aa9e77fcbad512bea1420d95d598755d5cd3c81e05"
+          },
+          "trt16.npz": {
+            "bytes": 935889,
+            "sha256": "7013a58fb70057716a5aad9685b14014de1eafee5b658b0316c0b414ab00df0a"
+          }
+        },
+        "build": {
+          "execution_head": "e2e549e6bbfd7f403c8c5add01c41bad944ba162",
+          "export_receipt_sha256": "8f78b8d97981e92f0ca4c921080b382614ca4e48442c7f0722dabe08790b9332",
+          "graphs": {
+            "frame": {
+              "engine_environment": {
+                "compute_capability": [
+                  12,
+                  0
+                ],
+                "device_name": "NVIDIA GeForce RTX 5060 Ti",
+                "tensorrt_version": "10.14.1.48.post1"
+              },
+              "plan_bytes": 117764764,
+              "plan_sha256": "94a72d9b33f29c7105bebf37c1d3fb1013cfa45a1c67b9562e7d3bf5a3b9a9e6",
+              "wall_seconds": 341.0242359900003
+            },
+            "memory": {
+              "engine_environment": {
+                "compute_capability": [
+                  12,
+                  0
+                ],
+                "device_name": "NVIDIA GeForce RTX 5060 Ti",
+                "tensorrt_version": "10.14.1.48.post1"
+              },
+              "plan_bytes": 12709020,
+              "plan_sha256": "6db634d9167090fb58117cb37553ca5c25cf0de9b6a2f4cae292da2305b2c1da",
+              "wall_seconds": 14.794514572997286
+            }
+          },
+          "memory": {
+            "nvml_before_bytes": 432111616,
+            "nvml_sample_interval_seconds": 0.25,
+            "nvml_sampled_peak_bytes": 1435521024,
+            "nvml_sampled_peak_delta_bytes": 1003409408,
+            "nvml_samples": 1411,
+            "nvml_sampling_errors": [],
+            "nvml_scope": "device-wide",
+            "torch_peak_allocated_bytes": 0,
+            "torch_peak_reserved_bytes": 0
+          },
+          "model": "memotr",
+          "schema": "meiji_temporal_trt16_build_v1",
+          "status": "built",
+          "variant": "plugin-fp16",
+          "wall_seconds": 357.04929647000245,
+          "workspace_mib": 1024
+        },
+        "capture_memory": {
+          "nvml_before_bytes": 420937728,
+          "nvml_sample_interval_seconds": 0.25,
+          "nvml_sampled_peak_bytes": 879763456,
+          "nvml_sampled_peak_delta_bytes": 458825728,
+          "nvml_samples": 56,
+          "nvml_sampling_errors": [],
+          "nvml_scope": "device-wide",
+          "torch_peak_allocated_bytes": 15714304,
+          "torch_peak_reserved_bytes": 16777216
+        },
+        "captured_at": "2026-12-02T13:49:01+09:00",
+        "comparison": {
+          "candidate_backend": "trt16",
+          "candidate_reset_replay_exact": true,
+          "distributions_by_source_interval": {
+            "raw": {
+              "after_crossing": {
+                "candidate_boxes": 11,
+                "candidate_items": 12,
+                "checked_ids": 12,
+                "extra": 0,
+                "extra_ratio": 0.0,
+                "first_frame": 299,
+                "iou_p05": 0.9481541798085562,
+                "last_frame": 310,
+                "matched_boxes": 11,
+                "missing": 0,
+                "missing_ratio": 0.0,
+                "reference_boxes": 11,
+                "reference_items": 12,
+                "score_abs_p95": 0.039797812700271606,
+                "xyxy_abs_px_p95": 1.6230468750000002
+              },
+              "before_crossing": {
+                "candidate_boxes": 22,
+                "candidate_items": 22,
+                "checked_ids": 22,
+                "extra": 0,
+                "extra_ratio": 0.0,
+                "first_frame": 250,
+                "iou_p05": 0.9639294239382604,
+                "last_frame": 271,
+                "matched_boxes": 22,
+                "missing": 0,
+                "missing_ratio": 0.0,
+                "reference_boxes": 22,
+                "reference_items": 22,
+                "score_abs_p95": 0.0029649287462234493,
+                "xyxy_abs_px_p95": 0.779296874999999
+              },
+              "crossing": {
+                "candidate_boxes": 27,
+                "candidate_items": 27,
+                "checked_ids": 27,
+                "extra": 0,
+                "extra_ratio": 0.0,
+                "first_frame": 272,
+                "iou_p05": 0.9708836399751221,
+                "last_frame": 298,
+                "matched_boxes": 27,
+                "missing": 0,
+                "missing_ratio": 0.0,
+                "reference_boxes": 27,
+                "reference_items": 27,
+                "score_abs_p95": 0.001879477500915527,
+                "xyxy_abs_px_p95": 0.9946289062499992
+              },
+              "whole": {
+                "candidate_boxes": 60,
+                "candidate_items": 61,
+                "checked_ids": 61,
+                "extra": 0,
+                "extra_ratio": 0.0,
+                "first_frame": 250,
+                "iou_p05": 0.949134998919931,
+                "last_frame": 310,
+                "matched_boxes": 60,
+                "missing": 0,
+                "missing_ratio": 0.0,
+                "reference_boxes": 60,
+                "reference_items": 61,
+                "score_abs_p95": 0.021995183825492825,
+                "xyxy_abs_px_p95": 1.1748046874999991
+              }
+            },
+            "track": {
+              "after_crossing": {
+                "candidate_boxes": 11,
+                "candidate_items": 12,
+                "checked_ids": 12,
+                "extra": 0,
+                "extra_ratio": 0.0,
+                "first_frame": 299,
+                "iou_p05": 0.9481541798085562,
+                "last_frame": 310,
+                "matched_boxes": 11,
+                "missing": 0,
+                "missing_ratio": 0.0,
+                "reference_boxes": 11,
+                "reference_items": 12,
+                "score_abs_p95": 0.039797812700271606,
+                "xyxy_abs_px_p95": 1.6230468750000002
+              },
+              "before_crossing": {
+                "candidate_boxes": 22,
+                "candidate_items": 22,
+                "checked_ids": 22,
+                "extra": 0,
+                "extra_ratio": 0.0,
+                "first_frame": 250,
+                "iou_p05": 0.9639294239382604,
+                "last_frame": 271,
+                "matched_boxes": 22,
+                "missing": 0,
+                "missing_ratio": 0.0,
+                "reference_boxes": 22,
+                "reference_items": 22,
+                "score_abs_p95": 0.0029649287462234493,
+                "xyxy_abs_px_p95": 0.779296874999999
+              },
+              "crossing": {
+                "candidate_boxes": 27,
+                "candidate_items": 27,
+                "checked_ids": 27,
+                "extra": 0,
+                "extra_ratio": 0.0,
+                "first_frame": 272,
+                "iou_p05": 0.9708836399751221,
+                "last_frame": 298,
+                "matched_boxes": 27,
+                "missing": 0,
+                "missing_ratio": 0.0,
+                "reference_boxes": 27,
+                "reference_items": 27,
+                "score_abs_p95": 0.001879477500915527,
+                "xyxy_abs_px_p95": 0.9946289062499992
+              },
+              "whole": {
+                "candidate_boxes": 60,
+                "candidate_items": 61,
+                "checked_ids": 61,
+                "extra": 0,
+                "extra_ratio": 0.0,
+                "first_frame": 250,
+                "iou_p05": 0.949134998919931,
+                "last_frame": 310,
+                "matched_boxes": 60,
+                "missing": 0,
+                "missing_ratio": 0.0,
+                "reference_boxes": 60,
+                "reference_items": 61,
+                "score_abs_p95": 0.021995183825492825,
+                "xyxy_abs_px_p95": 1.1748046874999991
+              }
+            }
+          },
+          "errors": [
+            "raw: iou_p05=0.949135 requires >= 0.98, score_abs_p95=0.021995184 requires <= 0.01",
+            "track: iou_p05=0.949135 requires >= 0.98, score_abs_p95=0.021995184 requires <= 0.01"
+          ],
+          "frames": 61,
+          "matched_streams": {
+            "raw": {
+              "candidate_boxes": 60,
+              "candidate_items": 61,
+              "checked_ids": 61,
+              "extra": 0,
+              "extra_ratio": 0.0,
+              "iou_p05": 0.949134998919931,
+              "matched_boxes": 60,
+              "missing": 0,
+              "missing_ratio": 0.0,
+              "reference_boxes": 60,
+              "reference_items": 61,
+              "score_abs_p95": 0.021995183825492825,
+              "xyxy_abs_px_p95": 1.1748046874999991
+            },
+            "track": {
+              "candidate_boxes": 60,
+              "candidate_items": 61,
+              "checked_ids": 61,
+              "extra": 0,
+              "extra_ratio": 0.0,
+              "iou_p05": 0.949134998919931,
+              "matched_boxes": 60,
+              "missing": 0,
+              "missing_ratio": 0.0,
+              "reference_boxes": 60,
+              "reference_items": 61,
+              "score_abs_p95": 0.021995183825492825,
+              "xyxy_abs_px_p95": 1.1748046874999991
+            }
+          },
+          "native_track_id_different_frames": [],
+          "nonfinite_values_observed": false,
+          "passed": false,
+          "reference_backend": "pt16",
+          "same_row_absolute_difference": {
+            "raw/boxes_xyxy": {
+              "max_abs": 714.3603515625,
+              "p95_abs": 7.1484375
+            },
+            "raw/scores": {
+              "max_abs": 0.043024107813835144,
+              "p95_abs": 0.00037207007408141907
+            },
+            "state/boxes": {
+              "max_abs": 0.00262451171875,
+              "p95_abs": 0.00048828125
+            },
+            "state/last_output": {
+              "max_abs": 0.5244207382202148,
+              "p95_abs": 0.05622871220111846
+            },
+            "state/logits": {
+              "max_abs": 0.42578125,
+              "p95_abs": 0.14707031249999983
+            },
+            "state/long_memory": {
+              "max_abs": 0.4562649726867676,
+              "p95_abs": 0.057562306430190724
+            },
+            "state/output_embed": {
+              "max_abs": 0.8450949192047119,
+              "p95_abs": 0.05991844832897184
+            },
+            "state/query_embed": {
+              "max_abs": 0.6261758804321289,
+              "p95_abs": 0.045451687276363326
+            },
+            "state/ref_pts": {
+              "max_abs": 0.025348901748657227,
+              "p95_abs": 0.015449738502502438
+            },
+            "track/boxes_xyxy": {
+              "max_abs": 2.63671875,
+              "p95_abs": 1.1748046874999991
+            },
+            "track/scores": {
+              "max_abs": 0.04128742218017578,
+              "p95_abs": 0.021995183825492825
+            }
+          }
+        },
+        "job_id": "0-8203827350788308513_2026-12-02T00-50-49-211691486Z_1034290_i2707-memotr-trt16-smoke.job",
+        "log": {
+          "bytes": 2644,
+          "sha256": "8309c77689ea62239afc831b0c9571bdec44730c3fadae77962475a96e2738e9"
+        },
+        "log_relative_to_shared_repo": ".training_queue/logs/0-8203827350788308513_2026-12-02T00-50-49-211691486Z_1034290_i2707-memotr-trt16-smoke.log",
+        "output_dir_relative_to_worktree": "outputs/meiji-temporal-detr-detection/gpu-qualification-e2e549e6bbfd7f403c8c5add01c41bad944ba162/memotr/trt16",
+        "pt16_reference_frames": 61,
+        "pt16_reference_nonfinite_values_observed": false,
+        "qualification": "bbox_score_parity_failed",
+        "reported_exit_code": 1,
+        "repro_relative_to_shared_repo": ".training_queue/repro/0-8203827350788308513_2026-12-02T00-50-49-211691486Z_1034290_i2707-memotr-trt16-smoke",
+        "repro_run_json": {
+          "bytes": 1635,
+          "sha256": "26c6d26a7cd5aec9d494283333bbdf869f3d75072237b3465f0550f98908dbf7"
+        },
+        "resource": "all",
+        "state": "failed"
+      }
+    },
+    "taq-motr-mix": {
+      "assets": {
+        "config_path": "configs/sportsmot_train.yaml",
+        "config_sha256": "2e24c2b6983828772ca22f83ac52ad47fc3e56e06f9c2fcfffe6a7eaa7ab03b0",
+        "source_commit": "6e0ca861d7bce643139cd15bf6180c7312ea7e60",
+        "weight_sha256": "70a27fef2e08fb1b43f83c895bf4e6abeaf8e7d94b90009ced778a4d87949d0d"
+      },
+      "pt16": {
+        "artifacts": {
+          "precision.json": {
+            "bytes": 49793,
+            "sha256": "6c68f28c2a9fa3222326d2b6b2cf0b878636da6840e226c42e71231292b86509"
+          },
+          "pt16.json": {
+            "bytes": 3914,
+            "sha256": "042995d9f56191c96d858f9b8bd0c546d60f6b974416fde16dc5b3dfcfcd78a6"
+          },
+          "pt16.npz": {
+            "bytes": 562489,
+            "sha256": "1513c7eddb46753b5ce43b0bf13bead74d3d2a6466d2eda8c29f21775d017c8c"
+          },
+          "pt32-cuda.json": {
+            "bytes": 3915,
+            "sha256": "71059f6c37ad91a4228a997c84812f48b18009765aed8ff42c4b5a307ec70d2a"
+          },
+          "pt32-cuda.npz": {
+            "bytes": 562489,
+            "sha256": "fb0459a0c91aadfadb25d4afb3a94f68b2346bb849aaffa85c6283d1f87d9f96"
+          },
+          "scores.json": {
+            "bytes": 512089,
+            "sha256": "280c686a6a766cd524a9fd225f3069f6d1c7162833dabd8771be063c2e72e682"
+          },
+          "sequence/raw-predictions.jsonl": {
+            "bytes": 3665247,
+            "sha256": "d119a1680ccf553f8a89c7afb1020556bc41d56da81df32a6ef21e63119198e7"
+          },
+          "sequence/receipt.json": {
+            "bytes": 7176,
+            "sha256": "8f044d3626d099b179ac4275fa605204c39e9f8d9055e1e7cf981eb048cde045"
+          },
+          "sequence/sequence-rows.jsonl": {
+            "bytes": 7854045,
+            "sha256": "e24f2eefdb759d82b086b3c12571dd793483442277271874cf44d6a32cc332ce"
+          },
+          "sequence/tracks-predictions.jsonl": {
+            "bytes": 176010,
+            "sha256": "20119b8f101c1f5a7748a57ba1f5bc13968e11cb687e3de1a0ec14386477adf6"
+          },
+          "summary.json": {
+            "bytes": 9047,
+            "sha256": "6174f9abd3d23471ef52f41a828192dd5aa67ac576adf1facfa76379fdb6ffaa"
+          }
+        },
+        "captured_at": "2026-12-02T13:32:55+09:00",
+        "input_frames": 369,
+        "job_id": "0-8203827352226641325_2026-12-02T00-50-47-773358674Z_1033972_i2707-taq-motr-mix-pt16-smoke.job",
+        "log": {
+          "bytes": 2724,
+          "sha256": "67a75ea01144a9288a7317903946af7348bb1a9f1d4648c0c40de210bff637e2"
+        },
+        "log_relative_to_shared_repo": ".training_queue/logs/0-8203827352226641325_2026-12-02T00-50-47-773358674Z_1033972_i2707-taq-motr-mix-pt16-smoke.log",
+        "memory": {
+          "nvml_before_bytes": 420937728,
+          "nvml_sample_interval_seconds": 0.25,
+          "nvml_sampled_peak_bytes": 1270960128,
+          "nvml_sampled_peak_delta_bytes": 850022400,
+          "nvml_samples": 273,
+          "nvml_sampling_errors": [],
+          "nvml_scope": "device-wide",
+          "torch_peak_allocated_bytes": 678731264,
+          "torch_peak_reserved_bytes": 794820608
+        },
+        "milliseconds": {
+          "first_step": 18513.027878005232,
+          "load": 6028.237238002475,
+          "post_first_mean": 116.03183249731639,
+          "post_first_p95": 154.45801189889605,
+          "reset": 0.04150800668867305,
+          "series_with_decode": 62147.880397002154,
+          "step_p50": 109.66736000409583,
+          "step_p95": 155.9857083979295,
+          "total_step": 61212.742237017665
+        },
+        "native_track_rows_by_origin": {
+          "current_decoder": 1665,
+          "held_or_predicted": 0,
+          "unknown": 0
+        },
+        "nonfinite_output_observed": false,
+        "output_dir_relative_to_worktree": "outputs/meiji-temporal-detr-detection/gpu-qualification-e2e549e6bbfd7f403c8c5add01c41bad944ba162/taq-motr-mix/pt16",
+        "precision": {
+          "candidate_backend": "pt16",
+          "candidate_reset_replay_exact": null,
+          "errors": [],
+          "frames": 12,
+          "matched_streams": {
+            "raw": {
+              "candidate_boxes": 111,
+              "candidate_items": 12,
+              "checked_ids": 12,
+              "extra": 0,
+              "extra_ratio": 0.0,
+              "iou_p05": 0.9988565451069475,
+              "matched_boxes": 111,
+              "missing": 0,
+              "missing_ratio": 0.0,
+              "reference_boxes": 111,
+              "reference_items": 12,
+              "score_abs_p95": 0.0005816519260406494,
+              "xyxy_abs_px_p95": 0.02350921630859374
+            },
+            "track": {
+              "candidate_boxes": 108,
+              "candidate_items": 12,
+              "checked_ids": 12,
+              "extra": 0,
+              "extra_ratio": 0.0,
+              "iou_p05": 0.9989593965177823,
+              "matched_boxes": 108,
+              "missing": 0,
+              "missing_ratio": 0.0,
+              "reference_boxes": 108,
+              "reference_items": 12,
+              "score_abs_p95": 0.0005362272262573239,
+              "xyxy_abs_px_p95": 0.023724365234374996
+            }
+          },
+          "native_track_id_different_frames": [],
+          "nonfinite_values_observed": false,
+          "passed": true,
+          "reference_backend": "pt32-cuda",
+          "same_row_absolute_difference": {
+            "raw/boxes_xyxy": {
+              "max_abs": 1823.4518699645996,
+              "p95_abs": 756.7420501708984
+            },
+            "raw/scores": {
+              "max_abs": 0.20722311735153198,
+              "p95_abs": 0.023512835614383183
+            },
+            "state/boxes": {
+              "max_abs": 5.6646764278411865e-05,
+              "p95_abs": 1.7865002155303956e-05
+            },
+            "state/last_output": {
+              "max_abs": 0.03245401382446289,
+              "p95_abs": 0.004644768964499227
+            },
+            "state/logits": {
+              "max_abs": 0.008931636810302734,
+              "p95_abs": 0.00502941608428955
+            },
+            "state/long_memory": {
+              "max_abs": 0.016808032989501953,
+              "p95_abs": 0.0037416759878396975
+            },
+            "state/output_embed": {
+              "max_abs": 0.03245401382446289,
+              "p95_abs": 0.003770123422145841
+            },
+            "state/query_embed": {
+              "max_abs": 0.016808032989501953,
+              "p95_abs": 0.002805536985397337
+            },
+            "state/ref_pts": {
+              "max_abs": 0.0012919902801513672,
+              "p95_abs": 0.00045219659805297843
+            },
+            "track/boxes_xyxy": {
+              "max_abs": 0.1229248046875,
+              "p95_abs": 0.023724365234374996
+            },
+            "track/scores": {
+              "max_abs": 0.0008618831634521484,
+              "p95_abs": 0.0005362272262573239
+            }
+          }
+        },
+        "reported_exit_code": null,
+        "repro_relative_to_shared_repo": ".training_queue/repro/0-8203827352226641325_2026-12-02T00-50-47-773358674Z_1033972_i2707-taq-motr-mix-pt16-smoke",
+        "repro_run_json": {
+          "bytes": 1648,
+          "sha256": "1f649cde71a4c49d35d90fc3362f5de94954e18b3c655492d5e72fc3e412df55"
+        },
+        "resource": "half",
+        "scoring": {
+          "detection_queries": {
+            "official": {
+              "matched_at_iou_0_50": 4,
+              "recall_by_iou": {
+                "0.50": 0.005405405405405406,
+                "0.75": 0.0013513513513513514
+              },
+              "references": 740
+            },
+            "score_ge_0_50": {
+              "matched_at_iou_0_50": 5,
+              "recall_by_iou": {
+                "0.50": 0.006756756756756757,
+                "0.75": 0.0013513513513513514
+              },
+              "references": 740
+            }
+          },
+          "observed_tracks": {
+            "official": {
+              "matched_at_iou_0_50": 726,
+              "recall_by_iou": {
+                "0.50": 0.981081081081081,
+                "0.75": 0.32297297297297295
+              },
+              "references": 740
+            },
+            "score_ge_0_50": {
+              "matched_at_iou_0_50": 726,
+              "recall_by_iou": {
+                "0.50": 0.981081081081081,
+                "0.75": 0.32297297297297295
+              },
+              "references": 740
+            }
+          },
+          "raw": {
+            "official": {
+              "matched_at_iou_0_50": 701,
+              "recall_by_iou": {
+                "0.50": 0.9472972972972973,
+                "0.75": 0.31756756756756754
+              },
+              "references": 740
+            },
+            "score_ge_0_50": {
+              "matched_at_iou_0_50": 726,
+              "recall_by_iou": {
+                "0.50": 0.981081081081081,
+                "0.75": 0.32297297297297295
+              },
+              "references": 740
+            }
+          }
+        },
+        "scoring_images": 185,
+        "state": "done"
+      },
+      "pt16_projection": {
+        "archive_bytes_per_input_frame": 21284.674796747968,
+        "conditions": {
+          "accuracy_stride1": {
+            "frames": 13656,
+            "minutes_using_mean": 26.815932297781053,
+            "minutes_using_p95": 35.561090293257216,
+            "predictions_and_sidecar_bytes": 432769264
+          },
+          "accuracy_stride2": {
+            "frames": 6844,
+            "minutes_using_mean": 13.64245158158573,
+            "minutes_using_p95": 18.024957342335888,
+            "predictions_and_sidecar_bytes": 287778060
+          },
+          "paired_speed_temporal": {
+            "frames": 1678,
+            "minutes_using_mean": 3.652110803566788,
+            "minutes_using_p95": 4.72612251784094,
+            "predictions_and_sidecar_bytes": null
+          }
+        },
+        "load_and_first_step_ms": 24541.265116007708,
+        "nvml_peak_delta_bytes_observed": 850022400,
+        "predictions_bytes_per_scoring_image": 20763.55135135135
+      },
+      "trt16": {
+        "artifacts": {
+          "build.json": {
+            "bytes": 1499,
+            "sha256": "ac208351ff27e8b6c954c3a4a4f15f9145090214bbc0c2580c7cc86f1fa6f9e1"
+          },
+          "plugin-fp16/export-receipt.json": {
+            "bytes": 952,
+            "sha256": "ea42327a2c1e652be7cdf54c0ad5982585a59103d0692a63d4789a9047637df5"
+          },
+          "plugin-fp16/frame/engine.json": {
+            "bytes": 1167,
+            "sha256": "777c7ce656349d3f995b74b620dde4d70fe7e5387940052ae1b2f0bcd6104730"
+          },
+          "plugin-fp16/frame/engine.plan": {
+            "bytes": 135390964,
+            "sha256": "af509ab15e57972261f253c802725308c964ee386438a642ba17544b94067628"
+          },
+          "plugin-fp16/frame/export.json": {
+            "bytes": 1636,
+            "sha256": "7660197b62e9a485b2abe9f8846bc86d2be25abe0ac6783aaaaa8a9e72291e84"
+          },
+          "plugin-fp16/frame/model.onnx": {
+            "bytes": 111958655,
+            "sha256": "3bdffa33450259d3653a321425d88f4406c4c70a3e6e073ba01a54efa4113125"
+          },
+          "pt16.json": {
+            "bytes": 4182,
+            "sha256": "a53e38f279dd7c256acbb382fa0cdb1ef894063daa2ee906ec5e34a6b9ae45e9"
+          },
+          "pt16.npz": {
+            "bytes": 1578862,
+            "sha256": "620f36f1277bf713728358b46b1bfd07dda4e4c635e3212af8bf15d78a8253fb"
+          },
+          "trt16.failure.json": {
+            "bytes": 2306,
+            "sha256": "faf2c23d8229815e0c5e42edd34ea96fcd5eadaf75146d5f4636856b4bedb519"
+          }
+        },
+        "build": {
+          "execution_head": "e2e549e6bbfd7f403c8c5add01c41bad944ba162",
+          "export_receipt_sha256": "ea42327a2c1e652be7cdf54c0ad5982585a59103d0692a63d4789a9047637df5",
+          "graphs": {
+            "frame": {
+              "engine_environment": {
+                "compute_capability": [
+                  12,
+                  0
+                ],
+                "device_name": "NVIDIA GeForce RTX 5060 Ti",
+                "tensorrt_version": "10.14.1.48.post1"
+              },
+              "plan_bytes": 135390964,
+              "plan_sha256": "af509ab15e57972261f253c802725308c964ee386438a642ba17544b94067628",
+              "wall_seconds": 653.2764271039996
+            }
+          },
+          "memory": {
+            "nvml_before_bytes": 420937728,
+            "nvml_sample_interval_seconds": 0.25,
+            "nvml_sampled_peak_bytes": 1176588288,
+            "nvml_sampled_peak_delta_bytes": 755650560,
+            "nvml_samples": 2604,
+            "nvml_sampling_errors": [],
+            "nvml_scope": "device-wide",
+            "torch_peak_allocated_bytes": 0,
+            "torch_peak_reserved_bytes": 0
+          },
+          "model": "taq-motr-mix",
+          "schema": "meiji_temporal_trt16_build_v1",
+          "status": "built",
+          "variant": "plugin-fp16",
+          "wall_seconds": 654.7234671609986,
+          "workspace_mib": 1024
+        },
+        "capture_memory": {
+          "nvml_before_bytes": 420937728,
+          "nvml_sample_interval_seconds": 0.25,
+          "nvml_sampled_peak_bytes": 855048192,
+          "nvml_sampled_peak_delta_bytes": 434110464,
+          "nvml_samples": 33,
+          "nvml_sampling_errors": [],
+          "nvml_scope": "device-wide",
+          "torch_peak_allocated_bytes": 14269440,
+          "torch_peak_reserved_bytes": 35651584
+        },
+        "captured_at": "2026-12-02T13:35:21+09:00",
+        "comparison": null,
+        "failure_source_frame": null,
+        "job_id": "0-8203827351759740309_2026-12-02T00-50-48-240259690Z_1034075_i2707-taq-motr-mix-trt16-smoke.job",
+        "log": {
+          "bytes": 4617,
+          "sha256": "3f9d51a5208c83824b7480875c09c660a1d0737dbc86ee297c67e2ac25defeab"
+        },
+        "log_relative_to_shared_repo": ".training_queue/logs/0-8203827351759740309_2026-12-02T00-50-48-240259690Z_1034075_i2707-taq-motr-mix-trt16-smoke.log",
+        "nonfinite_value_kind": null,
+        "output_dir_relative_to_worktree": "outputs/meiji-temporal-detr-detection/gpu-qualification-e2e549e6bbfd7f403c8c5add01c41bad944ba162/taq-motr-mix/trt16",
+        "pt16_reference_frames": 61,
+        "pt16_reference_nonfinite_values_observed": false,
+        "qualification": "nonfinite_valid_decoder_logit",
+        "reported_exit_code": 1,
+        "repro_relative_to_shared_repo": ".training_queue/repro/0-8203827351759740309_2026-12-02T00-50-48-240259690Z_1034075_i2707-taq-motr-mix-trt16-smoke",
+        "repro_run_json": {
+          "bytes": 1653,
+          "sha256": "095dd17f6a17602051d90a70d3cb2610f6762ceacd882445934f3e54b3be88e6"
+        },
+        "resource": "all",
+        "state": "failed"
+      }
+    }
+  },
+  "date_jst": "2026-12-02",
+  "evaluation_manifest_sha256": "3dc496513380a39d4511ff7f8711f4192eababa5109f6a0506f88a60baa70580",
+  "execution_head": "e2e549e6bbfd7f403c8c5add01c41bad944ba162",
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "inputs": {
+    "pt16_smoke": {
+      "camera_id": "cam0",
+      "clip_id": "video_000/clip_003",
+      "first_source_frame": 0,
+      "last_source_frame": 368,
+      "sha256": "a91275dfed5bcc79a9bc32fce558c7b349210dce2f45d0bd97a6af95ba666d82",
+      "source_stride": 1
+    },
+    "pt32_cuda_precision_diagnostic": {
+      "camera_id": "cam0",
+      "clip_id": "video_000/clip_003",
+      "first_source_frame": 0,
+      "last_source_frame": 11,
+      "sha256": "a91275dfed5bcc79a9bc32fce558c7b349210dce2f45d0bd97a6af95ba666d82",
+      "source_stride": 1
+    },
+    "trt16_parity": {
+      "camera_id": "cam3",
+      "clip_id": "video_000/clip_004",
+      "first_source_frame": 250,
+      "last_source_frame": 310,
+      "sha256": "2c0ca07ec45c641a055aabaffbb0753dfc4e82559443d19c3486269d8c9b25c6",
+      "source_stride": 1
+    }
+  },
+  "issue": 2707,
+  "qualification_only": true,
+  "schema": "meiji_temporal_detr_gpu_qualification_v1",
+  "software": {
+    "cuda": "13.0",
+    "driver": "621.24",
+    "gpu_total_bytes": 17074749440,
+    "opencv": "5.0.0",
+    "opencv_threads": 1,
+    "tensorrt": {
+      "tensorrt_cu13": "10.14.1.48.post1"
+    },
+    "torch": "2.13.0+cu130",
+    "torch_threads": 4
+  },
+  "source_manifest_sha256": "b9a33f87ac980c55ebc285c9a5a6f5edd657687be920aea2e14857c1ee845a45"
+}

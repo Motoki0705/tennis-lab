@@ -8,6 +8,8 @@ from datetime import date
 from typing import Any
 from urllib.parse import urlencode
 
+from issues.evidence import is_non_work_issue
+
 from .retrieval import (
     COMMIT,
     NUMBER,
@@ -287,7 +289,7 @@ class GitHubReader:
         return [
             Tool(
                 "github_items",
-                "Search/list this repository's issues or PRs with a literal phrase and filters. Search's 1000-result ceiling/incomplete responses are errors; narrow filters.",
+                "Search/list this repository's issues or PRs with a literal phrase and filters. Issue results omit evidence, feedback and proposal containers. Follow pagination.next even for an empty page. Search's 1000-result ceiling/incomplete responses are errors.",
                 self.items,
                 {
                     "kind": kind,
@@ -573,10 +575,15 @@ class GitHubReader:
                 accessible=1000,
             )
         rows = rows_value(payload["items"])
+        paging = self.page(response, rows, page, per_page, total)
+        if kind == "issue":
+            visible = [row for row in rows if not is_non_work_issue(row)]
+            paging["excluded"] = len(rows) - len(visible)
+            rows = visible
         return Retrieved(
             [response.summary(row) for row in rows],
             [response.source],
-            self.page(response, rows, page, per_page, total),
+            paging,
         )
 
     def item(self, kind: str, number: int, **ranges: Any) -> Retrieved:

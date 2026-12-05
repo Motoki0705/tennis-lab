@@ -74,6 +74,7 @@ DOCS = [
     ROOT / ".agents/ops/ops_control/README.md",
     ROOT / ".agents/ops/herdr_labels/README.md",
     PARENT_SKILL,
+    ROOT / ".agents/skills/parent-feedback/SKILL.md",
     ROOT / ".agents/skills/explain-html/SKILL.md",
     ROOT / ".agents/skills/explain-html/references/authoring.md",
     ROOT / ".agents/skills/explain-html/references/claim-review.md",

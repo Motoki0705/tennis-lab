@@ -43,6 +43,8 @@ Webで得た回答は `details.answers` の `source` に `board:回答ID`、`quo
 
 ## 次回改善
 
+親の運用に関する改善点は[集約Issue](feedback.md)へ記録し、`improvement` は担当タスクの成果に関する改善に使う。
+
 今回の未達は `remaining_required` に残す。独立した改善候補は `improvement --purpose 目的 --evidence 根拠 --scope 範囲` で控え、finishの `improvements` で全候補を参照する。候補なしも `reviewed: true, candidates: []` を明示する。
 
 提案したい候補だけ、返されたkeyを使い `improvement --key KEY --spec -` で受入条件などを具体化してから `improvement-propose`。人間の判断は元発言・出典・対象revisionとともに `improvement-decide` に保存する。人間が取り出しを指示したら `improvement-extract` で承認分を一つの親へ移し、新しい親は `agree --improvement-approval` で根拠を受ける。元親は次回改善の判断待ちを理由に再開しない。

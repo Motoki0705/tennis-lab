@@ -73,7 +73,7 @@
 - **選手選別**　全試合形式でダブルス幅・滞在25%を既定にしました。meiji_4cam全69件の保存観測を使った再生で、3D選手フレームは13,218件増え、停止は14件から11件に減りました。Meiji 3cam開発用4件の選別数は同じでした。4カメラの誤選別率は未測定です。[選別の比較](nodes/person_tracking/000014-run-i2440-player-selection.md)
 - **根拠と限界**: 追跡方式は指標ごとに優位が入れ替わり、一律の勝者はありません（[run 10](nodes/person_tracking/000012-run-i964-tracker-hybrids-r10-20260930.md)）。予約した未見3clipの一回採点はpair F1 .720（3clip中2clipで決定）で、side欠測のclipも母数に残しています。旧追跡でのMeiji 4clip評価（[pair F1 0.997](nodes/player_association/000002-run-i933-association-meiji.md)）は、旧検出・旧追跡に限った結果です。AFLinkの重みは、利用条件が一次資料で未確認のまま使っています（[LICENSES.md](../LICENSES.md)）。
 - **同一追跡での選手選別**　Meiji 3cam予約3本で、画像2Dからシングルス幅のコート座標選別へ替えると選手precision 63.25→100%、group IDF1 74.98→99.71%。全件pair F1は77.35→99.43%で、対応が成立した共通2本では99.42→99.30%でした。選手観測でコート向きを決める4cam 69本では、画像2Dは全件が向き判定で停止し、シングルス幅の標準選別は55本で三角測量まで完了しました。 [固定入力の比較](nodes/person_tracking/000015-run-i2634-player-selection-ablation.md)
-- **検出・統合姿勢の置換候補**　速度はRF-DETR-L PT16/TRT16（TRT16のP50は26.43 ms/画像）、精度と速度はECDet-L/X O365 PT16が候補です。ECPoseは高速で、欠測込み平均OKSは大きく低下しました。Co-DINO Swin-L PT16を高Recallのオフライン候補に加え、実BBoxでViTPose-H・選手ID・3D品質を確認します。 [既存比較](nodes/player_detection/000011-run-meiji-player-model-comparison.md) · [Co-DINO比較](nodes/player_detection/000012-run-meiji-codetr-dinov3-detection.md)
+- **検出・統合姿勢の置換候補**　速度はRF-DETR-L PT16/TRT16、精度と速度はECDet-L/X O365 PT16、高Recallのオフライン候補はCo-DINO Swin-L PT16です。ECPoseは欠測込みOKSが低下し、時系列2モデルの標準設定は精度・速度のParetoで劣後しました。実BBoxで2D姿勢・選手ID・3D品質を確認します。 [Co-DINO](nodes/player_detection/000012-run-meiji-codetr-dinov3-detection.md) · [時系列と単フレームの比較](nodes/player_detection/000013-run-meiji-temporal-detr-detection.md)
 - **次の実験**: clip_000の全pipelineでの品質確認と、ダブルスの独立ラベルを用いた選別・IDの評価。#937で学習した選手検出器は、明示的なcheckpoint指定のときだけ使います。
 - **後続の方針**　既存経路での再構成は #2460 のパイロットまでとし、#2445 の3D軌跡による選手選別は新経路の #2470 に統合します。[担当親の方針](https://github.com/Motoki0705/tennis-lab/issues/1739#issuecomment-7184189944)
 
@@ -129,4 +129,4 @@ runはpipelineのcheckpoint、固定split・metricのbenchmark、同一構造・
 | side | 現行のボール検出器での決定率と誤判定 |
 | 人物 | clip_000の全pipelineでの品質、ダブルスの実データ |
 | SLCS | v2 datasetの再生成、固定testと複数seed |
-| Event VLM | [自由生成A0](nodes/event_vlm/000014-group-i3388-event-vlm-a0.md)と[tool callの64件比較](nodes/event_vlm/000029-group-i3474-submit-contact-val64.md)を測定。次はM4の非思考・思考tool callでval全件を評価 |
+| Event VLM | [M4のA0 tool call・val全848件](nodes/event_vlm/000032-group-i3506-m4-submit-contact-val848.md)をA1比較用に固定。大分類精度は非思考31.25%、思考40.32%、詳細分類は16.54%、18.01%。思考で棄却が減る一方、ラベル違反は2件から83件に増加 |

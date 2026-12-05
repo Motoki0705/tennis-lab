@@ -1,0 +1,3350 @@
+{
+  "cases": {
+    "004": {
+      "crossing_pair": {
+        "both_eligible_samples": 13,
+        "matched_to_distinct_boxes_iou_0_50": {
+          "decoder-retracked": 0,
+          "native-ids": 0,
+          "standard": 2
+        },
+        "pseudo_reference_player_ids": [
+          0,
+          1
+        ]
+      },
+      "receipt": {
+        "archived_artifacts": {
+          "court_calibration": {
+            "artifact_id": "79b03883596b7b87916a605b4d01867081dc1d1b24e284a26a82552d79359861",
+            "execution_key": "d8e24c21dd71cde9786d2237815d0c6be5f6d6df648b0205e2ad4fe7c226f586",
+            "path": "components/court_calibration/79b03883596b7b87916a605b4d01867081dc1d1b24e284a26a82552d79359861/court_calibration.json",
+            "schema": "local_court_calibration",
+            "sha256": "e3c69ee561c05615a9343e80f0d3a8cff19c2fc08817a5ed78850f604f8ddf9a",
+            "version": 1
+          },
+          "person_appearance_features": {
+            "artifact_id": "0602669e8ae7de58389f530cf5b226dc3b493d38589830abba4b8cd1cf5df6ac",
+            "execution_key": "d2652b890e94622457209043a9b85dbd58924e7d4daab5f710110a96a6299f0b",
+            "path": "components/person_appearance_features/0602669e8ae7de58389f530cf5b226dc3b493d38589830abba4b8cd1cf5df6ac/person_appearance_features.json",
+            "schema": "person_appearance_features",
+            "sha256": "b8c3ae9cf14643be43f45716caf78e6b227888698fbeeb7361993088123c34a9",
+            "version": 4
+          },
+          "person_detection": {
+            "artifact_id": "2c1196fefa2b923c6822c5c24b3eeef2276f06f7344a0c4360cfbd6afa0a8e24",
+            "execution_key": "55ea34a843594318e787d6d824d9eedd598500ce02b654965ee129ffeaccc489",
+            "path": "components/person_detection/2c1196fefa2b923c6822c5c24b3eeef2276f06f7344a0c4360cfbd6afa0a8e24/person_detection.json",
+            "schema": "person_detections",
+            "sha256": "646d6b111e49759cf0f6d18963ef8774fb49ae46cb30d2a40c19f57dfe3f4395",
+            "version": 2
+          },
+          "person_pose_features": {
+            "artifact_id": "b79c7bcd9ea07cb4e5716d4e76d27a36370ef7f00463939463e7552f8fd28338",
+            "execution_key": "90ac4ff9ee592a714ebc40082c0a8fe200df2530e65b15ac3d49677897fdf291",
+            "path": "components/person_pose_features/b79c7bcd9ea07cb4e5716d4e76d27a36370ef7f00463939463e7552f8fd28338/person_pose_features.json",
+            "schema": "person_pose_features",
+            "sha256": "e2ed1e30afa2eacccc21217f918a9756347f040047bbd25c7c4d2c322ea68eea",
+            "version": 2
+          },
+          "person_tracking": {
+            "artifact_id": "e8be2a648699490ffbac110bb7d5e769a3d7b1ff916dd7ea40750fa8e85f6cbe",
+            "execution_key": "862bc88c2ac492b1d1ce22ed46050deeb485c3f85c96ba0e1e978d00ee4d5792",
+            "path": "components/person_tracking/e8be2a648699490ffbac110bb7d5e769a3d7b1ff916dd7ea40750fa8e85f6cbe/person_tracking.json",
+            "schema": "person_tracks",
+            "sha256": "e58dc4663430f5e5921782e637d910711882f4c782f659ce65c96208169da81b",
+            "version": 7
+          },
+          "player_selection": {
+            "artifact_id": "c4342db9f18e5b7168dc5a7dea0ebe3151211bfc564d1107589416265b5bff55",
+            "execution_key": "e76c9953dbdebcfec051262b38258140d07f7fff650e8ea467f6f9e8de4f7528",
+            "path": "components/player_selection/c4342db9f18e5b7168dc5a7dea0ebe3151211bfc564d1107589416265b5bff55/player_selection.json",
+            "schema": "selected_player_tracks",
+            "sha256": "97cc2410bbd295e6e62c1aa8d110831132ad502479d0aa0c88da5bde5b2b2885",
+            "version": 3
+          },
+          "pose_estimation": {
+            "artifact_id": "517e63b57b30c2dc09c8f52ba7a3f1ca97bcd40254a08fdb5fe411d7708c9045",
+            "execution_key": "0126402e4740c41668164eb0edc0aa202d2ecf577d58ca431c7f7af84854f990",
+            "path": "components/pose_estimation/517e63b57b30c2dc09c8f52ba7a3f1ca97bcd40254a08fdb5fe411d7708c9045/pose_estimation.json",
+            "schema": "person_poses",
+            "sha256": "b3972e68bad720c2ee4d90d5cd777c1a088b57511d0068b200bf2a323bfb31d0",
+            "version": 2
+          }
+        },
+        "archived_scene_index_sha256": "f170972b6a07ac8a3b4dc52a0984c915bf858ba907a8f1adfb4560f7a98ef2f6",
+        "asset_sha256": {
+          "aflink": "b35cbeddd3acc48fece820bd640640e6bfb1f5fbf570aa79af26c6a38958daa4",
+          "clip_checkpoint": "bedc8fcc37f296045df19d901b162dd032bfa85d9b4f2406eff8313536d444dc",
+          "clip_engine_manifest": "6cb40218d9c734dda7346f46a9a58bdfe5a2591b269805f3a98760a8ee69d736",
+          "clip_engine_plan": "7dbe850f271f6df5458e6c8f35a657e7dc6654781533c177466f9e9e89eea279",
+          "vitpose_checkpoint": "50e33f4077ef2a6bcfd7110c58742b24c5859b7798fb0eedd6d2215e0a8980bc",
+          "vitpose_engine_manifest": "ae14fd37aadafbefff96300dae951db5c14dc32f383015be7d7e1cec8db79ca3",
+          "vitpose_engine_plan": "e67fd615d17ed7c8cb56f62b7f5491601dca260f3913f6cb5303a003684e8366"
+        },
+        "camera_id": "cam3",
+        "clip_id": "video_000/clip_004",
+        "decoder_score_floor_inclusive": 0.8,
+        "evaluation_sha256": "3dc496513380a39d4511ff7f8711f4192eababa5109f6a0506f88a60baa70580",
+        "head": "43153e11c6d7cf3cc0e5ed1c26cb05e078adf588",
+        "media": {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 586,
+          "path": "videos/video_000/clips/clip_004/media/cam3.mp4",
+          "sha256": "2c0ca07ec45c641a055aabaffbb0753dfc4e82559443d19c3486269d8c9b25c6"
+        },
+        "methods": {
+          "decoder-retracked": {
+            "accepted": true,
+            "appearance_features_valid": 2115,
+            "artifacts": {
+              "appearance": {
+                "artifact_id": "cc7203a0c54079aab78755a06c33c703c4cfedc84b18bb136aa9a474733c72e0",
+                "execution_key": "a1c2afe636c082f928e71ecfe0f4dbafd779eda958ac45090f1257959b0320bc",
+                "path": "components/person_appearance_features/cc7203a0c54079aab78755a06c33c703c4cfedc84b18bb136aa9a474733c72e0/person_appearance_features.json",
+                "schema": "person_appearance_features",
+                "sha256": "8b548c0f08613d95361c40aef9b4794d7e935728bbfeeb556694821694152af7",
+                "version": 4
+              },
+              "calibration": {
+                "artifact_id": "1c5e588a14975587b28b0585fc90ef93210f5dd3f1590db3f5ab3f9caddbcb21",
+                "execution_key": "258d5057e3701a29b3ad58bccdb1d29884f06537031f82e5f4809ff28214bb3d",
+                "path": "components/court_calibration/1c5e588a14975587b28b0585fc90ef93210f5dd3f1590db3f5ab3f9caddbcb21/court_calibration.json",
+                "schema": "local_court_calibration",
+                "sha256": "a37c339bb0e797a62b6b0a781f37ff9c7cdb58d5bab57dad8ea2b40f6dc8641a",
+                "version": 1
+              },
+              "detections": {
+                "artifact_id": "a064acc8d7829fb581b3df97357328e46a35078a923f6df132542b17efc6b62f",
+                "execution_key": "33e9bf413be282d9ba83d7a242c03fadeb024c5dbbc91124bb377c1fd9aac1e2",
+                "path": "components/person_detection/a064acc8d7829fb581b3df97357328e46a35078a923f6df132542b17efc6b62f/person_detection.json",
+                "schema": "person_detections",
+                "sha256": "e192c716b6d4ea5b1be9fd42dd4d7c9b336cd3763d756a5eff44f1f4cf350318",
+                "version": 2
+              },
+              "pose_output": {
+                "artifact_id": "450d387d7ea0ae7408e33e301e0aaaf47062f710fd3b5496b657605199309d76",
+                "execution_key": "ebba0a44b9190314980854f17ac41756b167508f6731bdb30d291d9eba61c849",
+                "path": "components/pose_estimation/450d387d7ea0ae7408e33e301e0aaaf47062f710fd3b5496b657605199309d76/pose_estimation.json",
+                "schema": "person_poses",
+                "sha256": "511fb79ace502861a5c796cc4f44b9c78fe12578616e000930d22a338fefe8a8",
+                "version": 2
+              },
+              "poses": {
+                "artifact_id": "fb6d8224a76fb3221661c4aa23b038e458b15e28e926a71a954eed37a1f1d3f5",
+                "execution_key": "ec455fb6f882fc0745e580c47403c5105757a96d12ba58e2551aae830b59aa0c",
+                "path": "components/person_pose_features/fb6d8224a76fb3221661c4aa23b038e458b15e28e926a71a954eed37a1f1d3f5/person_pose_features.json",
+                "schema": "person_pose_features",
+                "sha256": "2c4101d865b8848549f78157d4ffea239fcf6806fe31fb993e6635b4486e7345",
+                "version": 2
+              },
+              "selection": {
+                "artifact_id": "256627cd5bcc8e40063f64c69e8e164d4a918e322d0abc72affae9f8550be367",
+                "execution_key": "da7bc6fa1df77eec37e28fa247bf87e291e724e0c5c6e4280d82f67d33065b65",
+                "path": "components/player_selection/256627cd5bcc8e40063f64c69e8e164d4a918e322d0abc72affae9f8550be367/player_selection.json",
+                "schema": "selected_player_tracks",
+                "sha256": "ca230d8f15aafac0e0b2badce33c7d8714f8ccd4750a83f477d10f360dd3849d",
+                "version": 3
+              },
+              "tracks": {
+                "artifact_id": "06bd4f9f900d0537cc26bc58e2680f27753685f43874a6b62a1be137ed17f9bb",
+                "execution_key": "a2cbeb2b0bf4a499248d83e5c8860dca6dd66314200f373b46a867a8f43dbf0f",
+                "path": "components/person_tracking/06bd4f9f900d0537cc26bc58e2680f27753685f43874a6b62a1be137ed17f9bb/person_tracking.json",
+                "schema": "person_tracks",
+                "sha256": "7e9cc0416a8f0ba33286ae1e68a7ba79043c4304002cc9417ec7024e62347485",
+                "version": 7
+              }
+            },
+            "pose_observations": 573,
+            "row_map_sha256": "3d17b5c70e851c2dcbaebccbf4a85c9b14d48d7838568473037dba290d33eff7",
+            "scene_index_sha256": "553802e3d8237295781017ac66bb5fe668a38b66933f0d1b89214f7ceadd0069",
+            "selected_groups": {
+              "0": 573
+            },
+            "selected_observations": 573,
+            "selected_raw_ids": [
+              1
+            ],
+            "track_observations": 2102,
+            "tracks": 6
+          },
+          "native-ids": {
+            "accepted": true,
+            "appearance_features_valid": 2252,
+            "artifacts": {
+              "appearance": {
+                "artifact_id": "77e448ad1a025792196fe66b8d9127260e3424056c89a7f6f84d52d9b4ec975a",
+                "execution_key": "6ddc3aee4ae7ed2a6e62c88a80586409de3c3e8bd3d08ad706fa17b86b25686d",
+                "path": "components/person_appearance_features/77e448ad1a025792196fe66b8d9127260e3424056c89a7f6f84d52d9b4ec975a/person_appearance_features.json",
+                "schema": "person_appearance_features",
+                "sha256": "9be311a45a830694596170eacded5ff95b41317cfff6ee2507e1f8720735b741",
+                "version": 4
+              },
+              "calibration": {
+                "artifact_id": "1c5e588a14975587b28b0585fc90ef93210f5dd3f1590db3f5ab3f9caddbcb21",
+                "execution_key": "258d5057e3701a29b3ad58bccdb1d29884f06537031f82e5f4809ff28214bb3d",
+                "path": "components/court_calibration/1c5e588a14975587b28b0585fc90ef93210f5dd3f1590db3f5ab3f9caddbcb21/court_calibration.json",
+                "schema": "local_court_calibration",
+                "sha256": "a37c339bb0e797a62b6b0a781f37ff9c7cdb58d5bab57dad8ea2b40f6dc8641a",
+                "version": 1
+              },
+              "detections": {
+                "artifact_id": "f35591bbc78e1185fb6f64167d8ad118abe6b04136df43b1ea451d5cfb102660",
+                "execution_key": "6673051fb08c2bff575b1ab96bef8652272730b263bd8f8ab9d85b523b2931e9",
+                "path": "components/person_detection/f35591bbc78e1185fb6f64167d8ad118abe6b04136df43b1ea451d5cfb102660/person_detection.json",
+                "schema": "person_detections",
+                "sha256": "1fead0b7e6324bdf9c19d512e6682564d36a645ec40e690d16f09bef3156ea4c",
+                "version": 2
+              },
+              "pose_output": {
+                "artifact_id": "41025b04d6ae511a435038fc5bab39e968ef52562170b91629b6643d985bcac9",
+                "execution_key": "2e301b18a32d5749ce14487236cdf69cbf91b5c317aa51c64e1a66fb74ff80ec",
+                "path": "components/pose_estimation/41025b04d6ae511a435038fc5bab39e968ef52562170b91629b6643d985bcac9/pose_estimation.json",
+                "schema": "person_poses",
+                "sha256": "558e480ed1c36c48272ac445aeb982364f03bae40dfe2670b36d1005b47c798f",
+                "version": 2
+              },
+              "poses": {
+                "artifact_id": "2f1f2dcacf1f2033f161bb67184b76c1ab6a1f37c7f98bee94aeb8a0855af9af",
+                "execution_key": "a374fc9f533c98997f0f3a02c9859dbb20a7276a866afce8a9e91784e240e127",
+                "path": "components/person_pose_features/2f1f2dcacf1f2033f161bb67184b76c1ab6a1f37c7f98bee94aeb8a0855af9af/person_pose_features.json",
+                "schema": "person_pose_features",
+                "sha256": "e635e37e9e2d75d30d299f18f9b430ae08d2079a54157eeed163eed01e15cb1f",
+                "version": 2
+              },
+              "selection": {
+                "artifact_id": "19ac39381bcd0e36b6250ca2b7af2a74704cce47cc244c314d79060aa93b866d",
+                "execution_key": "e9c4201494aa396fb0005528bb891d376f2ae0eb490dae2ac0f1c4f7e96e0b23",
+                "path": "components/player_selection/19ac39381bcd0e36b6250ca2b7af2a74704cce47cc244c314d79060aa93b866d/player_selection.json",
+                "schema": "selected_player_tracks",
+                "sha256": "031471b4e7b412d0a943d6ec3d5eb60ddf6d66f2dd33007c996f7ec8ee78b20f",
+                "version": 3
+              },
+              "tracks": {
+                "artifact_id": "d090a4faf69dbf8d2af59a6989bde0f71445a18c54de7b5bca37e11920b119d1",
+                "execution_key": "824adeb0348695f3da99896068da4faca33ddd4e814f8b790a58520739356914",
+                "path": "components/person_tracking/d090a4faf69dbf8d2af59a6989bde0f71445a18c54de7b5bca37e11920b119d1/person_tracking.json",
+                "schema": "person_tracks",
+                "sha256": "a3cc9f936ca5160678866cef415231fd2cc252e1c3818a89a07e368387c17782",
+                "version": 7
+              }
+            },
+            "pose_observations": 586,
+            "row_map_sha256": "140b08d5afb8d940d8477a1fb12308bf97eb57026786e75cc6931b1c3e425d6f",
+            "scene_index_sha256": "4c10f90c693e4a7a9661d0593f2df0933b647c8d4e9d3f4ba7796494ec14ce00",
+            "selected_groups": {
+              "0": 586
+            },
+            "selected_observations": 586,
+            "selected_raw_ids": [
+              1
+            ],
+            "track_observations": 2252,
+            "tracks": 4
+          },
+          "standard": {
+            "selected_groups": {
+              "0": 298,
+              "1": 273,
+              "2": 562,
+              "3": 571,
+              "4": 452
+            },
+            "selected_observations": 2156,
+            "selected_raw_ids": [
+              1,
+              3,
+              4,
+              10
+            ],
+            "track_observations": 3882,
+            "tracks": 15
+          }
+        },
+        "native_non_observed_rows_excluded": 0,
+        "overlay": {
+          "center_frame": 282,
+          "frames": {
+            "270": {
+              "eligible_scored_players": [
+                0,
+                1,
+                4,
+                22
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 10,
+                    "1": 1,
+                    "22": 4,
+                    "4": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    10,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4,
+                    10
+                  ]
+                }
+              }
+            },
+            "271": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    10,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4,
+                    10
+                  ]
+                }
+              }
+            },
+            "272": {
+              "eligible_scored_players": [
+                0,
+                1,
+                4,
+                22
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 10,
+                    "22": 4,
+                    "4": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    10,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4,
+                    10
+                  ]
+                }
+              }
+            },
+            "273": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    10,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4,
+                    10
+                  ]
+                }
+              }
+            },
+            "274": {
+              "eligible_scored_players": [
+                0,
+                1,
+                4,
+                22
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 10,
+                    "22": 4,
+                    "4": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    10,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4,
+                    10
+                  ]
+                }
+              }
+            },
+            "275": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    10,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4,
+                    10
+                  ]
+                }
+              }
+            },
+            "276": {
+              "eligible_scored_players": [
+                0,
+                1,
+                4,
+                22
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "22": 4,
+                    "4": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "277": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "278": {
+              "eligible_scored_players": [
+                0,
+                1,
+                4,
+                22
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "22": 4,
+                    "4": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19,
+                    25
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "279": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "280": {
+              "eligible_scored_players": [
+                0,
+                1,
+                4,
+                22
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "22": 4,
+                    "4": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "281": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "282": {
+              "eligible_scored_players": [
+                0,
+                1,
+                4,
+                22
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "22": 4,
+                    "4": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "283": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "284": {
+              "eligible_scored_players": [
+                0,
+                1,
+                4,
+                22
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "22": 4,
+                    "4": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "285": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "286": {
+              "eligible_scored_players": [
+                0,
+                1,
+                4,
+                22
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "22": 4,
+                    "4": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "287": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "288": {
+              "eligible_scored_players": [
+                0,
+                1,
+                4,
+                22
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "22": 4,
+                    "4": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "289": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "290": {
+              "eligible_scored_players": [
+                0,
+                1,
+                4,
+                22
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "1": 10,
+                    "22": 4,
+                    "4": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    10,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4,
+                    10
+                  ]
+                }
+              }
+            },
+            "291": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "292": {
+              "eligible_scored_players": [
+                0,
+                1,
+                4,
+                22
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "22": 4,
+                    "4": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "293": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            },
+            "294": {
+              "eligible_scored_players": [
+                0,
+                1,
+                4,
+                22
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "4": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "22": 4,
+                    "4": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    19
+                  ],
+                  "selected_ids": [
+                    1,
+                    3,
+                    4
+                  ]
+                }
+              }
+            }
+          },
+          "playback_fps": [
+            15000,
+            1001
+          ],
+          "poster": {
+            "path": "004-cam3-f282.jpg",
+            "sha256": "d923f05db5b28862574a1a02ce2ab549647a04875d5812db283650bf5522008a"
+          },
+          "pseudo_reference": {
+            "path": "clips/clip_004/pseudo_gt.npz",
+            "sha256": "959ac468868a938b225a37c40d51aaf2edba9ad57c4a5c0af306a1b3e22bad08"
+          },
+          "video": {
+            "path": "004-cam3.mp4",
+            "sha256": "cb027e9df909114dda4b50c8350681646f050d1b2f4555ee6468ff3c1790253c"
+          }
+        },
+        "queue_job": "0-8203733681916460257_2026-12-03T02-51-58-083539742Z_752305_i2707-tennis-scene-connection-v1",
+        "rows": {
+          "decoder-retracked": 2115,
+          "native-ids": 2252
+        },
+        "schema": "meiji_temporal_tennis_scene_connection_v1",
+        "selection_settings": {
+          "device": "cuda:0",
+          "enabled": true,
+          "encoder_name": "clipreid_vitb16_market1501",
+          "footpoints": {
+            "bottom_border_px": 4.0
+          },
+          "sampling": {
+            "border_px": 4.0,
+            "max_overlap_iou": 0.1,
+            "max_samples": 16,
+            "min_height_px": 48.0
+          },
+          "selection": {
+            "ambiguity_margin": 0.2,
+            "ambiguous_min_s": 1.0,
+            "baseline_margin_m": 5.0,
+            "core_half_width_m": 5.485,
+            "max_candidates": 6,
+            "max_gap_s": 1.0,
+            "max_handoff_s": 0.2,
+            "max_speed_m_s": 6.0,
+            "min_cosine": 0.8,
+            "min_presence_fraction": 0.25,
+            "position_slack_m": 0.8
+          }
+        },
+        "source_frames": 586,
+        "source_manifest_sha256": "b9a33f87ac980c55ebc285c9a5a6f5edd657687be920aea2e14857c1ee845a45",
+        "stage_seconds": {
+          "clip": 20.834597063978435,
+          "decoder-retracked": 7.4093853830127046,
+          "load_config_and_control": 34.54675827402389,
+          "native-ids": 6.459022302005906,
+          "overlay": 3.5717322290001903,
+          "vitpose": 100.57266469000024
+        },
+        "taq_gpu_head": "6227a0b9a5e9028a3792fa9acfd458b8aa106893",
+        "taq_receipt_sha256": "ca218ba02a70d43d720a953cb597aec6553ee8c12c58eb38acf5bac6ea7c9129",
+        "taq_sidecar_sha256": "8e083bfaa12262b05f55603767a57b21f6f3a5e25b490a4dd5a698defad001e4"
+      },
+      "receipt_sha256": "571903e21cc694137a4247c97db41cb4722d62381e8d14fabdaaf66429549a37",
+      "verified_array_files": 109,
+      "video_probe": {
+        "avg_frame_rate": "15000/1001",
+        "codec_name": "h264",
+        "height": 1080,
+        "nb_read_frames": "25",
+        "width": 1920
+      },
+      "visually_checked_frames": [
+        276,
+        282,
+        290
+      ]
+    },
+    "028": {
+      "crossing_pair": {
+        "both_eligible_samples": 13,
+        "matched_to_distinct_boxes_iou_0_50": {
+          "decoder-retracked": 8,
+          "native-ids": 8,
+          "standard": 3
+        },
+        "pseudo_reference_player_ids": [
+          1,
+          2
+        ]
+      },
+      "receipt": {
+        "archived_artifacts": {
+          "court_calibration": {
+            "artifact_id": "3c213aecb14b0b56a96503b39cc1fdf55cc3cca67e30660e22e01ae5ea3d71eb",
+            "execution_key": "20193605f6c0de6e22b999f5ccba3b9d9ad980150cb00b6bb16b1a9b6b3646cf",
+            "path": "components/court_calibration/3c213aecb14b0b56a96503b39cc1fdf55cc3cca67e30660e22e01ae5ea3d71eb/court_calibration.json",
+            "schema": "local_court_calibration",
+            "sha256": "d58d38845b2fe24ffc99ed922c44afb89824778eb73098e49cc2cacfc75c8321",
+            "version": 1
+          },
+          "person_appearance_features": {
+            "artifact_id": "06bea5df3c83f7be6677e05b1ba5566a4f9a6f619d838a017c0906f45009038c",
+            "execution_key": "6f04efa2ad616afb648d992402aa3c54a06917a2d607d802134533d0e570abed",
+            "path": "components/person_appearance_features/06bea5df3c83f7be6677e05b1ba5566a4f9a6f619d838a017c0906f45009038c/person_appearance_features.json",
+            "schema": "person_appearance_features",
+            "sha256": "a9d1ae568df7d37da4d4bb60eb4f61b7b4d326575c925dc4b4259a62376d154f",
+            "version": 4
+          },
+          "person_detection": {
+            "artifact_id": "b7c615af34cf6c0afbf5517c25349c2dd5007e5734617a465ecaabc18b145bfb",
+            "execution_key": "2f46208806e2f4dbd8fd9023a8278150cb5d88054694ce4ee4c3063f65226f5c",
+            "path": "components/person_detection/b7c615af34cf6c0afbf5517c25349c2dd5007e5734617a465ecaabc18b145bfb/person_detection.json",
+            "schema": "person_detections",
+            "sha256": "ad8ab0b57fd042adbecc9aa7beb3572c9dc9b60377d19a428037f57079550d1b",
+            "version": 2
+          },
+          "person_pose_features": {
+            "artifact_id": "7874719fc1119b45dbab6eea326ecee645632ac23c35aa0522285ae35d83806b",
+            "execution_key": "58ce3e6aa9aff9cb66622a4bdc03f82c27770484a02450f5e61d8bf8500e4d75",
+            "path": "components/person_pose_features/7874719fc1119b45dbab6eea326ecee645632ac23c35aa0522285ae35d83806b/person_pose_features.json",
+            "schema": "person_pose_features",
+            "sha256": "8232e27651a8573537c2b6d4042499f9015303d104618636a4f8b5878d876aca",
+            "version": 2
+          },
+          "person_tracking": {
+            "artifact_id": "5573f1044baea1215bb8decaccae6490a4261b90706a2451ac6b5fcafb5b205b",
+            "execution_key": "2c1ec0014b4792e39f3355581972660c930e5f986b99dd744e8099b4d220fbec",
+            "path": "components/person_tracking/5573f1044baea1215bb8decaccae6490a4261b90706a2451ac6b5fcafb5b205b/person_tracking.json",
+            "schema": "person_tracks",
+            "sha256": "1896799b1b4fe524f3e3d545670e2429de5ffc555ce6fe6bcae22e862ab5c43a",
+            "version": 7
+          },
+          "player_selection": {
+            "artifact_id": "8e518bf51c9f32c0cf007cd64d7dd59cbfca5d35fd938ec942cc0a931739c8c7",
+            "execution_key": "ce1398af9a38369598608f2bdedc82aac5b0ad69718b38b775d3fd53270d442f",
+            "path": "components/player_selection/8e518bf51c9f32c0cf007cd64d7dd59cbfca5d35fd938ec942cc0a931739c8c7/player_selection.json",
+            "schema": "selected_player_tracks",
+            "sha256": "0561a0f11da9515a554412366c0c8b34e5e818f9fa182cebdf02cd7ddc12c7fb",
+            "version": 3
+          },
+          "pose_estimation": {
+            "artifact_id": "cfb9b46756146e6aa3dbfbd8f1bb9d159d36fd09c399b14b95d50483579bd238",
+            "execution_key": "dbe29098771e3060e4ee1b4362405f48bc8c24fb7d0ac3f7549bb50b5d89bc80",
+            "path": "components/pose_estimation/cfb9b46756146e6aa3dbfbd8f1bb9d159d36fd09c399b14b95d50483579bd238/pose_estimation.json",
+            "schema": "person_poses",
+            "sha256": "ef34ebf870ec5cb929f64ca8bbd6ac12d7776011258eba1f02a282faa03f7abd",
+            "version": 2
+          }
+        },
+        "archived_scene_index_sha256": "e2b5735f1336adda1c88b888ec651b0696dd773c9b090fd119d843240a53ee99",
+        "asset_sha256": {
+          "aflink": "b35cbeddd3acc48fece820bd640640e6bfb1f5fbf570aa79af26c6a38958daa4",
+          "clip_checkpoint": "bedc8fcc37f296045df19d901b162dd032bfa85d9b4f2406eff8313536d444dc",
+          "clip_engine_manifest": "6cb40218d9c734dda7346f46a9a58bdfe5a2591b269805f3a98760a8ee69d736",
+          "clip_engine_plan": "7dbe850f271f6df5458e6c8f35a657e7dc6654781533c177466f9e9e89eea279",
+          "vitpose_checkpoint": "50e33f4077ef2a6bcfd7110c58742b24c5859b7798fb0eedd6d2215e0a8980bc",
+          "vitpose_engine_manifest": "ae14fd37aadafbefff96300dae951db5c14dc32f383015be7d7e1cec8db79ca3",
+          "vitpose_engine_plan": "e67fd615d17ed7c8cb56f62b7f5491601dca260f3913f6cb5303a003684e8366"
+        },
+        "camera_id": "cam3",
+        "clip_id": "video_000/clip_028",
+        "decoder_score_floor_inclusive": 0.8,
+        "evaluation_sha256": "3dc496513380a39d4511ff7f8711f4192eababa5109f6a0506f88a60baa70580",
+        "head": "43153e11c6d7cf3cc0e5ed1c26cb05e078adf588",
+        "media": {
+          "camera_id": "cam3",
+          "fps": 59.94005994005994,
+          "num_frames": 1288,
+          "path": "videos/video_000/clips/clip_028/media/cam3.mp4",
+          "sha256": "bd38c66dc3947cf6ae849b7a419190d11ab94ff98f77786ef54a46017cb4058e"
+        },
+        "methods": {
+          "decoder-retracked": {
+            "accepted": true,
+            "appearance_features_valid": 5283,
+            "artifacts": {
+              "appearance": {
+                "artifact_id": "7dd2a0c9de18155a6d48857589c89af5ba9bf4878e55e4b9768c915fa3ec7e7e",
+                "execution_key": "b1cbd75c16f396e46855b95e69d94e682685c74420a6d958c084024c766a1e64",
+                "path": "components/person_appearance_features/7dd2a0c9de18155a6d48857589c89af5ba9bf4878e55e4b9768c915fa3ec7e7e/person_appearance_features.json",
+                "schema": "person_appearance_features",
+                "sha256": "647e5f6807e86fd851a8cf0a57c1572d5895f01e980366dfd122f09dbc5a61c7",
+                "version": 4
+              },
+              "calibration": {
+                "artifact_id": "b76bc8d1ed3b6539910b708f2efd9e23c409e2c8607eb28cf8dd6568f78d1dc1",
+                "execution_key": "7d84da4665476c62edd5248ba5da297bd99c8b99582be13a2fa6b39f656c85d1",
+                "path": "components/court_calibration/b76bc8d1ed3b6539910b708f2efd9e23c409e2c8607eb28cf8dd6568f78d1dc1/court_calibration.json",
+                "schema": "local_court_calibration",
+                "sha256": "451c989cf3a7dbd322bcb6940feaf19c0998a96e02168b914460ba659dabcff4",
+                "version": 1
+              },
+              "detections": {
+                "artifact_id": "ea9f5100507f76c14733b6efb5511d7794659f95f09dd18b5c23a6e162af760a",
+                "execution_key": "04c3e68d06f303ee01b79205c42ee67b65cffa379815ffb6944290edf188bd90",
+                "path": "components/person_detection/ea9f5100507f76c14733b6efb5511d7794659f95f09dd18b5c23a6e162af760a/person_detection.json",
+                "schema": "person_detections",
+                "sha256": "3a3fe41f21ea1a869c6203612e47e000a5c2fdcec89793b2f64fb4572856f600",
+                "version": 2
+              },
+              "pose_output": {
+                "artifact_id": "3238bf67649fef8d24a41af207ad0af1a7515b4475aca68b96798bbbd9211649",
+                "execution_key": "aea85fbf2d5f08280e2baaf7255b0cdbc587f87be51c8d42b6d3e09d53a31a57",
+                "path": "components/pose_estimation/3238bf67649fef8d24a41af207ad0af1a7515b4475aca68b96798bbbd9211649/pose_estimation.json",
+                "schema": "person_poses",
+                "sha256": "d67319b528aa041e3bf70bf7eb79988d379328d5227bcab0abea50fde24709c2",
+                "version": 2
+              },
+              "poses": {
+                "artifact_id": "a8463141aa68e69dc852797d9043b9f074e2da57deb5aa596d7b7273d890d58e",
+                "execution_key": "93ed707fb051a59998ae4454c9947481efe7470d19c5a0fc0b3f9d22b478f317",
+                "path": "components/person_pose_features/a8463141aa68e69dc852797d9043b9f074e2da57deb5aa596d7b7273d890d58e/person_pose_features.json",
+                "schema": "person_pose_features",
+                "sha256": "6d017c5878860a208a8d1398a4714d4facfc1badd8898d799e29e7d07dbc3807",
+                "version": 2
+              },
+              "selection": {
+                "artifact_id": "fd54e621778a0093877aefe37c0d84cc67d9057dac7f6a87eaeef1a9ea6f4b33",
+                "execution_key": "a55a1b744023c34f46c64b917e640ecd75d3c3e827f1b6adce7c1c89fe569137",
+                "path": "components/player_selection/fd54e621778a0093877aefe37c0d84cc67d9057dac7f6a87eaeef1a9ea6f4b33/player_selection.json",
+                "schema": "selected_player_tracks",
+                "sha256": "459d4a9eca24627e32d560e5669ba2d59316ddcb43aa6438d67fe8ee1c3333df",
+                "version": 3
+              },
+              "tracks": {
+                "artifact_id": "b1be9de094204c24117091219c401d17281a61802f37be15653b28e0893d5c3c",
+                "execution_key": "ea33998cf7c514bf441f675fc7772cd92774ad59b0be89bb2bc1565045c958ae",
+                "path": "components/person_tracking/b1be9de094204c24117091219c401d17281a61802f37be15653b28e0893d5c3c/person_tracking.json",
+                "schema": "person_tracks",
+                "sha256": "622d5d274fe5d154f3e8961dfd249cb81b449485b1df11def417fb71e933fb42",
+                "version": 7
+              }
+            },
+            "pose_observations": 2563,
+            "row_map_sha256": "3ee0276d171a9e17b7d71ea2a2ee0c5efcb4807d7608ca4c45dfeec96780c860",
+            "scene_index_sha256": "4dc9382d403b37ea5cecf3a4b6c9b874afe165d5a4a3e1a00b76d9aa43ef35e4",
+            "selected_groups": {
+              "0": 1282,
+              "1": 1281
+            },
+            "selected_observations": 2563,
+            "selected_raw_ids": [
+              1,
+              3
+            ],
+            "track_observations": 5263,
+            "tracks": 9
+          },
+          "native-ids": {
+            "accepted": true,
+            "appearance_features_valid": 5580,
+            "artifacts": {
+              "appearance": {
+                "artifact_id": "8e67285dffa3daaacd6e782a41b3f86bebdfa6fc733cba6ee8df5e8bd0f74c99",
+                "execution_key": "5c68512559735b12c355eaf370f0ada46bbf229ea642ead115e6de75616208c9",
+                "path": "components/person_appearance_features/8e67285dffa3daaacd6e782a41b3f86bebdfa6fc733cba6ee8df5e8bd0f74c99/person_appearance_features.json",
+                "schema": "person_appearance_features",
+                "sha256": "57ca8236a2775e6c6b25632e183333ea99a3eaead07df664c003e63c36977c51",
+                "version": 4
+              },
+              "calibration": {
+                "artifact_id": "b76bc8d1ed3b6539910b708f2efd9e23c409e2c8607eb28cf8dd6568f78d1dc1",
+                "execution_key": "7d84da4665476c62edd5248ba5da297bd99c8b99582be13a2fa6b39f656c85d1",
+                "path": "components/court_calibration/b76bc8d1ed3b6539910b708f2efd9e23c409e2c8607eb28cf8dd6568f78d1dc1/court_calibration.json",
+                "schema": "local_court_calibration",
+                "sha256": "451c989cf3a7dbd322bcb6940feaf19c0998a96e02168b914460ba659dabcff4",
+                "version": 1
+              },
+              "detections": {
+                "artifact_id": "ed564cb9a0dfe420cd8527f3279265cc8fc38bdae75f3c86d3f48880b9236924",
+                "execution_key": "e50fd29d620fc170fee5595cb9f18f136ac3efcb8a2ec60188214dab61208c90",
+                "path": "components/person_detection/ed564cb9a0dfe420cd8527f3279265cc8fc38bdae75f3c86d3f48880b9236924/person_detection.json",
+                "schema": "person_detections",
+                "sha256": "46ea6f8c99adc48fb28c9a9d8065600f6ff7f870ea3641c1cbef509482b23ab3",
+                "version": 2
+              },
+              "pose_output": {
+                "artifact_id": "37898a4638447128f2a0cbf6ad37844c3d38b20a6622eedff9ea2a4480fc4b9e",
+                "execution_key": "794402d40d76d550d9c7d6fd39ef5c17c2043f4c4213ac130e5ed69fcf4be44e",
+                "path": "components/pose_estimation/37898a4638447128f2a0cbf6ad37844c3d38b20a6622eedff9ea2a4480fc4b9e/pose_estimation.json",
+                "schema": "person_poses",
+                "sha256": "c7b2ea94e52446da0f39b5c3c518a9196d5da2ed93ea11db4f2a4211cf30fbbf",
+                "version": 2
+              },
+              "poses": {
+                "artifact_id": "0152f8b660b266571a3dce62560e4465b10810f3f4cf0288317eb6bd8e785e77",
+                "execution_key": "e60edb6da09cb9b85f2faadd87107f9a43a10f429151a5e4383b76b6042a7006",
+                "path": "components/person_pose_features/0152f8b660b266571a3dce62560e4465b10810f3f4cf0288317eb6bd8e785e77/person_pose_features.json",
+                "schema": "person_pose_features",
+                "sha256": "996ebda7b7f94ad9ed4b8453afab66ecc2fe36fdaad1d34a23904adfaf019b06",
+                "version": 2
+              },
+              "selection": {
+                "artifact_id": "8c397fed5550be0b71f5dbca1be47401458c34cab876509682263b11c6b31523",
+                "execution_key": "2ac311f2f76977656f14c0a1917800d7affd6119d4d1e7c34f8e5bb18989abcb",
+                "path": "components/player_selection/8c397fed5550be0b71f5dbca1be47401458c34cab876509682263b11c6b31523/player_selection.json",
+                "schema": "selected_player_tracks",
+                "sha256": "80d2e1f614c5640a0bb43a7ee04b749e057812e2e7e38626c428bca2ede57926",
+                "version": 3
+              },
+              "tracks": {
+                "artifact_id": "e78babd5aaee200148c8b9954e50c0077bb35e8ee59434f5b290ff48363bf6de",
+                "execution_key": "83db078364fb059c474643c4387ae0dde2d4441ff02e31f36d50b4e164d7c9e6",
+                "path": "components/person_tracking/e78babd5aaee200148c8b9954e50c0077bb35e8ee59434f5b290ff48363bf6de/person_tracking.json",
+                "schema": "person_tracks",
+                "sha256": "6086576c8cd0f35cc0a0c7d2cdffa485ea8dda80e6f4f85dcd31faf4da554c04",
+                "version": 7
+              }
+            },
+            "pose_observations": 2576,
+            "row_map_sha256": "3adef8f2f2251766f39417d505c3673415e8c744ad5ffa78fb57bc28d03d95e4",
+            "scene_index_sha256": "ee14d117d82c5f5e90c97ee9b0943f05e3c4cf794f666bbff3471e57624b949b",
+            "selected_groups": {
+              "0": 1288,
+              "1": 1288
+            },
+            "selected_observations": 2576,
+            "selected_raw_ids": [
+              1,
+              3
+            ],
+            "track_observations": 5580,
+            "tracks": 6
+          },
+          "standard": {
+            "selected_groups": {
+              "0": 1286,
+              "1": 1230,
+              "2": 1254,
+              "3": 617
+            },
+            "selected_observations": 4387,
+            "selected_raw_ids": [
+              1,
+              2,
+              6,
+              43
+            ],
+            "track_observations": 9285,
+            "tracks": 26
+          }
+        },
+        "native_non_observed_rows_excluded": 0,
+        "overlay": {
+          "center_frame": 641,
+          "frames": {
+            "629": {
+              "eligible_scored_players": [
+                0,
+                1,
+                2,
+                6
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "1": 2,
+                    "2": 6,
+                    "6": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    6,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2,
+                    6
+                  ]
+                }
+              }
+            },
+            "630": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    3,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    6,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2,
+                    6
+                  ]
+                }
+              }
+            },
+            "631": {
+              "eligible_scored_players": [
+                0,
+                1,
+                2,
+                6
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "1": 2,
+                    "2": 6,
+                    "6": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    6,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2,
+                    6
+                  ]
+                }
+              }
+            },
+            "632": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    3,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    6,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2,
+                    6
+                  ]
+                }
+              }
+            },
+            "633": {
+              "eligible_scored_players": [
+                0,
+                1,
+                2,
+                6
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "1": 2,
+                    "2": 6,
+                    "6": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    6,
+                    7,
+                    15
+                  ],
+                  "selected_ids": [
+                    1,
+                    2,
+                    6
+                  ]
+                }
+              }
+            },
+            "634": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    3,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    6,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2,
+                    6
+                  ]
+                }
+              }
+            },
+            "635": {
+              "eligible_scored_players": [
+                0,
+                1,
+                2,
+                6
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "1": 2,
+                    "6": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "636": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    3,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    29,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "637": {
+              "eligible_scored_players": [
+                0,
+                1,
+                2,
+                6
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "1": 2,
+                    "6": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "638": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    3,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "639": {
+              "eligible_scored_players": [
+                0,
+                1,
+                2,
+                6
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "1": 2,
+                    "6": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "640": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    3,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "641": {
+              "eligible_scored_players": [
+                0,
+                1,
+                2,
+                6
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "1": 2,
+                    "6": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "642": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "643": {
+              "eligible_scored_players": [
+                0,
+                1,
+                2,
+                6
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "6": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    38,
+                    40,
+                    41
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "644": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    29,
+                    38,
+                    41
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "645": {
+              "eligible_scored_players": [
+                0,
+                1,
+                2,
+                6
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "6": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    29,
+                    41
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "646": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    4,
+                    7
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    29,
+                    41
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "647": {
+              "eligible_scored_players": [
+                0,
+                1,
+                2,
+                6
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "6": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    29,
+                    38,
+                    41
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "648": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    6,
+                    15,
+                    29,
+                    38,
+                    41
+                  ],
+                  "selected_ids": [
+                    1,
+                    2,
+                    6
+                  ]
+                }
+              }
+            },
+            "649": {
+              "eligible_scored_players": [
+                0,
+                1,
+                2,
+                6
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {},
+                  "observed_ids": [
+                    1,
+                    4
+                  ],
+                  "selected_ids": [
+                    1
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "6": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    29,
+                    38,
+                    41
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "650": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    15,
+                    29,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "651": {
+              "eligible_scored_players": [
+                0,
+                1,
+                2,
+                6
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "6": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    7,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "652": {
+              "eligible_scored_players": null,
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": null,
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    7,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            },
+            "653": {
+              "eligible_scored_players": [
+                0,
+                1,
+                2,
+                6
+              ],
+              "methods": {
+                "decoder-retracked": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "native-ids": {
+                  "distinct_matches_at_iou_0_50": {
+                    "1": 1,
+                    "2": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ],
+                  "selected_ids": [
+                    1,
+                    3
+                  ]
+                },
+                "standard": {
+                  "distinct_matches_at_iou_0_50": {
+                    "0": 1,
+                    "6": 3
+                  },
+                  "observed_ids": [
+                    1,
+                    2,
+                    3,
+                    4,
+                    7,
+                    15,
+                    38
+                  ],
+                  "selected_ids": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            }
+          },
+          "playback_fps": [
+            15000,
+            1001
+          ],
+          "poster": {
+            "path": "028-cam3-f641.jpg",
+            "sha256": "ced32e13ceccbc0107173d13060204f6ff13d48d3f5db241c5d40ef4298f6c78"
+          },
+          "pseudo_reference": {
+            "path": "clips/clip_028/pseudo_gt.npz",
+            "sha256": "01b4aad806a96d5e517f98216ed65d27941118bc4226fa61aa8f204c66e9f062"
+          },
+          "video": {
+            "path": "028-cam3.mp4",
+            "sha256": "b2aa3543224d520637d86f4ae9fb9639e0976d21f6ae7fe85b9682786b858b1c"
+          }
+        },
+        "queue_job": "0-8203733681916460257_2026-12-03T02-51-58-083539742Z_752305_i2707-tennis-scene-connection-v1",
+        "rows": {
+          "decoder-retracked": 5283,
+          "native-ids": 5580
+        },
+        "schema": "meiji_temporal_tennis_scene_connection_v1",
+        "selection_settings": {
+          "device": "cuda:0",
+          "enabled": true,
+          "encoder_name": "clipreid_vitb16_market1501",
+          "footpoints": {
+            "bottom_border_px": 4.0
+          },
+          "sampling": {
+            "border_px": 4.0,
+            "max_overlap_iou": 0.1,
+            "max_samples": 16,
+            "min_height_px": 48.0
+          },
+          "selection": {
+            "ambiguity_margin": 0.2,
+            "ambiguous_min_s": 1.0,
+            "baseline_margin_m": 5.0,
+            "core_half_width_m": 5.485,
+            "max_candidates": 6,
+            "max_gap_s": 1.0,
+            "max_handoff_s": 0.2,
+            "max_speed_m_s": 6.0,
+            "min_cosine": 0.8,
+            "min_presence_fraction": 0.25,
+            "position_slack_m": 0.8
+          }
+        },
+        "source_frames": 1288,
+        "source_manifest_sha256": "b9a33f87ac980c55ebc285c9a5a6f5edd657687be920aea2e14857c1ee845a45",
+        "stage_seconds": {
+          "clip": 31.554607402998954,
+          "decoder-retracked": 10.465250289009418,
+          "load_config_and_control": 44.67596647501341,
+          "native-ids": 7.319978315004846,
+          "overlay": 4.642198958987137,
+          "vitpose": 167.21555349498522
+        },
+        "taq_gpu_head": "6227a0b9a5e9028a3792fa9acfd458b8aa106893",
+        "taq_receipt_sha256": "ca218ba02a70d43d720a953cb597aec6553ee8c12c58eb38acf5bac6ea7c9129",
+        "taq_sidecar_sha256": "8e083bfaa12262b05f55603767a57b21f6f3a5e25b490a4dd5a698defad001e4"
+      },
+      "receipt_sha256": "d6c13ab3f3a1231d0920ecbf344be990ef9d84357998506d129bf14c11062a73",
+      "verified_array_files": 109,
+      "video_probe": {
+        "avg_frame_rate": "15000/1001",
+        "codec_name": "h264",
+        "height": 1080,
+        "nb_read_frames": "25",
+        "width": 1920
+      },
+      "visually_checked_frames": [
+        633,
+        641,
+        649
+      ]
+    }
+  },
+  "execution_head": "43153e11c6d7cf3cc0e5ed1c26cb05e078adf588",
+  "queue": {
+    "job_id": "0-8203733681916460257_2026-12-03T02-51-58-083539742Z_752305_i2707-tennis-scene-connection-v1.job",
+    "log": {
+      "path": "logs/0-8203733681916460257_2026-12-03T02-51-58-083539742Z_752305_i2707-tennis-scene-connection-v1.log",
+      "sha256": "4ac9fbf260335a03045784e9fa46d4acb0866f9c84404ca7d40f2cc0e8237335"
+    },
+    "repro": "repro/0-8203733681916460257_2026-12-03T02-51-58-083539742Z_752305_i2707-tennis-scene-connection-v1",
+    "resource": "half",
+    "state": "done"
+  },
+  "schema": "meiji_temporal_tennis_scene_connection_evidence_v1",
+  "worktree_output_root": "outputs/meiji-temporal-detr-detection/scene-connection-43153e11c6d7cf3cc0e5ed1c26cb05e078adf588"
+}

@@ -12,7 +12,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from issues.cli import GitHub as IssueGitHub
-from issues.evidence import EVIDENCE_LABEL, is_evidence_issue, require_work_issue
+from issues.evidence import (
+    EVIDENCE_LABEL,
+    is_evidence_issue,
+    is_feedback_issue,
+    require_work_issue,
+)
 from issues.polling import GETResponse, JobLog
 from issues.transport import HTTPResponse
 
@@ -360,7 +365,8 @@ class GitHub(IssueGitHub):
         return [
             row
             for row in self.rows(f"repos/{self.repo}/issues?state=all")
-            if "pull_request" not in row and not is_evidence_issue(row)
+            if "pull_request" not in row
+            and not (is_evidence_issue(row) or is_feedback_issue(row))
         ]
 
     @contextmanager

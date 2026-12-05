@@ -25,6 +25,7 @@ tl parent --parent 1216 status
 | dispatcherから予約を受けた | [自律親](references/dispatch.md) — どのstateで受理するか、いつ待機・完了を報告するか |
 | 作業を分ける、調査・実装・追加検証を任せる | [ワーカー](references/workers.md) — Issueと担当の選び方、専用worktree、待機、成果の統合 |
 | 成果PRの準備ができた、レビュー結果が届いた | [レビューとマージ](references/review.md) — 1回の正式レビュー、majorの受入、CI待ちと親判断 |
+| 親の運用で改善点に気付いた | [フィードバック](references/feedback.md) — 既存項目の照合、観測の追加と共感 |
 | 人間への質問、判断・成果の記録、担当終了 | [記録と終了](references/finish.md) — 通知先、完了と取消の区別、全条件の受入、次回改善 |
 | CLIが非ゼロ終了した、応答や元のrunが見つからない | [復旧](references/recovery.md) — 保存済みの何を照合し、どの操作から再開するか |
 | 他の親へ知らせる・尋ねる、掲示板の呼び鈴や未読が届いた | [掲示板](references/board.md) — 宛先の名前、投稿する場面、応答の返し方、配送の確かめ方 |

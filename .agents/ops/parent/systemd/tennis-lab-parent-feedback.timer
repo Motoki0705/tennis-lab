@@ -1,0 +1,10 @@
+[Unit]
+Description=Check tennis-lab parent feedback periods hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+Unit=tennis-lab-parent-feedback.service
+
+[Install]
+WantedBy=timers.target
