@@ -15,7 +15,7 @@ bash src/tennis_web/deployment/build-v6.sh
 
 [Compose](compose.yaml) の既定は `tennis-web-dev` プロジェクトと `127.0.0.1:55438` です。旧版の DB がある場合は `TENNIS_WEB_DB_PROJECT=tennis-web-dev-reviewed` と空いている `TENNIS_WEB_DB_PORT`（例 `55439`）を同じコマンドの実行前に指定すると、専用の空ボリュームで構築できます。固定の接続ユーザーとパスワードはこのローカル開発 DB 用です。
 
-構築では analytics の Alembic `0010` を適用し、manifest `24d1c297…`、C16 候補、`match_default` リンクを照合して `bounded_single_point` を取り込みます。hitter、geometry、identity の後、`outcome-gt store` が点と採点台帳を照合します。`metrics generate` は `reviewed_sequence` を指定し、終了原因には GT v2 の `human_reviewed,human_corrected` から `high` を採ります。勝者は同じ点に照合した台帳の確定値です。 [analytics の入力契約](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)
+構築では analytics の Alembic を `head` まで適用し、manifest `24d1c297…`、C16 候補、`match_default` リンクを照合して `bounded_single_point` を取り込みます。hitter、geometry、identity の後、`outcome-gt store` が点と採点台帳を照合します。`metrics generate` は `reviewed_sequence` を指定し、終了原因には GT v2 の `human_reviewed,human_corrected` から `high` を採ります。勝者は同じ点に照合した台帳の確定値です。 [analytics の入力契約](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)
 
 `OUT` に各段階の JSON、所要秒数、実行時の Git HEAD を保存します。固定の条件で同じ DB を再利用できます。停止時は構築時と同じプロジェクトを `docker compose --project-name "${TENNIS_WEB_DB_PROJECT:-tennis-web-dev}" -f src/tennis_web/deployment/compose.yaml down` で指定します。ボリュームは次回の起動に使えます。
 
@@ -80,7 +80,7 @@ admin=(.venv/bin/python -m src.tennis_web.backend.admin)
 
 ローカル API の環境変数、`TENNIS_WEB_C16_DIR`、構築時の `OUT` と `DATA_ROOT` を指定します。V6 のみを閲覧できる承認済みアカウントの `ACCOUNT_ID` と、同アカウントの有効な `SESSION_ID` を使います。管理ロールで `tennis_web.sessions` と `tennis_web.accounts` を `google_sub` で結合して、`sessions.id` を確認できます。点をクリップ ID で照合するため、V6 のメディア同意が記録されたアカウントを使います。
 
-FastAPI のテストクライアントで全指標セル、点ごとの勝者・スコア・終了原因と根拠、失点内訳を `metrics generate` の出力と比較します。勝者と終了原因は固定入力から得た sequence 評価の参照とも照合します。
+FastAPI のテストクライアントで、種類別・エリア別を含む全指標セル、点ごとの勝者・スコア・終了原因と根拠、失点内訳を `metrics generate` の出力と比較します。ショット API のページングと条件を照合し、返せた軌道と欠測理由を数えます。勝者と終了原因は固定入力から得た sequence 評価の参照とも照合します。
 
 ```bash
 TENNIS_WEB_VERIFY_TOKEN="$(
@@ -95,7 +95,7 @@ TENNIS_WEB_VERIFY_TOKEN="$(
 )" .venv/bin/python -m scripts.tennis_web.verify_v6 "$OUT/statistics.json" --data-root "$DATA_ROOT"
 ```
 
-固定入力の照合では 1,646 セル、勝者69点、終了原因26点が一致しました。失点の内訳は勝者と高信頼度の終了原因がそろった26点が対象です。採点台帳と GT v2 の確認をもとに、採用する点と保留する点を照合します。保留した43点の理由は `terminal_cause_holds`、サーバー選手の根拠の確認結果は `server_players` と `server_player_holds` に出ます。
+照合結果の `shot_analysis` に、ショット種類・打点エリア別の件数、軌道の件数、条件付きセルの照合数が出ます。失点の内訳は勝者と高信頼度の終了原因がそろった点が対象です。採点台帳と GT v2 の確認をもとに、採用する点と保留する点を照合します。保留した点の理由は `terminal_cause_holds`、サーバー選手の根拠の確認結果は `server_players` と `server_player_holds` に出ます。
 
 ## Vercel
 

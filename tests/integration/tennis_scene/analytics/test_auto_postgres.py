@@ -66,6 +66,7 @@ from src.tennis_scene.analytics.point_outcome.stored import (
     read_persisted_run,
 )
 from src.tennis_scene.analytics.profiles import resolve_profile
+from src.tennis_scene.analytics.shot_analysis import SHOT_ANALYSIS_METRICS
 from src.tennis_scene.analytics.statistics import aggregate_statistics
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.player_identity.descriptors import ClipAppearance
@@ -594,11 +595,6 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
     )
     assert view["point"]["score_source"] == "auto_score"
     assert view["point"]["evidence_json"]["score_reconstruction"] == score
-    refusal = _call(capsys, "db", "downgrade", "0006", expected=1)
-    assert "Cannot downgrade analytics to 0006 without losing data" in refusal
-    assert "Auto score ingests: 1" in refusal
-    assert "automatic scores: 1" in refusal
-    assert "snapshots using Auto scores or new definitions:" in refusal
     assert _call(capsys, *generate, "--mode", "auto") == report
     _call(capsys, "db", "check")
     replay = partial(
@@ -615,6 +611,16 @@ def test_auto_cli_accepts_unmodified_pipeline_sidecars_without_gt(
             json.loads(json.dumps(result))
             for result in pool.map(lambda _: replay(), range(2))
         ] == [report, report]
+
+    # Exercise the earlier downgrade guard after checking generation replay.
+    with postgres_db.begin() as connection:
+        snapshots = Base.metadata.tables["metric_snapshots"]
+        connection.execute(snapshots.delete().where(snapshots.c.metric_id.in_(SHOT_ANALYSIS_METRICS)))
+    refusal = _call(capsys, "db", "downgrade", "0006", expected=1)
+    assert "Cannot downgrade analytics to 0006 without losing data" in refusal
+    assert "Auto score ingests: 1" in refusal
+    assert "automatic scores: 1" in refusal
+    assert "snapshots using Auto scores or new definitions:" in refusal
 
     # Oracle evaluation has its own scope and also holds a conflicting server.
     oracle = [*ingest[:-1], "oracle"]

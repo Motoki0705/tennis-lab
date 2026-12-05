@@ -45,7 +45,7 @@ from src.tennis_scene.analytics.ingest.sequence_store import (
     persist_annotated_sequence,
 )
 from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event, V4Release
-from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
+from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, METRIC_DEFINITIONS
 from src.tennis_scene.analytics.point_outcome import contact_timing
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.rules import PointOutcome, ServeAttempt
@@ -81,6 +81,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     project_sequence,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+from src.tennis_scene.analytics.shot_analysis import SHOT_ANALYSIS_METRICS
 from src.tennis_scene.analytics.statistics import aggregate_cells, aggregate_statistics
 from src.tennis_scene.ball_events.rules import BallEvent
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
@@ -847,7 +848,7 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         identity_manifest_sha256=V6_MANIFEST,
         mode=ANNOTATED_SEQUENCE,
     )
-    assert len({row["metric_id"] for row in metrics["metric_snapshots"]}) == 32
+    assert {row["metric_id"] for row in metrics["metric_snapshots"]} == set(METRIC_DEFINITIONS)
     team_a = {
         row["metric_id"]: row
         for row in metrics["metric_snapshots"]
@@ -916,6 +917,9 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
                 manifest_sha256=V6_MANIFEST,
                 mode=old_mode,
             )
+    with postgres_db.begin() as connection:
+        snapshots = Base.metadata.tables["metric_snapshots"]
+        connection.execute(snapshots.delete().where(snapshots.c.metric_id.in_(SHOT_ANALYSIS_METRICS)))
     with pytest.raises(CommandError, match="annotated sequence data"):
         command.downgrade(config, "0008")
     with postgres_db.connect() as connection:
