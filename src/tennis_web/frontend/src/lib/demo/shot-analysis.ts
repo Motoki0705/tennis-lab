@@ -38,20 +38,7 @@ import type {
   SideId,
   TrajectoryPoint,
 } from "@/lib/contract/types";
-import {
-  adoptOutcome,
-  cellOf,
-  CONTACT_NOT_CERTAIN,
-  excludedSample,
-  meanSample,
-  population,
-  rateSample,
-  SHOT_RATE_ERRORS,
-  type LandingResult,
-  type OutcomeFacts,
-  type Sample,
-  type ShotRateId,
-} from "./analytics-rules";
+import { adoptOutcome, cellOf, CONTACT_NOT_CERTAIN, excludedSample, shotSample, type ContactFacts, type LandingResult } from "./analytics-rules";
 import { createRng, type Rng } from "./random";
 
 const SAMPLE_HZ = 15;
@@ -176,9 +163,9 @@ function lineTest(landing: NonNullable<ShotAnalysisRow["landing"]>): LandingResu
  * The facts behind a demo shot's outcome: a reviewed ending for some points'
  * last shots, a net stop, or a rally that went on; and S4's landing.
  */
-function outcomeFacts(rng: Rng, row: ShotAnalysisRow, point: Point, last: boolean, hold: string | null): OutcomeFacts {
+function outcomeFacts(rng: Rng, row: ShotAnalysisRow, point: Point, last: boolean): Pick<ContactFacts, "immediate" | "landing"> {
   const cause = point.terminalCause;
-  let immediate: OutcomeFacts["immediate"] = null;
+  let immediate: ContactFacts["immediate"] = null;
   if (last && cause !== "unknown" && point.winner?.status === "confirmed" && rng.chance(0.5)) {
     immediate = { result: (SHOT_ERRORS as readonly string[]).includes(cause) ? (cause as ShotError) : "legal", route: "reviewed_terminal_cause" };
   } else if (row.netFault) {
@@ -187,30 +174,22 @@ function outcomeFacts(rng: Rng, row: ShotAnalysisRow, point: Point, last: boolea
     immediate = { result: "legal", route: "continued_play" };
   }
   const landing = row.landing && { source: row.landing.source, result: lineTest(row.landing) };
-  return { hold, immediate, landing };
+  return { immediate, landing };
 }
 
-/** What the analytics measured for a shot, kept even when the row cannot place it on the court. */
-interface Measured {
-  speedKmh: number | null;
-  heightM: number | null;
-  estimated: boolean;
-}
-
-function cellsFor(rows: ShotAnalysisRow[], measured: Map<string, Measured>, serves: number, generation: string): MetricCell[] {
+/**
+ * The cells of every side and condition, each contact taken through the
+ * analytics' entry (`shotSample`). The facts keep what the analytics measured
+ * even when the row cannot place the shot on the court.
+ */
+function cellsFor(contacts: ContactFacts[], serves: number, generation: string): MetricCell[] {
   const cells: MetricCell[] = [];
   const serveSamples = Array.from({ length: serves }, () => excludedSample("serve_attempt"));
-  const measuredOf = (row: ShotAnalysisRow) => {
-    const found = measured.get(row.id);
-    if (!found) throw new Error(`Shot ${row.id} has no measurements.`);
-    return found;
-  };
   for (const side of ["A", "B"] as const) {
     for (const condition of shotConditions()) {
       const key = shotConditionKey(condition);
-      const held = rows.map((row) => population(row, side, condition));
-      const samples = (pick: (row: ShotAnalysisRow) => Sample) => [...serveSamples, ...rows.map((row, i) => held[i] ?? pick(row))];
-      const push = (metricId: ShotAnalysisMetricId, sampled: Sample[], rate: boolean) => {
+      for (const metricId of Object.keys(SHOT_METRIC_UNITS) as ShotAnalysisMetricId[]) {
+        const sampled = [...serveSamples, ...contacts.map((contact) => shotSample(metricId, contact, side, condition))];
         const base = {
           snapshotId: `${generation}:${metricId}:${side}:${key}`,
           subjectType: "team" as const,
@@ -220,17 +199,8 @@ function cellsFor(rows: ShotAnalysisRow[], measured: Map<string, Measured>, serv
           candidateCount: sampled.length,
           winnerSource: null,
         };
-        cells.push({ metricId, side, condition: key, ...cellOf(sampled, rate, base) });
-      };
-      for (const [metricId, errors] of Object.entries(SHOT_RATE_ERRORS) as [ShotRateId, readonly string[]][]) {
-        push(metricId, samples((row) => rateSample(row.outcome, errors)), true);
+        cells.push({ metricId, side, condition: key, ...cellOf(sampled, SHOT_METRIC_UNITS[metricId] === "ratio", base) });
       }
-      const mean = (pick: (m: Measured) => number | null, missing: string) => (row: ShotAnalysisRow) => {
-        const m = measuredOf(row);
-        return meanSample(pick(m), missing, m.estimated);
-      };
-      push("shot.mean_speed", samples(mean((m) => m.speedKmh, "outgoing_speed_missing")), false);
-      push("shot.mean_contact_height", samples(mean((m) => m.heightM, "contact_height_missing")), false);
     }
   }
   return cells;
@@ -271,7 +241,7 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
   const contactRng = createRng(seed ^ 0x0c0f_fee5);
   const endRng = createRng(seed ^ 0x3e9d_0e4d);
   const rows: ShotAnalysisRow[] = [];
-  const measured = new Map<string, Measured>();
+  const contacts: ContactFacts[] = [];
   let serves = 0;
   for (const point of points) {
     for (const [i, shot] of point.shots.entries()) {
@@ -296,11 +266,24 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
         trajectoryMissingReason: null,
       };
       Object.assign(row, zoneOf(rng, row), trajectoryOf(rng, row, side));
-      const facts = outcomeFacts(rng, row, point, i === point.shots.length - 1, null);
-      if (contactRng.chance(UNCERTAIN_CONTACT_SHARE)) facts.hold = CONTACT_NOT_CERTAIN;
-      row.outcome = adoptOutcome(facts);
+      const outcome = outcomeFacts(rng, row, point, i === point.shots.length - 1);
+      const source = row.trajectory?.sourceKind === "observed" ? "observed" : "estimated";
+      const height = row.contact?.heightM ?? null;
+      const contact: ContactFacts = {
+        team: row.hitter.side,
+        teamMissingReason: null,
+        stroke: row.stroke,
+        role: row.role,
+        zone: row.zone,
+        zoneMissingReason: row.zoneMissingReason,
+        eligibility: contactRng.chance(UNCERTAIN_CONTACT_SHARE) ? CONTACT_NOT_CERTAIN : null,
+        ...outcome,
+        speed: row.speedKmh === null ? null : { value: row.speedKmh, source },
+        height: height === null ? null : { value: height, source },
+      };
+      row.outcome = adoptOutcome(contact);
       checkOutcome(row);
-      measured.set(row.id, { speedKmh: row.speedKmh, heightM: row.contact?.heightM ?? null, estimated: row.trajectory?.sourceKind !== "observed" });
+      contacts.push(contact);
       if (endRng.chance(UNRESOLVED_END_SHARE)) {
         // The zone comes from the distance to the net and stays; the court positions go, in the point list too.
         Object.assign(row, {
@@ -331,6 +314,6 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
       coverage: coverageOf(rows, serves),
     },
     definitions: SHOT_METRIC_DEFINITIONS,
-    cells: cellsFor(rows, measured, serves, generation),
+    cells: cellsFor(contacts, serves, generation),
   };
 }

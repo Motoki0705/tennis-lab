@@ -2,15 +2,17 @@
  * The demo's copy of the analytics rules behind the shot analysis (#3590). It
  * is the only place the demo restates main's Python rules:
  *
+ * - `ContactFacts`: what the rules read of a contact (`statistics_inputs.Contact`).
  * - `adoptOutcome`: `statistics_line_calls.geometry_line_evidence` and
  *   `shot_outcomes.shot_analysis_outcome`, the outcome a row shows and the
  *   miss rates count. Only an observed landing gives a line call.
- * - `population`: the order of `statistics._shot_population` for one side and
- *   condition.
+ * - `population`: `statistics._shot_population`, whether a shot belongs to a
+ *   side and condition, might belong (unknown) or is outside (excluded).
+ * - `shotSample`: `statistics._shot_sample`, the entry every cell takes:
+ *   the population first, then `_shot_miss_sample` (`rateSample`) or
+ *   `_shot_measurement` (`meanSample`).
  * - `SHOT_RATE_ERRORS`: `shot_analysis.SHOT_MISS_RESULTS`, the results each
  *   rate counts as its error.
- * - `rateSample` / `meanSample`: `statistics._shot_miss_sample` /
- *   `statistics._shot_measurement`.
  * - `cellOf`: `statistics._cell` and `backend.snapshots.metric_value`.
  *
  * `src/tennis_web/tests/demo-analytics-rules.json` holds representative cases
@@ -26,7 +28,16 @@ import {
   type ShotConditionParts,
   type ShotError,
 } from "@/lib/contract/shot-analysis";
-import type { MetricEvidence, MetricValue, ShotAnalysisMetricId, ShotAnalysisOutcome, ShotAnalysisRow, SideId } from "@/lib/contract/types";
+import type {
+  ContactZone,
+  MetricEvidence,
+  MetricValue,
+  ShotAnalysisMetricId,
+  ShotAnalysisOutcome,
+  ShotRole,
+  SideId,
+  StrokeType,
+} from "@/lib/contract/types";
 
 type Result = NonNullable<ShotAnalysisOutcome["result"]>;
 
@@ -39,18 +50,36 @@ export type LandingResult = "in" | "out_long" | "out_wide" | "out_both" | "uncer
 /** Annotation routes that record a shot's immediate result. Only a reviewed ending is independent of the result. */
 export type ImmediateRoute = "reviewed_terminal_cause" | "continued_play" | "annotated_net_stop";
 
-/** What the analytics knows about a shot when it picks the outcome. */
-export interface OutcomeFacts {
-  /** Analysis exclusion or eligibility reason, such as a contact that is not certain. */
-  hold: string | null;
+/** A measurement of S4 and whether its source was observed. */
+export interface Measurement {
+  value: number;
+  source: "observed" | "estimated";
+}
+
+/** What the analytics knows about a non-serve contact when it builds the shot cells. */
+export interface ContactFacts {
+  /** `Contact.team`: the pair the contact is attributed to, and why it is missing. */
+  team: SideId | null;
+  teamMissingReason: string | null;
+  /** `Contact.stroke` and `Contact.role`. */
+  stroke: StrokeType | null;
+  role: ShotRole | null;
+  /** `Contact.zone`: the contact zone, or why it is missing. */
+  zone: ContactZone | null;
+  zoneMissingReason: string | null;
+  /** `Contact.eligibility_reason`, such as a contact that is not certain. */
+  eligibility: string | null;
   /** The immediate result an annotation route recorded, if any. */
   immediate: { result: Result; route: ImmediateRoute } | null;
   /** S4's landing: observed or estimated, with its line test; null when there is none. */
   landing: { source: "observed" | "estimated"; result: LandingResult } | null;
+  /** S4's outgoing speed and contact height. */
+  speed: Measurement | null;
+  height: Measurement | null;
 }
 
 /** `geometry_line_evidence`: an estimated landing is no evidence, so it leaves the landing missing. */
-function lineEvidence(landing: OutcomeFacts["landing"]): { call: Exclude<LandingResult, "uncertain"> | null; hold: string | null } {
+function lineEvidence(landing: ContactFacts["landing"]): { call: Exclude<LandingResult, "uncertain"> | null; hold: string | null } {
   if (landing === null || landing.source !== "observed") return { call: null, hold: GEOMETRY_LANDING_MISSING };
   if (landing.result === "uncertain") return { call: null, hold: "geometry_line_call_uncertain" };
   return { call: landing.result, hold: null };
@@ -59,12 +88,15 @@ function lineEvidence(landing: OutcomeFacts["landing"]): { call: Exclude<Landing
 const unavailableOutcome = (holdReason: string): ShotAnalysisOutcome => ({ result: null, kind: "unavailable", source: null, holdReason });
 
 /**
- * `shot_analysis_outcome`: a reviewed ending decides; otherwise an observed
- * line call decides unless it contradicts the recorded result; otherwise a
- * result recorded by a route that can confirm only one outcome is held.
+ * `shot_analysis_outcome`: a contact that is not eligible, or whose role and
+ * stroke are both unknown, has none; a reviewed ending decides; otherwise an
+ * observed line call decides unless it contradicts the recorded result;
+ * otherwise a result recorded by a route that can confirm only one outcome is
+ * held.
  */
-export function adoptOutcome({ hold, immediate, landing }: OutcomeFacts): ShotAnalysisOutcome {
-  if (hold !== null) return unavailableOutcome(hold);
+export function adoptOutcome({ eligibility, role, stroke, immediate, landing }: ContactFacts): ShotAnalysisOutcome {
+  if (eligibility !== null) return unavailableOutcome(eligibility);
+  if (role === null && stroke === null) return unavailableOutcome("shot_role_unknown");
   const line = lineEvidence(landing);
   const independent = immediate?.route === "reviewed_terminal_cause";
   if (line.call !== null && !independent) {
@@ -91,17 +123,22 @@ export const unknownSample = (reason: string): Sample => ({ kind: "unknown", rea
 export const excludedSample = (reason: string): Sample => ({ kind: "excluded", reason });
 
 /**
- * `_shot_population` for a side and condition: other strokes, bins and pairs
- * are outside; a shot that might belong (its contact is not certain, or its
- * zone or pair is unresolved) is unknown. Returns null for a shot that belongs.
+ * `_shot_population` for a team and condition, in its order: other strokes,
+ * bins and pairs are outside; a shot that might belong (not eligible, role
+ * unknown, zone or pair unresolved) is unknown. Returns null for a shot that
+ * belongs.
  */
-export function population(row: ShotAnalysisRow, side: SideId, { stroke, zone }: ShotConditionParts): Sample | null {
-  if (stroke !== undefined && !isAnalysisStroke(row.stroke)) return excludedSample(row.stroke === "volley_center" ? "volley_center" : "shot_subtype_unknown");
-  if ((stroke !== undefined && row.stroke !== stroke) || (zone !== undefined && row.zone !== null && row.zone !== zone)) return excludedSample("other_bin");
-  if (row.hitter.side !== null && row.hitter.side !== side) return excludedSample("other_shot_subject");
-  if (row.outcome.holdReason === CONTACT_NOT_CERTAIN) return unknownSample(CONTACT_NOT_CERTAIN);
-  if (zone !== undefined && row.zone === null) return unknownSample(row.zoneMissingReason ?? "contact_zone_missing");
-  if (row.hitter.side === null) return unknownSample("shot_team_unknown");
+export function population(shot: ContactFacts, side: SideId, { stroke, zone }: ShotConditionParts): Sample | null {
+  if (stroke !== undefined && !isAnalysisStroke(shot.stroke)) return excludedSample(shot.stroke === "volley_center" ? "volley_center" : "shot_subtype_unknown");
+  if ((stroke !== undefined && shot.stroke !== stroke) || (zone !== undefined && shot.zone !== null && shot.zone !== zone)) return excludedSample("other_bin");
+  if (shot.team !== null && shot.team !== side) return excludedSample("other_shot_subject");
+  if (shot.eligibility !== null) return unknownSample(shot.eligibility);
+  if (shot.role === null && shot.stroke === null) return unknownSample("shot_role_unknown");
+  if (zone !== undefined && shot.zone === null) {
+    if (shot.zoneMissingReason === null) throw new Error("A contact without a zone needs the reason.");
+    return unknownSample(shot.zoneMissingReason);
+  }
+  if (shot.team === null) return unknownSample(shot.teamMissingReason ?? "shot_team_unknown");
   return null;
 }
 
@@ -115,6 +152,11 @@ export const SHOT_RATE_ERRORS = {
 } as const satisfies Partial<Record<ShotAnalysisMetricId, readonly ShotError[]>>;
 
 export type ShotRateId = keyof typeof SHOT_RATE_ERRORS;
+export type ShotMeanId = Exclude<ShotAnalysisMetricId, ShotRateId>;
+
+function isRateId(metricId: ShotAnalysisMetricId): metricId is ShotRateId {
+  return metricId in SHOT_RATE_ERRORS;
+}
 
 /** `_shot_miss_sample`: a hold the outcome can still decide (outcome-dependent) is excluded, any other hold is unknown. */
 export function rateSample({ result, kind, holdReason }: ShotAnalysisOutcome, errors: readonly string[]): Sample {
@@ -124,8 +166,18 @@ export function rateSample({ result, kind, holdReason }: ShotAnalysisOutcome, er
 }
 
 /** `_shot_measurement`: a measurement from an estimated source makes the mean a reference. */
-export function meanSample(value: number | null, missing: string, estimated: boolean): Sample {
-  return value === null ? unknownSample(missing) : { kind: "counted", hit: true, measurement: value, reference: estimated };
+export function meanSample(metricId: ShotMeanId, shot: ContactFacts): Sample {
+  const speed = metricId === "shot.mean_speed";
+  const measurement = speed ? shot.speed : shot.height;
+  if (measurement === null) return unknownSample(speed ? "outgoing_speed_missing" : "contact_height_missing");
+  return { kind: "counted", hit: true, measurement: measurement.value, reference: measurement.source !== "observed" };
+}
+
+/** `_shot_sample`: the sample of one contact in one cell, the population first. */
+export function shotSample(metricId: ShotAnalysisMetricId, shot: ContactFacts, side: SideId, condition: ShotConditionParts): Sample {
+  const held = population(shot, side, condition);
+  if (held !== null) return held;
+  return isRateId(metricId) ? rateSample(adoptOutcome(shot), SHOT_RATE_ERRORS[metricId]) : meanSample(metricId, shot);
 }
 
 function tally(samples: Sample[], kind: "unknown" | "excluded"): Record<string, number> {

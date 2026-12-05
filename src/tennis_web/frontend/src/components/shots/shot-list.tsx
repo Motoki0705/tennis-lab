@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useState } from "react";
 import { Film } from "lucide-react";
 
-import { ZONE_LABEL } from "@/lib/contract/shot-analysis";
+import { isRangedOutcome, ZONE_LABEL } from "@/lib/contract/shot-analysis";
 import type { ShotAnalysisRow } from "@/lib/contract/types";
 import { STROKE_LABEL } from "@/lib/format";
 import { matchPath } from "@/lib/navigation/analysis-tabs";
 import { cn } from "@/lib/utils";
-import { isRangedShot, OutcomeLegend, OutcomeResult, outcomeBasis } from "./shot-outcome";
+import { OutcomeLegend, OutcomeResult, outcomeBasis } from "./shot-outcome";
 
 const PAGE = 12;
 
@@ -49,7 +49,7 @@ export function ShotList({
   }
   return (
     <div className="flex flex-col gap-2">
-      <OutcomeLegend ranged={shots.some((r) => isRangedShot(r.outcome))} />
+      <OutcomeLegend ranged={shots.some((r) => isRangedOutcome(r.outcome))} />
       <ol aria-label="打球の一覧" className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card text-sm">
         {visible.map((row) => {
           const point = row.pointId === null ? null : pointIndex[row.pointId];

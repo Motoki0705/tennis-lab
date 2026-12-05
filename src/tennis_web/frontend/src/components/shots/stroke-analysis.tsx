@@ -14,7 +14,7 @@ import {
 import type { AnalysisStroke, ShotAnalysisRow, SideId } from "@/lib/contract/types";
 import { metricText, SIDE_COLOR, sideOf, STROKE_LABEL } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { MeasureStrip, measureDomain, type MeasureDomain } from "./measure-strip";
+import { MeasureStrip, measureDomains, type MeasureDomain } from "./measure-strip";
 import { FewShotsBadge, MissSummary, RateCounts, ShotKindBadge, ShotKindLegend } from "./miss-summary";
 import { ShotCourt } from "./shot-court";
 import { ShotList } from "./shot-list";
@@ -165,11 +165,11 @@ export function StrokeAnalysis(data: ShotScreenData) {
   const unknown = sideRows.filter((r) => r.stroke === null).length;
   const center = sideRows.filter((r) => r.stroke === "volley_center").length;
   const unattributed = unattributedShots(data.shots);
-  // One axis per measure for both sides, so switching the pair keeps the scale.
-  const domains = {
-    speed: measureDomain(data.shots.map((r) => r.speedKmh), 20),
-    height: measureDomain(data.shots.map((r) => r.contact?.heightM ?? null), 0.5, 0),
-  };
+  // One axis per measure for both sides, so switching the pair keeps the scale; it holds the cards' stored means too.
+  const domains = measureDomains(
+    data.shots,
+    (["A", "B"] as const).flatMap((s) => ANALYSIS_STROKES.map((st) => data.table[s][shotConditionKey({ stroke: st })])),
+  );
   const detailRows = byStroke(stroke);
   const result = readResultFilter(params);
   const shown = filterByResult(detailRows, result);

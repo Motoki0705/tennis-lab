@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { measureFootnote } from "../src/components/shots/measure-strip";
-import { MissSummary, FEW_SHOTS, rateCountsText, SHOT_KIND_HELP } from "../src/components/shots/miss-summary";
+import { measureDomain, measureDomains, measureFootnote, MeasureStrip } from "../src/components/shots/measure-strip";
+import { errorKindHelp, MissSummary, FEW_SHOTS, MISS_RATE_KIND_HELP, rateCountsText, SHOT_KIND_HELP } from "../src/components/shots/miss-summary";
 import { shotPointHref } from "../src/components/shots/shot-list";
 import { OutcomeResult, outcomeBasis } from "../src/components/shots/shot-outcome";
 import { filterByResult, unattributedShots, unplacedShots } from "../src/components/shots/shot-screen";
@@ -28,6 +28,7 @@ import {
   ZONE_RANGE,
   type ShotCell,
   type ShotCellSet,
+  type ShotError,
 } from "../src/lib/contract/shot-analysis";
 import type {
   MatchDetail,
@@ -38,6 +39,7 @@ import type {
   ShotAnalysisRow,
   ShotPage,
 } from "../src/lib/contract/types";
+import { cellOf, excludedSample, rateSample, unknownSample, type EvidenceBase } from "../src/lib/demo/analytics-rules";
 import { demoMatches, demoShotPage } from "../src/lib/demo/generate";
 
 const match = demoMatches()[0];
@@ -101,16 +103,24 @@ function pages(rows: ShotAnalysisRow[], size: number, overrides: Partial<ShotPag
 }
 
 test("shot pages are joined in order and rejected when they disagree", () => {
-  const rows = page.shots.slice(0, 7);
-  const total = { total: rows.length };
-  const ok = pages(rows, 3).map((p) => ({ ...p, ...total }));
+  const rows = page.shots;
+  const size = Math.ceil(rows.length / 3);
+  const ok = pages(rows, size);
+  assert.equal(ok.length, 3);
   assert.deepEqual(joinShotPages(ok).shots.map((s) => s.id), rows.map((s) => s.id));
 
   const changed = ok.map((p, i) => (i === 1 ? { ...p, generation: "other" } : p));
   assert.throws(() => joinShotPages(changed), /changed while they were read/);
+  const recounted = ok.map((p, i) => (i === 1 ? { ...p, coverage: { ...p.coverage, volleyCenter: p.coverage.volleyCenter + 1 } } : p));
+  assert.throws(() => joinShotPages(recounted), /changed while they were read/);
   assert.throws(() => joinShotPages([ok[0], ok[2]]), /does not follow/);
-  assert.throws(() => joinShotPages(ok.slice(0, 2)), /Read 6 shots of 7/);
-  const repeated = ok.map((p, i) => (i === 2 ? { ...p, shots: [ok[0].shots[0]] } : p));
+  assert.throws(() => joinShotPages(ok.slice(0, 2)), new RegExp(`Read ${2 * size} shots of ${rows.length}`));
+  // The match-wide coverage the screens show counts the same rows.
+  const coverage = { ...page.coverage, byZone: { ...page.coverage.byZone, baseline: page.coverage.byZone.baseline + 1 } };
+  assert.throws(() => joinShotPages(ok.map((p) => ({ ...p, coverage }))), /The shot coverage counts \d+ shots in baseline, the rows \d+/);
+  const unknown = { ...page.coverage, unknownStroke: page.coverage.unknownStroke + 2, unknownStrokeByReason: { ...page.coverage.unknownStrokeByReason, excluded_in_v4: 2 } };
+  assert.doesNotThrow(() => joinShotPages(ok.map((p) => ({ ...p, coverage: unknown }))), "unknown strokes may include excluded shots");
+  const repeated = ok.map((p, i) => (i === 2 ? { ...p, shots: [ok[0].shots[0], ...p.shots.slice(1)] } : p));
   assert.throws(() => joinShotPages(repeated), /repeat a shot/);
   assert.throws(() => joinShotPages([{ ...ok[0], zoneVersion: "contact_zone.v2" as "contact_zone.v1" }]), /Unsupported contact zone version/);
 });
@@ -212,9 +222,6 @@ function shotCell(value: MetricValue, numerator: number, denominator: number, un
 /** The text a reader sees, without the markup between its parts. */
 const textOf = (html: string) => html.replace(/<[^>]+>/g, "");
 
-/** Placeholder rows: the summary only counts the rows under its condition. */
-const someRows = (n: number) => page.shots.slice(0, n);
-
 function render(cells: ShotCellSet, rows: ShotAnalysisRow[]) {
   return renderToStaticMarkup(
     <TooltipProvider>
@@ -226,29 +233,71 @@ function render(cells: ShotCellSet, rows: ShotAnalysisRow[]) {
 const unavailable: MetricValue = { kind: "unavailable", reason: "excluded_in_v4, other_bin, serve_attempt" };
 const errorsOf = (cell: ShotCell) => Object.fromEntries(SHOT_ERRORS.map((e) => [e, cell])) as ShotCellSet["errors"];
 
+type Group = "legal" | ShotError | "ranged" | "held";
+const GROUP_OUTCOME: Record<Group, ShotAnalysisOutcome> = {
+  legal: { result: "legal", kind: "reference", source: "geometry_line_call_candidate", holdReason: null },
+  net_error: { result: "net_error", kind: "reference", source: "geometry_line_call_candidate", holdReason: null },
+  out_long: { result: "out_long", kind: "reference", source: "geometry_line_call_candidate", holdReason: null },
+  out_wide: { result: "out_wide", kind: "reference", source: "geometry_line_call_candidate", holdReason: null },
+  out_both: { result: "out_both", kind: "reference", source: "geometry_line_call_candidate", holdReason: null },
+  ranged: { result: "legal", kind: "reference", source: "continued_play", holdReason: OUTCOME_DEPENDENT_CONFIRMATION },
+  held: { result: null, kind: "unavailable", source: null, holdReason: "geometry_line_call_uncertain" },
+};
+
+/** Rows under one condition with the given number of each outcome; `confirmed` makes every result a reviewed one. */
+function rowsOf(groups: Partial<Record<Group, number>>, confirmed = false): ShotAnalysisRow[] {
+  return Object.entries(groups).flatMap(([group, n]) =>
+    Array.from({ length: n }, (_, i) => {
+      const outcome = GROUP_OUTCOME[group as Group];
+      const reviewed = confirmed && outcome.holdReason === null ? { kind: "confirmed" as const, source: "reviewed_terminal_cause" } : {};
+      return { ...page.shots[0], id: `${group}-${i}`, outcome: { ...outcome, ...reviewed } };
+    }),
+  );
+}
+
+const BASE: EvidenceBase = { snapshotId: "s", subjectType: "team", subjectId: "t", filters: {}, binVersion: "contact_zone.v1", candidateCount: 0, winnerSource: null };
+
+/**
+ * The cells the analytics stores for `rows`, made by the demo's copy of its
+ * rules: `uncertain` more shots might belong, and `outside` were left out of
+ * the population.
+ */
+function cellsFor(rows: ShotAnalysisRow[], { uncertain = 0, outside = [] as string[] } = {}): ShotCellSet {
+  const cell = (errors: readonly ShotError[]) =>
+    cellOf(
+      [
+        ...rows.map((r) => rateSample(r.outcome, errors)),
+        ...Array.from({ length: uncertain }, () => unknownSample("shot_team_unknown")),
+        ...outside.map(excludedSample),
+      ],
+      true,
+      BASE,
+    );
+  const miss = cell(SHOT_ERRORS);
+  return { miss, errors: Object.fromEntries(SHOT_ERRORS.map((e) => [e, cell([e])])) as ShotCellSet["errors"], speed: miss, height: miss };
+}
+
 test("an unavailable miss rate says by counts why it is missing, with a dash, never zero", () => {
-  const none = shotCell(unavailable, 0, 0);
-  const cells: ShotCellSet = { miss: none, errors: errorsOf(none), speed: none, height: none };
-  const empty = render(cells, []);
+  const outside = ["excluded_in_v4", "other_bin", "serve_attempt"];
+  const empty = render(cellsFor([], { outside }), []);
   assert.match(empty, /出せません/);
   assert.match(empty, /この条件の打球はありません/);
   // The API's codes also name every population left out, so they are not presented as the reason.
-  assert.doesNotMatch(empty, /serve_attempt|サーブ/);
+  assert.doesNotMatch(empty, /serve_attempt|サーブ|excluded_in_v4/);
   assert.doesNotMatch(empty, /0%/);
   assert.doesNotMatch(empty, /少数/);
-  const heldOnly = shotCell(unavailable, 0, 0, 4);
-  assert.match(textOf(render({ ...cells, miss: heldOnly, errors: errorsOf(heldOnly) }, someRows(4))), /結果あり 0本（ミス 0・イン 0）／保留 4本/);
+  const held = rowsOf({ held: 4 });
+  assert.match(textOf(render(cellsFor(held, { outside }), held)), /結果あり 0本（ミス 0・イン 0）／保留 4本/);
   // No row under the condition, but 7 shots might belong: the condition is not empty.
-  const candidates = shotCell(unavailable, 0, 0, 7);
-  const uncertain = textOf(render({ ...cells, miss: candidates, errors: errorsOf(candidates) }, []));
+  const uncertain = textOf(render(cellsFor([], { uncertain: 7, outside }), []));
   assert.match(uncertain, /結果あり 0本（ミス 0・イン 0）／所属未確定 7本/);
   assert.doesNotMatch(uncertain, /この条件の打球はありません/);
 });
 
 test("each kind of miss rate states the shots it counted, ranged, held and might count", () => {
   // 8 counted (2 misses), 1 held under the condition and 2 more that might belong.
-  const reference = shotCell({ kind: "reference", value: 0.25, numerator: 2, denominator: 8, unresolved: 3 }, 2, 8, 3);
-  const few = render({ miss: reference, errors: errorsOf(reference), speed: reference, height: reference }, someRows(9));
+  const fewRows = rowsOf({ legal: 6, net_error: 1, out_long: 1, held: 1 });
+  const few = render(cellsFor(fewRows, { uncertain: 2 }), fewRows);
   assert.ok(8 < FEW_SHOTS);
   assert.match(few, /参考/);
   assert.match(textOf(few), /結果あり 8本（ミス 2・イン 6）／保留 1本／所属未確定 2本/);
@@ -256,32 +305,51 @@ test("each kind of miss rate states the shots it counted, ranged, held and might
   assert.match(few, /少数/);
 
   // 21 counted (3 misses), 9 whose results move the rate between 3/30 and 12/30, 2 more held and 4 that might belong.
-  const interval = shotCell({ kind: "interval", low: 3 / 30, high: 12 / 30, reference: null, denominator: 21, unresolved: 15 }, 3, 21, 6, 9);
-  // The kinds of miss count the same shots, so their ranges move with the same 9.
-  const errorRange = shotCell({ kind: "interval", low: 1 / 30, high: 10 / 30, reference: null, denominator: 21, unresolved: 15 }, 1, 21, 6, 9);
-  const range = textOf(render({ miss: interval, errors: errorsOf(errorRange), speed: interval, height: interval }, someRows(32)));
+  const rangeRows = rowsOf({ legal: 18, net_error: 1, out_long: 1, out_wide: 1, ranged: 9, held: 2 });
+  const html = render(cellsFor(rangeRows, { uncertain: 4 }), rangeRows);
+  const range = textOf(html);
   assert.match(range, /10–40%/);
   assert.match(range, /結果あり 21本（ミス 3・イン 18）／範囲に使った 9本／保留 2本／所属未確定 4本/);
   assert.match(range, /範囲に使った9本がすべてインなら 10%、すべてミスなら 40%/);
   assert.doesNotMatch(range, /少数/);
-  // Every breakdown value carries its own count and kind, and says which shots move its range.
-  const html = render({ miss: interval, errors: errorsOf(errorRange), speed: interval, height: interval }, someRows(32));
+  // Every breakdown value carries the count of its rows and its kind, and says how the same shots move its range.
   assert.match(html, /ミスの内訳（結果あり 21本のうち）/);
-  assert.match(range, /内訳: 結果あり 21本のうち・範囲は同じ9本で動く/);
-  assert.equal(html.match(/>1本</g)?.length, SHOT_ERRORS.length);
+  assert.match(range, /内訳: 結果あり 21本のうち・範囲は同じ9本が1本もその種類でなければ下限、すべてその種類なら上限/);
+  assert.equal(html.match(/>1本</g)?.length, 3);
+  assert.equal(html.match(/>0本</g)?.length, 1);
   assert.equal(html.match(/role="img" aria-label="範囲"/g)?.length, SHOT_ERRORS.length);
 
-  const confirmed = shotCell({ kind: "confirmed", value: 1 / 21, numerator: 1, denominator: 21 }, 1, 21);
-  const exact = render({ miss: confirmed, errors: errorsOf(confirmed), speed: confirmed, height: confirmed }, someRows(21));
+  const exactRows = rowsOf({ legal: 20, net_error: 1 }, true);
+  const exact = render(cellsFor(exactRows), exactRows);
   assert.match(exact, /確定/);
   assert.match(textOf(exact), /結果あり 21本（ミス 1・イン 20）/);
   assert.doesNotMatch(textOf(exact), /範囲に使った|保留|所属未確定/);
 });
 
 test("the shot screens read a range as the results of the ranged shots, not of points", () => {
-  assert.match(SHOT_KIND_HELP.interval, /^「範囲に使った」打球の結果しだいで動く幅です/);
-  assert.match(SHOT_KIND_HELP.interval, /そのほかの保留と所属未確定の打球は、範囲にも入れていません/);
-  for (const help of Object.values(SHOT_KIND_HELP)) assert.doesNotMatch(help, /ポイント|勝敗/);
+  for (const help of [SHOT_KIND_HELP, MISS_RATE_KIND_HELP, ...SHOT_ERRORS.map(errorKindHelp)]) {
+    assert.match(help.interval, /^「範囲に使った」打球の結果しだいで動く幅です/);
+    assert.match(help.interval, /そのほかの保留と所属未確定の打球は、範囲にも入れていません/);
+    for (const text of Object.values(help)) assert.doesNotMatch(text, /ポイント|勝敗/);
+  }
+});
+
+test("a range says which end each rate takes: all misses for the miss rate, all of its kind for a kind of miss (#3614 round 3)", () => {
+  // Ranged shots that are all side outs put the miss rate at its upper end, and the net error rate at its lower end.
+  assert.match(MISS_RATE_KIND_HELP.interval, /下限はそれらがどれもミスでなかった場合、上限はすべてミスだった場合です/);
+  assert.match(errorKindHelp("net_error").interval, /下限はそれらが1本もネットでなかった場合、上限はすべてネットだった場合です/);
+  assert.match(errorKindHelp("out_wide").interval, /下限はそれらが1本もサイドアウトでなかった場合、上限はすべてサイドアウトだった場合です/);
+  for (const error of SHOT_ERRORS) assert.doesNotMatch(errorKindHelp(error).interval, /上限はすべてミスだった場合/);
+  // The legend explains both.
+  assert.match(SHOT_KIND_HELP.interval, /ミス率の下限はそれらがどれもミスでなかった場合、上限はすべてミスだった場合です/);
+  assert.match(SHOT_KIND_HELP.interval, /内訳では、下限はそれらが1本もその種類のミスでなかった場合、上限はすべてその種類のミスだった場合です/);
+  // The numbers agree: 9 ranged shots that are all side outs give the side out rate its upper end and the net rate its lower one.
+  const rows = rowsOf({ legal: 18, net_error: 1, out_long: 1, out_wide: 1, ranged: 9 });
+  const cells = cellsFor(rows);
+  const ends = (cell: ShotCell) => (cell.value.kind === "interval" ? [cell.value.low, cell.value.high] : null);
+  assert.deepEqual(ends(cells.miss), [3 / 30, 12 / 30]);
+  assert.deepEqual(ends(cells.errors.out_wide), [1 / 30, 10 / 30]);
+  assert.deepEqual(ends(cells.errors.net_error), [1 / 30, 10 / 30]);
 });
 
 test("a mean says what its dots and its value each count", () => {
@@ -330,6 +398,98 @@ test("a mean may adopt shots the court cannot place, and the strip says so (#361
   }
   assert.ok(unplacedAdopted > 0);
   assert.ok(unplacedShots(page.shots) > 0);
+});
+
+test("a range counts its ranged shots from the rows, and stops when the cell excludes others (#3614 round 3, demo-001-p17-s4)", () => {
+  const table = shotMetricTable(match);
+  assert.ok(table);
+  const row = page.shots.find((r) => r.id === "demo-001-p17-s4");
+  assert.ok(row && row.hitter.side === "A" && row.stroke === "forehand");
+  assert.equal(row.outcome.holdReason, "geometry_landing_outcome_dependent_missing");
+  // Unchanged, the counts of every rate come from the rows and match the cell.
+  const forehands = rowsUnder(page.shots, "A", { stroke: "forehand" });
+  const cell = table.A["stroke=forehand"].miss;
+  const population = ratePopulation(cell, forehands);
+  assert.equal(population.ranged, forehands.filter((r) => OUTCOME_DEPENDENT_EXCLUSIONS.has(r.outcome.holdReason ?? "")).length);
+  assert.equal(population.ranged + population.held + population.counted, forehands.length);
+  assert.equal(population.ranged, Object.entries(cell.evidence.excludedByReason).reduce((a, [k, n]) => a + (OUTCOME_DEPENDENT_EXCLUSIONS.has(k) ? n : 0), 0));
+  // The same row held as an uncertain line call instead: the counted rows still agree, the ranged ones do not.
+  const changed = page.shots.map((r) => (r === row ? { ...r, outcome: { ...r.outcome, holdReason: "geometry_line_call_uncertain" } } : r));
+  assert.throws(
+    () => checkRowsAgainstCells(table, changed),
+    /Shot rows disagree with the miss rate of side A under stroke=forehand: \d+ rows and \d+ cell exclusions held as geometry_landing_outcome_dependent_missing/,
+  );
+  // A held row of a reason the cell does not hold stops the screen too.
+  const held = { ...forehands[0], id: "extra", outcome: { result: null, kind: "unavailable" as const, source: null, holdReason: "some_other_hold" } };
+  assert.throws(() => ratePopulation(cell, [...forehands, held]), /1 rows held as some_other_hold, the cell holds 0 as unknown/);
+});
+
+test("a mean adopts no speed the rows lack", () => {
+  const table = shotMetricTable(match);
+  assert.ok(table);
+  const without = page.shots.map((r) => (r.hitter.side === "A" && r.stroke === "forehand" && r.speedKmh !== null ? { ...r, speedKmh: null } : r));
+  assert.throws(() => checkRowsAgainstCells(table, without), /The mean speed of side A under stroke=forehand adopts \d+ speeds of 0 rows with one/);
+});
+
+/** Every `left: N%` of a rendered strip. */
+const positions = (html: string) => [...html.matchAll(/left:([-\d.]+)%/g)].map((m) => Number(m[1]));
+
+test("a stored mean beyond the drawable heights stays on the shared axis (#3614 round 3)", () => {
+  // One height can be drawn (0.8 m); the other row has no court coordinates, but the stored mean adopted its 1.8 m.
+  const rows = [
+    { ...page.shots[0], id: "drawn", contact: { x: 0, y: -11, heightM: 0.8 } },
+    { ...page.shots[0], id: "unplaced", contact: null, landing: null, trajectory: null },
+  ];
+  const mean = shotCell({ kind: "confirmed", value: 1.3, numerator: 2, denominator: 2 }, 2, 2);
+  const cells: ShotCellSet = { miss: mean, errors: errorsOf(mean), speed: mean, height: mean };
+  const heights = rows.map((r) => r.contact?.heightM ?? null);
+  const strip = (domain: ReturnType<typeof measureDomain>) =>
+    renderToStaticMarkup(
+      <TooltipProvider>
+        <MeasureStrip label="打点の高さ" unit="m" cell={mean} samples={heights} unplaced={1} domain={domain} color="blue" />
+      </TooltipProvider>,
+    );
+  // An axis from the rows alone ends at 1 m: the mean would be drawn at 130%, so the strip refuses it.
+  assert.deepEqual(measureDomain(heights, 0.5, 0), { min: 0, max: 1 });
+  assert.throws(() => strip(measureDomain(heights, 0.5, 0)), /打点の高さ 1.3 is off the axis/);
+  // The screens' axis holds the stored mean.
+  const domain = measureDomains(rows, [cells]).height;
+  assert.deepEqual(domain, { min: 0, max: 1.5 });
+  const drawn = positions(strip(domain));
+  assert.equal(drawn.length, 2);
+  for (const left of drawn) assert.ok(left >= 0 && left <= 100, `${left}%`);
+
+  // On both demo screens, every strip of every condition with more heights adopted than drawn stays on its axis.
+  let checked = 0;
+  for (const m of demoMatches()) {
+    const shots = demoShotPage(m.id)?.shots ?? [];
+    const table = shotMetricTable(m);
+    assert.ok(table);
+    const screens = [
+      { parts: ANALYSIS_STROKES.map((stroke) => ({ stroke })) },
+      { parts: CONTACT_ZONES.map((zone) => ({ zone })) },
+    ];
+    for (const { parts } of screens) {
+      const domains = measureDomains(shots, (["A", "B"] as const).flatMap((side) => parts.map((p) => table[side][shotConditionKey(p)])));
+      for (const side of ["A", "B"] as const) {
+        for (const p of parts) {
+          const set = table[side][shotConditionKey(p)];
+          const under = rowsUnder(shots, side, p);
+          const values = under.map((r) => r.contact?.heightM ?? null);
+          if (set.height.evidence.denominator <= values.filter((v) => v !== null).length) continue;
+          checked += 1;
+          const html = renderToStaticMarkup(
+            <TooltipProvider>
+              <MeasureStrip label="打点の高さ" unit="m" cell={set.height} samples={values} domain={domains.height} color="blue" />
+              <MeasureStrip label="球速" unit="kmh" cell={set.speed} samples={under.map((r) => r.speedKmh)} domain={domains.speed} color="blue" />
+            </TooltipProvider>,
+          );
+          for (const left of positions(html)) assert.ok(left >= 0 && left <= 100, `${m.id} ${side} ${shotConditionKey(p)} ${left}%`);
+        }
+      }
+    }
+  }
+  assert.ok(checked > 0);
 });
 
 test("the result filter groups shots as the miss rate counts them", () => {

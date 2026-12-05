@@ -1,4 +1,5 @@
-import { meanPopulation, type ShotCell } from "@/lib/contract/shot-analysis";
+import { meanPopulation, type ShotCell, type ShotCellSet } from "@/lib/contract/shot-analysis";
+import type { MetricValue, ShotAnalysisRow } from "@/lib/contract/types";
 import { metricText } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ShotKindBadge } from "./miss-summary";
@@ -6,13 +7,31 @@ import { ShotKindBadge } from "./miss-summary";
 /** Shared axis of a measure, so every strip on a screen uses the same scale. */
 export type MeasureDomain = { min: number; max: number };
 
-/** Rounds the measured values out to a shared axis; null when nothing was measured. */
+/** The stored mean of a cell, or null when it has no value. */
+export function meanOf(value: MetricValue): number | null {
+  return value.kind === "confirmed" || value.kind === "reference" ? value.value : null;
+}
+
+/** Rounds the values out to a shared axis; null when there is none. */
 export function measureDomain(values: (number | null)[], step: number, floor?: number): MeasureDomain | null {
   const measured = values.filter((v): v is number => v !== null);
   if (measured.length === 0) return null;
   const min = Math.floor(Math.min(...measured) / step) * step;
   const max = Math.ceil(Math.max(...measured) / step) * step;
   return { min: floor === undefined ? min : Math.min(floor, min), max: max === min ? max + step : max };
+}
+
+/**
+ * The shared axes of a screen. They hold every drawable value of `rows` and
+ * every stored mean of `cells`, the cells whose means the screen draws: a mean
+ * may adopt values no row can draw (a height without court coordinates), so the
+ * rows alone could leave it off the axis.
+ */
+export function measureDomains(rows: ShotAnalysisRow[], cells: ShotCellSet[]): { speed: MeasureDomain | null; height: MeasureDomain | null } {
+  return {
+    speed: measureDomain([...rows.map((r) => r.speedKmh), ...cells.map((c) => meanOf(c.speed.value))], 20),
+    height: measureDomain([...rows.map((r) => r.contact?.heightM ?? null), ...cells.map((c) => meanOf(c.height.value))], 0.5, 0),
+  };
 }
 
 /**
@@ -43,8 +62,10 @@ export function measureFootnote(cell: ShotCell, samples: (number | null)[], unpl
 /**
  * A mean from the metric cell beside the individual shots it summarises, as a
  * strip of dots on a shared axis. The dots are the rows on screen that can draw
- * their value; the number is the stored statistic, and the footnote counts
- * both. `unplaced` rows lack court coordinates, so their value is not drawn.
+ * their value; the number and the line are the stored statistic, and the
+ * footnote counts both. `unplaced` rows lack court coordinates, so their value
+ * is not drawn, while the mean may hold it. `domain` must hold the dots and the
+ * mean (`measureDomains`).
  */
 export function MeasureStrip({
   label,
@@ -65,8 +86,14 @@ export function MeasureStrip({
 }) {
   const { value } = cell;
   const measured = samples.filter((v): v is number => v !== null);
-  const at = (v: number) => (domain ? ((v - domain.min) / (domain.max - domain.min)) * 100 : 0);
-  const center = value.kind === "confirmed" || value.kind === "reference" ? value.value : null;
+  const center = meanOf(value);
+  // The axis is made from the values it draws (`measureDomains`), so a value off it is a screen bug, not data to hide.
+  const axis = measured.length > 0 || center !== null ? domain : null;
+  if ((measured.length > 0 || center !== null) && axis === null) throw new Error(`${label} has values to draw but no axis.`);
+  const at = (v: number) => {
+    if (axis === null || v < axis.min || v > axis.max) throw new Error(`${label} ${v} is off the axis ${JSON.stringify(axis)}.`);
+    return ((v - axis.min) / (axis.max - axis.min)) * 100;
+  };
   return (
     <div role="group" aria-label={label} className="flex flex-col gap-1">
       <div className="flex items-baseline justify-between gap-2">
@@ -78,9 +105,9 @@ export function MeasureStrip({
           <ShotKindBadge kind={value.kind} />
         </span>
       </div>
-      {domain && measured.length > 0 && (
+      {axis && (
         <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5" aria-hidden>
-          <span className="font-numeric text-[10px] text-muted-foreground tabular-nums">{domain.min}</span>
+          <span className="font-numeric text-[10px] text-muted-foreground tabular-nums">{axis.min}</span>
           <div className="relative h-4">
             <div className="absolute inset-x-0 top-1/2 h-px bg-border" />
             {measured.map((v, i) => (
@@ -98,7 +125,7 @@ export function MeasureStrip({
             )}
           </div>
           <span className="font-numeric text-[10px] text-muted-foreground tabular-nums">
-            {domain.max}
+            {axis.max}
             {unit === "kmh" ? " km/h" : " m"}
           </span>
         </div>

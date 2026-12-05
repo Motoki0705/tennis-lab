@@ -255,6 +255,21 @@ test("the stroke screen compares the five strokes with value kinds and counts", 
   await expect(forehand.locator("figcaption")).toContainText(/・座標を出せない打球 [1-9]\d*本/);
   await expect(forehand.getByRole("group", { name: "打点の高さ" }).getByText(/^点: 図に出せる\d+本（座標を出せない打球 [1-9]\d*本）／平均: 採用\d+本/)).toBeVisible();
   await expect(page.getByText(/座標を出せない打球 [1-9]\d*本は図にありません。/)).toBeVisible();
+  // Every dot and mean line of the strips sits on the shared axis, the stored means beyond the drawable heights too.
+  const lefts = await page.locator("[role=group] [style*='left']").evaluateAll((els) => els.map((e) => parseFloat((e as HTMLElement).style.left)));
+  expect(lefts.length).toBeGreaterThan(0);
+  for (const left of lefts) expect(left >= 0 && left <= 100, `${left}%`).toBe(true);
+  // A range of a kind of miss runs from none of the ranged shots being that miss to all of them, unlike the miss rate.
+  const netRange = forehand.getByRole("definition").filter({ has: page.getByRole("img", { name: "範囲" }) }).first();
+  await netRange.getByRole("img", { name: "範囲" }).hover();
+  await expect(page.getByRole("tooltip")).toContainText(/下限はそれらが1本も(ネット|バックアウト|サイドアウト|バック＋サイドアウト)でなかった場合、上限はすべて\1だった場合です/);
+  // Leaving towards the corner can stay inside the tooltip's hover grace area, so close it with Escape.
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await forehand.getByText("範囲", { exact: true }).first().hover();
+  await expect(page.getByRole("tooltip")).toContainText("下限はそれらがどれもミスでなかった場合、上限はすべてミスだった場合です");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   // Unknown strokes and centre volleys are counted but kept out of the five; shots without a pair count for neither pair.
   await expect(page.getByText(/種類がわからない\d+本とセンターボレー\d+本は、種類ごとの母数に入れていません。/)).toBeVisible();
   await expect(page.getByText(/打ったペアがわからない[1-9]\d*本は、どちらのペアにも入れていません。/)).toBeVisible();
@@ -402,6 +417,9 @@ test("the zone screen chooses a contact zone on the court and from the list", as
   for (const label of KIND_LABELS) await expect(legend.getByText(label, { exact: true })).toBeVisible();
   await legend.getByText("範囲", { exact: true }).hover();
   await expect(page.getByRole("tooltip")).toContainText("「範囲に使った」打球の結果しだいで動く幅");
+  // The legend explains the ends of both: the miss rate, and each kind of miss.
+  await expect(page.getByRole("tooltip")).toContainText("ミス率の下限はそれらがどれもミスでなかった場合、上限はすべてミスだった場合です");
+  await expect(page.getByRole("tooltip")).toContainText("内訳では、下限はそれらが1本もその種類のミスでなかった場合、上限はすべてその種類のミスだった場合です");
   await page.mouse.move(0, 0);
   // Every zone row states the shots its rate counted and held, and the kind of its miss rate.
   const counts = new RegExp(RATE_COUNTS);

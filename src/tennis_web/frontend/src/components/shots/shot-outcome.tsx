@@ -2,7 +2,7 @@ import { CircleCheck, CircleDashed, CircleSlash } from "lucide-react";
 
 import { KIND_META } from "@/components/metrics/value-kind";
 import {
-  OUTCOME_DEPENDENT_EXCLUSIONS,
+  isRangedOutcome,
   outcomeSourceLabel,
   reasonLabel,
   SHOT_RESULT_LABEL,
@@ -36,15 +36,6 @@ export function OutcomeKindPill({ kind, className }: { kind: ShotAnalysisOutcome
   );
 }
 
-/**
- * True when the miss rates leave the shot out because its result decides
- * whether it could be confirmed, and run their range over it: a result only
- * one outcome could confirm, or a landing that was not observed.
- */
-export function isRangedShot(outcome: ShotAnalysisOutcome): boolean {
-  return outcome.holdReason !== null && OUTCOME_DEPENDENT_EXCLUSIONS.has(outcome.holdReason);
-}
-
 /** The result of a shot as the miss rate reads it, with its kind. */
 export function OutcomeResult({ outcome, className }: { outcome: ShotAnalysisOutcome; className?: string }) {
   const group = shotOutcomeGroup(outcome);
@@ -73,7 +64,7 @@ export function outcomeBasis(outcome: ShotAnalysisOutcome): string {
     if (outcome.source === null) throw new Error("An outcome with a result needs its source.");
     basis = `判定: ${outcomeSourceLabel(outcome.source)}`;
   }
-  return isRangedShot(outcome) ? `${basis}（ミス率では範囲に使う）` : basis;
+  return isRangedOutcome(outcome) ? `${basis}（ミス率では範囲に使う）` : basis;
 }
 
 /** Key to the outcome pills of a shot list. */

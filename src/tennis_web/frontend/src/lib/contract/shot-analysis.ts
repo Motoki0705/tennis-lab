@@ -210,14 +210,39 @@ export interface ShotAnalysis {
   shots: ShotAnalysisRow[];
 }
 
-/** Joins the pages of `/shots` and rejects pages that disagree with each other. */
+/**
+ * Checks that the API's match-wide coverage counts the rows. Both come from
+ * the contacts the analysis keeps (no analysis exclusion), so the analysed
+ * shots, the five strokes, the centre volleys, the zones and the missing zones
+ * by reason are the rows' own counts. The unknown strokes also count shots
+ * left out of the analysis under their exclusion, so only their
+ * `shot_subtype_unknown` part is the rows'.
+ */
+export function checkCoverage(coverage: ShotPage["coverage"], rows: ShotAnalysisRow[]): void {
+  const same = (what: string, api: number, fromRows: number) => {
+    if (api !== fromRows) throw new Error(`The shot coverage counts ${api} ${what}, the rows ${fromRows}.`);
+  };
+  const count = (test: (r: ShotAnalysisRow) => boolean) => rows.filter(test).length;
+  same("analysed shots", coverage.analyzedShots, rows.length);
+  for (const stroke of ANALYSIS_STROKES) same(`${stroke} shots`, coverage.byStroke[stroke], count((r) => r.stroke === stroke));
+  same("centre volleys", coverage.volleyCenter, count((r) => r.stroke === "volley_center"));
+  same("shots of an unknown stroke", coverage.unknownStrokeByReason.shot_subtype_unknown ?? 0, count((r) => r.stroke === null));
+  same("unknown strokes in all", coverage.unknownStroke, Object.values(coverage.unknownStrokeByReason).reduce((a, b) => a + b, 0));
+  for (const zone of CONTACT_ZONES) same(`shots in ${zone}`, coverage.byZone[zone], count((r) => r.zone === zone));
+  const missing = new Set([...Object.keys(coverage.zoneMissingByReason), ...rows.flatMap((r) => (r.zoneMissingReason ? [r.zoneMissingReason] : []))]);
+  for (const reason of missing) {
+    same(`shots without a zone for ${reason}`, coverage.zoneMissingByReason[reason] ?? 0, count((r) => r.zone === null && r.zoneMissingReason === reason));
+  }
+}
+
+/** Joins the pages of `/shots` and rejects pages that disagree with each other or with their coverage. */
 export function joinShotPages(pages: ShotPage[]): ShotAnalysis {
   const [first] = pages;
   if (!first) throw new Error("Shot analysis needs at least one page.");
   const shots: ShotAnalysisRow[] = [];
   for (const page of pages) {
     if (page.zoneVersion !== CONTACT_ZONE_VERSION) throw new Error(`Unsupported contact zone version ${page.zoneVersion}.`);
-    if (page.generation !== first.generation || page.total !== first.total) {
+    if (page.generation !== first.generation || page.total !== first.total || JSON.stringify(page.coverage) !== JSON.stringify(first.coverage)) {
       throw new Error("Shot pages changed while they were read; reload the match.");
     }
     if (page.offset !== shots.length) throw new Error(`Shot page offset ${page.offset} does not follow ${shots.length} rows.`);
@@ -226,6 +251,7 @@ export function joinShotPages(pages: ShotPage[]): ShotAnalysis {
   }
   if (shots.length !== first.total) throw new Error(`Read ${shots.length} shots of ${first.total}.`);
   if (new Set(shots.map((s) => s.id)).size !== shots.length) throw new Error("Shot pages repeat a shot.");
+  checkCoverage(first.coverage, shots);
   return { generation: first.generation, zoneVersion: first.zoneVersion, coverage: first.coverage, shots };
 }
 
@@ -245,6 +271,15 @@ export const OUTCOME_DEPENDENT_EXCLUSIONS: ReadonlySet<string> = new Set([
   "serve_number_depends_on_own_result",
   "geometry_landing_outcome_dependent_missing",
 ]);
+
+/**
+ * True when the rates leave the shot out because its own result decides
+ * whether it could be confirmed, and run their range over it: a result only
+ * one outcome could confirm, or a landing that was not observed.
+ */
+export function isRangedOutcome({ holdReason }: ShotAnalysisOutcome): boolean {
+  return holdReason !== null && OUTCOME_DEPENDENT_EXCLUSIONS.has(holdReason);
+}
 
 /** How a shot's outcome counts in `shot.miss_rate`, by the analytics' own rule. */
 export type ShotOutcomeGroup = "miss" | "legal" | "unresolved";
@@ -305,16 +340,18 @@ const ERROR_RATE: Record<"miss", readonly ShotError[]> & Record<ShotError, reado
 /**
  * The shots behind a rate cell, in four disjoint groups. Only the counted
  * shots and the ranged ones move the value; the held and uncertain ones are
- * left out of both its value and its range.
+ * left out of both its value and its range. The first three are counted from
+ * the rows; only the uncertain shots, which no row under the condition shows,
+ * come from the cell.
  */
 export interface RatePopulation {
-  /** Shots whose result the rate counts. */
+  /** Rows whose result the rate counts. */
   counted: number;
-  /** Counted shots with the rate's error. */
+  /** Counted rows with the rate's error. */
   errors: number;
-  /** Shots under the condition the rate excluded because only one outcome could be confirmed; a range runs over their results. */
+  /** Rows the rate excluded because only one outcome could be confirmed; a range runs over their results. */
   ranged: number;
-  /** Other shots under the condition whose result the rate holds as unknown. */
+  /** Other rows under the condition whose result the rate holds as unknown. */
   held: number;
   /** Shots that might belong to the condition: their pair or zone is unresolved. */
   uncertain: number;
@@ -325,23 +362,54 @@ function unresolvedOf(evidence: MetricEvidence): number {
   return evidence.unknownCount + dependentExclusions(evidence);
 }
 
+function countBy(values: string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  return counts;
+}
+
 /**
- * The population of a rate cell, from its evidence and the rows under the same
- * side and condition. The rows the rate did not count are its ranged and held
- * shots; the rest of its unknown shots are the uncertain ones. Every kind of
- * value has its evidence, so an unavailable rate keeps its counts too.
+ * The population of a rate cell, counted from the rows under the same side and
+ * condition and checked against the cell's evidence. `errors` are the results
+ * the rate counts as its error; `label` names the rate in an error. The rows
+ * must give the cell's denominator and
+ * numerator, every outcome-dependent exclusion of the cell by its reason, and
+ * no more held shots of a reason than the cell holds as unknown; otherwise the
+ * rows and the cell describe different shots, and this throws.
  */
-export function ratePopulation({ evidence }: ShotCell, rows: ShotAnalysisRow[]): RatePopulation {
-  const ranged = dependentExclusions(evidence);
-  const held = rows.length - evidence.denominator - ranged;
-  const uncertain = unresolvedOf(evidence) - ranged - held;
-  // The excluded and unknown shots of a cell include every row under its condition that it did not count.
-  if (held < 0 || uncertain < 0) {
-    throw new Error(
-      `A rate counts ${evidence.denominator} of ${rows.length} rows, excludes ${ranged} by their outcome and holds ${evidence.unknownCount} as unknown.`,
-    );
+export function ratePopulation(
+  { evidence }: ShotCell,
+  rows: ShotAnalysisRow[],
+  errors: readonly ShotError[] = SHOT_ERRORS,
+  label = "rate",
+): RatePopulation {
+  const counted = rows.filter((r) => shotOutcomeGroup(r.outcome) !== "unresolved");
+  const hits = counted.filter((r) => (errors as readonly (string | null)[]).includes(r.outcome.result)).length;
+  const ranged = rows.filter((r) => isRangedOutcome(r.outcome));
+  const held = rows.filter((r) => shotOutcomeGroup(r.outcome) === "unresolved" && !isRangedOutcome(r.outcome));
+  const disagree = (what: string) => new Error(`Shot rows disagree with the ${label}: ${what}.`);
+  if (counted.length !== evidence.denominator || hits !== evidence.numerator) {
+    throw disagree(`${counted.length} rows with a counted result and ${hits} with the error, the cell counts ${evidence.denominator} and ${evidence.numerator}`);
   }
-  return { counted: evidence.denominator, errors: evidence.numerator, ranged, held, uncertain };
+  const heldReason = (r: ShotAnalysisRow) => {
+    if (r.outcome.holdReason === null) throw new Error(`Shot ${r.id} has no result and no hold reason.`);
+    return r.outcome.holdReason;
+  };
+  // Every exclusion that moves the range is a row under the condition, with the same reason.
+  const rangedBy = countBy(ranged.map(heldReason));
+  for (const reason of OUTCOME_DEPENDENT_EXCLUSIONS) {
+    const rowsOf = rangedBy.get(reason) ?? 0;
+    const cellOf = evidence.excludedByReason[reason] ?? 0;
+    if (rowsOf !== cellOf) throw disagree(`${rowsOf} rows and ${cellOf} cell exclusions held as ${reason}`);
+  }
+  // A held row is one of the cell's unknown shots, under the reason its outcome gives.
+  for (const [reason, rowsOf] of countBy(held.map(heldReason))) {
+    const cellOf = evidence.unknownByReason[reason] ?? 0;
+    if (rowsOf > cellOf) throw disagree(`${rowsOf} rows held as ${reason}, the cell holds ${cellOf} as unknown`);
+  }
+  const uncertain = evidence.unknownCount - held.length;
+  if (uncertain < 0) throw disagree(`${held.length} held rows, the cell holds ${evidence.unknownCount} as unknown`);
+  return { counted: counted.length, errors: hits, ranged: ranged.length, held: held.length, uncertain };
 }
 
 /**
@@ -375,34 +443,31 @@ export function meanPopulation({ evidence }: ShotCell, drawable: (number | null)
 
 /**
  * Checks that the rows and the cells describe the same shots, and stops only
- * on what the contract rules out: every rate's evidence counts the rows with a
- * counted result as its denominator and the rows with its error as its
- * numerator, whatever the kind of the value; the five rates share one
- * population (one confirmation policy); a cell never holds fewer shots than
- * the rows it left out. A mean may adopt more shots than the rows can draw.
+ * on what the contract rules out: every rate's population counts from the
+ * rows as its evidence says (`ratePopulation`), whatever the kind of the
+ * value; the five rates share one population (one confirmation policy); a
+ * mean holds every row it did not adopt, and adopts no speed a row lacks. A
+ * mean may adopt more heights than the rows can draw: a row without court
+ * coordinates hides its contact height.
  */
 export function checkRowsAgainstCells(table: ShotMetricTable, rows: ShotAnalysisRow[]): void {
   for (const side of ["A", "B"] as const) {
     for (const condition of shotConditions()) {
       const key = shotConditionKey(condition);
       const under = rowsUnder(rows, side, condition);
-      const counted = under.filter((r) => shotOutcomeGroup(r.outcome) !== "unresolved");
       const cells = table[side][key];
       const shared = (cell: ShotCell) => [cell.evidence.denominator, cell.evidence.unknownCount, dependentExclusions(cell.evidence)].join("/");
       for (const [rate, errors] of Object.entries(ERROR_RATE)) {
         const cell = rate === "miss" ? cells.miss : cells.errors[rate as ShotError];
-        const hits = counted.filter((r) => (errors as readonly (string | null)[]).includes(r.outcome.result)).length;
-        if (cell.evidence.denominator !== counted.length || cell.evidence.numerator !== hits) {
-          throw new Error(
-            `Shot rows disagree with the ${rate} rate of side ${side} under ${key}: ` +
-              `${counted.length} rows with a counted result and ${hits} with the error, ` +
-              `the cell counts ${cell.evidence.denominator} and ${cell.evidence.numerator}.`,
-          );
-        }
+        ratePopulation(cell, under, errors, `${rate} rate of side ${side} under ${key}`);
         if (shared(cell) !== shared(cells.miss)) {
           throw new Error(`The ${rate} rate of side ${side} under ${key} counts other shots than its miss rate.`);
         }
-        ratePopulation(cell, under);
+      }
+      // The row's speed is the measurement the mean reads, so a mean cannot adopt a speed no row has.
+      const speeds = under.filter((r) => r.speedKmh !== null).length;
+      if (cells.speed.evidence.denominator > speeds) {
+        throw new Error(`The mean speed of side ${side} under ${key} adopts ${cells.speed.evidence.denominator} speeds of ${speeds} rows with one.`);
       }
       meanPopulation(cells.speed, under.map((r) => r.speedKmh));
       meanPopulation(cells.height, under.map((r) => r.contact?.heightM ?? null));

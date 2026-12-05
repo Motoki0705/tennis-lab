@@ -1,7 +1,7 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { RatioTrack } from "@/components/metrics/metric-value";
 import { ValueKindBadge, ValueKindLegend, type KindHelp } from "@/components/metrics/value-kind";
-import { ratePopulation, SHOT_ERRORS, type RatePopulation, type ShotCell, type ShotCellSet } from "@/lib/contract/shot-analysis";
+import { ratePopulation, SHOT_ERRORS, type RatePopulation, type ShotCell, type ShotCellSet, type ShotError } from "@/lib/contract/shot-analysis";
 import type { MetricValue, ShotAnalysisRow } from "@/lib/contract/types";
 import { formatValue, metricText } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -9,14 +9,57 @@ import { cn } from "@/lib/utils";
 /** Below this many shots with a counted result, a comparison is not stated as a difference. */
 export const FEW_SHOTS = 10;
 
-/** What the kinds mean on the shot screens, where every value counts shots, not points. */
+const ERROR_LABEL: Record<ShotError, string> = {
+  net_error: "ネット",
+  out_long: "バックアウト",
+  out_wide: "サイドアウト",
+  out_both: "バック＋サイド",
+};
+
+/** A kind of miss in a sentence. */
+const ERROR_NAME: Record<ShotError, string> = {
+  net_error: "ネット",
+  out_long: "バックアウト",
+  out_wide: "サイドアウト",
+  out_both: "バック＋サイドアウト",
+};
+
+const RANGE_OF = "「範囲に使った」打球の結果しだいで動く幅です。範囲に使ったのは、片方の結果しか確かめられない打球（次の打球が続いた、など）と、着地点が見えずミスかどうか決まらない打球です。";
+const RANGE_LEFT_OUT = "そのほかの保留と所属未確定の打球は、範囲にも入れていません。";
+const MISS_RANGE = "ミス率の下限はそれらがどれもミスでなかった場合、上限はすべてミスだった場合です。";
+const ERROR_RANGE = "ネット・アウトの内訳では、下限はそれらが1本もその種類のミスでなかった場合、上限はすべてその種類のミスだった場合です。";
+
+/**
+ * What the kinds mean on the shot screens, where every value counts shots,
+ * not points. The legend explains a range of the miss rate and of each kind of
+ * miss; a badge explains the range of its own rate (`MISS_RATE_KIND_HELP`,
+ * `errorKindHelp`).
+ */
 export const SHOT_KIND_HELP: KindHelp = {
   confirmed: "人が確認した結果や測った値だけで、この条件の打球をすべて数えた値です。",
   reference: "自動判定や推定を含むか、保留の打球を除いて計算した値です。保留の打球を含めると変わる可能性があります。",
-  interval:
-    "「範囲に使った」打球の結果しだいで動く幅です。範囲に使ったのは、片方の結果しか確かめられない打球（次の打球が続いた、など）と、着地点が見えずミスかどうか決まらない打球です。下限はそれらがどれもミスでなかった場合、上限はすべてミスだった場合です。そのほかの保留と所属未確定の打球は、範囲にも入れていません。",
+  interval: `${RANGE_OF}${MISS_RANGE}${ERROR_RANGE}${RANGE_LEFT_OUT}`,
   unavailable: "この条件では計算に使える打球がないため、出せません。",
 };
+
+/** The kinds of the miss rate and the means: a range runs from no miss among the ranged shots to all misses. */
+export const MISS_RATE_KIND_HELP: KindHelp = {
+  ...SHOT_KIND_HELP,
+  interval: `${RANGE_OF}下限はそれらがどれもミスでなかった場合、上限はすべてミスだった場合です。${RANGE_LEFT_OUT}`,
+};
+
+/**
+ * The kinds of one kind of miss: its range runs from none of the ranged shots
+ * being that miss to all of them being it. A ranged shot that is another miss
+ * leaves this rate at its lower end.
+ */
+export function errorKindHelp(error: ShotError): KindHelp {
+  const name = ERROR_NAME[error];
+  return {
+    ...SHOT_KIND_HELP,
+    interval: `${RANGE_OF}下限はそれらが1本も${name}でなかった場合、上限はすべて${name}だった場合です。${RANGE_LEFT_OUT}`,
+  };
+}
 
 /**
  * The kind of a value on the shot screens. Inside a control, pass
@@ -27,14 +70,17 @@ export function ShotKindBadge({
   kind,
   compact,
   focusable,
+  help = MISS_RATE_KIND_HELP,
   className,
 }: {
   kind: MetricValue["kind"];
   compact?: boolean;
   focusable?: boolean;
+  /** What the kinds mean for this value; a kind of miss passes `errorKindHelp`. */
+  help?: KindHelp;
   className?: string;
 }) {
-  return <ValueKindBadge kind={kind} help={SHOT_KIND_HELP} compact={compact} focusable={focusable} className={className} />;
+  return <ValueKindBadge kind={kind} help={help} compact={compact} focusable={focusable} className={className} />;
 }
 
 export function ShotKindLegend() {
@@ -115,13 +161,6 @@ export function RateCounts({ cell, rows, className }: { cell: ShotCell; rows: Sh
   );
 }
 
-const ERROR_LABEL: Record<(typeof SHOT_ERRORS)[number], string> = {
-  net_error: "ネット",
-  out_long: "バックアウト",
-  out_wide: "サイドアウト",
-  out_both: "バック＋サイド",
-};
-
 /** A thin 0–100% bar in ink: filled for a value, a band for a range. */
 function ShareBar({ value }: { value: MetricValue }) {
   if (value.kind === "unavailable") return <div className="h-1 rounded-full bg-muted" aria-hidden />;
@@ -138,10 +177,11 @@ function ShareBar({ value }: { value: MetricValue }) {
 
 /**
  * Miss rate with its kind and population, and the four kinds of miss below it
- * on the same 0–100% scale, each with its own kind and count. `rows` are the
- * shots under the same side and condition. The four kinds count the same shots
- * as the miss rate (the row check makes sure), so their range moves with the
- * same ranged shots.
+ * on the same 0–100% scale, each with its own kind and the count of its rows.
+ * `rows` are the shots under the same side and condition. The four kinds count
+ * the same shots as the miss rate (the row check makes sure), so their range
+ * moves with the same ranged shots: from none of them being that kind of miss
+ * to all of them.
  */
 export function MissSummary({ cells, rows, color, className }: { cells: ShotCellSet; rows: ShotAnalysisRow[]; color: string; className?: string }) {
   const miss = cells.miss.value;
@@ -177,13 +217,19 @@ export function MissSummary({ cells, rows, color, className }: { cells: ShotCell
       </div>
       <p className="text-[11px] leading-snug text-muted-foreground">
         <CountParts
-          parts={[`内訳: 結果あり ${population.counted}本のうち`, ...(population.ranged > 0 ? [`・範囲は同じ${population.ranged}本で動く`] : [])]}
+          parts={[
+            `内訳: 結果あり ${population.counted}本のうち`,
+            ...(population.ranged > 0
+              ? [`・範囲は同じ${population.ranged}本が`, "1本もその種類でなければ下限、", "すべてその種類なら上限"]
+              : []),
+          ]}
         />
       </p>
       {/* In a narrow card the bars take their own line under each kind of miss. */}
       <dl className="@container flex flex-col gap-1" aria-label={`ミスの内訳（結果あり ${population.counted}本のうち）`}>
         {SHOT_ERRORS.map((error) => {
           const cell = cells.errors[error];
+          const { errors } = ratePopulation(cell, rows, [error]);
           return (
             <div
               key={error}
@@ -195,8 +241,8 @@ export function MissSummary({ cells, rows, color, className }: { cells: ShotCell
               </div>
               <dd className="font-numeric flex items-center justify-end gap-1 text-right whitespace-nowrap tabular-nums">
                 <span>{metricText(cell.value, "ratio")}</span>
-                {cell.value.kind !== "unavailable" && <span className="w-7 text-[10px] text-muted-foreground">{cell.evidence.numerator}本</span>}
-                <ShotKindBadge kind={cell.value.kind} compact />
+                {cell.value.kind !== "unavailable" && <span className="w-7 text-[10px] text-muted-foreground">{errors}本</span>}
+                <ShotKindBadge kind={cell.value.kind} compact help={errorKindHelp(error)} />
               </dd>
             </div>
           );

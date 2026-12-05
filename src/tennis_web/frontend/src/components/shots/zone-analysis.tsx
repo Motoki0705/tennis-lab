@@ -12,7 +12,7 @@ import type { ContactZone, ShotAnalysisRow } from "@/lib/contract/types";
 import { metricText, SIDE_COLOR, sideOf, STROKE_LABEL } from "@/lib/format";
 import { parseParam, RADIO_FOCUS, useRovingRadios } from "@/components/controls/segmented";
 import { cn } from "@/lib/utils";
-import { MeasureStrip, measureDomain } from "./measure-strip";
+import { MeasureStrip, measureDomains } from "./measure-strip";
 import { FEW_SHOTS, FewShotsBadge, FewShotsNote, knownResults, MissSummary, RateCounts, ShotKindBadge, ShotKindLegend } from "./miss-summary";
 import { ShotCourt } from "./shot-court";
 import { ShotList } from "./shot-list";
@@ -51,6 +51,11 @@ export function ZoneAnalysis(data: ShotScreenData) {
   const unattributed = unattributedShots(data.shots);
   const rows: ShotAnalysisRow[] = inZone(zone);
   const cells = data.table[side][shotConditionKey({ zone })];
+  // One axis per measure for every zone and both sides, so switching keeps the scale; it holds the zones' stored means too.
+  const domains = measureDomains(
+    data.shots,
+    (["A", "B"] as const).flatMap((s) => CONTACT_ZONES.map((z) => data.table[s][shotConditionKey({ zone: z })])),
+  );
   const result = readResultFilter(params);
   const shown = filterByResult(rows, result);
   const selectedRow = shown.some((r) => r.id === selectedShot) ? selectedShot : null;
@@ -158,7 +163,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
                   unit="kmh"
                   cell={cells.speed}
                   samples={rows.map((r) => r.speedKmh)}
-                  domain={measureDomain(data.shots.map((r) => r.speedKmh), 20)}
+                  domain={domains.speed}
                   color={color}
                 />
                 <MeasureStrip
@@ -167,7 +172,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
                   cell={cells.height}
                   samples={rows.map((r) => r.contact?.heightM ?? null)}
                   unplaced={rows.filter((r) => r.contact === null).length}
-                  domain={measureDomain(data.shots.map((r) => r.contact?.heightM ?? null), 0.5, 0)}
+                  domain={domains.height}
                   color={color}
                 />
               </div>

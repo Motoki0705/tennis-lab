@@ -1,43 +1,48 @@
 /**
  * The demo's copy of main's shot-analysis rules gives the results main gives.
- * `test_demo_analytics_rules.py` runs the same table through main's Python, so
- * the copy follows any change of main's rules.
+ * `test_demo_analytics_rules.py` runs the same table through main's Python,
+ * from the same entry (the population first), so the copy follows any change
+ * of main's rules.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import type { MetricEvidence, MetricValue, ShotAnalysisOutcome } from "../src/lib/contract/types";
+import { SHOT_METRIC_UNITS, type ShotConditionParts } from "../src/lib/contract/shot-analysis";
+import type { MetricEvidence, MetricValue, ShotAnalysisMetricId, ShotAnalysisOutcome, SideId } from "../src/lib/contract/types";
 import {
   adoptOutcome,
   cellOf,
-  meanSample,
-  rateSample,
-  SHOT_RATE_ERRORS,
-  unknownSample,
+  population,
+  shotSample,
+  type ContactFacts,
   type EvidenceBase,
-  type OutcomeFacts,
-  type ShotRateId,
+  type Sample,
 } from "../src/lib/demo/analytics-rules";
 
-interface CellCase {
-  name: string;
-  unknown: string[];
-  value: MetricValue;
-  evidence: Pick<MetricEvidence, "status" | "estimateKind" | "numerator" | "denominator" | "unknownCount" | "unknownByReason" | "excludedByReason">;
-}
+type Condition = ShotConditionParts & { side: SideId };
 
 const TABLE = JSON.parse(readFileSync(new URL("../../tests/demo-analytics-rules.json", import.meta.url), "utf8")) as {
-  outcomes: { name: string; facts: OutcomeFacts; outcome: ShotAnalysisOutcome }[];
-  rates: (CellCase & { metric: ShotRateId; shots: OutcomeFacts[] })[];
-  means: (CellCase & { metric: "shot.mean_contact_height"; measurements: { value: number | null; source: "observed" | "estimated" }[] })[];
+  contact: ContactFacts;
+  outcomes: { name: string; contact: Partial<ContactFacts>; outcome: ShotAnalysisOutcome }[];
+  populations: { name: string; contact: Partial<ContactFacts>; condition: Condition; sample: Exclude<Sample, { kind: "counted" }> | null }[];
+  cells: {
+    name: string;
+    metric: ShotAnalysisMetricId;
+    condition: Condition;
+    contacts: Partial<ContactFacts>[];
+    value: MetricValue;
+    evidence: Pick<MetricEvidence, "status" | "estimateKind" | "numerator" | "denominator" | "unknownCount" | "unknownByReason" | "excludedByReason">;
+  }[];
 };
+
+const contactOf = (overrides: Partial<ContactFacts>): ContactFacts => ({ ...TABLE.contact, ...overrides });
 
 const BASE: EvidenceBase = {
   snapshotId: "table",
   subjectType: "team",
   subjectId: "A",
-  filters: { bins: { zone: "baseline" } },
+  filters: {},
   binVersion: null,
   candidateCount: 0,
   winnerSource: null,
@@ -50,32 +55,47 @@ function counted({ value, evidence }: ReturnType<typeof cellOf>) {
 }
 
 test("the table covers the rules the demo copies", () => {
-  assert.ok(TABLE.outcomes.length >= 10 && TABLE.rates.length >= 5 && TABLE.means.length >= 3);
   const routes = new Set(TABLE.outcomes.flatMap(({ outcome }) => (outcome.source === null ? [] : [outcome.source])));
   assert.deepEqual([...routes].sort(), ["annotated_net_stop", "continued_play", "geometry_line_call_candidate", "reviewed_terminal_cause"]);
-  const kinds = new Set([...TABLE.rates, ...TABLE.means].map(({ value }) => value.kind));
+  // Every branch of the population: belongs, each exclusion, and each reason to keep a candidate.
+  const samples = new Set(TABLE.populations.map(({ sample }) => (sample === null ? "belongs" : `${sample.kind}:${sample.reason}`)));
+  for (const branch of [
+    "belongs",
+    "excluded:other_shot_subject",
+    "excluded:other_bin",
+    "excluded:volley_center",
+    "excluded:shot_subtype_unknown",
+    "unknown:contact_not_certain",
+    "unknown:shot_role_unknown",
+    "unknown:contact_zone_boundary_spanned",
+    "unknown:shot_team_unknown",
+  ]) {
+    assert.ok(samples.has(branch), branch);
+  }
+  const kinds = new Set(TABLE.cells.map(({ value }) => value.kind));
   assert.deepEqual([...kinds].sort(), ["confirmed", "interval", "reference", "unavailable"]);
+  // Cells run contacts the population excludes or holds, not only contacts of the condition.
+  assert.ok(TABLE.cells.some(({ evidence }) => Object.keys(evidence.excludedByReason).includes("other_shot_subject")));
+  assert.ok(TABLE.cells.some(({ evidence }) => Object.keys(evidence.unknownByReason).includes("contact_zone_boundary_spanned")));
 });
 
-for (const { name, facts, outcome } of TABLE.outcomes) {
+for (const { name, contact, outcome } of TABLE.outcomes) {
   test(`outcome: ${name}`, () => {
-    assert.deepEqual(adoptOutcome(facts), outcome);
+    assert.deepEqual(adoptOutcome(contactOf(contact)), outcome);
   });
 }
 
-for (const { name, metric, shots, unknown, value, evidence } of TABLE.rates) {
-  test(`rate cell: ${name}`, () => {
-    const samples = [...shots.map((facts) => rateSample(adoptOutcome(facts), SHOT_RATE_ERRORS[metric])), ...unknown.map(unknownSample)];
-    assert.deepEqual(counted(cellOf(samples, true, BASE)), { value, evidence });
+for (const { name, contact, condition, sample } of TABLE.populations) {
+  test(`population: ${name}`, () => {
+    const { side, ...parts } = condition;
+    assert.deepEqual(population(contactOf(contact), side, parts), sample);
   });
 }
 
-for (const { name, measurements, unknown, value, evidence } of TABLE.means) {
-  test(`mean cell: ${name}`, () => {
-    const samples = [
-      ...measurements.map((m) => meanSample(m.value, "contact_height_missing", m.source !== "observed")),
-      ...unknown.map(unknownSample),
-    ];
-    assert.deepEqual(counted(cellOf(samples, false, BASE)), { value, evidence });
+for (const { name, metric, condition, contacts, value, evidence } of TABLE.cells) {
+  test(`cell: ${name}`, () => {
+    const { side, ...parts } = condition;
+    const samples = contacts.map((c) => shotSample(metric, contactOf(c), side, parts));
+    assert.deepEqual(counted(cellOf(samples, SHOT_METRIC_UNITS[metric] === "ratio", BASE)), { value, evidence });
   });
 }

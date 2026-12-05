@@ -107,6 +107,10 @@ test("the shot screens show the match's stored shot analysis, or say it has none
           console.log(`${viewport.name} baseline A height: ${dots}`);
           await expect(main.getByRole("group", { name: "打点の高さ" }).getByText(new RegExp(`^${dots}／平均: 採用\\d+本`))).toBeVisible();
         }
+        // Every dot and mean line of the speed and height strips sits on the shared axis.
+        const lefts = await main.locator("[role=group] [style*='left']").evaluateAll((els) => els.map((e) => parseFloat((e as HTMLElement).style.left)));
+        console.log(`${viewport.name} ${screen.segment}: ${lefts.length} strip marks from ${Math.min(...lefts)}% to ${Math.max(...lefts)}%`);
+        for (const left of lefts) expect(left >= 0 && left <= 100, `${left}%`).toBe(true);
         // Every listed shot says how its result was decided.
         for (const item of await main.getByRole("list", { name: "打球の一覧" }).getByRole("listitem").all()) {
           await expect(item.getByText(/^(人が確認|参考|判定なし)$/)).toHaveCount(1);
