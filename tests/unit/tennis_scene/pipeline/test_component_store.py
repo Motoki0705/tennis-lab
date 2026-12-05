@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, replace
+from io import BufferedReader
 from pathlib import Path
 from typing import Any
 
@@ -19,8 +20,13 @@ from src.tennis_scene.pipeline.contracts import (
     SourceVideo,
 )
 from src.tennis_scene.pipeline.runtime.batching import BatchMemoryLimit, WorkingMemory
-from src.tennis_scene.pipeline.runtime.execution_plan import ComponentNode
+from src.tennis_scene.pipeline.runtime.execution_plan import (
+    ClipExecution,
+    ComponentNode,
+    ExecutionPlan,
+)
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
+from src.tennis_scene.pipeline.storage import codec, scene_index
 from src.tennis_scene.pipeline.storage.clip_store import ClipStore, ClipStoreCache
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
 from src.tennis_scene.pipeline.storage.scene_export import export_scene
@@ -118,6 +124,35 @@ def test_loaded_dependency_cannot_silently_change(tmp_path: Path) -> None:
         ComponentRunner([replace(nodes[0], settings={"revision": 2}), replace(nodes[1], source="load")], store).run()
 
 
+@pytest.mark.parametrize(
+    "identity_change",
+    [
+        pytest.param({"implementation": "implementation2"}, id="implementation"),
+        pytest.param({"settings": {"model": "other"}}, id="model-settings"),
+    ],
+)
+def test_load_rejects_changed_component_identity(
+    tmp_path: Path,
+    identity_change: dict[str, Any],
+) -> None:
+    ctx = context(tmp_path)
+    store = ClipStore(tmp_path / "store", {"clip": ctx.source.clip_id})
+    first = replace(node("first", Model(), ctx), settings={"model": "original"})
+    reference = ComponentRunner((first,), store).run()[first.name]
+
+    first = replace(first, source="load")
+    spec = ClipExecution(ctx.source.clip_id, (first,), store)
+    key = (spec.clip_id, first.name)
+    unchanged = ExecutionPlan([spec]).decide(key)
+    assert unchanged.action == "load"
+    assert unchanged.reference == reference
+
+    changed = replace(first, **identity_change)
+    load_plan = ExecutionPlan([replace(spec, nodes=(changed,))])
+    with pytest.raises(ValueError, match="Loaded component identity changed: first"):
+        load_plan.decide(key)
+
+
 def test_missing_and_incompatible_inputs_are_rejected_before_execution(tmp_path: Path) -> None:
     ctx = context(tmp_path)
     model = Model(downstream=True)
@@ -149,6 +184,52 @@ def test_source_mismatch_cannot_reuse_another_clip(tmp_path: Path) -> None:
     ClipStore(tmp_path, {"clip": "a"})
     with pytest.raises(ValueError, match="source/schema"):
         ClipStore(tmp_path, {"clip": "b"})
+
+
+def test_component_descriptor_and_array_consume_verified_open_content(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = ClipStore(tmp_path / "store", {"clip": "clip"}, memory_entries=0)
+    artifact_codec = ArtifactCodec(Values)
+    expected = np.asfortranarray(np.arange(6, dtype=np.float32).reshape(2, 3))
+    reference = store.publish(
+        "first",
+        Values(expected, ("cam0",)),
+        artifact_codec,
+        schema="values",
+        version=1,
+        identity={"fixture": "first"},
+        dependencies={},
+        provenance={"origin": "test"},
+    )
+    descriptor = store.root / reference.path
+    replacement_descriptor = tmp_path / "changed.json"
+    replacement_descriptor.write_text('{"changed": true}', encoding="utf-8")
+    replacement_array = tmp_path / "changed.npy"
+    np.save(replacement_array, np.full_like(expected, -1), allow_pickle=False)
+    descriptor_hash = scene_index.sha256
+    array_hash = codec.file_digest
+
+    def replace_descriptor(content: bytes) -> Any:
+        digest = descriptor_hash(content)
+        replacement_descriptor.replace(descriptor)
+        return digest
+
+    def replace_array(stream: BufferedReader, algorithm: str) -> Any:
+        digest = array_hash(stream, algorithm)
+        replacement_array.replace(Path(stream.name))
+        return digest
+
+    monkeypatch.setattr(scene_index, "sha256", replace_descriptor)
+    monkeypatch.setattr(codec, "file_digest", replace_array)
+    actual = store.load(reference, artifact_codec).numbers
+
+    assert not replacement_descriptor.exists()
+    assert not replacement_array.exists()
+    assert isinstance(actual, np.memmap)
+    assert actual.flags.f_contiguous
+    np.testing.assert_array_equal(actual, expected)
 
 
 def test_byte_cache_is_shared_and_load_preflights_mapped_arrays(tmp_path: Path) -> None:
