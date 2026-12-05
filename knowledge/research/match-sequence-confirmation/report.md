@@ -53,7 +53,7 @@
 | [E014](experiments/E014.md) | val で失った確定の原因の調査 | E012 を変えない判断の根拠 |
 
 - 仮説ごとの状態は [hypotheses.md](hypotheses.md)、実験の一覧は [ledger.md](ledger.md)、確定した知見は [group ノード](../../nodes/tennis_scene/000202-group-i3491-match-sequence-confirmation.md)。
-- 取り込みの子 #3523 は PR #3527 で、全試合 DP への組み込みと C21 の主要チームスタッツの再生成を行った。正式レビューの major 2件（最終 test の事前登録に規則の版がない、時刻を測り直した接触の参照が欠ける）を修正中。マージは親が確認する。 [#3523](https://github.com/Motoki0705/tennis-lab/issues/3523) · [PR #3527](https://github.com/Motoki0705/tennis-lab/pull/3527) · [正式レビュー](https://github.com/Motoki0705/tennis-lab/pull/3527#issuecomment-7432768563)
+- 取り込みの子 #3523 は PR #3527 で、全試合 DP への組み込みと C21 の主要チームスタッツの再生成を行った。正式レビューの major 2件（最終 test の事前登録に規則の版がない、時刻を測り直した接触の参照が欠ける）を修正した。修正後も、E012 の train・val・test の採点と C21 の全1,646セルは変わらなかった。2026-12-05 にマージした（merge commit `17d4bdf0c`）。 [#3523](https://github.com/Motoki0705/tennis-lab/issues/3523) · [PR #3527](https://github.com/Motoki0705/tennis-lab/pull/3527) · [正式レビュー](https://github.com/Motoki0705/tennis-lab/pull/3527#issuecomment-7432768563)
 
 ## 分かったこと
 
