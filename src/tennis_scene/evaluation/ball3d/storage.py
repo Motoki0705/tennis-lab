@@ -1,16 +1,10 @@
-"""Checksummed typed result files, without pickle or dynamic type imports."""
+"""Resolve archived bundle paths and read their JSON metadata."""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, TypeVar, cast
-
-from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
-from src.utils.checksum import dual_sha256
-from src.utils.io import write_json_atomic
-
-T = TypeVar("T")
+from typing import Any
 
 
 def checked_path(root: Path, relative: str) -> Path:
@@ -38,36 +32,3 @@ def read_json(path: Path) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError("Expected a JSON object")
     return value
-
-
-def save_typed(directory: Path, value: T, output_type: type[T], *, schema: str) -> str:
-    """Publish to a new directory; an interrupted publication has no valid manifest."""
-    directory.mkdir(parents=True, exist_ok=False)
-    payload, arrays = ArtifactCodec(output_type).dump(value, directory)
-    write_json_atomic(
-        directory / "result.json",
-        {"schema": schema, "payload": payload, "arrays": arrays},
-    )
-    digest = cast(str, dual_sha256(directory / "result.json"))
-    (directory / "result.sha256").write_text(digest + "\n")
-    return digest
-
-
-def load_typed(
-    directory: Path,
-    output_type: type[T],
-    *,
-    schema: str,
-    expected_sha256: str | None = None,
-) -> T:
-    digest = dual_sha256(directory / "result.json")
-    pinned = (directory / "result.sha256").read_text().strip()
-    if digest != pinned or (expected_sha256 is not None and digest != expected_sha256):
-        raise ValueError("Result manifest checksum mismatch")
-    document = read_json(directory / "result.json")
-    if set(document) != {"schema", "payload", "arrays"} or document["schema"] != schema:
-        raise ValueError("Unsupported result schema")
-    result: T = ArtifactCodec(output_type).load(
-        document["payload"], directory, document["arrays"]
-    )
-    return result

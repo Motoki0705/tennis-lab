@@ -82,10 +82,10 @@ class PlayerSlot:
 class FragmentIntegration:
     first_stage_track_count: int
     slots: tuple[PlayerSlot, ...]
-    solver: tuple[SolverDiagnostics, ...] = ()
-    timing: tuple[SolverTiming, ...] = ()
-    appearance: dict[str, Any] | None = None
-    reassignment: dict[str, Any] | None = None
+    solver: tuple[SolverDiagnostics, ...]
+    timing: tuple[SolverTiming, ...]
+    appearance: dict[str, Any] | None
+    reassignment: dict[str, Any]
 
 
 @dataclass(frozen=True)

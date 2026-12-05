@@ -126,17 +126,19 @@ def test_optional_publication_and_receipt_interruption_resume_only_publication(
         Mock(side_effect=AssertionError("Publication recovery rebuilt scene")),
     )
     if publish:
-        for legacy, model in ((False, "dino_detector"), (False, "vitpose"), (True, "vitpose")):
-            if legacy:
-                del saved["person_precision"]
-                completion.write_text(json.dumps(saved))
+        for model in ("dino_detector", "vitpose"):
             with monkeypatch.context() as patch:
                 patch.setitem(person_runtime[model], "precision", "fp16")
                 orchestrator.config = PipelineRuntimeConfig.from_config(fixture.hydra_config)
                 with pytest.raises(ValueError, match="Saved scene person precision differs"):
                     orchestrator.run(**args)
-        assert not (workflow.directory / "publication.json").exists()
         orchestrator.config = resumed
+        without_precision = {key: value for key, value in saved.items() if key != "person_precision"}
+        completion.write_text(json.dumps(without_precision))
+        with pytest.raises(ValueError, match="Saved scene person precision differs"):
+            orchestrator.run(**args)
+        assert not (workflow.directory / "publication.json").exists()
+        completion.write_text(original_completion)
 
         rules_source.write_bytes(original_rules + b"\n# simulate a new rule source revision\n")
         changed = application(resumed)

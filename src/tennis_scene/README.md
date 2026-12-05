@@ -426,7 +426,7 @@ README用GIFのCPU生成コマンド・入力hash・目視確認結果は
 
 - PostgreSQL の分析用スキーマ、指標辞書、照会・エクスポート CLI は [analytics](analytics/README.md) を参照してください。
 - [player_view](visualization/player_view/README.ja.md): 保存済みsceneの人物・球・時刻・mask・頭部姿勢用資産を共通bundleへ書き出す。
-- [evaluation](evaluation/README.md): 固定入力でのball 3D CPU replay・LOVO採点・比較可視化。
+- [evaluation](evaluation/README.md): 保存済みの球3D入力とCPUでの再計算、観測劣化への感度評価。
 - [ball_events](ball_events/README.md): 保存済みsceneから打球・バウンド・ネット接触を規則で検出。
 - [player pose evaluation](evaluation/player_pose/README.md): 固定SMPL再射影データによる人物検出・2D pose採点。
 - [ground_truth](ground_truth/README.md): 人間提供の評価用正解の厳格な reader（再構成入力への接続なし）。

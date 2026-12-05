@@ -2,20 +2,16 @@
 
 [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 
-For Meiji-4cam evaluation, see the [all-view and four LOCO folds](ball3d/README.md).
-
-`ball3d/` compares reconstruction methods on the same historical component
-artifacts. It performs CPU replay and user-reference 2D scoring. It does not change
-the standard pipeline or execute detector inference.
+`ball3d/` extracts verified inputs from saved component artifacts and replays
+the standard ball trajectory on the CPU. See the [Meiji V6 sensitivity helpers](ball3d/README.md)
+for coverage, observation degradation and retriangulation.
 
 | Module | Contract |
 |---|---|
 | `bundle.py` | Extract and validate fixed inputs, original identities, source hashes and complete dependency descriptors |
 | `contracts.py` | Selected-view method inputs and masked 3D results |
 | `baseline.py` | Replay pinned detector observations through production consensus, LOESS and triangulation; independently check native-map decoding |
-| `runner.py` | Run all three views and each of the three two-view LOVO folds; save/load typed, checksummed results |
 | `annotations.py` | Adapt strict user-reference selections into scoring-only arrays |
-| `scoring.py` | Split-aware reprojection, coverage, motion/event diagnostics and the annotation-only geometric reference |
 
 ## Fixed inputs and provenance
 
@@ -27,7 +23,8 @@ Unselected dependency arrays are unnecessary for replay and are not copied.
 
 The loader validates the source document, descriptor lineage, file inventory,
 array checksums/types, camera/frame axes, evidence window provenance, court side,
-calibration and observation masks. Annotation/import origins and undeclared files
+calibration and observation masks. It requires `ball_points` v5 with the `current`
+selector. Annotation/import origins and undeclared files
 are rejected. Pin the externally recorded manifest digest through
 `load_bundle(path, expected_sha256=...)` when exchanging a bundle. Bind relocated
 videos explicitly by camera ID with `verify_videos`; historical video paths are
@@ -38,13 +35,7 @@ saved method prediction used only for replay verification. Pass only its `inputs
 to methods. Neither the reference, annotations, annotation missingness nor store
 paths are present in `MethodInput`.
 
-## Method interface
-
-Implement `BallMethod.name`, `config`, explicit bool `requires_court_lines`, and `__call__(inputs) -> Ball3DResult`, then
-call `run_method` or `run_comparison` with bundle/code digests. No annotation
-argument exists on this runner. LOVO passes only its two retained `ViewInput`s;
-the excluded camera's heatmaps and observations are absent. The fixed calibration
-was estimated by the source run and is shared by every method.
+## Baseline replay
 
 Each view contains its aligned camera, local calibration/side, model evidence,
 pinned post-threshold/gate detector observations, accepted ball points and their
@@ -55,28 +46,19 @@ All inputs preserve the complete, zero-based source timeline and read-only array
 `ViewInput.court` retains camera-local raw KP14 pixels, detector scores/validity,
 source homography selection and template orientation on actual measured frames
 (frame 0 here). Fitted/broadcast court geometry is not a raw observation. Camera,
-frame, native-size and field mismatches are errors; LOVO retains only the selected
-views' court objects. The original bundle already contains these raw KP records
-in validated calibration diagnostics, so its bytes and digest remain unchanged.
+frame, native-size and field mismatches are errors. The original bundle contains
+these raw KP records in its validated calibration diagnostics.
 
 Raw LINE observations have a typed representation, but the historical store saved
 only LINE support summaries. `court.lines is None` carries an explicit
 `line_missing_reason`; summaries are never converted into measurements.
-The runner checks every selected view before calling a method that declares
-`requires_court_lines=True`. Direct callers can use `court.require_lines()` or
-`load_bundle(..., require_court_lines=True)`, which fails when evidence is absent.
-The baseline uses fixed cameras and does not require LINE. Recovering original
-LINE measurements requires additional source assets; this evaluation does not
-rerun inference or synthesize LINE measurements.
+Use `court.require_lines()` or `load_bundle(..., require_court_lines=True)` to
+require LINE measurements. The baseline uses the fixed calibrated cameras.
 
 Results contain court-metre `positions (T,3)`, `valid (T)` and
 `used_views (V,T)` in explicit `camera_ids` order. Invalid coordinates are zero;
 valid points require at least two used views. Optional fields are PSD covariance
 `(T,3,3)`, changed cameras, per-camera offsets in seconds and diagnostics.
-Changed calibration must keep the original court coordinate gauge. Camera frame
-`t` observes world time `t/fps + offset`. Projection may interpolate adjacent valid
-3D samples for a fractional offset; it never bridges gaps or extrapolates.
-Held-out cameras keep the original calibration and zero offset.
 
 The baseline reuses pinned decoded/gated observations and recomputes production
 consensus, LOESS and triangulation. `verify_baseline` separately re-decodes saved
@@ -85,60 +67,13 @@ numerical tolerances and bitwise equality separately. `without_loess` retains th
 same consensus mask and raw accepted detector coordinates, isolating LOESS rather
 than changing which observations are accepted.
 
-## Scoring reference
+## Reference labels
 
 `annotations.py` is a thin adapter over the strict [user-reference reader](../ground_truth/README.md).
 `load_annotations(path, bundle, expected_sha256=...)` builds `ReferenceIdentity` from
 verified bundle inputs and video hashes, calls `load_user_reference`, and selects
 explicit camera/frame axes through `UserReference.select`. There is no second JSON
 schema or provenance validator. Source CSVs must remain beside the reference JSON.
-
-Only `valid_for_scoring` controls scoring. Approved `estimated` points are included
-and retain their kind; they are never renamed `observed`. Missing/excluded coordinates
-remain NaN and are never interpolated. Every fold and segment reports `all`, `observed`
-and `estimated` distributions, eligible/scored counts and coverage. Original camera
-specific event rows, notes and estimation segments remain in the scoring report.
-
-`score_comparison(runs, bundle, annotations)` and `error_samples(run, bundle,
-annotations)` require the verified `FixedInputBundle`, not a free `MethodInput`.
-They check every result's bundle digest and camera/frame axes, and bind reference
-identity (clip ID, cameras, frame count, FPS, native size and video hashes) to the
-same bundle. `annotation_oracle` also takes the bundle. Mixing equal-sized results
-from another bundle is an error.
-
-The default split is tuning `[0,505)`, primary evaluation `[505,1010)`, and a
-supplementary whole-clip result. LOVO scores only the excluded camera, pooling
-individual residuals across folds rather than averaging medians. Metrics include
-median/p90, fraction strictly above 20 px, all-view errors, valid-3D rate, gross
-reprojection frame rate, adjacent motion/acceleration and their outlier rates,
-event-window errors and full-run CPU time. Gross frame rate means any scored
-reprojection above 20 px divided by frames with a scored projection; independent
-3D truth is unavailable. Motion stencils never cross missing frames or split boundaries.
-Diagnostic defaults are 65 m/s, 500 m/s² and event radius 3 frames, recorded without
-tuning on the evaluation half.
-
-Event metrics use the union of the original camera-row windows for each kind.
-A residual contributes once, including when two rows describe the same event
-with a one-frame difference. `source_row_count` is not a physical event count;
-`physical_event_count` is deliberately unavailable. Source notes remain intact.
-
-`paired_error_summary(reference, candidate, bundle, annotations, ...)` uses the same
-bundle/result/reference identity checks as `error_samples`. Its pairwise intersection
-differs from the all-method common LOVO cohort. It compares camera/frame residuals for two
-sets of LOVO runs, pooled or per held-out camera. It preserves each run's scored
-count and reports reference-minus-candidate reductions; these are non-additive
-diagnostics when coverage differs. Clip-specific error decomposition lives in
-[`knowledge/runs/run-ball3d-error-decomposition-20261103`](../../../knowledge/runs/run-ball3d-error-decomposition-20261103/).
-
-`annotation_oracle` is scoring only: each fold triangulates the scoreable labels
-of its retained cameras, including approved estimates, with the same fixed cameras.
-It never calls a prediction method. Approximate calibration and noisy references
-make it a geometric reference, not a guaranteed mathematical lower bound.
-
-The scoring report summarizes LOVO errors on the intersection of scored
-(held-out camera, source frame) pairs across all listed methods, including the
-oracle when supplied. It records the cohort identities and the observed and
-estimated breakdowns. Errors are unavailable when the intersection is empty.
 
 ## Reproduction and tests
 

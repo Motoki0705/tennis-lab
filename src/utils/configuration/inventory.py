@@ -601,16 +601,8 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "tennis_scene.rule_ball_events",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
-    "src.tennis_scene.scripts.build_loco_geometry": (
-        "tennis_scene.ball_loco_geometry",
-        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
-    ),
     "src.tennis_scene.scripts.build_meiji_event_benchmark": (
         "tennis_scene.meiji_event_benchmark",
-        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
-    ),
-    "src.tennis_scene.scripts.build_meiji_tracking_identity": (
-        "tennis_scene.meiji_tracking_identity",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
     "src.tennis_scene.visualization.player_view.__main__": (
@@ -1015,23 +1007,10 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
         executable_module=True,
     ),
     _non_hydra_boundary(
-        "src.tennis_scene.scripts.build_loco_geometry",
-        "main",
-        domain="tennis_scene",
-        executable_module=True,
-    ),
-    _non_hydra_boundary(
         "src.tennis_scene.scripts.build_meiji_event_benchmark",
         "main",
         domain="tennis_scene",
         executable_module=True,
-    ),
-    _non_hydra_boundary(
-        "src.tennis_scene.scripts.build_meiji_tracking_identity",
-        "main",
-        domain="tennis_scene",
-        executable_module=True,
-        optional_policy="input paths are required by subcommand; release manifest is required outside staging",
     ),
     _non_hydra_boundary(
         "src.tennis_scene.visualization.player_view.__main__",

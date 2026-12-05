@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -13,21 +14,15 @@ from src.tennis_scene.pipeline.components.ball.selection.candidates import (
 from src.tennis_scene.pipeline.components.ball.selection.contracts import (
     BallCandidateSet,
     BallPointsMethod,
-    CandidateSelection,
     SelectionReason,
     missing_reasons,
     validate_timestamps,
-)
-from src.tennis_scene.pipeline.components.ball.selection.wasb import (
-    WasbConfig,
-    select_wasb,
 )
 from src.tennis_scene.pipeline.contracts import ComponentIO, InputPort
 from src.utils.geometry.temporal_smoothing import (
     DEFAULT_TEMPORAL_SMOOTHING,
     TemporalSmoothingConfig,
     TemporalSmoothingResult,
-    smooth_2d_coordinates,
     smooth_2d_trajectory,
 )
 
@@ -38,19 +33,15 @@ BALL_POINTS_PORT = InputPort("ball_points", 5)
 class BallPointsConfig:
     method: BallPointsMethod
     max_candidates: int
-    wasb: WasbConfig
 
     def __post_init__(self) -> None:
-        if self.method not in ("current", "wasb"):
-            raise ValueError("ball_points.method must be current or wasb")
+        if self.method != "current":
+            raise ValueError("ball_points.method must be current")
         if type(self.max_candidates) is not int or self.max_candidates not in (1, 8):
             raise ValueError("ball_points.max_candidates must be 1 or 8")
 
     def identity(self) -> dict[str, object]:
-        settings: dict[str, object] = {"method": self.method, "max_candidates": self.max_candidates}
-        if self.method == "wasb":
-            settings["wasb"] = self.wasb
-        return settings
+        return {"method": self.method, "max_candidates": self.max_candidates}
 
 
 @dataclass(frozen=True)
@@ -59,19 +50,16 @@ class BallPointsInput:
     source_size_wh: tuple[int, int]
     fps: float
     decoder: BallCandidateDecoder | None = None
-    timestamps_s: NDArray[np.float64] | None = None
 
     def __post_init__(self) -> None:
         evidence = self.detections.evidence
         if evidence is not None and evidence.source_size_wh != self.source_size_wh:
             raise ValueError("Ball evidence does not match source image size")
-        if self.timestamps_s is not None:
-            validate_timestamps(self.timestamps_s, len(self.detections.frame_indices))
 
 
 @dataclass(frozen=True)
-class BallPointsV4:
-    """The observed-only projection and the fields stored by historical v4."""
+class BallPointObservations:
+    """Camera-local coordinates and confidence at accepted source measurements."""
 
     camera_id: str
     source_size_wh: tuple[int, int]
@@ -106,7 +94,9 @@ class BallPointsV4:
 
 @dataclass(frozen=True)
 class BallSelectionDiagnostics:
-    method: BallPointsMethod
+    """Selection fields for both current and archived v5 payloads."""
+
+    method: Literal["current", "wasb"]
     candidates: BallCandidateSet | None  # column 0 is the raw top-1 readout
     selected_index: NDArray[np.int64]  # zero-based candidate index or -1
     selected_rank: NDArray[np.int64]  # one-based candidate rank or 0
@@ -115,7 +105,7 @@ class BallSelectionDiagnostics:
     before_loess_uv_px: NDArray[np.float32]
     timestamps_s: NDArray[np.float64] | None
     track_start: NDArray[np.bool_] | None  # Initial acquisition and reacquisition for candidate selectors.
-    search: None = None  # Schema v5 stores this field as null for current and WASB.
+    search: None = None  # Required field in schema v5.
 
     def __post_init__(self) -> None:
         if self.method not in ("current", "wasb"):
@@ -148,7 +138,7 @@ class BallSelectionDiagnostics:
 
 
 @dataclass(frozen=True)
-class BallPointsOutput(BallPointsV4):
+class BallPointsOutput(BallPointObservations):
     """Full frame axis with observed geometry and selection diagnostics."""
 
     selection: BallSelectionDiagnostics
@@ -188,10 +178,15 @@ class BallPointsModule:
                  selection: BallPointsConfig | None = None) -> None:
         self.config, self.selection = config, selection
 
-    def _current(
-        self, inputs: BallPointsInput, table: BallCandidateSet | None,
-    ) -> tuple[TemporalSmoothingResult, NDArray[np.float32], NDArray[np.float32], CandidateSelection]:
+    def process(self, inputs: BallPointsInput) -> BallPointsOutput:
         row = inputs.detections
+        config = self.selection
+        table = None
+        if row.evidence is not None:
+            if inputs.decoder is not None:
+                table = inputs.decoder.decode(row.evidence, 1 if config is None else config.max_candidates)
+            elif config is not None:
+                raise ValueError("Model ball evidence requires the detector's threshold and subpixel settings")
         smoothing = smooth_2d_trajectory(row.uv_px, row.confidence, row.observed,
             fps=inputs.fps, image_size_wh=inputs.source_size_wh, config=self.config)
         accepted = smoothing.accepted
@@ -211,51 +206,11 @@ class BallPointsModule:
         reason[accepted] = SelectionReason.CURRENT_ACCEPTED
         reason[smoothing.rejected] = SelectionReason.CONSENSUS_REJECTED
         reason[smoothing.restored_turn] = SelectionReason.CURRENT_RESTORED_TURN
-        return (smoothing, np.where(accepted[:, None], row.uv_px, 0),
-                np.where(accepted, row.confidence, 0), CandidateSelection(indices, reason))
-
-    def _wasb(
-        self, inputs: BallPointsInput, table: BallCandidateSet | None, config: BallPointsConfig,
-    ) -> tuple[TemporalSmoothingResult, NDArray[np.float32], NDArray[np.float32], CandidateSelection]:
-        times = inputs.timestamps_s
-        if table is None or times is None:
-            raise ValueError(f"ball_points.method={config.method} requires saved model evidence, decoder settings and source timestamps")
-        choice = select_wasb(table, times, inputs.source_size_wh, config.wasb)
-        accepted = choice.indices >= 0
-        frames, slots = np.flatnonzero(accepted), choice.indices[accepted]
-        uv: NDArray[np.float32] = np.zeros((len(times), 2), np.float32)
-        scores: NDArray[np.float32] = np.zeros(len(times), np.float32)
-        uv[accepted], scores[accepted] = table.uv_px[frames, slots], table.scores[frames, slots]
-        coordinates = smooth_2d_coordinates(
-            uv, scores, accepted, fps=inputs.fps, image_size_wh=inputs.source_size_wh,
-            config=self.config, segment_starts=choice.track_start,
-        )
-        source_observed = table.eligible.any(axis=1)
-        no_consensus: NDArray[np.bool_] = np.zeros(len(times), bool)
-        smoothing = TemporalSmoothingResult(
-            coordinates.coordinates, source_observed, accepted, source_observed & ~accepted,
-            coordinates.interpolated, coordinates.smoothed, no_consensus, no_consensus.copy(),
-        )
-        return smoothing, uv, scores, choice
-
-    def process(self, inputs: BallPointsInput) -> BallPointsOutput:
-        row = inputs.detections
-        config = self.selection
-        method = "current" if config is None else config.method
-        table = None
-        if row.evidence is not None:
-            if inputs.decoder is not None:
-                table = inputs.decoder.decode(row.evidence, 1 if config is None else config.max_candidates)
-            elif config is not None:
-                raise ValueError("Model ball evidence requires the detector's threshold and subpixel settings")
-        if config is None or config.method == "current":
-            smoothing, before_loess, scores, choice = self._current(inputs, table)
-        else:
-            smoothing, before_loess, scores, choice = self._wasb(inputs, table, config)
-        observed = smoothing.accepted
+        before_loess = np.where(accepted[:, None], row.uv_px, 0)
+        scores = np.where(accepted, row.confidence, 0)
         return BallPointsOutput(
             row.camera_id, inputs.source_size_wh, row.frame_indices.copy(),
-            np.where(observed[:, None], smoothing.coordinates, 0), scores, observed.copy(), smoothing,
-            BallSelectionDiagnostics(method, table, choice.indices, choice.indices + 1, choice.indices > 0,
-                                     choice.reason, before_loess, inputs.timestamps_s, choice.track_start),
+            np.where(accepted[:, None], smoothing.coordinates, 0), scores, accepted.copy(), smoothing,
+            BallSelectionDiagnostics("current", table, indices, indices + 1, indices > 0,
+                                     reason, before_loess, timestamps_s=None, track_start=None),
         )

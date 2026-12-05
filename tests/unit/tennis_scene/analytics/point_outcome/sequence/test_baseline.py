@@ -84,6 +84,8 @@ from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_match import InitialCondition, MatchSetup, PointWon, transition
 from src.utils.tennis_rules import ScoringRules
 from src.utils.tennis_scoring import ScoreCount, match_over
+from tests.support import process_rss
+from tests.support.module_process import assert_module_succeeds
 
 XYZ = tuple[float, float, float]
 RULES = ScoringRules.soft_tennis(9)
@@ -748,7 +750,14 @@ def test_joint_charges_both_ends_of_one_roster_span_once_across_points() -> None
     )
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Condition RSS uses Linux procfs")
 def test_joint_reference_changes_only_scoring_and_development_omits_test(
+    tmp_path: Path,
+) -> None:
+    assert_module_succeeds(__file__, str(tmp_path), cwd=PROJECT_ROOT)
+
+
+def _check_joint_reference_changes_only_scoring(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -760,6 +769,9 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     assert spec is not None and spec.loader is not None
     comparison = module_from_spec(spec)
     spec.loader.exec_module(comparison)
+    monkeypatch.setattr(
+        comparison, "resource", process_rss.resource_with_vmhwm(comparison.resource)
+    )
     stable_report = run_path(str(source.with_name("compare_reproduction.py")))[
         "stable_report"
     ]
@@ -875,6 +887,7 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
         service: str,
         *,
         change_test: bool = False,
+        final_peak_kib: int | None = None,
     ) -> dict[str, Any]:
         nonlocal inference_finished
         inference_finished = False
@@ -906,13 +919,24 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
         with monkeypatch.context() as guarded:
             guarded.setattr(io, "open", guard)
             guarded.setattr(builtins, "open", guard)
+            process_rss.reset_rss_peak()
             budget = comparison.ConditionBudget()
             result: dict[str, Any] = comparison.run(options, budget)
+            if final_peak_kib is not None:
+                # Simulate a peak reached after the graph's last budget check.
+                def read_final_peak(field: str) -> int:
+                    assert field == "VmHWM"
+                    return final_peak_kib
+
+                guarded.setattr(process_rss, "rss_kib", read_final_peak)
+            budget.check(budget.arcs, budget.states)
             result["execution"] = budget.receipt()
         assert opened == guarded_paths
         return result
 
-    original = run(1, "A", 44, "unreturned", "in")
+    limit_kib = 2 * 1024**2
+    original = run(1, "A", 44, "unreturned", "in", final_peak_kib=limit_kib)
+    assert original["execution"]["peak_rss_kib"] == limit_kib
     changed = run(-1, "B", 56, "double_fault", "fault")
     changed_test = run(1, "A", 44, "unreturned", "in", change_test=True)
     assert predictions[0] == predictions[1] == predictions[2]
@@ -924,6 +948,14 @@ def test_joint_reference_changes_only_scoring_and_development_omits_test(
     assert "test" not in first["groups"]
     assert "whole_score_path_included" not in first
     assert [row["clip_id"] for row in first["rows"]] == [train.clip_id, val.clip_id]
+
+    over_limit_kib = limit_kib + 1
+    with pytest.raises(
+        RuntimeError,
+        match=rf"^Condition budget exceeded: .*'peak_rss_kib': {over_limit_kib},",
+    ):
+        run(1, "A", 44, "unreturned", "in", final_peak_kib=over_limit_kib)
+    assert opened == guarded_paths
 
 
 @pytest.mark.parametrize(
@@ -1000,3 +1032,8 @@ def test_diagnostic_connects_legal_moves_across_only_the_selected_field(
     )
     with pytest.raises(ValueError, match="diagnostic scoring"):
         score_candidates(graph, support.connected, 2, 20)
+
+
+if __name__ == "__main__":
+    with pytest.MonkeyPatch.context() as child_patches:
+        _check_joint_reference_changes_only_scoring(Path(sys.argv[1]), child_patches)

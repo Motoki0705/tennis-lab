@@ -144,14 +144,24 @@ class ResourceSampler:
 
 
 def temporary_bytes(roots: Sequence[Path]) -> int:
+    def check_scan_error(error: OSError) -> None:
+        if not isinstance(error, FileNotFoundError):
+            raise error
+
     total = 0
     for root in roots:
-        for path in root.rglob("*"):
-            try:
-                if path.is_file():
-                    total += path.stat().st_size
-            except FileNotFoundError:
-                pass  # Atomic publication can remove the sampled temporary path.
+        if not root.is_dir():
+            continue
+        # Atomic publication can move a directory before the walker opens it.
+        for directory, _, filenames in os.walk(root, onerror=check_scan_error):
+            parent = Path(directory)
+            for filename in filenames:
+                path = parent / filename
+                try:
+                    if path.is_file():
+                        total += path.stat().st_size
+                except FileNotFoundError:
+                    continue
     return total
 
 
