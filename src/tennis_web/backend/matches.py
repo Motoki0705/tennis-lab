@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import UUID
 
 from sqlalchemy import Connection, Select, exists, select
 
@@ -27,6 +28,7 @@ from src.tennis_scene.analytics.statistics_inputs import (
     statistics_input,
 )
 from src.tennis_scene.clip_studio.project import count_from_dict
+from src.tennis_web.backend.access import has_media_consent, visible_match
 from src.tennis_web.backend.schemas import (
     Game,
     LostCounts,
@@ -75,22 +77,24 @@ _CONFIRMED_CAUSE_ROUTES = frozenset(
 )
 
 
-def _published_matches() -> Select[tuple[MatchContext]]:
+def _published_matches(account_id: UUID) -> Select[tuple[MatchContext]]:
     has_snapshots = exists().where(
         MetricSnapshot.match_context_id == MatchContext.id,
         MetricSnapshot.owner_team_id == MatchContext.owner_team_id,
         MetricSnapshot.archived.is_(False),
     )
     return select(MatchContext).where(
-        MatchContext.sport_type == "soft_tennis", has_snapshots
+        MatchContext.sport_type == "soft_tennis",
+        has_snapshots,
+        visible_match(account_id),
     )
 
 
 def list_matches(
-    connection: Connection, c16_path: Path | None = None
+    connection: Connection, account_id: UUID, c16_path: Path | None = None
 ) -> list[MatchSummary]:
     matches = connection.execute(
-        _published_matches().order_by(MatchContext.id)
+        _published_matches(account_id).order_by(MatchContext.id)
     ).mappings()
     return [
         _project_match(connection, dict(match), c16_path).summary for match in matches
@@ -98,16 +102,26 @@ def list_matches(
 
 
 def get_match(
-    connection: Connection, match_id: int, c16_path: Path | None = None
+    connection: Connection,
+    account_id: UUID,
+    match_id: int,
+    c16_path: Path | None = None,
 ) -> MatchDetail | None:
     match = (
-        connection.execute(_published_matches().where(MatchContext.id == match_id))
+        connection.execute(
+            _published_matches(account_id).where(MatchContext.id == match_id)
+        )
         .mappings()
         .one_or_none()
     )
     if match is None:
         return None
-    data = _project_match(connection, dict(match), c16_path)
+    data = _project_match(
+        connection,
+        dict(match),
+        c16_path,
+        include_media=has_media_consent(connection, account_id, match_id),
+    )
     return MatchDetail(
         **data.summary.model_dump(),
         metric_definitions=metric_definitions(data.generation),
@@ -129,7 +143,11 @@ class _MatchProjection:
 
 
 def _project_match(
-    connection: Connection, match: Row, c16_path: Path | None
+    connection: Connection,
+    match: Row,
+    c16_path: Path | None,
+    *,
+    include_media: bool = False,
 ) -> _MatchProjection:
     generation = read_generation(connection, match)
     policy = generation.policy
@@ -158,7 +176,7 @@ def _project_match(
     projected_shots = ShotProjection(tables, c16_path)
     rules = match_scoring_rules(match)
     point_rows = [
-        _project_point(point, index, projected_shots)
+        _project_point(point, index, projected_shots, include_media=include_media)
         for index, point in enumerate(
             (point for point in data.points if point.local), 1
         )
@@ -239,7 +257,11 @@ class _PointProjection:
 
 
 def _project_point(
-    point: CanonicalPoint, index: int, projection: ShotProjection
+    point: CanonicalPoint,
+    index: int,
+    projection: ShotProjection,
+    *,
+    include_media: bool,
 ) -> _PointProjection:
     root = point.local[0]
     row = root.row
@@ -297,7 +319,10 @@ def _project_point(
             duration_sec=(end - start) / root.clip["fps"]
             if start is not None and end is not None
             else None,
-            media=PointMedia(video_available=False, clip_id=root.clip["clip_id"]),
+            media=PointMedia(
+                video_available=False,
+                clip_id=root.clip["clip_id"] if include_media else None,
+            ),
             shots=[
                 projection.shot(shot, order)
                 for order, shot in enumerate(ordered_shots, 1)

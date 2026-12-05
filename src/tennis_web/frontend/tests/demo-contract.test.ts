@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { MatchDetail, MetricValue, SideId } from "../src/lib/contract/types";
+import type { MatchDetail, MetricEvidence, MetricValue, SideId } from "../src/lib/contract/types";
 import { computePointEndings, demoMatches, isResolved } from "../src/lib/demo/generate";
+import { wholeMatchTeamValues } from "../src/lib/metrics";
 
 const matches = demoMatches();
 
@@ -48,6 +49,23 @@ test("metric cells cover every definition for both sides with valid values", () 
       }
     }
   }
+});
+
+test("the pair comparison uses unfiltered team values from saved analytics", () => {
+  const evidence: MetricEvidence = {
+    snapshotId: "1", subjectType: "team", subjectId: "A", filters: { shot_role: "serve" },
+    binVersion: null, status: "complete", estimateKind: "exact",
+    numerator: 3, denominator: 8, candidateCount: 8, unknownCount: 0,
+    unknownByReason: {}, excludedByReason: {},
+  };
+  const filtered = { kind: "confirmed", value: 0.375, numerator: 3, denominator: 8 } as const;
+  const total = { kind: "confirmed", value: 0.5, numerator: 10, denominator: 20 } as const;
+  const values = wholeMatchTeamValues([
+    { metricId: "errors", side: "A", value: filtered, evidence },
+    { metricId: "errors", side: "A", value: total, evidence: { ...evidence, filters: {} } },
+    { metricId: "shot_count", side: null, value: total, evidence: { ...evidence, subjectType: "player", filters: {} } },
+  ]);
+  assert.deepEqual([...values], [["errors", { A: total }]]);
 });
 
 test("point endings count only confirmed points with a known cause", () => {

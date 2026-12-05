@@ -1,8 +1,9 @@
 import { CircleHelp } from "lucide-react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { MatchDetail, MetricGroup } from "@/lib/contract/types";
+import type { MatchDetail, MetricGroup, MetricValue } from "@/lib/contract/types";
 import { SideChip } from "@/components/match/side-chip";
+import { wholeMatchTeamValues } from "@/lib/metrics";
 import { MetricSideValue } from "./metric-value";
 import { ValueKindLegend } from "./value-kind";
 
@@ -12,16 +13,14 @@ const GROUP_LABEL: Record<MetricGroup, string> = {
   return: "レシーブ",
   rally: "ラリー",
 };
+const NO_SAVED_VALUE: MetricValue = { kind: "unavailable", reason: "このペアの試合全体の値は記録されていません。" };
 
 export function MetricBoard({ match }: { match: MatchDetail }) {
+  const values = wholeMatchTeamValues(match.metrics);
   const groups = (Object.keys(GROUP_LABEL) as MetricGroup[])
-    .map((g) => ({ group: g, defs: match.metricDefinitions.filter((d) => d.group === g) }))
+    .map((g) => ({ group: g, defs: match.metricDefinitions.filter((d) => d.group === g && values.has(d.id)) }))
     .filter((g) => g.defs.length > 0);
-  const cell = (metricId: string, side: "A" | "B") => {
-    const c = match.metrics.find((m) => m.metricId === metricId && m.side === side);
-    if (!c) throw new Error(`metric ${metricId}/${side} missing`);
-    return c.value;
-  };
+  if (groups.length === 0) return null;
   return (
     <section className="flex flex-col gap-4" aria-labelledby="metrics-heading">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -63,8 +62,8 @@ export function MetricBoard({ match }: { match: MatchDetail }) {
                       <TooltipContent className="max-w-64">{def.description}</TooltipContent>
                     </Tooltip>
                   </div>
-                  <MetricSideValue def={def} value={cell(def.id, "A")} side="A" />
-                  <MetricSideValue def={def} value={cell(def.id, "B")} side="B" />
+                  <MetricSideValue def={def} value={values.get(def.id)?.A ?? NO_SAVED_VALUE} side="A" />
+                  <MetricSideValue def={def} value={values.get(def.id)?.B ?? NO_SAVED_VALUE} side="B" />
                 </li>
               ))}
             </ul>

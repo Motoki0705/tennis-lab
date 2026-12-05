@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Noto_Sans_JP } from "next/font/google";
+import { Suspense } from "react";
 
 import { MotionProvider } from "@/components/app/motion-provider";
 import { SiteHeader } from "@/components/app/site-header";
@@ -41,7 +42,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <MotionProvider>
           <TooltipProvider delayDuration={150}>
             <SiteHeader />
-            <main className="flex-1">{children}</main>
+            <main className="flex-1">
+              <Suspense fallback={<p className="mx-auto max-w-6xl px-4 py-8 text-sm">読み込み中…</p>}>
+                {children}
+              </Suspense>
+            </main>
           </TooltipProvider>
         </MotionProvider>
       </body>

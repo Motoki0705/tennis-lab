@@ -5,6 +5,7 @@
  */
 export const DATA_SOURCE_KINDS = ["demo", "api"] as const;
 export type DataSourceKind = (typeof DATA_SOURCE_KINDS)[number];
+export type AuthMode = "open-demo" | "required";
 
 export function parseDataSourceKind(value: string | undefined): DataSourceKind {
   if (value === "demo" || value === "api") return value;
@@ -25,4 +26,16 @@ export function assertRuntimeMatchesBuild(runtime: string | undefined, built: st
     );
   }
   return kind;
+}
+
+export function parseAuthMode(value: string | undefined, source: DataSourceKind): AuthMode {
+  if (value === "required" || (value === "open-demo" && source === "demo")) return value;
+  throw new Error('TENNIS_WEB_AUTH_MODE must be "required", or "open-demo" with TENNIS_WEB_DATA_SOURCE=demo.');
+}
+
+export function assertAuthModeMatchesBuild(runtime: string | undefined, built: string | undefined, source: DataSourceKind) {
+  const mode = parseAuthMode(runtime, source);
+  if (built !== mode) {
+    throw new Error(`TENNIS_WEB_AUTH_MODE is ${JSON.stringify(mode)} at runtime but the build used ${JSON.stringify(built)}. Rebuild with the same value.`);
+  }
 }

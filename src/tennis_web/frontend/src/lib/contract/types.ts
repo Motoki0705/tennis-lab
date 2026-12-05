@@ -246,7 +246,7 @@ export interface Point {
   terminalCause: TerminalCause;
   rallyLength: number | null;
   durationSec: number | null;
-  media: { videoAvailable: boolean; clipId: string };
+  media: { videoAvailable: boolean; clipId: string | null };
   shots: Shot[];
 }
 

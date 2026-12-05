@@ -1,4 +1,4 @@
-import { assertRuntimeMatchesBuild } from "@/lib/data/source-kind";
+import { assertAuthModeMatchesBuild, assertRuntimeMatchesBuild } from "@/lib/data/source-kind";
 
 /**
  * Refuse to start a server whose data source is unset, unknown or differs
@@ -7,7 +7,8 @@ import { assertRuntimeMatchesBuild } from "@/lib/data/source-kind";
  */
 export function register() {
   try {
-    assertRuntimeMatchesBuild(process.env.TENNIS_WEB_DATA_SOURCE, process.env.TENNIS_WEB_BUILD_DATA_SOURCE);
+    const source = assertRuntimeMatchesBuild(process.env.TENNIS_WEB_DATA_SOURCE, process.env.TENNIS_WEB_BUILD_DATA_SOURCE);
+    assertAuthModeMatchesBuild(process.env.TENNIS_WEB_AUTH_MODE, process.env.TENNIS_WEB_BUILD_AUTH_MODE, source);
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     if (process.env.NEXT_RUNTIME === "nodejs") process.exit(1);

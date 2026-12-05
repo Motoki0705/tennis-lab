@@ -167,6 +167,16 @@ def test_openapi_matches_live_routes() -> None:
     assert schema["info"]["version"] == "tennis-web.v0"
     assert {path: sorted(methods) for path, methods in schema["paths"].items()} == {
         "/healthz": ["get"],
+        "/v0/account": ["get"],
+        "/v0/account/requests": ["post"],
         "/v0/matches": ["get"],
         "/v0/matches/{id}": ["get"],
+        "/v0/matches/{id}/points/{point_id}": ["get"],
+        "/v0/matches/{id}/points/{point_id}/media": ["get"],
     }
+    for path, methods in schema["paths"].items():
+        if path.startswith("/v0/"):
+            assert all(
+                method["security"] == [{"HTTPBearer": []}]
+                for method in methods.values()
+            )
