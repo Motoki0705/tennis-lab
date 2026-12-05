@@ -6,7 +6,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Any, cast, get_type_hints
+from typing import Any, cast
 
 from omegaconf import DictConfig, OmegaConf
 
@@ -63,7 +63,6 @@ from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsConf
 from src.tennis_scene.pipeline.components.ball.selection.contracts import (
     BallPointsMethod,
 )
-from src.tennis_scene.pipeline.components.ball.selection.wasb import WasbConfig
 from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CameraGeometryConfig,
 )
@@ -212,10 +211,6 @@ _FLAG_SCHEMA = StrictConfigSchema(name="tennis_scene.stage", fields={"enabled": 
 _BALL_POINTS_SCHEMA = StrictConfigSchema(name="tennis_scene.ball_points", fields={
     "method": ConfigField.of(str),
     "max_candidates": ConfigField.of(int),
-    "wasb": ConfigField.mapping(StrictConfigSchema(name="tennis_scene.ball_points.wasb", fields={
-        name: ConfigField.of(float, int) if kind is float else ConfigField.of(kind)
-        for name, kind in get_type_hints(WasbConfig).items()
-    })),
 })
 
 _BALL_SMOOTHING_SCHEMA = StrictConfigSchema(name="tennis_scene.ball_smoothing", fields={
@@ -607,10 +602,7 @@ class PipelineRuntimeConfig:
         points = _mapping(value["ball_points"], name="ball_points")
         ball_points = BallPointsConfig(
             cast(BallPointsMethod, points["method"]), cast(int, points["max_candidates"]),
-            WasbConfig(**cast(dict[str, Any], points["wasb"])),
         )
-        if ball_points.method != "current" and (ball_config is None or not ball_section["enabled"]):
-            raise SemanticConfigurationError("Evidence-based ball points require ball_detection.method=model and enabled=true")
         if ball_config is not None and ball_points.max_candidates > ball_config.candidates.max_candidates:
             raise SemanticConfigurationError("ball_points.max_candidates exceeds ball_detection.candidates.max_candidates")
         ball_smoothing = TemporalSmoothingConfig(**cast(dict[str, Any], dict(_mapping(value["ball_smoothing"], name="ball_smoothing"))))

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, is_dataclass
-from typing import Any, Protocol
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -161,29 +161,13 @@ class MethodInput:
     def num_frames(self) -> int:
         return len(self.frame_indices)
 
-    def select_cameras(self, camera_ids: tuple[str, ...]) -> MethodInput:
-        if (
-            len(set(camera_ids)) != len(camera_ids)
-            or len(camera_ids) < 2
-            or any(camera not in self.camera_ids for camera in camera_ids)
-        ):
-            raise ValueError("Select at least two distinct available camera IDs")
-        return MethodInput(
-            self.clip_id,
-            self.frame_indices,
-            self.fps,
-            self.source_size_wh,
-            tuple(self.views[self.camera_ids.index(camera)] for camera in camera_ids),
-        )
-
 
 @dataclass(frozen=True, slots=True)
 class Ball3DResult:
     """Court metres on the full source timeline; used_views is (V,T).
 
     Optional cameras/offsets describe the selected views, in camera_ids order.
-    A camera's frame t observes world time t/fps + offset_seconds. No offset
-    or calibration is inferred for a held-out camera.
+    A camera's frame t observes world time t/fps + offset_seconds.
     """
 
     camera_ids: tuple[str, ...]
@@ -258,18 +242,3 @@ class Ball3DResult:
                     "Result offsets must be finite seconds in camera order"
                 )
         readonly_arrays(self)
-
-
-class BallMethod(Protocol):
-    """Implementations get only the selected fixed views, never scoring labels."""
-
-    @property
-    def name(self) -> str: ...
-
-    @property
-    def config(self) -> Mapping[str, Any]: ...
-
-    @property
-    def requires_court_lines(self) -> bool: ...
-
-    def __call__(self, inputs: MethodInput) -> Ball3DResult: ...

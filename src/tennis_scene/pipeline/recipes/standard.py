@@ -337,7 +337,6 @@ def standard_definition(cfg: PipelineRuntimeConfig, source: ClipSource, *, code_
     ball_points = BallPointsModule(cfg.ball_smoothing, selection=cfg.ball_points)
     points_input = BallPointsInputAssembler(
         decoder=None if ball_config is None else BallCandidateDecoder(ball_config.score_threshold, ball_config.subpixel_refine),
-        require_timestamps=cfg.ball_points.method != "current",
     )
     for camera in ids if include_ball else ():
         if ball_config is None and cfg.ball_method != "gpt_annotation":
