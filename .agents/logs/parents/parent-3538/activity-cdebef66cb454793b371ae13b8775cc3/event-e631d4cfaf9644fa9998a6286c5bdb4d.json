@@ -1,0 +1,83 @@
+{
+  "record": {
+    "data": {
+      "action_id": "819b3e70e94f4e7db578b1e1b2e99e75",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.review-request; artifact=saved parent verification; content_sha256=48b3366ee7651f5068ac32f53565f9c5da9b3ebfb321d9dc8d8651082b23ba17; private evidence"
+        },
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=parent.record-result; artifact=registry task verification and child issue evidence; content_sha256=48b3366ee7651f5068ac32f53565f9c5da9b3ebfb321d9dc8d8651082b23ba17; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "parent_verification",
+      "previous_result_id": null,
+      "repeat": null,
+      "status": "success",
+      "summary": "parent.record-result: PRs=[3593]; 作成ワーカー（Sol）の報告（HEAD 9ed66ce939c8b3bcccd77d4de2d272284e122dfa）: 2,080MiBを確保・解放した直後に同じプロセスで実行し、修正前の失敗と修正後の成功を確認。対象ファイル13件、prepushの規約テスト4件、Ruff・mypyが成功。PR CIは進行中。",
+      "verifies": []
+    },
+    "id": "e631d4cfaf9644fa9998a6286c5bdb4d",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "cdebef66cb454793b371ae13b8775cc3",
+      "delegation": null,
+      "issue": null,
+      "parent": 3538,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "4550a34b395849d0b794aa6a7cfcd8e2"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T10:57:57.219871+00:00"
+      },
+      "recorded_at": "2026-12-05T10:57:57.219885+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 0,
+    "version": 2
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "record": {
+    "data": {
+      "action_id": "699cadec20a84403baedc07f3e2caee6",
+      "auxiliary": {
+        "effective_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "elapsed_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "selected_model": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "usage": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        },
+        "wait_seconds": {
+          "reason": "not reported by this source",
+          "status": "unavailable"
+        }
+      },
+      "changes": {
+        "code": "unconfirmed",
+        "conditions": "unconfirmed",
+        "instruction": "unconfirmed",
+        "requirements": "unconfirmed",
+        "verified_scope": "unconfirmed"
+      },
+      "evidence": [
+        {
+          "kind": "unavailable",
+          "reason": "capture_source=merge.progression; artifact=progression state; content_sha256=c135bf4c96b27259024397ebd44cc28893497a9dd979db0c485b35631a550a52; private evidence"
+        }
+      ],
+      "final_report": {
+        "reason": "not a final-report observation",
+        "status": "unavailable"
+      },
+      "observer": "machine",
+      "previous_result_id": "42a42a0ea3154fe2adbf0b95d29c44c5",
+      "repeat": null,
+      "status": "partial",
+      "summary": "Automatic progression: parent_wait; run `[private identifier]` が parent_wait に移ったら、現 HEAD と `main` を `review-preflight` で照合し、同じ run を `merge-rebind` してください。正式レビューの引き継ぎ可否を確認したうえで `merge-continue` をお願いします。",
+      "verifies": []
+    },
+    "id": "fe4867cf436b482085d86ee819140cbe",
+    "kind": "result",
+    "schema_version": 1,
+    "scope": {
+      "activity_key": "b82113c9441c45a8901cacee4d06abc5",
+      "delegation": null,
+      "issue": null,
+      "parent": 3538,
+      "repo": "Motoki0705/tennis-lab",
+      "review_key": "b454054da5504f379e6803c530c43218"
+    },
+    "time": {
+      "occurred_at": {
+        "reason": "source occurrence time unavailable",
+        "status": "unavailable"
+      },
+      "received_at": {
+        "status": "observed",
+        "value": "2026-12-05T16:37:52.622463+00:00"
+      },
+      "recorded_at": "2026-12-05T16:37:52.622475+00:00"
+    }
+  },
+  "sanitization": {
+    "local_paths": {},
+    "replacements": 1,
+    "version": 2
+  }
+}
