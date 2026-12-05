@@ -11,7 +11,7 @@
 - **比較の起点**：[baseline.md](baseline.md)。
   - 新版の train：M1 30/47、M2 34/47、M3 25/46。
   - M4 の勝者 A/B：B5 0.1% で 24〜25/34、B5 0.25% で 11〜14/34、E4 ±1・±2 で 0/25。
-- **採用**：[E012](experiments/E012.md)。最終 test では、val の後に追加した例外を使わず、採用条件を満たした。
+- **採用**：[E012](experiments/E012.md)。最終 test では、val の後に追加した例外を使わず、採用条件を満たした。 [採用の run ノード](../../nodes/tennis_scene/000201-run-i3495-confirmation-bounded-single-point.md) · [最終 test の原本](../../reports/match-sequence-confirmation-final-test/)
 - **実行中**：研究ループの実験14件と最終 test は完了し、実行中の実験は0件。
 - **次の一手**：研究ループは終了。取り込み PR #3527 の修正は子 [#3523](https://github.com/Motoki0705/tennis-lab/issues/3523) が担当する。事前登録に規則の版がなく、時刻を測り直した接触の参照が欠けるという major 2件を受けて修正中。マージは親が確認する。 [正式レビュー](https://github.com/Motoki0705/tennis-lab/pull/3527#issuecomment-7432768563)
 - **統計の方針**：C21 の再生成後も得点率などは A・B とも区間 [0, 1] だった。C21 が「結果に依存する根拠」を率の独立な分母から外すため。2026-12-05 の会話で人間は「方針の見直しを別に立てる（推奨）」を選び、DP の矛盾しない経路上の区間と未確定点数を Web で選手に示したいと伝えた。新しい親 issue [#3545](https://github.com/Motoki0705/tennis-lab/issues/3545) を起票した。 [人間の発言と背景](report.md#残課題と再開の条件)

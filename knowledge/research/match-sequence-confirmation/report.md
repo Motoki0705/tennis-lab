@@ -26,14 +26,14 @@
 | 誤確定（全条件の合計） | 0（無介入）、E4 で最大12 → 0 | 6 → 0 | 4 → 0 |
 | 正解の経路がつながる条件（各モード） | 9/14 → 14/14 | 11/14 → 14/14 | 10/14 → 14/14 |
 
-- 現行モード（終端条件なし）でも、全主指標が非劣性で、誤確定は増えなかった。
+- 最終 test の現行モード（終端条件なし）でも、全主指標が非劣性で、誤確定は増えなかった。
 - baseline は [baseline.md](baseline.md)。
 
 ## 独立再現と最終 test
 
 - **val**（[E012](experiments/E012.md#val-での再現の結果2026-12-05)）：事前登録の4条件のうち3条件（誤確定、M4、包含と経路）を満たした。無介入の終了原因1点（`clip_002`）が確定から保留になり、「正しい確定を失わない」が未達だった。
   - 原因の調査（[E014](experiments/E014.md)）：原因は E009（接触時刻の区間）による安全側の保留。val に合わせて直す根拠はなく、規則は変えなかった。
-- **最終 test**（[E012](experiments/E012.md#最終-test-の結果2026-12-05)、事前登録は [state.md](state.md#最終testの事前登録)）：4つの判定をすべて満たし、`compare` も `adopt: true`。val の後に足した例外は使わなかった。
+- **最終 test**（[E012](experiments/E012.md#最終-test-の結果2026-12-05)、事前登録は [state.md](state.md#最終testの事前登録)）：4つの判定をすべて満たし、`compare` も `adopt: true`。val の後に足した例外は使わなかった。 [最終 test の原本](../../reports/match-sequence-confirmation-final-test/) · [SHA256SUMS](../../reports/match-sequence-confirmation-final-test/SHA256SUMS)
 - **手順からの逸脱**：research-session の手順では、val での再現と最終 test は「実装から独立した担当」が行う。この研究では、E012 を作った worker `e002` が実行した。コードと設定を変えずに、登録した固定のコマンドで実行したことは、記録と SHA-256 で確かめた。
 - **test のデータ**：test の11点は、Phase 3 の C18・C20・C22・C23 の採点に使われている。この研究の手法には未見だが、データとしては既知。test と val は11点ずつと小さく、M4 の分母も5〜8と小さい。
 
@@ -48,11 +48,11 @@
 | [E007](experiments/E007.md) | 1クリップ1得点の制約 | 採用（E012 の一部） |
 | [E008](experiments/E008.md) | 無介入の局所保留を GT で点ごとに調べる | 1つの規則を採用（E012 の一部）。保留の大半は観測の不足 |
 | [E010](experiments/E010.md) | 頑健半径による保留 | 棄却（無介入の確定が大きく減る）。 [run ノード](../../nodes/tennis_scene/000199-run-i3495-confirmation-robust-radius.md) |
-| [E011](experiments/E011.md)・[E012](experiments/E012.md) | 組み合わせ | E012 を採用 |
+| [E011](experiments/E011.md)・[E012](experiments/E012.md) | 組み合わせ | E012 を採用。 [run ノード](../../nodes/tennis_scene/000201-run-i3495-confirmation-bounded-single-point.md) |
 | [E013](experiments/E013.md) | 独立の観測どうしの照合 | 棄却（強い誤観測は、その事実の唯一の観測だった）。 [run ノード](../../nodes/tennis_scene/000200-run-i3495-confirmation-independent-observations.md) |
 | [E014](experiments/E014.md) | val で失った確定の原因の調査 | E012 を変えない判断の根拠 |
 
-- 仮説ごとの状態は [hypotheses.md](hypotheses.md)、実験の一覧は [ledger.md](ledger.md)。
+- 仮説ごとの状態は [hypotheses.md](hypotheses.md)、実験の一覧は [ledger.md](ledger.md)、確定した知見は [group ノード](../../nodes/tennis_scene/000202-group-i3491-match-sequence-confirmation.md)。
 - 取り込みの子 #3523 は PR #3527 で、全試合 DP への組み込みと C21 の主要チームスタッツの再生成を行った。正式レビューの major 2件（最終 test の事前登録に規則の版がない、時刻を測り直した接触の参照が欠ける）を修正中。マージは親が確認する。 [#3523](https://github.com/Motoki0705/tennis-lab/issues/3523) · [PR #3527](https://github.com/Motoki0705/tennis-lab/pull/3527) · [正式レビュー](https://github.com/Motoki0705/tennis-lab/pull/3527#issuecomment-7432768563)
 
 ## 分かったこと
