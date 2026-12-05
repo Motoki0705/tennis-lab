@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, replace
 from math import fsum, isfinite
-from typing import Any
+from typing import Any, get_args
 
 from src.tennis_scene.analytics.geometry import BIN_VERSION, DEPTH_BINS, LANES
 from src.tennis_scene.analytics.input_policy import InputPolicy, match_scoring_rules
@@ -30,6 +30,14 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     AUTO_SCORE_VERSION,
     SCORE_EVIDENCE,
 )
+from src.tennis_scene.analytics.positioning_contract import (
+    POSITION_METRIC,
+    POSITION_TABLE,
+    ZONE_VERSION,
+    PositionOutcome,
+    PositionPhase,
+    PositionZone,
+)
 from src.tennis_scene.analytics.serve_analysis import Serve, observe_serves
 from src.tennis_scene.analytics.serve_conditions import (
     SERVE_ANALYSIS_VERSION,
@@ -47,7 +55,12 @@ from src.tennis_scene.analytics.shot_analysis import (
     shot_conditions,
 )
 from src.tennis_scene.analytics.shot_outcomes import shot_analysis_outcome
-from src.tennis_scene.analytics.statistics_attribution import Row, Tables, only_known
+from src.tennis_scene.analytics.statistics_attribution import (
+    Row,
+    Tables,
+    group_rows,
+    only_known,
+)
 from src.tennis_scene.analytics.statistics_confirmation import (
     CONFIRMATION_POLICIES,
     GEOMETRY_LANDING_MISSING,
@@ -144,6 +157,7 @@ class Sample:
 
 
 _REVIEWED_WINNER_METRICS = SCORE_METRICS | {
+    POSITION_METRIC,
     "point.win_rate", "serve.point_win_rate", "return.point_win_rate",
     "serve.first_point_win_rate", "serve.second_point_win_rate",
     "conditional.point_win_rate", "conditional.landing_point_win_rate",
@@ -517,7 +531,9 @@ def _cell(
         )
         kind = "reference" if reference or geometry_samples else "exact"
     bin_version = None
-    if definition.bin_axes:
+    if definition.metric_id == POSITION_METRIC:
+        bin_version = ZONE_VERSION
+    elif definition.bin_axes:
         bin_version = (
             SERVE_ANALYSIS_VERSION if definition.metric_id in SERVE_METRIC_AXES
             else CONTACT_ZONE_VERSION if definition.metric_id in SHOT_ANALYSIS_METRICS
@@ -1560,6 +1576,47 @@ def aggregate_statistics(
     )
 
 
+def _position_samples(
+    moments: Iterable[list[Row]], side: Side, winner: Side, zone: PositionZone,
+) -> Iterable[Sample]:
+    for moment in moments:
+        if moment[0]["winner_side"] != winner:
+            continue
+        players = [row for row in moment if row["side"] == side]
+        if len(players) > 2:
+            raise ValueError("Positioning moment has more than two players on one side")
+        for row in players:
+            if row["zone"] is None:
+                yield _unknown(row["id"], row["zone_missing_reason"])
+            else:
+                yield _result(row["id"], row["zone"] == zone)
+        for _ in range(2 - len(players)):
+            yield _unknown(None, "player_side_unresolved")
+
+
+def _position_cells(rows: list[Row], scope: Row) -> Iterable[Cell]:
+    definition = METRIC_DEFINITIONS[POSITION_METRIC]
+    by_phase = group_rows(rows, "phase")
+    for phase in get_args(PositionPhase):
+        moments: dict[tuple[int, int | None, int | None], list[Row]] = defaultdict(list)
+        for row in by_phase.get(phase, []):
+            moments[row["clip_id"], row["point_id"], row["event_id"]].append(row)
+        for moment in moments.values():
+            if len(moment) != 4 or len({row["winner_side"] for row in moment}) != 1:
+                raise ValueError("Positioning requires four rows with the same winner per moment")
+        for side in get_args(Side):
+            for outcome in get_args(PositionOutcome):
+                winner = side if outcome == "won" else other_side(side)
+                for zone in get_args(PositionZone):
+                    yield _cell(
+                        definition,
+                        Subject("team", side),
+                        _position_samples(moments.values(), side, winner, zone),
+                        {**scope, "phase": phase, "outcome": outcome, "zone": zone},
+                        reference=True,
+                    )
+
+
 def aggregate_cells(
     tables: Tables, data: StatisticsInput, *, scope: Row, reference: bool,
     inferred_point_reference: bool = False,
@@ -1634,9 +1691,17 @@ def aggregate_cells(
     )
     predicted_coverage = _predicted_coverage(tables, clip_subset)
     serves = tuple(observe_serves(tables, data))
-    cells = []
+    cells: list[Cell] = []
     for definition in METRIC_DEFINITIONS.values():
         metric_id = definition.metric_id
+        if metric_id == POSITION_METRIC:
+            rows = [
+                row for row in tables.get(POSITION_TABLE, ())
+                if clip_subset is None or row["clip_id"] in clip_subset
+            ]
+            if rows and scope.get("mode") == REVIEWED_SEQUENCE:
+                cells.extend(_position_cells(rows, scope))
+            continue
         if metric_id.startswith("rally."):
             for point_id, point in points.items():
                 cells.append(

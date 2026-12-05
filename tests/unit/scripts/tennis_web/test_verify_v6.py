@@ -1,21 +1,55 @@
 from __future__ import annotations
 
+from itertools import product
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 import pytest
 
 from scripts.tennis_web.verify_v6 import (
     _compare_point_outcomes,
+    _compare_position_point_ends,
     _compare_serve_analysis,
     _require_serve_inventory,
 )
+from scripts.tennis_web.verify_v6_positions import _require_position_page
 from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_V2_SHA256
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     ReferencePoint,
     References,
 )
+from src.tennis_scene.analytics.positioning_contract import (
+    POSITION_METRIC,
+    PositionOutcome,
+    PositionPhase,
+    PositionZone,
+)
 from src.utils.tennis_scoring import ScoreCount
+
+
+@pytest.mark.parametrize("missing", ["all", "one_phase_replaced"])
+def test_verifier_requires_all_v6_position_zone_cells(missing: str) -> None:
+    cells = [
+        {
+            "metricId": POSITION_METRIC, "side": side,
+            "evidence": {"filters": {"phase": phase, "outcome": outcome, "zone": zone}},
+        }
+        for side, phase, outcome, zone in product(
+            ("A", "B"), get_args(PositionPhase), get_args(PositionOutcome), get_args(PositionZone),
+        )
+    ]
+    if missing == "all":
+        cells.clear()
+    else:
+        cells[0] = cells[len(get_args(PositionOutcome)) * len(get_args(PositionZone))]
+    with pytest.raises(ValueError, match="Expected all 36 V6 position zone cells"):
+        _compare_position_point_ends({"metrics": cells, "points": []})
+
+
+def test_verifier_rejects_an_empty_position_page_with_matching_metadata() -> None:
+    expected = {"offset": 0, "total": 1, "generation": "current"}
+    with pytest.raises(ValueError, match="Position API page has missing or extra rows"):
+        _require_position_page({**expected, "positions": []}, expected, [{"id": 1}])
 
 
 @pytest.fixture

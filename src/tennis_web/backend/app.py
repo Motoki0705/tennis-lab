@@ -32,6 +32,8 @@ from src.tennis_web.backend.schemas import (
     MatchSummary,
     Point,
     PointMedia,
+    PositionPage,
+    PositionQuery,
     ResponseModel,
     ServeAnalysis,
     ShotPage,
@@ -322,6 +324,16 @@ def create_app(
             raise HTTPException(404, _NOT_FOUND)
         return page
 
+    def get_positions(
+        id: str, query: Annotated[PositionQuery, Query()], account_id: ApprovedAccount,
+        connection: Database,
+    ) -> PositionPage:
+        """Read the phase and outcome-conditioned player positions of an authorized match."""
+        page = matches.get_positions(connection, account_id, _match_id(id), query)
+        if page is None:
+            raise HTTPException(404, _NOT_FOUND)
+        return page
+
     def get_media(
         id: str, point_id: str, account_id: ApprovedAccount, connection: Database
     ) -> PointMedia:
@@ -411,6 +423,12 @@ def create_app(
     api.add_api_route(
         "/v0/matches/{id}/points/{point_id}/media",
         get_media,
+        methods=["GET"],
+        responses=detail_errors,
+    )
+    api.add_api_route(
+        "/v0/matches/{id}/positions",
+        get_positions,
         methods=["GET"],
         responses=detail_errors,
     )

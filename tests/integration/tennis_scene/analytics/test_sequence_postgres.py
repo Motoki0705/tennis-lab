@@ -80,7 +80,9 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     PLAYER_PINS,
     project_sequence,
 )
+from src.tennis_scene.analytics.positioning_contract import POSITION_METRIC
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
 from src.tennis_scene.analytics.shot_analysis import SHOT_ANALYSIS_METRICS
 from src.tennis_scene.analytics.statistics import aggregate_cells, aggregate_statistics
 from src.tennis_scene.ball_events.rules import BallEvent
@@ -848,7 +850,7 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
         identity_manifest_sha256=V6_MANIFEST,
         mode=ANNOTATED_SEQUENCE,
     )
-    assert {row["metric_id"] for row in metrics["metric_snapshots"]} == set(METRIC_DEFINITIONS)
+    assert {row["metric_id"] for row in metrics["metric_snapshots"]} == set(METRIC_DEFINITIONS) - {POSITION_METRIC}
     team_a = {
         row["metric_id"]: row
         for row in metrics["metric_snapshots"]
@@ -919,7 +921,8 @@ def test_sequence_upgrade_replays_candidates_and_traces_a_held_point(
             )
     with postgres_db.begin() as connection:
         snapshots = Base.metadata.tables["metric_snapshots"]
-        connection.execute(snapshots.delete().where(snapshots.c.metric_id.in_(SHOT_ANALYSIS_METRICS)))
+        newer_metrics = {*SHOT_ANALYSIS_METRICS, *SERVE_METRIC_AXES}
+        connection.execute(snapshots.delete().where(snapshots.c.metric_id.in_(newer_metrics)))
     with pytest.raises(CommandError, match="annotated sequence data"):
         command.downgrade(config, "0008")
     with postgres_db.connect() as connection:

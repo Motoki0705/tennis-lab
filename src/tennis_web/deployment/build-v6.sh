@@ -4,7 +4,38 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../../.."
 : "${DATA_ROOT:?Set DATA_ROOT to the directory containing tennis_multiview}" \
   "${C16_PLAYER:?Set C16_PLAYER to the pinned match-default.json}" \
-  "${OUT:?Set OUT to a directory for the build receipts}"
+  "${OUT:?Set OUT to a directory for the build receipts}" \
+  "${TENNIS_WEB_DB_CONTAINER:?Set TENNIS_WEB_DB_CONTAINER to a dedicated PostgreSQL container}" \
+  "${TENNIS_WEB_DB_OWNER:?Set TENNIS_WEB_DB_OWNER to the dedicated database owner label value}" \
+  "${TENNIS_WEB_DB_VOLUME:?Set TENNIS_WEB_DB_VOLUME to the dedicated PostgreSQL volume}" \
+  "${TENNIS_WEB_DB_PORT:?Set TENNIS_WEB_DB_PORT to the dedicated loopback port}"
+
+case "$TENNIS_WEB_DB_CONTAINER" in
+  tennis-web-dev|tennis-web-dev-*|tennis-lab-3523-pg|tennis-lab-3523-pg-*)
+    printf '%s\n' 'The V6 build requires a dedicated database. Shared databases are refused.' >&2
+    exit 1
+    ;;
+esac
+owner_label='org.tennis-lab.tennis-web.v6-owner'
+if ! container_id=$(docker container inspect "$TENNIS_WEB_DB_CONTAINER" | jq -er \
+  --arg name "/$TENNIS_WEB_DB_CONTAINER" --arg volume "$TENNIS_WEB_DB_VOLUME" \
+  --arg port "$TENNIS_WEB_DB_PORT" --arg label "$owner_label" --arg owner "$TENNIS_WEB_DB_OWNER" '
+  .[0] | select(.Name == $name and .State.Running
+    and .Config.Labels[$label] == $owner
+    and .Config.Labels["com.docker.compose.project"] != "tennis-web-dev"
+    and .NetworkSettings.Ports["5432/tcp"] == [{HostIp:"127.0.0.1", HostPort:$port}]
+    and [.Mounts[] | select(.Destination == "/var/lib/postgresql/data") | {Type, Name, RW}]
+      == [{Type:"volume", Name:$volume, RW:true}]) | .Id
+'); then
+  printf '%s\n' 'The PostgreSQL container, owner label, data volume or loopback port does not match.' >&2
+  exit 1
+fi
+if ! docker volume inspect "$TENNIS_WEB_DB_VOLUME" | jq -e \
+  --arg label "$owner_label" --arg owner "$TENNIS_WEB_DB_OWNER" '.[0].Labels[$label] == $owner' >/dev/null; then
+  printf '%s\n' 'The PostgreSQL data volume must have the same dedicated owner label.' >&2
+  exit 1
+fi
+
 meiji="$DATA_ROOT/tennis_multiview/processed/meiji_4cam"
 release="$meiji/benchmarks/multiview-v6"
 gt="$meiji/point_outcome_gt/terminal_cause_gt.v2.json"
@@ -38,10 +69,24 @@ run() {
     .venv/bin/python -m src.tennis_scene.analytics "$@" > "$OUT/$name.json"
 }
 
-compose=(docker compose --project-name "${TENNIS_WEB_DB_PROJECT:-tennis-web-dev}" --file src/tennis_web/deployment/compose.yaml)
-"${compose[@]}" up -d --wait
-export DATABASE_URL="postgresql+psycopg://tennis_web_builder:tennis_web_builder@127.0.0.1:${TENNIS_WEB_DB_PORT:-55438}/tennis_web_dev"
-psql=("${compose[@]}" exec -T postgres psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder -d tennis_web_dev)
+export DATABASE_URL="postgresql+psycopg://tennis_web_builder:tennis_web_builder@127.0.0.1:$TENNIS_WEB_DB_PORT/tennis_web_dev"
+psql=(docker exec -i "$container_id" psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder -d tennis_web_dev)
+container_cluster=$("${psql[@]}" -Atqc 'SELECT system_identifier FROM pg_control_system()')
+loopback_cluster=$(.venv/bin/python - <<'PY'
+from src.tennis_scene.analytics.db.connection import analytics_engine
+
+engine = analytics_engine()
+try:
+    with engine.connect() as connection:
+        print(connection.exec_driver_sql("SELECT system_identifier FROM pg_control_system()").scalar_one())
+finally:
+    engine.dispose()
+PY
+)
+if [[ -z $container_cluster || $container_cluster != "$loopback_cluster" ]]; then
+  printf '%s\n' 'The loopback PostgreSQL connection differs from the dedicated container.' >&2
+  exit 1
+fi
 if [[ $("${psql[@]}" -Atq -c "SELECT to_regclass('public.ingest_runs') IS NOT NULL") == t ]] &&
   [[ $("${psql[@]}" -Atq -v manifest="$manifest" <<'SQL'
 SELECT count(*) FROM ingest_runs
@@ -84,14 +129,22 @@ run outcome-gt outcome-gt store "${scope[@]}" \
   --terminal-gt "$gt" --terminal-gt-sha256 "$terminal_gt" \
   --serve-observations "$serves" --serve-observations-sha256 "$visual_serves" \
   --projects "$meiji/projects.json" --projects-sha256 "$projects" --data-root "$DATA_ROOT"
-run statistics metrics generate --mode reviewed_sequence --owner-team "$OWNER" \
-  --match-context "$(jq -er .match_context_id "$OUT/ingest.json")" \
-  --manifest-sha256 "$manifest" --identity-manifest-sha256 "$manifest" \
-  --terminal-gt-sha256 "$terminal_gt" --terminal-gt-sources human_reviewed,human_corrected \
-  --terminal-gt-min-confidence high
+match=(--owner-team "$OWNER" --match-context "$(jq -er .match_context_id "$OUT/ingest.json")"
+  --manifest-sha256 "$manifest")
+reviewed_gt=(--terminal-gt-sha256 "$terminal_gt" --terminal-gt-sources human_reviewed,human_corrected
+  --terminal-gt-min-confidence high)
+run positioning positioning --benchmark "$release" "${match[@]}" "${reviewed_gt[@]}"
+jq -e '.coverage.rows == 1580 and (.by_phase | map_values(.rows))
+  == {serve_contact:360, shot_contact:944, point_end:276}' "$OUT/positioning.json" > /dev/null || {
+  printf '%s\n' 'The fixed V6 build must save 1,580 position rows with the expected counts by phase.' >&2
+  exit 1
+}
+run statistics metrics generate --mode reviewed_sequence "${match[@]}" \
+  --identity-manifest-sha256 "$manifest" "${reviewed_gt[@]}"
 jq -e '.mode == "reviewed_sequence" and .clip_count == 69 and .clips_by_split == {train:47,val:11,test:11}
   and (.point_outcomes | length) == 69
   and ([.point_outcomes[] | select(.winner_source == "projects_json" and .winner_team != null)] | length) == 69
-  and ([.point_outcomes[] | select(.terminal_cause_source == "outcome_gt" and .terminal_cause != null)] | length) == 26' \
+  and ([.point_outcomes[] | select(.terminal_cause_source == "outcome_gt" and .terminal_cause != null)] | length) == 26
+  and ([.metric_snapshots[] | select(.metric_id == "position.zone_share")] | length) == 36' \
   "$OUT/statistics.json" > /dev/null
 jq '{clip_count, mode, statistics_version, snapshot_count: (.metric_snapshots | length)}' "$OUT/statistics.json"

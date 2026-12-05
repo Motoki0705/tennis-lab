@@ -1,4 +1,4 @@
-"""Development check for every Web API metric cell against the V6 receipt."""
+"""Check Web API metrics and saved observations for the pinned V6 match."""
 
 from __future__ import annotations
 
@@ -6,13 +6,18 @@ import argparse
 import json
 import os
 from collections import Counter
+from itertools import product
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args
 
 from fastapi.testclient import TestClient
 from pydantic.alias_generators import to_camel
 from sqlalchemy import Connection, select
 
+from scripts.tennis_web.verify_v6_positions import (
+    compare_position_pages,
+    stored_positions,
+)
 from src.tennis_scene.analytics.db.models import Clip, ServeAttempt
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_V2_SHA256
@@ -25,6 +30,12 @@ from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
 from src.tennis_scene.analytics.point_outcome.sequence.meiji import (
     read_meiji_observations,
     read_meiji_references,
+)
+from src.tennis_scene.analytics.positioning_contract import (
+    POSITION_METRIC,
+    PositionOutcome,
+    PositionPhase,
+    PositionZone,
 )
 from src.tennis_scene.analytics.serve_conditions import SERVE_METRIC_AXES
 from src.tennis_scene.analytics.shot_analysis import (
@@ -70,6 +81,7 @@ _EVIDENCE_FIELDS = {
 }
 _HUMAN_CAUSES = ("human_reviewed", "human_corrected")
 _V6_CAUSE_REVIEW_PENDING = "video_000/clip_006"
+_V6_POSITION_CELL_COUNT = 36
 _V6_SERVE_COUNT = 94
 _V6_SERVE_TRAJECTORIES = 91
 _V6_SERVE_TRAJECTORY_HOLDS = {
@@ -106,7 +118,11 @@ def _compare(cell: dict[str, Any], raw: dict[str, Any]) -> None:
     if not team:
         expected_condition["subject"] = [raw["subject_type"], raw["subject_id"]]
     condition = cell["condition"]
-    if raw["metric_id"] in SERVE_METRIC_AXES:
+    if raw["metric_id"] == POSITION_METRIC:
+        condition_matches = condition == "&".join(
+            f"{key}={filters[key]}" for key in ("phase", "outcome", "zone")
+        )
+    elif raw["metric_id"] in SERVE_METRIC_AXES:
         filters_by_axis = filters["bins"]
         expected_key = "&".join(
             f"{axis}={filters_by_axis[axis]}" for axis in SERVE_METRIC_AXES[raw["metric_id"]]
@@ -556,6 +572,49 @@ def _compare_serve_analysis(
     }
 
 
+def _compare_position_point_ends(detail: dict[str, Any]) -> dict[str, Any]:
+    position_cells = [cell for cell in detail["metrics"] if cell["metricId"] == POSITION_METRIC]
+    expected = set(product(("A", "B"), get_args(PositionPhase), get_args(PositionOutcome), get_args(PositionZone)))
+    observed = {
+        (cell["side"], filters["phase"], filters["outcome"], filters["zone"])
+        for cell in position_cells
+        for filters in (cell["evidence"]["filters"],)
+    }
+    if len(position_cells) != _V6_POSITION_CELL_COUNT or observed != expected:
+        raise ValueError("Expected all 36 V6 position zone cells by phase, side, outcome and zone")
+    wins = Counter(
+        point["winner"]["side"]
+        for point in detail["points"]
+        if point["winner"] is not None and point["winner"]["source"] == "projects_json"
+    )
+    counts = {}
+    for side in ("A", "B"):
+        for outcome, winner in (("won", side), ("lost", other_side(side))):
+            candidates = 2 * wins[winner]
+            evidence = [
+                cell["evidence"] for cell in position_cells
+                if cell["side"] == side and cell["evidence"]["filters"]["phase"] == "point_end"
+                and cell["evidence"]["filters"]["outcome"] == outcome
+            ]
+            denominator = evidence[0]["denominator"]
+            unknown = candidates - denominator
+            if (
+                unknown < 0
+                or any(
+                    (row["candidateCount"], row["denominator"], row["unknownCount"])
+                    != (candidates, denominator, unknown) for row in evidence
+                )
+                or sum(row["numerator"] for row in evidence) != denominator
+            ):
+                raise ValueError(f"Positioning point-end coverage disagrees with the ledger for {side}/{outcome}")
+            counts[f"{side}/{outcome}"] = {
+                "candidates": candidates, "denominator": denominator, "unknown": unknown,
+            }
+    if counts["A/won"] != {"candidates": 64, "denominator": 17, "unknown": 47}:
+        raise ValueError("V6 point-end coverage for A wins must be 64 candidates, 17 resolved and 47 unknown")
+    return counts
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("statistics", type=Path)
@@ -567,12 +626,14 @@ def main() -> None:
             "Set TENNIS_WEB_VERIFY_TOKEN to a fresh token for an approved V6 account"
         )
     report = json.loads(args.statistics.read_text(encoding="utf-8"))
+    positioning = json.loads(args.statistics.with_name("positioning.json").read_text(encoding="utf-8"))
     match_id = f"m-{report['match_context_id']}"
     with TestClient(app) as client:
         client.get("/healthz").raise_for_status()
         client.headers["Authorization"] = f"Bearer {token}"
         listed = client.get("/v0/matches").raise_for_status().json()
         detail = client.get(f"/v0/matches/{match_id}").raise_for_status().json()
+        position_point_end_slots = _compare_position_point_ends(detail)
         shot_analysis = _compare_shot_analysis(
             client, f"/v0/matches/{match_id}/shots", report, detail
         )
@@ -580,6 +641,15 @@ def main() -> None:
             stored_attempts = _stored_serve_attempts(
                 connection, owner_team_id=report["owner_team_id"], match_id=report["match_context_id"],
             )
+            saved_positions = stored_positions(
+                connection, owner_team_id=report["owner_team_id"], match_id=report["match_context_id"],
+                input_sha256=positioning["input_sha256"],
+            )
+        position_analysis = compare_position_pages(
+            client, f"/v0/matches/{match_id}/positions", generation=detail["source"]["generation"],
+            saved=saved_positions, receipt=positioning,
+        )
+        position_analysis["matching_cells"] = _V6_POSITION_CELL_COUNT
         serve_analysis = _compare_serve_analysis(
             client.get(f"/v0/matches/{match_id}/serves").raise_for_status().json(),
             report, detail, args.data_root.resolve(), stored_attempts,
@@ -645,6 +715,8 @@ def main() -> None:
                 "losses_excluded_points": detail["pointEndings"]["excludedPoints"],
                 "shot_analysis": shot_analysis,
                 "serve_analysis": serve_analysis,
+                "position_analysis": position_analysis,
+                "position_point_end_slots": position_point_end_slots,
                 "shots_with_court_end": sum(
                     shot["courtEndSource"] is not None for shot in shots
                 ),

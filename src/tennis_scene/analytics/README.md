@@ -494,6 +494,59 @@ Supply the stored GT digest and explicit source kinds to `metrics generate --mod
 
 For a bound point, the observed serve and ledger map the S3 physical pairs at the opening to their scoring teams. The serving player requires S3 hitter, identity and pair evidence for that contact. Missing or conflicting evidence leaves the affected population unconfirmed. A held clip supplies one unavailable point to statistics and retains all of its original sequence candidates as evidence. Winner-based cells with resolved observations record `confirmation_evidence.winner_source` as `projects_json` alongside their estimate kind.
 
+### Sample player positions in a reviewed sequence
+
+Upgrade to revision `0013_positioning`. Downgrading to `0012` requires a database
+without saved position rows or `position.zone_share` snapshots.
+
+`positioning` reads the ingested SceneResult v5 and the saved S3 identity and
+pair assignments for a reviewed bounded doubles sequence. Use the same
+manifest, owner, match and outcome GT policy as `metrics generate`.
+
+```bash
+.venv/bin/python -m src.tennis_scene.analytics positioning \
+  --benchmark "$V6_ROOT" --manifest-sha256 "$V6_MANIFEST_SHA256" \
+  --owner-team "$OWNER_TEAM_ID" --match-context "$MATCH_CONTEXT_ID" \
+  --terminal-gt-sha256 "$TERMINAL_GT_SHA256" \
+  --terminal-gt-sources human_reviewed,human_corrected \
+  --terminal-gt-min-confidence high
+```
+
+`player_position_samples` stores four SceneResult player slots per moment,
+including rows with missing coordinates. The moments are eligible annotated
+serve contacts, the remaining eligible annotated shot contacts, and the saved
+point end. If the sequence cannot supply an end frame, its four end rows
+carry `point_end_unresolved`. The extractor samples the original annotation
+frame. It records the SceneResult archive, index and manifest digests, the
+covering identity and pair evidence, and the score ledger binding. It uses the
+horizontal body-root position because the same placement point is available
+throughout the player's motion, including when neither foot is on the ground.
+The court frame is in metres with the net at Y=0. Positions rotate by 180
+degrees when S3 places pair A on the positive end.
+
+The placement masks and rejection code describe the selected frame. The
+timing spread is the greatest horizontal displacement within the annotated
+frame uncertainty window. The window needs valid positions and the same
+identity and pair evidence throughout. This measure estimates the effect of
+event timing on the position. A frame with a valid position can still have an
+unresolved depth zone if the window crosses a boundary. In
+`player_position_zone.v1`, the zones by distance from the net are
+`net_to_service_line` below 6.40 m, `service_line_to_baseline` from 6.40 m
+through distances below 11.885 m, and `behind_baseline` from 11.885 m onward.
+
+After extracting, run `metrics generate --mode reviewed_sequence` with the same
+inputs. Version 2 of `position.zone_share` counts two candidate slots per side
+at each moment matching the selected phase and confirmed point result. Its
+denominator counts slots with a supported side and resolved zone. A slot
+without a supported side contributes `player_side_unresolved` to that side's
+missing count. The extraction coverage counts each side-unassigned source row
+once under `unassigned_by_reason`. Points with a held winner remain in the
+extraction coverage. Points with more contacts contribute more contact
+samples. The estimates are reference values when their denominator is
+positive and unavailable otherwise. Use `metrics evidence` to see the source
+rows of a saved value or
+`query player_position_samples --owner-team ...` to inspect the stored samples.
+
 ### Use S4 line calls in GT rates
 
 Pass `metrics generate --mode gt --geometry-line-call-reference` with the normal match, manifest and identity arguments. The selected `line_call` sources must include `geometry`. This choice is stored as `filters.input_policy.geometry_line_call_reference` and enters the generation digest. The geometry source applies to five rates. [Confirmation policies](statistics_confirmation.py)

@@ -19,6 +19,7 @@ from src.tennis_scene.analytics.metrics import (
 from src.tennis_scene.analytics.statistics_confirmation import CONFIRMATION_POLICIES
 
 EXPECTED_IDS = {
+    "position.zone_share",
     "point.played_count",
     "point.win_rate",
     "serve.point_win_rate",
@@ -77,6 +78,7 @@ def test_metric_dictionary_covers_the_required_ids_with_versioned_definitions() 
         )
     )
     revised = {
+        "position.zone_share": "2",
         "serve.type_share": "3",
         "serve.course_share": "3",
         "serve.mean_speed": "3",
@@ -110,7 +112,7 @@ def test_metric_dictionary_covers_the_required_ids_with_versioned_definitions() 
         assert definition["definition_version"] == revised.get(
             definition["metric_id"], "1"
         )
-        assert definition["unit"] in {"point", "game", "serve_attempt", "shot_attempt"}
+        assert definition["unit"] in {"point", "game", "serve_attempt", "shot_attempt", "player_position"}
         assert definition["subject_types"]
         assert definition["count_relation"] in {
             "exact_count",

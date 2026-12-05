@@ -199,6 +199,103 @@ export interface CourtPoint {
   y: number;
 }
 
+export type PositionPhase = "serve_contact" | "shot_contact" | "point_end";
+export type PositionOutcome = "won" | "lost";
+export type PositionZone = "net_to_service_line" | "service_line_to_baseline" | "behind_baseline";
+
+export interface PositionQuery {
+  phase?: PositionPhase;
+  outcome?: PositionOutcome;
+  side?: SideId;
+  pointId?: string;
+  playerId?: string;
+  offset?: number;
+  limit?: number;
+}
+
+export interface PositionInput {
+  manifestSha256: string;
+  sceneSchemaVersion: number;
+  sceneSha256: string;
+  sceneIndexSha256: string;
+  positionVersion: "player_position.v1";
+  zoneVersion: "player_position_zone.v1";
+}
+
+export interface PositionSupport {
+  id: string;
+  version: string;
+  linksSha256: string;
+  startFrame: number;
+  /** Exclusive end of the evidence interval in clip frames. */
+  endFrame: number;
+  reason: string | null;
+}
+
+export interface PlayerPosition {
+  id: string;
+  phase: PositionPhase;
+  pointId: string;
+  shotId: string | null;
+  clipId: string;
+  frame: number | null;
+  timeSec: number | null;
+  /** Zero-based SceneResult P axis. */
+  slot: number;
+  localTrackId: number | null;
+  playerId: string | null;
+  side: SideId | null;
+  winnerSide: SideId | null;
+  outcome: PositionOutcome | null;
+  outcomeMissingReason: string | null;
+  position: CourtPoint | null;
+  missingReason: string | null;
+  zone: PositionZone | null;
+  zoneMissingReason: string | null;
+  quality: {
+    observed: boolean | null;
+    positionValid: boolean | null;
+    rejectionCode: number | null;
+    frameUncertainty: number | null;
+    timingSpreadM: number | null;
+    timingSpreadMissingReason: string | null;
+  };
+  input: PositionInput;
+  inputSha256: string;
+  evidence: {
+    sourceEventId: string | null;
+    eventStatus: string | null;
+    identity: PositionSupport | null;
+    pair: PositionSupport | null;
+    pairKey: string | null;
+    teamAssignmentIds: string[];
+    sourceCourtEndOfA: -1 | 1 | null;
+    winnerSource: "projects_json" | null;
+    projectsSha256: string | null;
+    outcomeLabelId: string | null;
+    sequencePointId: string | null;
+  };
+}
+
+export interface PositionPage {
+  generation: string;
+  coordinateSystem: "court_pair_a_negative_y";
+  unavailableReason: "reviewed_sequence_required" | "positioning_requires_extraction" | null;
+  positions: PlayerPosition[];
+  coverage: {
+    rows: number;
+    withPosition: number;
+    withOutcome: number;
+    unassignedByReason: Record<string, number>;
+    missingByReason: Record<string, number>;
+    outcomeMissingByReason: Record<string, number>;
+    zoneMissingByReason: Record<string, number>;
+  };
+  total: number;
+  offset: number;
+  limit: number;
+}
+
 export interface Shot {
   id: string;
   index: number;

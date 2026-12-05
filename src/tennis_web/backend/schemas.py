@@ -13,6 +13,12 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     GroundTruthConfidence,
     GroundTruthSource,
 )
+from src.tennis_scene.analytics.positioning_contract import (
+    COORDINATE_SYSTEM,
+    PositionOutcome,
+    PositionPhase,
+    PositionZone,
+)
 from src.tennis_scene.analytics.serve_analysis import (
     ServeNumber,
     ServeResult,
@@ -231,6 +237,105 @@ class MetricCell(ResponseModel):
 class CourtPoint(ResponseModel):
     x: float
     y: float
+
+
+class PositionQuery(ResponseModel):
+    phase: PositionPhase | None = None
+    outcome: PositionOutcome | None = None
+    side: Side | None = None
+    point_id: str | None = None
+    player_id: str | None = None
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=100, ge=1, le=500)
+
+
+class PositionInput(ResponseModel):
+    manifest_sha256: str
+    scene_schema_version: int
+    scene_sha256: str
+    scene_index_sha256: str
+    position_version: Literal["player_position.v1"]
+    zone_version: Literal["player_position_zone.v1"]
+
+
+class PositionSupport(ResponseModel):
+    id: str
+    version: str
+    links_sha256: str
+    start_frame: int
+    end_frame: int = Field(description="Exclusive end of the evidence interval in clip frames.")
+    reason: str | None
+
+
+class PositionEvidence(ResponseModel):
+    source_event_id: str | None
+    event_status: str | None
+    identity: PositionSupport | None
+    pair: PositionSupport | None
+    pair_key: str | None
+    team_assignment_ids: list[str]
+    source_court_end_of_a: Literal[-1, 1] | None
+    winner_source: Literal["projects_json"] | None
+    projects_sha256: str | None
+    outcome_label_id: str | None
+    sequence_point_id: str | None
+
+
+class PositionQuality(ResponseModel):
+    observed: bool | None
+    position_valid: bool | None
+    rejection_code: int | None
+    frame_uncertainty: int | None
+    timing_spread_m: float | None = Field(
+        description="Largest horizontal displacement from the selected frame within the annotated time window in metres."
+    )
+    timing_spread_missing_reason: str | None
+
+
+class PlayerPosition(ResponseModel):
+    id: str
+    phase: PositionPhase
+    point_id: str
+    shot_id: str | None
+    clip_id: str
+    frame: int | None
+    time_sec: float | None
+    slot: int = Field(description="Zero-based player index on the SceneResult P axis.")
+    local_track_id: int | None
+    player_id: str | None
+    side: Side | None
+    winner_side: Side | None
+    outcome: PositionOutcome | None
+    outcome_missing_reason: str | None
+    position: CourtPoint | None
+    missing_reason: str | None
+    zone: PositionZone | None
+    zone_missing_reason: str | None
+    quality: PositionQuality
+    input: PositionInput
+    input_sha256: str
+    evidence: PositionEvidence
+
+
+class PositionCoverage(ResponseModel):
+    rows: int
+    with_position: int
+    with_outcome: int
+    unassigned_by_reason: dict[str, int]
+    missing_by_reason: dict[str, int]
+    outcome_missing_by_reason: dict[str, int]
+    zone_missing_by_reason: dict[str, int]
+
+
+class PositionPage(ResponseModel):
+    generation: str
+    coordinate_system: Literal["court_pair_a_negative_y"] = COORDINATE_SYSTEM
+    unavailable_reason: Literal["reviewed_sequence_required", "positioning_requires_extraction"] | None
+    positions: list[PlayerPosition]
+    coverage: PositionCoverage
+    total: int
+    offset: int
+    limit: int
 
 
 class ContactPosition(CourtPoint):

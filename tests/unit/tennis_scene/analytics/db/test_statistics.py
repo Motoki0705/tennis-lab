@@ -36,6 +36,7 @@ def test_sequence_generation_hashes_large_inputs_in_bounded_memory() -> None:
             "definitions": {
                 key: definition.definition_version
                 for key, definition in METRIC_DEFINITIONS.items()
+                if key != "position.zone_share"
             },
             "inputs": inputs,
         },

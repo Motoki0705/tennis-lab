@@ -10,6 +10,10 @@ from math import isclose, isfinite
 from types import MappingProxyType
 from typing import Any, Literal, Self, TypeAlias, get_args
 
+from src.tennis_scene.analytics.positioning_contract import (
+    POSITION_METRIC,
+    ZONE_VERSION,
+)
 from src.tennis_scene.analytics.serve_conditions import (
     SERVE_ANALYSIS_VERSION,
     SERVE_BIN_VALUES,
@@ -38,7 +42,7 @@ MetricStatus = Literal["complete", "partial", "unavailable"]
 EstimateKind = Literal["exact", "reference", "bounds", "unavailable"]
 ScoreRateOutcome = Literal["lost", "outside", "won"]
 SubjectType = Literal["team", "pair", "player", "point"]
-MetricUnit = Literal["point", "game", "serve_attempt", "shot_attempt"]
+MetricUnit = Literal["point", "game", "serve_attempt", "shot_attempt", "player_position"]
 CountRelation = Literal["exact_count", "subset_count", "ratio", "multi_per_unit", "mean"]
 TerminalCause = Literal[
     "net_error",
@@ -127,6 +131,7 @@ _UNIT_ID_GROUPS: dict[MetricUnit, str] = {
     "game": "game_ids",
     "serve_attempt": "serve_attempt_ids",
     "shot_attempt": "ball_event_ids",
+    "player_position": "player_position_ids",
 }
 _MATCH_POINT_FIELDS = ["match_context_id", "match_point_key"]
 
@@ -270,6 +275,13 @@ _RULES: dict[str, dict[str, Any]] = {
         "zero_when_entirely_unassessed": False,
         "eligibility": "Require manual forced/unforced assessment. Keep terminal cause independent of assessment.",
     },
+    "position_zone": {
+        "version": ZONE_VERSION,
+        "unit": "one player at one annotated instant",
+        "condition": ["phase", "outcome", "zone"],
+        "winner_source": "projects_json",
+        "eligibility": "Admit two player slots per side at each moment with the selected confirmed outcome. Resolve a slot only with a supported side and depth zone. Report unattributed rows separately in positioning coverage.",
+    },
 }
 
 
@@ -316,6 +328,16 @@ class MetricDefinition:
 
 
 _DEFINITIONS = (
+    MetricDefinition(
+        POSITION_METRIC,
+        "Player positions in the selected depth zone.",
+        "Zone-resolved player slots for the phase, side and confirmed point result.",
+        "player_position",
+        ("team",),
+        rules=("position_zone",),
+        required_filters=("phase", "outcome", "zone"),
+        definition_version="2",
+    ),
     MetricDefinition(
         "point.played_count",
         "Valid points played by the team.",
@@ -857,6 +879,8 @@ class MetricRecord:
         self._validate_estimate(definition)
 
     def _validate_estimate(self, definition: MetricDefinition) -> None:
+        if self.metric_id == POSITION_METRIC and self.estimate_kind not in ("reference", "unavailable"):
+            raise ValueError("Position zone shares use reference values or are unavailable")
         low, high = self.lower_bound, self.upper_bound
         if self.estimate_kind == "bounds":
             if (

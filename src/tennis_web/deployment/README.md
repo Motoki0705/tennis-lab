@@ -2,7 +2,7 @@
 
 ## 開発用 PostgreSQL 17
 
-リポジトリルートで Docker Compose、`jq`、`/usr/bin/time`、`uv.lock` で同期した `.venv` を使います。FastAPI、uvicorn、SQLAlchemy、psycopg、Alembic は既存の依存に含まれています。共有 `.venv` で不足する場合は、`uv pip install --target` で同じ版を作業用ディレクトリに置き、`PYTHONPATH` に追加できます。
+リポジトリルートで Docker、`jq`、`/usr/bin/time`、`uv.lock` で同期した `.venv` を使います。FastAPI、uvicorn、SQLAlchemy、psycopg、Alembic は既存の依存に含まれています。共有 `.venv` で不足する場合は、`uv pip install --target` で同じ版を作業用ディレクトリに置き、`PYTHONPATH` に追加できます。
 
 `DATA_ROOT` に `tennis_multiview/processed/meiji_4cam` を含むディレクトリを指定します。V6 リリース、`multiview-v6-identity` の `match_default` リンク、`projects.json`、`point_outcome_gt/terminal_cause_gt.v2.json` と `observations_v1/serves.tsv` が必要です。`C16_PLAYER` には固定の `match-default.json` を指定します。 [選手候補の再現手順](../../../knowledge/runs/run-meiji-v6-player-observations/README.md#再現) · [終了原因 GT v2](../../../knowledge/runs/run-i3494-terminal-cause-gt-v2/README.md)
 
@@ -10,28 +10,38 @@
 export DATA_ROOT="$PWD/data"
 export C16_PLAYER="$PWD/outputs/meiji-v6-player-observations/match-default.json"
 export OUT="$PWD/outputs/tennis-web-v6"
-bash src/tennis_web/deployment/build-v6.sh
+export TENNIS_WEB_DB_CONTAINER=tennis-web-3611-v6
+export TENNIS_WEB_DB_OWNER=issue-3611
+export TENNIS_WEB_DB_VOLUME="${TENNIS_WEB_DB_CONTAINER}-pgdata"
+export TENNIS_WEB_DB_PORT=55611
+owner_label="org.tennis-lab.tennis-web.v6-owner=$TENNIS_WEB_DB_OWNER"
+docker volume create --label "$owner_label" "$TENNIS_WEB_DB_VOLUME"
+docker run --detach --rm --name "$TENNIS_WEB_DB_CONTAINER" --network bridge \
+  --label "$owner_label" --publish "127.0.0.1:$TENNIS_WEB_DB_PORT:5432" \
+  --mount "type=volume,source=$TENNIS_WEB_DB_VOLUME,target=/var/lib/postgresql/data" \
+  --env POSTGRES_DB=tennis_web_dev --env POSTGRES_USER=tennis_web_builder \
+  --env POSTGRES_PASSWORD=tennis_web_builder postgres:17
 ```
 
-[Compose](compose.yaml) の既定は `tennis-web-dev` プロジェクトと `127.0.0.1:55438` です。旧版の DB がある場合は `TENNIS_WEB_DB_PROJECT=tennis-web-dev-reviewed` と空いている `TENNIS_WEB_DB_PORT`（例 `55439`）を同じコマンドの実行前に指定すると、専用の空ボリュームで構築できます。固定の接続ユーザーとパスワードはこのローカル開発 DB 用です。
+担当ごとに名前、所有者ラベル、専用ボリューム、空いているポートを選びます。PostgreSQL が起動したら `bash src/tennis_web/deployment/build-v6.sh` を実行します。構築スクリプトは初期化前に、コンテナ名、コンテナとボリュームの所有者ラベル、マウント、公開ポート、接続先のクラスタを照合します。共有の `tennis-web-dev` と研究用の `tennis-lab-3523-pg` は拒否します。
 
-構築では analytics の Alembic を `head` まで適用し、manifest `24d1c297…`、C16 候補、`match_default` リンクを照合して `bounded_single_point` を取り込みます。hitter、geometry、identity の後、`outcome-gt store` が点と採点台帳を照合します。`metrics generate` は `reviewed_sequence` を指定し、終了原因には GT v2 の `human_reviewed,human_corrected` から `high` を採ります。勝者は同じ点に照合した台帳の確定値です。 [analytics の入力契約](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)
+構築では analytics の Alembic を `head` まで適用し、manifest `24d1c297…`、C16 候補、`match_default` リンクを照合して `bounded_single_point` を取り込みます。hitter、geometry、identity の後、`outcome-gt store` が点と採点台帳を照合します。`positioning` が4選手の局面別サンプルを保存し、`metrics generate` は `reviewed_sequence` を指定し、終了原因には GT v2 の `human_reviewed,human_corrected` から `high` を採ります。勝者は同じ点に照合した台帳の確定値です。 [analytics の入力契約](../../tennis_scene/analytics/README.md#bind-reviewed-outcomes-to-a-bounded-sequence)
 
-`OUT` に各段階の JSON、所要秒数、実行時の Git HEAD を保存します。固定の条件で同じ DB を再利用できます。停止時は構築時と同じプロジェクトを `docker compose --project-name "${TENNIS_WEB_DB_PROJECT:-tennis-web-dev}" -f src/tennis_web/deployment/compose.yaml down` で指定します。ボリュームは次回の起動に使えます。
+`OUT` に各段階の JSON、所要秒数、実行時の Git HEAD を保存します。構築条件はサーブ打点360行、サーブ以外の打点944行、終点276行と、ゾーン割合36セルです。固定の条件で同じ DB を再利用できます。専用DBを停止するときは `docker stop "$TENNIS_WEB_DB_CONTAINER"` を使います。ボリュームは次回の起動に使えます。
 
 ## ローカル API
 
-最初に [backend 用の環境変数](.env.example) を `.env.local` にコピーし、後述の表に沿って値を設定します。接続先は上記の `tennis_web_dev` です。管理用 URL は `tennis_web_builder`、読み取り用 URL は `tennis_web_reader`、申請用 URL はこの手順で用意する `tennis_web_requester` を使います。V6 の座標を確認する場合は、API の起動前に [C16 の観測ファイル](#c16-観測ファイルの登録) を登録します。
+最初に [backend 用の環境変数](.env.example) を `.env.local` にコピーし、後述の表に沿って値を設定します。各接続 URL に上記の専用ポートを指定します。管理用 URL は `tennis_web_builder`、読み取り用 URL は `tennis_web_reader`、申請用 URL はこの手順で用意する `tennis_web_requester` を使います。V6 の座標を確認する場合は、API の起動前に [C16 の観測ファイル](#c16-観測ファイルの登録) を登録します。
 
 ```bash
 set -a
 source src/tennis_web/deployment/.env.local
 set +a
 .venv/bin/python -m src.tennis_web.backend.admin db upgrade
-docker compose -f src/tennis_web/deployment/compose.yaml exec -T postgres \
+docker exec -i "$TENNIS_WEB_DB_CONTAINER" \
   psql -X -v ON_ERROR_STOP=1 -U tennis_web_builder -d tennis_web_dev \
   < src/tennis_web/deployment/init-auth.sql
-docker compose -f src/tennis_web/deployment/compose.yaml exec postgres \
+docker exec -it "$TENNIS_WEB_DB_CONTAINER" \
   psql -X -U tennis_web_builder -d tennis_web_dev -c '\password tennis_web_requester'
 env -u TENNIS_WEB_ADMIN_DATABASE_URL \
   .venv/bin/python -m uvicorn src.tennis_web.backend.app:app --host 127.0.0.1 --port 8000
@@ -80,7 +90,7 @@ admin=(.venv/bin/python -m src.tennis_web.backend.admin)
 
 ローカル API の環境変数、`TENNIS_WEB_C16_DIR`、構築時の `OUT` と `DATA_ROOT` を指定します。V6 のみを閲覧できる承認済みアカウントの `ACCOUNT_ID` と、同アカウントの有効な `SESSION_ID` を使います。管理ロールで `tennis_web.sessions` と `tennis_web.accounts` を `google_sub` で結合して、`sessions.id` を確認できます。点をクリップ ID で照合するため、V6 のメディア同意が記録されたアカウントを使います。
 
-FastAPI のテストクライアントで、種類別・エリア別を含む全指標セル、点ごとの勝者・スコア・終了原因と根拠、失点内訳を `metrics generate` の出力と比較します。ショット API のページングと条件を照合し、返せた軌道と欠測理由を数えます。勝者と終了原因は固定入力から得た sequence 評価の参照とも照合します。
+FastAPI のテストクライアントで、種類別・エリア別を含む全指標セル、点ごとの勝者・スコア・終了原因と根拠、失点内訳を `metrics generate` の出力と比較します。ショット API のページングと条件を照合し、返せた軌道と欠測理由を数えます。勝者と終了原因は固定入力から得た sequence 評価の参照とも照合します。位置の検証は集計結果と同じディレクトリの `positioning.json` を読み、`/positions` の全ページの世代、行、欠測理由を保存済みデータと比較します。
 
 ```bash
 TENNIS_WEB_VERIFY_TOKEN="$(
@@ -95,9 +105,11 @@ TENNIS_WEB_VERIFY_TOKEN="$(
 )" .venv/bin/python -m scripts.tennis_web.verify_v6 "$OUT/statistics.json" --data-root "$DATA_ROOT"
 ```
 
-照合結果の `shot_analysis` に、ショット種類・打点エリア別の件数、軌道の件数、条件付きセルの照合数が出ます。失点の内訳は勝者と高信頼度の終了原因がそろった点が対象です。採点台帳と GT v2 の確認をもとに、採用する点と保留する点を照合します。保留した点の理由は `terminal_cause_holds`、サーバー選手の根拠の確認結果は `server_players` と `server_player_holds` に出ます。
+照合結果の `shot_analysis` に、ショット種類・打点エリア別の件数、軌道の件数、条件付きセルの照合数が出ます。失点の内訳は勝者と高信頼度の終了原因がそろった点が対象です。採点台帳と GT v2 の確認をもとに、採用する点と保留する点を照合します。保留した点の理由は `terminal_cause_holds`、サーバー選手の根拠の確認結果は `server_players` と `server_player_holds` に出ます。 局面別の位置と理由別の欠測数は `OUT/positioning.json` に記録します。
 
 `serve_analysis` では、サーブ API の94行を保存試行と打球 ID で照合します。軌道91件と、打点座標の欠測2件・連続サンプル不足1件の一致が成功条件です。
+
+`position_analysis` は位置の1,580行と局面別件数、`position_point_end_slots` は確定勝敗別の終点の候補数・分母・欠測数を記録します。試合詳細には全36セルのゾーン割合が必要です。
 
 ## Vercel
 

@@ -58,6 +58,13 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
     STORED_FAULT_CAUSES as OUTCOME_GT_FAULT_CAUSES,
 )
 from src.tennis_scene.analytics.point_outcome.auto_score import AUTO_SCORE_SOURCE
+from src.tennis_scene.analytics.positioning_contract import (
+    POSITION_METRIC,
+    POSITION_TABLE,
+    PositionOutcome,
+    PositionPhase,
+    PositionZone,
+)
 from src.tennis_scene.ball_event_labels import (
     EVENT_CLASSES_V4,
     EVENT_SOURCES,
@@ -994,6 +1001,68 @@ class TeamPairAssignment(_OwnedRecord, Base):
     )
 
 
+class PlayerPositionSample(_OwnedRecord, Base):
+    __tablename__ = POSITION_TABLE
+    __table_args__ = (
+        _choices("visibility", VISIBILITIES),
+        _ref("clip_id", "clips", "match_context_id"),
+        _ref("point_id", "points", "clip_id"),
+        _ref("event_id", "ball_events", "clip_id"),
+        _owned_index("match_context_id", "input_sha256"),
+        UniqueConstraint(
+            "owner_team_id", "clip_id", "input_sha256", "phase", "event_id", "slot",
+            name="uq_player_position_samples_moment_slot", postgresql_nulls_not_distinct=True,
+        ),
+        _sha256("input_sha256"),
+        _choices("phase", get_args(PositionPhase)),
+        _choices("side", ("A", "B")),
+        _choices("winner_side", ("A", "B")),
+        _choices("outcome", get_args(PositionOutcome)),
+        _choices("zone", get_args(PositionZone)),
+        CheckConstraint("slot BETWEEN 0 AND 3", name="slot"),
+        CheckConstraint(
+            "(event_id IS NULL AND frame IS NULL) OR (event_id IS NOT NULL AND frame IS NOT NULL AND frame >= 0)",
+            name="event_frame",
+        ),
+        CheckConstraint(
+            "(x IS NULL AND y IS NULL AND missing_reason IS NOT NULL) OR "
+            "(x IS NOT NULL AND y IS NOT NULL AND x > '-Infinity'::float8 AND x < 'Infinity'::float8 AND "
+            "y > '-Infinity'::float8 AND y < 'Infinity'::float8 AND "
+            "frame IS NOT NULL AND side IS NOT NULL AND player_id IS NOT NULL AND missing_reason IS NULL)",
+            name="coordinates",
+        ),
+        CheckConstraint("(zone IS NULL) <> (zone_missing_reason IS NULL) AND (zone IS NULL OR x IS NOT NULL)", name="zone_availability"),
+        CheckConstraint(
+            "(outcome IS NULL AND outcome_missing_reason IS NOT NULL AND (side IS NULL OR winner_side IS NULL)) OR "
+            "(side IS NOT NULL AND winner_side IS NOT NULL AND outcome IS NOT NULL AND outcome_missing_reason IS NULL "
+            "AND outcome = CASE WHEN side = winner_side THEN 'won' ELSE 'lost' END)",
+            name="outcome_availability",
+        ),
+    )
+
+    match_context_id: Mapped[int] = mapped_column(BigInteger)
+    clip_id: Mapped[int] = mapped_column(BigInteger)
+    point_id: Mapped[int | None] = mapped_column(BigInteger)
+    event_id: Mapped[int | None] = mapped_column(BigInteger)
+    input_sha256: Mapped[str] = mapped_column(Text)
+    phase: Mapped[PositionPhase] = mapped_column(Text)
+    frame: Mapped[int | None]
+    slot: Mapped[int]
+    local_track_id: Mapped[int | None]
+    player_id: Mapped[str | None] = mapped_column(Text)
+    side: Mapped[str | None] = mapped_column(Text)
+    winner_side: Mapped[str | None] = mapped_column(Text)
+    outcome: Mapped[PositionOutcome | None] = mapped_column(Text)
+    outcome_missing_reason: Mapped[str | None] = mapped_column(Text)
+    x: Mapped[float | None] = mapped_column(Double)
+    y: Mapped[float | None] = mapped_column(Double)
+    missing_reason: Mapped[str | None] = mapped_column(Text)
+    zone: Mapped[PositionZone | None] = mapped_column(Text)
+    zone_missing_reason: Mapped[str | None] = mapped_column(Text)
+    quality_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+    evidence_json: Mapped[dict[str, Any]] = mapped_column(_JSON)
+
+
 class ServeAttempt(_OwnedRecord, Base):
     __tablename__ = "serve_attempts"
     __table_args__ = (
@@ -1209,7 +1278,7 @@ class MetricSnapshot(_OwnedRecord, Base):
             + ", ".join(
                 repr(metric.metric_id)
                 for metric in METRIC_DEFINITIONS.values()
-                if metric.value_kind == "rate"
+                if metric.value_kind == "rate" and metric.metric_id != POSITION_METRIC
             )
             + ")",
             name="bounds_rate",

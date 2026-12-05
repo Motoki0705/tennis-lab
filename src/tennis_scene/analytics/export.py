@@ -24,6 +24,7 @@ from src.tennis_scene.analytics.input_policy import (
     validate_input_scope,
 )
 from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, MetricRecord
+from src.tennis_scene.analytics.positioning_contract import POSITION_TABLE
 
 Record = dict[str, Any]
 DOMAIN_TABLES = {
@@ -292,6 +293,7 @@ def export_records(
         for name, table in tables.items()
         if (include_metric_snapshots or name != "metric_snapshots")
         and (mode is None or name != "point_score_predictions")
+        and name != POSITION_TABLE
         and name not in OUTCOME_GT_TABLES
         and (sequence_scope or name not in MATCH_SEQUENCE_TABLES)
     }

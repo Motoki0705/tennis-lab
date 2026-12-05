@@ -10,6 +10,7 @@
 | `/v0/matches/{id}` | 試合概要、ゲーム・ポイント・ショット、指標定義・全セル。再集計が必要なら `409` と `{"detail":"metrics_stale"}` |
 | `/v0/matches/{id}/shots` | 種類・打点エリア・得点側で絞り込めるショットと軌道。再集計が必要なら `409` |
 | `/v0/matches/{id}/points/{point_id}` | 指定した試合内のポイント |
+| `/v0/matches/{id}/positions` | 局面・得失点などで絞り込んだ選手位置と欠測内訳 |
 | `/v0/matches/{id}/points/{point_id}/media` | 指定したポイントの映像情報。閲覧範囲と映像公開への同意が必要 |
 
 | 操作 | 応答 |
@@ -90,6 +91,31 @@ Web テーブルの版管理には `tennis_web.alembic_version` を使います�
 `outcome` はイン／フォルト／レットの結果と確度を `result`、`kind`、`source`、`holdReason` で返します。確かなレット注釈で結果が決まった場合、`source` は `annotated_service_let` で、`evidence.resultEventIds` から根拠にたどれます。
 
 `trajectory` はショット分析と共通の `ShotTrajectory` です。`landing` は同じ座標系なので、着地の印に使えます。`metrics` は通常の試合 API と同じ世代の保存済みセルです。条件は `serve_side=deuce&point_outcome=won` の形式で、内訳では `&serve_type=serve_overhead` または `&serve_course=t` が続きます。`metrics` の `side` はサーバーのペア A/B を表します。 [集計と保留条件](../../tennis_scene/analytics/README.md#serve-analysis-by-court-side-and-point-result)
+
+## 選手の位置
+
+`GET /v0/matches/{id}/positions?phase=serve_contact&outcome=won&side=A`
+は、ペアAが得点したポイントのサーブ打点時におけるペアAの選手位置を返します。
+`phase` は `serve_contact`、`shot_contact`（サーブ以外）、`point_end` です。
+`outcome` は選手側から見た `won` / `lost` です。`side`、`pointId`、`playerId` も指定でき、
+複数の条件は AND になります。`offset` は既定0、`limit` は既定100・最大500です。
+`total` はページング前の該当行数で、`coverage` は試合全体の位置・勝敗・ゾーンの欠測内訳です。
+`coverage.unassignedByReason` は A/B の所属を判定できない元の行を、理由ごとに1行ずつ数えます。
+閲覧権限と集計入力の鮮度を試合詳細と同じ規則で照合します。
+空ページでも `generation` を返します。複数のページを使う場合は、各ページの `generation` が
+試合詳細の `source.generation` と一致することを確認してください。
+
+行は `pointId` と、打点の場合の `shotId` で試合詳細に対応します。`position` の X・Y は m 単位で、
+ネットが Y=0、ペアA側が負の Y です。`position`、`outcome`、`zone` が欠測の場合は対応する
+`*MissingReason` を返します。位置の観測・有効性と時間の不確かさは `quality`、同一性・ペア・確定勝敗の根拠は
+`evidence`、SceneResult の版と SHA-256 は `input` に入ります。`reviewed_sequence` の範囲外、
+または該当入力の位置を抽出していない試合では、空の応答に `unavailableReason` を付けます。
+
+試合詳細の `metrics[]` に A/B 別の `position.zone_share` を返します。勝敗が確定した各局面で
+`candidateCount` は片側2枠を数えます。ゾーンが分かった枠が分母となり、残りは
+`unknownCount` です。`condition` は
+`phase=serve_contact&outcome=won&zone=net_to_service_line` の形式です。定義は
+[analytics の位置抽出手順](../../tennis_scene/analytics/README.md#sample-player-positions-in-a-reviewed-sequence)を参照してください。
 
 ## 契約と検証
 

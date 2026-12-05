@@ -15,6 +15,7 @@ from sqlalchemy import Connection, select
 from src.tennis_scene.analytics.db.models import MetricSnapshot
 from src.tennis_scene.analytics.input_policy import InputPolicy, snapshot_policy
 from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS, MetricRecord
+from src.tennis_scene.analytics.positioning_contract import POSITION_METRIC
 from src.tennis_scene.analytics.serve_conditions import (
     SERVE_MEAN_SPEED,
     SERVE_METRIC_AXES,
@@ -60,6 +61,7 @@ _GROUPS: dict[str, Literal["scoring", "serve", "return", "rally"]] = {
     "rally": "rally",
     "shot": "rally",
     "conditional": "rally",
+    "position": "rally",
 }
 
 
@@ -184,10 +186,13 @@ def _metric_id(metric_id: str, scope: MetricScope) -> str:
 
 def _condition(record: MetricRecord, filters: dict[str, object]) -> str | None:
     if record.metric_id in SERVE_METRIC_AXES:
-        return serve_condition_key(record.filters["bins"])
+        serve_key: str = serve_condition_key(record.filters["bins"])
+        return serve_key
     if record.metric_id in SHOT_ANALYSIS_METRICS:
         shot_key: str = shot_condition_key(record.filters["bins"])
         return shot_key
+    if record.metric_id == POSITION_METRIC:
+        return "&".join(f"{key}={filters[key]}" for key in ("phase", "outcome", "zone"))
     condition: dict[str, object] = {}
     if filters:
         condition["filters"] = filters

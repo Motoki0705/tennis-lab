@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import pytest
+from alembic.script import ScriptDirectory
 from sqlalchemy import CheckConstraint, UniqueConstraint
 
+from src.tennis_scene.analytics.db.connection import migration_config
 from src.tennis_scene.analytics.db.models import Base
 
 ACCESS_TABLES = {"organizations", "teams", "users", "team_memberships"}
@@ -26,12 +28,21 @@ REFERENCES = {
     "net_plane_crossings": {"flight_arcs", "ball_events", "court_net_profiles"},
     "player_identity_maps": {"clips"},
     "team_pair_assignments": {"clips", "player_identity_maps"},
+    "player_position_samples": {"clips", "points", "ball_events"},
     "serve_attempts": {"points", "ball_events"},
     "metric_snapshots": {"match_contexts"},
     "point_outcome_gt_releases": {"ingest_runs"},
     "point_outcome_gt_labels": {"point_outcome_gt_releases", "points", "ball_events"},
     "point_outcome_gt_serve_attempts": {"point_outcome_gt_labels", "ball_events"},
 }
+
+
+def test_analytics_migrations_link_shot_serve_and_positioning_under_one_head() -> None:
+    script = ScriptDirectory.from_config(migration_config())
+    assert script.revision_map.heads == ("0013_positioning",)
+    assert [revision.revision for revision in script.walk_revisions(base="0010")] == [
+        "0013_positioning", "0012", "0011", "0010",
+    ]
 
 
 def test_access_tables_have_unique_external_and_membership_keys() -> None:
