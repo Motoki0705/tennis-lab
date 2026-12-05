@@ -3203,7 +3203,7 @@
     "local_gpu_hours_completed_at_snapshot": 1.1531369515941667
   },
   "turn13_after_restart": {
-    "recorded_at_utc": "2026-12-05T00:12:45+00:00",
+    "recorded_at_utc": "2026-12-05T00:19:38+00:00",
     "workstation_reboot_at_jst_from_parent": "2026-12-05T03:30:00+09:00",
     "interrupted_local_wait": {
       "job_id": "20261204T172955Z_985423261292_i2710-w2-lsf-production-sds",
@@ -3469,7 +3469,7 @@
     ],
     "local_gpu_hours_completed": 1.3510090148116667,
     "a100_production_occupancy_seconds": 2415,
-    "a100_gpu_hours_including_pilots_and_failed_allocations": 0.7838888888888889,
+    "a100_gpu_hours_terminal_including_pilots_and_failed_allocations": 0.8391666666666666,
     "sds_recovery": {
       "control_python": "3.6.8",
       "known_fix_commit": "84c6ce9d920a45e0290a4069392cd21e7bdebc1a",
@@ -3515,8 +3515,125 @@
           "checkpoint_from": "20261204T172433Z-6814",
           "after_lsf_job_id": null,
           "replaces_lsf_job_id": "3560"
+        },
+        {
+          "run_id": "20261205T001103Z-0ab5",
+          "lsf_job_id": "3565",
+          "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261205T001103Z-0ab5",
+          "record_synced_at": "2026-12-05T00:13:41Z",
+          "effect": "rain",
+          "begin": 500,
+          "end": 1000,
+          "checkpoint_from": "20261205T000936Z-4255",
+          "after_lsf_job_id": "3563",
+          "replaces_lsf_job_id": "3559"
+        },
+        {
+          "run_id": "20261205T001103Z-6e86",
+          "lsf_job_id": "3566",
+          "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261205T001103Z-6e86",
+          "record_synced_at": "2026-12-05T00:13:42Z",
+          "effect": "fog",
+          "begin": 666,
+          "end": 1000,
+          "checkpoint_from": "20261205T000936Z-bf81",
+          "after_lsf_job_id": "3564",
+          "replaces_lsf_job_id": "3561"
         }
-      ]
+      ],
+      "rain_terminal_result": {
+        "state": "failed",
+        "exit_code": 1,
+        "reason": "command_failed",
+        "ended_at": "2026-12-05T00:14:08Z",
+        "record_synced_at": "2026-12-05T00:14:08Z",
+        "drive_record": "operations/meiji-ia/01a2343a-4e14-7680-9039-2af682f2153a/20261205T000936Z-4255",
+        "outputs": {
+          "drive_path": "outputs/court_detection/weather-sun-ablation-v1/w2-a100-production-rain/20261205T000936Z-4255",
+          "last_saved_at": null
+        },
+        "events": [
+          {
+            "event": "sds_update",
+            "step": 1,
+            "clip_start": 57,
+            "view": "frame_000374",
+            "effect": "rain",
+            "loss_sds": 1440.0614013671875,
+            "weighted_physics_and_appearance": 8.816230791194259e-18,
+            "timestep_max": 980,
+            "lr": 0.0001,
+            "app_grad_norm": 398.6970520019531,
+            "motion_grad_norm": 11511.0986328125,
+            "rgb_grad_norm": 6013.064453125,
+            "scaler_before": 128.0,
+            "scaler_after": 128.0,
+            "optimizer_step": true,
+            "appearance_weights_changed": true,
+            "torch_allocated_bytes": 55180271104,
+            "torch_reserved_bytes": 73582772224,
+            "rss_peak_kib": 8548676,
+            "seconds": 7.039992874953896
+          },
+          {
+            "event": "sds_update",
+            "step": 2,
+            "clip_start": 379,
+            "view": "frame_000014",
+            "effect": "rain",
+            "loss_sds": 93386.765625,
+            "weighted_physics_and_appearance": 0.00013547196704166709,
+            "timestep_max": 980,
+            "lr": 9.999976559708828e-05,
+            "app_grad_norm": 14187.6953125,
+            "motion_grad_norm": 47784.65234375,
+            "rgb_grad_norm": 21090.404296875,
+            "scaler_before": 128.0,
+            "scaler_after": 128.0,
+            "optimizer_step": true,
+            "appearance_weights_changed": true,
+            "torch_allocated_bytes": 55217186304,
+            "torch_reserved_bytes": 73593257984,
+            "rss_peak_kib": 8548676,
+            "seconds": 4.760736814932898
+          }
+        ],
+        "output_sha256": {
+          "sds-updates.jsonl": "985259b9b41b1534d0f4da909449ff60644292331b2a1b3d7ad69b0ba985be98",
+          "gpu-memory.csv": "f91510022b0223540db1b5385cce1a184786f26996274b1b10bebe49680cad14"
+        },
+        "checkpoint_exists": false,
+        "local_periodic_checkpoints": 0,
+        "lsf_job_id": "3563",
+        "seconds_exclusive_allocation": 199,
+        "dispatch_at": "2026-12-05T00:10:54Z",
+        "lsf_terminal_at": "2026-12-05T00:14:13Z",
+        "native_gpu_peak_mib": 70723,
+        "failure_at_update": 3,
+        "failure": "FloatingPointError: Missing, all-zero or nonfinite Video-SDS RGB gradient",
+        "drive_terminal_record_sha256": "12451fee5947ac68b8366f35300dea2ab337738b60dd884e94e38bc6dc0477d1"
+      },
+      "rain_continuation": {
+        "lsf_job_id": "3565",
+        "cancelled_before_dispatch": true,
+        "lsf_state_after_cancel": "EXIT",
+        "seconds_exclusive_allocation": 0
+      },
+      "fog_progress_observed": {
+        "state": "running",
+        "run_id": "20261205T000936Z-bf81",
+        "lsf_job_id": "3564",
+        "record_synced_at": "2026-12-05T00:17:41Z",
+        "last_seen_update": {
+          "step": 350,
+          "seconds": 5.604342267033644,
+          "torch_allocated_bytes": 55270343168,
+          "torch_reserved_bytes": 77831602176,
+          "rss_peak_kib": 8121336
+        },
+        "local_progress_steps": []
+      },
+      "fog_last_scheduled_lsf_job_id": "3566"
     },
     "remaining_cost": {
       "rain_updates": 1000,
@@ -3528,6 +3645,11 @@
         2.612471527405104,
         2.892832437919084
       ],
+      "reference_fog_667_updates_gpu_hours_from_verified_step_333": [
+        1.2006289932476109,
+        1.462681889583764
+      ],
+      "rain_cost_blocked_by_gradient_failure": true,
       "total_gpu_hours": null,
       "unmeasured": [
         "W2 production-weight rollout",

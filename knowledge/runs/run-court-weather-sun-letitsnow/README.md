@@ -698,7 +698,7 @@ mode and confirmed that the production entry rejects a partial checkpoint.
 | LSF job | Interval | Exit | Allocated seconds | Observed result |
 | --- | --- | ---: | ---: | --- |
 | `3556` | Rain 1–500 | 1 | 33 | Supervisor raised `ValueError` in `_fileobj_to_fd` during preflight |
-| `3557` | Fog 1–333 | 0 | 2,165 | Mean 5.935 s/update; Torch peak 51.475 GiB allocated, 69.240 GiB reserved; device peak 71,441 MiB; RSS 7.750 GiB |
+| `3557` | Fog 1–333 | 0 | 2,165 | Mean 5.935 s/update, Torch peak 51.475 GiB allocated and 69.240 GiB reserved, device peak 71,441 MiB, RSS 7.750 GiB |
 | `3559` | Rain 501–1,000 | 1 | 99 | Previous result manifest was missing |
 | `3560` | Fog 334–666 | 1 | 31 | Same supervisor exception during preflight |
 | `3561` | Fog 667–1,000 | 1 | 87 | Previous result manifest was missing |
@@ -710,20 +710,30 @@ supervisor in a run-specific directory. For the first interval of each
 chain, the registrar verifies the completed predecessor's saved receipt
 because LSF has already pruned those job IDs from its dependency table.
 New continuations keep their native LSF dependency and verify the exact
-preceding result. Rain starts at zero and fog resumes from verified step 333.
-The supervisor check ran on CPU. Registration reached the GPU admission
-check while another allocation (`3562`) used 61,441 MiB, so the local
-recovery controller waits on its LSF terminal event before registering
-the four intervals.
+preceding result. When LSF job `3562` released the GPU, the controller
+registered rain `3563 → 3565` and fog `3564 → 3566`. Job `3564`
+restored the verified step 333 and reached step 350 at the recorded
+snapshot. Its final interval remains scheduled.
 [Pinned supervisor fix](https://github.com/Motoki0705/tennis-lab/commit/84c6ce9d920a45e0290a4069392cd21e7bdebc1a) · [Recovery record](cost-evidence.json)
 
+Rain job `3563` advanced the optimizer and appearance weights for steps
+1 and 2 in 7.040 and 4.761 s. Step 3 stopped in the Video-SDS RGB
+gradient check, which reports the same exception for missing, zero and
+nonfinite gradients. The rain attempt had a sampled device peak of
+70,723 MiB and occupied the A100 for 199 s. It ended before the first
+25-update checkpoint. The terminal record matched Drive and the pending
+dependent `3565` was cancelled before dispatch. Rain requires a decision
+on how to diagnose this numerical failure under the fixed settings.
+
 Local GPU occupancy through calibration MPM totals 1.35101 GPU hours.
-A100 occupancy totals 0.78389 GPU hours, including both pilots and failed
-allocations. For the remaining 1,000 rain and 667 fog updates, extrapolation
-from the rain pilot and the fog pilot and production rates gives 2.61–2.89
-A100 GPU hours with four setups and finalizations. Queue waiting and
-later rollout and rendering are outside this estimate. Their rates still
-need measurement with completed production checkpoints.
+Terminal A100 allocations total 0.83917 GPU hours, including both pilots
+and the failed jobs. The two fog intervals from step 333 are estimated
+at 1.20–1.46 A100 GPU hours. The pre-failure reference for both effects
+was 2.61–2.89 A100 GPU hours, calculated from the rain pilot and fog
+pilot and production rates with four setups and finalizations. The
+schedule for a completed rain run depends on resolving the failure.
+Rollout and rendering still need measurement with completed production
+checkpoints.
 [Measured rates and calculation](cost-evidence.json)
 
 #### Calibration outputs
