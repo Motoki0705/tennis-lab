@@ -560,15 +560,25 @@ def test_probable_bounce_can_use_measured_vertical_reversal_for_line_call() -> N
 
 
 @pytest.mark.parametrize(
-    ("last_y", "rebound_z", "has_reply", "gap", "mode", "serve_in", "flight_error_m"),
+    (
+        "last_y",
+        "rebound_z",
+        "has_reply",
+        "gap",
+        "mode",
+        "serve_in",
+        "flight_error_m",
+        "detailed_service_line",
+    ),
     [
-        (-6.30, 0.16, True, None, DETAILED_ANNOTATIONS, True, None),
-        (-6.34, 0.16, True, None, DETAILED_ANNOTATIONS, False, None),
-        (-6.30, 0.02, True, None, DETAILED_ANNOTATIONS, False, None),
-        (-6.30, 0.16, False, None, DETAILED_ANNOTATIONS, False, None),
-        (-6.30, 0.16, True, slice(40, 41), DETAILED_ANNOTATIONS, False, None),
-        (-6.30, 0.16, True, slice(44, 45), DETAILED_ANNOTATIONS, False, 0.12),
-        (-6.30, 0.16, True, None, "oracle_v4", False, None),
+        (-6.30, 0.16, True, None, DETAILED_ANNOTATIONS, True, None, True),
+        (-6.34, 0.16, True, None, DETAILED_ANNOTATIONS, False, None, True),
+        (-6.30, 0.02, True, None, DETAILED_ANNOTATIONS, False, None, True),
+        (-6.30, 0.16, False, None, DETAILED_ANNOTATIONS, False, None, True),
+        (-6.30, 0.16, True, slice(40, 41), DETAILED_ANNOTATIONS, False, None, True),
+        (-6.30, 0.16, True, slice(44, 45), DETAILED_ANNOTATIONS, False, 0.12, True),
+        (-6.30, 0.16, True, None, "oracle_v4", False, None, True),
+        (-6.30, 0.16, True, None, DETAILED_ANNOTATIONS, False, None, False),
     ],
     ids=[
         "all-samples-clear",
@@ -578,6 +588,7 @@ def test_probable_bounce_can_use_measured_vertical_reversal_for_line_call() -> N
         "gap-before-reply",
         "bounded-gap-before-reply",
         "oracle-v4-unchanged",
+        "detailed-service-line-disabled",
     ],
 )
 def test_detailed_service_in_requires_calibrated_margin_and_covered_return(
@@ -588,6 +599,7 @@ def test_detailed_service_in_requires_calibrated_margin_and_covered_return(
     mode: EvidenceMode,
     serve_in: bool,
     flight_error_m: float | None,
+    detailed_service_line: bool,
 ) -> None:
     bounce = replace(_SERVE_LANDING, frame_uncertainty=1)
     reply = _RETURN if flight_error_m is None else replace(_RETURN, frame=50)
@@ -625,6 +637,7 @@ def test_detailed_service_in_requires_calibrated_margin_and_covered_return(
         profile=SOFT_TENNIS_STANDARD,
         match_format="doubles",
         flight_error_m=flight_error_m,
+        detailed_service_line=detailed_service_line,
     )
     [serve] = result.serve_attempts
     if serve_in:

@@ -15,7 +15,7 @@ from src.tennis_scene.analytics.profiles import CourtNetProfile
 
 CONTACT_TIME_GUARD_FRAMES = 1
 GRAVITY_MPS2 = 9.81
-# 1/2 rho S v_air^2 (Cd + |Cl|) / m < 800 m/s² using 1.3 kg/m³,
+# E002: 1/2 rho S v_air^2 (Cd + |Cl|) / m < 800 m/s² using 1.3 kg/m³,
 # pi*(0.037 m)^2, 70 m/s, 1.0 + 0.6, and 0.030 kg respectively.
 # The coefficient and airspeed caps are experimental assumptions.
 SOFT_TENNIS_RESIDUAL_ACCELERATION_MPS2 = 800.0
@@ -112,7 +112,7 @@ class FlightGaps:
         profile: CourtNetProfile,
         measurement_error_m: float,
         *,
-        excluded_contact_windows: Sequence[tuple[int, int]] = (),
+        excluded_contact_windows: Sequence[tuple[float, float]] = (),
     ) -> None:
         if profile.sport_type != "soft_tennis":
             raise ValueError("Flight bounds are calibrated for soft tennis")

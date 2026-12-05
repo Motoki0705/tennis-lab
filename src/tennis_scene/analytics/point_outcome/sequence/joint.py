@@ -9,6 +9,7 @@ from itertools import pairwise
 from time import perf_counter
 from typing import Any
 
+from src.tennis_scene.analytics.point_outcome.contact_timing import ContactTiming
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import opening_roster
 from src.tennis_scene.analytics.point_outcome.sequence.connections import (
     RelaxedConstraint,
@@ -32,6 +33,9 @@ from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
     Arc,
     EvidenceCost,
     Lattice,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.observations import (
+    resolve_clip_timing,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     PlayerEvidence,
@@ -71,6 +75,7 @@ class JointGraph:
     relaxed_constraint: RelaxedConstraint | None = None
     roster_history: tuple[RosterVotes, ...] = ()
     window_choices: tuple[tuple[int, int], ...] = ()
+    contact_timing: tuple[tuple[ContactTiming, ...], ...] = ()
 
     def point_context(self, arc: Arc) -> PointContext | None:
         return self.contexts[
@@ -320,6 +325,12 @@ def build_graph(
         raise ValueError("Joint inference requires nonoverlapping clip windows")
 
     started = perf_counter()
+    radius = observed.contact_time_radius
+    if radius is not None:
+        observed = replace(
+            observed,
+            clips=tuple(resolve_clip_timing(clip, radius) for clip in observed.clips),
+        )
     opening = opening_roster(observed)
     windows = tuple(
         clip_options(clip, observed, opening, evidence, flight_error_m=flight_error_m)
@@ -532,4 +543,7 @@ def build_graph(
         relaxed_constraint=relaxed_constraint,
         roster_history=tuple(paid_rosters) if retain_roster_history else (),
         window_choices=tuple(choice_ranges) if retain_roster_history else (),
+        contact_timing=tuple(tuple(clip.timing.values()) for clip in observed.clips)
+        if radius is not None and retain_roster_history
+        else (),
     )

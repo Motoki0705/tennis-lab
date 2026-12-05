@@ -33,6 +33,9 @@ from src.tennis_scene.analytics.outcome_gt.vocabulary import (
 )
 from src.tennis_scene.analytics.player_observations.inputs import FrozenInputs
 from src.tennis_scene.analytics.point_outcome.auto_point import BoundaryKind
+from src.tennis_scene.analytics.point_outcome.contact_timing import (
+    CALIBRATED_CONTACT_RADIUS,
+)
 from src.tennis_scene.analytics.point_outcome.ground_truth import (
     GroundTruth,
     load_ground_truth,
@@ -181,7 +184,15 @@ def read_meiji_observations(
             player_identity_registry_sha256=sidecars.links["identity_registry_sha256"],
         )
     return MeijiObservations(
-        MatchInput(setup, SOFT_TENNIS_STANDARD, tuple(clips), boundaries), release, pins
+        MatchInput(
+            setup,
+            SOFT_TENNIS_STANDARD,
+            tuple(clips),
+            boundaries,
+            contact_time_radius=CALIBRATED_CONTACT_RADIUS,
+        ),
+        release,
+        pins,
     )
 
 
