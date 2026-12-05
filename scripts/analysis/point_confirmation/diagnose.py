@@ -20,13 +20,16 @@ from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
     ClipPolicy,
     TerminalMode,
 )
+from src.tennis_scene.analytics.point_outcome.sequence.evaluate_confirmation import (
+    _opening_end,
+    _research_opening,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     Fact as ScoredFact,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import References
 from src.tennis_scene.analytics.point_outcome.sequence.joint import (
     JointGraph,
-    _opening_end,
     build_graph,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
@@ -458,8 +461,9 @@ def condition_report(
         fixed if case == CONTROL else rebuild_player_observations(root, observed, fixed)
     )
     players = _players(observed, document)
+    research_match, opening = _research_opening(observed.match)
     graph = build_graph(
-        observed.match,
+        research_match,
         players,
         terminal_mode=mode,
         clip_policy=clip_policy,
@@ -471,7 +475,7 @@ def condition_report(
     official = score_match(graph, connected, observed.match, reference, splits=TRAIN)[
         "train"
     ]
-    a_end = graph.opening.end if graph.opening is not None else None
+    a_end = opening.end if opening is not None else None
     clean_a_end = _opening_end(original.match).end
     rows = {}
     point_audits = {}

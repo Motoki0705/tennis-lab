@@ -189,8 +189,14 @@ def test_global_minimum_rejection_is_chosen_before_the_distance_limit() -> None:
 
 
 def test_historic_reference_and_rows_are_reduced_to_train() -> None:
-    split_rows = {"train": {"marker": "keep"}, "val": {"marker": "drop"}}
-    condition = {"splits": split_rows, "opening": {"marker": "drop"}}
+    split_rows = {
+        "train": {"marker": "keep", "score_path_included": True},
+        "val": {"marker": "drop", "score_path_included": False},
+    }
+    condition = {
+        "splits": {**split_rows, "overall": {"marker": "drop", "score_path_included": False}},
+        "opening": {"marker": "drop"},
+    }
     report = {
         "modes": dict.fromkeys(
             TERMINAL_MODES,
@@ -208,5 +214,7 @@ def test_historic_reference_and_rows_are_reduced_to_train() -> None:
     output = train_view(report, require_only_train=False)
     assert "drop" not in json.dumps(output)
     assert "whole_match_points" not in output["terminal_cause_reference"]
+    for mode in output["modes"].values():
+        assert mode["conditions"]["B-control"]["splits"]["overall"] == {"score_path_included": True}
     with pytest.raises(ValueError, match="train-only"):
         train_view(report, require_only_train=True)

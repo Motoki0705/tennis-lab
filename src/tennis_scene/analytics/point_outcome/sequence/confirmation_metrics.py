@@ -133,6 +133,7 @@ def summarize(conditions: Mapping[str, Row], splits: Sequence[str]) -> Row:
             "M4": studies,
             "conditions": {
                 name: {
+                    **({"hold_reason": item["hold_reason"]} if "hold_reason" in item else {}),
                     "wrong": _wrong(item["splits"][split]),
                     "score_after_inclusion": item["splits"][split][
                         "score_after_inclusion"

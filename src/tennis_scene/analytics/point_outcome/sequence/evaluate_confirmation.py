@@ -26,6 +26,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics impo
     summarize,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    CLIP_POLICIES,
     TERMINAL_MODES,
     ClipPolicy,
     MatchInput,
@@ -64,6 +65,7 @@ from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.tennis_scoring import CourtEnd, ScoreCount
 
 Row = dict[str, Any]
+ONE_POINT_PER_CLIP_INFEASIBLE = "one_point_per_clip_infeasible"
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,19 +163,34 @@ def _infer_condition(
         condition="match_default",
     )
     research_match, opening = _research_opening(observed.match)
+    hold = {}
     try:
         graph = build_graph(
             research_match, players, terminal_mode=mode, clip_policy=clip_policy
         )
     except OnePointPerClipError as error:
-        destination.with_suffix(".infeasible").write_text(str(error), encoding="utf-8")
-        return
-    support = reachability(graph.lattice)
-    compact = _compact_graph(graph, support.connected)
+        # Retain a scoring window for every clip. An empty support carries no
+        # candidate facts and cannot link any of the reference transitions.
+        windows = tuple((i, i + 1) for i in range(len(research_match.clips)))
+        compact = JointGraph(
+            lattice=Lattice((), ((),) * (len(windows) + 1)),
+            states=(),
+            contexts=(),
+            choices=(),
+            window_layers=windows,
+            local_seconds=0.0,
+            graph_seconds=0.0,
+        )
+        opening = None
+        hold = {"hold_reason": ONE_POINT_PER_CLIP_INFEASIBLE, "hold_detail": str(error)}
+    else:
+        support = reachability(graph.lattice)
+        compact = _compact_graph(graph, support.connected)
     with destination.open("wb") as stream:
         pickle.dump(compact, stream, protocol=pickle.HIGHEST_PROTOCOL)
         pickle.dump(
             {
+                **hold,
                 "opening": asdict(opening) if opening is not None else None,
                 "observation_sha256": digest_json(edited.edits),
                 "player_evidence_sha256": digest_json(document),
@@ -288,6 +305,8 @@ def run_evaluation(
         raise ValueError("List each requested split and terminal mode explicitly once")
     if not candidate.strip():
         raise ValueError("Candidate identifier must be nonempty")
+    if clip_policy not in CLIP_POLICIES:
+        raise ValueError("Unknown clip scoring policy")
     head = source_commit()
     registration = (
         _registration(preregistration, candidate, head) if "test" in splits else None
@@ -302,7 +321,6 @@ def run_evaluation(
     condition_pins: dict[str, Row] = {}
     inference_seconds = {}
     with TemporaryDirectory(prefix="tennis-confirmation-") as directory:
-        infeasible = []
         for mode in terminal_modes:
             for case in CONDITIONS:
                 path = Path(directory) / f"{mode}-{case.label}.pickle"
@@ -310,14 +328,6 @@ def run_evaluation(
                     _infer_condition, f"Inference for {mode}/{case.label}",
                     root, original, fixed, case, mode, path, clip_policy,
                 )
-                failure = path.with_suffix(".infeasible")
-                if failure.exists():
-                    reason = failure.read_text(encoding="utf-8")
-                    infeasible.append(f"{mode}/{case.label}: {reason}")
-        if infeasible:
-            raise OnePointPerClipError(
-                "Infeasible one_point_per_clip conditions\n" + "\n".join(infeasible)
-            )
         # The pinned references are opened after all inference in the registered batch.
         started = perf_counter()
         references = read_meiji_references(

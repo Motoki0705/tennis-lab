@@ -21,8 +21,6 @@ from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     ReferencePoint,
     References,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.joint import OnePointPerClipError
-from src.tennis_scene.analytics.point_outcome.sequence.perturbations import CONDITIONS
 
 HEAD = "feed" * 10
 REFERENCE_PIN = "a" * 64
@@ -86,43 +84,6 @@ def test_missing_terminal_mode_is_rejected_at_the_cli(
     with pytest.raises(SystemExit, match="2"):
         cli.main(ARGS)
     assert "--terminal-mode" in capsys.readouterr().err
-
-
-def test_evaluator_reports_every_infeasible_clip_policy_condition(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
-) -> None:
-    monkeypatch.setattr(evaluate_confirmation, "source_commit", lambda: HEAD)
-    monkeypatch.setattr(evaluate_confirmation, "read_pinned_json", lambda *_: {})
-    monkeypatch.setattr(evaluate_confirmation, "read_meiji_observations", lambda *_, **__: None)
-    failures = {"match_complete/B-control", "match_complete/E4-2-s44"}
-    attempted: set[str] = set()
-
-    def inference(*args: object) -> None:
-        target, label, *inputs = args
-        assert target is evaluate_confirmation._infer_condition
-        assert isinstance(label, str)
-        case = label.removeprefix("Inference for ")
-        assert inputs[-1] == "one_point_per_clip"
-        attempted.add(case)
-        destination = inputs[-2]
-        assert isinstance(destination, Path)
-        if case in failures:
-            destination.with_suffix(".infeasible").write_text(
-                "No legal path scores exactly one point in each clip",
-            )
-
-    monkeypatch.setattr(evaluate_confirmation, "_run_isolated", inference)
-    with pytest.raises(OnePointPerClipError) as error:
-        evaluate_confirmation.run_evaluation(
-            root=tmp_path, resolver=cli._resolver(tmp_path), players=tmp_path / "players",
-            terminal_reference=(tmp_path / "gt", REFERENCE_PIN),
-            terminal_modes=("match_complete",), requested_splits=("train",),
-            clip_policy="one_point_per_clip", candidate="E007",
-        )
-    assert attempted == {f"match_complete/{case.label}" for case in CONDITIONS}
-    assert {
-        line.split(":", maxsplit=1)[0] for line in str(error.value).splitlines()[1:]
-    } == failures
 
 
 @pytest.fixture

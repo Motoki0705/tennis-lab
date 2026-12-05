@@ -5,6 +5,7 @@ import io
 import json
 import sys
 from argparse import Namespace
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from functools import partial
 from importlib import import_module
@@ -19,7 +20,12 @@ import pytest
 from src.tennis_scene.analytics.comparison.sequence_baseline import project_score_prefix
 from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
 from src.tennis_scene.analytics.ingest.v4_reader import V4Release
+from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
+from src.tennis_scene.analytics.point_outcome.sequence import evaluate_confirmation
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import infer_baseline
+from src.tennis_scene.analytics.point_outcome.sequence.confirmation.__main__ import (
+    _resolver,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics import (
     score_match,
 )
@@ -61,6 +67,11 @@ from src.tennis_scene.analytics.point_outcome.sequence.meiji import MeijiObserva
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     ClipObservation,
     CourtRoster,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.perturbations import (
+    CONDITIONS,
+    Condition,
+    EditedObservations,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     Candidate,
@@ -414,6 +425,93 @@ def test_one_point_policy_reports_an_infeasible_clip_or_match_end() -> None:
             _match(played), evidence, terminal_mode="match_complete",
             clip_policy="one_point_per_clip",
         )
+
+
+def test_infeasible_clip_holds_all_facts_and_keeps_scoring_remaining_conditions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events = (OPENING, BOUNCE, replace(BOUNCE, source_event_id="last", frame=44))
+    first = _clip(0, events, {20: ORIGIN, 32: LEGAL, 44: (-2.0, -7.0, 0.04)})
+    later = replace(
+        _clip(1, events, {20: (-2, 11, 2), 32: (2, -4, 0.04), 44: (2, -7, 0.04)}),
+        clip_id="unreported-clip",
+    )
+    release = V4Release("fixture", "meiji_4cam", "video_000", "manifest", "sums", 0, 0, ())
+    observed = MeijiObservations(_match(first, later), release, {})
+    empty = replace(_clip(1, (), {0: ORIGIN}), clip_id="unreported-clip")
+    ref = ReferencePoint(
+        first.clip_id, "train", start_frame=20, terminal_frame=44, winner_side=1,
+        terminal_cause="unreturned", before=ScoreCount(), after=ScoreCount(points=(1, 0)),
+        server="A", winner="A", game_ended=False,
+        attempts=(ReferenceAttempt(20, 1, 0, "in", None, 1, "fixture"),),
+    )
+    references = References(
+        (ref, replace(ref, clip_id=later.clip_id, split="val")),
+        {
+            "terminal_gt_sha256": TERMINAL_GT_SHA256,
+            "known_terminal_causes": 2,
+            "terminal_cause_exclusions": {},
+            "v4_manifest_sha256": "manifest",
+            "projects_sha256": "scores",
+            "serve_observations_sha256": "serves",
+        },
+    )
+    failed = "E4-1-s42"
+
+    def prepare(_: Path, original: MeijiObservations, case: Condition) -> EditedObservations:
+        if case.label == failed:
+            original = replace(original, match=_match(first, empty))
+        return EditedObservations(original, {})
+
+    def run_inline(target: Callable[..., None], _label: str, *args: Any) -> float:
+        target(*args)
+        return 1.0
+
+    monkeypatch.setattr(evaluate_confirmation, "source_commit", lambda: "a" * 40)
+    monkeypatch.setattr(evaluate_confirmation, "read_pinned_json", lambda *_: {})
+    monkeypatch.setattr(evaluate_confirmation, "read_meiji_observations", lambda *_, **__: observed)
+    monkeypatch.setattr(evaluate_confirmation, "prepare_condition", prepare)
+    monkeypatch.setattr(evaluate_confirmation, "rebuild_player_observations", lambda *_: {})
+    monkeypatch.setattr(
+        evaluate_confirmation, "project_player_evidence", lambda *_, **__: PlayerEvidence({}, {}, {}),
+    )
+    monkeypatch.setattr(evaluate_confirmation, "read_meiji_references", lambda *_, **__: references)
+    monkeypatch.setattr(evaluate_confirmation, "_run_isolated", run_inline)
+
+    report = evaluate_confirmation.run_evaluation(
+        root=tmp_path, resolver=_resolver(tmp_path), players=tmp_path / "players",
+        terminal_reference=(tmp_path / "gt", TERMINAL_GT_SHA256),
+        terminal_modes=("unconstrained",), requested_splits=("train",),
+        clip_policy="one_point_per_clip", candidate="fixture",
+    )
+
+    mode = report["modes"]["unconstrained"]
+    assert mode["conditions"].keys() == {case.label for case in CONDITIONS}
+    assert "unreported-clip" not in json.dumps(report)
+    assert [
+        label for label, condition in mode["conditions"].items() if "hold_reason" in condition
+    ] == [failed]
+    held = mode["conditions"][failed]
+    assert held["hold_reason"] == "one_point_per_clip_infeasible"
+    assert held["opening"] is None
+    train = held["splits"]["train"]
+    for metric in ("M1", "M2", "M3"):
+        assert train[metric] == {"eligible": 1, "correct": 0, "correct_points": []}
+    assert train["confirmed_winners"] == {"winner_team": {}, "winner_side": {}}
+    assert train["score_after_inclusion"] == {"included": 0, "eligible": 1}
+    assert train["score_path_included"] is held["splits"]["overall"]["score_path_included"] is False
+    assert all(
+        field["emitted"] == field["wrong"] == 0
+        for scores in (train["facts"], train["serve_attempts"])
+        for field in scores.values()
+    )
+    summary = mode["splits"]["train"]
+    assert summary["conditions"][failed]["hold_reason"] == held["hold_reason"]
+    for label, retained in [(failed, 0), ("E4-2-s44", 1)]:
+        retention = summary["M4"][label]
+        assert (retention["retained"], retention["control_confirmed"]) == (retained, 1)
+        winner_end = retention["winner_end"]
+        assert (winner_end["retained"], winner_end["control_confirmed"]) == (retained, 1)
 
 
 def test_scoring_a_split_checks_one_path_with_other_clips_unconstrained() -> None:

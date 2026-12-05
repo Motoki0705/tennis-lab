@@ -440,7 +440,14 @@ def complete_report(output: Path, modes: Row, head: str) -> None:
                 raise ValueError(
                     f"Diagnostic DP scoring differs from evaluate for {mode}/{case}"
                 )
-            replayed[case] = {**expected, "splits": {"train": condition["official"]}}
+            scored = condition["official"]
+            replayed[case] = {
+                **expected,
+                "splits": {
+                    "train": scored,
+                    "overall": {"score_path_included": scored["score_path_included"]},
+                },
+            }
         reevaluated["modes"][mode] = {
             "conditions": replayed,
             "splits": summarize(replayed, ("train",)),

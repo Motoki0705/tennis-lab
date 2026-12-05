@@ -53,7 +53,15 @@ def train_view(report: Row, *, require_only_train: bool) -> Row:
                 for name, value in condition.items()
                 if name not in ("opening", "splits", "M3_v1")
             }
-            data["splits"] = {"train": condition["splits"]["train"]}
+            train = condition["splits"]["train"]
+            data["splits"] = {"train": train}
+            if "overall" in condition["splits"]:
+                train_path = train["score_path_included"]
+                if require_only_train and (
+                    condition["splits"]["overall"]["score_path_included"] != train_path
+                ):
+                    raise ValueError("The requested path must match the train path")
+                data["splits"]["overall"] = {"score_path_included": train_path}
             if "M3_v1" in condition:
                 data["M3_v1"] = {"train": condition["M3_v1"]["train"]}
             conditions[case] = data

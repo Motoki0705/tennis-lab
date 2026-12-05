@@ -25,7 +25,7 @@ To evaluate another estimator, pass a callable taking `MatchInput` and returning
 
 The confirmation evaluator names the first serving team A and passes that initial state to the match DP. The first clip's observed opening serve determines A's starting court end. If the opening or its end is unobserved, the evaluator keeps both possible ends and reports the reason. Select `unconstrained` to accept any final score or `match_complete` to require a legal match-ending state after the final point. Both modes use the same C12 rules and the same observations.
 
-For footage segmented by point, explicitly pass `--clip-policy one_point_per_clip` to require one scored transition per clip. The lattice keeps the original non-scoring intervals and their costs. Evaluation reports the conditions that have no complete path under this policy. The default policy is `variable_points`.
+For footage segmented by point, explicitly pass `--clip-policy one_point_per_clip` to require one scored transition per clip. The lattice keeps the original non-scoring intervals and their costs. When the policy admits no complete path, the evaluator holds all point facts with `one_point_per_clip_infeasible`. The retained count and score inclusion are zero, and the required score path is absent. The default policy is `variable_points`.
 
 The evaluator infers the full 69-clip match for each input and scores the requested splits after inference. Supply the frozen C16 `match-default.json`, a terminal-cause reference and its SHA-256. The `evaluate` command writes JSON to stdout.
 
