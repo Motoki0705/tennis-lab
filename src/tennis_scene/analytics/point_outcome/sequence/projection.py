@@ -14,7 +14,6 @@ from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
 )
 from src.tennis_scene.analytics.point_outcome.sequence.joint import (
     JointGraph,
-    OpeningEnd,
     arc_rejection_evidence,
     build_graph,
 )
@@ -78,7 +77,6 @@ class SequenceProjection:
 @dataclass(frozen=True, slots=True)
 class JointProjection(SequenceProjection):
     terminal_mode: TerminalMode
-    opening: OpeningEnd | None
 
 
 def _record_value(value: Hashable) -> Any:
@@ -429,5 +427,4 @@ def project_sequence(
         tuple(options),
         tuple(transitions),
         terminal_mode,
-        graph.opening,
     )

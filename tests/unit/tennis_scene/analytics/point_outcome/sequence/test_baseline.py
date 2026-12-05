@@ -29,6 +29,11 @@ from src.tennis_scene.analytics.point_outcome.sequence.connections import (
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
     TERMINAL_MODES,
     MatchInput,
+    TerminalMode,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.evaluate_confirmation import (
+    OpeningEnd,
+    _research_opening,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
     ReferenceAttempt,
@@ -39,7 +44,6 @@ from src.tennis_scene.analytics.point_outcome.sequence.joint import (
     DiagnosticArc,
     JointGraph,
     OnePointPerClipError,
-    OpeningEnd,
     build_graph,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
@@ -293,25 +297,34 @@ def test_joint_uses_next_serving_pair_to_resolve_a_winner() -> None:
     assert both["score_after"]["bounds"]["points"] == [3, 3, 1, 1]
 
 
-def test_joint_labels_the_first_serving_team_and_uses_its_observed_end() -> None:
+@pytest.mark.parametrize("mode", TERMINAL_MODES)
+def test_research_labels_the_first_team_and_dp_uses_the_supplied_start(
+    mode: TerminalMode,
+) -> None:
     serve = replace(OPENING, court_side=-1)
     clip = _clip(0, (serve,), {20: (2, -11, 2)})
     match = _match(clip, opening=InitialCondition(ScoreCount(), "B", 1))
-    graph = build_graph(match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
-    assert graph.opening == OpeningEnd(-1, "serve")
+    evidence = PlayerEvidence({}, {}, {})
+    fixed = build_graph(match, evidence, terminal_mode=mode)
+    assert {
+        (fixed.states[state].match.position.first_server, fixed.states[state].opening_a_end)
+        for state in fixed.lattice.initial
+    } == {("B", 1)}
+    research, opening = _research_opening(match)
+    assert opening == OpeningEnd(-1, "serve")
+    graph = build_graph(research, evidence, terminal_mode=mode)
     assert {
         (graph.states[state].match.position.first_server, graph.states[state].opening_a_end)
         for state in graph.lattice.initial
     } == {("A", -1)}
 
 
-def test_joint_holds_the_opening_end_when_only_a_later_clip_has_service() -> None:
+def test_research_holds_the_opening_end_when_only_a_later_clip_has_service() -> None:
     first = _clip(0, (), {0: ORIGIN})
     later = _clip(1, (OPENING,), {20: ORIGIN})
-    graph = build_graph(
-        _match(first, later), PlayerEvidence({}, {}, {}), terminal_mode="unconstrained"
-    )
-    assert graph.opening == OpeningEnd(None, hold_reason="opening_serve_unobserved")
+    research, opening = _research_opening(_match(first, later))
+    assert opening == OpeningEnd(None, hold_reason="opening_serve_unobserved")
+    graph = build_graph(research, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained")
     assert {
         (graph.states[state].match.position.first_server, graph.states[state].opening_a_end)
         for state in graph.lattice.initial
