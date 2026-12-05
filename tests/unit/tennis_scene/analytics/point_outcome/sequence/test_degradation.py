@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import io
 import json
-import subprocess
 import sys
 from dataclasses import replace
 from functools import partial
@@ -42,6 +41,8 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
 )
 from src.utils.paths import PROJECT_ROOT
 from src.utils.tennis_scoring import ScoreCount
+from tests.support.module_process import assert_module_succeeds
+from tests.support.process_rss import reset_rss_peak, rss_kib
 from tests.unit.tennis_scene.analytics.point_outcome.sequence.test_baseline import (
     BOUNCE,
     OPENING,
@@ -359,30 +360,14 @@ def test_observed_serve_keeps_its_start_when_the_side_is_unknown() -> None:
 def test_eligibility_draw_and_both_methods_finish_before_reference_read(
     tmp_path: Path,
 ) -> None:
-    module_path = Path(__file__).resolve().relative_to(PROJECT_ROOT).with_suffix("")
-    # Reset the peak in a child process so the pytest worker's peak is preserved.
-    result = subprocess.run(
-        [sys.executable, "-B", "-m", ".".join(module_path.parts), str(tmp_path)],
-        cwd=PROJECT_ROOT,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-
-
-def _rss_kib(field: str) -> int:
-    for line in Path("/proc/self/status").read_text(encoding="utf-8").splitlines():
-        if line.startswith(f"{field}:"):
-            return int(line.split()[1])
-    raise RuntimeError(f"Missing {field} in /proc/self/status")
+    assert_module_succeeds(__file__, str(tmp_path), cwd=PROJECT_ROOT)
 
 
 def _raise_rss_peak(mib: int) -> int:
     with mmap(-1, mib * 1024**2) as pages:
         for offset in range(0, len(pages), PAGESIZE):
             pages[offset] = 1
-    return _rss_kib("VmHWM")
+    return rss_kib("VmHWM")
 
 
 def _check_reference_read_order(
@@ -476,14 +461,14 @@ def _check_reference_read_order(
             with read(path, "wb") as stream:
                 stream.write(json.dumps(content).encode())
         condition = runner.Condition("winner_flipped", 0, 42)
-        Path("/proc/self/clear_refs").write_text("5\n", encoding="ascii")
+        reset_rss_peak()
         budget = runner.ConditionBudget(limits)
         read_receipt = budget.receipt
 
         def condition_receipt() -> dict[str, Any]:
             measured: dict[str, Any] = read_receipt()
             # An exec can preserve ru_maxrss. VmHWM reflects the reset.
-            measured["peak_rss_kib"] = _rss_kib("VmHWM")
+            measured["peak_rss_kib"] = rss_kib("VmHWM")
             return measured
 
         monkeypatch.setattr(budget, "receipt", condition_receipt)
@@ -513,13 +498,13 @@ def _check_reference_read_order(
     assert seen[0] == seen[1]
 
     # Leave about 8 MiB above the live RSS, then create a larger historical peak.
-    rss_mib = ceil((_rss_kib("VmRSS") / 1024 + 8) / 0.95)
+    rss_mib = ceil((rss_kib("VmRSS") / 1024 + 8) / 0.95)
     limits = {**plan["limits"], "condition_rss_mib": rss_mib}
     cutoff_kib = 0.95 * rss_mib * 1024
 
     def record_prior_peak() -> int:
         prior_peak_kib = _raise_rss_peak(32)
-        assert _rss_kib("VmRSS") < cutoff_kib < prior_peak_kib
+        assert rss_kib("VmRSS") < cutoff_kib < prior_peak_kib
         return prior_peak_kib
 
     record_prior_peak()
