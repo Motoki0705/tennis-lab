@@ -722,8 +722,27 @@ gradient check, which reports the same exception for missing, zero and
 nonfinite gradients. The rain attempt had a sampled device peak of
 70,723 MiB and occupied the A100 for 199 s. It ended before the first
 25-update checkpoint. The terminal record matched Drive and the pending
-dependent `3565` was cancelled before dispatch. Rain requires a decision
-on how to diagnose this numerical failure under the fixed settings.
+dependent `3565` was cancelled before dispatch.
+
+The authorized rain diagnostic is LSF job `3568` on the same A100.
+It starts from seed 42 and replays three updates on the same 1,000-update
+schedule with the frozen inputs, 9 frames, resolution 720×480 and batch CFG.
+Checkpoint interval 1 preserves the last successful update if step 3
+fails again. The diagnostic launcher saves the full trace, the last
+checkpoint and an outcome report on Drive. The CPU preflight validated
+429 camera views and the production input manifest.
+
+The tracing fork checks forward and backward values at existing graph
+boundaries. It records the render, VAE input, encoder layers, posterior
+and sampled latents, SDS weights and target, loss and scaled loss,
+RGB gradient, and moving parameter gradients where reached. Hooks
+reduce detached values to scalars and leave the optimizer inputs intact.
+The report checks the sampled view and tick of the first two updates
+against the failed attempt and distinguishes missing, all-zero and
+nonfinite RGB gradients. The LSF allocation and its diagnostic
+result are pending.
+[Pinned diagnostics fork](https://github.com/Motoki0705/let-it-snow/commit/7aa2d93dd3a463d6c10f44c27c8c858198904b31) ·
+[Diagnostic launcher](meiji_rain_diagnose.sh) · [Outcome extraction](summarize_rain_sds.py)
 
 Local GPU occupancy through calibration MPM totals 1.35101 GPU hours.
 Terminal A100 allocations total 0.83917 GPU hours, including both pilots
@@ -763,12 +782,21 @@ mapfile -t track_pins < <(jq -er '.turn13_after_restart.calibration_mpm_jobs[]
 The 32 no-edit JPEGs matched A0 byte for byte. The common geometry
 gate found 88 of 88 A0 anchors, zero extra misses and p95 displacement
 0.000 px at long edge 512. Preparation took 95.67 s and the geometry
-check took 19.35 s on CPU. The edited calibration still requires
-both 1,000-update checkpoints. Use `shard_adapter.py` with the
-prepared settings, both checkpoint pins, `--strength-scene-root`,
-and the local 13 GiB GPU and 8 GiB RSS guards. Review the edited
-intersection recovery and optical-strength measures before the
-1,024 training renders.
+check took 19.35 s on CPU.
+
+The final fog allocation `3566` gates the local fog rollout. Its terminal
+record and result manifest must match Drive. The local job checks
+the step-1,000 checkpoint SHA, the fixed training plan and the original
+config, track and camera pins at entry. It renders the assigned 16
+fog edits and runs the common geometry evaluator over those edits and
+16 no-edit controls. The edited geometry and optical-strength report
+uses the 16 fog views, split eight per assigned strength at the nominal
+multiplier of 1.0. The complementary controls stay out of the edited
+image inventory. The frozen 32-view no-edit gate still governs the
+structural QA. A final rain checkpoint and edited rain QA are needed
+to finish the W2 comparison and release the 1,024 training renders.
+[Guarded fog entry point](render_fog_calibration.sh) ·
+[Fog checkpoint and QA](fog_calibration.py)
 [Calibration outputs and hashes](cost-evidence.json)
 
 ### Render placement and weather strength
@@ -810,8 +838,8 @@ summary describes the training edits after the settings are fixed.
 
 ## Run-local CPU tests
 
-Set `I2710_LETITSNOW_SOURCE` and `I2710_2DGS_SOURCE` to the pinned checkouts
-and run from the repository root.
+Set `I2710_LETITSNOW_SOURCE`, `I2710_LETITSNOW_DIAGNOSTIC_SOURCE` and
+`I2710_2DGS_SOURCE` to the pinned checkouts and run from the repository root.
 
 ```bash
 export PYTHONPATH=knowledge/runs/run-court-weather-sun-letitsnow:knowledge/runs/run-court-weather-sun-weatheredit:knowledge/runs/run-court-weather-sun-generation:.

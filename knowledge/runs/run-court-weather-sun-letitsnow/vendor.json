@@ -8,6 +8,13 @@
       "branch": "tennis-lab-i2710",
       "commit": "121dd332e68f4f4a9e4506edcc2a42bcf09df194",
       "local_static_fit_commit": "ecc27a60cd724fd6f38284cbfd9483dcd72ab5c0",
+      "rain_sds_diagnostic_commit": "7aa2d93dd3a463d6c10f44c27c8c858198904b31",
+      "rain_sds_diagnostic_changed_paths": [
+        "guidance/cogvideox_guidance.py",
+        "guidance/fixed_weather.py",
+        "weather_diagnostics.py",
+        "weather_optimize.py"
+      ],
       "license": "MIT at root, Inria noncommercial research and evaluation terms for 3DGS extensions, original Taichi Elements MIT",
       "changed_paths": [
         "configs/rain.json",

@@ -35,6 +35,19 @@ def request_samples(views: FrozenViews, role: str) -> dict[str, dict[str, Any]]:
     return {row["base_sample_id"]: row for row in inventory if row["edit"] is not None}
 
 
+def calibration_samples(views: FrozenViews, effect: str | None) -> list[dict[str, Any]]:
+    rows = list(request_samples(views, "calibration").values())
+    if len(rows) != 32:
+        raise ValueError("Expected 32 assigned calibration views")
+    if effect is None:
+        return rows
+    selected = [row for row in rows if row["edit"]["weather"]["kind"] == effect]
+    strengths = [row["edit"]["weather"]["strength"] for row in selected]
+    if sorted(strengths) != ["medium"] * 8 + ["weak"] * 8:
+        raise ValueError(f"Expected eight weak and eight medium {effect} QA views")
+    return selected
+
+
 def sample_spec(row: dict[str, Any]) -> dict[str, Any]:
     camera = row["camera"]
     return {
@@ -256,6 +269,8 @@ def render_samples(
 def run(args: argparse.Namespace) -> None:
     frozen = FrozenViews.read(args.inputs, VIEW_SHA)
     if args.request is not None:
+        if args.calibration_effect is not None:
+            raise ValueError("Use --calibration-effect for calibration only")
         request = json.loads(args.request.read_text())
         if (
             request["schema"] != "court_weather_sun_shard_request_v1"
@@ -283,9 +298,7 @@ def run(args: argparse.Namespace) -> None:
             raise ValueError(
                 "Calibration requires --settings, --checkpoint and --output"
             )
-        rows = list(request_samples(frozen, "calibration").values())
-        if len(rows) != 32:
-            raise ValueError("Expected 32 assigned calibration views")
+        rows = calibration_samples(frozen, args.calibration_effect)
         settings, checkpoint = args.settings, args.checkpoint
         output, receipt = args.output, args.output.with_suffix(".json")
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -308,6 +321,7 @@ def main() -> None:
         "strength-scene-root",
     ):
         p.add_argument(f"--{name}", type=Path)
+    p.add_argument("--calibration-effect", choices=("rain", "fog"))
     run(p.parse_args())
 
 
