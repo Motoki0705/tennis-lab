@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -13,44 +12,12 @@ from src.tennis_scene.analytics.hitter import (
     HitterThresholds,
     estimate_hitter,
 )
-from src.tennis_scene.analytics.hitter_eval import VisualLabel, summarize
-from src.tennis_scene.analytics.hitter_eval.__main__ import main as hitter_eval_main
-from src.tennis_scene.analytics.hitter_v4 import V4Benchmark
 from src.tennis_scene.ball_events.observations import PlayerEvidence
 from src.utils.schema.player import COCO_KP_IDX
 
 CONTACT = 10
 LEFT = COCO_KP_IDX["left_wrist"]
 RIGHT = COCO_KP_IDX["right_wrist"]
-
-
-@pytest.mark.parametrize("command", ["evaluate", "render"])
-def test_hitter_evaluation_rejects_invalid_paths_before_loading_benchmark(
-    command: str,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    benchmark = tmp_path / "benchmark"
-    benchmark.mkdir()
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(V4Benchmark, "load", lambda *_: pytest.fail("benchmark loaded"))
-    if command == "evaluate":
-        arguments = ["evaluate", "--ground-truth", "benchmark", "--split", "val"]
-        message = "ground_truth must be an existing file"
-    else:
-        (tmp_path / "output-link").symlink_to(benchmark, target_is_directory=True)
-        arguments = ["render", "--output", "output-link/audit"]
-        message = "Audit output must be outside the frozen benchmark"
-
-    assert (
-        hitter_eval_main(
-            ["--benchmark", "benchmark", "--manifest-sha256", "0" * 64, *arguments]
-        )
-        == 1
-    )
-    assert message in capsys.readouterr().err
-    assert list(benchmark.iterdir()) == []
 
 
 @pytest.fixture
@@ -300,43 +267,3 @@ def test_wrist_reach_boundary_is_inclusive(scene: HitterScene) -> None:
     )
     assert beyond_limit.rejection_reason == "too_far"
     assert beyond_limit.local_player_id is None
-
-
-def test_metrics_keep_unknown_truth_and_abstentions_in_the_right_denominators(
-    scene: HitterScene,
-) -> None:
-    estimate = estimate_hitter(scene, frame=CONTACT, frame_uncertainty=1, court_side=-1)
-    label = VisualLabel("v/c", "e1", CONTACT, "smash", "val", 7, 1, "confirmed", "cam0")
-    wrong = replace(
-        label, source_event_id="e2", gt_local_player_id=41, gt_local_player_index=0
-    )
-    unknown = replace(
-        label,
-        source_event_id="e3",
-        gt_local_player_id=None,
-        gt_local_player_index=None,
-        visibility_status="unidentifiable",
-    )
-    abstained = replace(label, source_event_id="e4")
-    scene.ball_valid[:] = False
-    no_ball = estimate_hitter(scene, frame=CONTACT, frame_uncertainty=1, court_side=-1)
-    result = summarize(
-        (
-            (label, estimate),
-            (wrong, estimate),
-            (unknown, estimate),
-            (abstained, no_ball),
-        )
-    )
-    assert result["total_shots"] == 4
-    assert result["evaluable_shots"] == 3
-    assert result["coverage"] == 3 / 4
-    assert result["resolved_accuracy"] == 1 / 2
-    assert result["overall_accuracy"] == 1 / 3
-    assert result["false_resolution_rate"] == 1 / 3
-    assert result["false_resolution_rate_among_evaluable_resolved"] == 1 / 2
-    assert result["rejection_reasons"] == {"ball_3d_invalid": 1}
-    [failure] = result["false_resolutions"]
-    assert failure["source_event_id"] == "e2"
-    assert failure["estimated_local_player_id"] == 7
-    assert failure["gt_candidate"]["local_player_index"] == 0

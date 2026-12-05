@@ -160,8 +160,6 @@ class TrackedScene(SceneAssemblyModule):
         }
         if "external_ball" in pins:
             self.metadata["external_ball"] = pins["external_ball"]
-        if "missing_player_slots" in pins:
-            self.metadata["missing_player_slots"] = pins["missing_player_slots"]
 
     def process(self, inputs: SceneAssemblyInput) -> SceneResult:
         result = super().process(inputs)
@@ -173,7 +171,6 @@ class TrackedScene(SceneAssemblyModule):
             or not placed.any(axis=1).all()
             or ball is None
             or not ball.any()
-            or any(self.metadata.get("missing_player_slots", ()))
         ):
             result.metadata["status"] = "partial"
         return result
@@ -293,8 +290,7 @@ def make_clip_execution(
             )
         )
 
-    view_type = BodyViewSelectionModule if "missing_player_slots" in clip.pins else CheckedViews
-    views = view_type(clip.source.camera_ids, max_frames=cfg.sampling_max_frames)
+    views = CheckedViews(clip.source.camera_ids, max_frames=cfg.sampling_max_frames)
     views.io = replace(views.io, inputs={"tracked": InputPort(INPUT_NODE)})
     add(
         views,

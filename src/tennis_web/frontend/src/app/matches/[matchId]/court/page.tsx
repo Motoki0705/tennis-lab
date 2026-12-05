@@ -4,8 +4,10 @@ import { Suspense } from "react";
 import { CourtExplorer, type ExplorerShot } from "@/components/court/court-explorer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { loadMatch } from "@/lib/data/load-match";
+import { authRequired } from "@/lib/data/settings";
 
 export async function generateMetadata({ params }: PageProps<"/matches/[matchId]/court">): Promise<Metadata> {
+  if (authRequired()) return { title: "コート分析" };
   const match = await loadMatch(params);
   return { title: `${match.title} コート分析` };
 }

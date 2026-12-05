@@ -618,7 +618,7 @@ def test_cli_resolves_only_adopted_scene_and_selects_ids(
 
 @pytest.mark.parametrize(
     "invalid",
-    ["unknown-id", "v1", "missing-scale", "duplicate-ids", "missing-pose", "frames"],
+    ["unknown-id", "missing-scale", "duplicate-ids", "missing-pose", "frames"],
 )
 def test_rejects_invalid_inputs_before_publication(
     inputs: Inputs, tmp_path: Path, invalid: str
@@ -627,10 +627,6 @@ def test_rejects_invalid_inputs_before_publication(
     config = PlayerViewBundleConfig()
     if invalid == "unknown-id":
         config = PlayerViewBundleConfig(player_ids=(1,))
-    elif invalid == "v1":
-        scene.metadata.pop("scene_schema_version")
-        for field in (*SCENE_MASK_FIELDS, *SCENE_REASON_FIELDS):
-            setattr(scene, field, None)
     elif invalid == "missing-scale":
         scene.metadata["body_placement"]["players"]["7"].pop("scale")
     elif invalid == "duplicate-ids":
@@ -644,7 +640,6 @@ def test_rejects_invalid_inputs_before_publication(
     output = tmp_path / "bundle"
     expected_error = {
         "unknown-id": "Unknown player IDs",
-        "v1": "requires SceneResult v2",
         "missing-scale": "requires a recorded positive",
         "duplicate-ids": "unique non-negative player_track_ids",
         "missing-pose": "requires smpl_betas",

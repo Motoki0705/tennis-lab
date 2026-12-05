@@ -6,22 +6,30 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import Engine, update
 
 from src.tennis_scene.analytics.__main__ import main
+from src.tennis_scene.analytics.db import outcome_gt, sequence_outcomes
 from src.tennis_scene.analytics.db.models import Clip
 from src.tennis_scene.analytics.db.statistics import generate_statistics
 from src.tennis_scene.analytics.export import export_records
+from src.tennis_scene.analytics.hitter import DEFAULT_THRESHOLDS
+from src.tennis_scene.analytics.identity.pairs import (
+    ASSIGNMENT_VERSION,
+    MAPPING_VERSION,
+    pair_key,
+)
+from src.tennis_scene.analytics.ingest.score_adapter import read_scores
 from src.tennis_scene.analytics.ingest.sequence_store import (
     SequenceComparison,
     persist_annotated_sequence,
 )
-from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE
+from src.tennis_scene.analytics.metrics import ANNOTATED_SEQUENCE, REVIEWED_SEQUENCE
 from src.tennis_scene.analytics.player_observations.candidates import SCHEMA
 from src.tennis_scene.analytics.point_outcome.sequence.observations import (
     annotation_events,
 )
+from src.tennis_scene.analytics.point_outcome.sequence.opening import first_server_as_a
 from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     PlayerEvidence,
 )
@@ -29,15 +37,182 @@ from src.tennis_scene.analytics.point_outcome.sequence.projection import (
     ESTIMATOR,
     project_sequence,
 )
-from src.tennis_web.backend.app import create_app
+from src.tennis_scene.analytics.statistics_outcome_gt import OutcomeGtPolicy
+from src.tennis_web.backend.admin.__main__ import main as web_admin
+from src.tennis_web.tests.api_support import approve_for_matches, web_client
 from tests.integration.tennis_scene.analytics.conftest import postgres_db as postgres_db
-from tests.integration.tennis_scene.analytics.test_postgres import _access_rows
+from tests.integration.tennis_scene.analytics.test_postgres import _access_rows, _insert
 from tests.integration.tennis_scene.analytics.test_sequence_postgres import (
     _observations,
     _scoped_identity,
 )
+from tests.support.tennis_scene.analytics_ingest import (
+    digest,
+    make_ingest_fixture,
+    write_json,
+)
+from tests.support.tennis_scene.analytics_outcome_gt import outcome_gt_document
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
+
+
+@pytest.mark.parametrize("ambiguous", [False, True], ids=["linked_point", "two_openings_one_hold"])
+def test_reviewed_sequence_serves_the_same_point_as_analytics(
+    postgres_db: Engine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ambiguous: bool,
+) -> None:
+    assert main(["db", "upgrade"]) == 0
+    observed = _observations(tmp_path)
+    [view] = observed.match.clips
+    [clip] = observed.release.clips
+    serve = clip.events[0]
+    clip_events = clip.events if ambiguous else (serve,)
+    fixture = make_ingest_fixture(tmp_path / "ledger")
+    ledger = json.loads(fixture.projects.read_text())
+    project = ledger["projects"]["video_000"]
+    project["match"]["rules"]["match_games"] = 9
+    source = fixture.data_root / "cam0.mp4"
+    source.touch()
+    project["sources"] = [{"camera_id": "cam0", "path": source.name, "offset_sec": 1.0}]
+    entry = project["clips"][0]
+    entry.update(name=clip.clip.clip_name, start_sec=clip.global_start_sec, end_sec=clip.global_end_sec)
+    entry["score"].update(winner="B", before_source="anchor", before={"games": [0, 0], "points": [0, 0]})
+    project["clips"] = [entry]
+    ledger["dataset_id"] = observed.release.dataset_id
+    write_json(fixture.projects, ledger)
+    [camera] = clip.clip.cameras
+    clip = replace(clip, clip=replace(clip.clip, cameras=({**camera, "source_path": str(source)},)), events=clip_events)
+    release = replace(observed.release, clips=(clip,))
+    match, opening = first_server_as_a(
+        replace(observed.match, clips=(replace(view, events=annotation_events(clip_events)),)),
+        sequence_rules="bounded_single_point",
+    )
+    observed = replace(observed, release=release, match=match)
+    projection = project_sequence(
+        match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained", sequence_rules="bounded_single_point",
+    )
+    if ambiguous:
+        candidate = projection.points[0]
+        projection = replace(projection, points=tuple({
+            **candidate, "projection_key": f"event/{event.source_event_id}",
+            "anchor_source_event_id": event.source_event_id, "anchor_frame": event.frame,
+            "attempts": {}, "evidence": {
+                "same_point": False, "hold_reason": "point_correspondence_unresolved",
+                "member_source_event_ids": [], "option_indices": [],
+            },
+        } for event in clip_events))
+    monkeypatch.setattr(sequence_outcomes, "read_annotation_components", lambda *args, **kwargs: release)
+    monkeypatch.setattr(outcome_gt, "_release_lineage", lambda *args: "same_release")
+    with postgres_db.begin() as connection:
+        owner = _access_rows(connection)["teams"]
+    receipt = persist_annotated_sequence(
+        postgres_db, owner, observed, projection,
+        identity_condition="match_default", source_head="f" * 40, opening=opening,
+    )
+    match_id = receipt["match_context_id"]
+    benchmark_pin = release.manifest_sha256
+    with postgres_db.begin() as connection:
+        raw = export_records(connection, owner_team_id=owner, match_context_id=match_id)
+        clip_id = raw["clips"][0]["id"]
+        if ambiguous:
+            _scoped_identity(connection, owner, clip_id)
+        else:
+            [event_row] = raw["ball_events"]
+            lineage = {
+                "source": "auto_link", "links_sha256": "e" * 64,
+                "benchmark_manifest_sha256": benchmark_pin, "identity_scope": "fixture/video_000",
+            }
+            members = [
+                _insert(connection, "player_identity_maps",
+                    owner_team_id=owner, clip_id=clip_id, local_player_id=i,
+                    global_player_id=f"a{i}", mapping_version=MAPPING_VERSION,
+                    start_frame=0, end_frame=60, resolution_status="resolved",
+                    evidence_json={**lineage, "local_player_index": i})
+                for i in (1, 2)
+            ]
+            scene = {"scene_npz_sha256": "c" * 64, "event_component_sha256": "b" * 64}
+            _insert(connection, "team_pair_assignments", owner_team_id=owner, clip_id=clip_id,
+                pair_key=pair_key(("a1", "a2")), court_side=1,
+                first_identity_map_id=members[0], second_identity_map_id=members[1],
+                start_frame=0, end_frame=60, assignment_version=ASSIGNMENT_VERSION,
+                resolution_status="unresolved", evidence_json={**lineage,
+                    "compatible_hitter_sources": [scene], "scoring_team_missing_reason": "no_confirmed_scoring_anchor"})
+            _insert(connection, "shot_hitter_estimates", owner_team_id=owner, ball_event_id=event_row["id"],
+                rule_version=DEFAULT_THRESHOLDS.rule_version, resolution_status="resolved", local_player_id=1,
+                local_player_index=1, evidence_json={"source": "rule", **scene})
+    assert all(row["winner_team"] is None for row in raw["points"])
+    source_args = dict(
+        match_context_id=match_id, owner_team_id=owner,
+        manifest_sha256=benchmark_pin, identity_manifest_sha256=benchmark_pin,
+    )
+    before = generate_statistics(postgres_db, mode=ANNOTATED_SEQUENCE, **source_args)
+    document = outcome_gt_document(read_scores(release, fixture.projects, fixture.resolver()))
+    document["version"] = 2
+    [label] = document["points"]
+    label.update(
+        terminal_cause="other", cause_detail="body_hit", undetermined_reason=None,
+        winner_side=-1, terminal_frame=None, terminal_time_s=None,
+        deciding_contact_event_id=None, deciding_contact_side=None, terminal_event_id=None,
+        confidence="high", serve_attempts=[{
+            "source_event_id": serve.source_event_id, "serve_number": 1, "replay_index": 0,
+            "result": "unknown", "fault_cause": None,
+        }],
+    )
+    gt_path = tmp_path / "gt-v2.json"
+    write_json(gt_path, document)
+    with postgres_db.begin() as connection:
+        stored = outcome_gt.store_outcome_gt(
+            connection, gt_path, gt_sha256=digest(gt_path), benchmark=tmp_path,
+            manifest_sha256=benchmark_pin, ingest_run_id=receipt["ingest_run_id"], owner_team_id=owner,
+            projects=fixture.projects, projects_sha256=digest(fixture.projects), data_root=fixture.data_root,
+        )
+    assert stored["confirmed_score_points"] == (0 if ambiguous else 1)
+    assert generate_statistics(postgres_db, mode=ANNOTATED_SEQUENCE, **source_args)["generation"] == before["generation"]
+    report = generate_statistics(
+        postgres_db, mode=REVIEWED_SEQUENCE,
+        outcome_gt=OutcomeGtPolicy(digest(gt_path), ("human_reviewed",), "high"),
+        **source_args,
+    )
+    [reviewed] = report["point_outcomes"]
+    match_url = f"/v0/matches/m-{match_id}"
+    with web_client(postgres_db) as (client, schema):
+        account_id = approve_for_matches(client, postgres_db, schema, [match_id])
+        [hidden] = client.get(match_url).raise_for_status().json()["points"]
+        point_url = f"{match_url}/points/{hidden['id']}"
+        assert hidden["media"]["clipId"] is None
+        assert client.get(point_url).raise_for_status().json() == hidden
+        assert client.get(f"{point_url}/media").status_code == 404
+        assert web_admin(
+            ["media-consent", account_id, str(match_id), "grant", "--by", "test-operator"],
+            url=postgres_db.url, schema=schema,
+        ) == 0
+        detail = client.get(match_url).raise_for_status().json()
+        [point] = detail["points"]
+        assert point["media"]["clipId"] == clip.clip_id
+        assert client.get(point_url).raise_for_status().json() == point
+    assert detail["source"]["generation"] == report["generation"]
+    [point] = detail["points"]
+    if ambiguous:
+        assert detail["pointEndings"]["excludedPoints"] == detail["coverage"]["pointsTotal"] == 1
+        assert detail["coverage"]["unresolvedPointCandidates"] == 1
+        assert reviewed["winner_hold"] == point["winnerHoldReason"] == "sequence_point_ambiguous"
+        assert point["terminalCauseHoldReason"] == "sequence_point_ambiguous"
+        assert point["winner"] is None
+        played = next(cell for cell in report["metric_snapshots"] if cell["metric_id"] == "point.played_count")
+        assert played["unknown_by_reason"] == {"sequence_point_ambiguous": 1}
+        assert len(played["source_ids"]["support_match_sequence_point_ids"]) == 2
+        return
+    assert (reviewed["winner_team"], reviewed["terminal_cause"]) == ("B", "other")
+    assert point["server"] == {"side": "A", "playerId": "a1", "playerHoldReason": None}
+    assert point["winner"] == {"side": "B", "status": "confirmed", "source": "projects_json"}
+    win_rate = next(cell for cell in detail["metrics"] if cell["metricId"] == "point.win_rate" and cell["side"] == "B")
+    assert win_rate["value"] == {"kind": "confirmed", "value": 1.0, "numerator": 1, "denominator": 1}
+    assert win_rate["evidence"]["winnerSource"] == "projects_json"
+    assert point["scoreAfter"] == {"games": {"A": 0, "B": 0}, "points": {"A": 0, "B": 1}}
+    assert point["terminalCauseEvidence"] == {
+        "source": "outcome_gt", "gtVersion": 2, "reviewKind": "human_reviewed", "confidence": "high",
+    }
+    assert detail["pointEndings"]["excludedPoints"] == 0
+    assert next(row["lost"] for row in detail["pointEndings"]["causes"] if row["cause"] == "other") == {"A": 1, "B": 0}
 
 
 def test_read_api_selects_c16_by_each_matches_digest(
@@ -140,7 +315,13 @@ def test_read_api_selects_c16_by_each_matches_digest(
         )
         wanted.append((f"m-{match_id}", end))
 
-    with TestClient(create_app(postgres_db.url)) as client:
+    with web_client(postgres_db) as (client, schema):
+        approve_for_matches(
+            client,
+            postgres_db,
+            schema,
+            [int(public_id.removeprefix("m-")) for public_id, _ in wanted],
+        )
         summaries = client.get("/v0/matches").raise_for_status().json()
         assert [row["id"] for row in summaries] == [match_id for match_id, _ in wanted]
         assert all(row["metricsStatus"] == "current" for row in summaries)

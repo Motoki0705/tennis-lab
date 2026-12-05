@@ -4,16 +4,17 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "dev:demo": "TENNIS_WEB_DATA_SOURCE=demo next dev",
+    "dev:demo": "TENNIS_WEB_DATA_SOURCE=demo TENNIS_WEB_AUTH_MODE=open-demo next dev",
     "build": "next build",
-    "build:demo": "TENNIS_WEB_DATA_SOURCE=demo next build",
+    "build:demo": "TENNIS_WEB_DATA_SOURCE=demo TENNIS_WEB_AUTH_MODE=open-demo next build",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "start:demo": "TENNIS_WEB_DATA_SOURCE=demo next start",
-    "test": "tsx --test tests/source-kind.test.ts tests/demo-contract.test.ts tests/format.test.ts",
+    "start:demo": "TENNIS_WEB_DATA_SOURCE=demo TENNIS_WEB_AUTH_MODE=open-demo next start",
+    "test": "tsx --test tests/source-kind.test.ts tests/demo-contract.test.ts tests/format.test.ts tests/server-token.test.ts",
     "test:startup": "tsx --test tests/startup.test.ts",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:e2e:auth": "playwright test --config=playwright.auth.config.ts"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",
@@ -21,6 +22,7 @@
     "lucide-react": "^1.88.0",
     "motion": "^15.0.1",
     "next": "16.5.0",
+    "next-auth": "5.0.0-beta.32",
     "radix-ui": "^1.8.2",
     "react": "19.3.1",
     "react-dom": "19.3.1",

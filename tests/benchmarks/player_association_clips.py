@@ -24,8 +24,8 @@ distance (same person below ``--positive-below-m``, different people above
 the appearance ``slope``/``center``. ``evaluate`` (CPU) associates every
 labelled clip with ``--config`` (optionally geometry only) and scores it
 against the labels; per clip it also draws the court-plane footpoints coloured
-by predicted player and by label. Both read the side of every camera from the
-reviewed-ball decision of ``court_side_clips.py`` (``--sides``). Track
+by predicted player and by label. Both read saved court-side decisions based on
+reviewed ball annotations from ``--sides``. Track
 appearances are cached per clip under ``--report/appearance``. The labels phase writes dataset annotations; other phases write only ``--report``.
 """
 
@@ -513,7 +513,7 @@ def main() -> None:
     parser.add_argument("--override", action="append", default=[], help="Extra pipeline.yaml override")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--observe", type=Path, help="calibrate/evaluate: report directory of the observe phase")
-    parser.add_argument("--sides", type=Path, help="calibrate/evaluate: decisions JSON of court_side_clips.py (reviewed-ball sides)")
+    parser.add_argument("--sides", type=Path, help="calibrate/evaluate: JSON of saved court-side decisions based on reviewed ball annotations")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="calibrate/evaluate: association config YAML")
     parser.add_argument("--players-per-side", type=int, default=1, help="calibrate/evaluate: 1 = singles (every Meiji 3cam clip), 2 = doubles")
     parser.add_argument("--geometry-only", action="store_true", help="evaluate: ignore the appearance section of --config")

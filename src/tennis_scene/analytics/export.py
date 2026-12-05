@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, TextIO
 
-from sqlalchemy import ColumnElement, Connection, Select, Table, select, union_all
+from sqlalchemy import ColumnElement, Connection, Select, Table, or_, select, union_all
 
 from src.tennis_scene.analytics.db.models import Base
 from src.tennis_scene.analytics.identity.attribution import (
@@ -141,6 +141,7 @@ def outcome_gt_records(
     ingest_run_id: int,
     point_ids: Sequence[int] | Select[tuple[int]],
     gt_sha256: str | None = None,
+    clip_ids: Sequence[int] | None = None,
 ) -> dict[str, list[Record]]:
     releases, labels, attempts = (DOMAIN_TABLES[name] for name in OUTCOME_GT_TABLES)
     release_scope = releases.c.ingest_run_id == ingest_run_id
@@ -149,7 +150,10 @@ def outcome_gt_records(
     release_ids = select(releases.c.id).where(
         releases.c.owner_team_id == owner_team_id, release_scope
     )
-    label_scope = labels.c.point_id.in_(point_ids) & labels.c.release_id.in_(release_ids)
+    point_scope = labels.c.point_id.in_(point_ids)
+    if clip_ids is not None:
+        point_scope = or_(point_scope, labels.c.point_id.is_(None) & labels.c.clip_id.in_(clip_ids))
+    label_scope = point_scope & labels.c.release_id.in_(release_ids)
     label_ids = select(labels.c.id).where(
         labels.c.owner_team_id == owner_team_id, label_scope
     )

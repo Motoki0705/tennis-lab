@@ -9,6 +9,10 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, JsonValue
 from pydantic.alias_generators import to_camel
 
 from src.tennis_scene.analytics.metrics import EstimateKind, MetricStatus, SubjectType
+from src.tennis_scene.analytics.outcome_gt.vocabulary import (
+    GroundTruthConfidence,
+    GroundTruthSource,
+)
 from src.utils.tennis_scoring import Side
 
 CONTRACT_VERSION = "tennis-web.v0"
@@ -110,7 +114,7 @@ class MatchCoverage(ResponseModel):
 
 
 class MatchSource(ResponseModel):
-    input_policy: Literal["auto", "hybrid", "gt", "annotated_sequence"]
+    input_policy: Literal["auto", "hybrid", "gt", "annotated_sequence", "reviewed_sequence"]
     release: str
     manifest_sha256: str | None
     generation: str | None
@@ -199,6 +203,7 @@ class MetricEvidence(ResponseModel):
     unknown_count: int
     unknown_by_reason: dict[str, int]
     excluded_by_reason: dict[str, int]
+    winner_source: Literal["projects_json"] | None = None
 
 
 class MetricCell(ResponseModel):
@@ -259,16 +264,25 @@ class PointScore(ResponseModel):
 class PointServer(ResponseModel):
     side: Side
     player_id: str | None
+    player_hold_reason: str | None = None
 
 
 class PointWinner(ResponseModel):
     side: Side
     status: ResolutionStatus
+    source: Literal["projects_json", "inferred", "demo"]
+
+
+class TerminalCauseEvidence(ResponseModel):
+    source: str
+    gt_version: int | None
+    review_kind: GroundTruthSource | None
+    confidence: GroundTruthConfidence | None
 
 
 class PointMedia(ResponseModel):
     video_available: bool
-    clip_id: str
+    clip_id: str | None
 
 
 class Point(ResponseModel):
@@ -276,9 +290,13 @@ class Point(ResponseModel):
     index: int
     game_index: int | None
     score_before: PointScore | None
+    score_after: PointScore | None
     server: PointServer | None
     winner: PointWinner | None
+    winner_hold_reason: str | None
     terminal_cause: TerminalCause
+    terminal_cause_evidence: TerminalCauseEvidence | None
+    terminal_cause_hold_reason: str | None
     rally_length: int | None
     duration_sec: float | None
     media: PointMedia

@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 from psycopg.errors import ReadOnlySqlTransaction
-from sqlalchemy import Engine, select, text, update
+from sqlalchemy import Engine, insert, inspect, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -38,7 +41,19 @@ from src.tennis_scene.analytics.identity.pairs import (
 )
 from src.tennis_scene.analytics.input_policy import InputPolicy
 from src.tennis_scene.analytics.profiles import resolve_profile
-from src.tennis_web.backend.app import create_app, read_engine
+from src.tennis_web.backend.access_store import WEB_SCHEMA, Account, WebSession
+from src.tennis_web.backend.admin.__main__ import main as web_admin
+from src.tennis_web.backend.app import read_engine
+from src.tennis_web.tests.api_support import (
+    EMAIL,
+    GOOGLE_AUDIENCE,
+    LOGIN_AUDIENCE,
+    approve_for_matches,
+    bearer,
+    sign_in,
+    token,
+    web_client,
+)
 from tests.integration.tennis_scene.analytics.conftest import postgres_db as postgres_db
 from tests.integration.tennis_scene.analytics.test_auto_postgres import (
     _call as _analytics_cli,
@@ -55,6 +70,7 @@ from tests.support.tennis_scene.analytics_ingest import (
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.postgres]
+_SCOPE = "fixture/match"
 
 
 def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, int]:
@@ -75,7 +91,10 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
             event, clip = session.execute(
                 select(BallEvent, Clip)
                 .join(Clip, Clip.id == BallEvent.clip_id)
-                .where(BallEvent.source_event_id == source_id)
+                .where(
+                    BallEvent.owner_team_id == owner,
+                    BallEvent.source_event_id == source_id,
+                )
             ).one()
             common = {"owner_team_id": owner, "clip_id": clip.id}
             if end is not None:
@@ -88,7 +107,10 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                         end_frame=clip.num_frames,
                         mapping_version=MAPPING_VERSION,
                         resolution_status="resolved",
-                        evidence_json={"source": "annotation"},
+                        evidence_json={
+                            "source": "annotation",
+                            "identity_scope": _SCOPE,
+                        },
                     )
                     for index, player in enumerate(("test-a1", "test-a2"))
                 ]
@@ -108,7 +130,7 @@ def _persist_observations(db: Engine, owner: int, manifest: str) -> dict[str, in
                         resolution_status="resolved",
                         evidence_json={
                             "source": "annotation",
-                            "identity_scope": "fixture",
+                            "identity_scope": _SCOPE,
                         },
                     )
                 )
@@ -159,14 +181,16 @@ def _ingest_match(
     db: Engine,
     fixture: IngestFixture,
     capsys: pytest.CaptureFixture[str],
+    *,
+    team_slug: str = "test",
 ) -> tuple[int, int]:
     assert main(["db", "upgrade"]) == 0
     capsys.readouterr()
     with Session(db) as session, session.begin():
-        org = Organization(slug="web-fixture", name="Web Fixture")
+        org = Organization(slug=team_slug, name="Web Fixture")
         session.add(org)
         session.flush()
-        team = Team(organization_id=org.id, slug="test", name="Test")
+        team = Team(organization_id=org.id, slug=team_slug, name="Test")
         session.add(team)
         session.flush()
         owner = team.id
@@ -204,8 +228,24 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
         manifest_sha256=fixture.manifest_sha256,
     )
 
-    with TestClient(create_app(postgres_db.url)) as client:
+    with web_client(postgres_db) as (client, schema):
         assert client.get("/healthz").json() == {"status": "ok"}
+        account_id = approve_for_matches(client, postgres_db, schema, [match_id])
+        assert (
+            web_admin(
+                [
+                    "media-consent",
+                    account_id,
+                    str(match_id),
+                    "grant",
+                    "--by",
+                    "test-operator",
+                ],
+                url=postgres_db.url,
+                schema=schema,
+            )
+            == 0
+        )
         route = f"/v0/matches/m-{match_id}"
         response = client.get(route)
         assert response.status_code == 200, response.text
@@ -248,7 +288,7 @@ def test_read_api_uses_saved_generation_and_resolves_ends(
             for point in detail["points"]
             if point["media"]["clipId"] == "video_000/clip_010"
         )
-        assert duplicate_detail["winner"] == {"side": "A", "status": "confirmed"}
+        assert duplicate_detail["winner"] == {"side": "A", "status": "confirmed", "source": "projects_json"}
         assert duplicate_detail["terminalCause"] == "net_error"
         assert detail["pointEndings"]["excludedPoints"] == 2
         by_cause = {
@@ -346,6 +386,374 @@ def _assert_saved_metrics(detail: dict[str, Any], report: dict[str, Any]) -> Non
         )
 
 
+def test_web_migration_rolls_back_independently(
+    postgres_db: Engine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["db", "upgrade"]) == 0
+    capsys.readouterr()
+    with postgres_db.begin() as connection:
+        analytics_revision = connection.scalar(
+            text("SELECT version_num FROM alembic_version")
+        )
+        connection.execute(
+            text(
+                "INSERT INTO organizations (slug, name) VALUES ('web-migration-test', 'Unchanged')"
+            )
+        )
+    with web_client(postgres_db) as (_, schema):
+        assert (
+            web_admin(
+                ["db", "downgrade", "0001_web_access"],
+                url=postgres_db.url,
+                schema=schema,
+            )
+            == 0
+        )
+        with postgres_db.begin() as connection:
+            connection = connection.execution_options(
+                schema_translate_map={WEB_SCHEMA: schema}
+            )
+            account_id = connection.execute(
+                insert(Account)
+                .values(google_sub="existing-google", email="prior@example.test")
+                .returning(Account.id)
+            ).scalar_one()
+        assert web_admin(["db", "upgrade"], url=postgres_db.url, schema=schema) == 0
+        with postgres_db.connect() as connection:
+            connection = connection.execution_options(
+                schema_translate_map={WEB_SCHEMA: schema}
+            )
+            assert connection.scalar(select(Account.id)) == account_id
+            assert (
+                connection.scalar(
+                    text(f"SELECT version_num FROM {schema}.alembic_version")
+                )
+                == "0002_web_sessions"
+            )
+            assert set(inspect(connection).get_table_names(schema=schema)) == {
+                "accounts",
+                "access_requests",
+                "account_players",
+                "match_grants",
+                "media_consents",
+                "sessions",
+                "alembic_version",
+            }
+            assert (
+                connection.scalar(text("SELECT version_num FROM alembic_version"))
+                == analytics_revision
+            )
+    with postgres_db.connect() as connection:
+        assert not inspect(connection).has_schema(schema)
+        assert analytics_revision is not None
+        assert (
+            connection.scalar(text("SELECT version_num FROM alembic_version"))
+            == analytics_revision
+        )
+        assert (
+            connection.scalar(
+                text("SELECT name FROM organizations WHERE slug = 'web-migration-test'")
+            )
+            == "Unchanged"
+        )
+
+
+def test_invitation_and_scoped_point_and_media_access(
+    postgres_db: Engine, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixture = make_ingest_fixture(tmp_path)
+
+    def publish(team_slug: str) -> tuple[int, int, int]:
+        owner, match = _ingest_match(postgres_db, fixture, capsys, team_slug=team_slug)
+        shots = _persist_observations(postgres_db, owner, fixture.manifest_sha256)
+        generate_statistics(
+            postgres_db,
+            match_context_id=match,
+            owner_team_id=owner,
+            manifest_sha256=fixture.manifest_sha256,
+        )
+        return owner, match, shots["e004"]
+
+    owner, match, _ = publish("web-first")
+    _, foreign, foreign_shot = publish("web-second")
+    route = f"/v0/matches/m-{match}"
+    foreign_route = f"/v0/matches/m-{foreign}"
+    missing_route = "/v0/matches/m-999999"
+    requests = "/v0/account/requests"
+    with web_client(postgres_db) as (client, schema):
+        assert client.get("/v0/matches").status_code == 401
+        assert client.get(f"{route}/points/p-1/media").status_code == 401
+        assert (
+            client.post(
+                requests, json={"sub": "unverified", "email": EMAIL}
+            ).status_code
+            == 401
+        )
+        subject = "requested-player"
+        sid = sign_in(client, subject)
+        google = bearer(token(subject, GOOGLE_AUDIENCE, sid=sid))
+        assert client.get("/v0/account", headers=google).status_code == 404
+        response = client.post(requests, headers=google)
+        assert response.status_code == 200, response.text
+        account = response.json()
+        assert account == {"id": account["id"], "status": "pending", "role": "player"}
+        assert client.post(requests, headers=google).json() == account
+        other_sid = sign_in(client, "different-sub")
+        assert (
+            client.get(
+                "/v0/account",
+                headers=bearer(token("different-sub", GOOGLE_AUDIENCE, sid=other_sid)),
+            ).status_code
+            == 404
+        )
+        account_id = account["id"]
+        server = token(account_id, sid=sid)
+        assert client.get(route, headers=bearer(token(account_id))).status_code == 401
+        assert (
+            client.get(
+                route, headers=bearer(token(account_id, sid=other_sid))
+            ).status_code
+            == 401
+        )
+        tampered = server[:-1] + ("A" if server[-1] != "A" else "B")
+        assert client.get(route, headers=bearer(tampered)).status_code == 401
+        assert (
+            client.get(
+                route, headers=bearer(token(account_id, sid=sid, issued_delta=-60))
+            ).status_code
+            == 401
+        )
+        assert client.get(route, headers=google).status_code == 401
+        assert client.post(requests, headers=bearer(server)).status_code == 401
+        client.headers.update(bearer(server))
+        assert client.get("/v0/matches").status_code == 403
+        assert client.get(route).status_code == 403
+
+        def admin(*arguments: str) -> None:
+            assert web_admin(list(arguments), url=postgres_db.url, schema=schema) == 0
+
+        admin("players", str(match))
+        assert {
+            row["identity_scope"] for row in json.loads(capsys.readouterr().out)
+        } == {_SCOPE}
+        admin("link-player", account_id, str(owner), _SCOPE, "test-a1")
+        admin("approve", account_id, "--role", "admin", "--by", "test-approver")
+        admin(
+            "media-consent", account_id, str(foreign), "grant", "--by", "test-approver"
+        )
+        assert client.get("/v0/account", headers=google).json()["status"] == "approved"
+        assert [row["id"] for row in client.get("/v0/matches").json()] == [f"m-{match}"]
+        denied = client.get(foreign_route)
+        assert (
+            denied.status_code == 404
+            and denied.json() == client.get(missing_route).json()
+        )
+        assert client.get(f"{foreign_route}/points/p-1/media").status_code == 404
+
+        with postgres_db.begin() as connection:
+            connection.execute(
+                update(PlayerIdentityMap)
+                .where(
+                    PlayerIdentityMap.owner_team_id == owner,
+                    PlayerIdentityMap.global_player_id == "test-a1",
+                )
+                .values(
+                    evidence_json={
+                        "source": "annotation",
+                        "identity_scope": "different/match",
+                    }
+                )
+            )
+        assert client.get("/v0/matches").json() == []
+        with postgres_db.begin() as connection:
+            connection.execute(
+                update(PlayerIdentityMap)
+                .where(
+                    PlayerIdentityMap.owner_team_id == owner,
+                    PlayerIdentityMap.global_player_id == "test-a1",
+                )
+                .values(
+                    evidence_json={"source": "annotation", "identity_scope": _SCOPE}
+                )
+            )
+        response = client.get(route)
+        assert response.status_code == 200, response.text
+        assert response.headers["Cache-Control"] == "private, no-store"
+        point = response.json()["points"][0]
+        point_route = f"{route}/points/{point['id']}"
+        assert client.get(point_route).json() == point
+        assert point["media"] == {"videoAvailable": False, "clipId": None}
+        assert client.get(f"{point_route}/media").status_code == 404
+        admin("media-consent", account_id, str(match), "grant", "--by", "test-approver")
+        media = client.get(f"{point_route}/media")
+        assert media.status_code == 200 and media.json()["clipId"]
+        assert client.get(point_route).json()["media"] == media.json()
+        admin(
+            "media-consent", account_id, str(match), "withdraw", "--by", "test-approver"
+        )
+        assert client.get(f"{point_route}/media").status_code == 404
+        assert client.get(point_route).json()["media"]["clipId"] is None
+
+        admin("grant-match", account_id, str(foreign))
+        assert [row["id"] for row in client.get("/v0/matches").json()] == [
+            f"m-{match}",
+            f"m-{foreign}",
+        ]
+        foreign_point = client.get(foreign_route).json()["points"][0]["id"]
+        assert (
+            client.get(f"{foreign_route}/points/{foreign_point}/media").status_code
+            == 200
+        )
+        assert client.get(f"{route}/points/{foreign_point}").status_code == 404
+        assert client.get(f"{route}/points/{foreign_point}/media").status_code == 404
+
+        with postgres_db.begin() as connection:
+            connection.execute(
+                update(ShotGeometryFeature)
+                .where(ShotGeometryFeature.ball_event_id == foreign_shot)
+                .values(contact_x_m=3.0)
+            )
+        foreign_point_route = f"{foreign_route}/points/{foreign_point}"
+        stale_routes = (
+            foreign_route,
+            foreign_point_route,
+            f"{foreign_point_route}/media",
+        )
+        _assert_stale_scope(
+            client, admin, stale_routes, match, foreign, server, other_sid
+        )
+        wrong_point_route = f"{foreign_route}/points/{point['id']}"
+        assert client.get(wrong_point_route).status_code == 404
+        assert client.get(f"{wrong_point_route}/media").status_code == 404
+        admin(
+            "media-consent",
+            account_id,
+            str(foreign),
+            "withdraw",
+            "--by",
+            "test-approver",
+        )
+        assert client.get(f"{foreign_point_route}/media").status_code == 404
+
+        second = bearer(token(account_id, sid=sign_in(client, subject)))
+        assert client.get("/v0/matches", headers=second).status_code == 200
+        admin("stop", account_id, "--by", "test-stopper")
+        assert client.get("/v0/matches").status_code == 401
+        assert client.get("/v0/matches", headers=second).status_code == 401
+        for stale_route in stale_routes:
+            assert client.get(stale_route).status_code == 401
+        assert client.post(requests, headers=google).status_code == 401
+        assert (
+            client.post(
+                "/v0/sessions", headers=bearer(token(subject, LOGIN_AUDIENCE))
+            ).status_code
+            == 403
+        )
+        capsys.readouterr()
+        admin("requests", "--status", "stopped")
+        (audit,) = json.loads(capsys.readouterr().out)
+        assert audit["id"] == account_id and audit["email"] == EMAIL
+        assert audit["display_name"] == "Fixture Player"
+        assert (
+            audit["approved_by"] == "test-approver"
+            and audit["stopped_by"] == "test-stopper"
+        )
+        assert audit["requested_at"] <= audit["approved_at"] <= audit["stopped_at"]
+
+
+def _assert_stale_scope(
+    client: TestClient,
+    admin: Callable[..., None],
+    stale_routes: tuple[str, ...],
+    current_match: int,
+    stale_match: int,
+    approved_token: str,
+    pending_sid: str,
+) -> None:
+    assert {
+        row["id"]: row["metricsStatus"] for row in client.get("/v0/matches").json()
+    } == {f"m-{current_match}": "current", f"m-{stale_match}": "stale"}
+    pending = (
+        client.post(
+            "/v0/account/requests",
+            headers=bearer(token("different-sub", GOOGLE_AUDIENCE, sid=pending_sid)),
+        )
+        .raise_for_status()
+        .json()["id"]
+    )
+    pending_headers = bearer(token(pending, sid=pending_sid))
+    del client.headers["Authorization"]
+    for route in stale_routes:
+        assert client.get(route).status_code == 401
+        assert client.get(route, headers=pending_headers).status_code == 403
+    admin("approve", pending, "--by", "test-approver")
+    assert client.get("/v0/matches", headers=pending_headers).json() == []
+    for route in stale_routes:
+        denied = client.get(route, headers=pending_headers)
+        assert denied.status_code == 404
+        assert denied.json() == {"detail": "Resource not found"}
+
+    client.headers.update(bearer(approved_token))
+    for route in stale_routes:
+        stale = client.get(route)
+        assert stale.status_code == 409
+        assert stale.json() == {"detail": "metrics_stale"}
+        assert stale.headers["Cache-Control"] == "private, no-store"
+
+
+def test_logout_revokes_only_that_session_and_expiry_blocks_live_tokens(
+    postgres_db: Engine,
+) -> None:
+    assert main(["db", "upgrade"]) == 0
+    with web_client(postgres_db) as (client, schema):
+        subject = "two-sessions"
+        assert client.post("/v0/sessions").status_code == 401
+        assert client.delete("/v0/session").status_code == 401
+        first_sid = sign_in(client, subject)
+        google = bearer(token(subject, GOOGLE_AUDIENCE, sid=first_sid))
+        assert client.post("/v0/sessions", headers=google).status_code == 401
+        response = client.post(
+            "/v0/account/requests", headers=google
+        ).raise_for_status()
+        account = response.json()["id"]
+        assert (
+            web_admin(
+                ["approve", account, "--by", "operator"],
+                url=postgres_db.url,
+                schema=schema,
+            )
+            == 0
+        )
+        second_sid = sign_in(client, subject)
+        first = bearer(token(account, sid=first_sid))
+        second = bearer(token(account, sid=second_sid))
+        assert client.get("/v0/matches", headers=first).status_code == 200
+        assert client.get("/v0/matches", headers=second).status_code == 200
+
+        assert client.delete("/v0/session", headers=google).status_code == 204
+        assert client.delete("/v0/session", headers=google).status_code == 204
+        assert client.get("/v0/account", headers=google).status_code == 401
+        assert client.get("/v0/matches", headers=first).status_code == 401
+        assert client.get("/v0/matches", headers=second).status_code == 200
+
+        with postgres_db.begin() as connection:
+            connection.execution_options(
+                schema_translate_map={WEB_SCHEMA: schema}
+            ).execute(
+                update(WebSession)
+                .where(WebSession.id == UUID(second_sid))
+                .values(expires_at=datetime.now(UTC) - timedelta(days=1))
+            )
+        assert client.get("/v0/matches", headers=second).status_code == 401
+        assert (
+            client.get(
+                "/v0/account",
+                headers=bearer(token(subject, GOOGLE_AUDIENCE, sid=second_sid)),
+            ).status_code
+            == 401
+        )
+
+
 @pytest.mark.parametrize("mode", ("gt", "hybrid"))
 def test_read_api_rejects_a_saved_generation_after_geometry_changes(
     postgres_db: Engine,
@@ -368,7 +776,8 @@ def test_read_api_rejects_a_saved_generation_after_geometry_changes(
     )
     snapshot_id = generation["metric_snapshots"][0]["id"]
     route = f"/v0/matches/m-{match_id}"
-    with TestClient(create_app(postgres_db.url)) as client:
+    with web_client(postgres_db) as (client, schema):
+        approve_for_matches(client, postgres_db, schema, [match_id])
         assert client.get(route).json()["metricsStatus"] == "current"
         with postgres_db.begin() as connection:
             assert statistics_evidence(
@@ -418,7 +827,8 @@ def test_read_api_rejects_stale_auto_generation(
     )
     route = f"/v0/matches/m-{receipt['match_context_id']}"
     snapshot_id = generation["metric_snapshots"][0]["id"]
-    with TestClient(create_app(postgres_db.url)) as client:
+    with web_client(postgres_db) as (client, schema):
+        approve_for_matches(client, postgres_db, schema, [receipt["match_context_id"]])
         assert client.get(route).json()["metricsStatus"] == "current"
         with Session(postgres_db) as session, session.begin():
             clip = session.scalars(select(Clip)).one()

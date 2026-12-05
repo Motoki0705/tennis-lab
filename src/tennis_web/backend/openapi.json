@@ -1,6 +1,40 @@
 {
   "components": {
     "schemas": {
+      "AccountInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "player",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "stopped"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "role"
+        ],
+        "title": "AccountInfo",
+        "type": "object"
+      },
       "ApiError": {
         "additionalProperties": false,
         "properties": {
@@ -807,7 +841,8 @@
               "auto",
               "hybrid",
               "gt",
-              "annotated_sequence"
+              "annotated_sequence",
+              "reviewed_sequence"
             ],
             "title": "Inputpolicy",
             "type": "string"
@@ -1194,6 +1229,18 @@
           "unknownCount": {
             "title": "Unknowncount",
             "type": "integer"
+          },
+          "winnerSource": {
+            "anyOf": [
+              {
+                "const": "projects_json",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winnersource"
           }
         },
         "required": [
@@ -1209,7 +1256,8 @@
           "candidateCount",
           "unknownCount",
           "unknownByReason",
-          "excludedByReason"
+          "excludedByReason",
+          "winnerSource"
         ],
         "title": "MetricEvidence",
         "type": "object"
@@ -1301,6 +1349,16 @@
             ],
             "title": "Rallylength"
           },
+          "scoreAfter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointScore"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "scoreBefore": {
             "anyOf": [
               {
@@ -1343,6 +1401,27 @@
             "title": "Terminalcause",
             "type": "string"
           },
+          "terminalCauseEvidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TerminalCauseEvidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "terminalCauseHoldReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Terminalcauseholdreason"
+          },
           "winner": {
             "anyOf": [
               {
@@ -1352,6 +1431,17 @@
                 "type": "null"
               }
             ]
+          },
+          "winnerHoldReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Winnerholdreason"
           }
         },
         "required": [
@@ -1359,9 +1449,13 @@
           "index",
           "gameIndex",
           "scoreBefore",
+          "scoreAfter",
           "server",
           "winner",
+          "winnerHoldReason",
           "terminalCause",
+          "terminalCauseEvidence",
+          "terminalCauseHoldReason",
           "rallyLength",
           "durationSec",
           "media",
@@ -1425,8 +1519,15 @@
         "additionalProperties": false,
         "properties": {
           "clipId": {
-            "title": "Clipid",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Clipid"
           },
           "videoAvailable": {
             "title": "Videoavailable",
@@ -1460,6 +1561,17 @@
       "PointServer": {
         "additionalProperties": false,
         "properties": {
+          "playerHoldReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Playerholdreason"
+          },
           "playerId": {
             "anyOf": [
               {
@@ -1482,7 +1594,8 @@
         },
         "required": [
           "side",
-          "playerId"
+          "playerId",
+          "playerHoldReason"
         ],
         "title": "PointServer",
         "type": "object"
@@ -1498,6 +1611,15 @@
             "title": "Side",
             "type": "string"
           },
+          "source": {
+            "enum": [
+              "projects_json",
+              "inferred",
+              "demo"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
           "status": {
             "enum": [
               "confirmed",
@@ -1509,7 +1631,8 @@
         },
         "required": [
           "side",
-          "status"
+          "status",
+          "source"
         ],
         "title": "PointWinner",
         "type": "object"
@@ -1555,6 +1678,21 @@
           "unresolved"
         ],
         "title": "ReferenceValue",
+        "type": "object"
+      },
+      "SessionReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "SessionReceipt",
         "type": "object"
       },
       "Shot": {
@@ -1801,6 +1939,66 @@
         "title": "SideCounts",
         "type": "object"
       },
+      "TerminalCauseEvidence": {
+        "additionalProperties": false,
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "gtVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gtversion"
+          },
+          "reviewKind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ai_draft",
+                  "human_reviewed",
+                  "human_corrected"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewkind"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "gtVersion",
+          "reviewKind",
+          "confidence"
+        ],
+        "title": "TerminalCauseEvidence",
+        "type": "object"
+      },
       "UnavailableValue": {
         "additionalProperties": false,
         "properties": {
@@ -1862,6 +2060,12 @@
         "title": "ValidationError",
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "scheme": "bearer",
+        "type": "http"
+      }
     }
   },
   "info": {
@@ -1872,7 +2076,7 @@
   "paths": {
     "/healthz": {
       "get": {
-        "description": "Check that the analytics schema can be reached by the reader.",
+        "description": "Check that both schemas can be reached by the reader.",
         "operationId": "healthz_healthz_get",
         "responses": {
           "200": {
@@ -1899,24 +2103,40 @@
         "summary": "Healthz"
       }
     },
-    "/v0/matches": {
+    "/v0/account": {
       "get": {
-        "description": "List matches with saved analytics statistics.",
-        "operationId": "list_matches_v0_matches_get",
+        "description": "Look up the account attached to a verified Google subject.",
+        "operationId": "get_account_v0_account_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/MatchSummary"
-                  },
-                  "title": "Response List Matches V0 Matches Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/AccountInfo"
                 }
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "500": {
             "content": {
@@ -1939,6 +2159,133 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Account"
+      }
+    },
+    "/v0/account/requests": {
+      "post": {
+        "description": "Record one access request per Google subject.",
+        "operationId": "submit_request_v0_account_requests_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Submit Request"
+      }
+    },
+    "/v0/matches": {
+      "get": {
+        "description": "List the approved account's matches with saved analytics statistics.",
+        "operationId": "list_matches_v0_matches_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MatchSummary"
+                  },
+                  "title": "Response List Matches V0 Matches Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "List Matches"
       }
     },
@@ -1967,6 +2314,26 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
           },
           "404": {
             "content": {
@@ -2019,7 +2386,351 @@
             "description": "Service Unavailable"
           }
         },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
         "summary": "Get Match"
+      }
+    },
+    "/v0/matches/{id}/points/{point_id}": {
+      "get": {
+        "description": "Read one point within an authorized match.",
+        "operationId": "get_point_v0_matches__id__points__point_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "point_id",
+            "required": true,
+            "schema": {
+              "title": "Point Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Point"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Saved metrics do not match current inputs"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Point"
+      }
+    },
+    "/v0/matches/{id}/points/{point_id}/media": {
+      "get": {
+        "description": "Read media metadata with recorded publication consent.",
+        "operationId": "get_media_v0_matches__id__points__point_id__media_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "point_id",
+            "required": true,
+            "schema": {
+              "title": "Point Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PointMedia"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Saved metrics do not match current inputs"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Media"
+      }
+    },
+    "/v0/session": {
+      "delete": {
+        "description": "Revoke the signed session before the frontend clears its cookie.",
+        "operationId": "end_session_v0_session_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "End Session"
+      }
+    },
+    "/v0/sessions": {
+      "post": {
+        "description": "Issue a session following verified Google authentication.",
+        "operationId": "start_session_v0_sessions_post",
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Session"
       }
     }
   }

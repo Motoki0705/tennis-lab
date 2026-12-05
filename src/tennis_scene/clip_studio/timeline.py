@@ -7,7 +7,6 @@ All functions use the project-wide sync convention
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
 
 
 def source_frame_index(
@@ -33,26 +32,6 @@ def source_frame_index(
     return None
 
 
-@dataclass(frozen=True)
-class ExportFrameGrid:
-    """One output frame axis shared by all cuts of a synchronized interval."""
-
-    origin_sec: float
-    fps: float
-
-    def frame(self, seconds: float) -> int:
-        return round((seconds - self.origin_sec) * self.fps)
-
-    def time(self, frame: int) -> float:
-        return self.origin_sec + frame / self.fps
-
-    def source_frame(self, frame: int, offset_sec: float, source_fps: float) -> int:
-        if source_fps == self.fps:
-            # A half-frame sync offset must resolve the same way at every cut.
-            return round((self.origin_sec + offset_sec) * source_fps) + frame
-        return round((self.time(frame) + offset_sec) * source_fps)
-
-
 def source_coverage_sec(
     *, offset_sec: float, duration_sec: float
 ) -> tuple[float, float]:
@@ -76,7 +55,6 @@ def timeline_extent_sec(
 
 
 __all__ = [
-    "ExportFrameGrid",
     "source_coverage_sec",
     "source_frame_index",
     "timeline_extent_sec",

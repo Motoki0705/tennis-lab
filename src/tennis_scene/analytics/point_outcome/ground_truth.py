@@ -235,12 +235,16 @@ def _read_attempts(
 
 def _read_point(
     row: dict[str, Any], clip: ClipTimeline, *, reviewed_v2: bool,
+    check_score_binding: bool,
 ) -> GroundTruthPoint:
     if (
         row["point_key"] != POINT_KEY
-        or row["match_point_key"] != clip.match_point_key
-        or clip.confirmed_winner is None
-        or row["winner_team"] != clip.confirmed_winner
+        or row["winner_team"] not in ("A", "B")
+        or (check_score_binding and (
+            row["match_point_key"] != clip.match_point_key
+            or clip.confirmed_winner is None
+            or row["winner_team"] != clip.confirmed_winner
+        ))
     ):
         raise ValueError("Point identity or winner disagrees with confirmed scores")
     winner_side = row["winner_side"]
@@ -360,6 +364,7 @@ def _read_point(
 def parse_ground_truth(
     raw: bytes, label: str, clips: Iterable[ClipTimeline], *,
     accepted_versions: tuple[int, ...] = (GT_VERSION,),
+    check_score_binding: bool = True,
 ) -> GroundTruthFile:
     """Validate a reference against clip timelines, leaving input pins to the caller."""
     digest = sha256(raw).hexdigest()
@@ -384,7 +389,10 @@ def parse_ground_truth(
             clip_id = _text(row["clip_id"], "clip_id")
             if clip_id in points:
                 raise ValueError("Duplicate GT point")
-            point = _read_point(row, timelines[clip_id], reviewed_v2=data["version"] == 2)
+            point = _read_point(
+                row, timelines[clip_id], reviewed_v2=data["version"] == 2,
+                check_score_binding=check_score_binding,
+            )
             if (conflict := row.get("review_conflict")) is not None:
                 if (
                     data["version"] != 2

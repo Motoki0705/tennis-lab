@@ -17,6 +17,7 @@ from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_scene.analytics.statistics_inputs import Contact
 from src.tennis_web.backend.app import create_app
 from src.tennis_web.backend.shots import ShotProjection, _landing_position
+from src.tennis_web.tests.api_support import SECRET
 
 pytestmark = pytest.mark.unit
 
@@ -158,9 +159,10 @@ def test_app_startup_rejects_a_registered_c16_digest_mismatch(
     path, _ = _c16_fixture(tmp_path, opening="unknown")
     path.write_bytes(path.read_bytes() + b"\n")
     monkeypatch.setenv("TENNIS_WEB_C16_DIR", str(tmp_path))
+    unused_url = "postgresql+psycopg://localhost/unused_fixture"
     with (
         pytest.raises(ValueError, match="SHA-256 mismatch"),
-        TestClient(create_app("postgresql+psycopg://localhost/unused_fixture")),
+        TestClient(create_app(unused_url, request_url=unused_url, token_secret=SECRET)),
     ):
         pytest.fail("The invalid C16 registration must fail during startup")
 

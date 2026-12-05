@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, TypeVar
 
-from src.utils.tennis_scoring import Side
+from src.utils.tennis_scoring import Side, other_side
 
 Row = dict[str, Any]
 Tables = Mapping[str, list[Row]]
@@ -38,6 +38,15 @@ class Attribution:
     player_missing_reason: str | None = None
     pair_missing_reason: str | None = None
     team_missing_reason: str | None = None
+
+
+@dataclass(frozen=True)
+class ReviewedPointAttribution:
+    teams: dict[str, Side]
+    pair_ids: dict[str, tuple[int, ...]]
+    server: Attribution | None
+    server_contact_id: int | None
+    server_hold: str | None
 
 
 def _covers(row: Row, start: int, end: int) -> bool:
@@ -74,7 +83,7 @@ class AttributionReader:
                 f"Statistics require one {column}, found {sorted(versions)}"
             )
 
-    def shot(self, event: Row) -> Attribution:
+    def shot(self, event: Row, teams: Mapping[str, Side] | None = None) -> Attribution:
         row = self.attributions.get(event["id"])
         if row is None:
             return Attribution(
@@ -82,7 +91,7 @@ class AttributionReader:
                 pair_missing_reason=_MISSING_ATTRIBUTION,
                 team_missing_reason=_MISSING_ATTRIBUTION,
             )
-        return Attribution(
+        attribution = Attribution(
             team=row["scoring_team"],
             pair=row["pair_key"],
             player=row["global_player_id"],
@@ -99,6 +108,62 @@ class AttributionReader:
             pair_missing_reason=row["pair_missing_reason"],
             team_missing_reason=row["scoring_team_missing_reason"],
         )
+        if teams is None:
+            return attribution
+        team = teams.get(attribution.pair) if attribution.pair is not None else None
+        if team is not None and attribution.team not in (None, team):
+            return replace(attribution, team=None, team_missing_reason="reviewed_shot_team_conflict")
+        return replace(
+            attribution, team=team,
+            team_missing_reason=None if team is not None else "reviewed_shot_pair_team_unresolved",
+        )
+
+    def reviewed_point(
+        self, point: Row, sequence: Row, events: Iterable[Row],
+    ) -> ReviewedPointAttribution:
+        """Join the ledger server to S3's opening pair and hitter on the same end."""
+        anchor = next((event for event in events if event["id"] == sequence["anchor_event_id"]), None)
+        if anchor is None or anchor["court_side"] not in (-1, 1):
+            return ReviewedPointAttribution({}, {}, None, None, "reviewed_opening_end_unresolved")
+        server: Side = point["server_team"]
+        end = anchor["court_side"]
+        facts = sequence["facts"]
+        if facts["server_side"]["confirmed"] not in (None, end):
+            return ReviewedPointAttribution({}, {}, None, None, "reviewed_opening_end_conflict")
+        teams: dict[str, Side] = {}
+        evidence: dict[str, tuple[int, ...]] = {}
+        for court_end, team in ((end, server), (-end, other_side(server))):
+            # S3 can resolve the physical pair while holding its scoring team.
+            candidates = [
+                row for row in self.pairs.get(point["clip_id"], ())
+                if row["court_side"] == court_end and row["pair_key"] is not None
+                and row["first_identity_map_id"] is not None
+                and _covers(row, anchor["frame"], anchor["frame"])
+            ]
+            if len(candidates) != 1:
+                continue
+            [pair] = candidates
+            key = pair["pair_key"]
+            if pair["scoring_team"] not in (None, team) or (
+                team == server and facts["server_pair"]["confirmed"] not in (None, key)
+            ):
+                continue
+            if key in teams:
+                del teams[key], evidence[key]
+                continue
+            teams[key] = team
+            evidence[key] = (pair["id"],)
+
+        shot = self.shot(anchor, teams)
+        if shot.player is None or not shot.identity_ids:
+            hold = shot.player_missing_reason or "reviewed_server_identity_unresolved"
+        elif shot.team != server or not shot.pair_ids:
+            hold = shot.pair_missing_reason or "reviewed_server_pair_unresolved"
+        elif facts["server_player"]["confirmed"] not in (None, shot.player):
+            hold = "reviewed_server_player_conflict"
+        else:
+            return ReviewedPointAttribution(teams, evidence, shot, anchor["id"], None)
+        return ReviewedPointAttribution(teams, evidence, None, None, hold)
 
     def point_pairs(
         self, point: Row, frames: list[int], *, include_unlabelled: bool = False,

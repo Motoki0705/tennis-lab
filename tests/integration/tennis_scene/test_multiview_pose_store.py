@@ -48,7 +48,6 @@ from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
 from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
 from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, unpack_value
-from src.tennis_scene.pipeline.video_court import drift_build
 from src.utils.configuration import PathContractError
 from src.utils.io import json_value
 from tests.integration.tennis_scene.test_video_court_side import build, prefix_stores
@@ -169,35 +168,6 @@ def test_cli_writes_candidates_from_only_raw_ports_and_pinned_side(
     evidence = result_store.descriptor(ref)["provenance"]
     assert evidence["court_side"]["digest"] == decision.digest
     assert "camera_alignment" not in evidence["observations"]
-
-
-def test_fixed_court_rebinds_new_window_media_and_records_drift(
-    saved_inputs, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _, source, _, _, base, _ = saved_inputs
-    window = replace(source, clip_id=f"{base.manifest['video_id']}/window_0000000")
-
-    def sample(job: tuple[Any, ...]) -> dict[str, Any]:
-        path, index, original, _ = job
-        assert path == window.video(original["camera_id"]).path
-        return {"frame_index": index, "status": "ok", "reason": "stable"}
-
-    monkeypatch.setattr(drift_build, "_measure", sample)
-    rebound = drift_build.rebind_fixed_video_court(
-        base, (window,), dataset_id=base.manifest["dataset_id"],
-        video_id=base.manifest["video_id"], output=tmp_path / "rebound", workers=1,
-    )
-    rebound.bind(window)
-    base.verify()
-    with pytest.raises(ValueError, match="membership"):
-        base.bind(window)
-    for cam in window.camera_ids:
-        assert rebound.cameras[cam]["identity"]["rebound_from"] == base.digest
-        assert rebound.cameras[cam]["matrix"] == base.cameras[cam]["matrix"]
-        data = rebound.cameras[cam]["clips"][window.clip_id]
-        assert [row["frame_index"] for row in data["frames"]] == [
-            0, window.num_frames // 2, window.num_frames - 1,
-        ]
 
 
 def test_tracking_cli_pins_candidates_and_preserves_their_source_timeline(

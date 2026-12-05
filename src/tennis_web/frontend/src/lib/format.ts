@@ -8,7 +8,14 @@ import type {
   SideId,
   StrokeType,
   TerminalCause,
+  WinnerSource,
 } from "@/lib/contract/types";
+
+export const WINNER_SOURCE_LABEL: Record<WinnerSource, string | null> = {
+  projects_json: "人手確定",
+  inferred: "推定",
+  demo: null,
+};
 
 export const SIDE_COLOR: Record<SideId, string> = {
   A: "var(--side-a)",

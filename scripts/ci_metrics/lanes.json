@@ -665,12 +665,10 @@
     {
       "id": "scene-benchmarks",
       "files": [
-        "tests/integration/tennis_scene/test_court_side_counterfactuals.py",
         "tests/integration/tennis_scene/test_pipeline_qualification.py",
         "tests/integration/tennis_scene/test_pipeline_stop_collection.py"
       ],
       "paths": [
-        "tests/integration/tennis_scene/test_court_side_counterfactuals.py",
         "tests/integration/tennis_scene/test_pipeline_qualification.py",
         "tests/integration/tennis_scene/test_pipeline_stop_collection.py",
         "tests/conftest.py",
@@ -687,7 +685,7 @@
         "tests/integration/tennis_scene/**",
         "tests/support/tennis_scene/**"
       ],
-      "reason": "Court-side counterfactuals and pipeline qualification/stop evidence invoke benchmark entrypoints and shared pipeline recipes (#1544).",
+      "reason": "Pipeline qualification and stop evidence invoke benchmark entrypoints and shared pipeline recipes (#1544).",
       "owner": "Motoki0705"
     },
     {

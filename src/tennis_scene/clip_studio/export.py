@@ -28,7 +28,6 @@ import numpy as np
 from src.tennis_scene.clip_studio.imaging import compute_letterbox, letterbox_frame
 from src.tennis_scene.clip_studio.project import Clip, ClipStudioProject
 from src.tennis_scene.clip_studio.timeline import (
-    ExportFrameGrid,
     source_coverage_sec,
     source_frame_index,
 )
@@ -149,12 +148,8 @@ def plan_clip_export(
     infos: Sequence[VideoInfo],
     clip: Clip,
     settings: ExportSettings,
-    *,
-    frame_origin_sec: float | None = None,
 ) -> ClipExportPlan:
     """Validate and compute the per-camera frame mapping for one clip.
-
-    A shared frame origin rounds both boundaries on one common grid.
 
     Raises:
         ValueError: On invalid project/clip, mixed formats without explicit
@@ -171,15 +166,7 @@ def plan_clip_export(
     fps = _resolve_target_fps(infos, settings)
     width, height = _resolve_target_size(infos, settings)
 
-    grid = None if frame_origin_sec is None else ExportFrameGrid(frame_origin_sec, fps)
-    start_sec, end_sec = clip.start_sec, clip.end_sec
-    first_frame = 0
-    if grid is None:
-        num_frames = round(clip.duration_sec * fps)
-    else:
-        first_frame, stop_frame = grid.frame(start_sec), grid.frame(end_sec)
-        num_frames = stop_frame - first_frame
-        start_sec, end_sec = grid.time(first_frame), grid.time(stop_frame)
+    num_frames = round(clip.duration_sec * fps)
     if num_frames < 1:
         raise ValueError(
             f"clip '{clip.name}' spans {clip.duration_sec:.3f}s which is shorter "
@@ -189,18 +176,15 @@ def plan_clip_export(
     cameras: list[CameraExportPlan] = []
     for source, info in zip(project.sources, infos, strict=True):
         indices: list[int] = []
-        for output_frame in range(first_frame, first_frame + num_frames):
-            global_sec = start_sec + (output_frame - first_frame) / fps
-            if grid is None:
-                index = source_frame_index(
-                    global_sec,
-                    offset_sec=source.offset_sec,
-                    fps=info.fps,
-                    frame_count=info.frame_count,
-                )
-            else:
-                index = grid.source_frame(output_frame, source.offset_sec, info.fps)
-            if index is None or not 0 <= index < info.frame_count:
+        for output_frame in range(num_frames):
+            global_sec = clip.start_sec + output_frame / fps
+            index = source_frame_index(
+                global_sec,
+                offset_sec=source.offset_sec,
+                fps=info.fps,
+                frame_count=info.frame_count,
+            )
+            if index is None:
                 coverage = source_coverage_sec(
                     offset_sec=source.offset_sec,
                     duration_sec=info.frame_count / info.fps,
@@ -224,8 +208,8 @@ def plan_clip_export(
         dataset_id=project.dataset_id,
         video_id=project.video_id,
         clip_name=clip.name,
-        global_start_sec=start_sec,
-        global_end_sec=end_sec,
+        global_start_sec=clip.start_sec,
+        global_end_sec=clip.end_sec,
         fps=fps,
         width=width,
         height=height,
