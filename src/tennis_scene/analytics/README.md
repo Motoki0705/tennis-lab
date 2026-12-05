@@ -502,7 +502,8 @@ point result. Each moment counts once per player and points with more contacts
 contribute more contact samples. The estimates are reference values when their
 denominator is positive and unavailable otherwise. Missing positions, missing
 zones and unknown cohort membership remain visible in the coverage and
-evidence. Use `metrics evidence` to see the source rows of a saved value.
+evidence. Use `metrics evidence` to see the source rows of a saved value or
+`query player_position_samples --owner-team ...` to inspect the stored samples.
 
 ### Use S4 line calls in GT rates
 

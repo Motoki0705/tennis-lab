@@ -26,6 +26,7 @@ REFERENCES = {
     "net_plane_crossings": {"flight_arcs", "ball_events", "court_net_profiles"},
     "player_identity_maps": {"clips"},
     "team_pair_assignments": {"clips", "player_identity_maps"},
+    "player_position_samples": {"clips", "points", "ball_events"},
     "serve_attempts": {"points", "ball_events"},
     "metric_snapshots": {"match_contexts"},
     "point_outcome_gt_releases": {"ingest_runs"},

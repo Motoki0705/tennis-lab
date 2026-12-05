@@ -167,7 +167,7 @@ def _event_stream(
     )
 
 
-def _graph(connection: Connection, team: int) -> dict[str, int]:
+def _graph(connection: Connection, team: int, *, include_positioning: bool = False) -> dict[str, int]:
     profile = _profile(connection, team, "soft_tennis_standard")
     run = _insert(
         connection,
@@ -435,13 +435,7 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
         result_basis="selected_visual_observation",
         result_evidence_json={"ball_event_ids": []},
     )
-    position = _insert(
-        connection, "player_position_samples", owner_team_id=team, match_context_id=match,
-        clip_id=clip, point_id=point, input_sha256="a" * 64, phase="point_end", slot=0,
-        missing_reason="point_end_unresolved", zone_missing_reason="point_end_unresolved",
-        outcome_missing_reason="point_end_unresolved", quality_json={}, evidence_json={},
-    )
-    return {
+    graph = {
         "court_net_profiles": profile,
         "ingest_runs": run,
         "match_contexts": match,
@@ -459,11 +453,18 @@ def _graph(connection: Connection, team: int) -> dict[str, int]:
         "team_pair_assignments": pair,
         "serve_attempts": attempt,
         "metric_snapshots": metric,
-        "player_position_samples": position,
         "point_outcome_gt_releases": gt_release,
         "point_outcome_gt_labels": gt_label,
         "point_outcome_gt_serve_attempts": gt_attempt,
     }
+    if include_positioning:
+        graph["player_position_samples"] = _insert(
+            connection, "player_position_samples", owner_team_id=team, match_context_id=match,
+            clip_id=clip, point_id=point, input_sha256="a" * 64, phase="point_end", slot=0,
+            missing_reason="point_end_unresolved", zone_missing_reason="point_end_unresolved",
+            outcome_missing_reason="point_end_unresolved", quality_json={}, evidence_json={},
+        )
+    return graph
 
 
 def test_alembic_upgrade_downgrade_upgrade_and_metadata_match(
@@ -499,7 +500,7 @@ def test_postgres_crud_and_visibility_for_every_table(migrated_db: Engine) -> No
     }
     with migrated_db.begin() as connection:
         access = _access_rows(connection)
-        ids = {**access, **_graph(connection, access["teams"])}
+        ids = {**access, **_graph(connection, access["teams"], include_positioning=True)}
         assert set(ids) == set(TABLES) - set(MATCH_SEQUENCE_TABLES)
         for table in Base.metadata.sorted_tables:
             if table.name in MATCH_SEQUENCE_TABLES:
@@ -549,7 +550,7 @@ def test_postgres_rejects_bad_ownership_and_invalid_domain_states(
             slug="other",
             name="Other",
         )
-        graph = _graph(connection, team)
+        graph = _graph(connection, team, include_positioning=True)
         foreign_profile = _profile(connection, other_team, "foreign")
         other_match = _match(
             connection,
@@ -996,7 +997,7 @@ def test_cli_query_and_scoped_exports_agree_with_the_persisted_rows(
     assert main(match_export) == 0
     assert capsys.readouterr().out == json_export
     data = json.loads(json_export)
-    assert set(data) == set(DOMAIN_TABLES) - set(MATCH_SEQUENCE_TABLES)
+    assert set(data) == set(DOMAIN_TABLES) - {*MATCH_SEQUENCE_TABLES, "player_position_samples"}
     assert data["ball_events"] == json_events
     assert [row["id"] for row in data["court_net_profiles"]] == [
         own["court_net_profiles"],

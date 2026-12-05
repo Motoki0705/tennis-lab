@@ -98,7 +98,7 @@ def test_metric_dictionary_covers_the_required_ids_with_versioned_definitions() 
         assert definition["definition_version"] == revised.get(
             definition["metric_id"], "1"
         )
-        assert definition["unit"] in {"point", "game", "serve_attempt", "shot_attempt"}
+        assert definition["unit"] in {"point", "game", "serve_attempt", "shot_attempt", "player_position"}
         assert definition["subject_types"]
         assert definition["count_relation"] in {
             "exact_count",
