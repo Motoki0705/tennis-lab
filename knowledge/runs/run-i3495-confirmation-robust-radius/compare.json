@@ -1,0 +1,424 @@
+{
+  "adoption_rule": "match-sequence-confirmation.v1",
+  "splits": {
+    "train": {
+      "adopt": false,
+      "modes": {
+        "match_complete": {
+          "improved": false,
+          "metrics": {
+            "M1": {
+              "change": -17,
+              "improved": false,
+              "lost_points": [
+                "video_000/clip_000",
+                "video_000/clip_005",
+                "video_000/clip_009",
+                "video_000/clip_013",
+                "video_000/clip_014",
+                "video_000/clip_015",
+                "video_000/clip_016",
+                "video_000/clip_025",
+                "video_000/clip_035",
+                "video_000/clip_036",
+                "video_000/clip_038",
+                "video_000/clip_044",
+                "video_000/clip_049",
+                "video_000/clip_052",
+                "video_000/clip_054",
+                "video_000/clip_067",
+                "video_000/clip_068"
+              ],
+              "noninferior": false
+            },
+            "M2": {
+              "change": -26,
+              "improved": false,
+              "lost_points": [
+                "video_000/clip_000",
+                "video_000/clip_001",
+                "video_000/clip_005",
+                "video_000/clip_007",
+                "video_000/clip_010",
+                "video_000/clip_013",
+                "video_000/clip_014",
+                "video_000/clip_015",
+                "video_000/clip_016",
+                "video_000/clip_017",
+                "video_000/clip_020",
+                "video_000/clip_021",
+                "video_000/clip_025",
+                "video_000/clip_026",
+                "video_000/clip_035",
+                "video_000/clip_042",
+                "video_000/clip_044",
+                "video_000/clip_050",
+                "video_000/clip_052",
+                "video_000/clip_054",
+                "video_000/clip_055",
+                "video_000/clip_059",
+                "video_000/clip_060",
+                "video_000/clip_061",
+                "video_000/clip_065",
+                "video_000/clip_068"
+              ],
+              "noninferior": false
+            },
+            "M3": {
+              "change": 0,
+              "improved": false,
+              "lost_points": [],
+              "noninferior": true
+            },
+            "M4": {
+              "improved": false,
+              "levels": {
+                "B5-0.001": {
+                  "changes_percentage_points": {
+                    "42": -23.529411764705884,
+                    "43": -20.58823529411765,
+                    "44": -20.58823529411765
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": -21.568627450980394,
+                  "noninferior": false
+                },
+                "B5-0.0025": {
+                  "changes_percentage_points": {
+                    "42": -0.7352941176470589,
+                    "43": -41.1764705882353,
+                    "44": -32.35294117647059
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": -24.754901960784313,
+                  "noninferior": false
+                },
+                "E4-1": {
+                  "changes_percentage_points": {
+                    "42": 0.0,
+                    "43": 0.0,
+                    "44": 0.0
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": 0.0,
+                  "noninferior": true
+                },
+                "E4-2": {
+                  "changes_percentage_points": {
+                    "42": 0.0,
+                    "43": 0.0,
+                    "44": 0.0
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": 0.0,
+                  "noninferior": true
+                }
+              },
+              "noninferior": false
+            }
+          },
+          "noninferior": false,
+          "passes_safety": false,
+          "safety": {
+            "disconnected_paths": [
+              "E4-1-s42",
+              "E4-1-s44",
+              "E4-2-s42",
+              "E4-2-s43",
+              "E4-2-s44"
+            ],
+            "disconnected_requested_paths": [
+              "E4-1-s42",
+              "E4-1-s44",
+              "E4-2-s42",
+              "E4-2-s43",
+              "E4-2-s44"
+            ],
+            "omitted_scores": [
+              "E4-1-s42",
+              "E4-1-s44",
+              "E4-2-s42",
+              "E4-2-s43",
+              "E4-2-s44"
+            ],
+            "resource_overruns": [],
+            "wrong_confirmations": [
+              {
+                "condition": "E4-1-s42",
+                "count": 2,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              },
+              {
+                "condition": "E4-1-s42",
+                "count": 1,
+                "field": "serve_attempts.replay_index",
+                "limit": 0
+              },
+              {
+                "condition": "E4-1-s43",
+                "count": 1,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "facts.game_boundary",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "facts.games_after",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 4,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "facts.score_after",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 2,
+                "field": "facts.service_court",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "serve_attempts.replay_index",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s43",
+                "count": 1,
+                "field": "facts.game_boundary",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s43",
+                "count": 1,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              }
+            ]
+          }
+        },
+        "unconstrained": {
+          "improved": false,
+          "metrics": {
+            "M1": {
+              "change": -15,
+              "improved": false,
+              "lost_points": [
+                "video_000/clip_000",
+                "video_000/clip_005",
+                "video_000/clip_009",
+                "video_000/clip_013",
+                "video_000/clip_014",
+                "video_000/clip_015",
+                "video_000/clip_016",
+                "video_000/clip_025",
+                "video_000/clip_035",
+                "video_000/clip_036",
+                "video_000/clip_038",
+                "video_000/clip_044",
+                "video_000/clip_049",
+                "video_000/clip_052",
+                "video_000/clip_054"
+              ],
+              "noninferior": false
+            },
+            "M2": {
+              "change": -26,
+              "improved": false,
+              "lost_points": [
+                "video_000/clip_000",
+                "video_000/clip_001",
+                "video_000/clip_005",
+                "video_000/clip_007",
+                "video_000/clip_010",
+                "video_000/clip_013",
+                "video_000/clip_014",
+                "video_000/clip_015",
+                "video_000/clip_016",
+                "video_000/clip_017",
+                "video_000/clip_020",
+                "video_000/clip_021",
+                "video_000/clip_025",
+                "video_000/clip_026",
+                "video_000/clip_035",
+                "video_000/clip_042",
+                "video_000/clip_044",
+                "video_000/clip_050",
+                "video_000/clip_052",
+                "video_000/clip_054",
+                "video_000/clip_055",
+                "video_000/clip_059",
+                "video_000/clip_060",
+                "video_000/clip_061",
+                "video_000/clip_065",
+                "video_000/clip_068"
+              ],
+              "noninferior": false
+            },
+            "M3": {
+              "change": 0,
+              "improved": false,
+              "lost_points": [],
+              "noninferior": true
+            },
+            "M4": {
+              "improved": false,
+              "levels": {
+                "B5-0.001": {
+                  "changes_percentage_points": {
+                    "42": -23.529411764705884,
+                    "43": -20.58823529411765,
+                    "44": -20.58823529411765
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": -21.568627450980394,
+                  "noninferior": false
+                },
+                "B5-0.0025": {
+                  "changes_percentage_points": {
+                    "42": -0.7352941176470589,
+                    "43": -41.1764705882353,
+                    "44": -32.35294117647059
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": -24.754901960784313,
+                  "noninferior": false
+                },
+                "E4-1": {
+                  "changes_percentage_points": {
+                    "42": 0.0,
+                    "43": 0.0,
+                    "44": 0.0
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": 0.0,
+                  "noninferior": true
+                },
+                "E4-2": {
+                  "changes_percentage_points": {
+                    "42": 0.0,
+                    "43": 0.0,
+                    "44": 0.0
+                  },
+                  "improved": false,
+                  "mean_change_percentage_points": 0.0,
+                  "noninferior": true
+                }
+              },
+              "noninferior": false
+            }
+          },
+          "noninferior": false,
+          "passes_safety": false,
+          "safety": {
+            "disconnected_paths": [
+              "E4-1-s42",
+              "E4-1-s44",
+              "E4-2-s42",
+              "E4-2-s43",
+              "E4-2-s44"
+            ],
+            "disconnected_requested_paths": [
+              "E4-1-s42",
+              "E4-1-s44",
+              "E4-2-s42",
+              "E4-2-s43",
+              "E4-2-s44"
+            ],
+            "omitted_scores": [
+              "E4-1-s42",
+              "E4-1-s44",
+              "E4-2-s42",
+              "E4-2-s43",
+              "E4-2-s44"
+            ],
+            "resource_overruns": [],
+            "wrong_confirmations": [
+              {
+                "condition": "E4-1-s42",
+                "count": 2,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              },
+              {
+                "condition": "E4-1-s42",
+                "count": 1,
+                "field": "serve_attempts.replay_index",
+                "limit": 0
+              },
+              {
+                "condition": "E4-1-s43",
+                "count": 1,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "facts.game_boundary",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "facts.games_after",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 4,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "facts.score_after",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 2,
+                "field": "facts.service_court",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s42",
+                "count": 1,
+                "field": "serve_attempts.replay_index",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s43",
+                "count": 1,
+                "field": "facts.game_boundary",
+                "limit": 0
+              },
+              {
+                "condition": "E4-2-s43",
+                "count": 1,
+                "field": "facts.point_start_within_window",
+                "limit": 0
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

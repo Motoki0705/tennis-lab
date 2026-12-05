@@ -18,9 +18,6 @@ from src.tennis_scene.pipeline.components.ball.ball_reconstruction import (
 from src.tennis_scene.pipeline.components.ball.selection.candidates import (
     BallCandidateDecoder,
 )
-from src.tennis_scene.pipeline.components.ball.selection.contracts import (
-    BallPointsMethod,
-)
 from src.tennis_scene.pipeline.contracts import AssemblyContext, ClipSource, SourceVideo
 from src.tennis_scene.pipeline.input_assembly.ball_points import (
     BallPointsInputAssembler,
@@ -56,6 +53,7 @@ def test_only_observed_points_survive_storage_and_join(tmp_path: Path) -> None:
     assert points.selection.track_start is None
     codec = ArtifactCodec(BallPointsOutput)
     payload, arrays = codec.dump(points, tmp_path)
+    assert payload["selection"]["search"] is None  # Required by the archived v5 schema.
     restored = codec.load(payload, tmp_path, arrays)
     joined = gather_balls(source, {'ball_cam0': restored})
     np.testing.assert_array_equal(joined.observed[0, :, 0], points.observed)
@@ -82,10 +80,9 @@ def test_assembler_checks_camera_timeline_and_payload_type(tmp_path: Path) -> No
         gather_balls(source, {'ball_cam0': object()})
 
 
-@pytest.mark.parametrize("method", ("wasb", "tracklet_dp"))
 @pytest.mark.parametrize(("gap_frames", "pts_jump_s"), ((1, .4), (7, 0.)), ids=("pts_gap", "frame_gap"))
 def test_loess_keeps_reacquired_ball_tracks_separate(
-    method: BallPointsMethod, gap_frames: int, pts_jump_s: float, tmp_path: Path,
+    gap_frames: int, pts_jump_s: float, tmp_path: Path,
 ) -> None:
     size = (601, 401)
     left_stop = 8
@@ -106,7 +103,7 @@ def test_loess_keeps_reacquired_ball_tracks_separate(
         observed, observed.astype(np.uint8), 'model_score', evidence,
     )
     inputs = BallPointsInput(detections, size, 60., BallCandidateDecoder(.5, False), times)
-    points = BallPointsModule(selection=selector_config(method, 1)).process(inputs)
+    points = BallPointsModule(selection=selector_config("wasb", 1)).process(inputs)
 
     np.testing.assert_array_equal(points.observed, observed)
     np.testing.assert_allclose(points.uv_px, uv, rtol=0, atol=1e-4)

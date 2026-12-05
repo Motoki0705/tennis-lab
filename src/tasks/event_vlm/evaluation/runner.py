@@ -16,7 +16,7 @@ from src.tasks.event_vlm.schema import Ratio, Record, Size
 from src.tasks.event_vlm.sft.chat import WEB_SETTINGS, Example, Sport, prepare_chat
 from src.tasks.event_vlm.sft.release import Release
 from src.tasks.event_vlm.teacher.planning import PILOT_SHARED
-from src.tasks.event_vlm.vlm_inputs import MODEL_SPECS
+from src.tasks.event_vlm.vlm_inputs import EVALUATION_MODEL_SPECS
 
 from .inference import Backend, Prompt, candidate_seed
 from .scoring import AnswerFormat, Engine, GenerationSettings, RawPrediction
@@ -102,12 +102,13 @@ def evaluate(
     generation: GenerationSettings,
     peak_memory: Callable[[], tuple[int | None, str | None]],
     saved: list[RawPrediction],
+    before_generation: Callable[[], None] | None = None,
 ) -> list[RawPrediction]:
     if any(row.candidate.split != "val" for row in rows):
         raise ValueError("This evaluation only accepts val candidates")
     pending = {row.candidate.candidate_id: (i, row) for i, row in enumerate(rows)}
     checkpoint_name = checkpoint.name if checkpoint is not None else None
-    revision = MODEL_SPECS[model].revision
+    revision = EVALUATION_MODEL_SPECS[model].revision
     for prior in saved:
         original = pending.pop(prior.candidate_id, None)
         seed = (
@@ -151,6 +152,8 @@ def evaluate(
         return saved
     if backend is None:
         raise ValueError("The remaining candidates require an inference backend")
+    if before_generation is not None:
+        before_generation()
     prompts = (
         _prompt(release, row, inputs, generation.answer_format)
         for _, row in tuple(pending.values())
@@ -208,18 +211,17 @@ def evaluate(
     return saved
 
 
-def read_completed_predictions(output: BinaryIO) -> list[RawPrediction]:
-    """Recover complete JSONL records and remove a torn final write."""
+def read_completed_predictions(output: BinaryIO) -> tuple[list[RawPrediction], int]:
+    """Read complete JSONL records and return the offset before any torn write."""
     output.seek(0)
     saved = []
     end = 0
     for line in output:
         if not line.endswith(b"\n"):
-            output.truncate(end)
             break
         saved.append(RawPrediction.model_validate_json(line))
         end += len(line)
-    return saved
+    return saved, end
 
 
 class GpuMemory:

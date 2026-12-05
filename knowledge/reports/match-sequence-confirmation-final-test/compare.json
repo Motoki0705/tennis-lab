@@ -1,0 +1,166 @@
+{
+  "adoption_rule": "match-sequence-confirmation.v1",
+  "splits": {
+    "test": {
+      "adopt": true,
+      "modes": {
+        "match_complete": {
+          "improved": true,
+          "metrics": {
+            "M1": {
+              "change": 1,
+              "improved": true,
+              "lost_points": [],
+              "noninferior": true
+            },
+            "M2": {
+              "change": 0,
+              "improved": false,
+              "lost_points": [],
+              "noninferior": true
+            },
+            "M3": {
+              "change": 0,
+              "improved": false,
+              "lost_points": [],
+              "noninferior": true
+            },
+            "M4": {
+              "improved": true,
+              "levels": {
+                "B5-0.001": {
+                  "changes_percentage_points": {
+                    "42": 25.0,
+                    "43": 12.5,
+                    "44": 12.5
+                  },
+                  "improved": true,
+                  "mean_change_percentage_points": 16.666666666666668,
+                  "noninferior": true
+                },
+                "B5-0.0025": {
+                  "changes_percentage_points": {
+                    "42": 62.5,
+                    "43": 37.5,
+                    "44": 62.5
+                  },
+                  "improved": true,
+                  "mean_change_percentage_points": 54.166666666666664,
+                  "noninferior": true
+                },
+                "E4-1": {
+                  "changes_percentage_points": {
+                    "42": 100.0,
+                    "43": 100.0,
+                    "44": 100.0
+                  },
+                  "improved": true,
+                  "mean_change_percentage_points": 100.0,
+                  "noninferior": true
+                },
+                "E4-2": {
+                  "changes_percentage_points": {
+                    "42": 100.0,
+                    "43": 100.0,
+                    "44": 100.0
+                  },
+                  "improved": true,
+                  "mean_change_percentage_points": 100.0,
+                  "noninferior": true
+                }
+              },
+              "noninferior": true
+            }
+          },
+          "noninferior": true,
+          "passes_safety": true,
+          "safety": {
+            "disconnected_paths": [],
+            "disconnected_requested_paths": [],
+            "omitted_scores": [],
+            "resource_overruns": [],
+            "wrong_confirmations": []
+          }
+        },
+        "unconstrained": {
+          "improved": true,
+          "metrics": {
+            "M1": {
+              "change": 1,
+              "improved": true,
+              "lost_points": [],
+              "noninferior": true
+            },
+            "M2": {
+              "change": 0,
+              "improved": false,
+              "lost_points": [],
+              "noninferior": true
+            },
+            "M3": {
+              "change": 0,
+              "improved": false,
+              "lost_points": [],
+              "noninferior": true
+            },
+            "M4": {
+              "improved": true,
+              "levels": {
+                "B5-0.001": {
+                  "changes_percentage_points": {
+                    "42": 25.0,
+                    "43": 12.5,
+                    "44": 12.5
+                  },
+                  "improved": true,
+                  "mean_change_percentage_points": 16.666666666666668,
+                  "noninferior": true
+                },
+                "B5-0.0025": {
+                  "changes_percentage_points": {
+                    "42": 62.5,
+                    "43": 37.5,
+                    "44": 62.5
+                  },
+                  "improved": true,
+                  "mean_change_percentage_points": 54.166666666666664,
+                  "noninferior": true
+                },
+                "E4-1": {
+                  "changes_percentage_points": {
+                    "42": 100.0,
+                    "43": 100.0,
+                    "44": 100.0
+                  },
+                  "improved": true,
+                  "mean_change_percentage_points": 100.0,
+                  "noninferior": true
+                },
+                "E4-2": {
+                  "changes_percentage_points": {
+                    "42": 100.0,
+                    "43": 100.0,
+                    "44": 100.0
+                  },
+                  "improved": true,
+                  "mean_change_percentage_points": 100.0,
+                  "noninferior": true
+                }
+              },
+              "noninferior": true
+            }
+          },
+          "noninferior": true,
+          "passes_safety": true,
+          "safety": {
+            "disconnected_paths": [],
+            "disconnected_requested_paths": [],
+            "omitted_scores": [],
+            "resource_overruns": [],
+            "wrong_confirmations": []
+          }
+        }
+      }
+    }
+  }
+}

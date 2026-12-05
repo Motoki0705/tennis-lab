@@ -15,7 +15,6 @@ Meiji-4camの評価と幾何の固定手順は [全view・4fold LOCO](ball3d/REA
 | `runner.py` | 全viewと3通りの2view LOVO、型付きchecksum保存読込 |
 | `annotations.py` | 共通readerの選択結果を採点専用配列へ変換 |
 | `scoring.py` | 区間別の再投影・coverage・運動・イベント診断、注釈のみの幾何参照 |
-| [比較可視化](../visualization/ball3d/) | N方式のRGB重畳、俯瞰・側面軌道、図・crop・持ち運べるHTML |
 
 ## 固定入力と出自
 
@@ -79,8 +78,8 @@ camera別イベントの元行・注記・推定区間を採点reportへ保持�
 
 `score_comparison(runs, bundle, annotations)` と `error_samples(run, bundle, annotations)` は
 検証済み `FixedInputBundle` を必須とし、runのbundle digest・camera/frame軸と、正解の
-clip ID・camera・frame数・fps・nativeサイズ・動画hashを照合する。`annotation_oracle`・
-`plot_comparison`・`render_extremes` もbundleを取る。同サイズの別入力の混入を拒否する。
+clip ID・camera・frame数・fps・nativeサイズ・動画hashを照合する。`annotation_oracle` も
+bundleを取る。同サイズの別入力の混入を拒否する。
 
 既定区間は調整 `[0,505)`、主評価 `[505,1010)`、参考の全区間。
 LOVOは除外cameraのみ採点し、foldの中央値を平均せず個別残差をpoolする。
@@ -105,31 +104,18 @@ LOVOは除外cameraのみ採点し、foldの中央値を平均せず個別残差
 同じ固定cameraで三角測量する。予測方式は呼ばない。近似校正と参照の誤差があるため、
 数学的に保証された下限ではなく幾何参照である。
 
-HTML主表と単独の指標図は共通の表データを使い、LOVO誤差の隣に採点数・対象数・coverageを出す。
-全view有効3D率は別の見出しにする。第2表は全登録方式（含まれる場合はoracleも）の採点可能な
-(除外camera, 元frame)集合の共通部分だけで比較する。方式間の採点集合が異なること、共通集合でも
-欠測を回復した比較にはならないことを表の近くに明記する。共通集合のidentityと観測/推定の内訳も保存し、
-共通点が0なら誤差は未測定とする。
-
-可視化はN方式を扱う。直接観測は緑の十字、承認済み推定は白い菱形、方式の再投影は色付き円。
-cropはLOVO誤差で選び、除外cameraへの予測を色付き斜め十字でも表示する。軌跡は欠測を跨がない。
-HTMLへ動画・図・表・指標を埋め込み、単独で閲覧できる。隣のファイルは任意のdownload用。
-共通の動画readerとframe選択を再利用する。`MultiviewSceneRenderer` はSMPL/SceneResultを
-要求するため、ball専用の比較では人物meshを生成せず俯瞰・側面パネルを構成する。
+採点reportは、全登録方式（含まれる場合はoracleも）に共通する採点済みの
+(除外camera, 元frame) の集合でLOVO誤差を集計する。共通集合のidentityと観測・推定の内訳を
+保存する。共通集合が空の場合、誤差は未測定となる。
 
 ## 再現とテスト
 
-clip固有の入口、テスト設計と実証は
-[`knowledge/runs/run-ball3d-foundation-review-20261103`](../../../knowledge/runs/run-ball3d-foundation-review-20261103/)
-に置く。repoを `PYTHONPATH` に入れて `run.py --help` を実行する。
-`bundle` / `compare` は明示的なローカル入力と新規出力先を要求する。
-compareには信頼済み記録の `--bundle-sha256`・`--annotations`・`--annotations-sha256` と履歴重み照合用の `--checkpoints` を指定する。修正後の再現では `--prior-comparison` でv1予測配列との一致も照合する。実資産・全動画decode・replay検証は軽量CI fixtureと分ける。
+過去の比較は、[基盤評価の記録](../../../knowledge/nodes/tennis_scene/000033-run-ball3d-foundation-review-20261103.md)
+に固定したコードの版とコマンドで再現する。
 
 ```bash
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python -m pytest -n 0 \
   tests/unit/tennis_scene/evaluation/ball3d \
-  tests/unit/tennis_scene/visualization/test_ball3d_comparison.py \
   tests/unit/tennis_scene/pipeline/test_artifact_codec.py \
-  tests/integration/tennis_scene/test_ball3d_bundle.py \
-  tests/integration/tennis_scene/test_ball3d_media.py
+  tests/integration/tennis_scene/test_ball3d_bundle.py
 ```

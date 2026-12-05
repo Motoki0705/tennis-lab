@@ -123,7 +123,7 @@ Sol worker の値は親が集計した共通ランナーの `result.json` と `e
 
 ## 残課題と再開の着手条件
 
-- 公開済み v6 は G90F45 の新設8項目がない設定で生成されている。現行コードでの再生には8項目の明示 override が必要で、固定採点の基準は空の override を持つ clean な再生に限る。この研究用の基準は固定評価commit `9bdf7f64` の checkout で作る。G90F45 を基準に研究を再開するには、v6 の再生成か評価の再合意が要る。 [取り込み後の再生・採点手順](../../../src/tennis_scene/evaluation/body_placement/README.md#meiji-multiview-v6-evaluation)
+- 公開済み v6 は G90F45 の新設8項目がない設定で生成されている。現行コードでの再生には8項目の明示 override が必要で、固定採点の基準は空の override を持つ clean な再生に限る。この研究用の基準は固定評価commit `9bdf7f64` の checkout で作る。G90F45 を基準に研究を再開するには、v6 の再生成か評価の再合意が要る。 [取り込み後の再生・採点手順](https://github.com/Motoki0705/tennis-lab/blob/dd0ddc39e36057263cb6449673e37f7258e16f38/src/tennis_scene/evaluation/body_placement/README.md#meiji-multiview-v6-evaluation)
 - validation の反転区間 R02 は一部の行が再投影ゲートを通らず、区間全体の置換を取り消した。R22 は GVHMR の旋回条件で除外された。両区間の反転が残る。旋回条件は validation の映像に合わせて決めた。 [E014 の判定と限界](experiments/E014.md#解釈)
 - E012 で映像と照合した結果、強い参照との差が135°以上の22行には、mesh の誤り11行、参照の符号の誤り4行、判別不能7行があった。向きの主指標で改善を示すには、参照の品質を改善し、その評価条件を合意する必要がある。 [E012 の映像照合](experiments/E012.md) · [評価した参照符号の反転案](../../nodes/tennis_scene/000188-run-i3277-reference-signed-heading-flip.md)
 - 評価の入口は公開物の T2追跡・代表視点・GVHMR を固定して身体配置と組立を再実行する。追跡・カメラ間のID対応・GVHMR の変更を調べる場合は、その段から実行できる評価を用意して固定条件を再合意する。 [再生の範囲](https://github.com/Motoki0705/tennis-lab/issues/3277#評価方法)

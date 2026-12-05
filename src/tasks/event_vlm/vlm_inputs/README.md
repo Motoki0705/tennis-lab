@@ -22,6 +22,11 @@ The download allowlist covers tokenizer, template, config, and processor files.
 M1 and M3 load the custom processor code from their pinned snapshots. The
 default `local_files_only=True` reads the prepared cache.
 
+To exercise the M5 evaluation and SFT prompt contract, load `"M5"` in a CPU
+environment with `tiktoken` and `xgrammar`. This loads the pinned Qwen4
+processor and tokenizer without model weights. The processor expands media in
+the native chat token sequence.
+
 ```bash
 .venv/bin/python - <<'PY'
 import os

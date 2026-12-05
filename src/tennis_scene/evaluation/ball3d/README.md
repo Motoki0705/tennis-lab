@@ -201,10 +201,5 @@ replacement. `gaussian_error` and `outlier_error` change the observed XYZ
 coordinates in meters and preserve the validity masks. Pass a seeded NumPy
 generator for repeatable comparisons.
 
-To evaluate fixed-camera candidate selection, use
-[selection/multiview.py](../../pipeline/components/ball/selection/multiview.py).
-It ranks two-camera DLT hypotheses by their view support, reprojection residual
-and detector scores, with optional support from nearby timestamps. It returns
-saved candidate slot indices and can gather those observations for the existing
-3D reconstructor. Inputs are the synchronized pre-threshold peaks, calibration
-and timestamps for a continuous range.
+The [archived fixed-camera candidate selection experiment](../../../../knowledge/nodes/tennis_scene/000162-run-i3029-ball-acceptance-multiview.md)
+records the code revision used for that comparison.

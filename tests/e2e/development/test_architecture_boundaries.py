@@ -387,6 +387,9 @@ TENNIS_SCENE_ANALYTICS_IMPORT_ALLOWLIST = {
     "pipeline.provenance.source_identity": "Source pinning for point-outcome provenance.",
 }
 TENNIS_SCENE_REMOVED_MODULES = (
+    "src.tennis_scene.player_motion_refinement",
+    "src.tennis_scene.meiji_v6",
+    "src.tennis_scene.evaluation.body_placement",
     "src.tennis_scene.blender_export",
     "src.tennis_scene.blender_export.bundle",
     "src.tennis_scene.blender_export.camera",
@@ -436,6 +439,13 @@ TENNIS_SCENE_REMOVED_MODULES = (
     "src.tennis_scene.pipeline.components.ball_points",
     "src.tennis_scene.pipeline.components.ball_reconstruction",
     "src.tennis_scene.pipeline.components.annotation_triangulation",
+    # Retired ball candidate selectors and comparison rendering.
+    "src.tennis_scene.pipeline.components.ball.selection.multiview",
+    "src.tennis_scene.pipeline.components.ball.selection.tracklet_dp",
+    "src.tennis_scene.visualization.ball3d",
+    "src.tennis_scene.visualization.ball3d.rendering",
+    "src.tennis_scene.visualization.ball3d.report",
+    "src.tennis_scene.visualization.ball3d.tables",
     # Modules relocated into the people components.
     "src.tennis_scene.pipeline.components.person_detection",
     "src.tennis_scene.pipeline.components.person_features",

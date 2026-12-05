@@ -1,6 +1,6 @@
 # Event VLM validation
 
-Run the A1 classification question on `event-vlm-sft-v1` with the four pinned
+Run the A1 classification question on `event-vlm-sft-v1` with the five pinned
 model families. The evaluation entry point accepts `val` and reads the release
 through `Release.evaluation` and uses the [SFT A1 question](../sft/README.md).
 
@@ -24,7 +24,13 @@ multimodal renderer prepare upcoming inputs while the engine generates.
 `--batch-size` sets `max_num_seqs`, and `--max-num-batched-tokens` sets the
 scheduler's token budget. CUDA graph capture, prefix caching and chunked
 prefill are enabled. `--mtp-tokens` enables speculative decoding on the
-pinned M4 base model for measurement.
+pinned M4 and M5 base models for measurement.
+
+M5 (`Qwen/Qwen4-35B-A3B`) uses the separate Qwen4 vLLM runtime from
+[vLLM #71659](https://github.com/vllm-project/vllm/pull/71659). Its runner
+selects the native `qwen4` tokenizer and renderer with `trust_remote_code`,
+BF16 weights and KV cache, and CPU Engram storage for the n-gram table.
+The pinned Hub snapshot must be present in the GPU host cache.
 
 The Transformers backend prepares one batch of frames and CPU tensors ahead
 while the current batch runs on the GPU. It emits completions in input order.
@@ -63,6 +69,21 @@ full requested generation budget. Use `--max-length` to raise the context
 limit for longer inputs. It produces one sample per candidate. For vLLM, the per-request
 seed is the first 63 bits of the SHA-256 of the UTF-8 decimal base seed,
 a NUL byte, and the candidate ID. It is recorded with the prediction.
+
+M5 uses the same greedy defaults and candidate seed derivation. Its thinking
+mode specifies `reasoning_effort="xhigh"`, reads the sampling values from its
+pinned generation config, and defaults to 65,536 generated tokens with a
+69,632-token context and one concurrent request. It requires at least 65,536
+tokens for generation on every request. The same check after video expansion
+reserves the full generation budget, leaving at most 4,096 prompt tokens with
+the defaults. The native tokenizer must agree with the `qwen4`
+reasoning parser on a single explicit thinking-end ID. The evaluator saves
+that ID, the native stop IDs and the effective settings in `run.json`.
+
+On the native Qwen4 path, the initialized engine must report enough GPU KV
+cache tokens for `--batch-size` multiplied by `--max-length`. The evaluator
+records the group-aware capacity and required tokens in `run.json` under
+`runtime.kv_cache_budget`, and rejects a shortfall before submitting requests.
 
 To compare two compatible runs on the same 64 candidates, use the saved
 outputs. The report includes throughput, exact text agreement and agreement
@@ -103,6 +124,13 @@ with the dataset and output arguments shown above. The non-thinking defaults
 are 8 concurrent requests, a batched token budget of 16,384, and 1,024 generated
 tokens. Add `--enable-thinking` to use the thinking defaults described above.
 
+M5 uses the native `qwen4` parser with the same named XML call. In thinking
+mode the pinned native encoder places `<tool_call>` (ID 248058) immediately
+after `</think>` (ID 248069). The evaluator checks that adjacency against the
+pinned tokenizer and requires `<tool_call>` as the first token when the mask
+activates. The shared SFT adapter uses the native encoder's IDs for the
+supervised tool call.
+
 M1 retains the OneVision video template. Its native template ignores `tools`,
 so the evaluator renders the system tool definition and call format with
 the fixed [Qwen3.5 template](https://huggingface.co/Qwen/Qwen3.5-4B/blob/851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a/chat_template.jinja).
@@ -119,10 +147,25 @@ Each completed request is flushed immediately. After interruption, repeat
 the same command with `--resume`. The evaluator checks the saved run request
 and the model files' SHA-256 before recovering records. The digest covers the
 weights and configuration files of the pinned snapshot and any supplied
-checkpoint. Pinned Hub weight links use their content-addressed LFS blob IDs.
+checkpoint. For M1–M4, pinned Hub weight links use their content-addressed LFS
+blob IDs. For M5, the evaluator hashes the snapshot contents on each
+invocation, including the shards containing the CPU-offloaded Engram table.
 Resume requires a matching digest for every answer format and continues with
-the remaining candidates. M4 thinking tool calls also pin the answer prefix
-in the run request so that every row uses the same grammar.
+the remaining candidates. Thinking tool calls also pin the model's answer
+prefix in the run request so that every row uses the same grammar.
+
+Before generating, the evaluator saves `runtime_identity` in
+`run_request.json` and `run.json`. It includes the library versions used for
+decoding, effective sampling parameters, stop and thinking-end IDs, the
+structured-output configuration digest, the batch and context limits, and
+the candidate seed digest for sampled runs. Keep `run_request.json` with
+`raw.jsonl` when restoring a partial run. Resume checks the identity and any
+saved run record before recovering a torn line or appending predictions.
+For older M1–M4 runs, resume compares the runtime fields recorded in
+`run.json` and pins the current values for subsequent resumes. An older M5
+run with existing predictions requires enough runtime fields in `run.json`
+to verify the continuation. Completed output can be rescored directly.
+
 The metrics use the original candidate order.
 Thinking mode also stores the reasoning text, final answer and reasoning
 token count. The inference backend slices the tokens at the thinking-end ID

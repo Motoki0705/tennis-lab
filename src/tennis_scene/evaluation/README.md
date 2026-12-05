@@ -16,7 +16,6 @@ the standard pipeline or execute detector inference.
 | `runner.py` | Run all three views and each of the three two-view LOVO folds; save/load typed, checksummed results |
 | `annotations.py` | Adapt strict user-reference selections into scoring-only arrays |
 | `scoring.py` | Split-aware reprojection, coverage, motion/event diagnostics and the annotation-only geometric reference |
-| [Comparison visualization](../visualization/ball3d/) | N-method RGB overlays, top/side trajectories, figures, crops and portable HTML |
 
 ## Fixed inputs and provenance
 
@@ -104,8 +103,8 @@ specific event rows, notes and estimation segments remain in the scoring report.
 annotations)` require the verified `FixedInputBundle`, not a free `MethodInput`.
 They check every result's bundle digest and camera/frame axes, and bind reference
 identity (clip ID, cameras, frame count, FPS, native size and video hashes) to the
-same bundle. `annotation_oracle`, `plot_comparison` and `render_extremes` also take
-the bundle. Mixing equal-sized results from another bundle is an error.
+same bundle. `annotation_oracle` also takes the bundle. Mixing equal-sized results
+from another bundle is an error.
 
 The default split is tuning `[0,505)`, primary evaluation `[505,1010)`, and a
 supplementary whole-clip result. LOVO scores only the excluded camera, pooling
@@ -136,38 +135,19 @@ of its retained cameras, including approved estimates, with the same fixed camer
 It never calls a prediction method. Approximate calibration and noisy references
 make it a geometric reference, not a guaranteed mathematical lower bound.
 
-The main HTML and standalone metric table show LOVO scored/eligible counts and
-coverage beside LOVO errors. All-view 3D validity has its own heading. Their shared
-table generator prevents different values in the two media. A second table reports
-LOVO errors on the intersection of scored (held-out camera, source frame) pairs
-across all listed methods, including the oracle when supplied. Both tables explain
-that missing predictions are excluded and that common-sample results remain
-conditional on availability. The cohort identities and observed/estimated
-breakdowns are saved; empty intersections have unavailable errors, never zero.
-
-Visualization supports N methods. Source overlays use green crosses for observed
-references and white diamonds for approved estimates; predictions use coloured rings.
-Crops rank held-out errors and also show LOVO crosses. Trajectories never connect
-across missing frames. The HTML embeds media, figures, tables and metrics for portable
-viewing; sibling downloads are optional. Shared video readers/frame selection are
-reused. `MultiviewSceneRenderer` requires SMPL/SceneResult, so the ball-only comparison
-composes its own top/side panels without inventing player meshes.
+The scoring report summarizes LOVO errors on the intersection of scored
+(held-out camera, source frame) pairs across all listed methods, including the
+oracle when supplied. It records the cohort identities and the observed and
+estimated breakdowns. Errors are unavailable when the intersection is empty.
 
 ## Reproduction and tests
 
-The clip-specific entrypoint, test design and actual evidence live in
-[`knowledge/runs/run-ball3d-foundation-review-20261103`](../../../knowledge/runs/run-ball3d-foundation-review-20261103/).
-Run `run.py --help` with the repository on `PYTHONPATH`; `bundle` and `compare`
-require explicit local inputs and new output directories. The compare command requires `--bundle-sha256`, `--annotations` and
-`--annotations-sha256` from the trusted input record, plus `--checkpoints` for the historical checkpoint audit. Review reproduction additionally requires
-`--prior-comparison` to verify that predicted arrays remain unchanged from v1. Real assets, full video
-decode and replay checks are separate from lightweight CI fixtures.
+The [foundation evaluation record](../../../knowledge/nodes/tennis_scene/000033-run-ball3d-foundation-review-20261103.md)
+pins the code revision and command for reproducing the archived comparison.
 
 ```bash
 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python -m pytest -n 0 \
   tests/unit/tennis_scene/evaluation/ball3d \
-  tests/unit/tennis_scene/visualization/test_ball3d_comparison.py \
   tests/unit/tennis_scene/pipeline/test_artifact_codec.py \
-  tests/integration/tennis_scene/test_ball3d_bundle.py \
-  tests/integration/tennis_scene/test_ball3d_media.py
+  tests/integration/tennis_scene/test_ball3d_bundle.py
 ```

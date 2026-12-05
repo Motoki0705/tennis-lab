@@ -63,9 +63,6 @@ from src.tennis_scene.pipeline.components.ball.ball_points import BallPointsConf
 from src.tennis_scene.pipeline.components.ball.selection.contracts import (
     BallPointsMethod,
 )
-from src.tennis_scene.pipeline.components.ball.selection.tracklet_dp import (
-    TrackletDPConfig,
-)
 from src.tennis_scene.pipeline.components.ball.selection.wasb import WasbConfig
 from src.tennis_scene.pipeline.components.court.camera_geometry import (
     CameraGeometryConfig,
@@ -225,10 +222,6 @@ _BALL_POINTS_SCHEMA = StrictConfigSchema(name="tennis_scene.ball_points", fields
     "wasb": ConfigField.mapping(StrictConfigSchema(name="tennis_scene.ball_points.wasb", fields={
         name: ConfigField.of(float, int) if kind is float else ConfigField.of(kind)
         for name, kind in get_type_hints(WasbConfig).items()
-    })),
-    "tracklet_dp": ConfigField.mapping(StrictConfigSchema(name="tennis_scene.ball_points.tracklet_dp", fields={
-        name: ConfigField.of(float, int) if kind is float else ConfigField.of(kind)
-        for name, kind in get_type_hints(TrackletDPConfig).items()
     })),
 })
 
@@ -625,7 +618,6 @@ class PipelineRuntimeConfig:
         ball_points = BallPointsConfig(
             cast(BallPointsMethod, points["method"]), cast(int, points["max_candidates"]),
             WasbConfig(**cast(dict[str, Any], points["wasb"])),
-            TrackletDPConfig(**cast(dict[str, Any], points["tracklet_dp"])),
         )
         if ball_points.method != "current" and (ball_config is None or not ball_section["enabled"]):
             raise SemanticConfigurationError("Evidence-based ball points require ball_detection.method=model and enabled=true")
