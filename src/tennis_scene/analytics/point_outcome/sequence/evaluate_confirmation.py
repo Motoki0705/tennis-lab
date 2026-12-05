@@ -5,21 +5,28 @@ from __future__ import annotations
 import pickle
 import resource
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
+from hashlib import sha256
 from multiprocessing import get_context
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 from typing import Any
 
+from src.tennis_scene.analytics.geometry import SERVE_SUBTYPES
+from src.tennis_scene.analytics.ingest.input_files import json_object
+from src.tennis_scene.analytics.ingest.v4_reader import SPLITS
 from src.tennis_scene.analytics.outcome_gt.vocabulary import TERMINAL_GT_SHA256
+from src.tennis_scene.analytics.point_outcome.evidence import FlightEvidence
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
+from src.tennis_scene.analytics.point_outcome.rules import court_side
 from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics import (
     ADOPTION_RULE,
     score_match,
     summarize,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    TERMINAL_MODES,
     MatchInput,
     TerminalMode,
 )
@@ -49,10 +56,58 @@ from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     project_player_evidence,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.projection import PLAYER_PINS
+from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 from src.utils.configuration import PathResolver
 from src.utils.inference_benchmark_inputs import read_pinned_json
+from src.utils.tennis_scoring import CourtEnd, ScoreCount
 
 Row = dict[str, Any]
+
+
+@dataclass(frozen=True, slots=True)
+class OpeningEnd:
+    end: CourtEnd | None
+    source_event_id: str | None = None
+    hold_reason: str | None = None
+
+
+def _opening_end(observed: MatchInput) -> OpeningEnd:
+    first = observed.clips[0]
+    shot = next(
+        (event for event in first.events if event.in_point and event.kind == "shot"),
+        None,
+    )
+    if shot is None or shot.subtype not in SERVE_SUBTYPES:
+        return OpeningEnd(None, hold_reason="opening_serve_unobserved")
+    coverage = first.track.event_coverage
+    if coverage is not None and not coverage[:shot.frame].all():
+        return OpeningEnd(None, shot.source_event_id, "opening_serve_lead_in_unobserved")
+    end = court_side(shot.court_side)
+    evidence = FlightEvidence(
+        first.track, (shot,), observed.profile, corroborate=shot.status == "probable"
+    )
+    if (
+        end is None
+        or not evidence.contact_is_supported(shot)
+        or not evidence.covers(*evidence.window(shot))
+    ):
+        return OpeningEnd(None, shot.source_event_id, "opening_serve_end_unobserved")
+    return OpeningEnd(end, shot.source_event_id)
+
+
+def _research_opening(observed: MatchInput) -> tuple[MatchInput, OpeningEnd | None]:
+    """Name the first serving team A for the research match starting at 0–0."""
+    if any(item.count != ScoreCount() for item in observed.setup.initial):
+        return observed, None
+    opening = _opening_end(observed)
+    setup = replace(
+        observed.setup,
+        initial=tuple(
+            replace(item, first_server="A", team_a_end=opening.end)
+            for item in observed.setup.initial
+        ),
+    )
+    return replace(observed, setup=setup), opening
 
 
 def _compact_graph(graph: JointGraph, layers: Layers) -> JointGraph:
@@ -87,7 +142,6 @@ def _infer_condition(
     mode: TerminalMode,
     destination: Path,
 ) -> None:
-    started = perf_counter()
     edited = prepare_condition(root, original, case)
     observed = edited.observed
     document = (
@@ -103,18 +157,18 @@ def _infer_condition(
         sums=release.sha256sums_sha256,
         condition="match_default",
     )
-    graph = build_graph(observed.match, players, terminal_mode=mode)
+    research_match, opening = _research_opening(observed.match)
+    graph = build_graph(research_match, players, terminal_mode=mode)
     support = reachability(graph.lattice)
     compact = _compact_graph(graph, support.connected)
     with destination.open("wb") as stream:
         pickle.dump(compact, stream, protocol=pickle.HIGHEST_PROTOCOL)
         pickle.dump(
             {
-                "opening": asdict(graph.opening) if graph.opening is not None else None,
+                "opening": asdict(opening) if opening is not None else None,
                 "observation_sha256": digest_json(edited.edits),
                 "player_evidence_sha256": digest_json(document),
                 "resources": {
-                    "wall_seconds": perf_counter() - started,
                     "peak_rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                 },
             },
@@ -130,7 +184,6 @@ def _score_condition(
     splits: frozenset[str],
     reference_v1: References | None,
 ) -> None:
-    started = perf_counter()
     with path.open("rb") as stream:
         graph = pickle.load(stream)
         receipt = pickle.load(stream)
@@ -140,7 +193,6 @@ def _score_condition(
         prior = score_match(graph, layers, match, reference_v1, splits=splits)
         receipt["M3_v1"] = {split: prior[split]["M3"] for split in splits}
     resources = receipt["resources"]
-    resources["wall_seconds"] += perf_counter() - started
     resources["peak_rss_kib"] = max(
         resources["peak_rss_kib"], resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     )
@@ -150,7 +202,8 @@ def _score_condition(
 
 def _run_isolated(
     target: Callable[..., None], label: str, *args: Any,
-) -> None:
+) -> float:
+    started = perf_counter()
     process = get_context("spawn").Process(target=target, args=args)
     process.start()
     try:
@@ -163,6 +216,28 @@ def _run_isolated(
         raise
     finally:
         process.close()
+    return perf_counter() - started
+
+
+def _registration(path: Path | None, candidate: str, head: str) -> str:
+    if not isinstance(path, Path) or not path.is_file():
+        raise ValueError("test scoring requires an explicit --preregistration file")
+    raw = path.read_bytes()
+    try:
+        registration = json_object(raw, "preregistration")
+    except ValueError as error:
+        raise ValueError("Invalid preregistration JSON") from error
+    expected = {
+        "schema_version": 1,
+        "candidate": candidate,
+        "commit": head,
+        "adoption_rule": ADOPTION_RULE,
+    }
+    if registration != expected or type(registration["schema_version"]) is not int:
+        raise ValueError(
+            "Preregistration must match the candidate, full HEAD and adoption rule"
+        )
+    return sha256(raw).hexdigest()
 
 
 def _terminal_reference_summary(references: References, splits: frozenset[str]) -> Row:
@@ -188,26 +263,44 @@ def run_evaluation(
     terminal_modes: Sequence[TerminalMode],
     requested_splits: Sequence[str],
     candidate: str,
-    head: str,
-    registration: str | None,
+    preregistration: Path | None = None,
 ) -> Row:
-    if "test" in requested_splits and registration is None:
-        raise ValueError("test scoring requires a validated preregistration")
+    splits = frozenset(requested_splits)
+    modes_requested = frozenset(terminal_modes)
+    if (
+        not splits
+        or not modes_requested
+        or not splits.issubset(SPLITS)
+        or not modes_requested.issubset(TERMINAL_MODES)
+        or len(splits) != len(requested_splits)
+        or len(modes_requested) != len(terminal_modes)
+    ):
+        raise ValueError("List each requested split and terminal mode explicitly once")
+    if not candidate.strip():
+        raise ValueError("Candidate identifier must be nonempty")
+    head = source_commit()
+    registration = (
+        _registration(preregistration, candidate, head) if "test" in splits else None
+    )
+
+    started = perf_counter()
     player_pin = PLAYER_PINS["match_default"]
     fixed = read_pinned_json(players, player_pin)
     original = read_meiji_observations(root, boundaries="observed", opening="unknown")
-    splits = frozenset(requested_splits)
+    observation_load_seconds = perf_counter() - started
     modes = {}
     condition_pins: dict[str, Row] = {}
+    inference_seconds = {}
     with TemporaryDirectory(prefix="tennis-confirmation-") as directory:
         for mode in terminal_modes:
             for case in CONDITIONS:
                 path = Path(directory) / f"{mode}-{case.label}.pickle"
-                _run_isolated(
+                inference_seconds[mode, case.label] = _run_isolated(
                     _infer_condition, f"Inference for {mode}/{case.label}",
                     root, original, fixed, case, mode, path,
                 )
         # The pinned references are opened after all inference in the registered batch.
+        started = perf_counter()
         references = read_meiji_references(
             root,
             original,
@@ -220,17 +313,21 @@ def run_evaluation(
             reference_v1 = read_meiji_references(
                 root, original, resolver=resolver, first_server_is_a=True,
             )
+        reference_load_seconds = perf_counter() - started
         for mode in terminal_modes:
             conditions = {}
             for case in CONDITIONS:
                 path = Path(directory) / f"{mode}-{case.label}.pickle"
-                _run_isolated(
+                scoring_seconds = _run_isolated(
                     _score_condition, f"Scoring for {mode}/{case.label}",
                     path, original.match, references, splits,
                     reference_v1 if case == CONTROL else None,
                 )
                 with path.open("rb") as stream:
                     receipt = pickle.load(stream)
+                receipt["resources"]["wall_seconds"] = (
+                    inference_seconds[mode, case.label] + scoring_seconds
+                )
                 conditions[case.label] = receipt
                 pins = {
                     name: receipt[name]
@@ -250,6 +347,10 @@ def run_evaluation(
         "candidate": candidate,
         "commit": head,
         "preregistration_sha256": registration,
+        "resources": {
+            "observation_load_seconds": observation_load_seconds,
+            "reference_load_seconds": reference_load_seconds,
+        },
         "terminal_cause_reference": _terminal_reference_summary(references, splits),
         "inputs": {
             **original.pins,
