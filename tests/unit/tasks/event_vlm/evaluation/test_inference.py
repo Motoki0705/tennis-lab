@@ -296,8 +296,13 @@ def test_vllm_reserves_the_full_generation_budget_after_video_expansion(
     engine_input = {"prompt_token_ids": [1] * prompt_tokens}
     backend.model = SimpleNamespace(
         _preprocess_chat_one=lambda *args, **kwargs: engine_input,
-        llm_engine=object(),
+        llm_engine=SimpleNamespace(
+            vllm_config=SimpleNamespace(
+                cache_config=SimpleNamespace(kv_cache_size_tokens=73728)
+            )
+        ),
     )
+    backend.native_qwen4 = max_length == 69632
     backend.tool_chat_template = "pinned"
     backend.chat_template_kwargs = {}
     backend.tools = None
@@ -544,8 +549,13 @@ def test_transformers_prepares_the_next_batch_while_generating_in_order(
     assert [r.completion.stop_token_id for r in results] == [42, 42, 42]
 
 
+@pytest.mark.parametrize(
+    ("native_qwen4", "cache_tokens"),
+    [(True, 65536), (True, 65535), (False, 65535)],
+    ids=["qwen4-exact", "qwen4-one-short", "qwen3-continuous-batching"],
+)
 def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, native_qwen4: bool, cache_tokens: int
 ) -> None:
     T = TypeVar("T")
 
@@ -573,8 +583,16 @@ def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
     class Engine:
         def __init__(self) -> None:
             self.active: dict[str, int | None] = {}
+            self.vllm_config = SimpleNamespace(
+                cache_config=SimpleNamespace(
+                    kv_cache_size_tokens=cache_tokens,
+                    num_gpu_blocks=128,
+                    block_size=1024,
+                )
+            )
 
         def add_request(self, request_id: str, prompt: str, params: Params) -> None:
+            assert not native_qwen4 or cache_tokens == 65536
             assert request_id == prompt
             assert len(self.active) < 2
             self.active[request_id] = params.seed
@@ -589,6 +607,7 @@ def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
     def execute(order: list[str]) -> list[tuple[str, int | None, str]]:
         backend = VllmBackend.__new__(VllmBackend)
         backend.model = SimpleNamespace(llm_engine=Engine())
+        backend.native_qwen4 = native_qwen4
         backend.config = Params()
         backend.settings = GenerationSettings(
             max_new_tokens=16384,
@@ -599,6 +618,13 @@ def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
             sampling=SamplingSettings(temperature=1, top_p=0.95, top_k=20),
         )
         backend.concurrency = backend.decode_workers = 2
+        if native_qwen4:
+            assert backend.kv_cache_budget == {
+                "capacity_tokens": cache_tokens,
+                "required_tokens": 65536,
+            }
+        else:
+            assert backend.kv_cache_budget is None
         monkeypatch.setattr(backend, "_decode_video", lambda _prompt: ([], 0.0))
         monkeypatch.setattr(
             backend,
@@ -619,6 +645,10 @@ def test_continuous_batch_refills_finished_slot_and_keeps_candidate_seeds(
     monkeypatch.setattr(
         "src.tasks.event_vlm.evaluation.inference.ThreadPoolExecutor", ImmediateExecutor
     )
+    if native_qwen4 and cache_tokens == 65535:
+        with pytest.raises(ValueError, match="65535 tokens, requires 65536"):
+            execute(["slow", "fast", "refill"])
+        return
     direct = execute(["slow", "fast", "refill"])
     assert [name for name, _, _ in direct] == ["fast", "refill", "slow"]
     assert sorted(direct) == sorted(execute(["fast", "refill", "slow"]))

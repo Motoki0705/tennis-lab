@@ -80,6 +80,11 @@ the defaults. The native tokenizer must agree with the `qwen4`
 reasoning parser on a single explicit thinking-end ID. The evaluator saves
 that ID, the native stop IDs and the effective settings in `run.json`.
 
+On the native Qwen4 path, the initialized engine must report enough GPU KV
+cache tokens for `--batch-size` multiplied by `--max-length`. The evaluator
+records the group-aware capacity and required tokens in `run.json` under
+`runtime.kv_cache_budget`, and rejects a shortfall before submitting requests.
+
 To compare two compatible runs on the same 64 candidates, use the saved
 outputs. The report includes throughput, exact text agreement and agreement
 on the strict scored outcome. The latter counts equal parse failures or
@@ -148,6 +153,19 @@ invocation, including the shards containing the CPU-offloaded Engram table.
 Resume requires a matching digest for every answer format and continues with
 the remaining candidates. Thinking tool calls also pin the model's answer
 prefix in the run request so that every row uses the same grammar.
+
+Before generating, the evaluator saves `runtime_identity` in
+`run_request.json` and `run.json`. It includes the library versions used for
+decoding, effective sampling parameters, stop and thinking-end IDs, the
+structured-output configuration digest, the batch and context limits, and
+the candidate seed digest for sampled runs. Keep `run_request.json` with
+`raw.jsonl` when restoring a partial run. Resume checks the identity and any
+saved run record before recovering a torn line or appending predictions.
+For older M1–M4 runs, resume compares the runtime fields recorded in
+`run.json` and pins the current values for subsequent resumes. An older M5
+run with existing predictions requires enough runtime fields in `run.json`
+to verify the continuation. Completed output can be rescored directly.
+
 The metrics use the original candidate order.
 Thinking mode also stores the reasoning text, final answer and reasoning
 token count. The inference backend slices the tokens at the thinking-end ID

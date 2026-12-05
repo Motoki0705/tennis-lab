@@ -9,6 +9,7 @@ from collections import deque
 from collections.abc import Iterable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from functools import cached_property
 from importlib.metadata import version
 from itertools import islice
 from pathlib import Path
@@ -654,6 +655,22 @@ class VllmBackend:
         result: dict[str, Any] = to_builtins(structs.asdict(effective))
         return result
 
+    @cached_property
+    def kv_cache_budget(self) -> dict[str, int] | None:
+        if not self.native_qwen4:
+            return None
+        engine_config = self.model.llm_engine.vllm_config
+        # vLLM reports the capacity across the initialized KV cache groups.
+        capacity = getattr(engine_config.cache_config, "kv_cache_size_tokens", None)
+        if type(capacity) is not int or capacity < 0:
+            raise RuntimeError(
+                "vLLM did not report the allocated GPU KV token capacity"
+            )
+        return {
+            "capacity_tokens": capacity,
+            "required_tokens": self.concurrency * self.settings.max_length,
+        }
+
     @property
     def runtime(self) -> dict[str, Any]:
         engine_config = self.model.llm_engine.vllm_config
@@ -663,6 +680,7 @@ class VllmBackend:
             "transformers": version("transformers"),
             "vllm": version("vllm"),
             "eos_token_ids": self.eos_ids,
+            "thinking_end_token_id": self.thinking_end_id,
             "eos_tokens": self.tokenizer.convert_ids_to_tokens(self.eos_ids),
             "sampling_params": self.sampling_params,
             "chat_template_kwargs": self.chat_template_kwargs,
@@ -683,6 +701,8 @@ class VllmBackend:
                 else None
             ),
         }
+        if self.kv_cache_budget is not None:
+            runtime["kv_cache_budget"] = self.kv_cache_budget
         if self.native_qwen4:
             runtime.update(
                 tokenizer_mode=self.model.model_config.tokenizer_mode,
@@ -690,7 +710,6 @@ class VllmBackend:
                 trust_remote_code=self.model.model_config.trust_remote_code,
                 kv_cache_dtype=engine_config.cache_config.cache_dtype,
                 engram_cpu_offload=engine_config.engram_config.cpu_offload,
-                thinking_end_token_id=self.thinking_end_id,
                 cuda=torch.version.cuda,
             )
         if self.contact_tool is not None:
@@ -794,6 +813,14 @@ class VllmBackend:
         return completion
 
     def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]:
+        if (budget := self.kv_cache_budget) is not None:
+            capacity, required = budget["capacity_tokens"], budget["required_tokens"]
+            if capacity < required:
+                raise ValueError(
+                    f"vLLM GPU KV cache has {capacity} tokens, requires {required} "
+                    f"for --batch-size {self.concurrency} and "
+                    f"--max-length {self.settings.max_length}"
+                )
         engine = self.model.llm_engine
         remaining = iter(prompts)
         prepared: deque[Future[PreparedPrompt]] = deque()

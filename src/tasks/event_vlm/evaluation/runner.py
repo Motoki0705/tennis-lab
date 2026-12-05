@@ -102,6 +102,7 @@ def evaluate(
     generation: GenerationSettings,
     peak_memory: Callable[[], tuple[int | None, str | None]],
     saved: list[RawPrediction],
+    before_generation: Callable[[], None] | None = None,
 ) -> list[RawPrediction]:
     if any(row.candidate.split != "val" for row in rows):
         raise ValueError("This evaluation only accepts val candidates")
@@ -151,6 +152,8 @@ def evaluate(
         return saved
     if backend is None:
         raise ValueError("The remaining candidates require an inference backend")
+    if before_generation is not None:
+        before_generation()
     prompts = (
         _prompt(release, row, inputs, generation.answer_format)
         for _, row in tuple(pending.values())
@@ -208,18 +211,17 @@ def evaluate(
     return saved
 
 
-def read_completed_predictions(output: BinaryIO) -> list[RawPrediction]:
-    """Recover complete JSONL records and remove a torn final write."""
+def read_completed_predictions(output: BinaryIO) -> tuple[list[RawPrediction], int]:
+    """Read complete JSONL records and return the offset before any torn write."""
     output.seek(0)
     saved = []
     end = 0
     for line in output:
         if not line.endswith(b"\n"):
-            output.truncate(end)
             break
         saved.append(RawPrediction.model_validate_json(line))
         end += len(line)
-    return saved
+    return saved, end
 
 
 class GpuMemory:

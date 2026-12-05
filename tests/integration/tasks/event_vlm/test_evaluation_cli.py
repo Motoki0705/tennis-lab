@@ -5,12 +5,19 @@ from collections.abc import Iterable, Iterator
 from contextlib import nullcontext
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from src.tasks.ball_refiner_3d.post_training.dataset import sha256_file
 from src.tasks.event_vlm.evaluation import __main__ as cli
-from src.tasks.event_vlm.evaluation.inference import CompletedPrompt, Completion, Prompt
+from src.tasks.event_vlm.evaluation.inference import (
+    CompletedPrompt,
+    Completion,
+    Prompt,
+    candidate_seed,
+)
 from src.tasks.event_vlm.evaluation.scoring import (
     AnswerFormat,
     GenerationSettings,
@@ -372,6 +379,183 @@ def test_m5_resume_checks_shard_contents_under_the_same_hub_links(
     assert (output / "run_request.json").read_bytes() == run_request
 
 
+@pytest.fixture
+def interrupted_m5(
+    tmp_path: Path, release: tuple[Path, str], monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, list[str], dict[str, Any], list[str]]:
+    dataset, sha = release
+    output = tmp_path / "m5"
+    runtime = {
+        "vllm": "qwen4-build",
+        "xgrammar": "0.2.9",
+        "sampling_params": {
+            "temperature": 1.0,
+            "structured_outputs": {"structural_tag": "submit_contact"},
+        },
+        "structured_outputs_config": {"backend": "xgrammar"},
+        "request_seed": "candidate-specific SHA-256",
+        "eos_token_ids": [248044, 248046],
+        "thinking_end_token_id": 248069,
+        "kv_cache_budget": {"capacity_tokens": 234685, "required_tokens": 208896},
+    }
+    completed: list[str] = []
+
+    class FakeBackend:
+        def __init__(self, *_: object, **__: object):
+            self.runtime = runtime
+
+        def generate(self, prompts: Iterable[Prompt]) -> Iterator[CompletedPrompt]:
+            request = json.loads((output / "run_request.json").read_bytes())
+            assert request["runtime_identity"]["batch_size"] == 3
+            assert request["runtime_identity"]["max_length"] == 69632
+            answer = (
+                "<tool_call>\n<function=submit_contact>\n"
+                "<parameter=status>\nresolved\n</parameter>\n"
+                "<parameter=kind>\nbounce\n</parameter>\n"
+                "<parameter=subtype>\nbounce\n</parameter>\n</function>\n</tool_call>"
+            )
+            for prompt in prompts:
+                completed.append(prompt.candidate_id)
+                yield CompletedPrompt(
+                    prompt,
+                    Completion(
+                        f"Reasoning.</think>{answer}",
+                        100,
+                        60,
+                        40,
+                        "stop",
+                        thinking_text="Reasoning.",
+                        final_answer=answer,
+                        thinking_tokens=2,
+                        thinking_end_token_id=248069,
+                        stop_token_id=248046,
+                    ),
+                    0.0,
+                    1.0,
+                    3,
+                    request_seed=candidate_seed(0, prompt.candidate_id),
+                )
+                if len(completed) == 1:
+                    raise RuntimeError("Interrupted after one prediction")
+
+    spec = EVALUATION_MODEL_SPECS["M5"]
+    snapshot = (
+        tmp_path
+        / "hf"
+        / ("models--" + spec.repo_id.replace("/", "--"))
+        / "snapshots"
+        / spec.revision
+    )
+    snapshot.mkdir(parents=True)
+    (snapshot / "config.json").write_text("{}", encoding="utf-8")
+    (snapshot / "generation_config.json").write_text(
+        '{"do_sample":true,"temperature":1.0,"top_p":0.95,"top_k":20}', encoding="utf-8"
+    )
+    monkeypatch.setattr(cli, "model_files_sha256", lambda *_: "a" * 64)
+    monkeypatch.setattr(cli, "VllmBackend", FakeBackend)
+    monkeypatch.setattr(
+        cli,
+        "GpuMemory",
+        lambda: nullcontext(
+            SimpleNamespace(sample_timeouts=0, observed_peak=lambda: (100, None))
+        ),
+    )
+    flags = [
+        *_args(dataset, sha, output, model="M5"),
+        "--enable-thinking",
+        "--answer-format",
+        "tool_call",
+        "--batch-size",
+        "3",
+    ]
+    with pytest.raises(RuntimeError, match="Interrupted after one prediction"):
+        cli.main(flags)
+    return output, flags, runtime, completed
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    (
+        ("vllm", "other-qwen4-build"),
+        ("xgrammar", "0.2.10"),
+        ("eos_token_ids", [248046]),
+        ("thinking_end_token_id", 248070),
+        ("sampling_params", {"temperature": 0.75}),
+        ("structured_outputs_config", {"backend": "outlines"}),
+        ("candidate_seeds_sha256", None),
+    ),
+)
+def test_m5_resume_rejects_changed_runtime_before_changing_artifacts(
+    interrupted_m5: tuple[Path, list[str], dict[str, Any], list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+    field: str,
+    value: Any,
+) -> None:
+    output, flags, runtime, completed = interrupted_m5
+    with (output / "raw.jsonl").open("ab") as handle:
+        handle.write(b'{"candidate_id":')
+    names = ("run_request.json", "run.json", "raw.jsonl")
+    original = {name: (output / name).read_bytes() for name in names}
+    if field == "candidate_seeds_sha256":
+        monkeypatch.setattr(
+            "src.tasks.event_vlm.evaluation.resume.candidate_seed",
+            lambda seed, candidate: candidate_seed(seed + 1, candidate),
+        )
+    else:
+        runtime[field] = value
+    with pytest.raises(ValueError, match="saved generation runtime differs"):
+        cli.main([*flags, "--resume"])
+    assert {name: (output / name).read_bytes() for name in names} == original
+    assert len(completed) == 1
+
+
+@pytest.mark.parametrize(
+    "evidence", ["request-only", "legacy-run", "incomplete", "different-saved-run"]
+)
+def test_m5_resume_uses_saved_runtime_evidence(
+    interrupted_m5: tuple[Path, list[str], dict[str, Any], list[str]],
+    evidence: str,
+) -> None:
+    output, flags, _, completed = interrupted_m5
+    request_path, run_path = output / "run_request.json", output / "run.json"
+    request, run = (
+        json.loads(request_path.read_bytes()),
+        json.loads(run_path.read_bytes()),
+    )
+    assert request["runtime_identity"] == run["runtime_identity"]
+    assert run["runtime"]["kv_cache_budget"] == {
+        "capacity_tokens": 234685,
+        "required_tokens": 208896,
+    }
+    assert len(request["runtime_identity"]["structured_outputs_sha256"]) == 64
+    if evidence in {"legacy-run", "incomplete"}:
+        del request["runtime_identity"]
+        del run["runtime_identity"]
+        request_path.write_text(json.dumps(request))
+        run_path.write_text(json.dumps(run))
+    if evidence in {"request-only", "incomplete"}:
+        run_path.unlink()
+    if evidence == "different-saved-run":
+        run["runtime"]["xgrammar"] = "different-from-request"
+        run_path.write_text(json.dumps(run))
+    if evidence in {"incomplete", "different-saved-run"}:
+        before = {file.name: file.read_bytes() for file in output.iterdir()}
+        with pytest.raises(ValueError, match="saved .*generation runtime"):
+            cli.main([*flags, "--resume"])
+        assert {file.name: file.read_bytes() for file in output.iterdir()} == before
+        assert len(completed) == 1
+    else:
+        cli.main([*flags, "--resume"])
+        prediction_file = output / "raw.jsonl"
+        result = json.loads(run_path.read_bytes())
+        assert len(read_raw(prediction_file)) == len(set(completed)) == 2
+        assert result["resumed_predictions"] == 1
+        assert (
+            result["runtime_identity"]
+            == json.loads(request_path.read_bytes())["runtime_identity"]
+        )
+
+
 def test_val_export_preserves_pins_and_copies_only_referenced_val_assets(
     tmp_path: Path, release: tuple[Path, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -440,7 +624,12 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
     raw = output / "raw.jsonl"
 
     class FakeBackend:
-        runtime = {"test": True}
+        runtime: dict[str, Any] = {"vllm": "0.34.0", "eos_token_ids": [248046]}
+        if answer_format == "tool_call":
+            runtime.update(
+                sampling_params={"structured_outputs": {"structural_tag": "contact"}},
+                structured_outputs_config={"backend": "xgrammar"},
+            )
 
         def __init__(
             self, *_: object, concurrency: int, views: int, **_options: object
@@ -543,11 +732,22 @@ def test_cli_preserves_raw_text_for_rescoring_and_comparison(
 
     request_path = output / "run_request.json"
     request = json.loads(request_path.read_bytes())
-    if answer_format == "free":
-        # The base branch's free runs lack the answer_format key.
-        del request["generation"]["answer_format"]
+    if answer_format in {"free", "tool_call"}:
+        # Legacy M2 runs can omit all or part of the runtime settings.
+        if answer_format == "free":
+            del request["generation"]["answer_format"]
+        del request["runtime_identity"]
         request_path.write_text(json.dumps(request), encoding="utf-8")
+        record_path = output / "run.json"
+        record = json.loads(record_path.read_bytes())
+        del record["runtime_identity"]
+        if answer_format == "free":
+            del record["runtime"]
+        else:
+            del record["runtime"]["sampling_params"]
+        record_path.write_text(json.dumps(record), encoding="utf-8")
     cli.main([*flags, "--resume"])
+    assert json.loads(request_path.read_bytes())["runtime_identity"]["vllm"] == "0.34.0"
     rows = read_raw(raw)
     assert [row.text for row in rows] == [correct, malformed]
     assert [row.engine for row in rows] == ["vllm", "vllm"]
