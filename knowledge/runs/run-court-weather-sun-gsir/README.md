@@ -705,3 +705,13 @@ ffmpeg -nostdin -v error -n -filter_complex_threads 1 \
     -filter_complex 'split[a][b];[a]palettegen=max_colors=256:reserve_transparent=0[p];[b][p]paletteuse=dither=none' \
     -frames:v 1 -compression_level 9 "$CAMP/floor-coverage-v1/floor-coverage-publication.png"
 ```
+
+### A3のプレー面・エプロンの投影マスク
+
+凍結カメラのNHT画素中心から床面への光線を使い、プレー面および外周からの最短距離が2 m以内の床面を選ぶ。カメラから床面までの光線が `y=0` の公称ネット（高さ1.07 m、支柱中心 `x=±6.399 m` まで）または同じ高さの円柱支柱を横切ると、その画素を除く。支柱には既存のコート可視化と同じ半径0.04 mを使う。ネット・支柱・対象外の床面・AO圏外・影map圏外・分母下限未満は別に数える。マスク判定に使うのはカメラと公称形状。 [投影と受光点](s1_floor_apron.py) · [支柱寸法の参照](../../../src/tennis_scene/visualization/blender/shots/player_placement.py)
+
+照度比、分母下限、sRGBと品質95 JPEGの処理はA2と共通。既存の照度を各画素の床面位置の一致を確認して再利用し、新たに対象になる受光点と、交点診断用の探索窓で不足する受光点を補う。照度計算にはA2のforkとAO、材質、光源、2 texel補正を使用する。 [GS-IRの固定コミット](https://github.com/Motoki0705/GS-IR/commit/b1dc36465591fe31dd198057c34c0465100ed90e)
+
+境界診断は共通幾何QAと同じA0の2本の白線と探索窓を使う。白線として当てはめた多角形の内部で、上下左右に隣接する画素の間で編集判定が変わるか、直射可視率が0.5をまたぐかを数える。A1には保存したGS-IR描画点での可視率を使う。A2・A3には同じ床受光点での可視率を使い、A2の深度判定で除外された画素も探索窓の範囲で見る。片方または両方の境界が横切る件数と、影の有効な観測が一部欠ける件数を記録する。 [境界診断と共通QA](diagnose_floor_apron.py)
+
+`production_floor_apron.py prepare` にA2計画・そのSHA-256・A2照度receiptのSHA-256を渡す。`command --name qa` が出力する32視点の追加照度計算を共有GPUキューに入れる。照度receiptの照合後、`diagnose_floor_apron.py` にA3計画と照度receiptのSHA-256を渡し、CPUで32視点を合成・採点する。生成4件の定義は `generation-jobs.json` に保存し、各256視点の描画前に同じ計画の32視点合格receiptを確認する。 [計画と起動条件](production_floor_apron.py)
