@@ -1,6 +1,7 @@
 import { CircleHelp } from "lucide-react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { comparisonMetrics } from "@/lib/contract/metric-comparison";
 import type { MatchDetail, MetricGroup } from "@/lib/contract/types";
 import { SideChip } from "@/components/match/side-chip";
 import { MetricSideValue } from "./metric-value";
@@ -14,14 +15,10 @@ const GROUP_LABEL: Record<MetricGroup, string> = {
 };
 
 export function MetricBoard({ match }: { match: MatchDetail }) {
+  const rows = comparisonMetrics(match);
   const groups = (Object.keys(GROUP_LABEL) as MetricGroup[])
-    .map((g) => ({ group: g, defs: match.metricDefinitions.filter((d) => d.group === g) }))
-    .filter((g) => g.defs.length > 0);
-  const cell = (metricId: string, side: "A" | "B") => {
-    const c = match.metrics.find((m) => m.metricId === metricId && m.side === side);
-    if (!c) throw new Error(`metric ${metricId}/${side} missing`);
-    return c.value;
-  };
+    .map((group) => ({ group, rows: rows.filter(({ definition }) => definition.group === group) }))
+    .filter((g) => g.rows.length > 0);
   return (
     <section className="flex flex-col gap-4" aria-labelledby="metrics-heading">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -43,13 +40,13 @@ export function MetricBoard({ match }: { match: MatchDetail }) {
             </span>
           ))}
         </div>
-        {groups.map(({ group, defs }) => (
+        {groups.map(({ group, rows }) => (
           <div key={group}>
             <h3 className="bg-muted/50 px-4 py-1.5 text-xs font-medium tracking-wide text-muted-foreground sm:px-5">
               {GROUP_LABEL[group]}
             </h3>
             <ul className="divide-y">
-              {defs.map((def) => (
+              {rows.map(({ definition: def, values }) => (
                 <li
                   key={def.id}
                   className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-4 gap-y-2 px-4 py-3.5 sm:grid-cols-[12rem_minmax(0,1fr)_minmax(0,1fr)] sm:px-5"
@@ -63,8 +60,8 @@ export function MetricBoard({ match }: { match: MatchDetail }) {
                       <TooltipContent className="max-w-64">{def.description}</TooltipContent>
                     </Tooltip>
                   </div>
-                  <MetricSideValue def={def} value={cell(def.id, "A")} side="A" />
-                  <MetricSideValue def={def} value={cell(def.id, "B")} side="B" />
+                  <MetricSideValue def={def} value={values.A} side="A" />
+                  <MetricSideValue def={def} value={values.B} side="B" />
                 </li>
               ))}
             </ul>

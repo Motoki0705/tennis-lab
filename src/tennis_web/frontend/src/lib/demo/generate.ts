@@ -29,7 +29,7 @@ import { createRng, type Rng } from "./random";
 const GAMES_TO_WIN = 5;
 const GAMES_TO_PLAY = 9;
 
-const METRIC_DEFINITIONS: Omit<MetricDefinition, "definitionVersion">[] = [
+const METRIC_DEFINITIONS: Omit<MetricDefinition, "definitionVersion" | "scope">[] = [
   {
     id: "points_won_rate",
     label: "得点率",
@@ -473,8 +473,9 @@ function buildMatch(spec: DemoSpec): MatchDetail {
       definitionVersion: "demo.v0",
       generatedAt: `${spec.playedOn}T20:00:00+09:00`,
     },
+    metricsStatus: "current",
     isDemo: true,
-    metricDefinitions: METRIC_DEFINITIONS.map((definition) => ({ ...definition, definitionVersion: "demo.v0" })),
+    metricDefinitions: METRIC_DEFINITIONS.map((definition) => ({ ...definition, scope: "side", definitionVersion: "demo.v0" })),
     metrics: [],
     insights: [],
     games: gameRows,
@@ -502,7 +503,7 @@ export function isResolved(p: Point): p is Point & { winner: { side: SideId; sta
 function computeMetrics(match: MatchDetail): MetricCell[] {
   const cells: MetricCell[] = [];
   for (const s of ["A", "B"] as const) {
-    const push = (metricId: string, value: MetricValue) => cells.push({ metricId, side: s, value, evidence: null });
+    const push = (metricId: string, value: MetricValue) => cells.push({ metricId, side: s, condition: null, value, evidence: null });
 
     // Rates over points with an unresolved winner become intervals.
     const pointRate = (pts: Point[]): MetricValue => {
@@ -637,7 +638,7 @@ export function computePointEndings(points: Point[]): PointEndings {
 // --- Insights ---------------------------------------------------------------
 
 function metric(match: MatchDetail, id: string, s: SideId): MetricValue {
-  const cell = match.metrics.find((m) => m.metricId === id && m.side === s);
+  const cell = match.metrics.find((m) => m.metricId === id && m.side === s && m.condition === null);
   if (!cell) throw new Error(`metric ${id} for side ${s} is missing`);
   return cell.value;
 }

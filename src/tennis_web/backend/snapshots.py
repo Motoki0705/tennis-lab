@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -23,11 +24,12 @@ from src.tennis_web.backend.schemas import (
     MetricCell,
     MetricDefinition,
     MetricEvidence,
+    MetricScope,
     MetricValue,
     ReferenceValue,
     UnavailableValue,
 )
-from src.utils.tennis_scoring import require_side
+from src.utils.tennis_scoring import Side, require_side
 
 _PROVENANCE_FILTERS = frozenset(
     {
@@ -159,10 +161,49 @@ def _semantic_filters(snapshot: MetricRecord) -> dict[str, object]:
     }
 
 
+def _metric_scope(subject_type: str) -> MetricScope:
+    return "side" if subject_type == "team" else "match"
+
+
+def _metric_id(metric_id: str, scope: MetricScope) -> str:
+    if scope == "match" and "team" in METRIC_DEFINITIONS[metric_id].subject_types:
+        return f"{metric_id}:match"
+    return metric_id
+
+
+def _condition(record: MetricRecord, filters: dict[str, object]) -> str | None:
+    condition: dict[str, object] = {}
+    if filters:
+        condition["filters"] = filters
+    if record.bin_version is not None:
+        condition["binVersion"] = record.bin_version
+    if record.subject_type != "team":
+        condition["subject"] = [record.subject_type, record.subject_id]
+    return (
+        json.dumps(condition, sort_keys=True, separators=(",", ":"))
+        if condition
+        else None
+    )
+
+
 def metric_cells(generation: SavedGeneration) -> list[MetricCell]:
     cells = []
+    keys: set[tuple[str, Side | None, str | None]] = set()
     for row in generation.snapshots:
         record = MetricRecord.from_record(row)
+        scope = _metric_scope(record.subject_type)
+        metric_id = _metric_id(record.metric_id, scope)
+        side = (
+            require_side(record.subject_id, "metric subject")
+            if scope == "side"
+            else None
+        )
+        filters = _semantic_filters(record)
+        condition = _condition(record, filters)
+        key = (metric_id, side, condition)
+        if key in keys:
+            raise ValueError(f"Duplicate Web metric cell {key!r}")
+        keys.add(key)
         unknown: Counter[str] = Counter()
         for route in (
             record.filters.get("confirmation_evidence", {}).get("by_route", {}).values()
@@ -170,17 +211,16 @@ def metric_cells(generation: SavedGeneration) -> list[MetricCell]:
             unknown.update(route["unknown_by_reason"])
         cells.append(
             MetricCell(
-                metric_id=record.metric_id,
-                side=require_side(record.subject_id, "metric subject")
-                if record.subject_type == "team"
-                else None,
+                metric_id=metric_id,
+                side=side,
+                condition=condition,
                 value=metric_value(row, dict(unknown)),
                 evidence=MetricEvidence.model_validate(
                     {
                         "snapshot_id": str(row["id"]),
                         "subject_type": record.subject_type,
                         "subject_id": record.subject_id,
-                        "filters": _semantic_filters(record),
+                        "filters": filters,
                         "bin_version": record.bin_version,
                         "status": record.status,
                         "estimate_kind": record.estimate_kind,
@@ -199,11 +239,16 @@ def metric_cells(generation: SavedGeneration) -> list[MetricCell]:
 
 def metric_definitions(generation: SavedGeneration) -> list[MetricDefinition]:
     definitions = []
-    for metric_id in sorted({row["metric_id"] for row in generation.snapshots}):
+    scopes = {
+        (row["metric_id"], _metric_scope(row["subject_type"]))
+        for row in generation.snapshots
+    }
+    for metric_id, scope in sorted(scopes):
         definition = METRIC_DEFINITIONS[metric_id]
         definitions.append(
             MetricDefinition(
-                id=metric_id,
+                id=_metric_id(metric_id, scope),
+                scope=scope,
                 label=definition.numerator,
                 description=definition.denominator,
                 group=_GROUPS[metric_id.split(".")[0]],

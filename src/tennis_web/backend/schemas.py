@@ -25,6 +25,7 @@ StrokeType = Literal[
 ]
 ShotRole = Literal["serve", "return", "rally"]
 CourtEndSource = Literal["match_sequence", "pair_assignment", "c16_player_observations"]
+MetricScope = Literal["side", "match"]
 TerminalCause = Literal[
     "winner",
     "unreturned",
@@ -130,6 +131,9 @@ class MatchSummary(ResponseModel):
     result: MatchResult
     coverage: MatchCoverage
     source: MatchSource
+    metrics_status: Literal["current", "stale"] = Field(
+        description="Whether the saved metrics describe the current analytics inputs."
+    )
     is_demo: bool
 
 
@@ -170,6 +174,9 @@ MetricValue = Annotated[
 
 class MetricDefinition(ResponseModel):
     id: str
+    scope: MetricScope = Field(
+        description="Side scope uses scoring sides A and B. Match scope covers subjects without a scoring-side key."
+    )
     label: str
     description: str
     group: Literal["scoring", "serve", "return", "rally"]
@@ -196,7 +203,12 @@ class MetricEvidence(ResponseModel):
 
 class MetricCell(ResponseModel):
     metric_id: str
-    side: Side | None
+    side: Side | None = Field(
+        description="Scoring side, or null for a match-scoped definition."
+    )
+    condition: str | None = Field(
+        description="Stable condition key, or null for an unconditioned cell."
+    )
     value: MetricValue
     evidence: MetricEvidence | None
 
@@ -313,7 +325,9 @@ class Insight(ResponseModel):
 
 class MatchDetail(MatchSummary):
     metric_definitions: list[MetricDefinition]
-    metrics: list[MetricCell]
+    metrics: list[MetricCell] = Field(
+        description="Unique by (metricId, side, condition). The side comparison uses unconditioned cells."
+    )
     insights: list[Insight]
     games: list[Game]
     point_endings: PointEndings

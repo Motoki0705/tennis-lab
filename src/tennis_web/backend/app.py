@@ -11,12 +11,13 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import FilePath, TypeAdapter
+from pydantic import DirectoryPath, TypeAdapter
 from sqlalchemy import URL, Connection, Engine, create_engine, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.tennis_scene.analytics.db.connection import database_url
 from src.tennis_scene.analytics.db.models import MatchContext
+from src.tennis_scene.analytics.player_observations.court_ends import load_c16_documents
 from src.tennis_web.backend import matches
 from src.tennis_web.backend.schemas import (
     CONTRACT_VERSION,
@@ -27,8 +28,8 @@ from src.tennis_web.backend.schemas import (
 )
 
 _DSN_ENV = "TENNIS_WEB_DATABASE_URL"
-_C16_ENV = "TENNIS_WEB_C16_PLAYER"
-_C16_FILE = TypeAdapter(FilePath)
+_C16_ENV = "TENNIS_WEB_C16_DIR"
+_C16_DIRECTORY = TypeAdapter(DirectoryPath)
 _LOGGER = logging.getLogger(__name__)
 _MATCH_ID = re.compile(r"m-([1-9][0-9]{0,18})")
 _NOT_FOUND = "Match not found"
@@ -63,7 +64,11 @@ def create_app(url: str | URL | None = None) -> FastAPI:
         if not configured:
             raise ValueError(f"Set {_DSN_ENV} to the Web PostgreSQL reader URL")
         c16 = os.environ.get(_C16_ENV)
-        api.state.c16_path = _C16_FILE.validate_python(c16) if c16 is not None else None
+        api.state.c16_documents = (
+            load_c16_documents(_C16_DIRECTORY.validate_python(c16))
+            if c16 is not None
+            else {}
+        )
         api.state.engine = engine = read_engine(configured)
         try:
             yield
@@ -90,7 +95,7 @@ def create_app(url: str | URL | None = None) -> FastAPI:
     def list_matches(connection: Database) -> list[MatchSummary]:
         """List matches with saved analytics statistics."""
         summaries: list[MatchSummary] = matches.list_matches(
-            connection, api.state.c16_path
+            connection, api.state.c16_documents
         )
         return summaries
 
@@ -99,7 +104,12 @@ def create_app(url: str | URL | None = None) -> FastAPI:
         key = _MATCH_ID.fullmatch(id)
         if key is None or (match_id := int(key[1])) >= 2**63:
             raise HTTPException(status_code=404, detail=_NOT_FOUND)
-        detail = matches.get_match(connection, match_id, api.state.c16_path)
+        try:
+            detail: MatchDetail | None = matches.get_match(
+                connection, match_id, api.state.c16_documents
+            )
+        except matches.MetricsStaleError as error:
+            raise HTTPException(status_code=409, detail="metrics_stale") from error
         if detail is None:
             raise HTTPException(status_code=404, detail=_NOT_FOUND)
         return detail
@@ -119,7 +129,14 @@ def create_app(url: str | URL | None = None) -> FastAPI:
         "/v0/matches/{id}",
         get_match,
         methods=["GET"],
-        responses={404: {"model": ApiError}, **errors},
+        responses={
+            404: {"model": ApiError},
+            409: {
+                "model": ApiError,
+                "description": "Saved metrics do not match current inputs",
+            },
+            **errors,
+        },
     )
     return api
 

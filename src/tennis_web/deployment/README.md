@@ -23,21 +23,26 @@ bash src/tennis_web/deployment/build-v6.sh
 
 ```bash
 export TENNIS_WEB_DATABASE_URL="postgresql+psycopg://tennis_web_reader:tennis_web_reader@127.0.0.1:${TENNIS_WEB_DB_PORT:-55438}/tennis_web_dev"
-export TENNIS_WEB_C16_PLAYER="${C16_PLAYER:?構築時と同じ match-default.json を指定してください}"
+export TENNIS_WEB_C16_DIR="$OUT/c16"
+mkdir -p "$TENNIS_WEB_C16_DIR"
+c16_digest=$(sha256sum "${C16_PLAYER:?構築時と同じ観測ファイルを指定してください}" | cut -d ' ' -f1)
+ln -s "$(realpath "$C16_PLAYER")" "$TENNIS_WEB_C16_DIR/$c16_digest.json"
 .venv/bin/python -m uvicorn src.tennis_web.backend.app:app --host 127.0.0.1 --port 8000
 ```
+
+`TENNIS_WEB_C16_DIR` には `<SHA-256>.json` の名前で観測ファイルを登録できます。API は起動時に各ファイルをファイル名の SHA-256 と照合し、不一致なら起動に失敗します。ディレクトリの指定は任意です。試合の入力 SHA-256 が未登録の場合も試合概要と詳細は取得でき、打点と着地点は `null` になります。
 
 `GET /healthz` で DB 接続、`GET /v0/matches` で試合 ID を確認できます。エンドポイントと値の意味は [backend README](../backend/README.md) にあります。
 
 ## V6 全セルの照合
 
-`TENNIS_WEB_DATABASE_URL`、`TENNIS_WEB_C16_PLAYER`、構築時の `OUT` を指定して、`metrics generate` の JSON と API 応答を比較します。照合には FastAPI のテストクライアントを使います。
+`TENNIS_WEB_DATABASE_URL`、`TENNIS_WEB_C16_DIR`、構築時の `OUT` を指定して、`metrics generate` の JSON と API 応答を比較します。照合には FastAPI のテストクライアントを使います。
 
 ```bash
 .venv/bin/python -m scripts.tennis_web.verify_v6 "$OUT/statistics.json"
 ```
 
-ローカルで 1,646 / 1,646 セルが一致しました。参考 352、範囲 360、算出不可 934 です。V6 は 322 打球のうち C16 を根拠に 316 打球のエンドを解決し、314 打点と 219 着地点を返しました。打点が `null` の 8 打球は、C16 でエンドが曖昧な 6 打球と、計測座標がない 2 打球です。前者のクリップでは保存された開始前スコアも複数候補でした。
+ローカルで 1,646 / 1,646 セルが一致しました。参考 352、範囲 360、算出不可 934 です。V6 は 322 打球のうち C16 を根拠に 315 打球のエンドを解決し、313 打点と 222 着地点を返しました。打点が `null` の 9 打球は、開始サーブのエンド観測が欠測した `clip_035` の 7 打球と、計測座標が欠測した 2 打球です。
 
 ## Vercel（プロトタイプ）
 

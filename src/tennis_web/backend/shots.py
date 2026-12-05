@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from pathlib import Path
 from typing import Any, get_args
 
 from src.tennis_scene.analytics.player_observations.court_ends import (
+    UNREGISTERED_COURT_END_INPUT,
+    C16Documents,
     read_c16_court_ends,
 )
 from src.tennis_scene.analytics.statistics_attribution import (
@@ -51,7 +52,7 @@ def _a_end(team: Side, end: int) -> int:
 
 
 class ShotProjection:
-    def __init__(self, tables: Tables, c16_path: Path | None = None):
+    def __init__(self, tables: Tables, c16_documents: C16Documents | None = None):
         self.clips = {row["id"]: row for row in tables["clips"]}
         self.assignments = group_rows(tables["team_pair_assignments"], "clip_id")
         self.crossings = group_rows(tables["net_plane_crossings"], "flight_arc_id")
@@ -104,8 +105,8 @@ class ShotProjection:
                     votes[pair].add(team)
         self.scoring_sides = {pair: only_known(known) for pair, known in votes.items()}
         self.c16 = (
-            read_c16_court_ends(c16_path, tables, votes)
-            if c16_path is not None and tables.get("match_sequence_runs")
+            read_c16_court_ends(c16_documents or {}, tables, votes)
+            if tables.get("match_sequence_runs")
             else None
         )
         display_sides = self.c16.sides_by_pair.copy() if self.c16 is not None else {}
@@ -137,6 +138,11 @@ class ShotProjection:
     def _end(
         self, event: Row, frame: int
     ) -> tuple[int | None, CourtEndSource | None, str | None]:
+        if (
+            self.c16 is not None
+            and self.c16.hold_reason == UNREGISTERED_COURT_END_INPUT
+        ):
+            return None, None, UNREGISTERED_COURT_END_INPUT
         sequence = self.sequence_by_point.get(event["point_id"])
         candidates: list[tuple[int, CourtEndSource]] = []
         explicit_end = sequence_fact(sequence, "team_a_end")

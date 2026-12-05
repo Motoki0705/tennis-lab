@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime
 
 import pytest
 
+from src.tennis_scene.analytics.input_policy import InputPolicy
+from src.tennis_scene.analytics.metrics import METRIC_DEFINITIONS
 from src.tennis_scene.analytics.statistics_attribution import Row
 from src.tennis_web.backend.app import create_app
-from src.tennis_web.backend.snapshots import metric_value
+from src.tennis_web.backend.snapshots import SavedGeneration, metric_cells, metric_value
 from src.utils.paths import PROJECT_ROOT
 
 pytestmark = pytest.mark.unit
@@ -158,6 +161,37 @@ def test_metric_unresolved_includes_outcome_dependent_holds() -> None:
 def test_metric_value_rejects_unmapped_states(overrides: dict[str, object]) -> None:
     with pytest.raises(ValueError, match="Unsupported metric"):
         metric_value(_snapshot(**overrides), {})
+
+
+def test_snapshot_provenance_cannot_create_duplicate_web_cells() -> None:
+    row = _snapshot(
+        id=1,
+        metric_id="point.win_rate",
+        definition_version=METRIC_DEFINITIONS["point.win_rate"].definition_version,
+        subject_type="team",
+        subject_id="A",
+        filters={},
+        bin_version=None,
+        numerator=0,
+        denominator=0,
+        resolved_count=0,
+        unknown_count=0,
+        candidate_count=0,
+        value=None,
+        status="unavailable",
+        estimate_kind="unavailable",
+        source_ids={},
+    )
+    duplicate = {**row, "id": 2, "filters": {"confirmation_evidence": {"by_route": {}}}}
+    generation = SavedGeneration(
+        "a" * 64,
+        datetime(2026, 12, 5, tzinfo=UTC),
+        InputPolicy.for_mode("gt"),
+        None,
+        [row, duplicate],
+    )
+    with pytest.raises(ValueError, match="Duplicate Web metric cell"):
+        metric_cells(generation)
 
 
 def test_openapi_matches_live_routes() -> None:

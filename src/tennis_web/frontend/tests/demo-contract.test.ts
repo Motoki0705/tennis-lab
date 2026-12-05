@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { MatchDetail, MetricValue, SideId } from "../src/lib/contract/types";
+import { comparisonMetrics } from "../src/lib/contract/metric-comparison";
+import type { MatchDetail, MetricCell, MetricDefinition, MetricValue, SideId } from "../src/lib/contract/types";
 import { computePointEndings, demoMatches, isResolved } from "../src/lib/demo/generate";
 
 const matches = demoMatches();
 
 function cell(match: MatchDetail, metricId: string, side: SideId): MetricValue {
-  const found = match.metrics.find((m) => m.metricId === metricId && m.side === side);
+  const found = match.metrics.find((m) => m.metricId === metricId && m.side === side && m.condition === null);
   assert.ok(found, `${match.id} ${metricId}/${side} is missing`);
   return found.value;
 }
@@ -39,6 +40,7 @@ test("estimated and unknown winners do not narrow the points-won interval", () =
 
 test("metric cells cover every definition for both sides with valid values", () => {
   for (const m of matches) {
+    assert.equal(comparisonMetrics(m).length, m.metricDefinitions.length);
     for (const def of m.metricDefinitions) {
       for (const side of ["A", "B"] as const) {
         const v = cell(m, def.id, side);
@@ -48,6 +50,43 @@ test("metric cells cover every definition for both sides with valid values", () 
       }
     }
   }
+});
+
+const comparisonDefinition: MetricDefinition = {
+  id: "point.win_rate", scope: "side", label: "得点率", description: "得点の割合", group: "scoring",
+  unit: "ratio", higherIsBetter: true, definitionVersion: "fixture.v0",
+};
+const metricDefinitions: MetricDefinition[] = [
+  comparisonDefinition,
+  { ...comparisonDefinition, id: "conditional.point_win_rate" },
+  { ...comparisonDefinition, id: "rally.contact_count", scope: "match", group: "rally", unit: "shots" },
+];
+
+function fixedCell(metricId: string, side: SideId | null, condition: string | null, value: number): MetricCell {
+  return { metricId, side, condition, value: { kind: "confirmed", value, numerator: null, denominator: null }, evidence: null };
+}
+
+const a = fixedCell("point.win_rate", "A", null, 0.6);
+const b = fixedCell("point.win_rate", "B", null, 0.4);
+const rally = fixedCell("rally.contact_count", null, '{"subject":["point","p-1"]}', 3);
+const metrics = [
+  fixedCell("point.win_rate", "A", "after_first_serve", 0.9),
+  fixedCell("point.win_rate", "A", "after_second_serve", 0.2),
+  fixedCell("conditional.point_win_rate", "B", "deep_landing", 0.7),
+  rally,
+  a,
+  b,
+];
+
+test("comparison uses only the unconditioned cells for both sides", () => {
+  assert.deepEqual(comparisonMetrics({ metricDefinitions, metrics }), [
+    { definition: comparisonDefinition, values: { A: a.value, B: b.value } },
+  ]);
+});
+
+test("comparison rejects duplicate hidden cells and a missing unconditioned side", () => {
+  assert.throws(() => comparisonMetrics({ metricDefinitions, metrics: [...metrics, rally] }), /Duplicate metric cell/);
+  assert.throws(() => comparisonMetrics({ metricDefinitions, metrics: metrics.filter((cell) => cell !== b) }), /needs both comparison sides/);
 });
 
 test("point endings count only confirmed points with a known cause", () => {

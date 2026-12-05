@@ -5,34 +5,53 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
 from src.tennis_scene.analytics.identity.pairs import pair_key
 from src.tennis_scene.analytics.player_observations.candidates import SCHEMA
 from src.tennis_scene.analytics.player_observations.court_ends import (
+    load_c16_documents,
     read_c16_court_ends,
 )
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.tennis_scene.analytics.statistics_inputs import Contact
+from src.tennis_web.backend.app import create_app
 from src.tennis_web.backend.shots import ShotProjection, _landing_position
 
 pytestmark = pytest.mark.unit
 
 
+def _ends(status: str) -> Row:
+    return {
+        "team_a_end": {"status": status, "candidates": [{"value": 1}]},
+        "team_b_end": {"status": status, "candidates": [{"value": -1}]},
+    }
+
+
 def _c16_fixture(tmp_path: Path, *, opening: str) -> tuple[Path, Tables]:
-    rows = []
-    for index, status in enumerate(("resolved", "ambiguous", "resolved"), 1):
+    rows: list[Row] = []
+    for index, status in enumerate(("resolved", "ambiguous", "resolved", "missing"), 1):
         rows.append(
             {
                 "clip_id": f"clip_{index}",
                 "attempts": [
-                    {"source_event_id": "serve", "frame": 9 if index == 3 else 10}
+                    {
+                        "source_event_id": "serve",
+                        "frame": 9 if index == 3 else 10,
+                        "observations": _ends(status),
+                    }
                 ],
-                "observations": {
-                    "team_a_end": {"status": status, "candidates": [{"value": 1}]},
-                    "team_b_end": {"status": status, "candidates": [{"value": -1}]},
-                },
+                "observations": _ends(status),
             }
         )
+    rows[3]["attempts"].append(
+        {
+            "source_event_id": "later-serve",
+            "frame": 30,
+            "observations": _ends("resolved"),
+        }
+    )
+    rows[3]["observations"] = _ends("resolved")
     document = {
         "schema": SCHEMA,
         "dataset_id": "fixture",
@@ -51,8 +70,9 @@ def _c16_fixture(tmp_path: Path, *, opening: str) -> tuple[Path, Tables]:
         "teams_by_player": {"a1": "A", "a2": "A", "b1": "B", "b2": "B"},
         "points": rows,
     }
-    path = tmp_path / "match-default.json"
     content = json.dumps(document).encode()
+    digest = sha256(content).hexdigest()
+    path = tmp_path / f"{digest}.json"
     path.write_bytes(content)
     settings: Row = {
         "opening": opening,
@@ -71,16 +91,16 @@ def _c16_fixture(tmp_path: Path, *, opening: str) -> tuple[Path, Tables]:
             {
                 "settings": settings,
                 "input_pins": {
-                    "c16": sha256(content).hexdigest(),
+                    "c16": digest,
                     "v6_manifest_sha256": "a" * 64,
                     "v6_sums_sha256": "b" * 64,
                 },
             }
         ],
-        "clips": [{"id": index, "clip_id": f"clip_{index}"} for index in range(1, 4)],
+        "clips": [{"id": index, "clip_id": f"clip_{index}"} for index in range(1, 5)],
         "ball_events": [
             {"id": index, "source_event_id": "serve", "frame": 10}
-            for index in range(1, 4)
+            for index in range(1, 5)
         ],
         "match_sequence_points": [
             {
@@ -89,8 +109,11 @@ def _c16_fixture(tmp_path: Path, *, opening: str) -> tuple[Path, Tables]:
                 "anchor_event_id": index,
                 "facts": {},
             }
-            for index in range(1, 4)
+            for index in range(1, 5)
         ],
+        "team_pair_assignments": [],
+        "net_plane_crossings": [],
+        "player_identity_maps": [],
     }
 
 
@@ -105,8 +128,8 @@ def test_pinned_c16_resolves_only_matching_unambiguous_stored_points(
     expected_end: int,
     expected_side: str,
 ) -> None:
-    path, tables = _c16_fixture(tmp_path, opening=opening)
-    evidence = read_c16_court_ends(path, tables, {})
+    _, tables = _c16_fixture(tmp_path, opening=opening)
+    evidence = read_c16_court_ends(load_c16_documents(tmp_path), tables, {})
     assert evidence.sides_by_pair[pair_key(("a1", "a2"))] == expected_side
     assert evidence.by_point[1].a_end == expected_end
     assert evidence.by_point[2].a_end is None
@@ -114,11 +137,32 @@ def test_pinned_c16_resolves_only_matching_unambiguous_stored_points(
     assert 3 not in evidence.by_point
 
 
-def test_c16_court_ends_reject_different_file_bytes(tmp_path: Path) -> None:
-    path, tables = _c16_fixture(tmp_path, opening="unknown")
+def test_unmatched_serve_cannot_fill_the_opening_end(tmp_path: Path) -> None:
+    _, tables = _c16_fixture(tmp_path, opening="unknown")
+    projection = ShotProjection(tables, load_c16_documents(tmp_path))
+    assert projection._end({"clip_id": 4, "point_id": 4}, 30) == (
+        None,
+        None,
+        "c16_end_missing",
+    )
+    assert projection._end({"clip_id": 3, "point_id": 3}, 9) == (
+        None,
+        None,
+        "c16_point_unmatched",
+    )
+
+
+def test_app_startup_rejects_a_registered_c16_digest_mismatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path, _ = _c16_fixture(tmp_path, opening="unknown")
     path.write_bytes(path.read_bytes() + b"\n")
-    with pytest.raises(ValueError, match="SHA-256 mismatch"):
-        read_c16_court_ends(path, tables, {})
+    monkeypatch.setenv("TENNIS_WEB_C16_DIR", str(tmp_path))
+    with (
+        pytest.raises(ValueError, match="SHA-256 mismatch"),
+        TestClient(create_app("postgresql+psycopg://localhost/unused_fixture")),
+    ):
+        pytest.fail("The invalid C16 registration must fail during startup")
 
 
 def test_sequence_end_requires_agreement_between_persisted_facts() -> None:

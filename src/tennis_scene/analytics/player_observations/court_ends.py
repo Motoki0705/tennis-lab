@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Set
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,6 +12,23 @@ from src.tennis_scene.analytics.player_observations.candidates import SCHEMA
 from src.tennis_scene.analytics.statistics_attribution import Row, Tables
 from src.utils.inference_benchmark_inputs import read_pinned_json
 from src.utils.tennis_scoring import Side, other_side, require_side
+
+C16Documents = Mapping[str, Row]
+UNREGISTERED_COURT_END_INPUT = "court_end_input_unregistered"
+
+
+def load_c16_documents(directory: Path) -> dict[str, Row]:
+    """Load registered C16 documents, verifying their filename digests."""
+    documents: dict[str, Row] = {}
+    for path in sorted(directory.glob("*.json")):
+        digest = path.stem
+        if re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+            raise ValueError(f"Expected a lowercase SHA-256 filename for {path}")
+        document = read_pinned_json(path, digest)
+        if not isinstance(document, dict) or document.get("schema") != SCHEMA:
+            raise ValueError(f"Expected a C16 player observations document at {path}")
+        documents[digest] = document
+    return documents
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,15 +113,17 @@ def _alignment(
 
 
 def read_c16_court_ends(
-    path: Path,
+    documents: C16Documents,
     tables: Tables,
     scored_sides: Mapping[str, Set[Side]],
 ) -> CourtEndObservations:
-    """Use only resolved observations whose opening serve identifies a stored point."""
+    """Read resolved C16 evidence at the exact opening serve of a stored point."""
     [run] = tables["match_sequence_runs"]
     [ingest] = tables["ingest_runs"]
     settings, pins = run["settings"], run["input_pins"]
-    document = read_pinned_json(path, pins["c16"])
+    document = documents.get(pins["c16"])
+    if document is None:
+        return CourtEndObservations(hold_reason=UNREGISTERED_COURT_END_INPUT)
     identity, input_sha256 = document["identity"], document["input_sha256"]
     if (
         document["schema"] != SCHEMA
@@ -150,17 +170,16 @@ def read_c16_court_ends(
 
     by_point = {}
     for row in document["points"]:
-        anchors = {
-            (row["clip_id"], attempt["source_event_id"], attempt["frame"])
-            for attempt in row["attempts"]
-        }
-        matched = {starts[anchor] for anchor in anchors if anchor in starts}
-        if len(matched) != 1:
-            continue
-        point_id = matched.pop()
-        if point_id in by_point:
-            raise ValueError("Multiple C16 observations match the same stored point")
-        by_point[point_id] = _point_end(row, direction)
+        for attempt in row["attempts"]:
+            key = row["clip_id"], attempt["source_event_id"], attempt["frame"]
+            if key not in starts:
+                continue
+            point_id = starts[key]
+            if point_id in by_point:
+                raise ValueError(
+                    "Multiple C16 observations match the same stored point"
+                )
+            by_point[point_id] = _point_end(attempt, direction)
     return CourtEndObservations(
         by_point,
         {

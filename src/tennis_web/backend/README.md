@@ -5,12 +5,12 @@
 | GET | 応答 |
 |---|---|
 | `/healthz` | analytics のスキーマに到達できれば `200`、DB 読み取りに失敗すれば `503` |
-| `/v0/matches` | 保存済みの有効な集計があるソフトテニスの試合概要の配列 |
-| `/v0/matches/{id}` | 試合概要、ゲーム・ポイント・ショット、指標定義・全セル。対象の試合がなければ `404` |
+| `/v0/matches` | 未アーカイブの集計があるソフトテニスの試合概要の配列。それぞれに `metricsStatus` を含む |
+| `/v0/matches/{id}` | 試合概要、ゲーム・ポイント・ショット、指標定義・全セル。試合がなければ `404`、指標の再生成が必要なら `409` と `{"detail":"metrics_stale"}` |
 
 試合 ID は `m-<match_contexts.id>` です。所有チーム、取り込みや推定条件が異なる同名試合を一意に参照でき、同じ開発用 DB 内で安定します。別 DB への取り込みでは DB の ID が変わる場合があります。認証と公開用の ID は Web スキーマの段階で扱います。
 
-各試合は未アーカイブの最大 snapshot ID が属する generation を参照します。所有チームと試合一致を条件に、その generation の全セルを取得します。ポイントとショットは同じトランザクションで、スナップショットに記録された input policy を指定して analytics の scoped export と点・打球の根拠照会を使って取得します。`annotated_sequence` では入力の fingerprint も照合します。保存データと契約が食い違うときは `500` を返し、サーバーログに原因を記録します。
+各試合は未アーカイブの最大 snapshot ID が属する generation を参照します。所有チームと試合一致を条件に、その generation の全セルを取得します。ポイントとショットは同じトランザクションで、スナップショットの input policy を指定して analytics の scoped export と点・打球の根拠照会を使って取得します。すべての input policy で `metrics evidence` と同じ関数が generation の fingerprint を照合します。入力更新後は一覧の `metricsStatus` が `stale` になり、`coverage` は現在の入力を示します。一致する場合は `current` です。保存データと契約が食い違うときは `500` を返し、サーバーログに原因を記録します。
 
 `TENNIS_WEB_DATABASE_URL` で Web 専用の接続先を指定してください。接続時に `default_transaction_read_only=on` を指定し、各リクエストで `REPEATABLE READ` を使います。開発用の接続ユーザーはテーブルの `SELECT` 権限を持ちます。API はループバックからの開発用です。
 
@@ -28,16 +28,19 @@
 
 未知の状態と不整合な組み合わせはエラーになります。`MetricCell.evidence` に snapshot ID、対象、フィルタ、定義の bin 版、元の推定種別、母集団・分子・分母・理由別の件数を保持します。`unresolved` は `unknown_count` に、推定の勝敗など結果に依存して除外された保存済みの件数を加えた値です。区間の上下限と参考値は保存値を使います。`snapshotId` は analytics の `metrics evidence --id` で照会できます。
 
-`pointEndings` は確定した勝者と終了原因を持つ保存済みの点だけをペア別に数えます。analytics の `point.terminal_cause_count` は推定した終了原因も対象に含めるため、Web 用の内訳は canonical point の保存済み確定スコアと、レビュー済み、V4 の確かな記録、高信頼度の outcome GT のいずれかで裏付けられた原因から作ります。推定・不明の点は `excludedPoints` に数え、対象になる点がゼロの試合では `lost` を `null` にします。
+セルは `(metricId, side, condition)` で一意です。得点側を対象とする定義は `scope: "side"` で、セルの `side` は `A` または `B` です。ペア、選手、点を対象とする定義は `scope: "match"` で、セルの `side` は `null` です。analytics の同じ指標 ID が両方の対象を持ちうるときは、Web の `match` 定義の ID に `:match` を付けます。`condition` は条件なしで `null` です。条件がある場合はフィルタ、bin 版、得点側以外の対象から作る安定した文字列です。内容の参照には `evidence` を使います。比較表には `scope: "side"` と `condition: null` を満たす A・B のセルを表示します。
+
+`pointEndings` は同一性・勝者・終了原因が確定した保存済みの点をペア別に数えます。analytics の `point.terminal_cause_count` は推定した終了原因も対象に含めるため、Web 用の内訳は canonical point の保存済み確定スコアと、レビュー済み、V4 の確かな記録、高信頼度の outcome GT のいずれかで裏付けられた原因から作ります。重複候補など点の同一性が未解決の行と、勝敗や原因が推定・不明の点は `excludedPoints` に数えます。対象になる点がゼロの試合では `lost` を `null` にします。
 
 ## ショットと欠測
 
-保存済みの sequence で一意に支持されたエンドと、打点フレームの S3 ペア割当を読みます。`TENNIS_WEB_C16_PLAYER` を設定した試合では、sequence の入力 SHA-256 と一致する C16 から、同じクリップの開始サーブに対応する点の `resolved` な両ペアのエンドも使います。`legacy` の初期 A/B が双方とも未設定の場合は、C16 の開始時の選手名簿で表示上の A/B を定めます。`bounded_single_point` では同じ開始サーブの測定または保存済みのペア割当で C16 のラベルをそろえます。座標の根拠は `courtEndSource` の `match_sequence`、`pair_assignment`、`c16_player_observations` で確認できます。
+保存済みの sequence で一意に支持されたエンドと、打点フレームの S3 ペア割当を読みます。C16 は試合の sequence に保存された SHA-256 で選びます。登録方法は [開発用 DB の手順](../deployment/README.md#ローカル-api) を参照してください。クリップ、イベント ID、フレームが保存済みの開始サーブと一致した試行について、両ペアのエンドが `resolved` の場合に使います。`legacy` の初期 A/B が双方とも未設定の場合は、C16 の開始時の選手名簿で表示上の A/B を定めます。`bounded_single_point` では同じ開始サーブの測定または保存済みのペア割当で C16 のラベルをそろえます。座標の根拠は `courtEndSource` の `match_sequence`、`pair_assignment`、`c16_player_observations` で確認できます。
 
 ペア A が元の正の Y 側にいるときは、打点と着地点を 180 度回転して X と Y の両方の符号を反転します。エンドの解決にはジオメトリを計測したクリップを使います。打球時刻は `clipId` が示すクリップの秒単位です。着地の座標を取得できても、判定する根拠がなければ `landing.call` は `unknown` です。
 
 | 理由 | 座標を返せない条件 |
 |---|---|
+| `court_end_input_unregistered` | 試合の sequence に保存された C16 の SHA-256 が未登録 |
 | `team_end_unresolved` | その打球の物理エンドと A/B を結び付ける根拠がない |
 | `conflicting_team_ends` | ペア割当や sequence の根拠でエンドが一致しない |
 | `c16_end_ambiguous`、`c16_end_missing` | C16 のエンドが曖昧か欠測 |
