@@ -243,11 +243,16 @@ class Review(StoreReader):
                     chosen.update((boundary - 3, boundary, boundary + 1, boundary + 3))
         return tuple(sorted(index for index in chosen if 0 <= index < self.frame_count))
 
-    def payload(self, node: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    def _supports_schema(self, node: str) -> bool:
         reference = self.references[node]
         schema, version, _ = RENDERERS[node.split("/")[0]]
         versions = (version,) if isinstance(version, int) else version
-        if reference["schema"] != schema or reference["version"] not in versions:
+        return reference["schema"] == schema and reference["version"] in versions
+
+    def payload(self, node: str) -> tuple[dict[str, Any], dict[str, Any]]:
+        if not self._supports_schema(node):
+            reference = self.references[node]
+            schema, version, _ = RENDERERS[node.split("/")[0]]
             raise ValueError(f"{node} is {reference['schema']} v{reference['version']}; the gallery renders {schema} v{version}")
         payload, descriptor = super().payload(node)
         return payload, descriptor
@@ -537,14 +542,21 @@ class Review(StoreReader):
             ax.set(yticks=np.arange(len(labels)), yticklabels=labels, xlabel="source frame", title="Player carried by each camera-local track")
         images = [_save_plot(self.output / "images" / "player_association_table.png", plot, figsize=(10, 6))]
         required = ["court_calibration", "court_side", *(f"player_selection/{camera_id}" for camera_id in self.camera_ids)]
-        if all(parent in self.references and not self.stale_dependencies(parent) for parent in required):
+        unavailable = [
+            parent for parent in required
+            if parent not in self.references
+            or self.stale_dependencies(parent)
+            or not self._supports_schema(parent)
+        ]
+        if unavailable:
+            details.append(("ground-plane comparison",
+                            f"unavailable (missing, stale or unsupported inputs): {', '.join(unavailable)}"))
+        else:
             ground_image, comparisons = self.ground_distance_matrix()
             images.append(ground_image)
             details.append(("ground-plane comparison", "bbox footpoints under the adopted court sides; diagnostic, not identity ground truth"))
             details += [(f"{a} ↔ {b}", f"median {distance:.2f} m over {frames} shared observed frames")
                         for a, b, distance, frames in comparisons if distance < 3.5]
-        else:
-            details.append(("ground-plane comparison", "unavailable: calibration, side, or tracking artifact is missing/stale"))
         return images, details
 
     def ground_distance_matrix(self) -> tuple[str, list[tuple[str, str, float, int]]]:
@@ -865,17 +877,14 @@ class Review(StoreReader):
                 manifest["components"][node] = {"status": "stale", "reasons": stale,
                                                  "artifact_id": self.references[node]["artifact_id"]}
                 continue
-            specification = RENDERERS.get(node.split("/")[0])
             reference = self.references[node]
-            if specification is None:
+            if node.split("/")[0] not in RENDERERS:
                 self.descriptor(node)
                 reason = "保存component名は現gallery readerの対象外。履歴artifactを読み替えません。"
                 cards.append(f'<section id="{html.escape(node.replace("/", "-"))}" class="missing"><h2>{html.escape(node)}</h2><p>{reason}</p></section>')
                 manifest["components"][node] = {"status": "unsupported", "reasons": [reason], "artifact_id": reference["artifact_id"]}
                 continue
-            schema, versions, _ = specification
-            versions = (versions,) if isinstance(versions, int) else versions
-            if reference["schema"] != schema or reference["version"] not in versions:
+            if not self._supports_schema(node):
                 self.descriptor(node)  # integrity is required even for unsupported history
                 reason = f"保存schema {reference['schema']} v{reference['version']} は現gallery readerの対象外。履歴artifactを読み替えません。"
                 cards.append(f'<section id="{html.escape(node.replace("/", "-"))}" class="missing"><h2>{html.escape(node)}</h2><p>{html.escape(reason)}</p></section>')

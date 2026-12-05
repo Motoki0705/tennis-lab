@@ -27,6 +27,8 @@ def test_ball_archive_contract_has_camera_time_streams_but_no_ball_ids(
     v2_scene: SceneResult,
 ) -> None:
     path = tmp_path / "ball-streams.npz"
+    assert v2_scene.ball_uv is not None
+    expected_uv = v2_scene.ball_uv.copy()
 
     save_scene_result(v2_scene, path)
     actual = load_scene_result(path)
@@ -37,11 +39,13 @@ def test_ball_archive_contract_has_camera_time_streams_but_no_ball_ids(
     assert actual.ball_vis.shape == (2, 3)
     assert actual.ball_uv.dtype == np.float32
     assert actual.ball_vis.dtype == np.bool_
+    np.testing.assert_array_equal(actual.ball_uv, expected_uv)
     assert actual.player_track_ids is not None
     assert not hasattr(actual, "ball_track_ids")
     with np.load(path, allow_pickle=False) as archive:
         assert archive["ball_uv"].shape == (2, 3, 2)
         assert archive["ball_vis"].shape == (2, 3)
+        np.testing.assert_array_equal(archive["ball_uv"], expected_uv)
         assert "player_track_ids" in archive.files
         assert "ball_track_ids" not in archive.files
 
@@ -141,6 +145,12 @@ def test_shared_scene_directory_io_remains_available() -> None:
 def test_v2_round_trip_preserves_arrays_and_explicit_validity(tmp_path: Path, v2_scene: SceneResult) -> None:
     expected = replace(
         v2_scene,
+        court_kp=np.linspace(.1, .9, v2_scene.court_kp.size, dtype=np.float32).reshape(v2_scene.court_kp.shape),
+        player_yaw=np.array([[0., 0., .5]], np.float32),
+        player_track_ids=np.array([4], np.int32),
+        ball_3d=np.array([[0., 0., 0.], [0., 0., 0.], [1., 2., 3.]], np.float32),
+        ball_3d_valid=np.array([True, False, True]),
+        ball_rejection_code=np.array([0, 1, 0], np.uint8),
         gvhmr_aligned_player_position=np.full_like(v2_scene.player_position, 10),
         gvhmr_aligned_player_yaw=np.full_like(v2_scene.player_yaw, .5),
         gvhmr_aligned_smpl_global_orient=np.ones((1, 3, 3), np.float32),
