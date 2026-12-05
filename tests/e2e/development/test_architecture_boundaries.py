@@ -403,6 +403,11 @@ TENNIS_SCENE_REMOVED_MODULES = (
     "src.tennis_scene.blender_export.camera",
     "src.tennis_scene.blender_export.gaps",
     "src.tennis_scene.blender_export.pointcache",
+    "src.tennis_scene.scripts.export_blender_placement",
+    "src.tennis_scene.visualization.blender.export.placement",
+    "src.tennis_scene.visualization.blender.export.placement_ranking",
+    "src.tennis_scene.visualization.blender.shots.player_placement",
+    "src.tennis_scene.visualization.blender.shots.validate_placement",
     "src.tennis_scene.pipeline.components.blcs",
     # Model ownership and cleanup now belong to the inference runtime.
     "src.tennis_scene.pipeline.components.base",
