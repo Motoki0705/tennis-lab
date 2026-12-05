@@ -28,6 +28,7 @@ from src.tennis_scene.analytics.player_observations.candidates import (
     build_observations_from_windows,
 )
 from src.tennis_scene.analytics.player_observations.inputs import FrozenInputs
+from src.tennis_scene.analytics.point_outcome.contact_timing import ContactProposal
 from src.tennis_scene.analytics.point_outcome.inputs import (
     ObservationClip,
     digest_json,
@@ -141,7 +142,7 @@ def edit_labels(
     aligned: Sequence[AlignedContact],
     case: Condition,
     ordinal: int,
-) -> tuple[V4Clip, Row]:
+) -> tuple[V4Clip, Row, tuple[ContactProposal, ...]]:
     edited = (
         delete_contacts(aligned, frozenset())
         if case.axis == "E-control"
@@ -169,6 +170,17 @@ def edit_labels(
 
     accepted, checked = check_edited_contacts(session, edited)
     support = dict(zip(edited.selection, checked, strict=True))
+    proposals = tuple(
+        ContactProposal(event, row.statistical_eligible, tuple(row.evidence["flags"]))
+        for event, row in zip(
+            annotation_events(
+                replace(originals[by_destination[key]], frame=key[0])
+                for key in edited.selection
+            ),
+            checked,
+            strict=True,
+        )
+    )
     retained = []
     for destination in accepted:
         event = originals[by_destination[destination]]
@@ -199,7 +211,7 @@ def edit_labels(
             retained, annotation_events(retained), strict=True
         )
     )
-    return replace(clip, events=events), {
+    audit = {
         "alignment": [
             {**asdict(row), "source_event_id": originals[row.original].source_event_id}
             for row in aligned
@@ -221,12 +233,15 @@ def edit_labels(
         ],
         "detailed_events_sha256": digest_json([asdict(event) for event in events]),
     }
+    return replace(clip, events=events), audit, proposals
 
 
 def prepare_condition(
     meiji: Path, original: MeijiObservations, case: Condition
 ) -> EditedObservations:
-    if case not in CONDITIONS:
+    if case not in CONDITIONS and not (
+        case.axis == "E4" and case.strength in (3, 4) and case.seed in SEEDS
+    ):
         raise ValueError(f"Unknown C23 evaluation condition: {case}")
     if case == CONTROL:
         return EditedObservations(original, {})
@@ -247,6 +262,7 @@ def prepare_condition(
     for clip in original.match.clips:
         key = clip.clip_id
         track = clip.track
+        proposals = None
         if case.axis == "B5":
             track, edits[key] = edit_ball(track, case, ordinals[key])
         else:
@@ -260,11 +276,16 @@ def prepare_condition(
                 raise ValueError(f"{key}: C23 and C18 ball observations differ")
             contacts = covered_contacts(labels[key])
             aligned = align_contact_hypotheses(session, tuple(contacts))
-            labels[key], edits[key] = edit_labels(
+            labels[key], edits[key], proposals = edit_labels(
                 labels[key], session, contacts, aligned, case, ordinals[key]
             )
         views.append(
-            replace(clip, track=track, events=annotation_events(labels[key].events))
+            replace(
+                clip,
+                track=track,
+                events=annotation_events(labels[key].events),
+                contact_proposals=proposals,
+            )
         )
     return EditedObservations(
         replace(

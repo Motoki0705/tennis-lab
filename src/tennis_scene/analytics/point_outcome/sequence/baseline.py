@@ -16,8 +16,12 @@ from src.tennis_scene.analytics.point_outcome.auto_score import (
     UNRELIABLE_SERVICE_HOLDS,
     stops_on_point_hold,
 )
+from src.tennis_scene.analytics.point_outcome.contact_timing import (
+    CONTACT_TIME_ORDER_UNRESOLVED,
+)
 from src.tennis_scene.analytics.point_outcome.rules import (
     DETAILED_ANNOTATIONS,
+    PointOutcome,
     court_side,
     predict_point,
 )
@@ -76,30 +80,46 @@ def infer_local_point(
         )
         coverage[segment.end :] = False
         track = replace(track, event_coverage=coverage)
-    point = predict_point(
-        track,
-        events,
-        mode=DETAILED_ANNOTATIONS,
-        profile=observed.profile,
-        match_format=observed.setup.discipline,
+    disordered = tuple(
+        event.source_event_id
+        for event in events
+        if event.source_event_id in clip.ambiguous_order
     )
+    if disordered:
+        point = PointOutcome(
+            evidence_event_ids=disordered, hold_reason=CONTACT_TIME_ORDER_UNRESOLVED
+        )
+    else:
+        point = predict_point(
+            track,
+            events,
+            mode=DETAILED_ANNOTATIONS,
+            profile=observed.profile,
+            match_format=observed.setup.discipline,
+            interval_timing=bool(clip.timing),
+        )
     by_id = {event.source_event_id: event for event in events}
     serves = []
     for attempt in point.serve_attempts:
         event = by_id[attempt.source_event_id]
         end = court_side(event.court_side)
+        timing = clip.timing.get(event.source_event_id)
         serves.append(
             ObservedServe(
                 event.frame,
                 end,
                 measured_service_court(track, event, observed.profile),
                 attempt,
-                opening_pair_end(opening, clip.roster(event.frame), end),
+                opening_pair_end(opening, clip.contact_roster(event), end),
+                timing.hold_reason if timing is not None else None,
+                timing.admissible if timing is not None else None,
             )
         )
-    terminal_roster = (
-        None if point.terminal_frame is None else clip.roster(point.terminal_frame)
-    )
+    terminal = by_id.get(point.terminal_event_id or "")
+    terminal_roster = clip.contact_roster(terminal) if terminal is not None else None
+    timing = clip.timing.get(point.terminal_event_id or "")
+    if timing is not None and timing.measured_frame is None:
+        point = replace(point, terminal_frame=None, terminal_time_s=None)
     winner = point.winner_side
     edit = clip.outcome_edit
     if edit is not None and point.terminal_event_id == edit.terminal_event_id:
@@ -382,7 +402,7 @@ def opening_roster(observed: MatchInput) -> CourtRoster | None:
         None,
     )
     return (
-        first.roster(earliest.frame)
+        first.contact_roster(earliest)
         if earliest is not None and earliest.subtype in SERVE_SUBTYPES
         else None
     )

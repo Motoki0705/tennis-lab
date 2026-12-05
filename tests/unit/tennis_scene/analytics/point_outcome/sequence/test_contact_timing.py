@@ -1,0 +1,204 @@
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from src.tennis_scene.analytics.comparison.contact_alignment import AlignedContact
+from src.tennis_scene.analytics.comparison.contact_edits import EditedContacts
+from src.tennis_scene.analytics.events import StreamEvent
+from src.tennis_scene.analytics.geometry import BallTrajectory, GeometryEvent
+from src.tennis_scene.analytics.ingest.v4_reader import V4Clip, V4Event
+from src.tennis_scene.analytics.point_outcome.contact_timing import (
+    CONTACT_TIME_ORDER_UNRESOLVED,
+    ContactProposal,
+    contact_timings,
+)
+from src.tennis_scene.analytics.point_outcome.evidence import FlightEvidence
+from src.tennis_scene.analytics.point_outcome.inputs import ObservationClip
+from src.tennis_scene.analytics.point_outcome.rules import (
+    DETAILED_ANNOTATIONS,
+    predict_point,
+)
+from src.tennis_scene.analytics.point_outcome.sequence import perturbations
+from src.tennis_scene.analytics.point_outcome.sequence.joint import build_graph
+from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
+    PlayerEvidence,
+)
+from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
+from src.tennis_scene.generate_dataset.manifest import ClipManifest
+from tests.unit.tennis_scene.analytics.point_outcome.sequence.test_baseline import (
+    BOUNCE,
+    LEGAL,
+    OPENING,
+    ORIGIN,
+    _clip,
+    _match,
+)
+
+
+def _bounce_track() -> BallTrajectory:
+    frames = np.arange(60)
+    return BallTrajectory(
+        np.column_stack(
+            (2.0 + frames * 0, -2.0 - frames * 0.1, 0.04 + 0.09 * abs(frames - 30))
+        ),
+        np.ones(60, dtype=np.bool_),
+        30,
+    )
+
+
+def test_remeasure_uses_the_inclusive_window_and_covered_same_kind_motion() -> None:
+    track = _bounce_track()
+    bounce = GeometryEvent("bounce", 33, "bounce")
+    [match] = contact_timings(track, (ContactProposal(bounce),), 3)
+    assert match.measured_frame == 30
+    assert match.hold_reason is None
+
+    [too_far] = contact_timings(track, (ContactProposal(bounce),), 2)
+    assert too_far.admissible == (31, 35)
+    assert too_far.hold_reason == "contact_time_discontinuity_unobserved"
+
+    shot = replace(bounce, kind="shot")
+    [wrong_kind] = contact_timings(track, (ContactProposal(shot),), 3)
+    assert wrong_kind.hold_reason == "contact_time_kind_mismatch"
+
+    valid = track.valid.copy()
+    valid[35] = False
+    [gap] = contact_timings(replace(track, valid=valid), (ContactProposal(bounce),), 3)
+    assert gap.admissible == (30, 36)
+    assert gap.hold_reason == "contact_time_window_unmeasured"
+
+
+def test_remeasure_cannot_share_a_discontinuity_between_proposals() -> None:
+    proposals = tuple(
+        ContactProposal(GeometryEvent(name, frame, "bounce"))
+        for name, frame in (("first", 29), ("second", 33))
+    )
+    timings = contact_timings(_bounce_track(), proposals, 3)
+    assert all(timing.measured_frame is None for timing in timings)
+    assert {timing.hold_reason for timing in timings} == {
+        "contact_time_shared_discontinuity"
+    }
+
+
+def test_e4_keeps_rejected_proposals_without_using_original_time_or_reference(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    track = _bounce_track()
+    session = ObservationClip("video/clip", 60, 30, "1" * 64, {})
+    original = V4Event(
+        "bounce", 33, "bounce", "bounce", "certain", 1, 0, True, True, None, {}
+    )
+    manifest = ClipManifest(
+        Path("clip"), "dataset", "video/clip", "video", "clip", 30, 60, 1, 1, (), (), ()
+    )
+    clip = V4Clip(manifest, "train", 0, 2, (original,), track.valid, {})
+    case = perturbations.Condition("E4", 1, 42)
+
+    def reject_at_exact_time(
+        observed: ObservationClip, edited: EditedContacts
+    ) -> tuple[tuple[()], tuple[StreamEvent, ...]]:
+        return (), tuple(
+            StreamEvent(
+                GeometryEvent("replayed", frame, kind),
+                False,
+                evidence={"flags": ["contact_kind_unsupported"]},
+            )
+            for frame, kind in edited.selection
+        )
+
+    monkeypatch.setattr(perturbations, "check_edited_contacts", reject_at_exact_time)
+    results = []
+    for label in (
+        original,
+        replace(
+            original,
+            evidence={"comparison_contact": {"original_frame": 9}, "winner_team": "B"},
+        ),
+    ):
+        # Supply frame 32 as the aligned input so the edited time is 31 or 33.
+        aligned = (AlignedContact(33, "bounce", 32, None, "2" * 64),)
+        retained, audit, proposals = perturbations.edit_labels(
+            clip, session, {(33, "bounce"): label}, aligned, case, 0
+        )
+        assert not retained.events
+        [proposal] = proposals
+        assert proposal.event.frame == audit["destinations"][0]["frame"]
+        assert proposal.exact_supported is False
+        assert proposal.exact_flags == ("contact_kind_unsupported",)
+        results.append((proposals, contact_timings(track, proposals, 3)))
+    assert results[0] == results[1]
+    assert results[0][1][0].measured_frame == 30
+
+
+def test_covered_nominal_flight_does_not_hide_missing_interval_endpoint() -> None:
+    track = _bounce_track()
+    measured = track.valid.copy()
+    measured[18] = False
+    track = replace(track, valid=measured)
+    serve = GeometryEvent("serve", 20, "shot", "serve_overhead", 3, 1, "certain")
+    bounce = GeometryEvent("bounce", 30, "bounce", frame_uncertainty=3)
+    interval = FlightEvidence(
+        track,
+        (serve, bounce),
+        SOFT_TENNIS_STANDARD,
+        corroborate=False,
+        interval_timing=True,
+    )
+    assert interval.link_hold(serve, bounce) == "tracking_gap"
+    measured[18] = True
+    assert (
+        FlightEvidence(
+            track,
+            (serve, bounce),
+            SOFT_TENNIS_STANDARD,
+            corroborate=False,
+            interval_timing=True,
+        ).link_hold(serve, bounce)
+        is None
+    )
+
+
+def test_an_interior_frame_changes_the_service_call_even_when_endpoints_agree() -> None:
+    bounce = replace(BOUNCE, frame_uncertainty=3)
+    second = replace(BOUNCE, source_event_id="second", frame=44)
+    clip = _clip(0, (OPENING, bounce, second), {20: ORIGIN, 29: LEGAL, 44: LEGAL})
+    clean = predict_point(
+        clip.track,
+        clip.events,
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        interval_timing=True,
+    )
+    assert clean.serve_attempts[0].result == "in"
+    positions = clip.track.positions.copy()
+    positions[31, 1] = -20
+    perturbed = predict_point(
+        replace(clip.track, positions=positions),
+        clip.events,
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        interval_timing=True,
+    )
+    assert perturbed.serve_attempts[0].result == "unknown"
+    assert perturbed.serve_attempts[0].hold_reason == "uncertain_landing"
+
+
+def test_joint_opening_holds_when_contact_intervals_can_change_the_order() -> None:
+    serve = GeometryEvent(
+        "serve", 25, "shot", "serve_overhead", court_side=1, status="certain"
+    )
+    bounce = GeometryEvent("bounce", 28, "bounce", status="certain")
+    clip = _clip(0, (serve, bounce), {0: (2.0, 11.0, 2.0)})
+    match = replace(_match(clip), contact_time_radius=3)
+    graph = build_graph(
+        match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained"
+    )
+    assert graph.opening is not None
+    assert graph.opening.end is None
+    assert graph.opening.hold_reason == CONTACT_TIME_ORDER_UNRESOLVED

@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
+from itertools import pairwise
 from math import ceil, floor, isfinite
 from typing import Literal
 
@@ -15,6 +16,12 @@ from src.tennis_scene.analytics.identity.pairs import (
     stable_court_spans,
 )
 from src.tennis_scene.analytics.ingest.v4_reader import SERVE_SUBTYPES, V4Event
+from src.tennis_scene.analytics.point_outcome.contact_timing import (
+    ContactProposal,
+    ContactTiming,
+    contact_timings,
+)
+from src.tennis_scene.analytics.point_outcome.evidence import CONTACT_TIME_GUARD_FRAMES
 from src.tennis_scene.analytics.point_outcome.scoring import side_for_team
 from src.tennis_scene.analytics.profiles import CourtNetProfile
 from src.tennis_scene.player_identity.sidecars import PlayerIdentitySidecars
@@ -51,6 +58,9 @@ class ClipObservation:
     rosters: tuple[CourtRoster, ...] = ()
     added_point_boundary: int | None = None
     outcome_edit: OutcomeObservationEdit | None = None
+    contact_proposals: tuple[ContactProposal, ...] | None = None
+    timing: dict[str, ContactTiming] = field(default_factory=dict)
+    ambiguous_order: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if (
@@ -80,6 +90,52 @@ class ClipObservation:
         return next(
             (span for span in self.rosters if span.start <= frame < span.end), None
         )
+
+    def contact_roster(self, event: GeometryEvent) -> CourtRoster | None:
+        timing = self.timing.get(event.source_event_id)
+        first, last = (
+            timing.admissible if timing is not None else (event.frame, event.frame)
+        )
+        roster = self.roster(first)
+        return roster if roster is not None and last < roster.end else None
+
+
+def resolve_clip_timing(clip: ClipObservation, radius: int) -> ClipObservation:
+    proposals = clip.contact_proposals
+    if proposals is None:
+        proposals = tuple(ContactProposal(event) for event in clip.events)
+    timings = contact_timings(clip.track, proposals, radius)
+    events = []
+    for proposal, timing in zip(proposals, timings, strict=True):
+        event = proposal.event
+        if timing.measured_frame is None:
+            fixed = replace(
+                event,
+                fractional_frame=None,
+                frame_uncertainty=max(radius, event.frame_uncertainty or 0.0),
+            )
+        else:
+            fixed = replace(
+                event,
+                frame=timing.measured_frame,
+                fractional_frame=None,
+                frame_uncertainty=CONTACT_TIME_GUARD_FRAMES,
+            )
+        events.append(fixed)
+    events.sort(key=lambda event: (event.frame, event.source_event_id))
+    by_id = {timing.source_event_id: timing for timing in timings}
+    ambiguous: set[str] = set()
+    for first, last in pairwise(events):
+        left, right = first.source_event_id, last.source_event_id
+        if by_id[left].admissible[1] >= by_id[right].admissible[0]:
+            ambiguous.update((left, right))
+    return replace(
+        clip,
+        events=tuple(events),
+        contact_proposals=proposals,
+        timing=by_id,
+        ambiguous_order=frozenset(ambiguous),
+    )
 
 
 def annotation_events(events: Iterable[V4Event]) -> tuple[GeometryEvent, ...]:

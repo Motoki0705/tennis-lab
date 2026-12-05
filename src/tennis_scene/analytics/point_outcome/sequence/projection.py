@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from src.tennis_scene.analytics.identity.pairs import pair_key
+from src.tennis_scene.analytics.point_outcome.contact_timing import ContactTiming
 from src.tennis_scene.analytics.point_outcome.inputs import digest_json
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
     MatchInput,
@@ -123,9 +124,14 @@ def _pair_facts(
     if choice.point is None or not choice.point.serves:
         return {}
     first = choice.point.serves[0]
-    roster = clip.roster(first.frame)
-    vote = evidence.attempts.get((clip.clip_id, first.attempt.source_event_id))
-    if roster is None or (vote is not None and "possible_track_relink" in vote.holds):
+    first_frame, last_frame = first.time_bounds
+    roster = clip.roster(first_frame)
+    vote = choice.contacts[0]
+    if (
+        roster is None
+        or last_frame >= roster.end
+        or (vote is not None and "possible_track_relink" in vote.holds)
+    ):
         return {}
     edge = graph.score_edge(arc)
     context = graph.contexts[arc.before]
@@ -292,6 +298,7 @@ def _option(
     index: int,
     status: str,
     player_evidence: PlayerEvidence,
+    contact_timing: tuple[ContactTiming, ...],
 ) -> Record:
     option = graph.choices[index]
     point = option.point
@@ -312,6 +319,18 @@ def _option(
                 for event in clip.events
                 if option.start_frame <= event.frame < option.stop_frame
             ],
+            **(
+                {
+                    "contact_timing": [
+                        asdict(timing)
+                        for timing in contact_timing
+                        if timing.first_frame < option.stop_frame
+                        and timing.last_frame >= option.start_frame
+                    ]
+                }
+                if contact_timing
+                else {}
+            ),
             "local_outcome": asdict(point.outcome) if point is not None else None,
             "serves": [asdict(serve) for serve in point.serves]
             if point is not None
@@ -337,12 +356,9 @@ def project_sequence(
     )
     support = reachability(graph.lattice)
     points, options, transitions = [], [], []
-    for clip, (start, stop), (first_choice, stop_choice) in zip(
-        observed.clips,
-        graph.window_layers,
-        graph.window_choices,
-        strict=True,
-    ):
+    windows = zip(observed.clips, graph.window_layers, graph.window_choices, strict=True)
+    for window, (clip, (start, stop), (first_choice, stop_choice)) in enumerate(windows):
+        timing = graph.contact_timing[window] if graph.contact_timing else ()
         arcs = [arc for layer in support.connected[start:stop] for arc in layer]
         projections = {
             arc: {
@@ -421,7 +437,7 @@ def project_sequence(
                 if index in legal
                 else "no_legal_transition"
             )
-            options.append(_option(graph, clip, index, status, evidence))
+            options.append(_option(graph, clip, index, status, evidence, timing))
     return JointProjection(
         support.rejected,
         len(graph.lattice.layers),

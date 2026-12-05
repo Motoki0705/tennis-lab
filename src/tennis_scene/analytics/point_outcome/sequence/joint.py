@@ -10,6 +10,10 @@ from time import perf_counter
 from typing import Any
 
 from src.tennis_scene.analytics.geometry import SERVE_SUBTYPES
+from src.tennis_scene.analytics.point_outcome.contact_timing import (
+    CONTACT_TIME_ORDER_UNRESOLVED,
+    ContactTiming,
+)
 from src.tennis_scene.analytics.point_outcome.evidence import FlightEvidence
 from src.tennis_scene.analytics.point_outcome.rules import court_side
 from src.tennis_scene.analytics.point_outcome.sequence.baseline import opening_roster
@@ -33,6 +37,9 @@ from src.tennis_scene.analytics.point_outcome.sequence.lattice import (
     Arc,
     EvidenceCost,
     Lattice,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.observations import (
+    resolve_clip_timing,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
     PlayerEvidence,
@@ -74,12 +81,20 @@ def _opening_end(observed: MatchInput) -> OpeningEnd:
     )
     if shot is None or shot.subtype not in SERVE_SUBTYPES:
         return OpeningEnd(None, hold_reason="opening_serve_unobserved")
+    if shot.source_event_id in first.ambiguous_order:
+        return OpeningEnd(None, shot.source_event_id, CONTACT_TIME_ORDER_UNRESOLVED)
     coverage = first.track.event_coverage
-    if coverage is not None and not coverage[:shot.frame].all():
+    timing = first.timing.get(shot.source_event_id)
+    latest = timing.admissible[1] if timing is not None else shot.frame
+    if coverage is not None and not coverage[:latest].all():
         return OpeningEnd(None, shot.source_event_id, "opening_serve_lead_in_unobserved")
     end = court_side(shot.court_side)
     evidence = FlightEvidence(
-        first.track, (shot,), observed.profile, corroborate=shot.status == "probable"
+        first.track,
+        (shot,),
+        observed.profile,
+        corroborate=shot.status == "probable",
+        interval_timing=timing is not None,
     )
     if (
         end is None
@@ -104,6 +119,7 @@ class JointGraph:
     roster_history: tuple[RosterVotes, ...] = ()
     window_choices: tuple[tuple[int, int], ...] = ()
     opening: OpeningEnd | None = None
+    contact_timing: tuple[tuple[ContactTiming, ...], ...] = ()
 
     def point_context(self, arc: Arc) -> PointContext | None:
         return self.contexts[
@@ -315,6 +331,12 @@ def build_graph(
         raise ValueError("Joint inference requires nonoverlapping clip windows")
 
     started = perf_counter()
+    radius = observed.contact_time_radius
+    if radius is not None:
+        observed = replace(
+            observed,
+            clips=tuple(resolve_clip_timing(clip, radius) for clip in observed.clips),
+        )
     match_opening = (
         _opening_end(observed)
         if all(item.count == ScoreCount() for item in setup.initial)
@@ -530,4 +552,7 @@ def build_graph(
         roster_history=tuple(paid_rosters) if retain_roster_history else (),
         window_choices=tuple(choice_ranges) if retain_roster_history else (),
         opening=match_opening,
+        contact_timing=tuple(tuple(clip.timing.values()) for clip in observed.clips)
+        if radius is not None and retain_roster_history
+        else (),
     )

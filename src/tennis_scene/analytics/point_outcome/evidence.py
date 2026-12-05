@@ -36,9 +36,11 @@ class FlightEvidence:
         profile: CourtNetProfile,
         *,
         corroborate: bool,
+        interval_timing: bool = False,
     ) -> None:
         self.track = track
         self.profile = profile
+        self.interval_timing = interval_timing
         self.measured = track.valid.copy()
         if track.event_coverage is not None:
             self.measured &= track.event_coverage
@@ -79,14 +81,30 @@ class FlightEvidence:
             return "uncertain_contact"
         if start.upper >= end.lower:
             return "ambiguous_event_order"
-        if not self.covers(start.frame, end.frame):
+        if not self.covers(*self.flight_span(start, end)):
             return "tracking_gap"
         return None
+
+    def flight_span(self, start: GeometryEvent, end: GeometryEvent) -> tuple[int, int]:
+        if self.interval_timing:
+            return ceil(start.lower), floor(end.upper)
+        return start.frame, end.frame
+
+    def lands_across_net(self, shot: GeometryEvent, bounce: GeometryEvent) -> bool:
+        first, last = self.flight_span(bounce, bounce)
+        y = self.track.positions[first : last + 1, 1]
+        return self.covers(first, last) and bool(
+            (shot.court_side * y < -LINE_GUARD_M).all()
+        )
 
     def window(self, event: GeometryEvent) -> tuple[int, int]:
         start, end = ceil(event.lower), floor(event.upper)
         match = self.matches.get(event.source_event_id)
-        if match is not None and match.kind in ("bounce", "shot"):
+        if (
+            not self.interval_timing
+            and match is not None
+            and match.kind in ("bounce", "shot")
+        ):
             start = max(start, match.frame - CONTACT_TIME_GUARD_FRAMES)
             end = min(end, match.frame + CONTACT_TIME_GUARD_FRAMES)
         return start, end
@@ -164,6 +182,7 @@ class FlightEvidence:
         first, last = self.window(contact)
         width = max(1, round(self.track.fps * DEFAULT_THRESHOLDS.velocity_window_s))
         stretch = self.track.positions
+        hits = 0
         for frame in range(first, last + 1):
             if not self.covers(frame - width, frame + width):
                 continue
@@ -183,8 +202,10 @@ class FlightEvidence:
                 < leaving
                 <= entering * DEFAULT_THRESHOLDS.net_max_tape_speed_retention
             ):
-                return True
-        return False
+                hits += 1
+        if self.interval_timing:
+            return hits > 0 and hits == last - first + 1
+        return hits > 0
 
     def service_let_bounce(
         self,
@@ -212,7 +233,10 @@ class FlightEvidence:
         if (
             landing is None
             or landing.kind != "bounce"
-            or not self.covers(shot.frame, landing.frame + CONTACT_TIME_GUARD_FRAMES)
+            or not self.covers(
+                self.flight_span(shot, shot)[0],
+                landing.frame + CONTACT_TIME_GUARD_FRAMES,
+            )
         ):
             return None
         start, end = self.window(shot)
@@ -250,20 +274,22 @@ class FlightEvidence:
         first, last = self.window(net)
         if not self.covers(first, last):
             return False
-        contact_supported = False
+        contact_samples = []
         for frame in range(first, last + 1):
             x, y, z = self.track.xyz(frame)
-            if (
+            contact_samples.append(
                 self.profile.crossing_in_net_span(x)
                 and abs(y) <= DEFAULT_THRESHOLDS.net_plane_tolerance_m
                 and z <= self.profile.net_height_at_x(x) + self.profile.ball_radius_m
-            ):
-                contact_supported = True
-                break
+            )
+        contact_supported = (
+            all(contact_samples) if self.interval_timing else any(contact_samples)
+        )
         if not contact_supported:
             return False
         end = floor(bounce.upper)
         if not self.covers(first, end):
             return False
-        departure = -shot.court_side * self.track.positions[net.frame : end + 1, 1]
+        start = first if self.interval_timing else net.frame
+        departure = -shot.court_side * self.track.positions[start : end + 1, 1]
         return bool((departure <= DEFAULT_THRESHOLDS.net_plane_tolerance_m).all())

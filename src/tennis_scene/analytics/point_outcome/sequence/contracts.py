@@ -33,6 +33,7 @@ class MatchInput:
     clips: tuple[ClipObservation, ...]
     boundaries: BoundaryKind
     condition: Literal["detailed_annotations"] = DETAILED_ANNOTATIONS
+    contact_time_radius: int | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -44,6 +45,9 @@ class MatchInput:
             )
         if self.setup.rules.sport != self.profile.sport_type:
             raise ValueError("Court profile sport must match the competition rules")
+        radius = self.contact_time_radius
+        if radius is not None and (type(radius) is not int or radius < 1):
+            raise ValueError("Contact timing needs a positive integer radius in frames")
         times = [
             (clip.source_start_s, clip.source_end_s, clip.clip_id)
             for clip in self.clips
@@ -65,6 +69,12 @@ class ObservedServe:
     court: ServiceCourt | None
     attempt: ServeAttempt
     opening_pair_end: CourtEnd | None = None
+    timing_hold_reason: str | None = None
+    possible_frames: tuple[int, int] | None = None
+
+    @property
+    def time_bounds(self) -> tuple[int, int]:
+        return self.possible_frames or (self.frame, self.frame)
 
 
 @dataclass(frozen=True, slots=True)

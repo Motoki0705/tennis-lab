@@ -18,7 +18,6 @@ from src.tennis_scene.analytics.geometry import (
 )
 from src.tennis_scene.analytics.metrics import TerminalCause
 from src.tennis_scene.analytics.point_outcome.evidence import (
-    LINE_GUARD_M,
     OUT_CALLS,
     OUT_DIRECTION_UNCERTAIN,
     FlightEvidence,
@@ -201,8 +200,7 @@ def _returned_after_bounce(
         and flight.bounces
         and evidence.link_hold(shot, flight.bounces[0]) is None
         and evidence.link_hold(flight.bounces[0], reply) is None
-        and shot.court_side * evidence.track.xyz(flight.bounces[0].frame)[1]
-        < -LINE_GUARD_M
+        and evidence.lands_across_net(shot, flight.bounces[0])
         and all(
             event.kind != "net" or event.subtype in ("net_in", None)
             for event in flight.contacts
@@ -241,7 +239,8 @@ def _serve_restart_problem(
 ) -> tuple[str, tuple[GeometryEvent, ...]] | None:
     if outcome.upper >= restart.lower:
         return "ambiguous_event_order", ()
-    if not evidence.covers(outcome.frame, restart.frame):
+    first, last = evidence.flight_span(outcome, restart)
+    if not evidence.covers(first, last):
         return "serve_restart_tracking_gap", ()
     # A labelled dead-ball observation can sit between attempts. An
     # unidentified contact or an unclassified exclusion can hide play there.
@@ -249,7 +248,8 @@ def _serve_restart_problem(
         (
             event
             for event in events
-            if outcome.frame <= event.frame <= restart.frame
+            if evidence.flight_span(event, event)[1] >= first
+            and evidence.flight_span(event, event)[0] <= last
             and event.source_event_id
             not in (outcome.source_event_id, restart.source_event_id)
             and (
@@ -279,11 +279,14 @@ def predict_point(
     match_format: MatchFormat,
     retry_candidates: Collection[str] = (),
     dead_ball_ids: Collection[str] = (),
+    interval_timing: bool = False,
 ) -> PointOutcome:
     if mode not in ("oracle_v4", "auto_events", DETAILED_ANNOTATIONS):
         raise ValueError(f"Unknown point evidence mode: {mode!r}")
     annotated = mode != "auto_events"
-    evidence = FlightEvidence(trajectory, events, profile, corroborate=annotated)
+    evidence = FlightEvidence(
+        trajectory, events, profile, corroborate=annotated, interval_timing=interval_timing
+    )
     geometry = extract_geometry(
         trajectory, events, profile=profile, match_format=match_format
     )
@@ -373,12 +376,13 @@ def predict_point(
                     return hold("serve_contact_uncertain", shot)
                 server_side = side
                 before = trajectory.event_coverage
+                earliest, latest = evidence.flight_span(shot, shot)
                 if (
-                    shot.frame < SERVE_LEAD_IN_S * trajectory.fps
+                    earliest < SERVE_LEAD_IN_S * trajectory.fps
                     or (
                         annotated
                         and before is not None
-                        and not before[: shot.frame].all()
+                        and not before[:latest].all()
                     )
                     or any(
                         event.excluded_reason and event.kind == "shot"
@@ -642,7 +646,7 @@ def predict_point(
             if reason:
                 if live_reply is None:
                     return hold(reason, shot, first, second)
-            elif side * trajectory.xyz(second.frame)[1] < -LINE_GUARD_M:
+            elif evidence.lands_across_net(shot, second):
                 if live_reply is not None:
                     return hold(
                         "terminal_landing_followed_by_contact",
