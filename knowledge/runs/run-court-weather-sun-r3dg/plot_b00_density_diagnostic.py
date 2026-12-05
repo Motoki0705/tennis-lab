@@ -107,17 +107,11 @@ def plot(reference, measured, output, pre_reset=None):
     }:
         raise ValueError("Expected 429 training and 62 holdout captures")
     steps = CHECKPOINT_STEPS
-    step_labels = ["3,000", "6,000"]
     if pre_reset:
         early = pre_reset_rows(pre_reset, official, groups)
         for arm, row in early.items():
             groups[arm].insert(0, row)
         steps = (2000, *CHECKPOINT_STEPS)
-        step_labels = [
-            "2,000\nBefore reset",
-            "3,000\nAfter reset",
-            "6,000\nAfter reset",
-        ]
     for row in [
         rows[30000],
         *(record for group in groups.values() for record in group),
@@ -135,6 +129,11 @@ def plot(reference, measured, output, pre_reset=None):
                 )
 
     figure = Figure(figsize=(11, 6.7), dpi=110, layout="constrained")
+    if pre_reset:
+        figure.supxlabel(
+            "Training updates (3,000 and 6,000 are immediately after opacity resets)",
+            fontsize=10,
+        )
     axes = figure.subplots(2, 3, sharex=True)
     specs = (
         ("Total Gaussians", lambda r: r["gaussians"]),
@@ -152,7 +151,7 @@ def plot(reference, measured, output, pre_reset=None):
     )
     for axis, (title, value) in zip(axes.flat, specs, strict=True):
         axis.set_title(title)
-        axis.set_xticks(steps, step_labels)
+        axis.set_xticks(steps, [f"{step:,}" for step in steps])
         axis.grid(alpha=0.25)
         for (arm, records), marker in zip(
             groups.items(), ("o", "s", "^", "D"), strict=True

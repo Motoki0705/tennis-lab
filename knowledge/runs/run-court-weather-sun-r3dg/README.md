@@ -528,7 +528,7 @@ Holdout PSNR improved by 0.17–1.10 dB across the arms at 3,000 updates. At 6,0
 
 The recorded camera draws matched for all 6,000 updates of each arm. The CPU audit verified all nine checkpoint hashes and recomputed the airborne inventories with the same court transform. The reported train and holdout means were checked against the same ordered 429 and 62 capture IDs respectively. On the six probes per checkpoint, the native S2 and shared evaluation renderers matched exactly in raw RGB and PSNR (54 pairs). This makes a renderer mismatch unlikely on the verified capture path. [Results, resource measurements, and raw receipt hashes](density-diagnostic-evidence.json)
 
-![Gaussian counts, airborne opacity and capture PSNR for four B00 density settings at the two opacity resets](figures/density-diagnostic.png)
+![Gaussian counts, airborne opacity and capture PSNR for four B00 density settings before and immediately after opacity resets](figures/density-diagnostic-with-pre-reset.png)
 
 | Completed stage | Queue occupancy (s) | Median update wall time (s) | Peak sampled device use (GiB) | Measured output (MB) |
 |---|---:|---:|---:|---:|
@@ -541,29 +541,33 @@ The recorded camera draws matched for all 6,000 updates of each arm. The CPU aud
 | Reference capture evaluation, retry | 47.63 | — | 4.85 | 0.34 |
 | Three-arm capture evaluation | 45.00 | — | 2.46 | 0.36 |
 
-The diagnostic occupied **1,453.49 s (0.4037 local GPU hours)** including the failed reference attempt. The highest independent nvidia-smi sample was 3,964 MiB, and peak measured host RSS was 2.70 GiB. S2 cumulative occupancy is **1.2730 local GPU hours and 0 A100 GPU hours**. Each job stayed within 15 minutes.
+The diagnostic occupied **1,453.49 s (0.4037 local GPU hours)** including the failed reference attempt. The highest independent nvidia-smi sample was 3,964 MiB, and peak measured host RSS was 2.70 GiB. S2 cumulative occupancy through these jobs was **1.2730 local GPU hours and 0 A100 GPU hours**. Each job stayed within 15 minutes.
 
 From the worktree root, regenerate the figure and verify the recorded comparisons.
 
 ```bash
-study=outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/r3dg/b00-density-diagnostic-v1
+vendor=outputs/court_detection/campaign/weather-sun-ablation-v1/vendor/r3dg
+study="$vendor/b00-density-diagnostic-v1"
+pre_reset="$vendor/b00-density-pre-reset-v1"
 .venv/bin/python -B knowledge/runs/run-court-weather-sun-r3dg/plot_b00_density_diagnostic.py \
   --reference "$study/reference-psnr-retry" --measured "$study/arm-psnr" \
-  --output "$study/figures/density-diagnostic.png"
+  --pre-reset "$pre_reset" --output "$pre_reset/figures/density-diagnostic-with-pre-reset.png"
 ```
 
 ### Before the first opacity reset
 
-The four 2,000-update checkpoints survived the December 5 restart and their source jobs have completed receipts. The capture draw prefix had already been checked against the official geometry fit for each arm. A CPU read verified every checkpoint's SHA-256, seed, effective optimization settings, and 2,000-update marker. Maximum opacity was 1.0 in all four states. The same aligned 0.5–5 m airborne region gave these counts.
+The four 2,000-update checkpoints survived the December 5 restart. The CPU audit checked every checkpoint's SHA-256, seed and effective settings against the archived inputs. The first 2,000 camera draws matched for each arm. Maximum opacity was 1.0 in all four states. The completed GPU reports used the same ordered 429 training and 62 holdout captures as the 3,000- and 6,000-update comparison. The native and shared renderers matched exactly in RGB and PSNR on the 24 representative camera and checkpoint pairs.
 
-| Settings | Total Gaussians | Airborne Gaussians | Airborne opacity sum |
-|---|---:|---:|---:|
-| Official reference | 820,615 | 228,776 | 134,574.74 |
-| Screen gradients only | 144,584 | 9,706 | 2,274.35 |
-| `percent_dense=0.01` | 257,412 | 83,040 | 54,909.62 |
-| Both changes | 146,084 | 9,703 | 2,380.62 |
+| Settings | Total Gaussians | Airborne Gaussians | Airborne opacity sum | Train PSNR (dB) | Holdout PSNR (dB) | Holdout change vs reference (dB) |
+|---|---:|---:|---:|---:|---:|---:|
+| Official reference | 820,615 | 228,776 | 134,574.74 | 16.6832 | 15.2966 | 0.0000 |
+| Screen gradients only | 144,584 | 9,706 | 2,274.35 | 16.9036 | 15.6755 | +0.3788 |
+| `percent_dense=0.01` | 257,412 | 83,040 | 54,909.62 | 15.0533 | 13.9146 | −1.3821 |
+| Both changes | 146,084 | 9,703 | 2,380.62 | 16.8819 | 15.6206 | +0.3239 |
 
-The four queued PSNR jobs use the archived checkpoints and the frozen 429/62 capture split. Their inputs and queue IDs are recorded under `b00-density-pre-reset-v1` in the vendor output directory. Each job writes its own report and six-view renderer comparison. The figure generator accepts that directory as `--pre-reset` once all four reports are available.
+Screen gradients alone reduced the airborne count by 95.8% and gained 0.38 dB on holdout before the first reset. Increasing `percent_dense` alone lowered the airborne count by 63.7% and lowered holdout PSNR by 1.38 dB. Changing both settings produced nearly the same airborne count as the screen-only arm and gained 0.32 dB over the reference. These results apply to B00 at seed 42 and step 2,000. The 30,000-update geometry and direct-sun outcomes for the changed rules remain unmeasured.
+
+The four measurements occupied **138.74 s (0.0385 local GPU hours)**. Peak sampled device use was 2.79 GiB, peak nvidia-smi usage was 1,860 MiB and peak host RSS was 2.23 GiB. S2 cumulative occupancy reached **1.3116 local GPU hours and 0 A100 GPU hours**. The capture reports and per-image scores are under `b00-density-pre-reset-v1` in the vendor output directory. [Evaluation receipts, resource measurements and exact scores](density-pre-reset-evidence.json)
 
 ### Prepared screen-gradient-only geometry continuation
 
