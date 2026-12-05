@@ -60,7 +60,6 @@ from src.tennis_scene.analytics.statistics_score_candidates import (
     score_candidate_population,
 )
 from src.tennis_scene.analytics.statistics_scoring import (
-    SCORE_RECONSTRUCTION_UNAVAILABLE,
     Game,
     ScoreOpportunity,
     score_populations,
@@ -538,12 +537,7 @@ def _point_opportunity(
 ) -> Sample:
     assert point.id is not None
     if score is None:
-        return _unknown(
-            point.id,
-            SCORE_RECONSTRUCTION_UNAVAILABLE
-            if point.inferred
-            else "game_boundaries_or_score_unavailable",
-        )
+        return _unknown(point.id, "game_boundaries_or_score_unavailable")
     if "break_point" in metric_id:
         if not score.regular_game:
             return _excluded(point.id, "final_game_or_tiebreak")
@@ -565,7 +559,6 @@ def _point_opportunity(
         point.id,
         point.winner == side,
         points=score.point_ids,
-        route=ConfirmationRoute.AUTO_SCORE_OPPORTUNITY if score.reconstructed else None,
     )
 
 
@@ -738,8 +731,6 @@ def _point_result(
     *,
     reference_below_high: bool,
 ) -> Sample:
-    if metric_id.startswith("score.") and point.score_hold_reason is not None:
-        return _unknown(point.id, point.score_hold_reason)
     if (hold := _point_base(point)) is not None:
         return hold
     event_id = point.id
@@ -972,7 +963,6 @@ def _game_sample(
         event_id,
         game.winner == side,
         points=game.point_ids,
-        route=ConfirmationRoute.AUTO_GAME_LEDGER if game.reconstructed else None,
     )
 
 
