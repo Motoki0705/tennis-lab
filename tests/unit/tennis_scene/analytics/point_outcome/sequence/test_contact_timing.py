@@ -23,9 +23,8 @@ from src.tennis_scene.analytics.point_outcome.rules import (
     predict_point,
 )
 from src.tennis_scene.analytics.point_outcome.sequence import perturbations
-from src.tennis_scene.analytics.point_outcome.sequence.joint import build_graph
-from src.tennis_scene.analytics.point_outcome.sequence.player_evidence import (
-    PlayerEvidence,
+from src.tennis_scene.analytics.point_outcome.sequence.evaluate_confirmation import (
+    _research_opening,
 )
 from src.tennis_scene.analytics.profiles import SOFT_TENNIS_STANDARD
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
@@ -189,16 +188,29 @@ def test_an_interior_frame_changes_the_service_call_even_when_endpoints_agree() 
     assert perturbed.serve_attempts[0].hold_reason == "uncertain_landing"
 
 
-def test_joint_opening_holds_when_contact_intervals_can_change_the_order() -> None:
+def test_research_opening_holds_when_contact_intervals_can_change_the_order() -> None:
     serve = GeometryEvent(
         "serve", 25, "shot", "serve_overhead", court_side=1, status="certain"
     )
     bounce = GeometryEvent("bounce", 28, "bounce", status="certain")
     clip = _clip(0, (serve, bounce), {0: (2.0, 11.0, 2.0)})
     match = replace(_match(clip), contact_time_radius=3)
-    graph = build_graph(
-        match, PlayerEvidence({}, {}, {}), terminal_mode="unconstrained"
+    research, opening = _research_opening(match)
+    assert opening is not None
+    assert opening.end is None
+    assert opening.hold_reason == CONTACT_TIME_ORDER_UNRESOLVED
+    assert research.setup.initial[0].team_a_end is None
+
+
+def test_research_opening_checks_the_proposal_at_its_remeasured_time() -> None:
+    serve = replace(OPENING, frame=22)
+    clip = _clip(0, (), {20: ORIGIN, 37: LEGAL})
+    clip = replace(
+        clip, contact_proposals=(ContactProposal(serve, exact_supported=False),)
     )
-    assert graph.opening is not None
-    assert graph.opening.end is None
-    assert graph.opening.hold_reason == CONTACT_TIME_ORDER_UNRESOLVED
+    match = replace(_match(clip), contact_time_radius=3)
+    research, opening = _research_opening(match)
+    assert opening is not None
+    assert opening.source_event_id == serve.source_event_id
+    assert opening.end == 1
+    assert research.setup.initial[0].team_a_end == 1
