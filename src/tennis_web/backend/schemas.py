@@ -126,6 +126,9 @@ class MatchSummary(ResponseModel):
     id: str
     title: str
     played_on: date | None
+    imported_at: AwareDatetime = Field(
+        description="When the match was imported into the analytics database."
+    )
     venue: str | None
     sport: Literal["soft_tennis"]
     format: MatchFormat

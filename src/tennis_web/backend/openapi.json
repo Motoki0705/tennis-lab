@@ -505,6 +505,12 @@
             "title": "Id",
             "type": "string"
           },
+          "importedAt": {
+            "description": "When the match was imported into the analytics database.",
+            "format": "date-time",
+            "title": "Importedat",
+            "type": "string"
+          },
           "insights": {
             "items": {
               "$ref": "#/components/schemas/Insight"
@@ -621,6 +627,7 @@
           "id",
           "title",
           "playedOn",
+          "importedAt",
           "venue",
           "sport",
           "format",
@@ -887,6 +894,12 @@
             "title": "Id",
             "type": "string"
           },
+          "importedAt": {
+            "description": "When the match was imported into the analytics database.",
+            "format": "date-time",
+            "title": "Importedat",
+            "type": "string"
+          },
           "isDemo": {
             "title": "Isdemo",
             "type": "boolean"
@@ -971,6 +984,7 @@
           "id",
           "title",
           "playedOn",
+          "importedAt",
           "venue",
           "sport",
           "format",
