@@ -32,8 +32,8 @@ notes、プレー球の対象定義はtask文書に残る。保存した派生fi
 
 観測・推定はともに重み**1**とし、注釈座標は変更しない。利用可能な全viewをDLTと
 pixel再投影の最小二乗で三角測量する。**平滑化、補間秒数上限、再投影誤差によるview選別、
-速度・高さの制限、軌道長によるgateは設けない**。モデル/v2経路の観測限定LOESS・
-consensus・再構成方針とschemaは維持する。
+速度・高さの制限、軌道長によるgateは設けない**。検出器の経路は観測点だけにLOESSと
+consensusを適用する。
 
 位置利用可が2view未満なら、座標0・欠測mask、`missing_reasons="insufficient_views"`と
 rejection code 1を保存する。退化rayや非正の深度を含む幾何solverの不成立は
@@ -84,13 +84,6 @@ result = runner.output("ball_triangulation")
 bind時に期待するimport identityも固定する。bundleや注釈revisionの指定を変えた後、
 旧採用artifactをloadすると失敗するため、指定したrevisionを先にimportする。
 最終scene assemblyは共通のball出力base契約を受け、binderが注釈trajectoryのportを宣言する。
-
-## 旧v2 import
-
-`ball_annotations.py::import_ball_annotations`は[component qualification](../../../../tests/benchmarks/component_pipeline.py)
-向けの暫定v2 importとして残す。`<directory>/<camera>_annotations.json`を読み、数値点種を保持し、
-observedだけを実測にする。v3の利用規則を付け替えず、旧注釈を変換しない。
-importの`origin=import`を記録し、nodeに宣言した上流artifactの依存を引き続き必須とする。
 
 ## 検証
 
