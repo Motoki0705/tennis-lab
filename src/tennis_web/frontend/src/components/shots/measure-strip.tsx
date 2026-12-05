@@ -15,16 +15,17 @@ export function measureDomain(values: (number | null)[], step: number, floor?: n
   return { min: floor === undefined ? min : Math.min(floor, min), max: max === min ? max + step : max };
 }
 
-function measureFootnote(value: MetricValue): string {
+/** Population behind a mean, in words; `shots` is the number of rows under the same condition. */
+function measureFootnote(value: MetricValue, shots: number): string {
   switch (value.kind) {
     case "unavailable":
-      return value.reason;
+      return shots === 0 ? "この条件の打球はありません" : `測れた打球がありません（この条件の打球 ${shots}本）`;
     case "confirmed":
       return `${value.denominator ?? "?"}本の平均`;
     case "reference":
-      return `測れた${value.denominator}本の平均・測れず ${value.unresolved}本`;
+      return `測れた${value.denominator}本の平均・保留 ${value.unresolved}本`;
     case "interval":
-      return `${value.denominator}本中 測れず ${value.unresolved}本`;
+      return `測れた${value.denominator}本・保留 ${value.unresolved}本`;
   }
 }
 
@@ -87,7 +88,7 @@ export function MeasureStrip({
           </span>
         </div>
       )}
-      <p className="text-[11px] leading-snug text-muted-foreground">{measureFootnote(value)}</p>
+      <p className="text-[11px] leading-snug text-muted-foreground">{measureFootnote(value, samples.length)}</p>
     </div>
   );
 }

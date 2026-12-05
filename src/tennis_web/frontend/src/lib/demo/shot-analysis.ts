@@ -6,15 +6,18 @@
  */
 import {
   ANALYSIS_STROKES,
+  checkOutcome,
   CONTACT_ZONE_VERSION,
   CONTACT_ZONES,
+  isAnalysisStroke,
+  OUTCOME_DEPENDENT_CONFIRMATION,
   SHOT_ERRORS,
   SHOT_METRIC_UNITS,
   shotConditionKey,
   shotConditions,
+  shotOutcomeGroup,
   ZONE_RANGE,
-  isAnalysisStroke,
-  type ShotCondition,
+  type ShotConditionParts,
   type ShotError,
 } from "@/lib/contract/shot-analysis";
 import { COURT } from "@/lib/court/geometry";
@@ -26,6 +29,8 @@ import type {
   MetricValue,
   Point,
   ShotAnalysisCoverage,
+  ShotAnalysisMetricId,
+  ShotAnalysisOutcome,
   ShotAnalysisRow,
   ShotPage,
   ShotTrajectory,
@@ -38,8 +43,10 @@ const SAMPLE_HZ = 15;
 const GRAVITY = 9.81;
 /** Above this share of unknown results a rate is reported as a range. */
 const INTERVAL_SHARE = 0.25;
+/** Share of rally shots whose hitting pair stays unresolved. */
+const UNATTRIBUTED_SHARE = 0.03;
 
-const LABELS: Record<string, [string, string]> = {
+const LABELS: Record<ShotAnalysisMetricId, [string, string]> = {
   "shot.miss_rate": ["ミス率", "結果がわかった打球のうち、ネットかアウトになった割合。"],
   "shot.net_error_rate": ["ネットミス率", "結果がわかった打球のうち、ネットにかかった割合。"],
   "shot.out_long_rate": ["バックアウト率", "結果がわかった打球のうち、ベースラインを越えた割合。"],
@@ -49,7 +56,7 @@ const LABELS: Record<string, [string, string]> = {
   "shot.mean_contact_height": ["平均打点高", "打点の高さを測れた打球の平均。"],
 };
 
-export const SHOT_METRIC_DEFINITIONS: MetricDefinition[] = Object.entries(SHOT_METRIC_UNITS).map(([id, unit]) => ({
+export const SHOT_METRIC_DEFINITIONS: MetricDefinition[] = (Object.entries(SHOT_METRIC_UNITS) as [ShotAnalysisMetricId, MetricDefinition["unit"]][]).map(([id, unit]) => ({
   id,
   scope: "side",
   label: LABELS[id][0],
@@ -131,46 +138,73 @@ function trajectoryOf(rng: Rng, row: ShotAnalysisRow, side: SideId): Pick<ShotAn
   return { trajectory, trajectoryMissingReason: null };
 }
 
-type Result = ShotError | "in" | "unknown";
+type Result = NonNullable<ShotAnalysisOutcome["result"]>;
 
-/** Immediate result of a demo shot. Out-balls are classified by where they landed. */
-function resultOf(row: ShotAnalysisRow): Result {
-  if (row.netFault) return "net_error";
-  if (!row.landing || row.landing.call === "unknown") return "unknown";
-  if (row.landing.call === "in") return "in";
+/** The line call of an observed landing, as the geometry would make it; null when it does not decide. */
+function lineCall(row: ShotAnalysisRow): Result | null {
+  if (!row.landing || row.landing.call === "unknown") return null;
+  if (row.landing.call === "in") return "legal";
   const wide = Math.abs(row.landing.x) > COURT.doublesHalfWidth;
   const long = Math.abs(row.landing.y) > COURT.halfLength;
   if (wide && long) return "out_both";
   if (long) return "out_long";
   if (wide) return "out_wide";
-  return "unknown";
+  return null;
 }
 
-function rate(rows: ShotAnalysisRow[], errors: readonly ShotError[]): MetricValue {
-  const results = rows.map(resultOf);
-  const total = results.length;
-  const unknown = results.filter((r) => r === "unknown").length;
-  const known = total - unknown;
-  const hits = results.filter((r) => (errors as readonly Result[]).includes(r)).length;
-  if (total === 0) return { kind: "unavailable", reason: "この条件の打球がありません。" };
-  if (known === 0) return { kind: "unavailable", reason: "結果がわかった打球がありません。" };
-  if (unknown === 0) return { kind: "confirmed", value: hits / total, numerator: hits, denominator: total };
-  if (unknown / total > INTERVAL_SHARE) {
-    return { kind: "interval", low: hits / total, high: (hits + unknown) / total, reference: hits / known, denominator: total, unresolved: unknown };
+/**
+ * The adopted outcome of a demo shot, by the backend's precedence: a reviewed
+ * ending first, then the line call of the landing, then evidence that can only
+ * confirm one result, which the miss rates hold as unresolved.
+ */
+function outcomeOf(rng: Rng, row: ShotAnalysisRow, point: Point, last: boolean): ShotAnalysisOutcome {
+  const cause = point.terminalCause;
+  if (last && cause !== "unknown" && point.winner?.status === "confirmed" && rng.chance(0.5)) {
+    const result: Result = (SHOT_ERRORS as readonly string[]).includes(cause) ? (cause as ShotError) : "legal";
+    return { result, kind: "confirmed", source: "reviewed_terminal_cause", holdReason: null };
   }
-  return { kind: "reference", value: hits / known, numerator: hits, denominator: known, unresolved: unknown };
+  const call = lineCall(row);
+  if (call !== null) return { result: call, kind: "reference", source: "geometry_line_call_candidate", holdReason: null };
+  if (row.netFault) return { result: "net_error", kind: "reference", source: "annotated_net_stop", holdReason: OUTCOME_DEPENDENT_CONFIRMATION };
+  if (!last) return { result: "legal", kind: "reference", source: "continued_play", holdReason: OUTCOME_DEPENDENT_CONFIRMATION };
+  const holdReason = row.landing ? "geometry_line_call_uncertain" : "geometry_landing_outcome_dependent_missing";
+  return { result: null, kind: "unavailable", source: null, holdReason };
 }
 
-function mean(rows: ShotAnalysisRow[], pick: (row: ShotAnalysisRow) => number | null): MetricValue {
+/** The codes behind an unavailable value, joined as the API joins them. */
+function unavailable(reasons: (string | null)[]): MetricValue {
+  const codes = [...new Set(reasons.filter((r): r is string => r !== null))].sort();
+  return { kind: "unavailable", reason: codes.length > 0 ? codes.join(", ") : "no_resolved_observations" };
+}
+
+/**
+ * A rate as the analytics store reports it. The denominator counts shots with
+ * a counted result; `unresolved` holds the rest of the condition's shots and
+ * the `possible` ones that might belong to it.
+ */
+function rate(rows: ShotAnalysisRow[], errors: readonly ShotError[], possible: number): MetricValue {
+  const known = rows.filter((r) => shotOutcomeGroup(r.outcome) !== "unresolved");
+  const held = rows.length - known.length + possible;
+  const hits = known.filter((r) => (errors as readonly (string | null)[]).includes(r.outcome.result)).length;
+  if (known.length === 0) return unavailable(rows.map((r) => r.outcome.holdReason));
+  if (held === 0) return { kind: "confirmed", value: hits / known.length, numerator: hits, denominator: known.length };
+  const all = known.length + held;
+  if (held / all > INTERVAL_SHARE) {
+    return { kind: "interval", low: hits / all, high: (hits + held) / all, reference: hits / known.length, denominator: known.length, unresolved: held };
+  }
+  return { kind: "reference", value: hits / known.length, numerator: hits, denominator: known.length, unresolved: held };
+}
+
+function mean(rows: ShotAnalysisRow[], pick: (row: ShotAnalysisRow) => number | null, missing: string, possible: number): MetricValue {
   const values = rows.map(pick).filter((v): v is number => v !== null);
-  if (rows.length === 0) return { kind: "unavailable", reason: "この条件の打球がありません。" };
-  if (values.length === 0) return { kind: "unavailable", reason: "測れた打球がありません。" };
+  if (values.length === 0) return unavailable(rows.length > 0 ? [missing] : []);
   const value = values.reduce((a, b) => a + b, 0) / values.length;
-  if (values.length === rows.length) return { kind: "confirmed", value, numerator: values.length, denominator: values.length };
-  return { kind: "reference", value, numerator: values.length, denominator: values.length, unresolved: rows.length - values.length };
+  const held = rows.length - values.length + possible;
+  if (held === 0) return { kind: "confirmed", value, numerator: values.length, denominator: values.length };
+  return { kind: "reference", value, numerator: values.length, denominator: values.length, unresolved: held };
 }
 
-function matches(row: ShotAnalysisRow, side: SideId, { stroke, zone }: ShotCondition): boolean {
+function matches(row: ShotAnalysisRow, side: SideId, { stroke, zone }: ShotConditionParts): boolean {
   if (row.hitter.side !== side) return false;
   // Stroke conditions leave out unknown strokes and centre volleys; zone conditions keep them.
   if (stroke !== undefined && row.stroke !== stroke) return false;
@@ -178,20 +212,31 @@ function matches(row: ShotAnalysisRow, side: SideId, { stroke, zone }: ShotCondi
   return true;
 }
 
+/** A shot that might belong to the condition: its pair, or its zone under a zone condition, is unresolved. */
+function mightMatch(row: ShotAnalysisRow, side: SideId, { stroke, zone }: ShotConditionParts): boolean {
+  if (stroke !== undefined && row.stroke !== stroke) return false;
+  const sideOpen = row.hitter.side === null;
+  const zoneOpen = zone !== undefined && row.zone === null;
+  if (!sideOpen && row.hitter.side !== side) return false;
+  if (!zoneOpen && zone !== undefined && row.zone !== zone) return false;
+  return sideOpen || zoneOpen;
+}
+
 function cellsFor(rows: ShotAnalysisRow[]): MetricCell[] {
   const cells: MetricCell[] = [];
   for (const side of ["A", "B"] as const) {
     for (const condition of shotConditions()) {
       const selected = rows.filter((row) => matches(row, side, condition));
+      const possible = rows.filter((row) => mightMatch(row, side, condition)).length;
       const key = shotConditionKey(condition);
-      const push = (metricId: string, value: MetricValue) => cells.push({ metricId, side, condition: key, value, evidence: null });
-      push("shot.miss_rate", rate(selected, SHOT_ERRORS));
-      push("shot.net_error_rate", rate(selected, ["net_error"]));
-      push("shot.out_long_rate", rate(selected, ["out_long"]));
-      push("shot.out_wide_rate", rate(selected, ["out_wide"]));
-      push("shot.out_both_rate", rate(selected, ["out_both"]));
-      push("shot.mean_speed", mean(selected, (row) => row.speedKmh));
-      push("shot.mean_contact_height", mean(selected, (row) => row.contact?.heightM ?? null));
+      const push = (metricId: ShotAnalysisMetricId, value: MetricValue) => cells.push({ metricId, side, condition: key, value, evidence: null });
+      push("shot.miss_rate", rate(selected, SHOT_ERRORS, possible));
+      push("shot.net_error_rate", rate(selected, ["net_error"], possible));
+      push("shot.out_long_rate", rate(selected, ["out_long"], possible));
+      push("shot.out_wide_rate", rate(selected, ["out_wide"], possible));
+      push("shot.out_both_rate", rate(selected, ["out_both"], possible));
+      push("shot.mean_speed", mean(selected, (row) => row.speedKmh, "speed_missing", possible));
+      push("shot.mean_contact_height", mean(selected, (row) => row.contact?.heightM ?? null, "contact_height_missing", possible));
     }
   }
   return cells;
@@ -231,7 +276,7 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
   const rows: ShotAnalysisRow[] = [];
   let serves = 0;
   for (const point of points) {
-    for (const shot of point.shots) {
+    for (const [i, shot] of point.shots.entries()) {
       if (shot.role === "serve") {
         serves += 1;
         continue;
@@ -239,16 +284,22 @@ export function buildDemoShotAnalysis(seed: number, generation: string, points: 
       const r = rng.next();
       if (r < 0.07) shot.stroke = null;
       else if (r < 0.12 && (shot.stroke === "volley_forehand" || shot.stroke === "volley_backhand")) shot.stroke = "volley_center";
-      if (shot.hitter.side === null) throw new Error("demo shots always have a hitting side");
+      const side = shot.hitter.side;
+      if (side === null) throw new Error("demo shots always have a hitting side");
       const row: ShotAnalysisRow = {
         ...shot,
+        // The analysis attributes each shot on its own; a few stay unresolved and count for neither pair.
+        hitter: rng.chance(UNATTRIBUTED_SHARE) ? { side: null, playerId: null, status: "unknown" } : shot.hitter,
         pointId: point.id,
         zone: null,
         zoneMissingReason: null,
+        outcome: { result: null, kind: "unavailable", source: null, holdReason: "not_generated" },
         trajectory: null,
         trajectoryMissingReason: null,
       };
-      Object.assign(row, zoneOf(rng, row), trajectoryOf(rng, row, shot.hitter.side));
+      Object.assign(row, zoneOf(rng, row), trajectoryOf(rng, row, side));
+      row.outcome = outcomeOf(rng, row, point, i === point.shots.length - 1);
+      checkOutcome(row);
       if (shot.stroke !== null && shot.stroke !== "volley_center" && !isAnalysisStroke(shot.stroke)) {
         throw new Error(`unexpected rally stroke ${shot.stroke}`);
       }

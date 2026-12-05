@@ -205,13 +205,21 @@ test("the stroke screen compares the five strokes with value kinds and counts", 
     const card = cards.nth(i);
     await expect(card.getByRole("heading")).toHaveText(new RegExp(`^${label}\\d+本$`));
     await expect(card.getByText("ミス率")).toBeVisible();
-    await expect(card.getByText(/本中|出せません|この条件の打球がありません/).first()).toBeVisible();
+    await expect(card.getByText(/結果を数えた|出せません|この条件の打球はありません/).first()).toBeVisible();
   }
-  // Unknown strokes and centre volleys are counted but kept out of the five.
+  // Unknown strokes and centre volleys are counted but kept out of the five; shots without a pair count for neither pair.
   await expect(page.getByText(/種類がわからない\d+本とセンターボレー\d+本は、種類ごとの母数に入れていません。/)).toBeVisible();
-  for (const label of KIND_LABELS) {
-    expect(await page.getByText(label, { exact: true }).count()).toBeGreaterThan(1);
+  await expect(page.getByText(/打ったペアがわからない[1-9]\d*本は、どちらのペアにも入れていません。/)).toBeVisible();
+  // Beyond the legend, the cards and the zone split of the two pairs use all four kinds.
+  const seen = new Set<string>();
+  for (const pair of [0, 1]) {
+    if (pair === 1) {
+      await page.getByRole("radiogroup", { name: "打ったペア" }).getByRole("radio").nth(1).click();
+      await expect(page).toHaveURL(/side=B/);
+    }
+    for (const label of KIND_LABELS) if ((await page.getByText(label, { exact: true }).count()) > 1) seen.add(label);
   }
+  expect([...seen].sort()).toEqual([...KIND_LABELS].sort());
   // Ground strokes are never hit at the net in the demo: that zone shows a dash, not a zero.
   await page.getByRole("radiogroup", { name: "種類を切り替える" }).getByRole("radio", { name: "バック", exact: true }).click();
   await expect(page).toHaveURL(/stroke=backhand/);
@@ -219,6 +227,13 @@ test("the stroke screen compares the five strokes with value kinds and counts", 
   const netFront = page.getByRole("listitem").filter({ hasText: /^ネット前0本/ });
   await expect(netFront.getByText("—")).toBeVisible();
   await expect(netFront.getByText("出せません")).toBeVisible();
+  // Every listed shot says whether a person confirmed its result, and on what it rests.
+  const items = page.getByRole("region", { name: "バックを詳しく見る" }).getByRole("list", { name: "打球の一覧" }).getByRole("listitem");
+  await expect(items.first()).toBeVisible();
+  for (const item of await items.all()) {
+    await expect(item.getByText(/^(人が確認|参考|判定なし)$/)).toHaveCount(1);
+    await expect(item.getByText(/^(判定: |結果不明の理由: )/)).toHaveCount(1);
+  }
   await page.screenshot({ path: info.outputPath(`${info.project.name}-strokes-backhand.png`), fullPage: true });
   expect(errors).toEqual([]);
 });

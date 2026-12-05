@@ -6,9 +6,10 @@ import { Film } from "lucide-react";
 
 import { ZONE_LABEL } from "@/lib/contract/shot-analysis";
 import type { ShotAnalysisRow } from "@/lib/contract/types";
-import { shotResultLabel, STROKE_LABEL } from "@/lib/format";
+import { STROKE_LABEL } from "@/lib/format";
 import { matchPath } from "@/lib/navigation/analysis-tabs";
 import { cn } from "@/lib/utils";
+import { isHeldResult, OutcomeLegend, OutcomeResult, outcomeBasis } from "./shot-outcome";
 
 const PAGE = 12;
 
@@ -19,8 +20,9 @@ export function shotPointHref(matchId: string, row: Pick<ShotAnalysisRow, "id" |
 }
 
 /**
- * The shots behind the numbers above, in match order. Choosing a row shows
- * its path on the court; the film link opens the point with its video.
+ * The shots behind the numbers above, in match order, with the same outcome
+ * the miss rates use. Choosing a row shows its path on the court; the film
+ * link opens the point with its video.
  */
 export function ShotList({
   matchId,
@@ -47,19 +49,19 @@ export function ShotList({
   }
   return (
     <div className="flex flex-col gap-2">
+      <OutcomeLegend held={shots.some((r) => isHeldResult(r.outcome))} />
       <ol aria-label="打球の一覧" className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card text-sm">
         {visible.map((row) => {
           const point = row.pointId === null ? null : pointIndex[row.pointId];
           if (point === undefined) throw new Error(`Shot ${row.id} refers to an unknown point ${row.pointId}.`);
           const href = shotPointHref(matchId, row);
-          const result = shotResultLabel(row);
           const selected = row.id === selectedId;
           return (
             <li key={row.id} className={cn("grid grid-cols-[minmax(0,1fr)_auto] items-stretch", selected && "bg-muted")}>
               <button
                 onClick={() => onSelect(selected ? null : row.id)}
                 aria-pressed={selected}
-                className="grid min-w-0 grid-cols-[3.25rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2 text-left transition hover:bg-muted/60"
+                className="grid min-w-0 grid-cols-[3.25rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 px-3 py-2 text-left transition hover:bg-muted/60 sm:grid-cols-[3.25rem_minmax(0,1fr)_auto]"
               >
                 <span className="font-numeric text-xs leading-tight text-muted-foreground tabular-nums">
                   {point === null ? "点なし" : `P${point}`}
@@ -74,14 +76,16 @@ export function ShotList({
                     {(row.hitter.playerId && playerNames[row.hitter.playerId]) ?? "打った人は不明"}
                     {row.hitter.status === "estimated" && "（推定）"}
                     {" ・ "}
-                    {row.speedKmh !== null ? `${row.speedKmh} km/h` : "速さ —"}
+                    {row.speedKmh !== null ? `${Math.round(row.speedKmh)} km/h` : "速さ —"}
                     {" ・ "}
                     {row.contact && row.contact.heightM !== null ? `打点 ${row.contact.heightM.toFixed(2)} m` : "打点高 —"}
                   </span>
+                  <span className="block text-[11px] text-muted-foreground">{outcomeBasis(row.outcome)}</span>
                 </span>
-                <span className="flex items-center gap-1.5 text-xs">
-                  <span className="size-2 rounded-full" style={{ background: selected ? color : "transparent" }} aria-hidden />
-                  <span className={cn(result.error ? "font-medium text-status-critical" : "text-muted-foreground")}>{result.text}</span>
+                {/* On a phone the result takes its own line under the shot, so the names keep their width. */}
+                <span className="col-start-2 flex items-center gap-1.5 sm:col-start-auto">
+                  <span className="hidden size-2 shrink-0 rounded-full sm:block" style={{ background: selected ? color : "transparent" }} aria-hidden />
+                  <OutcomeResult outcome={row.outcome} className="flex-row items-center sm:flex-col sm:items-end" />
                 </span>
               </button>
               {href ? (

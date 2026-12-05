@@ -3,14 +3,15 @@ import "server-only";
 import { Suspense, type ComponentType } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
-import { shotMetricTable } from "@/lib/contract/shot-analysis";
+import { checkRowsAgainstCells, shotMetricTable } from "@/lib/contract/shot-analysis";
 import type { MatchDetail } from "@/lib/contract/types";
 import { getShotAnalysis } from "@/lib/data/shots";
 import type { ShotScreenData } from "./shot-screen";
 
 /**
- * Loads the shot rows and the `shot.*` cells of a match for a shot screen.
- * A generation without shot analysis says so instead of drawing empty charts.
+ * Loads the shot rows and the `shot.*` cells of a match for a shot screen and
+ * checks that they agree. A generation without shot analysis says so instead
+ * of drawing empty charts.
  */
 export async function ShotScreenLoader({ match, screen: Screen }: { match: MatchDetail; screen: ComponentType<ShotScreenData> }) {
   const table = shotMetricTable(match);
@@ -26,6 +27,8 @@ export async function ShotScreenLoader({ match, screen: Screen }: { match: Match
   const pointIndex = Object.fromEntries(match.points.map((p) => [p.id, p.index]));
   const unlinked = analysis.shots.find((s) => s.pointId !== null && !(s.pointId in pointIndex));
   if (unlinked) throw new Error(`Shot ${unlinked.id} refers to point ${unlinked.pointId}, which match ${match.id} does not list.`);
+  // The list and the rates must describe the same shots, or the screen would contradict itself.
+  checkRowsAgainstCells(table, analysis.shots);
   const data: ShotScreenData = {
     matchId: match.id,
     sides: match.sides,

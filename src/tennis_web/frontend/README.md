@@ -60,11 +60,14 @@ npm run test:e2e:auth
 
 ### ショット別・エリア別
 
-サーブ以外の打球を、5種類（フォア・バック・フォアボレー・バックボレー・スマッシュ）と打った場所のエリア（`contact_zone.v1` の5区分）で比べる。数値は試合詳細の `shot.*` セル（`condition` は `stroke=…`・`zone=…`・`stroke=…&zone=…`）をそのまま表示し、コート図・分布の点・一覧は `GET /v0/matches/{id}/shots` の行を描く。契約の要点は #3590 のIssueコメントにあり、OpenAPI に入るまでは [types.ts](src/lib/contract/types.ts) の `ShotPage` などがその写しになる。
+サーブ以外の打球を、5種類（フォア・バック・フォアボレー・バックボレー・スマッシュ）と打った場所のエリア（`contact_zone.v1` の5区分）で比べる。数値は試合詳細の `shot.*` セル（`condition` は `stroke=…`・`zone=…`・`stroke=…&zone=…`）をそのまま表示し、コート図・分布の点・一覧は `GET /v0/matches/{id}/shots` の行を描く。型は [types.ts](src/lib/contract/types.ts) と `backend/openapi.json` にある。
 
-- `shot.*` の定義が無い世代では「集計がまだ作られていません」と示す。定義があるのに条件のセルが欠ける、`/shots` のページ間で世代・総数がずれる、試合詳細と世代が違う場合は画面を出さずにエラーにする（[shot-analysis.ts](src/lib/contract/shot-analysis.ts)、[shots.ts](src/lib/data/shots.ts)）。
+- `shot.*` の定義が無い世代では「集計がまだ作られていません」と示す。定義があるのに条件のセルが欠ける、`/shots` のページ間で世代・総数がずれる、試合詳細と世代が違う、行の `outcome` が契約に合わない（結果があるのに経路が無いなど）、行とセルが食い違う場合は画面を出さずにエラーにする（[shot-analysis.ts](src/lib/contract/shot-analysis.ts)、[shots.ts](src/lib/data/shots.ts)）。行とセルの照合では、率の `denominator` が結果を数えた行の数、確定・参考の `numerator` がそのミスの行の数と一致することを確かめる。
+- 打球の結果は行の `outcome` を使い、ミス率と同じ規則で「ミス・イン・保留」に分ける。`holdReason` が `outcome_dependent_confirmation` の結果（次の打球が続いた、など片方の結果しか確かめられない根拠）は、結果を示したうえで保留に数える。一覧は結果に `outcome.kind` を添え、人が確認した結果（`confirmed`）と自動判定などの参考（`reference`）を見分けられるようにし、判定の経路か結果がない理由を書く。コート図の印・絞り込みも同じ分け方で、`landing.call` は使わない。
+- セルの `unresolved` は「保留」と表示する。結果がわからない打球に加え、エリアや打ったペアが決まらず、その条件に入るかわからない打球も含むため、一覧の行数より多くなる。出せない値は理由コードではなく件数（その条件の打球が何本か）で説明する。理由コードには母数から外した集団の名前も並ぶため。
+- 打ったペアは行の `hitter.side`（集計と `side` フィルタが使う打球ごとの帰属）で分ける。`null` の打球はどちらのペアにも入れず、件数を示す。
 - 種類がわからない打球とセンターボレーは種類別の母数に入れず、件数を示す。エリア別には入れる。エリアがわからない打球は理由別の件数を示す。
-- 結果がわかった打球が10本未満の率に「少数」を付け、差を言い切らない。打球ごとの「ミス・イン・結果不明」の絞り込みは表示用で、率は変えない。
+- 結果を数えた打球が10本未満の率に「少数」を付け、差を言い切らない。絞り込みは表示用で、率は変えない。
 - 軌道は `ShotTrajectory` の連続区間を上から見た線で描き、欠測をまたいで結ばない。3D表示は #3613 の部品が入ったら置き換える。
 - 一覧の映像リンクは `/points?point=…&shot=…` で、ポイント画面がその打球を選んだ状態で開く。
 
@@ -80,7 +83,7 @@ npm run test:e2e:auth
 | `src/components/metrics/` | 確定・参考・範囲・出せませんの表示 |
 | `src/components/court/` | コート図（メートル座標、ペアAが下・ペアBが上） |
 | `src/components/app/` | 画面枠・サイドバー・閲覧確認 |
-| `src/components/shots/` | ショット別・エリア別の部品（ミス率と内訳、球速・打点高の分布、軌道とエリアのコート図、打球の一覧） |
+| `src/components/shots/` | ショット別・エリア別の部品（ミス率と内訳、球速・打点高の分布、軌道とエリアのコート図、打球の一覧と判定の表示） |
 | `src/components/controls/` | 選択式の切り替えなど、画面をまたぐ操作部品 |
 | `src/components/{summary,points,match}/` | 各画面の部品 |
 | `src/components/ui/` | shadcn/uiの生成物 |

@@ -21,20 +21,24 @@ import { ShotCourt } from "./shot-court";
 import { ShotList } from "./shot-list";
 import {
   filterByResult,
+  HeldNote,
   MatchCoverage,
   readResultFilter,
   ResultPicker,
   ShotCourtLegend,
   SidePicker,
+  unattributedShots,
   useShotParams,
   type ShotScreenData,
 } from "./shot-screen";
 
+/** What the landing map can draw: a landing, or the end of a ball stopped by the net. */
 function landingCounts(rows: ShotAnalysisRow[]) {
+  const net = (r: ShotAnalysisRow) => !r.landing && r.outcome.result === "net_error";
   return {
     landed: rows.filter((r) => r.landing).length,
-    net: rows.filter((r) => r.netFault).length,
-    missing: rows.filter((r) => !r.landing && !r.netFault).length,
+    net: rows.filter(net).length,
+    missing: rows.filter((r) => !r.landing && !net(r)).length,
   };
 }
 
@@ -91,11 +95,11 @@ function StrokeCard({
             />
           </div>
           <figcaption className="text-[11px] leading-snug text-muted-foreground">
-            着地 {counts.landed}・ネット {counts.net}・不明 {counts.missing}
+            着地点 {counts.landed}・ネット {counts.net}・着地点なし {counts.missing}
           </figcaption>
         </figure>
         <div className="flex min-w-0 flex-col gap-3">
-          <MissSummary cells={cells} color={color} />
+          <MissSummary cells={cells} shots={rows.length} color={color} />
           <MeasureStrip label="球速" unit="kmh" value={cells.speed} samples={rows.map((r) => r.speedKmh)} domain={domains.speed} color={color} />
           <MeasureStrip
             label="打点の高さ"
@@ -154,6 +158,7 @@ export function StrokeAnalysis(data: ShotScreenData) {
   const classified = sideRows.filter((r) => isAnalysisStroke(r.stroke)).length;
   const unknown = sideRows.filter((r) => r.stroke === null).length;
   const center = sideRows.filter((r) => r.stroke === "volley_center").length;
+  const unattributed = unattributedShots(data.shots);
   // One axis per measure for both sides, so switching the pair keeps the scale.
   const domains = {
     speed: measureDomain(data.shots.map((r) => r.speedKmh), 20),
@@ -170,6 +175,7 @@ export function StrokeAnalysis(data: ShotScreenData) {
         <SidePicker sides={data.sides} side={side} onChange={(v) => set({ side: v === "A" ? null : v, shot: null })} />
         <ValueKindLegend />
       </div>
+      <HeldNote />
 
       <div className="flex flex-col gap-2">
         <p className="text-sm">
@@ -177,9 +183,10 @@ export function StrokeAnalysis(data: ShotScreenData) {
           5種類に分けられたのは <span className="font-numeric font-semibold">{classified}</span>本です。
           <span className="text-muted-foreground">
             種類がわからない{unknown}本とセンターボレー{center}本は、種類ごとの母数に入れていません。
+            打ったペアがわからない{unattributed}本は、どちらのペアにも入れていません。
           </span>
         </p>
-        <MatchCoverage coverage={data.coverage} unattributed={data.shots.filter((r) => r.hitter.side === null).length} />
+        <MatchCoverage coverage={data.coverage} unattributed={unattributed} />
       </div>
 
       <section aria-label="種類ごとの比較" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">

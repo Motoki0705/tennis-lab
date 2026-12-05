@@ -204,7 +204,7 @@ export function CourtExplorer({
                     </p>
                     <p className="text-xs text-muted-foreground">
                       {selectedShot.stroke ? STROKE_LABEL[selectedShot.stroke] : "打ち方不明"}
-                      {selectedShot.speedKmh !== null && ` ・ ${selectedShot.speedKmh} km/h`}
+                      {selectedShot.speedKmh !== null && ` ・ ${Math.round(selectedShot.speedKmh)} km/h`}
                       {selectedShot.netClearanceM !== null && ` ・ ネット上 ${selectedShot.netClearanceM.toFixed(2)} m`}
                     </p>
                   </div>

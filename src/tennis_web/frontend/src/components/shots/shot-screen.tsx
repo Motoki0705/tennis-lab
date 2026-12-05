@@ -4,10 +4,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { parseParam, Segmented } from "@/components/controls/segmented";
 import { SideChip } from "@/components/match/side-chip";
-import { reasonLabel, type ShotMetricTable } from "@/lib/contract/shot-analysis";
+import { reasonLabel, shotOutcomeGroup, type ShotMetricTable, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
 import type { MatchSide, ShotAnalysisCoverage, ShotAnalysisRow, SideId } from "@/lib/contract/types";
 import { ShotMark } from "@/components/court/shot-mark";
-import { shotResultGroup, type ShotResultGroup } from "@/lib/format";
 
 /** What the stroke and zone screens receive from the server. */
 export interface ShotScreenData {
@@ -58,6 +57,14 @@ function reasons(counts: Record<string, number>): string {
     .join("・");
 }
 
+/**
+ * Shots whose hitting pair is unresolved or contradictory. The aggregates and
+ * the API's side filter leave them out of both pairs, and so do the screens.
+ */
+export function unattributedShots(shots: ShotAnalysisRow[]): number {
+  return shots.filter((r) => r.hitter.side === null).length;
+}
+
 /** Match-wide population of the analysis, both sides together, as the API reports it. */
 export function MatchCoverage({ coverage, unattributed }: { coverage: ShotAnalysisCoverage; unattributed: number }) {
   const excluded = Object.fromEntries(Object.entries(coverage.excludedByReason).filter(([code]) => code !== "serve_attempt"));
@@ -67,19 +74,18 @@ export function MatchCoverage({ coverage, unattributed }: { coverage: ShotAnalys
       <summary className="cursor-pointer font-medium text-foreground">試合全体のデータの範囲（両ペア）</summary>
       <dl className="mt-2 grid gap-x-4 gap-y-1 sm:grid-cols-[auto_minmax(0,1fr)]">
         <dt>分析した打球</dt>
-        <dd className="text-foreground">{coverage.analyzedShots}本（サーブ {serves}本は含めません）</dd>
+        <dd className="text-foreground">{coverage.analyzedShots}本（サーブ {serves}本と、下の「分析から外した打球」は含めません）</dd>
         <dt>種類がわからない</dt>
-        <dd>{coverage.unknownStroke}本{coverage.unknownStroke > 0 && `（${reasons(coverage.unknownStrokeByReason)}）`}</dd>
+        <dd>
+          {coverage.unknownStroke}本{coverage.unknownStroke > 0 && `（${reasons(coverage.unknownStrokeByReason)}）`}
+          。分析から外した打球も含めて数えています
+        </dd>
         <dt>センターボレー</dt>
         <dd>{coverage.volleyCenter}本（5種類の比較には入れず、エリア別には入れます）</dd>
         <dt>エリアがわからない</dt>
         <dd>{reasons(coverage.zoneMissingByReason) || "0本"}</dd>
-        {unattributed > 0 && (
-          <>
-            <dt>打ったペアがわからない</dt>
-            <dd>{unattributed}本（どちらのペアにも入れていません）</dd>
-          </>
-        )}
+        <dt>打ったペアがわからない</dt>
+        <dd>{unattributed}本（どちらのペアにも入れていません）</dd>
         {Object.keys(excluded).length > 0 && (
           <>
             <dt>分析から外した打球</dt>
@@ -88,6 +94,15 @@ export function MatchCoverage({ coverage, unattributed }: { coverage: ShotAnalys
         )}
       </dl>
     </details>
+  );
+}
+
+/** What "保留" means in the footnotes, the filter and the marks. */
+export function HeldNote() {
+  return (
+    <p className="text-[11px] leading-snug text-muted-foreground">
+      「保留」は率や平均の母数に入れられない打球です。結果がわからない打球、片方の結果しか確かめられない打球に加えて、注記の保留の本数には、エリアや打ったペアが決まらず、その条件に入るかわからない打球も含みます。
+    </p>
   );
 }
 
@@ -104,9 +119,9 @@ export function ShotCourtLegend({ color, trajectory, contact }: { color: string;
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
       {mark(<ShotMark x={0} y={0} r={0.6} color={color} call="in" estimated={false} />, "イン")}
-      {mark(<ShotMark x={0} y={0} r={0.6} color={color} call="in" estimated />, "位置は推定")}
-      {mark(<ShotMark x={0} y={0} r={0.5} color={color} call="out" estimated={false} />, "アウト・ネット")}
-      {mark(<ShotMark x={0} y={0} r={0.55} color={color} call="unknown" estimated={false} />, "イン・アウト不明")}
+      {mark(<ShotMark x={0} y={0} r={0.5} color={color} call="out" estimated={false} />, "ミス（アウト・ネット）")}
+      {mark(<ShotMark x={0} y={0} r={0.55} color={color} call="unknown" estimated={false} />, "保留")}
+      {mark(<ShotMark x={0} y={0} r={0.6} color={color} call="in" estimated />, "着地点は推定")}
       {contact && mark(<ShotMark x={0} y={0} r={0.5} color={color} call="contact" estimated={false} />, "打った場所")}
       {trajectory && (
         <span className="flex items-center gap-1.5">
@@ -120,17 +135,21 @@ export function ShotCourtLegend({ color, trajectory, contact }: { color: string;
   );
 }
 
-export type ResultFilter = ShotResultGroup | "all";
-const RESULTS: readonly ResultFilter[] = ["all", "miss", "in", "unknown"];
-const RESULT_LABEL: Record<ResultFilter, string> = { all: "すべて", miss: "ミス", in: "イン", unknown: "結果不明" };
+export type ResultFilter = ShotOutcomeGroup | "all";
+const RESULTS: readonly ResultFilter[] = ["all", "miss", "legal", "unresolved"];
+const RESULT_LABEL: Record<ResultFilter, string> = { all: "すべて", miss: "ミス", legal: "イン", unresolved: "保留" };
 
-/** The `result` search parameter: a display filter for the court and the list, not a statistic. */
+/**
+ * The `result` search parameter: a display filter for the court and the list,
+ * not a statistic. It groups shots as the miss rate counts them, so the counts
+ * match the rate's population.
+ */
 export function readResultFilter(params: Pick<URLSearchParams, "get">): ResultFilter {
   return parseParam<ResultFilter>(params.get("result"), RESULTS, "all");
 }
 
 export function filterByResult(rows: ShotAnalysisRow[], result: ResultFilter): ShotAnalysisRow[] {
-  return result === "all" ? rows : rows.filter((r) => shotResultGroup(r) === result);
+  return result === "all" ? rows : rows.filter((r) => shotOutcomeGroup(r.outcome) === result);
 }
 
 export function ResultPicker({ rows, value, onChange }: { rows: ShotAnalysisRow[]; value: ResultFilter; onChange: (v: ResultFilter) => void }) {

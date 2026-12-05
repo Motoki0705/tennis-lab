@@ -179,7 +179,7 @@ function PointDetail({
                   </span>
                 </span>
                 <span className="text-right text-xs">
-                  <span className="font-numeric block">{s.speedKmh !== null ? `${s.speedKmh} km/h` : "—"}</span>
+                  <span className="font-numeric block">{s.speedKmh !== null ? `${Math.round(s.speedKmh)} km/h` : "—"}</span>
                   <span className={cn("block", shotResultLabel(s).error ? "font-medium text-status-critical" : "text-muted-foreground")}>
                     {shotResultLabel(s).text}
                   </span>

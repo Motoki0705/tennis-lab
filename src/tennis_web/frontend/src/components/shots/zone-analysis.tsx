@@ -19,11 +19,13 @@ import { ShotCourt } from "./shot-court";
 import { ShotList } from "./shot-list";
 import {
   filterByResult,
+  HeldNote,
   MatchCoverage,
   readResultFilter,
   ResultPicker,
   ShotCourtLegend,
   SidePicker,
+  unattributedShots,
   useShotParams,
   type ShotScreenData,
 } from "./shot-screen";
@@ -46,6 +48,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
   const inZone = (z: ContactZone) => sideRows.filter((r) => r.zone === z);
   const counts = Object.fromEntries(CONTACT_ZONES.map((z) => [z, inZone(z).length])) as Record<ContactZone, number>;
   const unzoned = sideRows.filter((r) => r.zone === null);
+  const unattributed = unattributedShots(data.shots);
   const rows: ShotAnalysisRow[] = inZone(zone);
   const cells = data.table[side][shotConditionKey({ zone })];
   const result = readResultFilter(params);
@@ -59,6 +62,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
         <SidePicker sides={data.sides} side={side} onChange={(v) => set({ side: v === "A" ? null : v, shot: null })} />
         <ValueKindLegend />
       </div>
+      <HeldNote />
 
       <div className="flex flex-col gap-2">
         <p className="text-sm">
@@ -66,9 +70,10 @@ export function ZoneAnalysis(data: ShotScreenData) {
           打った場所のエリアがわかったのは <span className="font-numeric font-semibold">{sideRows.length - unzoned.length}</span>本です。
           <span className="text-muted-foreground">
             エリアがわからない{unzoned.length}本はどのエリアにも入れていません。種類がわからない打球とセンターボレーは、エリア別には入れています。
+            打ったペアがわからない{unattributed}本は、どちらのペアにも入れていません。
           </span>
         </p>
-        <MatchCoverage coverage={data.coverage} unattributed={data.shots.filter((r) => r.hitter.side === null).length} />
+        <MatchCoverage coverage={data.coverage} unattributed={unattributed} />
       </div>
 
       <div className="flex">
@@ -140,7 +145,7 @@ export function ZoneAnalysis(data: ShotScreenData) {
               <p className="text-xs text-muted-foreground">{zoneRange(zone)}</p>
             </div>
             <div className="grid gap-5 md:grid-cols-2">
-              <MissSummary cells={cells} color={color} />
+              <MissSummary cells={cells} shots={rows.length} color={color} />
               <div className="flex flex-col gap-3">
                 <MeasureStrip
                   label="球速"

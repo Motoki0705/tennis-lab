@@ -9,18 +9,12 @@ import { cn } from "@/lib/utils";
 /** Below this many shots with a known result, a comparison is not stated as a difference. */
 export const FEW_SHOTS = 10;
 
-/** Shots whose result is known behind a rate, or null when there is no value or the value does not say. */
+/**
+ * Shots with a counted result behind a rate, or null when there is no value.
+ * In every kind the denominator counts them; `unresolved` counts the held ones.
+ */
 export function knownResults(value: MetricValue): number | null {
-  switch (value.kind) {
-    case "unavailable":
-      return null;
-    case "confirmed":
-      return value.denominator;
-    case "reference":
-      return value.denominator;
-    case "interval":
-      return value.denominator - value.unresolved;
-  }
+  return value.kind === "unavailable" ? null : value.denominator;
 }
 
 export function FewShotsBadge({ value, className }: { value: MetricValue; className?: string }) {
@@ -46,18 +40,22 @@ export function FewShotsBadge({ value, className }: { value: MetricValue; classN
   );
 }
 
-/** Population behind a rate, in words. */
-export function rateFootnote(value: MetricValue): string {
+/**
+ * Population behind a rate, in words. `shots` is the number of rows under the
+ * same condition; it explains a missing value by counts, because the API's
+ * reason codes for these cells also name every population left out.
+ */
+export function rateFootnote(value: MetricValue, shots: number): string {
   switch (value.kind) {
     case "unavailable":
-      return value.reason;
+      return shots === 0 ? "この条件の打球はありません" : `結果を数えられる打球がありません（この条件の打球 ${shots}本）`;
     case "confirmed":
       return value.denominator === null ? "すべて結果がわかっています" : `${value.denominator}本中 ${value.numerator ?? "?"}本`;
     case "reference":
-      return `結果がわかった${value.denominator}本中 ${value.numerator ?? "?"}本・結果不明 ${value.unresolved}本`;
+      return `結果を数えた${value.denominator}本中 ${value.numerator ?? "?"}本・保留 ${value.unresolved}本`;
     case "interval":
-      return `${value.denominator}本中 結果不明 ${value.unresolved}本${
-        value.reference !== null ? `・わかった分だけなら ${formatValue(value.reference, "ratio")}%` : ""
+      return `結果を数えた${value.denominator}本・保留 ${value.unresolved}本${
+        value.reference !== null ? `・数えた分だけなら ${formatValue(value.reference, "ratio")}%` : ""
       }`;
   }
 }
@@ -84,7 +82,7 @@ function ShareBar({ value }: { value: MetricValue }) {
 }
 
 /** Miss rate with its kind and population, and the four kinds of miss below it on the same 0–100% scale. */
-export function MissSummary({ cells, color, className }: { cells: ShotCellSet; color: string; className?: string }) {
+export function MissSummary({ cells, shots, color, className }: { cells: ShotCellSet; shots: number; color: string; className?: string }) {
   return (
     <div className={cn("flex flex-col gap-2", className)}>
       <div className="flex items-baseline justify-between gap-2">
@@ -98,7 +96,7 @@ export function MissSummary({ cells, color, className }: { cells: ShotCellSet; c
         </span>
       </div>
       {cells.miss.kind !== "unavailable" && <RatioTrack value={cells.miss} color={color} />}
-      <p className="text-[11px] leading-snug text-muted-foreground">{rateFootnote(cells.miss)}</p>
+      <p className="text-[11px] leading-snug text-muted-foreground">{rateFootnote(cells.miss, shots)}</p>
       <dl className="flex flex-col gap-1">
         {SHOT_ERRORS.map((error) => {
           const value = cells.errors[error];

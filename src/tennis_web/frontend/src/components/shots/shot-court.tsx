@@ -4,7 +4,7 @@ import { useRef, type KeyboardEvent } from "react";
 
 import { CourtSvg } from "@/components/court/court-svg";
 import { ShotMark } from "@/components/court/shot-mark";
-import { CONTACT_ZONES, ZONE_RANGE } from "@/lib/contract/shot-analysis";
+import { CONTACT_ZONES, shotOutcomeGroup, ZONE_RANGE, type ShotOutcomeGroup } from "@/lib/contract/shot-analysis";
 import type { ContactZone, ShotAnalysisRow, SideId } from "@/lib/contract/types";
 import { COURT, facingUp } from "@/lib/court/geometry";
 
@@ -176,10 +176,14 @@ function Trajectory({ row, side, color, emphasis }: { row: ShotAnalysisRow; side
   );
 }
 
+/** Mark shape of a shot: the outcome as the miss rate counts it. */
+const MARK: Record<ShotOutcomeGroup, "in" | "out" | "unknown"> = { legal: "in", miss: "out", unresolved: "unknown" };
+
 /**
  * Court view of analysed shots from one side, turned so that side hits up the
- * screen: 2D flight paths, landing marks and contact marks. With `zones`, the
- * contact zones of the hitting half can be chosen on the court.
+ * screen: 2D flight paths, landing marks and contact marks. The marks show the
+ * outcome the miss rates use, not the raw line call. With `zones`, the contact
+ * zones of the hitting half can be chosen on the court.
  */
 export function ShotCourt({
   side,
@@ -214,9 +218,11 @@ export function ShotCourt({
         const contact = show.contact && row.contact ? facingUp(side, row.contact.x, row.contact.y) : null;
         const lastSegment = row.trajectory?.segments.at(-1);
         const lastPoint = lastSegment?.at(-1);
-        const netEnd = row.netFault && lastPoint ? facingUp(side, lastPoint[1], lastPoint[2]) : null;
+        // A ball stopped by the net has no landing; its mark goes where its path ends.
+        const netEnd = !landing && row.outcome.result === "net_error" && lastPoint ? facingUp(side, lastPoint[1], lastPoint[2]) : null;
         const target = landing ?? netEnd ?? contact;
         if (!target) return null;
+        const call = MARK[shotOutcomeGroup(row.outcome)];
         const r = half === "far" ? 0.3 : state === "selected" ? 0.32 : 0.22;
         return (
           <g
@@ -234,13 +240,13 @@ export function ShotCourt({
                 x={landing.x}
                 y={landing.y}
                 color={color}
-                call={row.landing.call}
+                call={call}
                 estimated={row.landing.source === "estimated"}
                 r={r}
                 dimmed={state === "dimmed"}
               />
             )}
-            {netEnd && <ShotMark x={netEnd.x} y={netEnd.y} color={color} call="out" estimated={false} r={r * 0.8} dimmed={state === "dimmed"} />}
+            {netEnd && <ShotMark x={netEnd.x} y={netEnd.y} color={color} call={call} estimated={false} r={r * 0.8} dimmed={state === "dimmed"} />}
           </g>
         );
       })}
