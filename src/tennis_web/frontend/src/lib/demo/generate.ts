@@ -1,0 +1,709 @@
+/**
+ * Synthetic soft tennis doubles matches for the prototype.
+ *
+ * Everything here is invented: no name, score or position comes from a real
+ * match. The generator plays the role of the backend, so it also produces the
+ * metric cells and insights in the shape the API will return. When the API
+ * exists, this module is only used by the explicit `demo` data source.
+ */
+import { depthZone } from "@/lib/court/geometry";
+import type {
+  Game,
+  Insight,
+  MatchDetail,
+  MatchSide,
+  MetricCell,
+  MetricDefinition,
+  MetricValue,
+  Point,
+  PointEndings,
+  PointScore,
+  Shot,
+  ShotRole,
+  SideId,
+  StrokeType,
+  TerminalCause,
+} from "@/lib/contract/types";
+import { createRng, type Rng } from "./random";
+
+const GAMES_TO_WIN = 5;
+const GAMES_TO_PLAY = 9;
+
+export const METRIC_DEFINITIONS: MetricDefinition[] = [
+  {
+    id: "points_won_rate",
+    label: "得点率",
+    description: "全ポイントのうち、自分たちが取ったポイントの割合。",
+    group: "scoring",
+    unit: "ratio",
+    higherIsBetter: true,
+  },
+  {
+    id: "service_points_won_rate",
+    label: "サービス時の得点率",
+    description: "自分たちがサーブを打ったポイントで、得点できた割合。",
+    group: "serve",
+    unit: "ratio",
+    higherIsBetter: true,
+  },
+  {
+    id: "first_serve_in_rate",
+    label: "1stサーブ成功率",
+    description: "1本目のサーブがサービスコートに入った割合。",
+    group: "serve",
+    unit: "ratio",
+    higherIsBetter: true,
+  },
+  {
+    id: "double_faults",
+    label: "ダブルフォルト",
+    description: "2本ともサーブが入らず失点した回数。",
+    group: "serve",
+    unit: "count",
+    higherIsBetter: false,
+  },
+  {
+    id: "avg_serve_speed",
+    label: "サーブの平均速度",
+    description: "速度を測れたサーブの平均。",
+    group: "serve",
+    unit: "kmh",
+    higherIsBetter: true,
+  },
+  {
+    id: "return_error_rate",
+    label: "レシーブミス率",
+    description: "相手のサーブが入ったあと、レシーブを返せなかった割合。",
+    group: "return",
+    unit: "ratio",
+    higherIsBetter: false,
+  },
+  {
+    id: "avg_rally_length",
+    label: "平均ラリー数",
+    description: "1ポイントで打ち合った回数（サーブを含む）の平均。",
+    group: "rally",
+    unit: "shots",
+    higherIsBetter: null,
+  },
+  {
+    id: "net_errors",
+    label: "ネットミス",
+    description: "ラリー中にネットにかけて失点した回数。",
+    group: "rally",
+    unit: "count",
+    higherIsBetter: false,
+  },
+  {
+    id: "avg_net_clearance",
+    label: "ネット上の平均の高さ",
+    description: "ラリーのボールがネットを越えたときの、ネット上の高さの平均。",
+    group: "rally",
+    unit: "m",
+    higherIsBetter: null,
+  },
+  {
+    id: "volley_winner_rate",
+    label: "ボレーの決定率",
+    description: "前衛のボレーが相手に返されずに決まった割合。",
+    group: "rally",
+    unit: "ratio",
+    higherIsBetter: true,
+  },
+];
+
+interface DemoSpec {
+  id: string;
+  seed: number;
+  title: string;
+  playedOn: string;
+  venue: string;
+  sides: [MatchSide, MatchSide];
+  /** Probability that side A wins a rally exchange, per shot. */
+  edgeA: number;
+}
+
+const DEMO_SPECS: DemoSpec[] = [
+  {
+    id: "demo-001",
+    seed: 20261128,
+    title: "秋季リーグ 第3戦",
+    playedOn: "2026-11-28",
+    venue: "デモ会場 第1コート",
+    sides: [
+      side("A", "デモペアA", ["前衛 A1", "後衛 A2"]),
+      side("B", "デモペアB", ["前衛 B1", "後衛 B2"]),
+    ],
+    edgeA: 0.54,
+  },
+  {
+    id: "demo-002",
+    seed: 20261115,
+    title: "練習試合",
+    playedOn: "2026-11-15",
+    venue: "デモ会場 第2コート",
+    sides: [
+      side("A", "デモペアA", ["前衛 A1", "後衛 A2"]),
+      side("B", "デモペアC", ["前衛 C1", "後衛 C2"]),
+    ],
+    edgeA: 0.47,
+  },
+  {
+    id: "demo-003",
+    seed: 20261101,
+    title: "新人戦 2回戦",
+    playedOn: "2026-11-01",
+    venue: "デモ会場 第4コート",
+    sides: [
+      side("A", "デモペアA", ["前衛 A1", "後衛 A2"]),
+      side("B", "デモペアD", ["前衛 D1", "後衛 D2"]),
+    ],
+    edgeA: 0.58,
+  },
+];
+
+function side(id: SideId, label: string, names: [string, string]): MatchSide {
+  const prefix = label.slice(-1);
+  return {
+    id,
+    label,
+    players: [
+      { id: `${prefix}1`, displayName: names[0], role: "front" },
+      { id: `${prefix}2`, displayName: names[1], role: "back" },
+    ],
+  };
+}
+
+const other = (s: SideId): SideId => (s === "A" ? "B" : "A");
+/** Direction of play in the normalised frame: A hits towards +y. */
+const towards = (s: SideId) => (s === "A" ? 1 : -1);
+
+interface PointPlan {
+  shots: Shot[];
+  winnerSide: SideId;
+  cause: TerminalCause;
+}
+
+function playPoint(
+  rng: Rng,
+  spec: DemoSpec,
+  pointId: string,
+  server: { side: SideId; playerId: string },
+  receiverPlayerId: string,
+  deuceCourt: boolean,
+): PointPlan {
+  const shots: Shot[] = [];
+  let t = 0;
+  const serverSide = server.side;
+  const receiverSide = other(serverSide);
+  const sides = Object.fromEntries(spec.sides.map((s) => [s.id, s])) as Record<SideId, MatchSide>;
+
+  const addShot = (input: Omit<Shot, "id" | "index" | "timeSec">) => {
+    const shot: Shot = {
+      id: `${pointId}-s${shots.length + 1}`,
+      index: shots.length + 1,
+      timeSec: Number(t.toFixed(2)),
+      ...input,
+    };
+    shots.push(shot);
+    t += rng.range(0.9, 1.6);
+    return shot;
+  };
+
+  const hitterRef = (sideId: SideId, playerId: string) => {
+    const r = rng.next();
+    if (r < 0.1) return { side: sideId, playerId: null, status: "unknown" as const };
+    return { side: sideId, playerId, status: r < 0.8 ? ("confirmed" as const) : ("estimated" as const) };
+  };
+
+  const maybeSpeed = (lo: number, hi: number) => (rng.chance(0.78) ? Math.round(rng.range(lo, hi)) : null);
+  const maybeClearance = () => (rng.chance(0.72) ? Number(rng.range(0.15, 1.9).toFixed(2)) : null);
+
+  // Some estimated landings cannot be called in or out: their call stays unknown.
+  const landingObserved = (x: number, y: number, call: "in" | "out") => {
+    const r = rng.next();
+    if (r < 0.1) return null;
+    const estimated = r >= 0.9;
+    return {
+      x: Number(x.toFixed(2)),
+      y: Number(y.toFixed(2)),
+      source: estimated ? ("estimated" as const) : ("observed" as const),
+      call: estimated && r >= 0.95 ? ("unknown" as const) : call,
+    };
+  };
+
+  // --- Serve ---------------------------------------------------------------
+  const overhead = rng.chance(0.8);
+  const serveStroke: StrokeType = overhead ? "serve_overhead" : "serve_underhand";
+  const dir = towards(serverSide);
+  // Server stands on its right (deuce) or left (ad) half; the serve goes cross-court.
+  const serverX = (deuceCourt ? 1 : -1) * dir * rng.range(0.8, 3.2);
+  const serveContact = {
+    x: Number(serverX.toFixed(2)),
+    y: Number((-dir * rng.range(11.9, 12.6)).toFixed(2)),
+    heightM: Number((overhead ? rng.range(2.3, 2.7) : rng.range(0.4, 0.9)).toFixed(2)),
+  };
+  const serveTarget = () => ({
+    x: -Math.sign(serverX) * rng.range(0.3, 4.0),
+    y: dir * rng.range(2.0, 6.2),
+  });
+
+  const firstIn = rng.chance(serverSide === "A" ? 0.68 : 0.62);
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    const inServe = attempt === 1 ? firstIn : rng.chance(0.9);
+    const target = serveTarget();
+    if (inServe) {
+      addShot({
+        hitter: hitterRef(serverSide, server.playerId),
+        stroke: serveStroke,
+        role: "serve",
+        contact: serveContact,
+        landing: landingObserved(target.x, target.y, "in"),
+        netFault: false,
+        speedKmh: maybeSpeed(attempt === 1 ? 105 : 80, attempt === 1 ? 155 : 115),
+        netClearanceM: maybeClearance(),
+      });
+      break;
+    }
+    const intoNet = rng.chance(0.55);
+    addShot({
+      hitter: hitterRef(serverSide, server.playerId),
+      stroke: serveStroke,
+      role: "serve",
+      contact: serveContact,
+      landing: intoNet ? null : landingObserved(target.x, dir * rng.range(6.5, 8.0), "out"),
+      netFault: intoNet,
+      speedKmh: maybeSpeed(95, 150),
+      netClearanceM: null,
+    });
+    if (attempt === 2) {
+      return { shots, winnerSide: receiverSide, cause: "double_fault" };
+    }
+  }
+
+  // --- Rally ---------------------------------------------------------------
+  let hitterSide = receiverSide;
+  let role: ShotRole = "return";
+  for (let n = 0; n < 40; n += 1) {
+    const edge = hitterSide === "A" ? spec.edgeA : 1 - spec.edgeA;
+    const team = sides[hitterSide];
+    const front = team.players[0];
+    const back = team.players[1];
+    const atNet = role !== "return" && rng.chance(0.3);
+    const player = role === "return" ? receiverPlayerId : atNet ? front.id : back.id;
+    const stroke: StrokeType = atNet
+      ? rng.weighted([
+          ["volley_forehand", 0.45],
+          ["volley_backhand", 0.35],
+          ["smash", 0.2],
+        ] as const)
+      : rng.weighted([
+          ["forehand", 0.72],
+          ["backhand", 0.28],
+        ] as const);
+    const d = towards(hitterSide);
+    const contactY = atNet ? -d * rng.range(1.5, 4.0) : -d * rng.range(9.0, 13.0);
+    const contact = {
+      x: Number(rng.range(-4.8, 4.8).toFixed(2)),
+      y: Number(contactY.toFixed(2)),
+      heightM: rng.chance(0.85)
+        ? Number(
+            (stroke === "smash" ? rng.range(2.3, 2.9) : atNet ? rng.range(0.9, 1.9) : rng.range(0.4, 1.3)).toFixed(2),
+          )
+        : null,
+    };
+
+    const errorP = (role === "return" ? 0.16 : 0.13) * (1.25 - edge);
+    const winnerP = (atNet ? 0.32 : 0.07) * (0.6 + edge);
+    const r = rng.next();
+    const speed = maybeSpeed(atNet ? 55 : 70, stroke === "smash" ? 130 : 115);
+
+    if (r < errorP) {
+      const kind = rng.weighted([
+        ["net_error", 0.5],
+        ["out_long", 0.35],
+        ["out_wide", 0.15],
+      ] as const);
+      const landing =
+        kind === "net_error"
+          ? null
+          : kind === "out_long"
+            ? landingObserved(rng.range(-4.5, 4.5), d * rng.range(12.0, 13.6), "out")
+            : landingObserved(rng.pick([-1, 1]) * rng.range(5.6, 6.6), d * rng.range(4, 11), "out");
+      addShot({
+        hitter: hitterRef(hitterSide, player),
+        stroke,
+        role,
+        contact,
+        landing,
+        netFault: kind === "net_error",
+        speedKmh: speed,
+        netClearanceM: kind === "net_error" ? null : maybeClearance(),
+      });
+      return { shots, winnerSide: other(hitterSide), cause: kind };
+    }
+
+    const deepBias = hitterSide === "A" ? 0.55 : 0.45;
+    const yAbs = atNet
+      ? rng.range(2.0, 8.5)
+      : rng.chance(deepBias)
+        ? rng.range(7.9, 11.6)
+        : rng.range(2.5, 7.9);
+    addShot({
+      hitter: hitterRef(hitterSide, player),
+      stroke,
+      role,
+      contact,
+      landing: landingObserved(rng.range(-5.2, 5.2), d * yAbs, "in"),
+      netFault: false,
+      speedKmh: speed,
+      netClearanceM: maybeClearance(),
+    });
+    if (r < errorP + winnerP) {
+      return { shots, winnerSide: hitterSide, cause: atNet ? "winner" : "unreturned" };
+    }
+    hitterSide = other(hitterSide);
+    role = "rally";
+  }
+  return { shots, winnerSide: hitterSide, cause: "unknown" };
+}
+
+function gameWinner(points: Record<SideId, number>, finalGame: boolean): SideId | null {
+  const target = finalGame ? 7 : 4;
+  for (const s of ["A", "B"] as const) {
+    if (points[s] >= target && points[s] - points[other(s)] >= 2) return s;
+  }
+  return null;
+}
+
+function buildMatch(spec: DemoSpec): MatchDetail {
+  const rng = createRng(spec.seed);
+  const points: Point[] = [];
+  const gameRows: Game[] = [];
+  const games: Record<SideId, number> = { A: 0, B: 0 };
+  let serveSide: SideId = rng.chance(0.5) ? "A" : "B";
+  const sides = Object.fromEntries(spec.sides.map((s) => [s.id, s])) as Record<SideId, MatchSide>;
+
+  for (let gameIndex = 0; gameIndex < GAMES_TO_PLAY; gameIndex += 1) {
+    if (games.A === GAMES_TO_WIN || games.B === GAMES_TO_WIN) break;
+    const finalGame = games.A === GAMES_TO_WIN - 1 && games.B === GAMES_TO_WIN - 1;
+    const pts: Record<SideId, number> = { A: 0, B: 0 };
+    let n = 0;
+    while (gameWinner(pts, finalGame) === null) {
+      // In the final game the serve changes every two points.
+      const gameServer: SideId = finalGame ? (Math.floor((n + 1) / 2) % 2 === 0 ? serveSide : other(serveSide)) : serveSide;
+      // Partners alternate every two points.
+      const serverPlayer = sides[gameServer].players[Math.floor(n / 2) % 2];
+      const receiverPlayer = sides[other(gameServer)].players[n % 2];
+      const pointId = `${spec.id}-p${points.length + 1}`;
+      const scoreBefore: PointScore = { games: { ...games }, points: { ...pts } };
+      const plan = playPoint(
+        rng,
+        spec,
+        pointId,
+        { side: gameServer, playerId: serverPlayer.id },
+        receiverPlayer.id,
+        n % 2 === 0,
+      );
+      const r = rng.next();
+      const winnerStatus = r < 0.62 ? "confirmed" : r < 0.82 ? "estimated" : null;
+      points.push({
+        id: pointId,
+        index: points.length + 1,
+        gameIndex,
+        scoreBefore,
+        server: { side: gameServer, playerId: serverPlayer.id },
+        winner: winnerStatus ? { side: plan.winnerSide, status: winnerStatus } : null,
+        terminalCause: winnerStatus ? plan.cause : "unknown",
+        rallyLength: plan.shots.length,
+        durationSec: Number((plan.shots.at(-1)?.timeSec ?? 0).toFixed(1)) + 1.5,
+        media: { videoAvailable: false, clipId: `${spec.id}/clip_${String(points.length).padStart(3, "0")}` },
+        shots: plan.shots,
+      });
+      pts[plan.winnerSide] += 1;
+      n += 1;
+    }
+    const w = gameWinner(pts, finalGame);
+    if (w === null) throw new Error("game ended without a winner");
+    games[w] += 1;
+    gameRows.push({ index: gameIndex, server: serveSide, winner: w, gamesAfter: { ...games }, isFinalGame: finalGame });
+    serveSide = other(serveSide);
+  }
+
+  const winner: SideId = games.A > games.B ? "A" : "B";
+  const allShots = points.flatMap((p) => p.shots);
+  const detail: MatchDetail = {
+    id: spec.id,
+    title: spec.title,
+    playedOn: spec.playedOn,
+    venue: spec.venue,
+    sport: "soft_tennis",
+    format: { kind: "doubles", gamesToPlay: GAMES_TO_PLAY },
+    sides: spec.sides,
+    result: { games: { ...games }, winner, status: "confirmed" },
+    coverage: {
+      pointsTotal: points.length,
+      pointsWithWinner: points.filter((p) => p.winner).length,
+      pointsWithConfirmedWinner: points.filter((p) => p.winner?.status === "confirmed").length,
+      shotsTotal: allShots.length,
+      shotsWithLanding: allShots.filter((s) => s.landing).length,
+    },
+    source: {
+      inputPolicy: "auto",
+      release: "demo-synthetic",
+      definitionVersion: "demo.v0",
+      generatedAt: `${spec.playedOn}T20:00:00+09:00`,
+    },
+    isDemo: true,
+    metricDefinitions: METRIC_DEFINITIONS,
+    metrics: [],
+    insights: [],
+    games: gameRows,
+    pointEndings: { causes: [], excludedPoints: 0 },
+    points,
+  };
+  detail.metrics = computeMetrics(detail);
+  detail.pointEndings = computePointEndings(detail.points);
+  detail.insights = buildInsights(detail);
+  return detail;
+}
+
+// --- Metrics (the backend's job; the frontend only displays them) -----------
+
+const ratio = (num: number, den: number) => (den > 0 ? num / den : 0);
+
+/**
+ * Only confirmed outcomes constrain a statistic. Estimated winners and the
+ * causes attached to them count as unresolved, like unknown ones.
+ */
+export function isResolved(p: Point): p is Point & { winner: { side: SideId; status: "confirmed" } } {
+  return p.winner?.status === "confirmed";
+}
+
+function computeMetrics(match: MatchDetail): MetricCell[] {
+  const cells: MetricCell[] = [];
+  for (const s of ["A", "B"] as const) {
+    const push = (metricId: string, value: MetricValue) => cells.push({ metricId, side: s, value });
+
+    // Rates over points with an unresolved winner become intervals.
+    const pointRate = (pts: Point[]): MetricValue => {
+      const known = pts.filter(isResolved);
+      const won = known.filter((p) => p.winner?.side === s).length;
+      const unresolved = pts.length - known.length;
+      if (pts.length === 0) return { kind: "unavailable", reason: "対象のポイントがありません。" };
+      if (unresolved === 0) return { kind: "confirmed", value: ratio(won, pts.length), numerator: won, denominator: pts.length };
+      return {
+        kind: "interval",
+        low: ratio(won, pts.length),
+        high: ratio(won + unresolved, pts.length),
+        reference: known.length > 0 ? ratio(won, known.length) : null,
+        denominator: pts.length,
+        unresolved,
+      };
+    };
+    push("points_won_rate", pointRate(match.points));
+    push(
+      "service_points_won_rate",
+      pointRate(match.points.filter((p) => p.server?.side === s)),
+    );
+
+    const servePoints = match.points.filter((p) => p.server?.side === s);
+    // A first serve is in when the point continues without a second serve.
+    const firstServes = servePoints.filter((p) => p.shots[0]?.role === "serve");
+    const firstIn = firstServes.filter((p) => p.shots[1]?.role !== "serve").length;
+    push("first_serve_in_rate", {
+      kind: "confirmed",
+      value: ratio(firstIn, firstServes.length),
+      numerator: firstIn,
+      denominator: firstServes.length,
+    });
+    const dfs = servePoints.filter((p) => isResolved(p) && p.terminalCause === "double_fault").length;
+    const dfUnknown = servePoints.filter((p) => !isResolved(p)).length;
+    push(
+      "double_faults",
+      dfUnknown === 0
+        ? { kind: "confirmed", value: dfs, numerator: null, denominator: null }
+        : { kind: "reference", value: dfs, numerator: dfs, denominator: servePoints.length - dfUnknown, unresolved: dfUnknown },
+    );
+
+    const serveSpeeds = match.points
+      .flatMap((p) => p.shots)
+      .filter((sh) => sh.role === "serve" && sh.hitter.side === s && !sh.netFault && sh.landing?.call !== "out");
+    const measured = serveSpeeds.filter((sh) => sh.speedKmh !== null);
+    push(
+      "avg_serve_speed",
+      measured.length === 0
+        ? { kind: "unavailable", reason: "速度を測れたサーブがありません。" }
+        : {
+            kind: "reference",
+            value: measured.reduce((a, sh) => a + (sh.speedKmh ?? 0), 0) / measured.length,
+            numerator: null,
+            denominator: measured.length,
+            unresolved: serveSpeeds.length - measured.length,
+          },
+    );
+
+    const receivePoints = match.points.filter(
+      (p) => p.server && p.server.side !== s && !(isResolved(p) && p.terminalCause === "double_fault"),
+    );
+    const returnKnown = receivePoints.filter((p) => isResolved(p) && p.shots.some((sh) => sh.role === "return"));
+    const returnErrors = returnKnown.filter((p) => {
+      const ret = p.shots.find((sh) => sh.role === "return");
+      return ret && p.shots.at(-1) === ret && p.winner?.side !== s;
+    }).length;
+    push("return_error_rate", {
+      kind: "reference",
+      value: ratio(returnErrors, returnKnown.length),
+      numerator: returnErrors,
+      denominator: returnKnown.length,
+      unresolved: receivePoints.length - returnKnown.length,
+    });
+
+    const lengths = match.points.map((p) => p.rallyLength).filter((v): v is number => v !== null);
+    push("avg_rally_length", {
+      kind: "confirmed",
+      value: lengths.reduce((a, b) => a + b, 0) / Math.max(lengths.length, 1),
+      numerator: null,
+      denominator: lengths.length,
+    });
+
+    const netErrors = match.points.filter(
+      (p) => isResolved(p) && p.terminalCause === "net_error" && p.winner.side !== s,
+    ).length;
+    push("net_errors", {
+      kind: "reference",
+      value: netErrors,
+      numerator: netErrors,
+      denominator: match.points.filter(isResolved).length,
+      unresolved: match.points.filter((p) => !isResolved(p)).length,
+    });
+
+    const rallyShots = match.points
+      .flatMap((p) => p.shots)
+      .filter((sh) => sh.role !== "serve" && sh.hitter.side === s && !sh.netFault);
+    const clear = rallyShots.filter((sh) => sh.netClearanceM !== null);
+    push("avg_net_clearance", {
+      kind: "reference",
+      value: clear.reduce((a, sh) => a + (sh.netClearanceM ?? 0), 0) / Math.max(clear.length, 1),
+      numerator: null,
+      denominator: clear.length,
+      unresolved: rallyShots.length - clear.length,
+    });
+
+    push("volley_winner_rate", {
+      kind: "unavailable",
+      reason: "ボレーが決まったかどうかを判定する根拠がまだデータにありません。",
+    });
+  }
+  return cells;
+}
+
+const LOSS_CAUSES: TerminalCause[] = ["net_error", "out_long", "out_wide", "double_fault", "unreturned", "winner"];
+
+/** Points lost per side and cause, over points whose winner is confirmed and cause known. */
+export function computePointEndings(points: Point[]): PointEndings {
+  const counted = points.filter((p) => isResolved(p) && p.terminalCause !== "unknown");
+  return {
+    causes: LOSS_CAUSES.map((cause) => ({
+      cause,
+      lost: {
+        A: counted.filter((p) => p.terminalCause === cause && p.winner?.side === "B").length,
+        B: counted.filter((p) => p.terminalCause === cause && p.winner?.side === "A").length,
+      },
+    })),
+    excludedPoints: points.length - counted.length,
+  };
+}
+
+// --- Insights ---------------------------------------------------------------
+
+function metric(match: MatchDetail, id: string, s: SideId): MetricValue {
+  const cell = match.metrics.find((m) => m.metricId === id && m.side === s);
+  if (!cell) throw new Error(`metric ${id} for side ${s} is missing`);
+  return cell.value;
+}
+
+function pct(v: number) {
+  return `${Math.round(v * 100)}%`;
+}
+
+function buildInsights(match: MatchDetail): Insight[] {
+  const insights: Insight[] = [];
+  for (const s of ["A", "B"] as const) {
+    const first = metric(match, "first_serve_in_rate", s);
+    const net = metric(match, "net_errors", s);
+    const ret = metric(match, "return_error_rate", s);
+
+    if (first.kind === "confirmed" && first.value >= 0.66) {
+      insights.push({
+        id: `${s}-serve`,
+        side: s,
+        tone: "strength",
+        title: "1stサーブが安定していました",
+        body: `1stサーブは${first.denominator}本中${first.numerator}本（${pct(first.value)}）入り、サービスゲームの土台になっていました。`,
+        support: "strong",
+        evidence: { metricIds: ["first_serve_in_rate"], link: { view: "court", query: { side: s, role: "serve" } } },
+      });
+    } else if (first.kind === "confirmed") {
+      insights.push({
+        id: `${s}-serve`,
+        side: s,
+        tone: "issue",
+        title: "1stサーブの確率を上げたい",
+        body: `1stサーブの成功は${pct(first.value)}でした。2ndサーブからのポイントが増え、相手に攻められる場面につながっています。`,
+        support: "strong",
+        evidence: { metricIds: ["first_serve_in_rate"], link: { view: "court", query: { side: s, role: "serve" } } },
+      });
+    }
+
+    if (net.kind === "reference" && net.value >= 5) {
+      insights.push({
+        id: `${s}-net`,
+        side: s,
+        tone: "issue",
+        title: "ネットミスでの失点が目立ちます",
+        body: `勝敗が確定したポイントのうち${net.value}ポイントをネットミスで失いました。勝敗が確定していないポイントが${net.unresolved}あるため、実際はもう少し多い可能性があります。`,
+        support: "moderate",
+        evidence: { metricIds: ["net_errors", "avg_net_clearance"], link: { view: "points", query: { cause: "net_error", loser: s } } },
+      });
+    }
+
+    const deep = match.points
+      .flatMap((p) => p.shots)
+      .filter((sh) => sh.role === "rally" && sh.hitter.side === s && sh.landing?.call === "in");
+    const deepShare = deep.filter((sh) => sh.landing && depthZone(Math.abs(sh.landing.y)) === "deep").length / Math.max(deep.length, 1);
+    insights.push({
+      id: `${s}-depth`,
+      side: s,
+      tone: "practice",
+      title: deepShare >= 0.45 ? "深いボールで押し込めています" : "ラリーのボールをもう一段深く",
+      body:
+        deepShare >= 0.45
+          ? `ラリーで入ったボールの${pct(deepShare)}がベースライン寄りに落ちていました。この深さを保ちながら、コースの打ち分けを増やすと次の一手になります。`
+          : `ラリーで入ったボールのうち、ベースライン寄りに落ちたのは${pct(deepShare)}でした。中間に浅く入ったボールから前衛に狙われやすいので、深さを意識した練習をおすすめします。`,
+      support: deep.length >= 30 ? "moderate" : "weak",
+      evidence: { metricIds: [], link: { view: "court", query: { side: s, role: "rally" } } },
+    });
+
+    if (ret.kind === "reference" && ret.value >= 0.2) {
+      insights.push({
+        id: `${s}-return`,
+        side: s,
+        tone: "issue",
+        title: "レシーブで先に崩れています",
+        body: `レシーブのミスが${ret.denominator}本中${ret.numerator}本（${pct(ret.value)}）ありました。まず確実に返す配球を決めておくと安定します。`,
+        support: "moderate",
+        evidence: { metricIds: ["return_error_rate"], link: { view: "court", query: { side: s, role: "return" } } },
+      });
+    }
+  }
+  return insights;
+}
+
+let cache: MatchDetail[] | null = null;
+
+export function demoMatches(): MatchDetail[] {
+  cache ??= DEMO_SPECS.map(buildMatch);
+  return cache;
+}
+

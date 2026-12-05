@@ -6,16 +6,41 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from src.tennis_scene.ball_events.meiji_benchmark import CLIP_IDS
 from src.tennis_scene.evaluation.ball3d.loco_reference import (
     AUDIT_REFERENCE,
     EXTERNAL_REFERENCE,
     load_audit_reference,
     load_external_reference,
+    load_meiji_benchmark,
 )
 from src.tennis_scene.generate_dataset.manifest import ClipManifest
 from src.tennis_scene.ground_truth.contracts import ReferenceIdentity
 from src.utils.checksum import dual_sha256
 from src.utils.io import write_json_atomic
+
+
+def test_meiji_reader_accepts_released_v6_with_scene_schema_v5(tmp_path: Path) -> None:
+    path = tmp_path / "manifest.json"
+    doc = {
+        "schema": "tennis_multiview_benchmark_v1",
+        "benchmark_id": "meiji_4cam/multiview-v6",
+        "scene_schema_version": 5,
+        "pilot": False,
+        "clips": [{"clip_id": clip} for clip in CLIP_IDS],
+        "splits": {
+            "train": {"clip_ids": CLIP_IDS[:47]},
+            "val": {"clip_ids": CLIP_IDS[47:58]},
+            "test": {"clip_ids": CLIP_IDS[58:]},
+        },
+    }
+    write_json_atomic(path, doc)
+    reference = load_meiji_benchmark(path, expected_sha256=dual_sha256(path))
+    assert reference.scene_version == 5
+    assert reference.splits["video_000/clip_062"] == "test"
+    write_json_atomic(path, {**doc, "pilot": True})
+    with pytest.raises(ValueError, match="published v6"):
+        load_meiji_benchmark(path, expected_sha256=dual_sha256(path))
 
 
 def _identity(frames: int) -> ReferenceIdentity:
