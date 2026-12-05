@@ -390,6 +390,10 @@ _NON_HYDRA_BOUNDARY_BINDINGS: Mapping[str, tuple[str, str]] = {
         "submodules.install_people_model_checkpoint",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
     ),
+    "src.tennis_web.site.scripts.export_scene_asset": (
+        "tennis_web.export_site_scene",
+        "src.utils.configuration.paths.NonHydraPathBoundary.validate",
+    ),
     "src.tennis_scene.clip_studio.__main__": (
         "tennis_scene.clip_studio_review",
         "src.utils.configuration.paths.NonHydraPathBoundary.validate",
@@ -724,6 +728,11 @@ _RUNTIME_BOUNDARIES: tuple[RuntimeBoundary, ...] = (
     _non_hydra_boundary(
         "src.submodules.scripts.install_people_model_checkpoint", "main", domain="submodules",
         executable_module=True,
+    ),
+    _non_hydra_boundary(
+        "src.tennis_web.site.scripts.export_scene_asset", "main", domain="tennis_web",
+        executable_module=True,
+        optional_policy="the clip window and sampling default to the pinned site rally",
     ),
     _non_hydra_boundary("src.tennis_scene.clip_studio.__main__", "main", domain="tennis_scene", executable_module=True),
     _non_hydra_boundary(
