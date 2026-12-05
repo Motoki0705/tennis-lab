@@ -563,9 +563,19 @@ exportはcheckpointやViTPose headの設定を `pipeline.yaml` から読みま�
 個別設定は `--override KEY=VALUE` で渡し、DINOにはresize後の `--image-size HEIGHT WIDTH` を指定します。
 GVHMRのbuildには `--frames MIN OPT MAX` が必要です。長さのprofileに加えて
 `--opt-batch` と `--max-batch` で人数を指定します。
-新しいONNX exportはattention maskを `scores + Where(mask, -32768, 0)` に書き換えます。
-加算mask導入前のB=1 planは、元の設定とprofileを照合したうえでB=1の実行に使えます。
-新しいplanを検証する場合は `export gvhmr` に `--keep-mask-reference` を追加し、
+GVHMRは単一系列の実行でも、`export.json` の `settings.attention_mask` に
+`additive-finite` が記録されたエンジンを要求します。現行の `export gvhmr` は
+attention maskを `scores + Where(mask, -32768, 0)` に書き換えます。
+エンジンを置き換える場合は新しいディレクトリでexportとbuildを実行し、
+作成先を `people_models.runtime.gvhmr.engines` に指定します。
+
+```bash
+bundle=outputs/tensorrt/gvhmr/l2-177-1055/example-b4
+.venv/bin/python -m src.tennis_scene.scripts.tensorrt export gvhmr "$bundle"
+.venv/bin/python -m src.tennis_scene.scripts.tensorrt build "$bundle" --frames 2 177 1055 --opt-batch 2 --max-batch 4
+```
+
+planを検証する場合は上のexportに `--keep-mask-reference` を追加し、
 build後に次を実行します。ONNX Runtimeで書換え前後の全出力をバイト比較し、
 TensorRTでprofile境界とL=177（範囲内の場合）の有限性・層精度を調べます。
 `--progress` で実行receiptに含まれる全shapeを追加できます。

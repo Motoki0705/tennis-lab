@@ -10,12 +10,17 @@ import numpy as np
 import pytest
 
 from src.tennis_scene.pipeline.components.court.court_side import CourtSideModule
-from src.tennis_scene.pipeline.provenance.video_artifact import VideoArtifactConfig
+from src.tennis_scene.pipeline.provenance.artifacts import document_digest
+from src.tennis_scene.pipeline.provenance.video_artifact import (
+    VideoArtifactConfig,
+    publish_document,
+)
 from src.tennis_scene.pipeline.recipes.assets import enabled_model_assets
 from src.tennis_scene.pipeline.recipes.standard import standard_definition
 from src.tennis_scene.pipeline.runtime.errors import ReconstructionUnavailable
 from src.tennis_scene.pipeline.runtime.runner import ComponentRunner
-from src.tennis_scene.pipeline.storage.clip_store import ClipStore
+from src.tennis_scene.pipeline.storage.clip_store import ArtifactRef, ClipStore
+from src.tennis_scene.pipeline.storage.codec import ArtifactCodec, unpack_value
 from src.tennis_scene.pipeline.video_court_side.inputs import PinnedSideInputs
 from src.tennis_scene.pipeline.video_court_side.prepare import (
     build_video_court_side,
@@ -113,6 +118,46 @@ def build_request(tmp_path, pins, selection=None):
     return acquisition(tmp_path, action="build", request=path, request_sha256=dual_sha256(path), artifact_digest=None)
 
 
+def assert_retired_side_input_cannot_reuse_build(
+    pipeline, court, pins, artifact, tmp_path, node, version,
+):
+    pin = pins[CLIPS[1]]
+    store = ClipStore(pin.directory, json_value(pin.source))
+    ref = store.references()[node]
+    saved = store.descriptor(ref)
+    payload = unpack_value(saved["payload"], (store.root / ref.path).parent, saved["arrays"])
+    if pin.evidence == "ball":
+        del payload["selection"]
+    retired = store.publish(
+        node, payload, ArtifactCodec(dict), schema=ref.schema, version=version,
+        identity={"fixture": "retired court side input"},
+        dependencies={key: ArtifactRef(**value) for key, value in saved["dependencies"].items()},
+        provenance=saved["provenance"],
+    )
+    # Model a caller holding a pin and a saved build from when this version was accepted.
+    pin.references[node] = json_value(retired)
+    revisions = {clip: current.digest for clip, current in pins.items()}
+    decision = replace(artifact.decision, input_revisions=revisions).document()
+    digest = publish_document(artifact.directory, decision)
+    request_identity = {key: value for key, value in decision.items() if key not in {
+        "calibration_digest", "camera_ids", "reference_camera", "shared", "diagnostics_digest",
+    }}
+    request_path = artifact.directory / "requests" / f"{document_digest(request_identity)}.json"
+    write_json_atomic(request_path, {"artifact_digest": digest})
+
+    message = f"Invalid court side input schema: {node}"
+    with pytest.raises(ValueError, match=message):
+        build(pipeline, court, pins, tmp_path)
+    with pytest.raises(ValueError, match=message):
+        PinnedSideInputs.from_store(pin.directory, evidence=pin.evidence)
+
+    load = acquisition(tmp_path, action="load", artifact_digest=digest, request=None, request_sha256=None)
+    cfg = pipeline.config
+    loaded = prepare_video_court_side(load, cfg.resolver, court=court, thresholds=cfg.court_side,
+                                      max_frames=cfg.sampling_max_frames, code_identity=pipeline.code_identity)
+    assert loaded.digest == digest and loaded.output() == artifact.output()
+
+
 def republish_second_ball_stream(pipeline, court, store, source):
     previous = {name: stage.result for name, stage in pipeline.components.items() if name.startswith('ball_detection/')}
     second_clip_balls(pipeline.components, "static")
@@ -195,6 +240,7 @@ def test_shared_player_build_load_and_publish_without_ball(tmp_path, monkeypatch
         array.write(b"corruption")
     with pytest.raises(ValueError, match="array checksum mismatch"):
         completed_annotation(inputs, identity)
+    assert_retired_side_input_cannot_reuse_build(pipeline, court, pins, player, tmp_path, "player_selection/cam1", 2)
 
 
 @pytest.mark.parametrize(("kind", "status", "reason"), [
@@ -333,15 +379,18 @@ def test_build_once_load_and_invalidate_only_side_consumers(tmp_path, monkeypatc
         pipeline.prepare_video_court_side(court)
 
 
-def test_repeated_build_verifies_request_bytes_before_publication(tmp_path, monkeypatch):
+def test_repeated_build_verifies_request_bytes_and_input_versions(tmp_path, monkeypatch):
     pipeline, _, _, court, pins = prefix_stores(tmp_path, monkeypatch, "agreement")
     config = build_request(tmp_path, pins)
     pipeline.config = replace(pipeline.config, video_court_side=config)
     materialize_assets(enabled_model_assets(pipeline.config).values(), tmp_path)
-    assert pipeline.publication_identity()["video_court_side_digest"] == pipeline.video_court_side.digest
+    digest = pipeline.publication_identity()["video_court_side_digest"]
+    artifact = pipeline.video_court_side
+    assert artifact is not None and digest == artifact.digest
     config.request.write_bytes(config.request.read_bytes() + b"\n")
     with pytest.raises(ValueError, match="build request changed"):
         pipeline.publication_identity()
+    assert_retired_side_input_cannot_reuse_build(pipeline, court, pins, artifact, tmp_path, "ball_points/cam1", 4)
 
 
 def test_prepared_decision_must_match_request_selection_and_every_revision(tmp_path, monkeypatch):
@@ -629,7 +678,6 @@ def test_shared_marker_requires_an_admitted_clip_and_its_published_component(tmp
 
 
 def test_shared_component_reuse_matches_origin_digest_and_policy(tmp_path, monkeypatch):
-    from src.tennis_scene.pipeline.storage.codec import ArtifactCodec
     from src.tennis_scene.pipeline.video_court_side.component import (
         SharedCourtSideModule,
     )
