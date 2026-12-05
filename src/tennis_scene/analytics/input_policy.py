@@ -299,7 +299,6 @@ def _validate_rule_point(
     inference = clip["metadata_json"].get("point_inference", {})
     if (
         stream["source_kind"] != "rule"
-        or stream["producer"] not in POINT_RULE_PRODUCERS
         or prediction["clip_id"] != point["clip_id"]
         or stream["clip_id"] != point["clip_id"]
         or prediction["point_key"] != point["point_key"]
@@ -523,8 +522,15 @@ def validate_inputs(
     if {stream["clip_id"] for stream in streams.values()} != clips.keys():
         raise ValueError("Clips lack versioned stream provenance. Reingest the pinned release.")
     for stream in streams.values():
-        policy.require("events", stream["source_kind"])
-        frames = clips[stream["clip_id"]]["num_frames"]
+        source_kind = stream["source_kind"]
+        policy.require("events", source_kind)
+        clip = clips[stream["clip_id"]]
+        if source_kind == "rule" and stream["producer"] not in POINT_RULE_PRODUCERS:
+            raise ValueError(
+                f"{clip['clip_id']}: Unsupported rule stream producer {stream['producer']!r}. "
+                "Reingest the pinned observations."
+            )
+        frames = clip["num_frames"]
         validate_coverage(stream["coverage"], frames)
         if stream["status"] != coverage_status(stream["coverage"], frames):
             raise ValueError("Event stream status disagrees with its coverage")

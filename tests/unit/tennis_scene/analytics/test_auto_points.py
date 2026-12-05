@@ -297,3 +297,66 @@ def test_policy_rejects_auto_without_a_score_ledger(
     )
     with pytest.raises(ValueError, match="Automatic scores require a versioned reconstruction"):
         validate_inputs(unreturned_rule_rows, policy)
+
+
+@pytest.fixture
+def empty_observed_rule_rows(
+    unreturned_rule_rows: dict[str, list[dict[str, Any]]],
+) -> dict[str, list[dict[str, Any]]]:
+    tables = unreturned_rule_rows
+    for table in ("points", "ball_events", "point_outcome_predictions", "serve_attempts"):
+        tables[table].clear()
+    [clip] = tables["clips"]
+    [run] = tables["ingest_runs"]
+    summary = run["summary_json"]
+    summary["oracle_clip_boundaries"] = False
+    summary["point_inference"]["boundaries"] = "observed"
+    run["derived_inputs_sha256"] = digest_json(summary)
+    clip["metadata_json"]["point_inference"].update(
+        boundaries="observed", points=0, missing_reason="no_point_segment_detected",
+    )
+    ledger = reconstruct_auto_ledger(summary, tables["clips"], tables["points"])
+    clip["metadata_json"][SCORE_EVIDENCE] = score_evidence(ledger.empty_clips[clip["id"]])
+    return tables
+
+
+@pytest.mark.parametrize("version", ["v2", "v1"])
+def test_policy_checks_contact_replay_version_without_points(
+    empty_observed_rule_rows: dict[str, list[dict[str, Any]]], version: str,
+) -> None:
+    [stream] = empty_observed_rule_rows["event_streams"]
+    producer = f"analytics.observed_contact_replay.{version}"
+    provenance = {"adapter_version": producer, "selection_sha256": digest_json([])}
+    stream.update(
+        producer=producer, producer_version=digest_json(provenance), provenance_json=provenance,
+    )
+    policy = InputPolicy.for_mode("auto", event_source="rule", oracle=False)
+    if version == "v2":
+        validate_inputs(empty_observed_rule_rows, policy)
+    else:
+        with pytest.raises(ValueError, match="video_000/clip_000: Unsupported rule stream producer"):
+            validate_inputs(empty_observed_rule_rows, policy)
+
+
+@pytest.mark.parametrize(
+    ("version", "message"),
+    [
+        pytest.param("v1", "Unsupported Auto score estimator", id="old"),
+        pytest.param(None, "Automatic scores require a versioned reconstruction", id="missing"),
+    ],
+)
+def test_policy_requires_a_current_auto_score_ledger_without_points(
+    empty_observed_rule_rows: dict[str, list[dict[str, Any]]], version: str | None, message: str,
+) -> None:
+    [run] = empty_observed_rule_rows["ingest_runs"]
+    summary = run["summary_json"]
+    if version is None:
+        [clip] = empty_observed_rule_rows["clips"]
+        del summary[SCORE_EVIDENCE]
+        del clip["metadata_json"][SCORE_EVIDENCE]
+    else:
+        summary[SCORE_EVIDENCE]["estimator_version"] = f"analytics.auto_score.{version}"
+    run["derived_inputs_sha256"] = digest_json(summary)
+    policy = InputPolicy.for_mode("auto", event_source="rule", oracle=False)
+    with pytest.raises(ValueError, match=message):
+        validate_inputs(empty_observed_rule_rows, policy)
