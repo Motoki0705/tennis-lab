@@ -14,7 +14,10 @@ from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics impo
     ADOPTION_RULE,
     compare_reports,
 )
-from src.tennis_scene.analytics.point_outcome.sequence.contracts import TERMINAL_MODES
+from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    CLIP_POLICIES,
+    TERMINAL_MODES,
+)
 from src.tennis_scene.analytics.point_outcome.sequence.evaluate_confirmation import (
     run_evaluation,
 )
@@ -129,6 +132,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     evaluate.add_argument(
         "--terminal-mode", choices=TERMINAL_MODES, action="append", required=True
     )
+    evaluate.add_argument(
+        "--clip-policy", choices=CLIP_POLICIES, default="variable_points",
+        help="opt into one scored point per clip for presegmented point footage",
+    )
     evaluate.add_argument("--split", choices=SPLITS, action="append", required=True)
     evaluate.add_argument("--candidate", required=True)
     evaluate.add_argument("--players", required=True, type=Path)
@@ -213,6 +220,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 candidate=args.candidate,
                 head=head,
                 registration=registration,
+                clip_policy=args.clip_policy,
             )
     except (OSError, ValueError) as error:
         parser.exit(2, f"{parser.prog}: error: {error}\n")

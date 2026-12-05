@@ -37,10 +37,13 @@ from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
 )
 from src.tennis_scene.analytics.point_outcome.sequence.joint import (
     DiagnosticArc,
+    JointGraph,
+    OnePointPerClipError,
     OpeningEnd,
     build_graph,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
+    Layers,
     evaluate_joint,
     score_candidates,
 )
@@ -338,6 +341,66 @@ def test_joint_requires_a_mode_and_filters_incomplete_matches_only_when_requeste
     incomplete = build_graph(_match(clip), evidence, terminal_mode="match_complete")
     with pytest.raises(ValueError, match="required terminal match state"):
         reachability(incomplete.lattice)
+
+
+def test_one_point_policy_keeps_non_scoring_intervals_and_resets_each_clip() -> None:
+    later = replace(OPENING, source_event_id="later-serve", frame=60)
+    bounce = replace(BOUNCE, source_event_id="later-bounce", frame=72)
+    first = _clip(
+        0, (OPENING, BOUNCE, later, bounce),
+        {20: ORIGIN, 32: LEGAL, 60: ORIGIN, 72: LEGAL},
+    )
+    last = _clip(1, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    match = _match(first, last)
+    evidence = PlayerEvidence({}, {}, {})
+    baseline = build_graph(match, evidence, terminal_mode="unconstrained")
+    constrained = build_graph(
+        match, evidence, terminal_mode="unconstrained", clip_policy="one_point_per_clip",
+    )
+    paths = reachability(constrained.lattice, rules_only=True).connected
+    first_stop = constrained.window_layers[0][1]
+    assert {
+        sum(constrained.score_after(arc).match.count.points)
+        for row in paths[:first_stop] for arc in row if arc.stop == first_stop
+    } == {1}
+    assert {
+        sum(constrained.score_after(arc).match.count.points)
+        for row in paths for arc in row if arc.stop == len(paths) - 1
+    } == {2}
+
+    def skips(graph: JointGraph, layers: Layers) -> set[tuple[int, int, int]]:
+        stop = graph.window_layers[0][1]
+        return {
+            (option.start_frame, option.stop_frame, arc.cost.rejected)
+            for row in layers[:stop] for arc in row
+            if (option := graph.choices[arc.choice]).point is None
+        }
+
+    assert skips(constrained, paths) == skips(
+        baseline, reachability(baseline.lattice, rules_only=True).connected,
+    ) == {(0, 60, 3), (60, len(first.track.valid), 3)}
+    baseline_paths = reachability(baseline.lattice, rules_only=True).connected
+    assert {
+        sum(baseline.score_after(arc).match.count.points)
+        for row in baseline_paths[:baseline.window_layers[0][1]]
+        for arc in row if arc.stop == baseline.window_layers[0][1]
+    } == {0, 1, 2}
+
+
+def test_one_point_policy_reports_an_infeasible_clip_or_match_end() -> None:
+    empty = _clip(0, (), {0: ORIGIN})
+    played = _clip(1, (OPENING, BOUNCE), {20: ORIGIN, 32: LEGAL})
+    evidence = PlayerEvidence({}, {}, {})
+    with pytest.raises(OnePointPerClipError, match="exactly one point in each clip"):
+        build_graph(
+            _match(empty, played), evidence, terminal_mode="unconstrained",
+            clip_policy="one_point_per_clip",
+        )
+    with pytest.raises(OnePointPerClipError, match="and completes the match"):
+        build_graph(
+            _match(played), evidence, terminal_mode="match_complete",
+            clip_policy="one_point_per_clip",
+        )
 
 
 def test_scoring_a_split_checks_one_path_with_other_clips_unconstrained() -> None:

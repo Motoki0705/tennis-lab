@@ -23,7 +23,9 @@ from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics impo
     summarize,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    CLIP_POLICIES,
     TERMINAL_MODES,
+    ClipPolicy,
     TerminalMode,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.evaluate_confirmation import (
@@ -92,6 +94,8 @@ def _worker(
     refs: Sequence[Reference],
     case: Condition,
     mode: TerminalMode,
+    clip_policy: ClipPolicy,
+    audit_clips: frozenset[str],
 ) -> None:
     with (
         conn,
@@ -101,7 +105,15 @@ def _worker(
     ):
         try:
             result = condition_report(
-                root, original, fixed, reference, refs, case, mode
+                root,
+                original,
+                fixed,
+                reference,
+                refs,
+                case,
+                mode,
+                clip_policy,
+                audit_clips,
             )
         except Exception as error:
             locations = [
@@ -121,13 +133,26 @@ def measure_separately(
     refs: Sequence[Reference],
     case: Condition,
     mode: TerminalMode,
+    clip_policy: ClipPolicy,
+    audit_clips: frozenset[str],
 ) -> Row:
     # Fresh child for each condition and mode. The whole match stays in memory.
     context = get_context("fork")
     received, sent = context.Pipe(duplex=False)
     process = context.Process(
         target=_worker,
-        args=(sent, root, original, fixed, reference, refs, case, mode),
+        args=(
+            sent,
+            root,
+            original,
+            fixed,
+            reference,
+            refs,
+            case,
+            mode,
+            clip_policy,
+            audit_clips,
+        ),
     )
     process.start()
     sent.close()
@@ -449,7 +474,7 @@ def collect(
     *,
     prior: Row | None = None,
 ) -> None:
-    all_modes = {}
+    all_modes: Row = {}
     for mode in TERMINAL_MODES:
         conditions: Row = {}
         previous = prior["modes"][mode] if prior is not None else None
@@ -512,6 +537,10 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--terminal-mode", choices=TERMINAL_MODES, action="append")
     parser.add_argument(
+        "--clip-policy", choices=CLIP_POLICIES, default="variable_points"
+    )
+    parser.add_argument("--audit-point", action="append", default=[])
+    parser.add_argument(
         "--case", choices=[case.label for case in CONDITIONS], action="append"
     )
     parser.add_argument("--collect", action="store_true")
@@ -538,10 +567,23 @@ def main() -> None:
             terminal_reference=(args.reference, REFERENCE_SHA),
         )
         refs = replay_references(reference, args.reference)
+        audit_clips = frozenset(args.audit_point)
+        if not audit_clips <= {
+            ref.point.clip_id for ref in refs if ref.point.split == "train"
+        }:
+            raise ValueError("Point audits must name V6 train clips")
         for case in cases:
             for mode in modes:
                 report = measure_separately(
-                    root, original, fixed, reference, refs, case, mode
+                    root,
+                    original,
+                    fixed,
+                    reference,
+                    refs,
+                    case,
+                    mode,
+                    args.clip_policy,
+                    audit_clips,
                 )
                 report["commit"] = head
                 write_json(output / f"{mode}-{case.label}.json", report)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import resource
 from collections import Counter
-from collections.abc import Hashable, Sequence
+from collections.abc import Collection, Hashable, Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 from time import perf_counter
@@ -17,7 +17,11 @@ from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics impo
     score_match,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    ClipPolicy,
     TerminalMode,
+)
+from src.tennis_scene.analytics.point_outcome.sequence.evaluation import (
+    Fact as ScoredFact,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import References
 from src.tennis_scene.analytics.point_outcome.sequence.joint import (
@@ -29,6 +33,7 @@ from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import (
     Layers,
     _covering,
     _projection,
+    _row,
     _same_point,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.lattice import reachability
@@ -144,6 +149,51 @@ def fact_record(facts: dict[str, Fact]) -> Row:
     return {
         name: {"value": json_value(fact.value), "reasons": list(fact.reasons)}
         for name, fact in facts.items()
+    }
+
+
+def scored_fact_record(fact: ScoredFact) -> Row:
+    return {
+        "expected": json_value(fact.expected),
+        "candidates": [
+            json_value(value) for value in sorted(fact.candidates, key=repr)
+        ],
+        "confirmed": fact.confirmed,
+        "wrong_confirmation": fact.incorrect,
+    }
+
+
+def audit_point(
+    graph: JointGraph,
+    layers: Layers,
+    index: int,
+    ref: Reference,
+    fps: float,
+) -> Row:
+    """Expose the fixed evaluator's facts for a requested train point."""
+    row = _row(graph, layers, None, index, ref.point, fps)
+    anchor_attempts = ref.value("serve_attempts")
+    return {
+        "facts": {
+            name: scored_fact_record(row["facts"][name])
+            for name in ("score_after", "winner_team", "terminal_cause")
+        },
+        "serve_attempts": [
+            {
+                "reference_event_id": (
+                    anchor_attempts[i][0]
+                    if isinstance(anchor_attempts, tuple)
+                    else None
+                ),
+                "reference_frame": attempt.frame,
+                "facts": {
+                    name: scored_fact_record(fact) for name, fact in facts.items()
+                },
+            }
+            for i, (attempt, facts) in enumerate(
+                zip(ref.point.attempts, row["attempts"], strict=True)
+            )
+        ],
     }
 
 
@@ -398,6 +448,8 @@ def condition_report(
     refs: Sequence[Reference],
     case: Condition,
     mode: TerminalMode,
+    clip_policy: ClipPolicy = "variable_points",
+    audit_clips: Collection[str] = (),
 ) -> Row:
     started = perf_counter()
     edited = prepare_condition(root, original, case)
@@ -406,7 +458,12 @@ def condition_report(
         fixed if case == CONTROL else rebuild_player_observations(root, observed, fixed)
     )
     players = _players(observed, document)
-    graph = build_graph(observed.match, players, terminal_mode=mode)
+    graph = build_graph(
+        observed.match,
+        players,
+        terminal_mode=mode,
+        clip_policy=clip_policy,
+    )
     support = reachability(graph.lattice)
     connected = support.connected
     dp_rejected = support.rejected
@@ -417,6 +474,7 @@ def condition_report(
     a_end = graph.opening.end if graph.opening is not None else None
     clean_a_end = _opening_end(original.match).end
     rows = {}
+    point_audits = {}
     variants: dict[str, list[dict[str, Fact]]] = {
         name: [] for name in POLICIES if name != "current"
     }
@@ -470,6 +528,14 @@ def condition_report(
                 }
         if not train:
             continue
+        if clip.clip_id in audit_clips:
+            point_audits[clip.clip_id] = audit_point(
+                graph,
+                connected,
+                index,
+                ref,
+                clip.track.fps,
+            )
         rows[clip.clip_id] = {
             "local": fact_record(local.facts),
             "dp": fact_record(dp_facts(graph, connected, index, frame)),
@@ -536,6 +602,8 @@ def condition_report(
         "rows": rows,
         "official": official,
         "upper": upper,
+        "clip_policy": clip_policy,
+        "point_audits": point_audits,
         "reference_replay_verified": case == CONTROL,
         "dp_minimum_rejected": dp_rejected,
         "observation_sha256": digest_json(edited.edits),

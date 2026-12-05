@@ -20,12 +20,14 @@ from src.tennis_scene.analytics.point_outcome.sequence.confirmation_metrics impo
     summarize,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.contracts import (
+    ClipPolicy,
     MatchInput,
     TerminalMode,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.evaluation import References
 from src.tennis_scene.analytics.point_outcome.sequence.joint import (
     JointGraph,
+    OnePointPerClipError,
     build_graph,
 )
 from src.tennis_scene.analytics.point_outcome.sequence.joint_evaluation import Layers
@@ -86,6 +88,7 @@ def _infer_condition(
     case: Condition,
     mode: TerminalMode,
     destination: Path,
+    clip_policy: ClipPolicy,
 ) -> None:
     started = perf_counter()
     edited = prepare_condition(root, original, case)
@@ -103,7 +106,13 @@ def _infer_condition(
         sums=release.sha256sums_sha256,
         condition="match_default",
     )
-    graph = build_graph(observed.match, players, terminal_mode=mode)
+    try:
+        graph = build_graph(
+            observed.match, players, terminal_mode=mode, clip_policy=clip_policy
+        )
+    except OnePointPerClipError as error:
+        destination.with_suffix(".infeasible").write_text(str(error), encoding="utf-8")
+        return
     support = reachability(graph.lattice)
     compact = _compact_graph(graph, support.connected)
     with destination.open("wb") as stream:
@@ -190,6 +199,7 @@ def run_evaluation(
     candidate: str,
     head: str,
     registration: str | None,
+    clip_policy: ClipPolicy = "variable_points",
 ) -> Row:
     if "test" in requested_splits and registration is None:
         raise ValueError("test scoring requires a validated preregistration")
@@ -200,13 +210,22 @@ def run_evaluation(
     modes = {}
     condition_pins: dict[str, Row] = {}
     with TemporaryDirectory(prefix="tennis-confirmation-") as directory:
+        infeasible = []
         for mode in terminal_modes:
             for case in CONDITIONS:
                 path = Path(directory) / f"{mode}-{case.label}.pickle"
                 _run_isolated(
                     _infer_condition, f"Inference for {mode}/{case.label}",
-                    root, original, fixed, case, mode, path,
+                    root, original, fixed, case, mode, path, clip_policy,
                 )
+                failure = path.with_suffix(".infeasible")
+                if failure.exists():
+                    reason = failure.read_text(encoding="utf-8")
+                    infeasible.append(f"{mode}/{case.label}: {reason}")
+        if infeasible:
+            raise OnePointPerClipError(
+                "Infeasible one_point_per_clip conditions\n" + "\n".join(infeasible)
+            )
         # The pinned references are opened after all inference in the registered batch.
         references = read_meiji_references(
             root,
@@ -248,6 +267,7 @@ def run_evaluation(
         "schema_version": 1,
         "adoption_rule": ADOPTION_RULE,
         "candidate": candidate,
+        "clip_policy": clip_policy,
         "commit": head,
         "preregistration_sha256": registration,
         "terminal_cause_reference": _terminal_reference_summary(references, splits),
