@@ -1,4 +1,4 @@
-"""Calibrate E002 and check its bounds against B5 deletions on Meiji train."""
+"""Calibrate flight bounds and check their containment under B5 on Meiji train."""
 
 from __future__ import annotations
 
@@ -151,6 +151,7 @@ def _coverage(
                     clip.events,
                     original.match.profile,
                     measurement_error_m,
+                    excluded_contact_windows=clip.excluded_contact_windows,
                 )
                 for first, last in gaps.runs(0, len(measured) - 1):
                     targets = deleted[(first <= deleted) & (deleted <= last)]

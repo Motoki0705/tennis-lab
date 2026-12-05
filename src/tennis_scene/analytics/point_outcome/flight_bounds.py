@@ -111,6 +111,8 @@ class FlightGaps:
         events: Sequence[GeometryEvent],
         profile: CourtNetProfile,
         measurement_error_m: float,
+        *,
+        excluded_contact_windows: Sequence[tuple[int, int]] = (),
     ) -> None:
         if profile.sport_type != "soft_tennis":
             raise ValueError("Flight bounds are calibrated for soft tennis")
@@ -121,7 +123,10 @@ class FlightGaps:
         self.track = track
         self.measured = measured
         self.measurements = np.flatnonzero(measured)
-        self.contacts = tuple(contact_time_bounds(event) for event in events)
+        self.contacts = (
+            *(contact_time_bounds(event) for event in events),
+            *excluded_contact_windows,
+        )
         self.error_m = measurement_error_m
         self.ball_radius = profile.ball_radius_m
         self.net_extent = profile.half_net_span + self.ball_radius

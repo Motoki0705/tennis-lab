@@ -52,7 +52,11 @@ The experiment fixes `A = 800 m/s²` before fitting. At an assumed maximum relat
 
 Certification requires annotation coverage and avoids contact windows, including their one-frame guard, and trajectories that might reach the ground or net. Landing line calls still require a measured contact window. The flight bounds can support the links to a measured landing, own-half landing, net stop, serve-volley crossing, or second bounce without a return. The net contact itself, opening service contact, and continuity between service attempts require measurements.
 
+Excluded source contacts can interrupt free flight. Their annotation times lack a stated uncertainty, so a gap whose anchor span overlaps the interval between the surrounding adopted contacts is withheld. A clip edge supplies a missing end of this interval. Even an overlap at a measured anchor counts as possible contact. The point rule consumes the adopted events.
+
 Run `python -m src.tennis_scene.analytics.point_outcome.sequence.flight_gap_diagnostics <meiji-root>` to calibrate on train. It predicts each measured target from six neighboring measurements in the same flight using a quadratic fit. It resamples entire clips 2,000 times and rounds the upper 95th percentile of the bootstrapped 99th-percentile residual up to the next centimeter. Pass the resulting `--measurement-error-m` to the same command to measure B5 containment in train. The reference for containment is the pre-deletion reconstruction. The error bound is an empirical estimate for this release.
+
+Use `flight_gap_replay` with `--calibration` and `--b5-only` to replay the undegraded control and B5 at 0.1%, 0.25% and 1%. Supply `--error-scale 1.5` to widen the calibrated measurement allowance by 50% for sensitivity analysis.
 
 ## Inputs and rule evidence
 

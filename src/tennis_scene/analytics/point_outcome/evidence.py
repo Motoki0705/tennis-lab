@@ -46,13 +46,21 @@ class FlightEvidence:
         *,
         corroborate: bool,
         flight_error_m: float | None = None,
+        excluded_contact_windows: Sequence[tuple[int, int]] = (),
     ) -> None:
         self.track = track
         self.profile = profile
         self.events = events
         self.measured = measured_frames(track)
         self.gaps = (
-            FlightGaps(track, self.measured, events, profile, flight_error_m)
+            FlightGaps(
+                track,
+                self.measured,
+                events,
+                profile,
+                flight_error_m,
+                excluded_contact_windows=excluded_contact_windows,
+            )
             if flight_error_m is not None
             else None
         )

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from itertools import pairwise
 from math import ceil, floor, isfinite
 from typing import Literal
 
@@ -51,6 +52,7 @@ class ClipObservation:
     rosters: tuple[CourtRoster, ...] = ()
     added_point_boundary: int | None = None
     outcome_edit: OutcomeObservationEdit | None = None
+    excluded_contact_windows: tuple[tuple[int, int], ...] = ()
 
     def __post_init__(self) -> None:
         if (
@@ -75,6 +77,11 @@ class ClipObservation:
             and self.outcome_edit.terminal_event_id not in keys
         ):
             raise ValueError(f"{self.clip_id}: outcome edit has no matching event")
+        if any(
+            not 0 <= first <= last < len(self.track.valid)
+            for first, last in self.excluded_contact_windows
+        ):
+            raise ValueError(f"{self.clip_id}: excluded contact window outside the clip")
 
     def roster(self, frame: int) -> CourtRoster | None:
         return next(
@@ -106,6 +113,24 @@ def annotation_events(events: Iterable[V4Event]) -> tuple[GeometryEvent, ...]:
             )
         )
     return tuple(result)
+
+
+def excluded_contact_windows(
+    events: Iterable[V4Event], *, num_frames: int,
+) -> tuple[tuple[int, int], ...]:
+    """Bracket possible excluded contacts whose timing uncertainty is unavailable."""
+    boundaries = {0, num_frames - 1}
+    excluded = []
+    for event in events:
+        if event.adopted_in_v4:
+            boundaries.add(event.frame)
+        else:
+            excluded.append(event.frame)
+    return tuple(
+        (first, last)
+        for first, last in pairwise(sorted(boundaries))
+        if any(first <= frame <= last for frame in excluded)
+    )
 
 
 def court_rosters(

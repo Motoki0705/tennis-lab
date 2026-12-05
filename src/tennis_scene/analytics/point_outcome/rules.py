@@ -282,6 +282,7 @@ def predict_point(
     retry_candidates: Collection[str] = (),
     dead_ball_ids: Collection[str] = (),
     flight_error_m: float | None = None,
+    excluded_contact_windows: Sequence[tuple[int, int]] = (),
 ) -> PointOutcome:
     if mode not in ("oracle_v4", "auto_events", DETAILED_ANNOTATIONS):
         raise ValueError(f"Unknown point evidence mode: {mode!r}")
@@ -294,6 +295,7 @@ def predict_point(
         profile,
         corroborate=annotated,
         flight_error_m=flight_error_m,
+        excluded_contact_windows=excluded_contact_windows,
     )
     geometry = extract_geometry(
         trajectory, events, profile=profile, match_format=match_format

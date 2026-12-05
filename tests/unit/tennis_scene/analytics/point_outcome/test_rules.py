@@ -185,6 +185,34 @@ def test_flight_bounds_link_two_measured_bounces_without_a_return() -> None:
     )
 
 
+def test_excluded_contact_window_at_anchor_blocks_recovered_landing() -> None:
+    ball = track(
+        {**_START_POS, 55: (0.0, 1.0, 2.0), 65: (0.0, 8.0, 2.0), 72: (0.0, 13.0, 0.04)},
+        gap=slice(59, 60),
+    )
+    events = [*_START, event(72, "bounce", "bounce")]
+    allowed = predict_point(
+        ball,
+        events,
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        flight_error_m=0.08,
+    )
+    held = predict_point(
+        ball,
+        events,
+        mode=DETAILED_ANNOTATIONS,
+        profile=SOFT_TENNIS_STANDARD,
+        match_format="doubles",
+        flight_error_m=0.08,
+        excluded_contact_windows=((55, 58),),
+    )
+    assert allowed.terminal_cause == "out_long"
+    assert held.hold_reason == GAP_CONTACT_POSSIBLE
+    assert held.winner_side is None
+
+
 @pytest.mark.parametrize(
     ("near_net", "expected"), [(False, None), (True, GAP_BOUNDARY_UNCERTAIN)]
 )

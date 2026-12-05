@@ -1,4 +1,4 @@
-"""Run the fixed confirmation evaluation for E002 on train, optionally with B5 1%."""
+"""Run the fixed confirmation evaluation on train with optional flight bounds."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from functools import partial
+from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 from typing import Any
@@ -28,6 +29,7 @@ from src.tennis_scene.pipeline.provenance.source_identity import source_commit
 _STRESS = tuple(
     perturbations.Condition("B5", 0.01, seed) for seed in perturbations.SEEDS
 )
+_B5 = (*(case for case in perturbations.DEGRADED if case.axis == "B5"), *_STRESS)
 Row = dict[str, Any]
 
 
@@ -45,14 +47,14 @@ def _anonymous_handoff(*, prefix: str) -> Iterator[str]:
 
 def _infer_with_bounds(
     measurement_error_m: float | None,
-    stress: bool,
+    cases: tuple[perturbations.Condition, ...] | None,
     *args: Any,
 ) -> None:
     with ExitStack() as stack:
-        if stress:
+        if cases is not None:
             stack.enter_context(
                 patch.object(
-                    perturbations, "CONDITIONS", (perturbations.CONTROL, *_STRESS)
+                    perturbations, "CONDITIONS", (perturbations.CONTROL, *cases)
                 )
             )
         if measurement_error_m is not None:
@@ -66,11 +68,17 @@ def _infer_with_bounds(
         evaluation._infer_condition(*args)
 
 
-def _stress_summary(conditions: Mapping[str, Row], splits: Sequence[str]) -> Row:
+def _b5_summary(
+    conditions: Mapping[str, Row],
+    splits: Sequence[str],
+    *,
+    cases: tuple[perturbations.Condition, ...],
+    key: str,
+) -> Row:
     control = conditions[perturbations.CONTROL.label]["splits"]
     return {
         split: {
-            "B5_stress": {
+            key: {
                 case.label: {
                     field: winner_retention(
                         control[split]["confirmed_winners"][field],
@@ -80,7 +88,7 @@ def _stress_summary(conditions: Mapping[str, Row], splits: Sequence[str]) -> Row
                     )
                     for field in ("winner_team", "winner_side")
                 }
-                for case in _STRESS
+                for case in cases
             }
         }
         for split in splits
@@ -90,7 +98,10 @@ def _stress_summary(conditions: Mapping[str, Row], splits: Sequence[str]) -> Row
 def replay() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--calibration", type=Path)
-    parser.add_argument("--stress", action="store_true")
+    parser.add_argument("--error-scale", type=float, default=1.0)
+    conditions = parser.add_mutually_exclusive_group()
+    conditions.add_argument("--stress", action="store_true")
+    conditions.add_argument("--b5-only", action="store_true")
     parser.add_argument("evaluation", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     argv = args.evaluation
@@ -101,6 +112,14 @@ def replay() -> int:
         or argv[argv.index("--split") + 1 : argv.index("--split") + 2] != ["train"]
     ):
         parser.error("Expected evaluate with exactly --split train")
+    if (
+        not isfinite(args.error_scale)
+        or args.error_scale <= 0
+        or (args.error_scale != 1 and args.calibration is None)
+    ):
+        parser.error(
+            "An error scale requires a calibration and a finite positive scale"
+        )
     error_m = None
     if args.calibration is not None:
         calibration = json.loads(args.calibration.read_text())
@@ -110,12 +129,15 @@ def replay() -> int:
             or calibration["split"] != "train"
         ):
             parser.error("Calibration must match the checked-out commit and V6 train")
-        error_m = float(calibration["measurement_error_m"])
+        error_m = float(calibration["measurement_error_m"]) * args.error_scale
+        if not isfinite(error_m) or error_m < 0:
+            parser.error("Expected a finite, non-negative calibrated measurement error")
+    cases = _STRESS if args.stress else _B5 if args.b5_only else None
     run_isolated = evaluation._run_isolated
 
     def _run_case(target: Callable[..., None], label: str, *values: Any) -> None:
         if target is evaluation._infer_condition:
-            run_isolated(_infer_with_bounds, label, error_m, args.stress, *values)
+            run_isolated(_infer_with_bounds, label, error_m, cases, *values)
         else:
             run_isolated(target, label, *values)
 
@@ -124,13 +146,14 @@ def replay() -> int:
             patch.object(evaluation, "TemporaryDirectory", _anonymous_handoff)
         )
         stack.enter_context(patch.object(evaluation, "_run_isolated", _run_case))
-        if args.stress:
+        if cases is not None:
             stack.enter_context(
-                patch.object(
-                    evaluation, "CONDITIONS", (perturbations.CONTROL, *_STRESS)
-                )
+                patch.object(evaluation, "CONDITIONS", (perturbations.CONTROL, *cases))
             )
-            stack.enter_context(patch.object(evaluation, "summarize", _stress_summary))
+            summary = partial(
+                _b5_summary, cases=cases, key="B5_stress" if args.stress else "B5"
+            )
+            stack.enter_context(patch.object(evaluation, "summarize", summary))
         return int(main(argv))
 
 

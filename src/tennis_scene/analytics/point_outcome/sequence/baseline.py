@@ -85,6 +85,7 @@ def infer_local_point(
         profile=observed.profile,
         match_format=observed.setup.discipline,
         flight_error_m=flight_error_m,
+        excluded_contact_windows=clip.excluded_contact_windows,
     )
     by_id = {event.source_event_id: event for event in events}
     serves = []
