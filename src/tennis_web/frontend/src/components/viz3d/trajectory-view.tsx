@@ -11,7 +11,7 @@ import {
   isolatedPoints,
   isolatedPointsNote,
   prepareTrajectories,
-  trajectoryFocus,
+  trajectoryFrame,
   problemCounts,
   type TrajectoryCategory,
   type TrajectoryItem,
@@ -63,7 +63,8 @@ export function TrajectoryView({
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
   const prepared = useMemo(() => prepareTrajectories(items, categories, limit), [items, categories, limit]);
-  const focus = useMemo(() => trajectoryFocus(items), [items]);
+  // One frame for the 3D view and the 2D view; from every valid item, so the legend filter and the limit never move it.
+  const court = useMemo(() => trajectoryFrame(items), [items]);
   const visible = useMemo(() => prepared.drawn.filter((i) => !hidden.has(i.category)), [prepared, hidden]);
   const counts = useMemo(() => countByCategory(prepared.drawn, categories), [prepared, categories]);
   const panels = useMemo(() => [{ key: "all", items: visible }], [visible]);
@@ -98,11 +99,12 @@ export function TrajectoryView({
       <VizFrame
         label={title}
         initialView={initialView}
-        focus={focus}
+        focus={court.focus}
+        ground={court.ground}
         height={height}
         showPerf={showPerf}
         overlay={hovered && !selected ? <HoverNote title={hovered.label} details={hovered.details} /> : null}
-        fallback={<TrajectoryTopView title={title} items={visible} categories={categories} selectedId={selectedId} onSelect={setSelectedId} />}
+        fallback={<TrajectoryTopView title={title} items={visible} categories={categories} selectedId={selectedId} onSelect={setSelectedId} ground={court.ground} />}
       >
         {(frame) => (
           <TrajectoryScene

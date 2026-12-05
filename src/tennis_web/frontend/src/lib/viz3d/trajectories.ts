@@ -3,9 +3,9 @@
  * drawing. Coordinates are the court frame described in `coords.ts`.
  */
 import type { CourtVec3 } from "./coords";
+import { type CourtFrame, courtFrame, withinCourtLimit } from "./court-frame";
 import { countByReason, type MissingCount } from "./missing";
 import type { PointLink } from "./point-link";
-import { courtFocus, type ViewFocus } from "./view";
 
 /**
  * One sample: seconds from the contact, then court metres. The same tuple as
@@ -59,7 +59,8 @@ export type TrajectoryProblem =
   | "non_finite"
   | "time_not_increasing"
   | "segments_overlap"
-  | "too_many_samples";
+  | "too_many_samples"
+  | "out_of_range";
 
 export const TRAJECTORY_PROBLEM_LABEL: Record<TrajectoryProblem, string> = {
   no_segments: "点列がない",
@@ -69,6 +70,7 @@ export const TRAJECTORY_PROBLEM_LABEL: Record<TrajectoryProblem, string> = {
   time_not_increasing: "時刻が増えていない",
   segments_overlap: "区間の時刻が重なっている",
   too_many_samples: "点が多すぎる",
+  out_of_range: "範囲外（コートから遠すぎる点がある）",
 };
 
 /**
@@ -124,7 +126,10 @@ export function trajectoryProblem(item: TrajectoryItem): TrajectoryProblem | nul
     }
     lastT = segment[segment.length - 1][0];
   }
+  const bounce = item.bounce;
+  if (bounce && !(Number.isFinite(bounce.x) && Number.isFinite(bounce.y))) return "non_finite";
   if (!item.segments.some((segment) => segment.length >= 2)) return "no_line";
+  if (trajectoryPoints(item).some((p) => !withinCourtLimit(p))) return "out_of_range";
   return null;
 }
 
@@ -252,19 +257,22 @@ export function countLineSegments(items: readonly TrajectoryItem[], subdivisions
   return n;
 }
 
-/**
- * What the presets frame for these items: the court with every sample and
- * bounce of the valid ones (`courtFocus`). Built from the caller's items, not
- * the drawn subset, so filtering or the limit never moves the camera.
- */
-export function trajectoryFocus(items: readonly TrajectoryItem[]): ViewFocus {
+/** Every point an item draws: its samples and its bounce (on the ground). */
+function trajectoryPoints(item: TrajectoryItem): CourtVec3[] {
   const points: CourtVec3[] = [];
-  for (const item of items) {
-    if (trajectoryProblem(item) !== null) continue;
-    for (const segment of item.segments) for (const [, x, y, z] of segment) points.push([x, y, z]);
-    if (item.bounce) points.push([item.bounce.x, item.bounce.y, 0]);
-  }
-  return courtFocus(points);
+  for (const segment of item.segments) for (const [, x, y, z] of segment) points.push([x, y, z]);
+  if (item.bounce) points.push([item.bounce.x, item.bounce.y, 0]);
+  return points;
+}
+
+/**
+ * The court a trajectory display shows (`courtFrame`): the stage with every
+ * sample and bounce of the valid items. Built from the caller's items, not
+ * the drawn subset, so filtering or the limit never moves the camera or
+ * resizes the court. Shared by the panels, the 3D view and the 2D view.
+ */
+export function trajectoryFrame(items: readonly TrajectoryItem[]): CourtFrame {
+  return courtFrame(items.filter((item) => trajectoryProblem(item) === null).flatMap(trajectoryPoints));
 }
 
 /** The item a layer highlights: the selected one, else the hovered one; `null` when neither is among `items`. */

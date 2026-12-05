@@ -2,7 +2,7 @@
  * Camera views and the state a view shell hands to its 3D scene. No three.js
  * here, so the shells (and their tests) stay out of the 3D bundle.
  */
-import { type CourtVec3, STAGE_EXTENT } from "./coords";
+import { type CourtVec3, type GroundRect, STAGE_EXTENT } from "./coords";
 import type { BenchmarkSummary } from "./perf";
 
 export type ViewPreset = "behind_a" | "behind_b" | "top" | "side";
@@ -39,8 +39,8 @@ export function clampOrbitTarget(p: CourtVec3): CourtVec3 {
 /** The orbit's distance range from its centre (metres), before the presets widen it (`orbitLimits`). */
 export const ORBIT_DISTANCE_M = { min: 2.5, max: 70 } as const;
 
-/** The stage up to a high lob: what a far plane keeps drawn, with the focus (`orbitLimits`). */
-const STAGE_BOX = { min: ORBIT_TARGET_BOUNDS.min, max: [ORBIT_TARGET_BOUNDS.max[0], ORBIT_TARGET_BOUNDS.max[1], 12] } as const;
+/** Height up to which a far plane keeps the ground's air drawn (a high lob), with the focus (`orbitLimits`). */
+const SKY_M = 12;
 
 /** Directions from the target to the camera (court frame). */
 const PRESET_DIR: Record<ViewPreset, CourtVec3> = {
@@ -174,14 +174,20 @@ export interface OrbitLimits {
  * computation as the presets (`presetPose`): the usual distance range,
  * widened to every preset's distance, so the orbit never pulls a preset in
  * (cutting off what it fits) or pushes it out; and a far plane beyond the
- * farthest distance plus the stage.
+ * farthest distance plus the drawn ground (`CourtFrame.ground`, which holds
+ * the stage) and the focus.
  */
-export function orbitLimits(aspect: number, focus?: ViewFocus | null): OrbitLimits {
+export function orbitLimits(aspect: number, focus: ViewFocus | null, ground: GroundRect): OrbitLimits {
+  const { min: tMin, max: tMax } = ORBIT_TARGET_BOUNDS;
+  if (!(ground.minX <= tMin[0] && ground.maxX >= tMax[0] && ground.minY <= tMin[1] && ground.maxY >= tMax[1])) {
+    throw new Error("The ground must hold the stage (build it with courtFrame)");
+  }
   const distances = VIEW_PRESETS.map(({ id }) => poseDistance(presetPose(id, aspect, focus)));
   const maxDistance = Math.max(ORBIT_DISTANCE_M.max, ...distances);
-  // The orbit's centre stays on the stage, so nothing drawn (the stage, or the focus beyond it) is farther from the camera than this.
+  // The orbit's centre stays on the stage, inside this box, so nothing drawn (the ground, its air, the focus) is farther from the camera than this.
   const box = focus ?? courtFocus([]);
-  const reach = Math.hypot(...[0, 1, 2].map((k) => Math.max(STAGE_BOX.max[k], box.max[k]) - Math.min(STAGE_BOX.min[k], box.min[k])));
+  const drawn = { min: [ground.minX, ground.minY, 0], max: [ground.maxX, ground.maxY, SKY_M] };
+  const reach = Math.hypot(...[0, 1, 2].map((k) => Math.max(drawn.max[k], box.max[k]) - Math.min(drawn.min[k], box.min[k])));
   return {
     minDistance: Math.min(ORBIT_DISTANCE_M.min, ...distances),
     maxDistance,
@@ -221,6 +227,8 @@ export interface FrameState {
   /** Changes whenever a preset button is pressed, so pressing the same preset again re-applies it. */
   viewNonce: number;
   focus: ViewFocus | null;
+  /** The ground drawn under the scene (`CourtFrame.ground`; the stage unless the data reaches beyond it). */
+  ground: GroundRect;
   /** Orbit and pinch respond. Off on touch screens until the user turns it on, so the page scrolls. */
   interactive: boolean;
   /** Mouse-wheel zoom responds (only after a click inside the canvas, so the page scroll is not captured). */

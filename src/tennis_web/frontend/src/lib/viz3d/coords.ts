@@ -35,11 +35,27 @@ export const NET = {
 
 export const BALL_RADIUS_M = 0.033;
 
-/** The ground area a 3D part draws: the court and a margin around it. */
+/** The ground area a 3D part draws at least: the court and a margin around it. */
 export const STAGE_EXTENT = {
   halfWidth: COURT.doublesHalfWidth + COURT.apron.side,
   halfLength: COURT.halfLength + COURT.apron.end,
 } as const;
+
+/** A ground rectangle in court metres. */
+export interface GroundRect {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+/** The stage (court and run-off) as a ground rectangle: what every court display shows at least (`courtFrame`). */
+export const STAGE_GROUND: GroundRect = {
+  minX: -STAGE_EXTENT.halfWidth,
+  maxX: STAGE_EXTENT.halfWidth,
+  minY: -STAGE_EXTENT.halfLength,
+  maxY: STAGE_EXTENT.halfLength,
+};
 
 export function isFiniteVec3(v: readonly number[]): boolean {
   return v.length === 3 && v.every(Number.isFinite);

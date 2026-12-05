@@ -3,10 +3,10 @@
  * drawn from them. The density is a display aid that shows where positions
  * gather; it is not a statistic and the views say so with the sample count.
  */
-import { STAGE_EXTENT } from "./coords";
+import type { GroundRect } from "./coords";
+import { containsGround, type CourtFrame, courtFrame, withinCourtLimit } from "./court-frame";
 import type { PointLink } from "./point-link";
 import { COURT_SIDES, type CourtSide } from "./side";
-import { courtFocus, type ViewFocus } from "./view";
 
 /**
  * How the position was obtained. `unknown` is kept (not guessed or dropped)
@@ -37,10 +37,15 @@ export interface PositionSample {
 export interface DensityGrid {
   cols: number;
   rows: number;
-  /** Ground position of the centre of cell (0, 0). */
+  /** Ground position of the centre of cell (0, 0): half a cell inside the ground's corner. */
   x0: number;
   y0: number;
   cellM: number;
+  /**
+   * The ground covered (the display's). The last column and row are cut at its
+   * edge when its size is not a whole number of cells, in 2D and 3D alike.
+   */
+  ground: GroundRect;
   /** Row-major (row = y index), per square metre; sums to ~1 over the plane. */
   values: Float32Array;
   max: number;
@@ -55,19 +60,21 @@ export interface DensityOptions {
 }
 
 /**
- * Gaussian kernel density of the positions over the stage area. Each sample
- * adds a kernel that integrates to 1/n, truncated at 3 standard deviations,
- * so panels with different counts share one scale. An empty input gives an
- * all-zero grid with `samples: 0`.
+ * Gaussian kernel density of the positions over the display's ground
+ * (`CourtFrame.ground`, which holds every valid position). Each sample adds
+ * a kernel that integrates to 1/n, truncated at 3 standard deviations and at
+ * the ground's edge, so panels with different counts share one scale. An
+ * empty input gives an all-zero grid with `samples: 0`. A position off the
+ * ground is a caller error.
  */
-export function densityGrid(points: readonly { x: number; y: number }[], options: DensityOptions = {}): DensityGrid {
+export function densityGrid(points: readonly { x: number; y: number }[], ground: GroundRect, options: DensityOptions = {}): DensityGrid {
   const cellM = options.cellM ?? 0.25;
   const h = options.bandwidthM ?? 0.8;
   if (!(cellM > 0) || !(h > 0)) throw new Error("cellM and bandwidthM must be positive");
-  const cols = Math.ceil((2 * STAGE_EXTENT.halfWidth) / cellM);
-  const rows = Math.ceil((2 * STAGE_EXTENT.halfLength) / cellM);
-  const x0 = -STAGE_EXTENT.halfWidth + cellM / 2;
-  const y0 = -STAGE_EXTENT.halfLength + cellM / 2;
+  const cols = Math.ceil((ground.maxX - ground.minX) / cellM);
+  const rows = Math.ceil((ground.maxY - ground.minY) / cellM);
+  const x0 = ground.minX + cellM / 2;
+  const y0 = ground.minY + cellM / 2;
   const values = new Float32Array(cols * rows);
   const n = points.length;
   if (n > 0) {
@@ -75,6 +82,7 @@ export function densityGrid(points: readonly { x: number; y: number }[], options
     const norm = 1 / (2 * Math.PI * h * h * n);
     for (const p of points) {
       if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new Error("Positions must be finite numbers");
+      if (!containsGround(ground, p.x, p.y)) throw new Error(`Position ${p.x}, ${p.y} is off the ground of the density`);
       const ci = Math.round((p.x - x0) / cellM);
       const ri = Math.round((p.y - y0) / cellM);
       for (let r = Math.max(0, ri - reach); r <= Math.min(rows - 1, ri + reach); r++) {
@@ -88,7 +96,7 @@ export function densityGrid(points: readonly { x: number; y: number }[], options
   }
   let max = 0;
   for (const v of values) if (v > max) max = v;
-  return { cols, rows, x0, y0, cellM, values, max, samples: n };
+  return { cols, rows, x0, y0, cellM, ground: { ...ground }, values, max, samples: n };
 }
 
 /** Counts by quality, so the views can show how many positions are estimated or unknown. */
@@ -121,6 +129,8 @@ export interface PreparedPositions {
   counts: {
     total: number;
     drawn: number;
+    /** Too far from the court to be real (`positionInRange`). */
+    outOfRange: number;
     /** Hidden by the pair filter. */
     hiddenBySide: number;
     /** In no compared group (e.g. the point's winner is not confirmed). */
@@ -133,16 +143,32 @@ export interface PreparedPositions {
 }
 
 /**
- * Chooses what the position view draws: the pair filter, then the compared
- * groups (at most `MAX_POSITION_GROUPS` panels), then the drawing limit in
- * input order. Nothing is dropped without being counted. Duplicate ids and an
- * out-of-range limit are caller errors.
+ * Whether play can reach the position (`COURT_LIMIT_M`); one it cannot is
+ * counted as out of range and not drawn. A non-finite position is a caller
+ * error (the adapter leaves a missing one out and counts it as missing).
  */
-/** What the presets frame: the court with every position the caller gives (not only the drawn ones, so filtering never moves the camera). */
-export function positionFocus(samples: readonly PositionSample[]): ViewFocus {
-  return courtFocus(samples.map((s): [number, number, number] => [s.x, s.y, 0]));
+export function positionInRange(s: PositionSample): boolean {
+  if (!Number.isFinite(s.x) || !Number.isFinite(s.y)) throw new Error(`Position ${JSON.stringify(s.id)} is not finite`);
+  return withinCourtLimit([s.x, s.y, 0]);
 }
 
+/**
+ * The court a position display shows (`courtFrame`): the stage with every
+ * position in range the caller gives, not only the drawn ones, so filters
+ * never move the camera or resize the court. Shared by the panels, the 3D
+ * view, the density and the 2D view.
+ */
+export function positionFrame(samples: readonly PositionSample[]): CourtFrame {
+  return courtFrame(samples.filter(positionInRange).map((s): [number, number, number] => [s.x, s.y, 0]));
+}
+
+/**
+ * Chooses what the position view draws: out-of-range positions are counted
+ * out first, then the pair filter, then the compared groups (at most
+ * `MAX_POSITION_GROUPS` panels), then the drawing limit in input order.
+ * Nothing is dropped without being counted. Duplicate ids, a non-finite
+ * position and an out-of-range limit are caller errors.
+ */
 export function preparePositions(
   samples: readonly PositionSample[],
   groups: readonly PositionGroup[],
@@ -161,7 +187,8 @@ export function preparePositions(
   if (groupIds.size !== groups.length) throw new Error("Position group ids must be unique");
   const shownGroups = groups.slice(0, MAX_POSITION_GROUPS);
   const shownIds = new Set(shownGroups.map((g) => g.id));
-  const bySide = samples.filter((s) => options.sides === "all" || s.side === options.sides);
+  const inRange = samples.filter(positionInRange);
+  const bySide = inRange.filter((s) => options.sides === "all" || s.side === options.sides);
   const inGroups = bySide.filter((s) => groupIds.has(s.group));
   const inShown = inGroups.filter((s) => shownIds.has(s.group));
   const drawn = inShown.slice(0, limit);
@@ -171,7 +198,8 @@ export function preparePositions(
     counts: {
       total: samples.length,
       drawn: drawn.length,
-      hiddenBySide: samples.length - bySide.length,
+      outOfRange: samples.length - inRange.length,
+      hiddenBySide: inRange.length - bySide.length,
       outsideGroups: bySide.length - inGroups.length,
       overGroupLimit: inGroups.length - inShown.length,
       overLimit: inShown.length - drawn.length,
@@ -179,28 +207,45 @@ export function preparePositions(
   };
 }
 
-/** Density per pair for one panel's samples (only the pairs being shown). */
-export function densityBySide(samples: readonly PositionSample[], sides: "all" | CourtSide): { side: CourtSide; grid: DensityGrid }[] {
+/** Density per pair for one panel's samples (only the pairs being shown), over the display's ground. */
+export function densityBySide(samples: readonly PositionSample[], sides: "all" | CourtSide, ground: GroundRect): { side: CourtSide; grid: DensityGrid }[] {
   return COURT_SIDES.filter((side) => sides === "all" || sides === side).map((side) => ({
     side,
-    grid: densityGrid(samples.filter((s) => s.side === side)),
+    grid: densityGrid(
+      samples.filter((s) => s.side === side),
+      ground,
+    ),
   }));
 }
 
 /** Cells drawn below this share of the shared maximum are left out (transparent). */
 export const DENSITY_FLOOR = 0.02;
 
+/** A visible density cell: its centre (where the density is), its value (0..1) and the ground it covers, cut at the grid's edge. */
+export interface DensityCell {
+  x: number;
+  y: number;
+  v: number;
+  area: GroundRect;
+}
+
 /**
  * The visible cells of a density grid, scaled by the maximum shared by the
- * compared panels (0..1), for the 2D view. Same floor as the 3D surface.
+ * compared panels (0..1), for the 2D view. Same floor as the 3D surface, and
+ * cut at the grid's ground like it (`DensityGrid.ground`).
  */
-export function densityCells(grid: DensityGrid, scaleMax: number): { x: number; y: number; v: number }[] {
+export function densityCells(grid: DensityGrid, scaleMax: number): DensityCell[] {
   if (!(scaleMax > 0)) return [];
-  const cells: { x: number; y: number; v: number }[] = [];
+  const cells: DensityCell[] = [];
+  const half = grid.cellM / 2;
+  const { ground } = grid;
   for (let i = 0; i < grid.values.length; i++) {
     const v = grid.values[i] / scaleMax;
     if (v < DENSITY_FLOOR) continue;
-    cells.push({ x: grid.x0 + (i % grid.cols) * grid.cellM, y: grid.y0 + Math.floor(i / grid.cols) * grid.cellM, v: Math.min(1, v) });
+    const x = grid.x0 + (i % grid.cols) * grid.cellM;
+    const y = grid.y0 + Math.floor(i / grid.cols) * grid.cellM;
+    const area = { minX: x - half, maxX: Math.min(x + half, ground.maxX), minY: y - half, maxY: Math.min(y + half, ground.maxY) };
+    cells.push({ x, y, v: Math.min(1, v), area });
   }
   return cells;
 }

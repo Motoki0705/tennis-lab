@@ -6,7 +6,8 @@
  * COCO17 is the format of the shot pose research (#3612: triangulated COCO17,
  * contact at 0, quality reasons); SMPL's 22 or 24 joints are accepted as well.
  */
-import { type CourtVec3, isFiniteVec3 } from "./coords";
+import { type CourtVec3, type GroundRect, isFiniteVec3 } from "./coords";
+import { groundAround, withinCourtLimit } from "./court-frame";
 import type { PanelView } from "./panels";
 import type { PointLink } from "./point-link";
 import type { CourtSide } from "./side";
@@ -194,6 +195,7 @@ export type PoseProblem =
   | "too_many_frames"
   | "bad_contact_window"
   | "ball_frame_count"
+  | "out_of_range"
   | "no_hips";
 
 export const POSE_PROBLEM_LABEL: Record<PoseProblem, string> = {
@@ -205,6 +207,7 @@ export const POSE_PROBLEM_LABEL: Record<PoseProblem, string> = {
   too_many_frames: `フレームが多すぎる（${MAX_POSE_FRAMES}を超える）`,
   bad_contact_window: "打点の時刻幅が正しくない",
   ball_frame_count: "ボールの点の数がフレームの数と違う",
+  out_of_range: "範囲外（コートから遠すぎる関節・ボールがある）",
   no_hips: "両腰がそろったフレームがない（位置を決められない）",
 };
 
@@ -226,6 +229,7 @@ export function poseProblem(sequence: PoseSequence): PoseProblem | null {
     if (ball.length !== sequence.frames.length) return "ball_frame_count";
     for (const p of ball) if (p !== null && !isFiniteVec3(p)) return "non_finite";
   }
+  for (const point of posePoints(sequence)) if (!withinCourtLimit(point)) return "out_of_range";
   const w = sequence.contactWindow;
   if (w && !(Number.isFinite(w.start) && Number.isFinite(w.end) && w.start <= w.end)) return "bad_contact_window";
   if (anchorOf(sequence) === null) return "no_hips";
@@ -391,6 +395,8 @@ export type PoseArrangement = "panels" | "overlay";
 export interface PoseLayout {
   /** What the camera keeps in view: every valid joint of every frame, as each panel sees it. */
   focus: ViewFocus;
+  /** The ground drawn (`groundAround`): the stage with every joint and ball point the panels draw, where they draw it. */
+  ground: GroundRect;
   /** Panels in order; side-by-side panels after the first say where their camera stands. */
   panels: { key: string; sequences: PoseSequence[]; view: PanelView | null }[];
 }
@@ -400,31 +406,53 @@ const FOCUS_MARGIN_M = 0.5;
 const FOCUS_HEADROOM_M = 0.25;
 
 /**
+ * The heights the figures span (metres): from the ground, or from the lowest
+ * joint when one is below it (a triangulated foot), up to the highest joint.
+ * Shared by the 3D focus (`poseFocus`) and the 2D back view (`back-view.ts`),
+ * so both keep the same joints in view. `null` without a valid joint.
+ */
+export function poseHeightRange(sequences: readonly PoseSequence[]): { low: number; high: number } | null {
+  let low = 0;
+  let high = -Infinity;
+  for (const s of sequences)
+    for (const f of s.frames)
+      for (const j of f.joints) {
+        if (!j) continue;
+        low = Math.min(low, j[2]);
+        high = Math.max(high, j[2]);
+      }
+  return Number.isFinite(high) ? { low, high: Math.max(0, high) } : null;
+}
+
+/**
  * The box holding every joint of every frame of the sequences, as the shared
  * camera sees them: each one moved onto the first one's hips and end
  * (`alignTo`; side-by-side panels move their camera the same way). From the
- * ground up, with a margin, so a raised arm or a step stays in view.
+ * ground (or the lowest joint below it) up (`poseHeightRange`), with a margin,
+ * so a raised arm or a step stays in view.
  */
 export function poseFocus(sequences: readonly PoseSequence[]): ViewFocus {
   if (sequences.length === 0) throw new Error("poseFocus needs at least one sequence");
-  const min: [number, number, number] = [Infinity, Infinity, 0];
-  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  const min: [number, number] = [Infinity, Infinity];
+  const max: [number, number] = [-Infinity, -Infinity];
   for (const [i, s] of sequences.entries()) {
     const aligned = i === 0 ? s : alignTo(s, sequences[0]);
     for (const f of aligned.frames)
       for (const j of f.joints) {
         if (!j) continue;
-        for (let k = 0; k < 3; k++) {
+        for (let k = 0; k < 2; k++) {
           min[k] = Math.min(min[k], j[k]);
           max[k] = Math.max(max[k], j[k]);
         }
       }
   }
-  if (!Number.isFinite(max[2])) throw new Error("No joint to frame (check poseProblem first)");
+  // Aligning moves the joints over the ground only, so the heights are the sequences' own.
+  const heights = poseHeightRange(sequences);
+  if (!heights) throw new Error("No joint to frame (check poseProblem first)");
   return {
     kind: "subject",
-    min: [min[0] - FOCUS_MARGIN_M, min[1] - FOCUS_MARGIN_M, 0],
-    max: [max[0] + FOCUS_MARGIN_M, max[1] + FOCUS_MARGIN_M, max[2] + FOCUS_HEADROOM_M],
+    min: [min[0] - FOCUS_MARGIN_M, min[1] - FOCUS_MARGIN_M, heights.low],
+    max: [max[0] + FOCUS_MARGIN_M, max[1] + FOCUS_MARGIN_M, heights.high + FOCUS_HEADROOM_M],
   };
 }
 
@@ -442,19 +470,22 @@ export function poseLayout(sequences: readonly PoseSequence[], arrangement: Pose
   if (!refAnchor) throw new Error("The first sequence has no anchor (check poseProblem first)");
   for (const s of sequences) if (!anchorOf(s)) throw new Error(`Sequence ${s.id} has no anchor (check poseProblem first)`);
   const focus = poseFocus(sequences);
-  if (arrangement === "overlay") {
-    return {
-      focus,
-      panels: [{ key: "overlay", sequences: sequences.map((s, i) => (i === 0 ? s : alignTo(s, reference))), view: null }],
-    };
-  }
-  return {
-    focus,
-    panels: sequences.map((s, i) => {
-      const anchor = anchorOf(s) as CourtVec3;
-      return { key: s.id, sequences: [s], view: i === 0 ? null : { from: refAnchor, to: anchor, turn: s.side !== reference.side } };
-    }),
-  };
+  const panels: PoseLayout["panels"] =
+    arrangement === "overlay"
+      ? [{ key: "overlay", sequences: sequences.map((s, i) => (i === 0 ? s : alignTo(s, reference))), view: null }]
+      : sequences.map((s, i) => {
+          const anchor = anchorOf(s) as CourtVec3;
+          return { key: s.id, sequences: [s], view: i === 0 ? null : { from: refAnchor, to: anchor, turn: s.side !== reference.side } };
+        });
+  return { focus, ground: groundAround(panels.flatMap((p) => p.sequences.flatMap(posePoints))), panels };
+}
+
+/** Every point a sequence draws: its joints and its ball, over all frames. */
+function posePoints(sequence: PoseSequence): CourtVec3[] {
+  const points: CourtVec3[] = [];
+  for (const f of sequence.frames) for (const j of f.joints) if (j) points.push(j);
+  for (const b of sequence.ball ?? []) if (b) points.push(b);
+  return points;
 }
 
 /** A sequence's ghost times drawn at `time`: at the same frame (`FRAME_TIME_TOLERANCE`) the figure itself is there, and a ghost would only blur it. */
@@ -485,10 +516,58 @@ export function nearestStep(timeline: readonly number[], t: number): number {
   return best;
 }
 
-/** The last step at or before `t` (the first when `t` is before the timeline): where playback at `t` stands. */
-export function stepAt(timeline: readonly number[], t: number): number {
-  if (timeline.length === 0) throw new Error("The timeline is empty");
-  let i = 0;
-  while (i + 1 < timeline.length && timeline[i + 1] <= t) i++;
-  return i;
+/**
+ * How long playback holds each step (seconds of data): until the next step,
+ * and the last one a frame of the finest sequence (`1 / fps`), the same as
+ * the others, before playback returns to the first.
+ */
+export function stepDurations(timeline: readonly number[], sequences: readonly PoseSequence[]): number[] {
+  if (timeline.length === 0) return [];
+  if (sequences.length === 0) throw new Error("A timeline needs its sequences");
+  const frame = 1 / Math.max(...sequences.map((s) => s.fps));
+  return timeline.map((t, i) => (i + 1 < timeline.length ? timeline[i + 1] - t : frame));
+}
+
+/** The playback speeds offered (× real time), slowed like video so a swing can be followed. */
+export const PLAYBACK_SPEEDS = [0.25, 0.5, 1] as const;
+export type PlaybackSpeed = (typeof PLAYBACK_SPEEDS)[number];
+
+export interface PlaybackState {
+  step: number;
+  /** Data seconds the step has been shown. */
+  heldSec: number;
+}
+
+/**
+ * One draw of playback, `dataSec` of data later (elapsed time × speed): the
+ * step moves on by one once it has been held its duration (`stepDurations`),
+ * the last back to the first. Never more than one, so no frame is skipped;
+ * a draw slower than a frame plays slower than the speed instead of piling
+ * up a backlog.
+ */
+export function advancePlayback(durations: readonly number[], state: PlaybackState, dataSec: number): PlaybackState {
+  if (!Number.isInteger(state.step) || state.step < 0 || state.step >= durations.length) throw new Error(`Step ${state.step} is not on the timeline`);
+  if (!(dataSec >= 0 && Number.isFinite(dataSec))) throw new Error(`Playback cannot move by ${dataSec} s`);
+  const held = state.heldSec + dataSec;
+  const duration = durations[state.step];
+  if (held < duration) return { step: state.step, heldSec: held };
+  const next = (state.step + 1) % durations.length;
+  return { step: next, heldSec: Math.min(held - duration, durations[next]) };
+}
+
+/**
+ * Playback from `startStep` at `speed`, driven by draw times (milliseconds,
+ * e.g. `requestAnimationFrame`'s): returns the step to show at each draw.
+ * The first draw shows the start step.
+ */
+export function playbackClock(durations: readonly number[], startStep: number, speed: number): (nowMs: number) => number {
+  if (!(speed > 0 && Number.isFinite(speed))) throw new Error(`Playback speed must be positive (got ${speed})`);
+  let state: PlaybackState = { step: startStep, heldSec: 0 };
+  let last: number | null = null;
+  return (nowMs) => {
+    if (last !== null && nowMs < last) throw new Error("Draw times must not go back");
+    state = advancePlayback(durations, state, last === null ? 0 : ((nowMs - last) / 1000) * speed);
+    last = nowMs;
+    return state.step;
+  };
 }

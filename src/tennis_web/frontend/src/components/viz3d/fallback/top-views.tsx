@@ -8,7 +8,7 @@ import type { CSSProperties } from "react";
 import { CourtSvg } from "@/components/court/court-svg";
 import { cn } from "@/lib/utils";
 import { type BackViewFrame, backViewBox, backX } from "@/lib/viz3d/back-view";
-import type { CourtVec3 } from "@/lib/viz3d/coords";
+import type { CourtVec3, GroundRect } from "@/lib/viz3d/coords";
 import { landingMark } from "@/lib/viz3d/landing";
 import { DENSITY_RAMP, densityStyle, NEUTRAL, SIDE_COLOR, STAGE } from "@/lib/viz3d/palette";
 import { type DensityGrid, densityCells, type PositionSample } from "@/lib/viz3d/positions";
@@ -41,7 +41,7 @@ export function TrajectoryTopView({
   selectedId,
   onSelect,
   title,
-  half = "full",
+  ground,
   className,
 }: {
   items: readonly TrajectoryItem[];
@@ -49,14 +49,15 @@ export function TrajectoryTopView({
   selectedId: string | null;
   onSelect?: (id: string | null) => void;
   title: string;
-  half?: "full" | "far";
+  /** The display's ground (`trajectoryFrame`), shared with its 3D view and the other panels; it holds every valid item. */
+  ground: GroundRect;
   className?: string;
 }) {
   const colorOf = new Map(categories.map((c) => [c.id, c]));
   const ordered = selectedId ? [...items.filter((i) => i.id !== selectedId), ...items.filter((i) => i.id === selectedId)] : items;
   return (
     <div style={STAGE_VARS} className={cn("overflow-hidden rounded-xl", className)} data-testid="trajectory-top-view">
-      <CourtSvg title={title} half={half}>
+      <CourtSvg title={title} ground={ground}>
         {ordered.map((item) => {
           const category = colorOf.get(item.category);
           const color = category?.color ?? NEUTRAL;
@@ -96,6 +97,7 @@ export function PositionTopView({
   selectedId,
   onSelect,
   title,
+  ground,
   className,
 }: {
   samples: readonly PositionSample[];
@@ -107,24 +109,25 @@ export function PositionTopView({
   selectedId: string | null;
   onSelect?: (id: string | null) => void;
   title: string;
+  /** The display's ground (`positionFrame`), shared with its 3D view, the density grid and the other panels. */
+  ground: GroundRect;
   className?: string;
 }) {
   return (
     <div style={STAGE_VARS} className={cn("overflow-hidden rounded-xl", className)} data-testid="position-top-view">
-      <CourtSvg title={title}>
+      <CourtSvg title={title} ground={ground}>
         {showDensity && (
           <g data-testid="density-cells">
             {density.map(({ side, grid }) =>
               densityCells(grid, scaleMax).map((c, i) => {
                 const { rgb, alpha } = densityStyle(DENSITY_RAMP[side], c.v);
-                const half = grid.cellM / 2;
                 return (
                   <rect
                     key={`${side}-${i}`}
-                    x={c.x - half}
-                    y={c.y - half}
-                    width={grid.cellM}
-                    height={grid.cellM}
+                    x={c.area.minX}
+                    y={c.area.minY}
+                    width={c.area.maxX - c.area.minX}
+                    height={c.area.maxY - c.area.minY}
                     fill={`rgb(${rgb.join(" ")})`}
                     fillOpacity={alpha}
                   />

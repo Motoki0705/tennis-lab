@@ -4,7 +4,7 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 
 import { COURT } from "@/lib/court/geometry";
-import { NET, STAGE_EXTENT } from "@/lib/viz3d/coords";
+import { type GroundRect, NET } from "@/lib/viz3d/coords";
 import { SIDE_COLOR, STAGE } from "@/lib/viz3d/palette";
 
 const LINE_WIDTH = 0.05;
@@ -83,8 +83,8 @@ function endLabelTexture(letter: string, color: string): THREE.CanvasTexture {
   return texture;
 }
 
-/** The soft tennis court, the net and the end labels, in court metres. */
-export function CourtModel() {
+/** The soft tennis court, the net and the end labels on the display's ground (`CourtFrame.ground`), in court metres. */
+export function CourtModel({ ground }: { ground: GroundRect }) {
   const lines = useMemo(() => courtLineGeometry(), []);
   const strands = useMemo(() => netStrandGeometry(), []);
   const labels = useMemo(() => ({ A: endLabelTexture("A", SIDE_COLOR.A), B: endLabelTexture("B", SIDE_COLOR.B) }), []);
@@ -102,8 +102,8 @@ export function CourtModel() {
   return (
     <group name="court">
       {/* The ground layers are painted in order without depth writes, so they never flicker against each other. */}
-      <mesh renderOrder={-3}>
-        <planeGeometry args={[2 * STAGE_EXTENT.halfWidth, 2 * STAGE_EXTENT.halfLength]} />
+      <mesh position={[(ground.minX + ground.maxX) / 2, (ground.minY + ground.maxY) / 2, 0]} renderOrder={-3}>
+        <planeGeometry args={[ground.maxX - ground.minX, ground.maxY - ground.minY]} />
         <meshBasicMaterial color={STAGE.apron} depthWrite={false} />
       </mesh>
       <mesh renderOrder={-2}>

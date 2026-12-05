@@ -3,11 +3,12 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as THREE from "three";
 
-import { PoseBackView } from "../src/components/viz3d/fallback/top-views";
+import { PoseBackView, PositionTopView, TrajectoryTopView } from "../src/components/viz3d/fallback/top-views";
 import { OrbitRig } from "../src/components/viz3d/three/orbit-rig";
 import { PanelCameras, type PanelGl, type PanelRegistry, renderPanels } from "../src/components/viz3d/three/panel-render";
 import { backViewFrame } from "../src/lib/viz3d/back-view";
-import { type CourtVec3, courtToWorld } from "../src/lib/viz3d/coords";
+import { type CourtVec3, courtToWorld, type GroundRect, STAGE_GROUND } from "../src/lib/viz3d/coords";
+import { OUTCOME_CATEGORIES } from "../src/lib/viz3d/outcome";
 import {
   framingAspect,
   type PanelLayout,
@@ -17,12 +18,12 @@ import {
   positionPanelLayout,
   SERVE_PANELS,
 } from "../src/lib/viz3d/panels";
-import { MAX_POSITION_GROUPS, positionFocus, preparePositions } from "../src/lib/viz3d/positions";
+import { densityBySide, MAX_POSITION_GROUPS, positionFrame, type PositionSample, preparePositions } from "../src/lib/viz3d/positions";
 import { layoutServes, serveToTrajectory } from "../src/lib/viz3d/serves";
 import { jointIndex, type PoseSequence, poseLayout, SKELETONS } from "../src/lib/viz3d/skeleton";
 import { labPositions, labServes, labSwings, labTrajectories, type SwingSet } from "../src/lib/viz3d/synthetic/lab";
 import { POSITION_PHASES } from "../src/lib/viz3d/synthetic/positions";
-import { trajectoryFocus, trajectoryProblem, type TrajectoryItem } from "../src/lib/viz3d/trajectories";
+import { trajectoryFrame, trajectoryProblem, type TrajectoryItem } from "../src/lib/viz3d/trajectories";
 import {
   CAMERA_FAR_M,
   CAMERA_FOV_DEG,
@@ -163,13 +164,19 @@ interface PanelContent {
  * preset, then frames of the orbit controls) and checks every point of every
  * panel against that panel's camera (`PanelCameras`, as drawn).
  */
-function placeLikeAPart(canvas: Canvas, layout: PanelLayout | null, focus: ViewFocus | null, preset: ViewPreset) {
+/** What a part frames: the presets' focus and the ground drawn (`CourtFrame`, or a pose layout's). */
+interface Framing {
+  focus: ViewFocus | null;
+  ground: GroundRect;
+}
+
+function placeLikeAPart(canvas: Canvas, layout: PanelLayout | null, { focus, ground }: Framing, preset: ViewPreset) {
   // The stage's camera, with the canvas's aspect as R3F sets it.
   const camera = new THREE.PerspectiveCamera(CAMERA_FOV_DEG, canvas.width / canvas.height, CAMERA_NEAR_M, CAMERA_FAR_M);
   const rig = new OrbitRig(camera);
   rig.configure({ interactive: true, wheelZoom: true, coarsePointer: false, reducedMotion: false });
   const aspect = framingAspect(layout, canvas.width, canvas.height);
-  rig.setFraming(aspect, focus);
+  rig.setFraming(aspect, focus, ground);
   rig.goToPreset(preset, false);
   for (let frame = 0; frame < 3; frame++) rig.update(1 / 60, frame * 16);
   return { camera, rig, aspect };
@@ -184,14 +191,18 @@ function offScreen(camera: THREE.PerspectiveCamera, canvas: Canvas, layout: Pane
   });
 }
 
-function checkPreset(label: string, canvas: Canvas, layout: PanelLayout | null, focus: ViewFocus | null, panels: PanelContent[], preset: ViewPreset) {
-  const { camera, rig, aspect } = placeLikeAPart(canvas, layout, focus, preset);
+function checkPreset(label: string, canvas: Canvas, layout: PanelLayout | null, framing: Framing, panels: PanelContent[], preset: ViewPreset) {
+  const { camera, rig, aspect } = placeLikeAPart(canvas, layout, framing, preset);
   // The controls kept the preset: neither its distance nor its centre was held back.
-  const pose = presetPose(preset, aspect, focus);
+  const pose = presetPose(preset, aspect, framing.focus);
   const target = new THREE.Vector3(...courtToWorld(pose.target));
   assert.ok(rig.controls.target.distanceTo(target) < 1e-6, `${label}: the orbit moved the preset's centre`);
   assert.ok(Math.abs(camera.position.distanceTo(rig.controls.target) - poseDistance(pose)) < 1e-6, `${label}: the orbit changed the preset's distance`);
   assert.ok(camera.position.distanceTo(new THREE.Vector3(...courtToWorld(pose.position))) < 1e-6, `${label}: the orbit moved the camera off the preset`);
+  // The far plane keeps the whole ground drawn (it may reach off the picture, but is never clipped away).
+  const { minX, maxX, minY, maxY } = framing.ground;
+  for (const corner of [[minX, minY, 0], [minX, maxY, 0], [maxX, minY, 0], [maxX, maxY, 0]] as CourtVec3[])
+    assert.ok(camera.position.distanceTo(new THREE.Vector3(...courtToWorld(corner))) < camera.far, `${label}: the ground's corner ${corner} is beyond the far plane`);
   offScreen(camera, canvas, layout, panels).forEach((off, i) => {
     const e = off[0];
     assert.equal(off.length, 0, `${label} panel ${i}: ${off.length}/${panels[i].points.length} off screen, e.g. ${e?.p} at NDC ${e?.at.toArray().map((v) => v.toFixed(2))}`);
@@ -220,9 +231,9 @@ test("every preset, through the real orbit controls, keeps every drawn position 
       assert.ok(prepared.counts.drawn > 0);
       const layout = positionPanelLayout(prepared.panels.length);
       const panels = prepared.panels.map((p) => ({ view: null, points: p.samples.map((s): CourtVec3 => [s.x, s.y, 0]) }));
-      const focus = positionFocus(samples);
+      const framing = positionFrame(samples);
       for (const canvas of CANVASES)
-        for (const { id } of VIEW_PRESETS) checked += checkPreset(`positions ${phase} ${split.name} ${canvas.name} ${id}`, canvas, layout, focus, panels, id);
+        for (const { id } of VIEW_PRESETS) checked += checkPreset(`positions ${phase} ${split.name} ${canvas.name} ${id}`, canvas, layout, framing, panels, id);
     }
   assert.ok(checked > 10_000);
 });
@@ -234,7 +245,7 @@ test("the review's case: the side view of the won/lost positions on a 390 px pho
   const layout = positionPanelLayout(2);
   const panels = prepared.panels.map((p) => ({ view: null, points: p.samples.map((s): CourtVec3 => [s.x, s.y, 0]) }));
   assert.equal(prepared.counts.drawn, 120);
-  const { camera, rig } = placeLikeAPart(canvas, layout, positionFocus(samples), "side");
+  const { camera, rig } = placeLikeAPart(canvas, layout, positionFrame(samples), "side");
   const distance = camera.position.distanceTo(rig.controls.target);
   assert.ok(distance > ORBIT_DISTANCE_M.max + 40, `${distance}`);
   assert.deepEqual(offScreen(camera, canvas, layout, panels).map((off) => off.length), [0, 0]);
@@ -255,9 +266,9 @@ test("every preset, through the real orbit controls, keeps every drawn serve and
       const { panels } = layoutServes(serves, { display, serveNumber: "all", serveSide: "all" });
       const layout = display === "grid" ? SERVE_PANELS : null;
       const content = panels.map((p) => ({ view: null, points: sampled(p.items) }));
-      const focus = trajectoryFocus(serves.map(serveToTrajectory));
+      const framing = trajectoryFrame(serves.map(serveToTrajectory));
       for (const canvas of CANVASES)
-        for (const { id } of VIEW_PRESETS) checked += checkPreset(`serves ${server} ${display} ${canvas.name} ${id}`, canvas, layout, focus, content, id);
+        for (const { id } of VIEW_PRESETS) checked += checkPreset(`serves ${server} ${display} ${canvas.name} ${id}`, canvas, layout, framing, content, id);
     }
   // The lab's shots, and a high lob landing deep beyond the baseline (outside the court's own box).
   const lob: TrajectoryItem = {
@@ -272,7 +283,7 @@ test("every preset, through the real orbit controls, keeps every drawn serve and
   const shots = [...Object.values(labTrajectories()).flatMap((t) => t.items), lob];
   const points = [...sampled(shots), [1, 18, 0] as CourtVec3];
   for (const canvas of CANVASES)
-    for (const { id } of VIEW_PRESETS) checked += checkPreset(`shots ${canvas.name} ${id}`, canvas, null, trajectoryFocus(shots), [{ view: null, points }], id);
+    for (const { id } of VIEW_PRESETS) checked += checkPreset(`shots ${canvas.name} ${id}`, canvas, null, trajectoryFrame(shots), [{ view: null, points }], id);
   assert.ok(checked > 10_000);
 });
 
@@ -286,7 +297,7 @@ test("every preset, through the real orbit controls, keeps every joint in view, 
       for (const wide of [false, true]) {
         const layout = posePanelLayout(pose.panels.length, wide);
         for (const canvas of CANVASES)
-          for (const { id } of VIEW_PRESETS) checkPreset(`pose ${set} ${arrangement} wide=${wide} ${canvas.name} ${id}`, canvas, layout, pose.focus, panels, id);
+          for (const { id } of VIEW_PRESETS) checkPreset(`pose ${set} ${arrangement} wide=${wide} ${canvas.name} ${id}`, canvas, layout, pose, panels, id);
       }
     }
 });
@@ -369,4 +380,144 @@ test("the 2D back view keeps the ghosts when the figure is missing at the curren
   assert.doesNotMatch(html, /この時刻の姿勢はありません/);
   // With no ghost either, the view says there is nothing to draw.
   assert.match(backView(s, 0.1, []), /この時刻の姿勢はありません/);
+});
+
+/** The view box of the markup's first `<svg>`, as a rectangle in SVG units. */
+function viewBoxOf(html: string) {
+  const m = /<svg[^>]*viewBox="([^"]+)"/.exec(html);
+  assert.ok(m, html.slice(0, 200));
+  const [minX, minY, width, height] = m[1].split(" ").map(Number);
+  return { minX, minY, maxX: minX + width, maxY: minY + height };
+}
+
+/** A number attribute of one tag (`\s` before the name, so `x` is not read from `cx` nor `width` from `stroke-width`). */
+function attr(tag: string, name: string): number {
+  const m = new RegExp(`\\s${name}="([^"]+)"`).exec(tag);
+  assert.ok(m, `${name} in ${tag}`);
+  return Number(m[1]);
+}
+
+/**
+ * Every mark a `CourtSvg` draws in court metres (inside its `scale(1,-1)`
+ * group): circles, rectangles, polygons and polylines, each with its extent.
+ */
+function courtMarks(html: string) {
+  const start = html.indexOf('<g transform="scale(1,-1)">');
+  assert.ok(start >= 0, "a court drawing");
+  const inner = html.slice(start, html.lastIndexOf("</svg>"));
+  return [...inner.matchAll(/<(circle|rect|polygon|polyline)\b[^>]*>/g)].map(([tag, kind]) => {
+    let xs: number[];
+    let ys: number[];
+    if (kind === "circle") {
+      const [cx, cy, r] = [attr(tag, "cx"), attr(tag, "cy"), attr(tag, "r")];
+      xs = [cx - r, cx + r];
+      ys = [cy - r, cy + r];
+    } else if (kind === "rect") {
+      const [x, y] = [attr(tag, "x"), attr(tag, "y")];
+      xs = [x, x + attr(tag, "width")];
+      ys = [y, y + attr(tag, "height")];
+    } else {
+      const points = /points="([^"]+)"/.exec(tag)![1].trim().split(/\s+/).map((p) => p.split(",").map(Number));
+      xs = points.map((p) => p[0]);
+      ys = points.map((p) => p[1]);
+    }
+    for (const v of [...xs, ...ys]) assert.ok(Number.isFinite(v), tag);
+    return { tag, minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+  });
+}
+
+/** The marks reaching outside the picture: the court group flips y, so court y is −y in the view box. */
+function marksOutside(html: string) {
+  const box = viewBoxOf(html);
+  return courtMarks(html).filter((m) => m.minX < box.minX || m.maxX > box.maxX || -m.maxY < box.minY || -m.minY > box.maxY);
+}
+
+function courtPosition(id: string, side: "A" | "B", x: number, y: number): PositionSample {
+  return { id, side, playerId: `p-${side}`, x, y, quality: "observed", group: "won", label: id, point: null };
+}
+
+function positionMarkup(samples: readonly PositionSample[], ground: GroundRect, showDensity: boolean) {
+  const prepared = preparePositions(samples, [{ id: "won", label: "得点" }], { sides: "all" });
+  const panel = prepared.panels[0]?.samples ?? [];
+  const density = showDensity ? densityBySide(panel, "all", ground) : [];
+  const scaleMax = Math.max(0, ...density.map((d) => d.grid.max));
+  return renderToStaticMarkup(
+    <PositionTopView samples={panel} density={density} scaleMax={scaleMax} showPoints showDensity={showDensity} selectedId={null} title="t" ground={ground} />,
+  );
+}
+
+test("the review's case: the 2D positions draw a player behind the stage inside the picture, with its density", () => {
+  const samples = [
+    courtPosition("deep", "A", 0, -18),
+    courtPosition("wide", "B", 9, 4),
+    courtPosition("near", "B", -1, 11),
+    // No play reaches it: counted out of range, not drawn and not widening the picture.
+    courtPosition("far", "A", 0, -40),
+  ];
+  const frame = positionFrame(samples);
+  const html = positionMarkup(samples, frame.ground, true);
+  assert.deepEqual(marksOutside(html).map((m) => m.tag), []);
+  // Every position in range is a mark (all observed: one circle each), the deep one where it is.
+  const marks = [...group(html, "position-marks")!.matchAll(/<circle [^>]*>/g)].map(([tag]) => [attr(tag, "cx"), attr(tag, "cy")]);
+  assert.deepEqual(marks, [
+    [0, -18],
+    [9, 4],
+    [-1, 11],
+  ]);
+  // Its density is drawn around it (the review saw an empty grid), beyond the old fixed edge.
+  const cells = group(html, "density-cells")!;
+  const near = [...cells.matchAll(/<rect [^>]*>/g)].filter(([tag]) => Math.abs(attr(tag, "y") + attr(tag, "height") / 2 + 18) < 0.3 && Math.abs(attr(tag, "x")) < 0.5);
+  assert.ok(near.length > 0, "density cells at the deep position");
+  assert.ok(viewBoxOf(html).maxY > -STAGE_GROUND.minY, "the picture reaches beyond the stage");
+  // The check itself: the old fixed picture (the stage) leaves the deep position outside.
+  const old = positionMarkup(samples, STAGE_GROUND, false);
+  assert.deepEqual(
+    marksOutside(old).map((m) => [attr(m.tag, "cx"), attr(m.tag, "cy")]),
+    [
+      [0, -18],
+      [9, 4],
+    ],
+    "the deep and the wide positions fall outside the stage's picture",
+  );
+  // Every lab phase stays inside its own picture too.
+  for (const phase of POSITION_PHASES) {
+    const lab = labPositions().samples.filter((s) => s.phase === phase.id);
+    const labHtml = positionMarkup(lab.map((s) => ({ ...s, group: "won" })), positionFrame(lab).ground, true);
+    assert.deepEqual(marksOutside(labHtml).map((m) => m.tag), [], phase.id);
+  }
+});
+
+test("the review's case: the 2D trajectories and serves draw an out landing behind the stage inside the picture", () => {
+  const lob: TrajectoryItem = {
+    id: "lob",
+    category: "won",
+    segments: [
+      [
+        [0, 0, -10, 1],
+        [0.6, 0, 4, 9],
+        [1.2, 0, 17, 0.5],
+      ],
+    ],
+    bounce: { x: 0, y: 18, call: "out", source: "observed" },
+    point: null,
+    label: "lob",
+  };
+  const wide: TrajectoryItem = { ...lob, id: "wide", bounce: { x: -9, y: 8, call: "out", source: "estimated" } };
+  const items = [lob, wide];
+  for (const i of items) assert.equal(trajectoryProblem(i), null);
+  const render = (list: readonly TrajectoryItem[], ground: GroundRect) =>
+    renderToStaticMarkup(<TrajectoryTopView items={list} categories={OUTCOME_CATEGORIES} selectedId={null} title="t" ground={ground} />);
+  const html = render(items, trajectoryFrame(items).ground);
+  assert.deepEqual(marksOutside(html).map((m) => m.tag), []);
+  assert.equal(count(html, /data-mark="square-filled"/g), 1, "the observed out landing");
+  assert.equal(count(html, /data-mark="square-ring"/g), 1, "the estimated out landing");
+  // The check itself: on the stage's fixed picture both landings (and the lob's end) fall outside.
+  assert.ok(marksOutside(render(items, STAGE_GROUND)).length >= 2);
+  // The lab's shots and serves, each on its display's picture (the serve view's four panels share one).
+  const shots = Object.values(labTrajectories()).flatMap((t) => t.items);
+  assert.deepEqual(marksOutside(render(shots, trajectoryFrame(shots).ground)).map((m) => m.tag), []);
+  for (const serves of Object.values(labServes())) {
+    const asItems = serves.map(serveToTrajectory);
+    assert.deepEqual(marksOutside(render(asItems, trajectoryFrame(asItems).ground)).map((m) => m.tag), []);
+  }
 });

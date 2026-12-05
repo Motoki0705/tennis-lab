@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
-import { courtToWorld, worldToCourt } from "@/lib/viz3d/coords";
+import { courtToWorld, type GroundRect, worldToCourt } from "@/lib/viz3d/coords";
 import { type BenchmarkSummary, FrameMeter } from "@/lib/viz3d/perf";
 import { type CameraPose, clampOrbitTarget, orbitLimits, poseDistance, presetPose, type ViewFocus, type ViewPreset } from "@/lib/viz3d/view";
 
@@ -71,11 +71,12 @@ export class OrbitRig {
 
   /**
    * What the presets fit: the aspect of the canvas (or of one panel) and the
-   * focus. The orbit's distance range and the far plane follow from the same
-   * presets (`orbitLimits`), so no preset is pulled in, cut off or clipped.
+   * focus, and the ground drawn. The orbit's distance range and the far plane
+   * follow from the same presets (`orbitLimits`), so no preset is pulled in,
+   * cut off or clipped.
    */
-  setFraming(aspect: number, focus: ViewFocus | null) {
-    const limits = orbitLimits(aspect, focus);
+  setFraming(aspect: number, focus: ViewFocus | null, ground: GroundRect) {
+    const limits = orbitLimits(aspect, focus, ground);
     this.framing = { aspect, focus };
     this.controls.minDistance = limits.minDistance;
     this.controls.maxDistance = limits.maxDistance;

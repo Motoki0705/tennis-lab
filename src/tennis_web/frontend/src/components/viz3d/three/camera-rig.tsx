@@ -41,16 +41,16 @@ export function CameraRig({ frame, layout }: { frame: FrameState; layout: PanelL
     };
   }, [rig, invalidate]);
 
-  const { interactive, wheelZoom, coarsePointer, reducedMotion, view, viewNonce, focus, benchmarkNonce, onBenchmark, visible } = frame;
+  const { interactive, wheelZoom, coarsePointer, reducedMotion, view, viewNonce, focus, ground, benchmarkNonce, onBenchmark, visible } = frame;
   useEffect(() => {
     rig.configure({ interactive, wheelZoom, coarsePointer, reducedMotion });
   }, [rig, interactive, wheelZoom, coarsePointer, reducedMotion]);
 
   // The framing (and the orbit's limits) follows the canvas; declared first, so a preset placed in the same commit fits it.
   useLayoutEffect(() => {
-    rig.setFraming(aspect, focus);
+    rig.setFraming(aspect, focus, ground);
     invalidate();
-  }, [rig, aspect, focus, invalidate]);
+  }, [rig, aspect, focus, ground, invalidate]);
 
   // Only explicit view changes move the camera; a resize keeps the user's orbit.
   useLayoutEffect(() => {

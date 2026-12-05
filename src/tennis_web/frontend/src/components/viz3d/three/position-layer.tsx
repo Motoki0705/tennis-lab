@@ -4,7 +4,6 @@ import { type ThreeEvent, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 
-import { STAGE_EXTENT } from "@/lib/viz3d/coords";
 import { DENSITY_RAMP, densityStyle, NEUTRAL, SIDE_COLOR, STAGE } from "@/lib/viz3d/palette";
 import { DENSITY_FLOOR, type DensityGrid, type PositionSample } from "@/lib/viz3d/positions";
 import type { CourtSide } from "@/lib/viz3d/side";
@@ -100,8 +99,10 @@ export function PositionPoints({
 }
 
 /**
- * Density as a translucent texture over the court. `scaleMax` is shared by
- * the panels being compared so that equal colours mean equal density.
+ * Density as a translucent texture over the grid's ground (the display's),
+ * its last column and row cut at the ground's edge like the 2D stand-in's
+ * cells (`densityCells`). `scaleMax` is shared by the panels being compared
+ * so that equal colours mean equal density.
  */
 export function DensitySurface({ grid, side, scaleMax }: { grid: DensityGrid; side: CourtSide; scaleMax: number }) {
   const texture = useMemo(() => {
@@ -121,15 +122,17 @@ export function DensitySurface({ grid, side, scaleMax }: { grid: DensityGrid; si
     t.colorSpace = THREE.SRGBColorSpace;
     t.magFilter = THREE.LinearFilter;
     t.minFilter = THREE.LinearFilter;
+    // The plane is the ground; the grid's whole cells may reach past it, and the part beyond is left off.
+    const { minX, maxX, minY, maxY } = grid.ground;
+    t.repeat.set((maxX - minX) / (grid.cols * grid.cellM), (maxY - minY) / (grid.rows * grid.cellM));
     t.needsUpdate = true;
     return t;
   }, [grid, side, scaleMax]);
   useEffect(() => () => texture.dispose(), [texture]);
-  const width = grid.cols * grid.cellM;
-  const height = grid.rows * grid.cellM;
+  const { minX, maxX, minY, maxY } = grid.ground;
   return (
-    <mesh position={[-STAGE_EXTENT.halfWidth + width / 2, -STAGE_EXTENT.halfLength + height / 2, 0.008]} renderOrder={2}>
-      <planeGeometry args={[width, height]} />
+    <mesh position={[(minX + maxX) / 2, (minY + maxY) / 2, 0.008]} renderOrder={2}>
+      <planeGeometry args={[maxX - minX, maxY - minY]} />
       <meshBasicMaterial map={texture} transparent depthWrite={false} />
     </mesh>
   );

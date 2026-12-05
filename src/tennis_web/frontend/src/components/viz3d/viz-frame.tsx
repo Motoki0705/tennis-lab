@@ -5,6 +5,7 @@ import { Component, type ReactNode, useCallback, useEffect, useMemo, useRef, use
 
 import { cn } from "@/lib/utils";
 import type { BenchmarkSummary } from "@/lib/viz3d/perf";
+import { type GroundRect, STAGE_GROUND } from "@/lib/viz3d/coords";
 import { STAGE } from "@/lib/viz3d/palette";
 import {
   fallbackMessage,
@@ -60,6 +61,11 @@ export interface VizFrameProps {
   children: (frame: FrameState) => ReactNode;
   initialView?: ViewPreset;
   focus?: ViewFocus | null;
+  /**
+   * The ground drawn under the scene (default: the stage). A display passes
+   * its `CourtFrame.ground`, the same as its 2D stand-in's.
+   */
+  ground?: GroundRect;
   /** CSS height of the canvas. */
   height?: string;
   /** Labels drawn over the canvas (e.g. panel titles). */
@@ -85,6 +91,7 @@ export function VizFrame({
   children,
   initialView = "behind_a",
   focus = null,
+  ground = STAGE_GROUND,
   height = "clamp(320px, 60vh, 600px)",
   overlay,
   layoutKey,
@@ -143,6 +150,7 @@ export function VizFrame({
       view,
       viewNonce,
       focus,
+      ground,
       interactive,
       wheelZoom,
       reducedMotion,
@@ -154,7 +162,7 @@ export function VizFrame({
       onStats: setStats,
       onBenchmark,
     }),
-    [view, viewNonce, focus, interactive, wheelZoom, reducedMotion, visible, coarsePointer, benchmarkNonce, onReady, onContextLost, onBenchmark],
+    [view, viewNonce, focus, ground, interactive, wheelZoom, reducedMotion, visible, coarsePointer, benchmarkNonce, onReady, onContextLost, onBenchmark],
   );
 
   const failed = phase === "no_webgl" || phase === "context_lost" || phase === "load_failed";

@@ -212,7 +212,7 @@ export function Stage({ frame, layout = null, onPointerMissed, lit = false, chil
       )}
       <PanelContext.Provider value={layout ? registry : null}>
         <group rotation={[-Math.PI / 2, 0, 0]}>
-          <CourtModel />
+          <CourtModel ground={frame.ground} />
           {children}
         </group>
       </PanelContext.Provider>

@@ -12,7 +12,7 @@ import {
   densityBySide,
   MAX_POSITION_GROUPS,
   POSITION_QUALITY_LABEL,
-  positionFocus,
+  positionFrame,
   type PositionGroup,
   type PositionSample,
   preparePositions,
@@ -73,16 +73,17 @@ export function PositionView({
   const [hoveredId, setHoveredId] = useState<string | null>(null);
 
   const prepared = useMemo(() => preparePositions(samples, groups, { sides, limit }), [samples, groups, sides, limit]);
-  const focus = useMemo(() => positionFocus(samples), [samples]);
+  // One frame for the panels, the 3D view, the density and the 2D view; from every sample in range, so filters never move it.
+  const court = useMemo(() => positionFrame(samples), [samples]);
   const panels = useMemo(
     () =>
       prepared.panels.map((p) => ({
         key: p.group.id,
         label: p.group.label,
         samples: p.samples,
-        density: densityBySide(p.samples, sides),
+        density: densityBySide(p.samples, sides, court.ground),
       })),
-    [prepared, sides],
+    [prepared, sides, court],
   );
   const scaleMax = Math.max(0, ...panels.flatMap((p) => p.density.map((d) => d.grid.max)));
   const layout = positionPanelLayout(panels.length);
@@ -152,7 +153,8 @@ export function PositionView({
       <VizFrame
         label={title}
         initialView={initialView}
-        focus={focus}
+        focus={court.focus}
+        ground={court.ground}
         height={height}
         showPerf={showPerf}
         layoutKey={String(panels.length)}
@@ -173,6 +175,7 @@ export function PositionView({
                   showDensity={display !== "points"}
                   selectedId={selectedId}
                   onSelect={setSelectedId}
+                  ground={court.ground}
                 />
               </figure>
             ))}
@@ -200,6 +203,7 @@ export function PositionView({
         overLimit={prepared.counts.overLimit}
         hiddenByFilter={prepared.counts.hiddenBySide}
         others={[
+          { label: "範囲外（コートから遠すぎる位置）", count: prepared.counts.outOfRange },
           { label: "比べる組に入らない（勝敗が未確定など）", count: prepared.counts.outsideGroups },
           { label: "上限を超えた組の位置", count: prepared.counts.overGroupLimit },
         ]}

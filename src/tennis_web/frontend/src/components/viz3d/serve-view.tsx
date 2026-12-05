@@ -17,7 +17,7 @@ import {
   type ServeItem,
   type ServeSide,
 } from "@/lib/viz3d/serves";
-import { DEFAULT_TRAJECTORY_LIMIT, isolatedPointsNote, trajectoryFocus } from "@/lib/viz3d/trajectories";
+import { DEFAULT_TRAJECTORY_LIMIT, isolatedPointsNote, trajectoryFrame } from "@/lib/viz3d/trajectories";
 import type { ViewPreset } from "@/lib/viz3d/view";
 
 import { CoverageNote, LegendChip, Segmented, SelectionCard } from "./controls";
@@ -67,7 +67,8 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
       }),
     [serves, mode, number, side, limit],
   );
-  const focus = useMemo(() => trajectoryFocus(serves.map(serveToTrajectory)), [serves]);
+  // One frame for the four panels, the 3D view and the 2D view; from every valid serve, so the filters never move it.
+  const court = useMemo(() => trajectoryFrame(serves.map(serveToTrajectory)), [serves]);
   const shown = panels.flatMap((p) => p.items);
   const ids = shown.map((i) => i.id);
   const selected = shown.find((i) => i.id === selectedId) ?? null;
@@ -147,7 +148,8 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
       <VizFrame
         label={title}
         initialView={initialView}
-        focus={focus}
+        focus={court.focus}
+        ground={court.ground}
         height={height}
         showPerf={showPerf}
         layoutKey={mode}
@@ -166,12 +168,13 @@ export function ServeView({ title, serves, serverSide, limit = DEFAULT_TRAJECTOR
                     categories={SERVE_CATEGORIES}
                     selectedId={selectedId}
                     onSelect={setSelectedId}
+                    ground={court.ground}
                   />
                 </figure>
               ))}
             </div>
           ) : (
-            <TrajectoryTopView title={title} items={panels[0].items} categories={SERVE_CATEGORIES} selectedId={selectedId} onSelect={setSelectedId} />
+            <TrajectoryTopView title={title} items={panels[0].items} categories={SERVE_CATEGORIES} selectedId={selectedId} onSelect={setSelectedId} ground={court.ground} />
           )
         }
       >

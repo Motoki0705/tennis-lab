@@ -6,7 +6,8 @@ import { devPagesEnabled } from "../src/lib/data/dev-pages";
 import type { ShotTrajectory } from "../src/lib/contract/types";
 import { bounceFromLanding, courtSide, positionQuality, sideLabelsOf, trajectorySegments } from "../src/lib/viz3d/adapters";
 import { backViewBox, backViewFrame, backX } from "../src/lib/viz3d/back-view";
-import { type CourtVec3, courtToWorld, NET, STAGE_EXTENT } from "../src/lib/viz3d/coords";
+import { type CourtVec3, courtToWorld, NET, STAGE_GROUND } from "../src/lib/viz3d/coords";
+import { COURT_LIMIT_M, courtFrame, groundAround } from "../src/lib/viz3d/court-frame";
 import { LANDING_CALL, landingMark } from "../src/lib/viz3d/landing";
 import { OUTCOME_CATEGORIES } from "../src/lib/viz3d/outcome";
 import { NEUTRAL, OUT_MARK } from "../src/lib/viz3d/palette";
@@ -15,16 +16,19 @@ import { FrameMeter, summarizeFrames } from "../src/lib/viz3d/perf";
 import {
   countByQuality,
   DENSITY_FLOOR,
+  densityBySide,
   densityCells,
   densityGrid,
   MAX_POSITION_GROUPS,
   MAX_POSITION_LIMIT,
+  positionFrame,
   type PositionSample,
   preparePositions,
 } from "../src/lib/viz3d/positions";
 import { stepId } from "../src/lib/viz3d/selection";
 import { groupServes, layoutServes, type ServeItem } from "../src/lib/viz3d/serves";
 import {
+  advancePlayback,
   alignTo,
   anchorOf,
   ballTrail,
@@ -34,7 +38,11 @@ import {
   jointIndex,
   MAX_POSE_FRAMES,
   nearestStep,
+  playbackClock,
+  PLAYBACK_SPEEDS,
   type PoseSequence,
+  poseFocus,
+  poseHeightRange,
   poseLayout,
   poseProblem,
   poseTimeline,
@@ -44,7 +52,7 @@ import {
   SMPL_PARENTS,
   sampleBall,
   samplePose,
-  stepAt,
+  stepDurations,
   visibleGhostTimes,
 } from "../src/lib/viz3d/skeleton";
 import { labMatch, labPositions, labServes, labSwings, labTrajectories, LONE_FRAME } from "../src/lib/viz3d/synthetic/lab";
@@ -66,6 +74,7 @@ import {
   subdivisionsFor,
   TRAJECTORY_SEGMENT_BUDGET,
   type TrajectoryItem,
+  trajectoryFrame,
   trajectoryLook,
   trajectoryProblem,
   type TrajectorySample,
@@ -346,7 +355,7 @@ test("positions: the limit, the pair filter and the groups count every sample on
     for (const limit of [4, 2000]) {
       const p = preparePositions(samples, groups, { sides, limit });
       const c = p.counts;
-      assert.equal(c.drawn + c.hiddenBySide + c.outsideGroups + c.overGroupLimit + c.overLimit, samples.length, `${sides} ${limit}`);
+      assert.equal(c.drawn + c.outOfRange + c.hiddenBySide + c.outsideGroups + c.overGroupLimit + c.overLimit, samples.length, `${sides} ${limit}`);
       assert.equal(p.panels.flatMap((x) => x.samples).length, c.drawn);
       assert.ok(c.drawn <= limit);
       for (const panel of p.panels) for (const s of panel.samples) assert.ok(s.group === panel.group.id && (sides === "all" || s.side === sides));
@@ -369,7 +378,7 @@ test("positions: the compared groups are capped, so every panel keeps a positive
     assert.deepEqual(p.panels.map((x) => x.group.id), ["g0", "g1", "g2", "g3"]);
     assert.equal(p.hiddenGroups.length, 60 - MAX_POSITION_GROUPS);
     const c = p.counts;
-    assert.equal(c.drawn + c.hiddenBySide + c.outsideGroups + c.overGroupLimit + c.overLimit, list.length);
+    assert.equal(c.drawn + c.outOfRange + c.hiddenBySide + c.outsideGroups + c.overGroupLimit + c.overLimit, list.length);
     assert.equal(c.overGroupLimit, list.length === 0 ? 0 : (60 - MAX_POSITION_GROUPS) * 2);
     // The view lays the panels out in one row (the review measured 342 px).
     const layout = { cols: p.panels.length, rows: 1, gapPx: 6 };
@@ -378,7 +387,7 @@ test("positions: the compared groups are capped, so every panel keeps a positive
 });
 
 test("the 2D density cells use the shared maximum and the 3D floor", () => {
-  const g = densityGrid([{ x: 1, y: -6 }], { cellM: 0.25, bandwidthM: 0.8 });
+  const g = densityGrid([{ x: 1, y: -6 }], STAGE_GROUND, { cellM: 0.25, bandwidthM: 0.8 });
   const own = densityCells(g, g.max);
   assert.ok(own.length > 0);
   assert.ok(Math.abs(Math.max(...own.map((c) => c.v)) - 1) < 1e-9, "the peak of the panel with the shared maximum is full");
@@ -386,12 +395,12 @@ test("the 2D density cells use the shared maximum and the 3D floor", () => {
   const shared = densityCells(g, g.max * 4);
   assert.ok(Math.max(...shared.map((c) => c.v)) <= 0.25 + 1e-9, "a panel scaled by a larger shared maximum stays lighter");
   assert.ok(shared.length < own.length, "cells below the floor are left out");
-  assert.deepEqual(densityCells(densityGrid([]), 0), []);
+  assert.deepEqual(densityCells(densityGrid([], STAGE_GROUND), 0), []);
 });
 
 test("density integrates to one, peaks at the sample and is empty without samples", () => {
   const cellM = 0.25;
-  const g = densityGrid([{ x: 1, y: -6 }], { cellM, bandwidthM: 0.8 });
+  const g = densityGrid([{ x: 1, y: -6 }], STAGE_GROUND, { cellM, bandwidthM: 0.8 });
   const total = g.values.reduce((s, v) => s + v, 0) * cellM * cellM;
   assert.ok(Math.abs(total - 1) < 0.02, `integral ${total}`);
   const peak = g.values.indexOf(g.max);
@@ -399,12 +408,14 @@ test("density integrates to one, peaks at the sample and is empty without sample
   const py = g.y0 + Math.floor(peak / g.cols) * cellM;
   assert.ok(Math.hypot(px - 1, py + 6) <= cellM);
   // Two samples share the mass: each kernel integrates to 1/n.
-  const two = densityGrid([{ x: 1, y: -6 }, { x: -2, y: 5 }], { cellM, bandwidthM: 0.8 });
+  const two = densityGrid([{ x: 1, y: -6 }, { x: -2, y: 5 }], STAGE_GROUND, { cellM, bandwidthM: 0.8 });
   assert.ok(Math.abs(two.max - g.max / 2) < 1e-6);
-  const empty = densityGrid([]);
+  const empty = densityGrid([], STAGE_GROUND);
   assert.equal(empty.samples, 0);
   assert.equal(empty.max, 0);
-  assert.throws(() => densityGrid([{ x: NaN, y: 0 }]), /finite/);
+  assert.throws(() => densityGrid([{ x: NaN, y: 0 }], STAGE_GROUND), /finite/);
+  // A position off the grid's ground is a caller error, not a sample silently left out.
+  assert.throws(() => densityGrid([{ x: 0, y: -18 }], STAGE_GROUND), /off the ground/);
 });
 
 // The body joints and bones of `SMPLH_BODY_JOINT_NAMES` / `SMPLH_SKELETON` in src/utils/schema/player.py.
@@ -576,12 +587,12 @@ test("several sequences share one slider: each step is a frame of one, and the o
       const step = nearestStep(timeline, f.t);
       assert.deepEqual(framePosition(s, timeline[step]), { a: s.frames.indexOf(f), b: s.frames.indexOf(f), w: 0 }, `${s.id} t=${f.t}`);
     }
-  // Playback stands on the last step it has reached.
-  assert.equal(stepAt(timeline, -1), 0);
-  assert.equal(stepAt(timeline, timeline[5]), 5);
-  assert.equal(stepAt(timeline, (timeline[5] + timeline[6]) / 2), 5);
-  assert.equal(stepAt(timeline, 99), timeline.length - 1);
+  // Playback holds each step until the next one, and the last for one frame of the finest sequence (60 fps).
+  const durations = stepDurations(timeline, [a, b, c, d]);
+  timeline.slice(0, -1).forEach((t, i) => assert.ok(Math.abs(durations[i] - (timeline[i + 1] - t)) < 1e-12, `step ${i}`));
+  assert.equal(durations[durations.length - 1], 1 / 60);
   assert.deepEqual(poseTimeline([]), []);
+  assert.deepEqual(stepDurations([], []), []);
 });
 
 test("pose problems are detected", () => {
@@ -630,8 +641,22 @@ function standing(id: string, side: "A" | "B", x: number, y: number, skeleton: S
   return seq(frames, null, { id, side, skeleton });
 }
 
+/** Triangulated ankles 0.4 m below the ground: valid (within `COURT_LIMIT_M.belowGround`) and drawn where they are. */
+function sunk(id: string, side: "A" | "B", x: number, y: number): PoseSequence {
+  const s = standing(id, side, x, y);
+  const names = SKELETONS[s.skeleton].joints;
+  return { ...s, frames: s.frames.map((f) => ({ t: f.t, joints: f.joints.map((j, i): CourtVec3 | null => (j && /ankle/.test(names[i]) ? [j[0], j[1], -0.4] : j)) })) };
+}
+
 test("the 2D back view frames every joint of every frame, shared by side-by-side panels", () => {
-  const sets: PoseSequence[][] = [[smash("smash", "A", 2, -10)], [smash("smash", "A", 2, -10), standing("b", "B", -2, 9)], labSwings("across_ends")];
+  const sets: PoseSequence[][] = [
+    [smash("smash", "A", 2, -10)],
+    [smash("smash", "A", 2, -10), standing("b", "B", -2, 9)],
+    labSwings("across_ends"),
+    // A foot below the ground is drawn, not cut at the ground line; the panel beside it keeps the same scale.
+    [sunk("sunk", "A", 1, -11)],
+    [sunk("sunk", "A", 1, -11), smash("smash", "B", -2, 10)],
+  ];
   for (const sequences of sets) {
     const frame = backViewFrame(sequences);
     for (const s of sequences) {
@@ -649,6 +674,11 @@ test("the 2D back view frames every joint of every frame, shared by side-by-side
     }
   }
   assert.ok(backViewFrame([smash("smash", "A", 2, -10)]).heightM > 2.6, "taller than the raised wrist");
+  assert.ok(backViewFrame([sunk("sunk", "A", 1, -11)]).depthM > 0.4, "deeper than the sunk ankle");
+  // The 3D focus spans the same heights (`poseHeightRange`).
+  assert.deepEqual(poseHeightRange([sunk("sunk", "A", 1, -11)]), { low: -0.4, high: 1.5 });
+  assert.equal(poseFocus([sunk("sunk", "A", 1, -11)]).min[2], -0.4);
+  assert.equal(poseFocus([standing("a", "A", 1, -11)]).min[2], 0, "from the ground when every joint is above it");
   // From behind B's end, B's right hand (−x) is on the right.
   assert.equal(backX("B", [-1, 9, 1]), 1);
   // Ghosts: at their own frame the figure is there instead (10 fps: within a quarter frame, 0.025 s).
@@ -705,6 +735,8 @@ test("the default pose view keeps every compared player in view, in panels and o
     [standing("a", "A", 2, -10), standing("b", "B", 2, 10)],
     [standing("a", "A", 2.2, -10.6), standing("b", "A", -3, -2), standing("c", "B", -1.8, 10.9, "smpl24")],
     labSwings("across_ends"),
+    // Feet below the ground stay in view too.
+    [sunk("sunk", "A", 1, -11), smash("smash", "B", -2, 10)],
   ];
   for (const sequences of sets) {
     for (const arrangement of ["panels", "overlay"] as const) {
@@ -801,9 +833,15 @@ test("a focused preset keeps the focus box in view: a subject, or the court wide
 
 test("the orbit's limits come from the presets: every preset is inside the distance range, and the far plane beyond it", () => {
   const subject: ViewFocus = { kind: "subject", min: [0.8, -11.2, 0], max: [1.4, -10.6, 1.9] };
-  for (const focus of [null, subject, courtFocus([[0, -18, 10]])])
+  const frames = [
+    { focus: null, ground: STAGE_GROUND },
+    { focus: subject, ground: STAGE_GROUND },
+    courtFrame([[0, -18, 10]]),
+    courtFrame([[-19, 29, 0]]),
+  ];
+  for (const { focus, ground } of frames)
     for (const aspect of [0.12, 0.35, 1, 2.6]) {
-      const limits = orbitLimits(aspect, focus);
+      const limits = orbitLimits(aspect, focus, ground);
       assert.ok(limits.minDistance <= ORBIT_DISTANCE_M.min && limits.maxDistance >= ORBIT_DISTANCE_M.max);
       for (const { id } of VIEW_PRESETS) {
         const pose = presetPose(id, aspect, focus);
@@ -811,11 +849,13 @@ test("the orbit's limits come from the presets: every preset is inside the dista
         assert.ok(d >= limits.minDistance && d <= limits.maxDistance, `${id} @${aspect}: ${d} outside ${limits.minDistance}..${limits.maxDistance}`);
         assert.deepEqual(clampOrbitTarget(pose.target), pose.target, `${id} @${aspect}: the orbit would move the preset's centre`);
       }
-      // The far plane reaches across the stage from the farthest camera.
-      assert.ok(limits.far >= limits.maxDistance + Math.hypot(2 * STAGE_EXTENT.halfWidth, 2 * STAGE_EXTENT.halfLength), `${limits.far}`);
+      // The far plane reaches across the drawn ground from the farthest camera.
+      assert.ok(limits.far >= limits.maxDistance + Math.hypot(ground.maxX - ground.minX, ground.maxY - ground.minY), `${limits.far}`);
     }
   // A narrow panel's side view needs more than the usual distance: the limit widens to it instead of cutting it short.
-  assert.ok(orbitLimits(0.35).maxDistance > 100);
+  assert.ok(orbitLimits(0.35, null, STAGE_GROUND).maxDistance > 100);
+  // A ground smaller than the stage the orbit moves over is a caller error.
+  assert.throws(() => orbitLimits(1, null, { ...STAGE_GROUND, maxY: 10 }), /hold the stage/);
 });
 
 test("panels split the canvas with gaps and cover it", () => {
@@ -1012,4 +1052,171 @@ test("synthetic lab data is deterministic and valid for the parts", () => {
   const coco = anchorOf(syntheticSwing({ ...spec, skeleton: "coco17" }))!;
   const smpl = anchorOf(syntheticSwing({ ...spec, skeleton: "smpl24" }))!;
   assert.ok(Math.hypot(coco[0] - smpl[0], coco[1] - smpl[1]) < 0.05, `${coco} vs ${smpl}`);
+});
+
+/** Consecutive equal values: `[0, 0, 1]` → `[{ value: 0, length: 2 }, { value: 1, length: 1 }]`. */
+function runsOf(values: readonly number[]): { value: number; length: number }[] {
+  const runs: { value: number; length: number }[] = [];
+  for (const value of values) {
+    const last = runs[runs.length - 1];
+    if (last && last.value === value) last.length += 1;
+    else runs.push({ value, length: 1 });
+  }
+  return runs;
+}
+
+test("the review's case: playback shows both frames of a 60 fps pair at every speed, the last as long as the first, across the loop", () => {
+  // Frames at 0 and 0.016667 s; the right wrist is valid only in the last one, the hips in both.
+  const wrist = jointIndex("coco17", "right_wrist");
+  const hips = SKELETONS.coco17.hips as readonly number[];
+  const frames = cocoFrames(2, 60, 6, (i) =>
+    COCO17_JOINTS.map((_, k): CourtVec3 | null => (hips.includes(k) || (i === 1 && k === wrist) ? [k * 0.1, -10, 1] : null)),
+  );
+  const s = seq(frames, null, { skeleton: "coco17", fps: 60 });
+  assert.equal(poseProblem(s), null);
+  const timeline = poseTimeline([s]);
+  assert.deepEqual(timeline, [0, 0.016667]);
+  const durations = stepDurations(timeline, [s]);
+  for (const speed of PLAYBACK_SPEEDS) {
+    // A fixed clock: draws at 60 Hz for six loops of the pair.
+    const perFrame = 1 / speed;
+    const clock = playbackClock(durations, 0, speed);
+    const shown = Array.from({ length: 12 * perFrame }, (_, i) => clock(5000 + (i * 1000) / 60));
+    const runs = runsOf(shown);
+    // Frame 0, frame 1, frame 0 again, ...: the last frame is shown before the loop returns to the first.
+    assert.ok(runs.length >= 11, `${speed}x: ${shown.join("")}`);
+    runs.forEach((run, i) => assert.equal(run.value, i % 2, `${speed}x: ${shown.join("")}`));
+    // Each frame is held for its time (1/60 s of data at this speed), the last as long as the first; the final run is cut by the end of the test.
+    for (const run of runs.slice(0, -1)) assert.ok(Math.abs(run.length - perFrame) <= 1, `${speed}x: ${shown.join("")}`);
+    // The wrist is drawn exactly when the last frame is shown.
+    for (const step of shown) assert.equal(samplePose(s, timeline[step])?.joints[wrist] != null, step === 1);
+  }
+});
+
+test("playback moves at most one frame per draw: slow draws slow it down rather than skip, fast draws hold each frame its time", () => {
+  const durations = [0.125, 0.125, 0.125];
+  // Draws every 250 ms at 1x (two frames' time each): every frame is still shown, in order, without a backlog.
+  const slow = playbackClock(durations, 0, 1);
+  assert.deepEqual([0, 250, 500, 750, 1000, 1250, 1500].map(slow), [0, 1, 2, 0, 1, 2, 0]);
+  // Draws every 31.25 ms: four draws per frame, from the step playback started on.
+  const fast = playbackClock(durations, 1, 1);
+  assert.deepEqual(
+    Array.from({ length: 13 }, (_, i) => fast(i * 31.25)),
+    [1, 1, 1, 1, 2, 2, 2, 2, 0, 0, 0, 0, 1],
+  );
+  // Half speed: eight draws per frame.
+  const half = playbackClock(durations, 0, 0.5);
+  assert.deepEqual(runsOf(Array.from({ length: 24 }, (_, i) => half(i * 31.25))).map((r) => r.length), [8, 8, 8]);
+  assert.deepEqual(advancePlayback(durations, { step: 2, heldSec: 0.0625 }, 0.09375), { step: 0, heldSec: 0.03125 });
+  for (const speed of [0, -1, NaN]) assert.throws(() => playbackClock(durations, 0, speed), /positive/);
+  const back = playbackClock(durations, 0, 1);
+  back(100);
+  assert.throws(() => back(50), /go back/);
+  assert.throws(() => advancePlayback(durations, { step: 3, heldSec: 0 }, 0), /not on the timeline/);
+  assert.throws(() => advancePlayback(durations, { step: 0, heldSec: 0 }, -0.01), /cannot move/);
+});
+
+test("the court frame is the stage widened to every valid point, with the 3D focus from the same points; no play reaches beyond the limit", () => {
+  assert.deepEqual(courtFrame([]), { ground: STAGE_GROUND, focus: courtFocus([]) });
+  const points: CourtVec3[] = [
+    [0, -18, 0],
+    [9, 4, 2],
+  ];
+  const f = courtFrame(points);
+  assert.deepEqual(f.ground, { minX: STAGE_GROUND.minX, maxX: 10, minY: -19, maxY: STAGE_GROUND.maxY });
+  assert.deepEqual(f.focus, courtFocus(points));
+  const L = COURT_LIMIT_M;
+  const beyond: CourtVec3[] = [
+    [0, -(L.halfLength + 0.1), 0],
+    [L.halfWidth + 0.1, 0, 0],
+    [0, 0, L.height + 0.1],
+    [0, 0, -L.belowGround - 0.1],
+    [0, NaN, 0],
+  ];
+  for (const p of beyond) assert.throws(() => courtFrame([p]), /out of range/, `${p}`);
+  // Points the display moved itself (the overlay's aligned figures) widen the ground without the limit.
+  assert.equal(groundAround([[0, -40, 0]]).minY, -41);
+  assert.throws(() => groundAround([[0, NaN, 0]]), /not finite/);
+});
+
+test("the review's case: a position behind the stage is drawn and on the density; one no play reaches is counted out of range", () => {
+  const groups = [{ id: "won", label: "得点" }];
+  const deep = { ...position("deep", "A", "won"), y: -18 };
+  const far = { ...position("far", "A", "won"), y: -40 };
+  const samples = [deep, far, position("near", "B", "won")];
+  const p = preparePositions(samples, groups, { sides: "all" });
+  assert.equal(p.counts.outOfRange, 1);
+  assert.equal(p.counts.drawn, 2);
+  assert.deepEqual(p.panels[0].samples.map((s) => s.id), ["deep", "near"]);
+  // The frame holds the deep position, and the far one does not widen it.
+  const frame = positionFrame(samples);
+  assert.equal(frame.ground.minY, -19);
+  assert.equal(frame.focus.min[1], -18);
+  // The density of pair A is the deep position, over the shared ground: its peak is there, and only the tail beyond the ground's edge is cut.
+  const [a, b] = densityBySide(p.panels[0].samples, "all", frame.ground);
+  assert.equal(a.grid.samples, 1);
+  assert.equal(b.grid.samples, 1);
+  const peak = a.grid.values.indexOf(a.grid.max);
+  const px = a.grid.x0 + (peak % a.grid.cols) * a.grid.cellM;
+  const py = a.grid.y0 + Math.floor(peak / a.grid.cols) * a.grid.cellM;
+  assert.ok(Math.hypot(px - deep.x, py - deep.y) <= a.grid.cellM, `peak at ${px}, ${py}`);
+  const mass = a.grid.values.reduce((sum, v) => sum + v, 0) * a.grid.cellM ** 2;
+  assert.ok(mass > 0.85 && mass < 1, `${mass}`);
+  assert.ok(densityCells(a.grid, a.grid.max).some((c) => c.y < -STAGE_GROUND.maxY), "cells beyond the old stage are drawn");
+  // The ground is not a whole number of cells wide: the last cells are cut at its edge, never drawn past it.
+  const g = frame.ground;
+  assert.notEqual((g.maxX - g.minX) % a.grid.cellM, 0);
+  const wide = densityGrid([{ x: g.maxX - 0.05, y: g.maxY - 0.05 }], g);
+  assert.deepEqual(wide.ground, g);
+  const cut = densityCells(wide, wide.max);
+  for (const c of cut) assert.ok(c.area.minX >= g.minX && c.area.maxX <= g.maxX && c.area.minY >= g.minY && c.area.maxY <= g.maxY, JSON.stringify(c.area));
+  assert.ok(cut.some((c) => c.area.maxX === g.maxX && c.area.maxX - c.area.minX < wide.cellM), "the last column is cut");
+});
+
+test("the review's case: a lob landing beyond the stage widens the frame; a trajectory no play reaches is out of range", () => {
+  const lob: TrajectoryItem = {
+    ...item("lob", [
+      [
+        [0, 0, -10, 1],
+        [0.6, 0, 4, 9],
+        [1.2, 0, 17, 0.5],
+      ],
+    ]),
+    bounce: { x: 0, y: 18, call: "out", source: "observed" },
+  };
+  const wild = item("wild", [
+    [
+      [0, 0, -10, 1],
+      [0.5, 0, 40, 3],
+    ],
+  ]);
+  const wildBounce: TrajectoryItem = { ...item("wild-bounce", [arc]), bounce: { x: 0, y: 31, call: "out", source: "estimated" } };
+  assert.equal(trajectoryProblem(lob), null);
+  assert.equal(trajectoryProblem(wild), "out_of_range");
+  assert.equal(trajectoryProblem(wildBounce), "out_of_range");
+  assert.equal(trajectoryProblem({ ...lob, bounce: { x: 0, y: NaN, call: "out", source: "observed" } }), "non_finite");
+  const prepared = prepareTrajectories([lob, wild, wildBounce], CATS);
+  assert.deepEqual(prepared.drawn.map((i) => i.id), ["lob"]);
+  assert.deepEqual(problemCounts(prepared.invalid), [{ reason: "範囲外（コートから遠すぎる点がある）", count: 2 }]);
+  const frame = trajectoryFrame([lob, wild, wildBounce]);
+  assert.equal(frame.ground.maxY, 19);
+  assert.equal(frame.focus.max[1], 18);
+  assert.equal(frame.focus.max[2], 9);
+  assert.deepEqual(trajectoryFrame([wild, wildBounce]), courtFrame([]));
+});
+
+test("poses: a joint no play reaches is out of range, and the layout's ground holds every joint drawn, where it is drawn", () => {
+  const deep = standing("deep", "A", 0, -18);
+  const other = standing("other", "B", 3, 12);
+  assert.equal(poseProblem(deep), null);
+  assert.equal(poseProblem(standing("far", "A", 0, -40)), "out_of_range");
+  assert.equal(poseProblem({ ...deep, ball: deep.frames.map((): CourtVec3 => [0, 0, 40]) }), "out_of_range");
+  const panels = poseLayout([deep, other], "panels");
+  assert.ok(panels.ground.minY <= -19 + 1e-9 && panels.ground.maxY === STAGE_GROUND.maxY);
+  // Overlaid, the other figure is moved onto the deep one: the ground follows the drawn figures.
+  const overlay = poseLayout([deep, other], "overlay");
+  assert.ok(overlay.ground.minY <= -19 + 1e-9);
+  for (const s of overlay.panels[0].sequences)
+    for (const f of s.frames) for (const j of f.joints) if (j) assert.ok(j[1] >= overlay.ground.minY && j[1] <= overlay.ground.maxY);
+  assert.deepEqual(poseLayout([standing("mid", "A", 0, -8)], "overlay").ground, STAGE_GROUND);
 });

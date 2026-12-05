@@ -12,6 +12,9 @@ import {
   MAX_GHOST_TIMES,
   MAX_POSE_SEQUENCES,
   nearestStep,
+  playbackClock,
+  PLAYBACK_SPEEDS,
+  type PlaybackSpeed,
   type PoseArrangement,
   poseLayout,
   POSE_PROBLEM_LABEL,
@@ -21,7 +24,7 @@ import {
   samplePose,
   SKELETONS,
   type SkeletonKind,
-  stepAt,
+  stepDurations,
 } from "@/lib/viz3d/skeleton";
 import type { ViewPreset } from "@/lib/viz3d/view";
 
@@ -32,11 +35,8 @@ import { VizFrame } from "./viz-frame";
 
 const PoseScene = dynamic(() => import("./scenes/pose-scene"), { ssr: false });
 
-const SPEEDS = [
-  { id: "0.25", label: "1/4" },
-  { id: "0.5", label: "1/2" },
-  { id: "1", label: "等速" },
-] as const;
+const SPEED_LABEL: Record<PlaybackSpeed, string> = { 0.25: "1/4", 0.5: "1/2", 1: "等速" };
+const SPEEDS = PLAYBACK_SPEEDS.map((speed) => ({ id: String(speed) as `${PlaybackSpeed}`, label: SPEED_LABEL[speed] }));
 
 const SKELETON_LABEL: Record<SkeletonKind, string> = { coco17: "COCO17", smpl22: "SMPL 22", smpl24: "SMPL 24" };
 
@@ -82,28 +82,24 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
   const [mode, setMode] = useState<PoseArrangement>("panels");
   const [ghosts, setGhosts] = useState(true);
 
-  // Playback steps frame by frame at the chosen speed (each frame held for its time, like slowed video), looping;
-  // it only starts on the user's request, never by itself.
+  // Playback steps frame by frame at the chosen speed (each frame held for its time, the last as long as the others,
+  // like slowed video; `playbackClock`), looping; it only starts on the user's request, never by itself.
   const stepRef = useRef(at);
   useEffect(() => {
     stepRef.current = at;
   }, [at]);
+  const durations = useMemo(() => stepDurations(timeline, shown), [timeline, shown]);
   useEffect(() => {
-    if (!playing || timeline.length === 0) return;
+    if (!playing || durations.length === 0) return;
+    const clock = playbackClock(durations, stepRef.current, Number(speed));
     let raf = 0;
-    let last: number | null = null;
-    let clock = timeline[stepRef.current];
-    const end = timeline[timeline.length - 1];
     const tick = (now: number) => {
-      clock += last === null ? 0 : ((now - last) / 1000) * Number(speed);
-      last = now;
-      if (clock > end) clock = timeline[0];
-      setStep(stepAt(timeline, clock));
+      setStep(clock(now));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [playing, speed, timeline]);
+  }, [playing, speed, durations]);
 
   const arrangement = shown.length > 1 ? mode : "overlay";
   const layout = useMemo(() => (shown.length > 0 ? poseLayout(shown, arrangement) : null), [shown, arrangement]);
@@ -165,6 +161,7 @@ export function PoseView({ title, sequences, ghostTimes = [0], initialView = "si
         label={title}
         initialView={initialView}
         focus={layout.focus}
+        ground={layout.ground}
         height={height}
         showPerf={showPerf}
         layoutKey={`${arrangement}-${panelLayout?.cols ?? 1}`}
